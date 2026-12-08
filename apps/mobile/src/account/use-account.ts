@@ -1,9 +1,10 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import {
   accountProbeQueryOptions,
-  accountQueryKeys,
   accountSessionQueryOptions,
+  clearServiceAccountQueries,
   useEndAccountSession,
+  useRefreshAccountSession,
   type MobileAccountState,
 } from "@sigo/accounts/headless";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,9 +40,7 @@ export function useAccount(service: URL) {
   const [signInFailed, setSignInFailed] = useState(false);
   const [accountDeleted, setAccountDeleted] = useState(false);
 
-  function reload() {
-    void queryClient.invalidateQueries({ queryKey: accountQueryKeys.scope(service.origin) });
-  }
+  const reload = useRefreshAccountSession(service.origin);
 
   async function startSignIn(provider: AccountProvider) {
     if (signingIn) return;
@@ -53,7 +52,10 @@ export function useAccount(service: URL) {
       const signedIn =
         provider === "apple" ? await signInWithApple(service) : await signIn(service, provider);
       setSignInFailed(!signedIn);
-      if (signedIn) reload();
+      if (signedIn) {
+        await clearServiceAccountQueries(queryClient, service.origin);
+        reload();
+      }
     } catch (error) {
       // System browser, Apple sheet, or account service failure (all Error instances): show sign-in incomplete and let the user retry.
       if (!(error instanceof Error)) throw error;

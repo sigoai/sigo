@@ -6,6 +6,7 @@ import {
   resetServiceAccountQueries,
   useEndAccountSession,
   useRefreshAccountEnvironments,
+  useRefreshAccountSession,
 } from "@sigo/accounts/headless";
 import { CloudRequestError } from "@sigo/cloud-environments/client";
 import {
@@ -21,8 +22,8 @@ import {
 import { routinesQueryOptions, useBotRoutines } from "@sigo/routines/headless";
 import { skillsListQueryOptions, useBotSkills } from "@sigo/skills/headless";
 import { createSigoQueryClient } from "@sigo/state/react";
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react";
+import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -197,6 +198,28 @@ describe("Account, Access, and Cloud query policy", () => {
       environments: [],
     });
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("refreshing an expired Account session does not replay its rejected directory read", async () => {
+    const client = queryClient();
+    const readSession = vi.fn().mockResolvedValue(null);
+    const readDirectory = vi.fn().mockRejectedValue(new AccountSessionExpired());
+    const session = accountSessionQueryOptions(service, readSession);
+    const directory = accountEnvironmentsQueryOptions(service, readDirectory);
+
+    const { result } = renderHook(
+      () => {
+        useQuery(session);
+        useQuery(directory);
+        return useRefreshAccountSession(service);
+      },
+      { wrapper: queryWrapper(client) },
+    );
+
+    await waitFor(() => expect(readDirectory).toHaveBeenCalledTimes(1));
+    act(() => result.current());
+    await waitFor(() => expect(readSession).toHaveBeenCalledTimes(2));
+    expect(readDirectory).toHaveBeenCalledTimes(1);
   });
 
   test("replacing an Account session with a QR handoff reads the new account only in that Service", async () => {

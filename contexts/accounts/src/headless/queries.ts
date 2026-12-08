@@ -31,6 +31,7 @@ type AccountKey = readonly ["service", string, "accounts"];
 export const accountQueryKeys: {
   scope(origin: string): AccountKey;
   session(origin: string): readonly [...AccountKey, "session"];
+  probe(origin: string): readonly [...AccountKey, "probe"];
   environments(origin: string): readonly [...AccountKey, "environments"];
   review(origin: string, code: string): readonly [...AccountKey, "device-review", string];
   hostEnvironments(origin: string): readonly [...AccountKey, "host-environments"];
@@ -38,6 +39,7 @@ export const accountQueryKeys: {
 } = {
   scope: (origin) => queryKeys.service(origin, "accounts"),
   session: (origin) => queryKeys.service(origin, "accounts", "session"),
+  probe: (origin) => queryKeys.service(origin, "accounts", "probe"),
   environments: (origin) => queryKeys.service(origin, "accounts", "environments"),
   review: (origin, code) => queryKeys.service(origin, "accounts", "device-review", code),
   hostEnvironments: (origin) => queryKeys.service(origin, "accounts", "host-environments"),
@@ -96,7 +98,7 @@ export function accountProbeQueryOptions(
   enabled: boolean,
 ): UseQueryOptions<Extract<MobileAccountState, { kind: "unavailable" | "signed_out" }>> {
   return {
-    queryKey: queryKeys.service(serviceOrigin, "accounts", "probe"),
+    queryKey: accountQueryKeys.probe(serviceOrigin),
     async queryFn({ signal }) {
       const result = await probe(signal);
       return result.ok
@@ -203,5 +205,13 @@ export function useRefreshAccountEnvironments(origin: string): () => Promise<voi
         exact: true,
       }),
     ]);
+  };
+}
+
+export function useRefreshAccountSession(origin: string): () => void {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: accountQueryKeys.session(origin), exact: true });
+    void client.invalidateQueries({ queryKey: accountQueryKeys.probe(origin), exact: true });
   };
 }
