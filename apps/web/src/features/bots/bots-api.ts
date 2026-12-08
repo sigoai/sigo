@@ -31,6 +31,7 @@ import {
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
+import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts";
 
 /** Build a `BotApiTransport` over an `EnvironmentClient` (proof-free for local owner, `bots` proof via Relay). */
@@ -61,32 +62,22 @@ const sidebarHidden = createPersistedStore({
   schema: z.boolean(),
   defaultValue: false,
   register: true,
-  storage: {
-    getItem: (key) => globalThis.localStorage.getItem(key),
-    setItem(key, value) {
-      try {
-        globalThis.localStorage.setItem(key, value);
-      } catch {
-        // Sidebar visibility remains a device-local preference if storage is unavailable.
-      }
-    },
-    removeItem: (key) => globalThis.localStorage.removeItem(key),
-    subscribe(key, listener) {
-      function onStorage(event: StorageEvent) {
-        if (event.key === key || event.key === null) listener();
-      }
-      if (typeof globalThis.window === "undefined") return () => undefined;
-      globalThis.window.addEventListener("storage", onStorage);
-      return () => globalThis.window.removeEventListener("storage", onStorage);
-    },
-  },
+  storage: localPreferenceStorage,
 });
+
+function setBotSidebarHidden(hidden: boolean) {
+  try {
+    sidebarHidden.setState(hidden);
+  } catch {
+    // Keep the current sidebar visibility when storage rejects the update.
+  }
+}
 
 export function useBotsSidebarHidden() {
   return {
     hidden: useStore(sidebarHidden, (value) => value),
-    hide: () => sidebarHidden.setState(true),
-    show: () => sidebarHidden.setState(false),
+    hide: () => setBotSidebarHidden(true),
+    show: () => setBotSidebarHidden(false),
   };
 }
 

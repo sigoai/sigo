@@ -1,5 +1,5 @@
 // First-paint appearance preset: sets `.dark` and `data-density` on the root element from stored preferences before the bundle executes,
-// preventing a flash of light theme when the system is in dark mode. This deliberately duplicates the logic in `src/appearance.ts`:
+// preventing a flash of light theme when the system is in dark mode. This deliberately duplicates the logic in `src/features/settings/appearance.ts`:
 // the bundle is a module script that runs only after parsing, and both Web (`public/_headers`) and desktop use CSP `script-src 'self'`,
 // which blocks inline scripts, so this is loaded as a same-origin classic blocking script. Keep keys, values, and defaults in sync with appearance.ts;
 // once the bundle boots, appearance.ts takes over.
@@ -22,4 +22,5 @@
   var dark = theme === "dark" || (theme === "system" && !systemLight);
   root.classList.toggle("dark", dark);
   if (density === "compact") root.dataset.density = "compact";
+  else delete root.dataset.density;
 })();

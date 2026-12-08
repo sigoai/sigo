@@ -1,20 +1,9 @@
 import type { BotSummary } from "@sigo/bots/contract";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const store = new Map<string, string>();
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async (key: string) => store.get(key) ?? null),
-  setItemAsync: vi.fn(async (key: string, value: string) => void store.set(key, value)),
-}));
+import { botPrefKey, buildMobileBotRows, toggleBotPrefKey } from "./bot-preferences.ts";
 
-const {
-  botPrefKey,
-  buildMobileBotRows,
-  parseBotPreferences,
-  toggleBotPrefKey,
-  toggleBotPreference,
-  BOT_PREFS_STORAGE_KEY,
-} = await import("./bot-preferences.ts");
+const key = "sigo.bots-prefs";
 
 function makeBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
   return {
@@ -48,8 +37,8 @@ function makeBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
   };
 }
 
-beforeEach(() => {
-  store.clear();
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("mobile Bot list preferences and row projection (IOSBotsList)", () => {
@@ -109,13 +98,32 @@ describe("mobile Bot list preferences and row projection (IOSBotsList)", () => {
     expect(rows[2]?.desaturated).toBe(false);
   });
 
-  it("persists mute and pin toggles safely in SecureStore and tolerates malformed storage", async () => {
-    expect(parseBotPreferences("{bad json")).toEqual({ muted: [], pinned: [] });
+  it("persists mute and pin toggles in SQLite and tolerates malformed storage", async () => {
+    localStorage.setItem(key, "{bad json");
+    vi.resetModules();
+    const { toggleBotPreference } = await import("./bot-preferences.ts");
     const next = await toggleBotPreference("pinned", "env-mac", "bot-1");
     expect(next.pinned).toEqual(["env-mac:bot-1"]);
-    expect(JSON.parse(store.get(BOT_PREFS_STORAGE_KEY) ?? "{}")).toEqual({
+    expect(JSON.parse(localStorage.getItem(key) ?? "{}")).toEqual({
       muted: [],
       pinned: ["env-mac:bot-1"],
     });
+  });
+
+  it("stores preference lists beyond SecureStore's size limit and rolls back on write failure", async () => {
+    const muted = Array.from({ length: 300 }, (_, index) => `computer:bot-${index}`);
+    localStorage.setItem(key, JSON.stringify({ muted, pinned: [] }));
+    vi.resetModules();
+    const { toggleBotPreference } = await import("./bot-preferences.ts");
+    const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new Error("SQLite unavailable");
+    });
+    await expect(toggleBotPreference("pinned", "env-mac", "bot-1")).rejects.toThrow(key);
+    write.mockRestore();
+    expect(await toggleBotPreference("pinned", "env-mac", "bot-2")).toEqual({
+      muted,
+      pinned: ["env-mac:bot-2"],
+    });
+    expect(localStorage.getItem(key)?.length).toBeGreaterThan(2048);
   });
 });

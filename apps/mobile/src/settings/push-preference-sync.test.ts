@@ -1,14 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const stored = new Map<string, string>();
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async (key: string) => stored.get(key) ?? null),
-  setItemAsync: vi.fn(async (key: string, value: string) => void stored.set(key, value)),
-}));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 beforeEach(() => {
-  stored.clear();
   vi.resetModules();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 const service = new URL("https://sigo.example");
@@ -68,4 +65,23 @@ describe("只在离开电脑时提醒：离线电脑的补登记", () => {
     });
     expect(registered).toEqual(["mac-b"]);
   });
+});
+
+it("ignores corrupt pending data and keeps the queue after a failed write", async () => {
+  const key = "sigo.push-preference-pending";
+  localStorage.setItem(key, '{"https://sigo.example":[""]}');
+  const { flushPreferencePending, markPreferencePending } =
+    await import("./push-preference-sync.ts");
+  const sync = vi.fn(async () => true);
+  await flushPreferencePending(service, ["mac-b"], signal, sync);
+  expect(sync).not.toHaveBeenCalled();
+
+  await markPreferencePending(service, ["mac-a"]);
+  const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new Error("SQLite unavailable");
+  });
+  await expect(markPreferencePending(service, ["mac-b"])).rejects.toThrow(key);
+  write.mockRestore();
+  await flushPreferencePending(service, ["mac-a", "mac-b"], signal, sync);
+  expect(sync).toHaveBeenCalledExactlyOnceWith(["mac-a"], signal);
 });

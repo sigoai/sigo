@@ -3,6 +3,14 @@ import { vi } from "vitest";
 (globalThis as { __DEV__?: boolean }).__DEV__ = true;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+vi.mock("expo-sqlite/kv-store", () => ({
+  default: {
+    getItemSync: (key: string) => localStorage.getItem(key),
+    setItemSync: (key: string, value: string) => localStorage.setItem(key, value),
+    removeItemSync: (key: string) => localStorage.removeItem(key),
+  },
+}));
+
 // Icon host acts as a placeholder node in tests; real @expo/vector-icons imports unmocked RN modules.
 vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 

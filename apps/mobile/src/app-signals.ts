@@ -117,7 +117,10 @@ function opensInApp({ actionIdentifier, userText }: NotificationResponse) {
  * and passes to `onOpen` to open the pending item. `pending` is true while unhandled; `failed` indicates decryption failed.
  */
 export function usePushResponses(active: boolean, onOpen: (inbox: PushInbox) => void) {
-  const [response, setResponse] = useState<NotificationResponse>();
+  const [response, setResponse] = useState<NotificationResponse | undefined>(() => {
+    const initial = getLastNotificationResponse();
+    return initial && opensInApp(initial) ? initial : undefined;
+  });
   const [failed, setFailed] = useState(false);
   const open = useEffectEvent(onOpen);
 

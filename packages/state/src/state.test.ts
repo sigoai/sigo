@@ -60,6 +60,46 @@ it("loads and rehydrates validated preferences, preserving state if storage reje
   expect(store.getState()).toBe(3);
 });
 
+it("distinguishes storage read failures and preserves snapshots for unchanged bytes", () => {
+  let raw: string | null = '{"count":1}';
+  let unavailable = false;
+  const store = createPersistedStore({
+    key: { name: "count", medium: "localStorage", retention: "device" },
+    schema: z.object({ count: z.number() }).nullable(),
+    defaultValue: { count: 0 },
+    storageReadFailureValue: null,
+    storage: {
+      getItem() {
+        if (unavailable) throw new Error("unavailable");
+        return raw;
+      },
+      setItem(_key, value) {
+        raw = value;
+      },
+      removeItem() {
+        raw = null;
+      },
+    },
+  });
+  const snapshot = store.getState();
+  store.rehydrate();
+  expect(store.getState()).toBe(snapshot);
+  store.setState({ count: 2 });
+  const written = store.getState();
+  store.rehydrate();
+  expect(store.getState()).toBe(written);
+  unavailable = true;
+  store.rehydrate();
+  expect(store.getState()).toBeNull();
+  unavailable = false;
+  raw = "broken";
+  store.rehydrate();
+  expect(store.getState()).toEqual({ count: 0 });
+  raw = null;
+  store.rehydrate();
+  expect(store.getState()).toEqual({ count: 0 });
+});
+
 it("resets registered state, releases its listeners, and leaves disposed stores alone", () => {
   const registered = createStore(() => 1, { register: true });
   const disposed = createStore(() => 2, { register: true });

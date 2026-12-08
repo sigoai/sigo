@@ -1,7 +1,5 @@
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
-import { isRelayId } from "@sigo/relay/contract";
 import type { InboxEntry, TerminalDirectory, TerminalInbox } from "@sigo/terminals/contract";
-import { useState } from "react";
 
 import {
   useBrowserAccountEnvironments,
@@ -262,31 +260,7 @@ export function useComputers(
   return { signedIn, computers };
 }
 
-const FILTER_KEY = "sigo:computer-filter";
-
-function readFilter() {
-  try {
-    const stored = localStorage.getItem(FILTER_KEY);
-    return isRelayId(stored) ? stored : "all";
-  } catch {
-    // Storage unavailable: start from "All computers" on each open.
-    return "all";
-  }
-}
-
-/** "All computers" filter: `"all"` or a computer's environment id, persisted per device. */
-export function useComputerFilter() {
-  const [filter, setFilterState] = useState(readFilter);
-  function setFilter(next: string) {
-    setFilterState(next);
-    try {
-      localStorage.setItem(FILTER_KEY, next);
-    } catch {
-      // Only applies to the current session if storage cannot persist.
-    }
-  }
-  return { filter, setFilter };
-}
+export { useComputerFilter } from "./computer-filter-preference.ts";
 
 /** Computers remaining after filtering; returns all computers if the filtered one is no longer listed (signed out or unlinked). */
 export function visibleComputers(computers: readonly Computer[], filter: string): Computer[] {

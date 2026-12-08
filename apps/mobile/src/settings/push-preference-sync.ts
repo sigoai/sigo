@@ -1,32 +1,4 @@
-import { getItemAsync, setItemAsync } from "expo-secure-store";
-import { z } from "zod";
-
-// Computers not yet synced after changing "Done - notify only when away from computer" (SecureStore; see Storage Data Dictionary).
-// Preferences are stored per computer with push registration, so offline computers miss toggle changes; track them here to backfill on reconnect.
-
-export const PENDING_PREFERENCE_KEY = "sigo.push-preference-pending";
-
-/** Pending computer IDs grouped by service origin. */
-const pendingSchema = z.record(z.string(), z.array(z.string().min(1)));
-type Pending = z.infer<typeof pendingSchema>;
-
-async function readPending(): Promise<Pending> {
-  const stored = await getItemAsync(PENDING_PREFERENCE_KEY).catch(() => null);
-  if (!stored) return {};
-  let json: unknown;
-  try {
-    json = JSON.parse(stored);
-  } catch {
-    // Corrupted storage entry: treat as no pending computers; will be rewritten on next toggle.
-    return {};
-  }
-  const parsed = pendingSchema.safeParse(json);
-  return parsed.success ? parsed.data : {};
-}
-
-async function writePending(pending: Pending): Promise<void> {
-  await setItemAsync(PENDING_PREFERENCE_KEY, JSON.stringify(pending));
-}
+import { pendingPreferenceStore } from "../storage/preferences-storage.ts";
 
 /** Serialize read-modify-write cycles so Settings edits and reconnect backfills do not overwrite each other. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -42,8 +14,8 @@ export function markPreferencePending(
   environmentIds: readonly string[],
 ): Promise<void> {
   return serial(async () => {
-    const pending = await readPending();
-    await writePending({ ...pending, [service.origin]: [...new Set(environmentIds)] });
+    const pending = pendingPreferenceStore.getState();
+    pendingPreferenceStore.setState({ ...pending, [service.origin]: [...new Set(environmentIds)] });
   });
 }
 
@@ -59,7 +31,7 @@ export function flushPreferencePending(
   sync: (environmentIds: readonly string[], signal: AbortSignal) => Promise<boolean>,
 ): Promise<void> {
   return serial(async () => {
-    const pending = await readPending();
+    const pending = pendingPreferenceStore.getState();
     const waiting = pending[service.origin] ?? [];
     const due = waiting.filter((id) => connected.includes(id));
     if (due.length === 0 || signal.aborted) return;
@@ -72,7 +44,7 @@ export function flushPreferencePending(
     } finally {
       // Read-modify-write runs inside serial so no new marks occur concurrently: remove only computers synced in this pass.
       if (synced.size > 0)
-        await writePending({
+        pendingPreferenceStore.setState({
           ...pending,
           [service.origin]: waiting.filter((id) => !synced.has(id)),
         });

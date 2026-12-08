@@ -21,6 +21,7 @@ export interface PersistedStoreOptions<T> {
   schema: z.ZodType<T>;
   storage: SyncKeyValueStorage;
   defaultValue: T;
+  storageReadFailureValue?: T;
   register?: boolean;
   version?: number;
   migrate?: (value: unknown, version: number) => unknown;
@@ -49,10 +50,20 @@ export function createPersistedStore<T>(options: PersistedStoreOptions<T>): Pers
   const { defaultValue, schema, storage, version, migrate } = options;
   const key = options.key.name;
   const decode: (raw: string) => unknown = options.decode ?? JSON.parse;
+  let decodedSnapshot: { raw: string; value: T } | undefined;
   function read(): T {
+    let raw: string | null;
     try {
-      const raw = storage.getItem(key);
-      if (raw === null) return defaultValue;
+      raw = storage.getItem(key);
+    } catch {
+      return options.storageReadFailureValue === undefined
+        ? defaultValue
+        : options.storageReadFailureValue;
+    }
+    if (raw === null) return defaultValue;
+    if (decodedSnapshot?.raw === raw) return decodedSnapshot.value;
+    let value = defaultValue;
+    try {
       const decoded = decode(raw);
       let data = decoded;
       if (version !== undefined) {
@@ -61,11 +72,12 @@ export function createPersistedStore<T>(options: PersistedStoreOptions<T>): Pers
         data = source.version === version ? source.data : migrate?.(source.data, source.version);
       }
       const checked = schema.safeParse(data);
-      return checked.success ? checked.data : defaultValue;
+      if (checked.success) value = checked.data;
     } catch {
-      // Storage can be unavailable, and a stored value or its migration can be malformed.
-      return defaultValue;
+      // The stored value or its migration can be malformed.
     }
+    decodedSnapshot = { raw, value };
+    return value;
   }
   const store = createStore(read, { register: options.register ?? false });
   const rehydrate = () => store.setState(read(), true);
@@ -90,6 +102,7 @@ export function createPersistedStore<T>(options: PersistedStoreOptions<T>): Pers
           : (options.encode?.(state) ?? JSON.stringify(state));
       if (raw === undefined) throw new TypeError("The state has no serialized representation.");
       storage.setItem(key, raw);
+      decodedSnapshot = { raw, value: state };
     });
     store.setState(state, true);
   }
@@ -102,6 +115,7 @@ export function createPersistedStore<T>(options: PersistedStoreOptions<T>): Pers
     rehydrate,
     clear() {
       persist(() => storage.removeItem(key));
+      decodedSnapshot = undefined;
       store.setState(defaultValue, true);
     },
     dispose() {
