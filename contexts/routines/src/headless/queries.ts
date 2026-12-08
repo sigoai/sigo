@@ -58,7 +58,7 @@ export interface BotRoutines {
   readonly checkNow: Mutation<typeof checkConditions, string | undefined>;
   readonly setMuted: Mutation<typeof setBotRoutineMute, boolean>;
   readonly claimProposalUrl: Mutation<typeof claimProposalWebhookUrl, string>;
-  readonly invalidate: () => Promise<void>;
+  readonly invalidate: () => void;
 }
 
 export function useBotRoutines(
@@ -76,37 +76,37 @@ export function useBotRoutines(
     retry: false,
     networkMode: "always",
   } as const;
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKey });
+  const refresh = () => queryClient.invalidateQueries({ queryKey, exact: true });
 
   const create = useMutation({
     ...policy,
     mutationFn: (input: Omit<CreateRoutineRequest, "botId">) =>
       createRoutine(transport, { ...input, botId }),
-    onSuccess: invalidate,
+    onSuccess: refresh,
   });
 
   const update = useMutation({
     ...policy,
     mutationFn: (input: UpdateRoutineRequest) => updateRoutine(transport, input),
-    onSuccess: invalidate,
+    onSuccess: refresh,
   });
 
   const toggle = useMutation({
     ...policy,
     mutationFn: (input: ToggleRoutineRequest) => toggleRoutine(transport, input),
-    onSuccess: invalidate,
+    onSuccess: refresh,
   });
 
   const remove = useMutation({
     ...policy,
     mutationFn: (input: DeleteRoutineRequest) => deleteRoutine(transport, input),
-    onSuccess: invalidate,
+    onSuccess: refresh,
   });
 
   const runNow = useMutation({
     ...policy,
     mutationFn: (routineId: string) => runRoutineNow(transport, { routineId }),
-    onSuccess: invalidate,
+    onSuccess: refresh,
   });
 
   const checkNow = useMutation({
@@ -117,19 +117,19 @@ export function useBotRoutines(
         ...(routineId !== undefined && { routineId }),
         force: true,
       }),
-    onSuccess: invalidate,
+    onSuccess: refresh,
   });
 
   const setMuted = useMutation({
     ...policy,
     mutationFn: (muted: boolean) => setBotRoutineMute(transport, { botId, muted }),
-    onSuccess: invalidate,
+    onSuccess: refresh,
   });
 
   const claimProposalUrl = useMutation({
     ...policy,
     mutationFn: (cardId: string) => claimProposalWebhookUrl(transport, { cardId }),
-    onSuccess: invalidate,
+    onSuccess: refresh,
   });
 
   return {
@@ -144,6 +144,6 @@ export function useBotRoutines(
     checkNow,
     setMuted,
     claimProposalUrl,
-    invalidate,
+    invalidate: () => void refresh(),
   };
 }
