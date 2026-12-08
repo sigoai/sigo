@@ -9,7 +9,7 @@ The Files rail, peek, and file pane ([0081](../design/decisions/0081-files-rail-
 ## Decision
 
 - **Everything below rendering is React-free and shared by all three clients**:
-  - `files/client`: the Files channel client (multiplexing, priorities, cancellation, reconnect), the tree model (loaded nodes, flattened visible rows, merged folder chains, expansion, selection, and scroll anchor per Files root), filter and changed-only projections, prefetch policy, and the offline snapshot logic behind a `FilesSnapshotStore` port.
+  - `files/client`: the Files channel client (multiplexing, priorities, cancellation, reconnect), the tree model (loaded nodes, flattened visible rows, merged folder chains, expansion, selection, and scroll anchor per Files root), filter and changed-only projections, prefetch policy, and the offline snapshot logic behind a `FilesSnapshotCache` port.
   - `files/headless`: React hooks over that model, with no JSX and no DOM or React Native imports.
   - `packages/code-view`: the line model shared by File, Diff, and Changes (line windows, server diff hunks, tokens, selection ranges, "just written" ranges, wrapping rules), Markdown parsing to mdast (`remark-parse` and `remark-gfm`), and a tokenizer that takes an injected Shiki regex engine.
   - Mobile reuses the generalized streaming tunnel from [ADR-0038](./0038-files-context-and-files-channel.md) through its existing Relay connection, so it reaches Files exactly as Web does.
@@ -28,7 +28,7 @@ The Files rail, peek, and file pane ([0081](../design/decisions/0081-files-rail-
 - **Send to terminal** reuses the guarded paste of the terminal data channel ([ADR-0028](./0028-local-terminal-presentation.md)) on every platform. It inserts `<relative path>:<from>-<to>`, never presses Enter, and takes control implicitly on an Observing terminal ([0012](../design/decisions/0012-implicit-take-control.md)).
 - **Caching**:
   - Listings, content, and diffs live in the TanStack Query memory cache on every client, keyed by `(environmentId, rootHandle, path, revision)` and invalidated by `watch` notices. Content is never written to disk on any client. A deleted file keeps its last read version in memory only.
-  - For "Computer offline", each device keeps a tree snapshot per Files root through `FilesSnapshotStore`: loaded folder names, Git marks, and expansion, without contents. The 20 most recent roots are kept, with at most 20,000 rows per root. Snapshots are cleared on sign-out and device revocation. Web and Desktop store it in IndexedDB. Mobile uses the app's existing local store. Both are registered in the Storage Data Dictionary.
+  - For "Computer offline", each device keeps a tree snapshot per Files root through `FilesSnapshotCache`: loaded folder names, Git marks, and expansion, without contents. The 20 most recent roots are kept, with at most 20,000 rows per root. Snapshots are cleared on sign-out and device revocation. Web and Desktop store it in IndexedDB. Mobile uses the app's existing local store. Both are registered in the Storage Data Dictionary.
 - **Prefetch**: on Web and Desktop, hovering a row for 120 ms requests the first metadata frame and the first content window at prefetch priority, and cancels when the pointer leaves. Mobile has no hover. It prefetches the row under a press-in and the selected row's neighbours. Sensitive files are never prefetched.
 
 ## Considered options

@@ -1,3 +1,5 @@
+import { createKeyedStore, createStore, type KeyedStore, type StoreApi } from "@sigo/state";
+
 import type {
   FilesAgentWrite,
   FilesChangesSnapshot,
@@ -17,7 +19,7 @@ import {
   type FilesChangesIndex,
 } from "./files-changes-projection.ts";
 import { buildFilteredTree, type FilteredTreeNode } from "./files-filter-projection.ts";
-import { buildFilesRootSnapshot, type FilesRootSnapshot } from "./files-snapshot-store.ts";
+import { buildFilesRootSnapshot, type FilesRootSnapshot } from "./files-snapshot-cache.ts";
 
 // React-free, platform-agnostic Files tree state model (ADR-0039, SIGO-420):
 // owns loaded directory nodes, flattened visible rows (with skeleton placeholders for loading folders),
@@ -167,23 +169,33 @@ interface MutableRootState {
 const SKELETON_WIDTHS: readonly number[] = [96, 132, 74];
 const EMPTY_AGENT_WRITES: ReadonlyMap<string, FilesAgentWrite> = new Map();
 
+function sameAgentWrite(left: FilesAgentWrite | undefined, right: FilesAgentWrite): boolean {
+  return (
+    left?.path === right.path &&
+    left.agentName === right.agentName &&
+    left.updatedAt === right.updatedAt &&
+    left.expiresAt === right.expiresAt
+  );
+}
+
+function indexAgentWrites(
+  previous: ReadonlyMap<string, FilesAgentWrite>,
+  writes: readonly FilesAgentWrite[],
+): Map<string, FilesAgentWrite> {
+  return new Map(
+    writes.map((write) => {
+      const old = previous.get(write.path);
+      return [write.path, old && sameAgentWrite(old, write) ? old : write];
+    }),
+  );
+}
+
 function sameAgentWrites(
   prev: ReadonlyMap<string, FilesAgentWrite>,
   next: readonly FilesAgentWrite[],
 ): boolean {
   if (prev.size !== next.length) return false;
-  for (const item of next) {
-    const existing = prev.get(item.path);
-    if (
-      !existing ||
-      existing.agentName !== item.agentName ||
-      existing.updatedAt !== item.updatedAt ||
-      existing.expiresAt !== item.expiresAt
-    ) {
-      return false;
-    }
-  }
-  return true;
+  return next.every((item) => sameAgentWrite(prev.get(item.path), item));
 }
 
 function appendSkeletons(rows: FilesTreeRow[], parentPath: string, level: number): void {
@@ -199,7 +211,77 @@ function appendSkeletons(rows: FilesTreeRow[], parentPath: string, level: number
   }
 }
 
+function sameList<T>(
+  left: readonly T[] | undefined,
+  right: readonly T[] | undefined,
+  equal: (left: T, right: T) => boolean = Object.is,
+): boolean {
+  return (
+    left === right ||
+    Boolean(
+      left &&
+      right &&
+      left.length === right.length &&
+      left.every((item, index) => {
+        const next = right[index];
+        return next !== undefined && equal(item, next);
+      }),
+    )
+  );
+}
+
+function sameEntry(left: FilesDirEntry, right: FilesDirEntry): boolean {
+  return (
+    left === right ||
+    (left.name === right.name &&
+      left.path === right.path &&
+      left.kind === right.kind &&
+      left.size === right.size &&
+      left.ignored === right.ignored &&
+      sameList(left.chain, right.chain))
+  );
+}
+
+function sameTreeRow(left: FilesTreeRow, right: FilesTreeRow): boolean {
+  if (
+    left.key !== right.key ||
+    left.level !== right.level ||
+    left.parentPath !== right.parentPath
+  ) {
+    return false;
+  }
+  if (left.kind === "entry" && right.kind === "entry") {
+    return (
+      sameEntry(left.entry, right.entry) &&
+      left.selected === right.selected &&
+      left.expanded === right.expanded &&
+      left.focused === right.focused &&
+      left.loading === right.loading &&
+      left.changeStatus === right.changeStatus &&
+      left.containsChanges === right.containsChanges &&
+      left.agentWrite === right.agentWrite &&
+      sameList(left.matchSpans, right.matchSpans, (a, b) => a[0] === b[0] && a[1] === b[1])
+    );
+  }
+  if (left.kind === "skeleton" && right.kind === "skeleton") return left.width === right.width;
+  if (left.kind === "error" && right.kind === "error") return left.message === right.message;
+  return (
+    left.kind === "truncated" &&
+    right.kind === "truncated" &&
+    left.count === right.count &&
+    left.total === right.total &&
+    left.reason === right.reason
+  );
+}
+
+export interface FilesTreeStoreState extends FilesTreeSnapshot {
+  readonly rowKeys: readonly string[];
+  readonly directoryVersion: number;
+}
+
 export interface FilesTreeModel {
+  readonly store: Pick<StoreApi<FilesTreeStoreState>, "getState" | "getInitialState" | "subscribe">;
+  readonly rows: KeyedStore<string, FilesTreeRow>;
   setFocusedRoot(
     rootKey: string,
     root: FilesRootInfo,
@@ -267,7 +349,7 @@ export interface FilesTreeModel {
 
 export function createFilesTreeModel(): FilesTreeModel {
   const roots = new Map<string, MutableRootState>();
-  const listeners = new Set<() => void>();
+  const rowStore = createKeyedStore<string, FilesTreeRow>({ equals: Object.is });
 
   let activeRootKey: string | null = null;
   let followedRootKey: string | null = null;
@@ -280,11 +362,48 @@ export function createFilesTreeModel(): FilesTreeModel {
   let pendingRootKey: string | null = null;
   let pendingMeta: FilesRootDisplayMeta | undefined;
   let rootError: string | null = null;
-  let cachedSnapshot: FilesTreeSnapshot | undefined;
+  let directoryVersion = 0;
+  const store = createStore<FilesTreeStoreState>(() => ({
+    ...buildSnapshot(),
+    rowKeys: [],
+    directoryVersion,
+  }));
 
   function emit(): void {
-    cachedSnapshot = undefined;
-    for (const listener of listeners) listener();
+    const previous = store.getState();
+    const snapshot = buildSnapshot();
+    const rows = snapshot.rows.map((row) => {
+      const old = rowStore.get(row.key);
+      return old && sameTreeRow(old, row) ? old : row;
+    });
+    const unchangedRows = sameList(previous.rows, rows);
+    const rowKeys = rows.map((row) => row.key);
+    const sameKeys = sameList(previous.rowKeys, rowKeys);
+    rowStore.batch(() => {
+      if (!sameKeys) {
+        const visibleKeys = new Set(rowKeys);
+        for (const key of previous.rowKeys) {
+          if (!visibleKeys.has(key)) rowStore.delete(key);
+        }
+      }
+      if (!unchangedRows) {
+        for (const row of rows) rowStore.set(row.key, row);
+      }
+      store.setState(
+        {
+          ...snapshot,
+          directoryVersion,
+          rows: unchangedRows ? previous.rows : rows,
+          rowKeys: sameKeys ? previous.rowKeys : rowKeys,
+          expandedPaths:
+            previous.expandedPaths.size === snapshot.expandedPaths.size &&
+            [...snapshot.expandedPaths].every((path) => previous.expandedPaths.has(path))
+              ? previous.expandedPaths
+              : snapshot.expandedPaths,
+        },
+        true,
+      );
+    });
   }
 
   function activeState(): MutableRootState | undefined {
@@ -628,8 +747,7 @@ export function createFilesTreeModel(): FilesTreeModel {
   }
 
   function getSnapshot(): FilesTreeSnapshot {
-    cachedSnapshot ??= buildSnapshot();
-    return cachedSnapshot;
+    return store.getState();
   }
 
   function entryRows(): readonly Extract<FilesTreeRow, { kind: "entry" }>[] {
@@ -639,6 +757,8 @@ export function createFilesTreeModel(): FilesTreeModel {
   }
 
   return {
+    store,
+    rows: rowStore,
     setFocusedRoot(rootKey, root, meta, options): void {
       followedRootKey = rootKey;
       pendingRootKey = null;
@@ -784,6 +904,7 @@ export function createFilesTreeModel(): FilesTreeModel {
     },
 
     hydrateRootSnapshot(snapshot, options): void {
+      directoryVersion += 1;
       const directories = new Map<string, DirectoryLoadState>();
       for (const dir of snapshot.directories) {
         directories.set(dir.path, {
@@ -884,6 +1005,7 @@ export function createFilesTreeModel(): FilesTreeModel {
     setDirLoaded(rootKey, dirPath, entries, truncated): void {
       const state = roots.get(rootKey);
       if (!state) return;
+      directoryVersion += 1;
       state.directories.set(dirPath, { status: "loaded", entries, truncated });
       if (dirPath === "" && state.focusedPath === null && entries.length > 0) {
         const first = entries[0];
@@ -902,6 +1024,7 @@ export function createFilesTreeModel(): FilesTreeModel {
     evictDir(rootKey, dirPath): void {
       const state = roots.get(rootKey);
       if (!state || !state.directories.has(dirPath)) return;
+      directoryVersion += 1;
       state.directories.delete(dirPath);
       state.expanded.delete(dirPath);
       emit();
@@ -986,7 +1109,7 @@ export function createFilesTreeModel(): FilesTreeModel {
       const state = roots.get(rootKey);
       if (!state) return;
       if (sameAgentWrites(state.agentWrites, writes)) return;
-      state.agentWrites = new Map(writes.map((item) => [item.path, item]));
+      state.agentWrites = indexAgentWrites(state.agentWrites, writes);
       emit();
     },
 
@@ -995,7 +1118,7 @@ export function createFilesTreeModel(): FilesTreeModel {
       for (const state of roots.values()) {
         if (state.info.handle !== rootHandle) continue;
         if (sameAgentWrites(state.agentWrites, writes)) continue;
-        state.agentWrites = new Map(writes.map((item) => [item.path, item]));
+        state.agentWrites = indexAgentWrites(state.agentWrites, writes);
         changed = true;
       }
       if (changed) emit();
@@ -1231,12 +1354,12 @@ export function createFilesTreeModel(): FilesTreeModel {
       if (isFilterNarrowing()) {
         if (state.filterScrollOffset === clamped) return;
         state.filterScrollOffset = clamped;
-        emit();
+        store.setState({ scrollOffset: clamped });
         return;
       }
       if (state.scrollOffset === clamped) return;
       state.scrollOffset = clamped;
-      emit();
+      store.setState({ scrollOffset: clamped });
     },
 
     moveFocus(direction): string | null {
@@ -1334,11 +1457,6 @@ export function createFilesTreeModel(): FilesTreeModel {
 
     getSnapshot,
 
-    subscribe(listener): () => void {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: store.subscribe,
   };
 }

@@ -170,7 +170,8 @@ test.describe("File pane in shared layout (SIGO-432)", () => {
       const rail1 = page1.locator('[data-slot="files-rail"]');
       await expect(rail1).toBeVisible();
       await expect(rail1.locator('[data-files-path="README.md"]')).toBeVisible({ timeout: 10_000 });
-      await expect(page2.locator('[data-slot="files-rail"]')).toHaveCount(0);
+      await expect(page2.getByRole("button", { name: "Show files" })).toBeVisible();
+      await expect(page2.getByRole("tree", { name: /files$/ })).toHaveCount(0);
 
       // 1. Trigger: "Open as pane" button in Peek header (on README.md).
       await rail1.locator('[data-files-path="README.md"]').click();

@@ -1,3 +1,4 @@
+import { createStore, type StoreApi } from "@sigo/state";
 import type { TerminalReference } from "@sigo/terminals/contract";
 
 import {
@@ -141,6 +142,7 @@ export interface FilesChannelClientOptions {
 
 export interface FilesWatchOptions {
   readonly signal?: AbortSignal | undefined;
+  readonly onReconnect?: (() => void) | undefined;
 }
 
 export interface FilesOpenFileRootTarget {
@@ -167,7 +169,17 @@ export type FilesTerminalResolveReply =
       readonly matchedLiteral?: boolean | undefined;
     };
 
+export interface FilesChannelStoreState extends FilesChannelState {
+  readonly watchingRoots: ReadonlySet<string>;
+}
+
 export interface FilesChannelClient {
+  readonly store?: Pick<
+    StoreApi<FilesChannelStoreState>,
+    "getState" | "getInitialState" | "subscribe"
+  >;
+  isWatchingRoot?(root: string): boolean;
+
   openRoot(reference: TerminalReference, options?: FilesRequestOptions): Promise<FilesRootInfo>;
   /** Resolve an absolute file path on a target core into an opaque Files root handle and canonical relative path (SIGO-432). */
   openRootForFile?(
@@ -276,6 +288,8 @@ interface ActiveWatch {
   readonly root: string;
   readonly onEvent?: ((event: FilesWatchEvent) => void) | undefined;
   readonly onSnapshot?: ((snapshot: FilesChangesSnapshot) => void) | undefined;
+  acknowledged: boolean;
+  readonly onReconnect?: (() => void) | undefined;
   sentOnWire: boolean;
   settled: boolean;
   disposed: boolean;
@@ -291,7 +305,11 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
   const reconnectMaxMs = options.reconnectMaxDelayMs ?? 5_000;
 
   let negotiatedMax = configuredMax;
-  let state: FilesChannelState = { status: "idle", endReason: undefined };
+  const store = createStore<FilesChannelStoreState>(() => ({
+    status: "idle",
+    endReason: undefined,
+    watchingRoots: new Set(),
+  }));
   let transport: FilesClientTransport | undefined;
   let ready = false;
   let disposed = false;
@@ -300,7 +318,6 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
   let nextId = 1;
   let connectionSeq = 0;
 
-  const listeners = new Set<() => void>();
   const inFlight = new Map<number, QueuedOp>();
   const queue: QueuedOp[] = [];
   const activeWatches = new Set<ActiveWatch>();
@@ -340,9 +357,23 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
   }
 
   function setState(next: FilesChannelState): void {
+    const state = store.getState();
     if (state.status === next.status && state.endReason === next.endReason) return;
-    state = next;
-    for (const listener of listeners) listener();
+    store.setState({
+      ...next,
+      ...(next.status !== "open" && state.watchingRoots.size > 0 && { watchingRoots: new Set() }),
+    });
+  }
+
+  function syncWatchingRoots(): void {
+    const roots = new Set<string>();
+    for (const watch of activeWatches) {
+      if (watch.op === "watch" && watch.acknowledged) roots.add(watch.root);
+    }
+    const previous = store.getState().watchingRoots;
+    if (roots.size !== previous.size || [...roots].some((root) => !previous.has(root))) {
+      store.setState({ watchingRoots: roots });
+    }
   }
 
   function insertQueued(op: QueuedOp): void {
@@ -454,11 +485,11 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
     failInFlight("disconnected", "Files channel disconnected.");
 
     if (disposed) {
-      setState({ status: "closed", endReason: state.endReason });
+      setState({ status: "closed", endReason: store.getState().endReason });
       return;
     }
 
-    const endReason = state.endReason;
+    const endReason = store.getState().endReason;
     if (endReason === "access_revoked" || endReason === "protocol_error") {
       failQueue("disconnected", `Files channel ended (${endReason}).`);
       failWatches("disconnected", `Files channel ended (${endReason}).`);
@@ -470,6 +501,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
     watchesByWireId.clear();
     for (const watch of activeWatches) {
       watch.sentOnWire = false;
+      watch.acknowledged = false;
       watch.wireId = nextId++;
     }
 
@@ -520,14 +552,19 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
     }
 
     if (header.op === "end") {
-      setState({ status: state.status, endReason: header.reason });
+      setState({ status: store.getState().status, endReason: header.reason });
       options.onEnd?.(header.reason);
       return;
     }
 
     if (header.op === "watch.ok" || header.op === "changes.watch.ok") {
       const watch = watchesByWireId.get(header.id);
-      if (watch && !watch.disposed && !watch.settled && watch.resolveInitial) {
+      if (!watch || watch.disposed || watch.acknowledged) return;
+      watch.acknowledged = true;
+      syncWatchingRoots();
+      if (watch.settled) {
+        watch.onReconnect?.();
+      } else if (watch.resolveInitial) {
         watch.settled = true;
         const resolve = watch.resolveInitial;
         watch.resolveInitial = undefined;
@@ -570,6 +607,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
         activeWatches.delete(watchForError);
         watchForError.disposed = true;
         watchForError.cleanupAbort();
+        syncWatchingRoots();
         if (!watchForError.settled && watchForError.rejectInitial) {
           watchForError.settled = true;
           const reject = watchForError.rejectInitial;
@@ -800,7 +838,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
   }
 
   function ensureConnected(): void {
-    if (disposed || transport || state.status === "connecting") return;
+    if (disposed || transport || store.getState().status === "connecting") return;
     clearReconnectTimer();
     const seq = ++connectionSeq;
     ready = false;
@@ -850,7 +888,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
       resolve: (value: TResult) => void,
     ) => Pick<QueuedOp, "resolve" | "stream" | "diffStream" | "searchStream">,
   ): Promise<TResult> {
-    if (disposed || state.status === "closed") {
+    if (disposed || store.getState().status === "closed") {
       return Promise.reject(
         new FilesClientError("disconnected", "Files channel client is closed."),
       );
@@ -932,7 +970,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
     },
     watchOptions?: FilesWatchOptions,
   ): Promise<() => void> {
-    if (disposed || state.status === "closed") {
+    if (disposed || store.getState().status === "closed") {
       return Promise.reject(
         new FilesClientError("disconnected", "Files channel client is closed."),
       );
@@ -951,6 +989,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
         watch.cleanupAbort();
         activeWatches.delete(watch);
         watchesByWireId.delete(watch.wireId);
+        syncWatchingRoots();
         if (watch.sentOnWire && ready && transport) {
           try {
             transport.send(encodeFilesFrame({ id: 0, op: "cancel", targetId: watch.wireId }));
@@ -978,6 +1017,8 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
         root,
         ...(handlers.onEvent ? { onEvent: handlers.onEvent } : {}),
         ...(handlers.onSnapshot ? { onSnapshot: handlers.onSnapshot } : {}),
+        acknowledged: false,
+        onReconnect: watchOptions?.onReconnect,
         sentOnWire: false,
         settled: false,
         disposed: false,
@@ -1199,16 +1240,10 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
       };
     },
 
-    getState(): FilesChannelState {
-      return state;
-    },
-
-    subscribe(listener): () => void {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    store,
+    isWatchingRoot: (root) => store.getState().watchingRoots.has(root),
+    getState: store.getState,
+    subscribe: store.subscribe,
 
     dispose(): void {
       if (disposed) return;
@@ -1222,7 +1257,8 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
       failInFlight("disconnected", "Files channel client disposed.");
       failQueue("disconnected", "Files channel client disposed.");
       failWatches("disconnected", "Files channel client disposed.");
-      setState({ status: "closed", endReason: state.endReason });
+      setState({ status: "closed", endReason: store.getState().endReason });
+      store.dispose();
     },
   };
 }

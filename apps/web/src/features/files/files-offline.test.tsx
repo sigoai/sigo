@@ -1,7 +1,7 @@
 import {
   buildFilesRootSnapshot,
   createFilesTreeModel,
-  createMemoryFilesSnapshotStore,
+  createMemoryFilesSnapshotCache,
   type FilesChannelClient,
   type FilesChannelState,
   type FilesDirListReply,
@@ -19,7 +19,7 @@ import { FilesRail } from "./files-rail.tsx";
 import {
   clearAllFilesSnapshots,
   clearEnvironmentFilesSnapshots,
-  setBrowserFilesSnapshotStoreForTests,
+  setBrowserFilesSnapshotCacheForTests,
 } from "./files-snapshot-idb.ts";
 
 // Mock only the channel registry so we can inject a controllable FilesChannelClient at the transport seam.
@@ -39,7 +39,7 @@ afterEach(() => {
     clearFocusedTerminal(lastPublishedTerminal);
     lastPublishedTerminal = undefined;
   }
-  setBrowserFilesSnapshotStoreForTests(undefined);
+  setBrowserFilesSnapshotCacheForTests(undefined);
   activeChannelClient = undefined;
 });
 
@@ -135,8 +135,8 @@ function createControllableChannel(options: {
 describe("FilesRail offline last-known tree & auto-refresh", () => {
   test("keeps last known tree & Git marks when offline, blocks file opens with zero requests + explanation, and auto-refreshes on reconnect", async () => {
     const envId = "env-offline-1";
-    const store = createMemoryFilesSnapshotStore({ now: () => 1_700_000_000_000 });
-    setBrowserFilesSnapshotStoreForTests(store);
+    const store = createMemoryFilesSnapshotCache({ now: () => 1_700_000_000_000 });
+    setBrowserFilesSnapshotCacheForTests(store);
 
     let generation = 1;
     const channel = createControllableChannel({
@@ -312,7 +312,7 @@ describe("FilesRail offline last-known tree & auto-refresh", () => {
   test("hydrates last saved snapshot when mounted directly while offline and clears immediately on sign-out/revocation", async () => {
     const envId = "env-offline-hydrate";
     const fourMinAgo = Date.now() - 4 * 60_000;
-    const store = createMemoryFilesSnapshotStore();
+    const store = createMemoryFilesSnapshotCache();
     await store.save(
       buildFilesRootSnapshot({
         rootKey: `${envId}:old-handle`,
@@ -348,7 +348,7 @@ describe("FilesRail offline last-known tree & auto-refresh", () => {
         savedAt: fourMinAgo,
       }),
     );
-    setBrowserFilesSnapshotStoreForTests(store);
+    setBrowserFilesSnapshotCacheForTests(store);
 
     const channel = createControllableChannel({
       rootFactory: () => {

@@ -11,11 +11,11 @@ import { signOut } from "../account/account-api.ts";
 import {
   clearAllFilesSnapshots,
   clearEnvironmentFilesSnapshots,
-  createIndexedDbFilesSnapshotStore,
+  createIndexedDbFilesSnapshotCache,
   FILES_SNAPSHOT_IDB_NAME,
   FILES_SNAPSHOT_IDB_STORE,
   FILES_SNAPSHOT_IDB_VERSION,
-  setBrowserFilesSnapshotStoreForTests,
+  setBrowserFilesSnapshotCacheForTests,
   subscribeFilesSnapshotsCleared,
 } from "./files-snapshot-idb.ts";
 
@@ -285,11 +285,11 @@ function makeSnapshot(
   });
 }
 
-describe("IndexedDB FilesSnapshotStore", () => {
+describe("IndexedDB FilesSnapshotCache", () => {
   test("creates schema with rootKey keyPath and indexes, enforces zero content fields, 20-root LRU, and 20,000-row cap", async () => {
     const fakeIdb = new FakeIDBFactory();
     let clock = 1_000;
-    const store = createIndexedDbFilesSnapshotStore({
+    const store = createIndexedDbFilesSnapshotCache({
       dbName: FILES_SNAPSHOT_IDB_NAME,
       now: () => ++clock,
       idb: fakeIdb as unknown as IDBFactory,
@@ -350,11 +350,11 @@ describe("IndexedDB FilesSnapshotStore", () => {
   test("clearEnvironment deletes only that environment and clearAll clears everything while notifying subscribers", async () => {
     const fakeIdb = new FakeIDBFactory();
     let clock = 5_000;
-    const store = createIndexedDbFilesSnapshotStore({
+    const store = createIndexedDbFilesSnapshotCache({
       now: () => ++clock,
       idb: fakeIdb as unknown as IDBFactory,
     });
-    setBrowserFilesSnapshotStoreForTests(store);
+    setBrowserFilesSnapshotCacheForTests(store);
 
     const events: (string | null)[] = [];
     const unsubscribe = subscribeFilesSnapshotsCleared((envId) => events.push(envId));
@@ -381,7 +381,7 @@ describe("IndexedDB FilesSnapshotStore", () => {
       expect(events).toEqual(["env-a", null]);
     } finally {
       unsubscribe();
-      setBrowserFilesSnapshotStoreForTests(undefined);
+      setBrowserFilesSnapshotCacheForTests(undefined);
     }
   });
 
@@ -395,22 +395,22 @@ describe("IndexedDB FilesSnapshotStore", () => {
       clearEnvironment: vi.fn().mockRejectedValue(new Error("IDB disabled")),
       clearAll: vi.fn().mockRejectedValue(new Error("IDB disabled")),
     };
-    setBrowserFilesSnapshotStoreForTests(failingStore);
+    setBrowserFilesSnapshotCacheForTests(failingStore);
     try {
       await expect(clearAllFilesSnapshots()).resolves.toBeUndefined();
       await expect(clearEnvironmentFilesSnapshots("env-x")).resolves.toBeUndefined();
     } finally {
-      setBrowserFilesSnapshotStoreForTests(undefined);
+      setBrowserFilesSnapshotCacheForTests(undefined);
     }
   });
 
   test("account signOut clears all persisted Files snapshots immediately", async () => {
     const fakeIdb = new FakeIDBFactory();
-    const store = createIndexedDbFilesSnapshotStore({
+    const store = createIndexedDbFilesSnapshotCache({
       now: () => 10_000,
       idb: fakeIdb as unknown as IDBFactory,
     });
-    setBrowserFilesSnapshotStoreForTests(store);
+    setBrowserFilesSnapshotCacheForTests(store);
     await store.save(makeSnapshot("env-signout", "h1", 10_000));
     expect(fakeIdb.rawRecords.size).toBe(1);
 
@@ -422,7 +422,7 @@ describe("IndexedDB FilesSnapshotStore", () => {
       expect(fakeIdb.rawRecords.size).toBe(0);
     } finally {
       fetchSpy.mockRestore();
-      setBrowserFilesSnapshotStoreForTests(undefined);
+      setBrowserFilesSnapshotCacheForTests(undefined);
     }
   });
 });

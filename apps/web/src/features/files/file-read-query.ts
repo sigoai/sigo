@@ -1,5 +1,6 @@
 import {
   FilesClientError,
+  filesEnvironmentKey,
   filesReadAllKey,
   filesReadFilePrefixKey,
   filesReadPreviewQueryKey,
@@ -194,48 +195,40 @@ export function formatRelativeAge(timestampMs: number, nowMs = Date.now()): stri
   return `${diffDay} d ago`;
 }
 
-// Memory-only last-read retention per QueryClient (never persisted to disk, never stores sensitive files).
-const lastReadByClient = new WeakMap<QueryClient, Map<string, FileReadDocument>>();
+const LAST_READ_LIMIT = 100;
 
-function lastReadKey(environmentId: string, rootHandle: string, path: string): string {
-  return `${environmentId}\0${rootHandle}\0${path}`;
+function lastReadKey(environmentKey: string, rootHandle: string, path: string) {
+  return filesEnvironmentKey(environmentKey, "last-read", rootHandle, path);
 }
 
-function lastReadMap(queryClient: QueryClient): Map<string, FileReadDocument> {
-  let map = lastReadByClient.get(queryClient);
-  if (!map) {
-    map = new Map();
-    lastReadByClient.set(queryClient, map);
-  }
-  return map;
-}
-
+/** Retain the last ordinary read through revision changes and deletions, within the Environment scope. */
 export function recordLastReadFile(
   queryClient: QueryClient,
-  environmentId: string,
+  environmentKey: string,
   rootHandle: string,
   path: string,
   doc: FileReadDocument,
 ): void {
   if (doc.meta.sensitive || isSensitiveFilePath(path)) return;
-  const map = lastReadMap(queryClient);
-  // Keep memory bounded (LRU-style eviction above 100 entries).
-  const key = lastReadKey(environmentId, rootHandle, path);
-  map.delete(key);
-  map.set(key, doc);
-  if (map.size > 100) {
-    const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
+  queryClient.setQueryData(lastReadKey(environmentKey, rootHandle, path), doc);
+  const retained = queryClient.getQueryCache().findAll({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === "environment" && queryKey[2] === "files" && queryKey[3] === "last-read",
+  });
+  if (retained.length <= LAST_READ_LIMIT) return;
+  retained.sort((left, right) => left.state.dataUpdatedAt - right.state.dataUpdatedAt);
+  for (const entry of retained.slice(0, retained.length - LAST_READ_LIMIT)) {
+    queryClient.removeQueries({ queryKey: entry.queryKey, exact: true });
   }
 }
 
 export function getLastReadFile(
   queryClient: QueryClient,
-  environmentId: string,
+  environmentKey: string,
   rootHandle: string,
   path: string,
 ): FileReadDocument | undefined {
-  return lastReadMap(queryClient).get(lastReadKey(environmentId, rootHandle, path));
+  return queryClient.getQueryData<FileReadDocument>(lastReadKey(environmentKey, rootHandle, path));
 }
 
 /**
@@ -244,21 +237,21 @@ export function getLastReadFile(
  */
 export function markFileGoneInCache(
   queryClient: QueryClient,
-  environmentId: string,
+  environmentKey: string,
   rootHandle: string,
   path: string,
   deletedAt = Date.now(),
 ): FileReadDocument | undefined {
-  const previous = getLastReadFile(queryClient, environmentId, rootHandle, path);
+  const previous = getLastReadFile(queryClient, environmentKey, rootHandle, path);
   if (!previous) return undefined;
   const goneDoc: FileReadDocument = {
     ...previous,
     gone: true,
     deletedAt,
   };
-  recordLastReadFile(queryClient, environmentId, rootHandle, path, goneDoc);
+  recordLastReadFile(queryClient, environmentKey, rootHandle, path, goneDoc);
   queryClient.setQueriesData<FileReadDocument>(
-    { queryKey: filesReadFilePrefixKey(environmentId, rootHandle, path) },
+    { queryKey: filesReadFilePrefixKey(environmentKey, rootHandle, path) },
     (existing) => (existing ? { ...existing, gone: true, deletedAt } : goneDoc),
   );
   return goneDoc;
@@ -278,7 +271,7 @@ export async function prefetchFilePreview(
 ): Promise<void> {
   if (isSensitiveFilePath(target.path)) return;
   const key = filesReadQueryKey(
-    target.environmentId,
+    target.environmentKey,
     target.rootHandle,
     target.path,
     target.revision,
@@ -296,11 +289,11 @@ export async function prefetchFilePreview(
   if (!reply.partial) {
     const doc = decodeFileReadReply(reply);
     queryClient.setQueryData(key, doc);
-    recordLastReadFile(queryClient, target.environmentId, target.rootHandle, target.path, doc);
+    recordLastReadFile(queryClient, target.environmentKey, target.rootHandle, target.path, doc);
   } else {
     queryClient.setQueryData(
       filesReadPreviewQueryKey(
-        target.environmentId,
+        target.environmentKey,
         target.rootHandle,
         target.path,
         target.revision,
@@ -313,7 +306,7 @@ export async function prefetchFilePreview(
 export interface UseFileReadOptions {
   readonly enabled: boolean;
   readonly client: FilesChannelClient | undefined;
-  readonly environmentId: string;
+  readonly environmentKey: string;
   readonly rootHandle: string;
   readonly path: string;
   readonly revision: number;
@@ -333,10 +326,18 @@ interface SensitiveReadState {
  * deleted-file (`gone`) memory retention, and strict zero-cache isolation for sensitive files.
  */
 export function useFileRead(options: UseFileReadOptions): FileReadViewState {
-  const { enabled, client, environmentId, rootHandle, path, revision, priority = "peek" } = options;
+  const {
+    enabled,
+    client,
+    environmentKey,
+    rootHandle,
+    path,
+    revision,
+    priority = "peek",
+  } = options;
   const queryClient = useQueryClient();
   const sensitive = isSensitiveFilePath(path);
-  const requestKey = `${environmentId}\0${rootHandle}\0${path}\0${revision}`;
+  const requestKey = `${environmentKey}\0${rootHandle}\0${path}\0${revision}`;
 
   // Streaming first-frame metadata (populated on `file.read.meta` before chunks finish).
   const [streamedMeta, setStreamedMeta] = useState<{
@@ -413,7 +414,7 @@ export function useFileRead(options: UseFileReadOptions): FileReadViewState {
     };
 
     load();
-    const unsubscribe = subscribeFilePathChanged(environmentId, rootHandle, path, (change) => {
+    const unsubscribe = subscribeFilePathChanged(environmentKey, rootHandle, path, (change) => {
       if (disposed) return;
       if (change.kind === "delete") {
         activeController?.abort();
@@ -428,23 +429,25 @@ export function useFileRead(options: UseFileReadOptions): FileReadViewState {
       unsubscribe();
       activeController?.abort();
     };
-  }, [enabled, client, sensitive, environmentId, rootHandle, path, requestKey, priority]);
+  }, [enabled, client, sensitive, environmentKey, rootHandle, path, requestKey, priority]);
 
   const queryKey = sensitive
-    ? (["files", "ephemeral-disabled"] as const)
-    : filesReadQueryKey(environmentId, rootHandle, path, revision);
+    ? filesEnvironmentKey(environmentKey, "ephemeral-read" as const)
+    : filesReadQueryKey(environmentKey, rootHandle, path, revision);
   const previewMeta = !sensitive
     ? queryClient.getQueryData<FilesFileReadMeta>(
-        filesReadPreviewQueryKey(environmentId, rootHandle, path, revision),
+        filesReadPreviewQueryKey(environmentKey, rootHandle, path, revision),
       )
     : undefined;
 
   const query = useQuery<FileReadDocument, FilesClientError>({
     queryKey,
     enabled: enabled && Boolean(client) && !sensitive && rootHandle.length > 0 && path.length > 0,
-    staleTime: 60_000,
+    staleTime: () => (client?.isWatchingRoot?.(rootHandle) ? Infinity : 60_000),
     gcTime: sensitive ? 0 : 5 * 60_000,
     retry: false,
+    refetchOnWindowFocus: () => !client?.isWatchingRoot?.(rootHandle),
+    refetchOnReconnect: () => !client?.isWatchingRoot?.(rootHandle),
     queryFn: async ({ signal }) => {
       if (!client) {
         throw new FilesClientError("disconnected", "Files channel is not connected.");
@@ -460,19 +463,25 @@ export function useFileRead(options: UseFileReadOptions): FileReadViewState {
             }
           },
         });
+        if (reply.meta.sensitive) {
+          throw new FilesClientError(
+            "sensitive_prefetch_denied",
+            "This file requires an uncached read.",
+          );
+        }
         const doc = decodeFileReadReply(reply);
-        recordLastReadFile(queryClient, environmentId, rootHandle, path, doc);
+        recordLastReadFile(queryClient, environmentKey, rootHandle, path, doc);
         return doc;
       } catch (error) {
         if (error instanceof FilesClientError && error.code === "not_found") {
-          const previous = getLastReadFile(queryClient, environmentId, rootHandle, path);
+          const previous = getLastReadFile(queryClient, environmentKey, rootHandle, path);
           if (previous) {
             const goneDoc: FileReadDocument = {
               ...previous,
               gone: true,
               deletedAt: previous.deletedAt ?? Date.now(),
             };
-            recordLastReadFile(queryClient, environmentId, rootHandle, path, goneDoc);
+            recordLastReadFile(queryClient, environmentKey, rootHandle, path, goneDoc);
             return goneDoc;
           }
         }
