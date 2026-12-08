@@ -1,5 +1,6 @@
 import { trustedDevicesSchema, type AccessPolicy } from "@sigo/access/contract";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { trustedAccessQueryOptions, useAccessMutation } from "@sigo/access/headless";
+import { useQuery } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 
 import { loadDeviceKey } from "../environment/device-key.ts";
@@ -41,13 +42,15 @@ async function readNewDevices(client: EnvironmentClient, signal: AbortSignal) {
  */
 export function useNewDevices(enabled: boolean) {
   const { client } = useWorkbench();
-  return useQuery({
-    queryKey: ["new-devices", environmentKey(client.target)],
-    queryFn: ({ signal }) => readNewDevices(client, signal),
-    enabled,
-    retry: false,
-    refetchInterval: NOTICE_REFRESH_MS,
-  });
+  return useQuery(
+    trustedAccessQueryOptions(
+      { kind: "environment", key: environmentKey(client.target) },
+      "notices",
+      (signal) => readNewDevices(client, signal),
+      NOTICE_REFRESH_MS,
+      enabled,
+    ),
+  );
 }
 
 async function act(
@@ -75,33 +78,12 @@ async function changePolicy(client: EnvironmentClient, policy: AccessPolicy) {
 
 /** "That's me", revoke, approve, deny, and the "New-device approval" toggle in device lists and notices. */
 export function useDeviceActions() {
-  const client = useQueryClient();
   const computer = useWorkbench().client;
-  function refresh() {
-    return Promise.all([
-      client.invalidateQueries({ queryKey: ["environment", "devices"] }),
-      client.invalidateQueries({ queryKey: ["new-devices"] }),
-    ]);
-  }
-  const confirm = useMutation({
-    mutationFn: (deviceId: string) => act(computer, "confirm", deviceId),
-    onSettled: refresh,
-  });
-  const revoke = useMutation({
-    mutationFn: (deviceId: string) => act(computer, "revoke", deviceId),
-    onSettled: refresh,
-  });
-  const approve = useMutation({
-    mutationFn: (deviceId: string) => act(computer, "approve", deviceId),
-    onSettled: refresh,
-  });
-  const deny = useMutation({
-    mutationFn: (deviceId: string) => act(computer, "deny", deviceId),
-    onSettled: refresh,
-  });
-  const policy = useMutation({
-    mutationFn: (policy: AccessPolicy) => changePolicy(computer, policy),
-    onSettled: refresh,
-  });
+  const scope = { kind: "environment", key: environmentKey(computer.target) } as const;
+  const confirm = useAccessMutation(scope, (id: string) => act(computer, "confirm", id));
+  const revoke = useAccessMutation(scope, (id: string) => act(computer, "revoke", id));
+  const approve = useAccessMutation(scope, (id: string) => act(computer, "approve", id));
+  const deny = useAccessMutation(scope, (id: string) => act(computer, "deny", id));
+  const policy = useAccessMutation(scope, (policy: AccessPolicy) => changePolicy(computer, policy));
   return { confirm, revoke, approve, deny, policy };
 }

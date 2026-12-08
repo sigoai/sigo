@@ -148,12 +148,19 @@ export async function decideApproval(
   decision: "approve" | "deny",
   signal: AbortSignal,
 ) {
-  const reply = await postWithDevice(
-    environment,
-    `/api/approvals/${decision}`,
-    decision,
-    { deviceId },
-    signal,
+  const device = await environment.device();
+  if (!device) throw new EnvironmentError(401);
+  let lease = environment.lease();
+  const prove = () => proveDevice(lease.post, device, decision, signal);
+  const proof = await prove().catch(async (error: unknown) => {
+    if (!(error instanceof EnvironmentError) || error.status !== 401) throw error;
+    // Renew a rejected challenge first. The decision itself is sent once.
+    await environment.join(signal, lease);
+    lease = environment.lease();
+    return prove();
+  });
+  const reply = await expectOk(
+    await lease.post(`/api/approvals/${decision}`, { deviceId, ...proof }, signal),
   );
   await reply.discard();
 }

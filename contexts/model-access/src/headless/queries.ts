@@ -1,0 +1,120 @@
+import { queryKeys } from "@sigo/state/react";
+import {
+  useMutation,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryOptions,
+} from "@tanstack/react-query";
+
+import {
+  clearQuotaWindow,
+  deleteModelCredential,
+  detectCliAgents,
+  getModelAccessOverview,
+  updateModelSlots,
+  upsertModelCredential,
+  type ModelAccessApiTransport,
+} from "../client.ts";
+import type {
+  ModelAccessOverviewResponse,
+  UpdateModelSlotsRequest,
+  UpsertModelCredentialRequest,
+} from "../contract.ts";
+
+function overviewKey(key: string, botId?: string) {
+  return queryKeys.environment(key, "model-access", "overview", botId ?? null);
+}
+
+export function modelAccessOverviewQueryOptions(
+  key: string,
+  transport: ModelAccessApiTransport,
+  botId: string | undefined,
+  enabled = true,
+): UseQueryOptions<ModelAccessOverviewResponse> {
+  return {
+    queryKey: overviewKey(key, botId),
+    queryFn: ({ signal }) => getModelAccessOverview(transport, botId ? { botId } : {}, signal),
+    enabled,
+    staleTime: 10_000,
+  };
+}
+
+type Mutation<F extends (...args: never[]) => Promise<unknown>, Input> = UseMutationResult<
+  Awaited<ReturnType<F>>,
+  Error,
+  Input
+>;
+
+export interface ModelAccessMutations {
+  readonly detectClis: Mutation<typeof detectCliAgents, void>;
+  readonly upsertCredential: Mutation<typeof upsertModelCredential, UpsertModelCredentialRequest>;
+  readonly deleteCredential: Mutation<typeof deleteModelCredential, string>;
+  readonly updateSlots: Mutation<typeof updateModelSlots, UpdateModelSlotsRequest>;
+  readonly clearQuota: Mutation<typeof clearQuotaWindow, string>;
+}
+
+export function useModelAccessMutations(
+  key: string,
+  transport: ModelAccessApiTransport,
+  botId?: string,
+): ModelAccessMutations {
+  const queryClient = useQueryClient();
+  const policy = {
+    mutationKey: queryKeys.environment(key, "model-access"),
+    retry: false,
+    networkMode: "always",
+  } as const;
+  const invalidate = () =>
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.environment(key, "model-access", "overview"),
+    });
+
+  const detectClis = useMutation({
+    ...policy,
+    mutationFn: () => detectCliAgents(transport),
+    onSuccess: invalidate,
+  });
+
+  const upsertCredential = useMutation({
+    ...policy,
+    mutationFn: (request: UpsertModelCredentialRequest) =>
+      upsertModelCredential(transport, request),
+    onSuccess: invalidate,
+  });
+
+  const deleteCredential = useMutation({
+    ...policy,
+    mutationFn: (credentialId: string) => deleteModelCredential(transport, credentialId),
+    onSuccess: invalidate,
+  });
+
+  const updateSlots = useMutation({
+    ...policy,
+    mutationFn: (request: UpdateModelSlotsRequest) =>
+      updateModelSlots(transport, {
+        ...(botId && !request.scopeId ? { scopeId: botId } : {}),
+        ...request,
+      }),
+    onSuccess({ slots }) {
+      if (slots.scopeId === "environment") return invalidate();
+      return queryClient.invalidateQueries({
+        queryKey: overviewKey(key, slots.scopeId),
+        exact: true,
+      });
+    },
+  });
+
+  const clearQuota = useMutation({
+    ...policy,
+    mutationFn: (subscriptionKey: string) => clearQuotaWindow(transport, { subscriptionKey }),
+    onSuccess: invalidate,
+  });
+
+  return {
+    detectClis,
+    upsertCredential,
+    deleteCredential,
+    updateSlots,
+    clearQuota,
+  };
+}

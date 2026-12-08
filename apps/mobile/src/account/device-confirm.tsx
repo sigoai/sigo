@@ -1,4 +1,6 @@
-import { formatUserCode, normalizeUserCode } from "@sigo/accounts/contract";
+import { formatUserCode, normalizeUserCode, type DeviceReview } from "@sigo/accounts/contract";
+import { deviceReviewQueryOptions, useDeviceReviewDecision } from "@sigo/accounts/headless";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
@@ -24,9 +26,9 @@ function failureMessage(error: unknown, fallback: string): string {
 }
 
 /** Reads the device code (which claims it for the current Account): proceeds to confirmation if valid, otherwise stays on entry with the reason. */
-async function review(service: URL, code: string): Promise<Step> {
+async function review(code: string, read: Promise<DeviceReview | null>): Promise<Step> {
   try {
-    const result = await accountApi(service).readDeviceReview(code);
+    const result = await read;
     if (!result)
       return {
         kind: "enter",
@@ -43,9 +45,9 @@ async function review(service: URL, code: string): Promise<Step> {
   }
 }
 
-async function decide(service: URL, code: string, approve: boolean): Promise<Step> {
+async function decide(code: string, approve: boolean, write: Promise<void>): Promise<Step> {
   try {
-    await accountApi(service).decideDevice(code, approve ? "approve" : "deny");
+    await write;
     return { kind: "done", approved: approve };
   } catch (error) {
     return {
@@ -72,6 +74,12 @@ export function DeviceConfirmScreen({
   const [step, setStep] = useState<Step>({ kind: "enter" });
   const [busy, setBusy] = useState<"review" | "approve" | "deny">();
   const code = normalizeUserCode(input);
+  const queryClient = useQueryClient();
+  const api = accountApi(service);
+  const decisionCode = step.kind === "confirm" ? step.code : "";
+  const decision = useDeviceReviewDecision(service.origin, decisionCode, (choice) =>
+    api.decideDevice(decisionCode, choice),
+  );
 
   function run(kind: "review" | "approve" | "deny", task: Promise<Step>) {
     setBusy(kind);
@@ -134,7 +142,7 @@ export function DeviceConfirmScreen({
             size="large"
             loading={busy === "approve"}
             disabled={!!busy}
-            onPress={() => run("approve", decide(service, step.code, true))}
+            onPress={() => run("approve", decide(step.code, true, decision.mutateAsync("approve")))}
           >
             Confirm sign-in
           </Button>
@@ -144,7 +152,7 @@ export function DeviceConfirmScreen({
             variant="outline"
             loading={busy === "deny"}
             disabled={!!busy}
-            onPress={() => run("deny", decide(service, step.code, false))}
+            onPress={() => run("deny", decide(step.code, false, decision.mutateAsync("deny")))}
           >
             Not me, deny
           </Button>
@@ -157,7 +165,11 @@ export function DeviceConfirmScreen({
     );
 
   function submit() {
-    if (code && !busy) run("review", review(service, code));
+    if (!code || busy) return;
+    const options = deviceReviewQueryOptions(service.origin, code, (signal) =>
+      api.readDeviceReview(code, signal),
+    );
+    run("review", review(code, queryClient.fetchQuery({ ...options, staleTime: 0 })));
   }
   return (
     <FormScrollView

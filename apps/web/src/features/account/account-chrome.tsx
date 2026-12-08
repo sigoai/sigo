@@ -1,9 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEndAccountSession } from "@sigo/accounts/headless";
 import { useNavigate } from "@tanstack/react-router";
 
 import { Alert, AlertDescription, Button } from "../../ui/index.ts";
 import { signOut } from "./account-api.ts";
-import { accountSessionQuery } from "./account-session.ts";
 import { SigoMark } from "./brand-icons.tsx";
 
 // Shared chrome for account pages: brand mark, signed-in account with sign-out (WebEnvironments board header), and line icons.
@@ -18,15 +17,12 @@ export function Brand() {
 }
 
 export function AccountHeader({ service, name }: { service: URL; name: string }) {
-  const client = useQueryClient();
   const navigate = useNavigate();
-  const leave = useMutation({
-    mutationFn: () => signOut(service),
-    onSuccess: async () => {
-      client.setQueryData(accountSessionQuery(service).queryKey, null);
-      await navigate({ to: "/login" });
-    },
-  });
+  const leave = useEndAccountSession(
+    service.origin,
+    () => signOut(service),
+    () => navigate({ to: "/login" }),
+  );
   return (
     <>
       <header>

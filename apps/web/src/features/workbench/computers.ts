@@ -1,10 +1,12 @@
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
 import { isRelayId } from "@sigo/relay/contract";
 import type { InboxEntry, TerminalDirectory, TerminalInbox } from "@sigo/terminals/contract";
-import { skipToken, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { accountEnvironmentsQuery, accountSessionQuery } from "../account/account-session.ts";
+import {
+  useBrowserAccountEnvironments,
+  useBrowserAccountSession,
+} from "../account/account-session.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { useDesktopAccount, useDesktopEnvironments } from "../desktop/use-desktop.ts";
 import { computerClient } from "../environment/environment-api.ts";
@@ -103,22 +105,9 @@ function projectionComputerStatus(
  * undefined): hosted Web shows one computer per page, and desktop's account session lives in the main process via IPC. Shares session and list cache with the account page.
  */
 function useBrowserAccountComputers(service: URL | undefined) {
-  const sessionOptions = service && accountSessionQuery(service);
-  const session = useQuery({
-    queryKey: sessionOptions?.queryKey ?? ["account", "none"],
-    queryFn: sessionOptions?.queryFn ?? skipToken,
-    retry: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
+  const session = useBrowserAccountSession(service);
   const signedIn = Boolean(service && session.data);
-  const listOptions = signedIn && service ? accountEnvironmentsQuery(service) : undefined;
-  const environments = useQuery({
-    queryKey: listOptions?.queryKey ?? ["account-environments", "none"],
-    queryFn: listOptions?.queryFn ?? skipToken,
-    retry: false,
-    refetchInterval: listOptions?.refetchInterval ?? false,
-  });
+  const environments = useBrowserAccountEnvironments(signedIn ? service : undefined);
   return { signedIn, listed: signedIn ? (environments.data?.environments ?? []) : [] };
 }
 

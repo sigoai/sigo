@@ -8,11 +8,9 @@ import {
   type BotReadSnapshotPlaintext,
 } from "@sigo/bots/contract";
 import {
-  createCloudEnvironment,
   fetchBotPresenceSnapshot,
   fetchBotReadArchivePage,
   fetchBotReadSnapshot,
-  fetchCloudUsage,
   type CloudClientOptions,
 } from "@sigo/cloud-environments/client";
 import {
@@ -20,10 +18,7 @@ import {
   botPresenceSnapshotAad,
   botReadSnapshotAad,
   decryptE2eJson,
-  type CloudEnvironmentStatus,
-  type CloudUsageSummary,
 } from "@sigo/cloud-environments/contract";
-import { getRandomBytes } from "expo-crypto";
 import { getItemAsync, setItemAsync } from "expo-secure-store";
 
 import { readBearer } from "../account/account-client.ts";
@@ -69,36 +64,13 @@ export async function syncMobileSnapshotKey(
   }
 }
 
-async function mobileCloudOptions(service: URL): Promise<CloudClientOptions | undefined> {
+export async function mobileCloudOptions(service: URL): Promise<CloudClientOptions | undefined> {
   const bearerToken = await readBearer(service);
   if (!bearerToken) return undefined;
   return {
     serviceOrigin: service.origin,
     bearerToken,
   };
-}
-
-/** Fetch the signed-in account's monthly cloud quota & Cloud environment list. */
-export async function fetchMobileCloudUsage(service: URL): Promise<CloudUsageSummary | undefined> {
-  const options = await mobileCloudOptions(service);
-  if (!options) return undefined;
-  try {
-    return await fetchCloudUsage(options);
-  } catch {
-    return undefined;
-  }
-}
-
-/** Auto-provision a Cloud environment on first use from mobile (`POST /v1/cloud/environments`). */
-export async function provisionMobileCloudEnvironment(
-  service: URL,
-  name = "Cloud environment",
-): Promise<CloudEnvironmentStatus> {
-  const options = await mobileCloudOptions(service);
-  if (!options) throw new Error("Sign in to provision a cloud environment.");
-  const bytes = getRandomBytes(12);
-  const environmentId = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  return createCloudEnvironment(options, { environmentId, name });
 }
 
 export interface MobileDecryptedPresence {

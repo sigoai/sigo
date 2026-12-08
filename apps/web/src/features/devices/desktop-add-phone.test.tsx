@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
@@ -18,13 +18,27 @@ import { AddPhoneButton, AddPhoneDialog } from "./desktop-add-phone.tsx";
 function renderAddPhone({
   status,
   view = "dialog",
+  waitForLogin,
 }: {
   status: "waiting" | "connected";
   view?: "dialog" | "button";
+  waitForLogin?: Promise<void>;
 }) {
   const queryClient = createTestQueryClient();
   const expiresAt = Date.now() + 292_000;
   const environmentId = "01234567-89ab-4def-8123-456789abcdef";
+  const cancelLogin = vi.fn(async (_token: string) => undefined);
+  const cancelTicket = vi.fn();
+  const issueLogin = vi.fn(async () => {
+    await waitForLogin;
+    return {
+      service: "https://api.sigo.sh",
+      account: "alex-chen",
+      provider: "github" as const,
+      token: "c".repeat(43),
+      expiresAt,
+    };
+  });
   const host = {
     onAccountChange: () => () => undefined,
     account: async () => ({
@@ -36,14 +50,8 @@ function renderAddPhone({
       link: "linked" as const,
     }),
     addDeviceLogin: {
-      issue: async () => ({
-        service: "https://api.sigo.sh",
-        account: "alex-chen",
-        provider: "github" as const,
-        token: "c".repeat(43),
-        expiresAt,
-      }),
-      cancel: async () => undefined,
+      issue: issueLogin,
+      cancel: cancelLogin,
     },
     environments: async () => ({
       environments: [{ id: environmentId, name: "MacBook Pro" }],
@@ -53,7 +61,8 @@ function renderAddPhone({
   const client = {
     target: { via: "local", environmentId },
     api: {
-      post: (path: string) => {
+      post: (path: string, request: unknown) => {
+        if (path === OWNER_ACCESS_PATHS.cancelTicket) cancelTicket(request);
         if (path === OWNER_ACCESS_PATHS.issueTicket) {
           return {
             json: async () => ({
@@ -110,8 +119,8 @@ function renderAddPhone({
     context: { host },
   });
 
-  render(<RouterProvider router={router} />);
-  return { onOpenChange };
+  const { unmount } = render(<RouterProvider router={router} />);
+  return { onOpenChange, unmount, issueLogin, cancelLogin, cancelTicket };
 }
 
 describe("AddPhoneDialog (DeskAddPhone)", () => {
@@ -146,5 +155,23 @@ describe("AddPhoneDialog (DeskAddPhone)", () => {
     expect(
       Boolean(addAnother.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
+  });
+});
+
+test("closing during issuance cancels both late one-use credentials", async () => {
+  let releaseLogin: () => void = () => undefined;
+  const login = new Promise<void>((resolve) => {
+    releaseLogin = resolve;
+  });
+  const view = renderAddPhone({ status: "waiting", waitForLogin: login });
+
+  await waitFor(() => expect(view.issueLogin).toHaveBeenCalledTimes(1));
+  view.unmount();
+  releaseLogin();
+  await waitFor(() => {
+    expect(view.cancelLogin).toHaveBeenCalledExactlyOnceWith("c".repeat(43));
+    expect(view.cancelTicket).toHaveBeenCalledExactlyOnceWith({
+      json: { ticket: "a".repeat(43) },
+    });
   });
 });

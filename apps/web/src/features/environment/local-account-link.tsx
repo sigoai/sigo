@@ -1,16 +1,18 @@
 import { formatUserCode } from "@sigo/accounts/contract";
+import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
 import {
   ACCOUNT_LINK_PATH,
   ACCOUNT_LINK_STATUS_PATH,
   accountLinkStatusSchema,
   type AccountLinkStatus,
 } from "@sigo/environment/contract";
+import { queryKeys } from "@sigo/state/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Alert, AlertDescription, Button, Skeleton } from "../../ui/index.ts";
 import { decideDevice, readDeviceReview } from "../account/account-api.ts";
-import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
+import { environmentKey, type EnvironmentClient } from "./environment-api.ts";
 
 // "This computer" section on the Local workbench page (SIGO-163): links this computer to the signed-in Account.
 // Companion uses the same device-code flow as `sigo login`. If the page is signed in to the same Service, the user
@@ -29,20 +31,21 @@ const failures: Record<string, string> = {
   failed: "Could not reach the account service. Check your network and try again.",
 };
 
+function accountLinkKey(client: EnvironmentClient, service: URL) {
+  return queryKeys.environment(environmentKey(client.target), "account-link", service.origin);
+}
+
 function useAccountLink(service: URL) {
   const { client } = useWorkbench();
-  const queryClient = useQueryClient();
+  const refreshComputers = useRefreshAccountEnvironments(service.origin);
   return useQuery({
-    queryKey: ["account-link", client.target.environmentId],
+    queryKey: accountLinkKey(client, service),
     queryFn: async ({ signal }): Promise<AccountLinkStatus> => {
       const status = accountLinkStatusSchema.parse(
         await client.api.post(ACCOUNT_LINK_STATUS_PATH, { json: {}, signal }).json(),
       );
       // Just linked: refetch the "My computers" list (other computers in the sidebar).
-      if (status.login?.state === "linked")
-        void queryClient.invalidateQueries({
-          queryKey: accountEnvironmentsQuery(service).queryKey,
-        });
+      if (status.login?.state === "linked") void refreshComputers();
       return status;
     },
     retry: false,
@@ -71,8 +74,7 @@ export function LocalAccountLink({ service }: { service: URL }) {
       accountLinkStatusSchema.parse(
         await client.api.post(ACCOUNT_LINK_PATH, { json: { service: service.origin } }).json(),
       ),
-    onSuccess: (next) =>
-      queryClient.setQueryData(["account-link", client.target.environmentId], next),
+    onSuccess: (next) => queryClient.setQueryData(accountLinkKey(client, service), next),
   });
   // Signed in to the same Service on this page: read user code to claim it for this Account, then approve. Do not auto-retry on unknown outcome.
   const approve = useMutation({

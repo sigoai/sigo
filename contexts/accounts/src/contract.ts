@@ -1,4 +1,8 @@
-import { readRelayOrigin } from "@sigo/relay/contract";
+import {
+  accountEnvironmentsSchema,
+  readRelayOrigin,
+  type AccountEnvironments,
+} from "@sigo/relay/contract";
 import { z } from "zod";
 
 /** Mount path for better-auth; OAuth callbacks live at `${ACCOUNT_AUTH_PATH}/callback/<provider>`. */
@@ -414,6 +418,20 @@ export const desktopAccountSchema: z.ZodType<DesktopAccountState> = z.discrimina
     quota: z.number().int().positive().optional(),
   }),
 ]);
+
+/** Desktop adds the Local owner computer marker to the account directory returned over IPC. */
+export interface DesktopEnvironments extends AccountEnvironments {
+  environments: (AccountEnvironments["environments"][number] & { self: boolean })[];
+}
+
+export const desktopEnvironmentsSchema: z.ZodType<DesktopEnvironments | undefined> =
+  accountEnvironmentsSchema
+    .extend({
+      environments: z.array(
+        accountEnvironmentsSchema.shape.environments.element.extend({ self: z.boolean() }),
+      ),
+    })
+    .optional();
 
 /** Structured result returned over IPC when validating and switching the Desktop Account Service. */
 export type DesktopServiceResult =

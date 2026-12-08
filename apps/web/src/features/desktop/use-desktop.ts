@@ -1,70 +1,61 @@
+import {
+  accountQueryKeys,
+  clearServiceAccountQueries,
+  hostAccountEnvironmentsQueryOptions,
+  hostAccountQueryOptions,
+} from "@sigo/accounts/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { clearAllFilesSnapshots } from "../files/files-snapshot-idb.ts";
-import {
-  desktopAccountSchema,
-  desktopEnvironmentsSchema,
-  type DesktopAccountState,
-  type DesktopWorkbench,
-} from "./desktop-workbench.ts";
+import { readDesktopService } from "./host-relay-account.ts";
 import { useDesktopBridge } from "./use-desktop-bridge.ts";
-
-// Account and "My computers" exposed by the Desktop main process over IPC. Credentials stay in the main process; local devices are managed via Companion API (`devices/owner-devices.ts`).
-
-const accountKey = ["desktop-account"] as const;
-const environmentsKey = ["desktop-environments"] as const;
-/** Online status for "My computers" comes from the Relay; Companion sends heartbeats every 10 seconds. */
-const ENVIRONMENTS_REFRESH_MS = 10_000;
-
-async function readAccount(desktop: DesktopWorkbench | undefined): Promise<DesktopAccountState> {
-  if (!desktop) return { kind: "unavailable" };
-  const state = desktopAccountSchema.safeParse(await desktop.account());
-  if (!state.success) throw new Error("Invalid desktop account state.");
-  return state.data;
-}
 
 /** Desktop Account state; re-reads when the main process notifies of changes. */
 export function useDesktopAccount() {
   const desktop = useDesktopBridge();
   const queryClient = useQueryClient();
+  const origin = desktop ? (readDesktopService(desktop)?.origin ?? "") : "";
   useEffect(
     () =>
       desktop?.onAccountChange(() => {
-        void queryClient.invalidateQueries({ queryKey: accountKey });
-        void queryClient.invalidateQueries({ queryKey: environmentsKey });
+        void queryClient.invalidateQueries({ queryKey: accountQueryKeys.host() });
+        void queryClient.invalidateQueries({
+          queryKey: accountQueryKeys.scope(origin),
+        });
       }),
-    [desktop, queryClient],
+    [desktop, origin, queryClient],
   );
-  return useQuery({ queryKey: accountKey, queryFn: () => readAccount(desktop) });
+  return useQuery(hostAccountQueryOptions(desktop ? () => desktop.account() : undefined));
 }
 
 export function useDesktopSignOut() {
   const desktop = useDesktopBridge();
   const queryClient = useQueryClient();
+  const service = desktop ? readDesktopService(desktop) : undefined;
   return useMutation({
+    mutationKey: accountQueryKeys.host(),
+    retry: false,
+    networkMode: "always",
     mutationFn: async () => {
       await desktop?.signOut();
       await clearAllFilesSnapshots();
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: accountKey }),
+    onSuccess: async () => {
+      if (service) await clearServiceAccountQueries(queryClient, service.origin);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: accountQueryKeys.host() }),
   });
 }
 
-async function readEnvironments(desktop: DesktopWorkbench | undefined) {
-  const environments = desktopEnvironmentsSchema.safeParse(await desktop?.environments());
-  if (!environments.success) throw new Error("Invalid desktop environments.");
-  return environments.data ?? null;
-}
-
-/** "My computers": polled while signed in; on session expiry the main process signs out and notifies of the Account change. */
+/** "My computers": polled while signed in; session expiry from IPC triggers an Account update. */
 export function useDesktopEnvironments(enabled: boolean) {
   const desktop = useDesktopBridge();
-  return useQuery({
-    queryKey: environmentsKey,
-    queryFn: () => readEnvironments(desktop),
-    enabled: enabled && Boolean(desktop),
-    retry: false,
-    refetchInterval: ENVIRONMENTS_REFRESH_MS,
-  });
+  const service = desktop ? readDesktopService(desktop) : undefined;
+  return useQuery(
+    hostAccountEnvironmentsQueryOptions(
+      service?.origin ?? "",
+      enabled && desktop ? () => desktop.environments() : undefined,
+    ),
+  );
 }

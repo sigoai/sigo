@@ -35,6 +35,17 @@ export class AccountSessionExpired extends Error {
   override name = "AccountSessionExpired";
 }
 
+/** Account Service rejected a request with an HTTP status the caller can handle. */
+export class AccountRequestError extends Error {
+  override name = "AccountRequestError";
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /** Account service refused to sign a grant for this environment: it is not in the account (or belongs to another account). */
 export class GrantRefused extends Error {
   override name = "GrantRefused";
@@ -151,7 +162,8 @@ export class AccountApi {
       signal,
     });
     if (response.status === 401) return null;
-    if (!response.ok) throw new Error("Account service unavailable.");
+    if (!response.ok)
+      throw new AccountRequestError("Account service unavailable.", response.status);
     return accountSessionSchema.parse(await response.json());
   }
 
@@ -160,7 +172,7 @@ export class AccountApi {
     const response = await this.#authorized(new URL(ACCOUNT_ENVIRONMENTS_PATH, this.service), {
       signal,
     });
-    if (!response.ok) throw new Error("Environments unavailable.");
+    if (!response.ok) throw new AccountRequestError("Environments unavailable.", response.status);
     return accountEnvironmentsSchema.parse(await response.json());
   }
 
@@ -195,7 +207,7 @@ export class AccountApi {
     url.searchParams.set(DEVICE_USER_CODE_PARAM, userCode);
     const response = await this.#authorized(url, { signal });
     if (response.status === 400) return undefined;
-    if (!response.ok) throw new Error("Device code unavailable.");
+    if (!response.ok) throw new AccountRequestError("Device code unavailable.", response.status);
     return deviceReviewSchema.parse(await response.json());
   }
 
@@ -205,7 +217,7 @@ export class AccountApi {
       method: "POST",
       body: JSON.stringify({ userCode }),
     });
-    if (!response.ok) throw new Error("Device decision failed.");
+    if (!response.ok) throw new AccountRequestError("Device decision failed.", response.status);
   }
 
   /** "Add phone": issues a one-time sign-in handoff token (5 minutes). */

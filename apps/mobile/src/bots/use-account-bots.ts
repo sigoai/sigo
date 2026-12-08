@@ -1,3 +1,4 @@
+import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
 import type { answerDecisionCard, replyDecisionCard } from "@sigo/bots/client";
 import type {
   AnswerDecisionCardRequest,
@@ -8,12 +9,16 @@ import type {
 } from "@sigo/bots/contract";
 import { botActions, createBotOnEnvironment, useAccountBotQueries } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
-import { queryKeys } from "@sigo/state/react";
+import {
+  cloudUsageQueryOptions,
+  useProvisionCloudEnvironment,
+} from "@sigo/cloud-environments/headless";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRandomBytes } from "expo-crypto";
 
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
 import type { AccountBotEntry } from "./bot-preferences.ts";
-import { fetchMobileCloudUsage, provisionMobileCloudEnvironment } from "./cloud-snapshots.ts";
+import { mobileCloudOptions } from "./cloud-snapshots.ts";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
 
 export interface AccountBotsSnapshot {
@@ -43,14 +48,20 @@ export function useAccountBots(
   active: boolean,
 ): AccountBotsSnapshot {
   const queryClient = useQueryClient();
-  const usage = useQuery({
-    queryKey: queryKeys.service(service.origin, "cloud", "usage"),
-    enabled: active && computers !== undefined,
-    queryFn: async () => (await fetchMobileCloudUsage(service)) ?? null,
-    retry: false,
-    staleTime: 5_000,
-    refetchInterval: active ? 10_000 : false,
-  });
+  const origin = service.origin;
+  const cloudClient = () => mobileCloudOptions(service);
+  const usage = useQuery(
+    cloudUsageQueryOptions(origin, active && computers !== undefined ? cloudClient : undefined, {
+      staleTime: 5_000,
+      refetchInterval: 10_000,
+    }),
+  );
+  const provision = useProvisionCloudEnvironment(
+    origin,
+    cloudClient,
+    getRandomBytes,
+    useRefreshAccountEnvironments(origin),
+  );
   const cloudUsage = usage.data ?? undefined;
   const cloudById = new Map(cloudUsage?.environments.map((env) => [env.environmentId, env]));
   const allComputers = [
@@ -114,8 +125,7 @@ export function useAccountBots(
       (usage.isPending || (catalogs.length > 0 && catalogs.every((query) => query.isPending))),
     refresh,
     async provisionCloudEnvironment() {
-      const created = await provisionMobileCloudEnvironment(service);
-      void usage.refetch();
+      const created = await provision.mutateAsync({});
       return created.environmentId;
     },
     async createBotOnEnvironment(environmentId, request) {

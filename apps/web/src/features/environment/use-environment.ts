@@ -1,5 +1,7 @@
 import { trustedDevicesSchema } from "@sigo/access/contract";
+import { accessQueryKey, trustedAccessQueryOptions } from "@sigo/access/headless";
 import type { ClientTransportScope } from "@sigo/environment/contract";
+import { queryKeys } from "@sigo/state/react";
 import { terminalDirectorySchema } from "@sigo/terminals/contract";
 import {
   queryOptions,
@@ -119,7 +121,12 @@ export async function readRemoteEnvironment(
  * to avoid triggering a guaranteed 401 with a stale session (SIGO-97 B12).
  */
 export function useEnvironmentRenewing(): boolean {
-  const fetching = useIsFetching({ queryKey: ["environment"] }) > 0;
+  const fetching =
+    useIsFetching({
+      predicate: ({ queryKey }) =>
+        queryKey[0] === "environment" &&
+        (queryKey[2] === "terminals" || (queryKey[2] === "access" && queryKey[3] === "devices")),
+    }) > 0;
   const streamRenewing = useAnyEnvironmentRenewing();
   return fetching || streamRenewing;
 }
@@ -141,9 +148,10 @@ type EnvironmentState =
   | Awaited<ReturnType<typeof readLocalEnvironment>>
   | { readonly kind: "disconnected" };
 
-function useEnvironmentKey(view: "terminals" | "devices") {
-  const { client: computer } = useWorkbench();
-  return ["environment", view, environmentKey(computer.target)];
+function environmentViewKey(key: string, view: "terminals" | "devices") {
+  return view === "devices"
+    ? accessQueryKey({ kind: "environment", key }, "devices")
+    : queryKeys.environment(key, "terminals");
 }
 
 /**
@@ -161,7 +169,7 @@ export function useEnvironmentQuery(view: "terminals" | "devices", enabled = tru
   const query = useQuery({
     ...options,
     ...(useStream && {
-      queryKey: ["environment", "stream-inert", identity] as const,
+      queryKey: queryKeys.environment(identity, "stream-inert"),
       queryFn: skipToken,
     }),
     enabled: enabled && !useStream,
@@ -248,22 +256,29 @@ export function environmentQuery(
 ) {
   const identity = environmentKey(computer.target);
   const local = computer.target.via === "local";
+  async function read(signal: AbortSignal): Promise<EnvironmentState> {
+    if (view === "terminals" && !fresh) {
+      const cached = getCachedEnvironmentProjection(computer);
+      if (cached) return { kind: "directory", directory: cached.directory };
+    }
+    if (local) return readLocalEnvironment(computer, signal);
+    if (isEnvironmentSignedOut(computer)) return { kind: "disconnected" };
+    return readRemoteEnvironment(computer, view, signal);
+  }
+  if (view === "devices") {
+    return queryOptions(
+      trustedAccessQueryOptions(
+        { kind: "environment", key: identity },
+        "devices",
+        read,
+        ({ state }) => (state.data?.kind === "approval" ? APPROVAL_POLL_MS : false),
+      ),
+    );
+  }
   return queryOptions({
-    queryKey: ["environment", view, identity],
+    queryKey: environmentViewKey(identity, view),
     retry: false,
-    refetchInterval: ({ state }: { state: { data?: { kind: string } | undefined } }) => {
-      if (view === "devices" && state.data?.kind === "approval") return APPROVAL_POLL_MS;
-      return false;
-    },
-    queryFn: async ({ signal }): Promise<EnvironmentState> => {
-      if (view === "terminals" && !fresh) {
-        const cached = getCachedEnvironmentProjection(computer);
-        if (cached) return { kind: "directory", directory: cached.directory } as const;
-      }
-      if (local) return readLocalEnvironment(computer, signal);
-      if (isEnvironmentSignedOut(computer)) return { kind: "disconnected" } as const;
-      return readRemoteEnvironment(computer, view, signal);
-    },
+    queryFn: ({ signal }) => read(signal),
   });
 }
 
@@ -272,14 +287,14 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
   const client = useQueryClient();
   const { client: computer } = useWorkbench();
   const identity = environmentKey(computer.target);
-  const queryKey = useEnvironmentKey(view);
+  const queryKey = environmentViewKey(identity, view);
   const authorize = useMutation({
     mutationFn: async () => {
       await joinSession(computer);
     },
     onSuccess: async () => {
       clearEnvironmentSignedOut(computer);
-      client.removeQueries({ queryKey: ["environment", "terminals", identity] });
+      client.removeQueries({ queryKey: environmentViewKey(identity, "terminals") });
       await reconnectEnvironmentProjection(computer, { force: true });
       await client.invalidateQueries({ queryKey });
     },
@@ -293,11 +308,9 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
       if (computer.target.via === "relay") clearWaitingApproval(computer.target);
     },
     onSuccess: async () => {
-      const keys = (["terminals", "devices"] as const).map((each) => [
-        "environment",
-        each,
-        identity,
-      ]);
+      const keys = (["terminals", "devices"] as const).map((each) =>
+        environmentViewKey(identity, each),
+      );
       await Promise.all(keys.map((key) => client.cancelQueries({ queryKey: key })));
       for (const key of keys) client.setQueryData(key, { kind: "disconnected" });
       authorize.reset();

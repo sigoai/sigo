@@ -1,3 +1,4 @@
+import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
 import {
   deleteBot,
   exportBotMigration,
@@ -14,14 +15,13 @@ import {
   type BotReadSnapshotPlaintext,
   type BotSummary,
 } from "@sigo/bots/contract";
+import { botQueryKeys } from "@sigo/bots/headless";
 import {
-  createCloudEnvironment,
   deleteEncryptedMigrationBundle,
   fetchBotMigrationSnapshot,
   fetchBotPresenceSnapshot,
   fetchBotReadArchivePage,
   fetchBotReadSnapshot,
-  fetchCloudUsage,
   fetchEncryptedMigrationBundle,
   repointWebhookRouteClient,
   stageEncryptedMigrationBundle,
@@ -37,14 +37,17 @@ import {
   encryptE2eJson,
   generateSnapshotKey,
   sha256Hex,
-  type CloudEnvironmentStatus,
-  type CloudUsageSummary,
 } from "@sigo/cloud-environments/contract";
-import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  cloudUsageQueryKey,
+  cloudUsageQueryOptions,
+  useProvisionCloudEnvironment as useSharedProvisionCloudEnvironment,
+} from "@sigo/cloud-environments/headless";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { readAccountBearerToken } from "../account/account-api.ts";
-import { accountEnvironmentsQuery, accountSessionQuery } from "../account/account-session.ts";
+import { useBrowserAccountSession } from "../account/account-session.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
@@ -125,10 +128,6 @@ export function resolveCloudClientOptions(
   };
 }
 
-export function cloudUsageQueryKey(serviceOrigin: string | undefined) {
-  return ["cloud", "usage", serviceOrigin ?? "none"] as const;
-}
-
 /**
  * Signed-in account's Cloud plan, monthly runtime hours, 80%/100% flags, and Cloud environments list.
  * Returns `signedIn: false` and `data: undefined` for local-only users so no unsolicited upgrade prompts appear.
@@ -138,73 +137,36 @@ export function useCloudUsage() {
   const desktopBridge = useDesktopBridge();
   const desktopAccount = useDesktopAccount();
   const browserService = workbench.host ? undefined : workbench.service;
-  const sessionOptions = browserService ? accountSessionQuery(browserService) : undefined;
-  const browserSession = useQuery({
-    queryKey: sessionOptions?.queryKey ?? ["account", "none"],
-    queryFn: sessionOptions?.queryFn ?? skipToken,
-    retry: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
+  const browserSession = useBrowserAccountSession(browserService);
   const signedIn = workbench.host
     ? desktopAccount.data?.kind === "signed_in"
     : Boolean(browserService && browserSession.data);
   const options = signedIn ? resolveCloudClientOptions(workbench, desktopBridge) : undefined;
 
-  const query = useQuery<CloudUsageSummary>({
-    queryKey: cloudUsageQueryKey(workbench.service?.origin),
-    queryFn: options ? () => fetchCloudUsage(options) : skipToken,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
-    retry: false,
-  });
+  const query = useQuery(
+    cloudUsageQueryOptions(workbench.service?.origin ?? "", options ? () => options : undefined),
+  );
 
   return {
     signedIn,
-    data: query.data,
+    data: query.data ?? undefined,
     isPending: query.isPending,
     isError: query.isError,
     refetch: query.refetch,
   };
 }
 
-/** Generate a valid random 24-hex Cloud environment ID (`crypto.getRandomValues`). */
-function generateCloudEnvironmentId(): string {
-  const bytes = new Uint8Array(12);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 /** Provision a Cloud environment under the signed-in account (auto-called on first Cloud Bot creation). */
 export function useProvisionCloudEnvironment() {
   const workbench = useWorkbench();
   const desktopBridge = useDesktopBridge();
-  const queryClient = useQueryClient();
-
-  return useMutation<
-    CloudEnvironmentStatus,
-    Error,
-    { readonly name?: string | undefined; readonly environmentId?: string | undefined }
-  >({
-    mutationFn: async (input) => {
-      const options = resolveCloudClientOptions(workbench, desktopBridge);
-      if (!options) throw new Error("Sign in to provision a cloud environment.");
-      return createCloudEnvironment(options, {
-        environmentId: input.environmentId ?? generateCloudEnvironmentId(),
-        name: input.name?.trim() || "Cloud environment",
-      });
-    },
-    onSuccess() {
-      void queryClient.invalidateQueries({
-        queryKey: cloudUsageQueryKey(workbench.service?.origin),
-      });
-      if (workbench.service) {
-        void queryClient.invalidateQueries({
-          queryKey: accountEnvironmentsQuery(workbench.service).queryKey,
-        });
-      }
-    },
-  });
+  const origin = workbench.service?.origin ?? "";
+  return useSharedProvisionCloudEnvironment(
+    origin,
+    () => resolveCloudClientOptions(workbench, desktopBridge),
+    (length) => crypto.getRandomValues(new Uint8Array(length)),
+    useRefreshAccountEnvironments(origin),
+  );
 }
 
 function createBotTransport(client: EnvironmentClient): BotApiTransport {
@@ -528,16 +490,16 @@ export function useMigrateBotMutation() {
       const sourceClient = computerClient(workbench, vars.sourceEnvironmentId);
       const targetClient = computerClient(workbench, vars.targetEnvironmentId);
       void queryClient.invalidateQueries({
-        queryKey: ["bots", "list", environmentKey(sourceClient.target)],
+        queryKey: botQueryKeys.list(environmentKey(sourceClient.target)),
       });
       void queryClient.invalidateQueries({
-        queryKey: ["bots", "list", environmentKey(targetClient.target)],
+        queryKey: botQueryKeys.list(environmentKey(targetClient.target)),
       });
       void queryClient.invalidateQueries({
-        queryKey: ["bots", "detail", environmentKey(targetClient.target), result.bot.id],
+        queryKey: botQueryKeys.detail(environmentKey(targetClient.target), result.bot.id),
       });
       void queryClient.invalidateQueries({
-        queryKey: cloudUsageQueryKey(workbench.service?.origin),
+        queryKey: cloudUsageQueryKey(workbench.service?.origin ?? ""),
       });
     },
   });

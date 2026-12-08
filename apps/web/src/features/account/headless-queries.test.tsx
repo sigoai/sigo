@@ -1,0 +1,348 @@
+import { ownerDevicesQueryOptions, useOwnerDeviceAction } from "@sigo/access/headless";
+import { AccountApi, AccountSessionExpired } from "@sigo/accounts/client";
+import {
+  accountEnvironmentsQueryOptions,
+  accountSessionQueryOptions,
+  resetServiceAccountQueries,
+  useEndAccountSession,
+  useRefreshAccountEnvironments,
+} from "@sigo/accounts/headless";
+import { CloudRequestError } from "@sigo/cloud-environments/client";
+import {
+  cloudEnvironmentStatusQueryOptions,
+  cloudUsageQueryOptions,
+  useProvisionCloudEnvironment,
+} from "@sigo/cloud-environments/headless";
+import { connectorsQueryOptions, useBotConnectors } from "@sigo/connectors/headless";
+import {
+  modelAccessOverviewQueryOptions,
+  useModelAccessMutations,
+} from "@sigo/model-access/headless";
+import { routinesQueryOptions, useBotRoutines } from "@sigo/routines/headless";
+import { skillsListQueryOptions, useBotSkills } from "@sigo/skills/headless";
+import { createSigoQueryClient } from "@sigo/state/react";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+const service = "https://first.example";
+const otherService = "https://other.example";
+const environment = `browser:${service}:same-id`;
+const otherEnvironment = `browser:${otherService}:same-id`;
+const bot = "bot-1";
+
+function queryWrapper(client: QueryClient) {
+  return function Wrapper({ children }: PropsWithChildren) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  };
+}
+
+const stubSkills = {
+  skills: [],
+  catalog: {
+    entries: [],
+    excludedTaintedCount: 0,
+    truncatedCount: 0,
+    estimatedTokens: 0,
+    maxTokens: 1,
+    promptText: "",
+  },
+};
+
+const stubSlot = { mode: "hosted", provider: "test", modelId: "test" };
+const stubSlots = {
+  scopeId: "environment",
+  brain: stubSlot,
+  routineCheap: stubSlot,
+  defaultCodingCli: "codex",
+  updatedAt: 0,
+};
+
+describe("Bot settings public queries", () => {
+  test.each([
+    {
+      name: "skills",
+      read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
+        client.fetchQuery(skillsListQueryOptions(key, { postJson }, bot)),
+      useWrite(postJson: () => Promise<unknown>) {
+        const { mutateAsync } = useBotSkills(environment, { postJson }, bot, false).deleteSkill;
+        return () => mutateAsync({ skillId: "skill-1" });
+      },
+      response: { deleted: true, skillId: "skill-1" },
+      data: stubSkills,
+    },
+    {
+      name: "connectors",
+      read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
+        client.fetchQuery(connectorsQueryOptions(key, { postJson }, bot)),
+      useWrite(postJson: () => Promise<unknown>) {
+        const { mutateAsync } = useBotConnectors(environment, { postJson }, bot, false).removeMcp;
+        return () => mutateAsync("conn-1");
+      },
+      response: { removed: true, connectionId: "conn-1" },
+      data: { environmentId: "same-id", catalog: [], connections: [], grants: [] },
+    },
+    {
+      name: "routines",
+      read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
+        client.fetchQuery(routinesQueryOptions(key, { postJson }, bot)),
+      useWrite(postJson: () => Promise<unknown>) {
+        const { mutateAsync } = useBotRoutines(environment, { postJson }, bot, false).remove;
+        return () => mutateAsync({ routineId: "routine-1" });
+      },
+      response: { deleted: true, routineId: "routine-1" },
+      data: { routines: [], notificationsMuted: false, nextScheduledWakeAt: null },
+    },
+    {
+      name: "model access",
+      read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
+        client.fetchQuery(modelAccessOverviewQueryOptions(key, { postJson }, bot)),
+      useWrite(postJson: () => Promise<unknown>) {
+        const { mutateAsync } = useModelAccessMutations(
+          environment,
+          { postJson },
+          bot,
+        ).deleteCredential;
+        return () => mutateAsync("credential-1");
+      },
+      response: { deleted: true, credentialId: "credential-1" },
+      data: {
+        environmentId: "same-id",
+        credentials: [],
+        detectedClis: [],
+        environmentSlots: stubSlots,
+        effectiveSlots: stubSlots,
+        quotaWindows: [],
+        hostedCircuit: {
+          state: "closed",
+          consecutiveFailures: 0,
+          openedAt: null,
+          nextAttemptAt: null,
+        },
+        hostedConfigured: false,
+      },
+    },
+  ])(
+    "$name cache isolates repeated Environment IDs and invalidates one Environment on write",
+    async ({ read, useWrite, response, data }) => {
+      const client = createSigoQueryClient({
+        defaultOptions: { queries: { staleTime: Infinity } },
+      });
+      const first = vi.fn().mockResolvedValue(data);
+      const second = vi.fn().mockResolvedValue(data);
+      await expect(read(client, environment, first)).resolves.toEqual(data);
+      await expect(read(client, environment, first)).resolves.toEqual(data);
+      await expect(read(client, otherEnvironment, second)).resolves.toEqual(data);
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
+
+      const conflict = Object.assign(new Error("Conflict"), { status: 409, code: "conflict" });
+      const post = vi.fn().mockRejectedValueOnce(conflict).mockResolvedValue(response);
+      const { result, unmount } = renderHook(() => useWrite(post), {
+        wrapper: queryWrapper(client),
+      });
+      await act(async () => {
+        await expect(result.current()).rejects.toBe(conflict);
+      });
+      expect(post).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await expect(result.current()).resolves.toEqual(response);
+      });
+      await expect(read(client, environment, first)).resolves.toEqual(data);
+      await expect(read(client, otherEnvironment, second)).resolves.toEqual(data);
+      expect(first).toHaveBeenCalledTimes(2);
+      expect(second).toHaveBeenCalledTimes(1);
+      unmount();
+      client.clear();
+    },
+  );
+});
+
+describe("Account, Access, and Cloud query policy", () => {
+  const clients = new Set<QueryClient>();
+  const queryClient = () => {
+    const client = createSigoQueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    clients.add(client);
+    return client;
+  };
+  afterEach(() => {
+    for (const client of clients) client.clear();
+    clients.clear();
+    vi.unstubAllGlobals();
+  });
+
+  test("401 reaches the caller once and ending one Account session preserves the other Service cache", async () => {
+    const client = queryClient();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ quota: 3, environments: [] }));
+    vi.stubGlobal("fetch", fetch);
+    function query(origin: string) {
+      const api = new AccountApi(new URL(origin), { bearer: () => "test-session" });
+      return accountEnvironmentsQueryOptions(origin, (signal) => api.readEnvironments(signal));
+    }
+    await expect(client.fetchQuery(query(service))).rejects.toBeInstanceOf(AccountSessionExpired);
+    await expect(client.fetchQuery(query(otherService))).resolves.toEqual({
+      quota: 3,
+      environments: [],
+    });
+    const { result } = renderHook(() => useEndAccountSession(service, async () => undefined), {
+      wrapper: queryWrapper(client),
+    });
+    await act(() => result.current.mutateAsync());
+    await expect(client.fetchQuery(query(otherService))).resolves.toEqual({
+      quota: 3,
+      environments: [],
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("replacing an Account session with a QR handoff reads the new account only in that Service", async () => {
+    const client = queryClient();
+    const previousSession = {
+      user: { id: "u1", name: "Ada", email: "ada@example.com" },
+      session: { expiresAt: new Date("2030-01-01") },
+    };
+    const newSession = {
+      ...previousSession,
+      user: { id: "u2", name: "Bea", email: "bea@example.com" },
+    };
+    const read = vi.fn().mockResolvedValueOnce(previousSession).mockResolvedValue(newSession);
+    const first = accountSessionQueryOptions(service, read);
+    const second = accountSessionQueryOptions(otherService, async () => previousSession);
+
+    await expect(client.fetchQuery(first)).resolves.toEqual(previousSession);
+    await expect(client.fetchQuery(second)).resolves.toEqual(previousSession);
+    await resetServiceAccountQueries(client, service);
+    await expect(client.fetchQuery(first)).resolves.toEqual(newSession);
+    await expect(client.fetchQuery(second)).resolves.toEqual(previousSession);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  test("changing a local access policy invalidates only that host's device directory", async () => {
+    const client = queryClient();
+    const owner = { kind: "host", key: "local:computer" } as const;
+    const remote = { kind: "environment", key: "local:computer" } as const;
+    const stubDevices = { policy: "trust", devices: [], revoked: [], approvals: [] };
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(stubDevices)
+      .mockResolvedValue({
+        ...stubDevices,
+        policy: "approve",
+      });
+    const port = { read, write: vi.fn().mockResolvedValue(undefined) };
+    const ownerOptions = ownerDevicesQueryOptions(owner, port);
+    const remoteRead = vi.fn().mockResolvedValue(stubDevices);
+    const remoteOptions = ownerDevicesQueryOptions(remote, { ...port, read: remoteRead });
+    await client.fetchQuery(ownerOptions);
+    await client.fetchQuery(remoteOptions);
+    const { result } = renderHook(() => useOwnerDeviceAction(owner, port), {
+      wrapper: queryWrapper(client),
+    });
+    await act(() => result.current.mutateAsync({ action: "policy", policy: "approve" }));
+    await expect(client.fetchQuery(ownerOptions)).resolves.toMatchObject({ policy: "approve" });
+    await expect(client.fetchQuery(remoteOptions)).resolves.toMatchObject({ policy: "trust" });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(remoteRead).toHaveBeenCalledTimes(1);
+  });
+
+  test("Cloud provisioning invalidates status and usage only for its Service", async () => {
+    const client = queryClient();
+    const cloudId = "01234567-89ab-4def-8123-456789abcdef";
+    const stubStatus = {
+      environmentId: cloudId,
+      accountId: "u1",
+      state: "hibernated",
+      containerInstanceId: null,
+      startedAt: null,
+      hibernatedAt: null,
+      lastHeartbeatAt: null,
+      nextWakeAt: null,
+      activeBackupKey: null,
+      quotaExhausted: false,
+    };
+    const stubUsage = {
+      accountId: "u1",
+      month: "2026-12",
+      plan: "trial",
+      limitSeconds: 1000,
+      usedSeconds: 0,
+      remainingSeconds: 1000,
+      usageRatio: 0,
+      warning80: false,
+      exhausted: false,
+      trialEnded: false,
+      resetsAt: "2027-01-01",
+      environments: [],
+    };
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (!(input instanceof URL)) throw new Error("Expected a Cloud Service URL.");
+      return Response.json(input.pathname === "/v1/cloud/usage" ? stubUsage : stubStatus);
+    });
+    const cloudClient = (origin: string) => () => ({
+      serviceOrigin: origin,
+      bearerToken: "test-session",
+      fetch,
+    });
+    const first = cloudUsageQueryOptions(service, cloudClient(service));
+    const second = cloudUsageQueryOptions(otherService, cloudClient(otherService));
+    const status = cloudEnvironmentStatusQueryOptions(service, cloudId, cloudClient(service));
+    await client.fetchQuery(first);
+    await client.fetchQuery(second);
+    await client.fetchQuery(status);
+
+    const { result } = renderHook(
+      () =>
+        useProvisionCloudEnvironment(
+          service,
+          cloudClient(service),
+          (length) => new Uint8Array(length),
+          useRefreshAccountEnvironments(service),
+        ),
+      { wrapper: queryWrapper(client) },
+    );
+    await act(() => result.current.mutateAsync({ environmentId: cloudId }));
+    await client.fetchQuery(first);
+    await client.fetchQuery(second);
+    await client.fetchQuery(status);
+    expect(fetch.mock.calls.map(([url]) => url instanceof URL && url.origin)).toEqual([
+      service,
+      otherService,
+      service,
+      service,
+      service,
+      service,
+    ]);
+  });
+
+  test("Cloud provisioning returns a typed 409 without replay", async () => {
+    const client = queryClient();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ error: "environment_exists" }, { status: 409 }));
+    const cloudClient = () => ({ serviceOrigin: service, bearerToken: "test-session", fetch });
+    const { result } = renderHook(
+      () =>
+        useProvisionCloudEnvironment(
+          service,
+          cloudClient,
+          (length) => new Uint8Array(length),
+          useRefreshAccountEnvironments(service),
+        ),
+      { wrapper: queryWrapper(client) },
+    );
+    await act(async () => {
+      await expect(result.current.mutateAsync({})).rejects.toBeInstanceOf(CloudRequestError);
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(cloudUsageQueryOptions(service, cloudClient).queryKey).toEqual([
+      "service",
+      service,
+      "cloud",
+      "usage",
+    ]);
+  });
+});

@@ -1,5 +1,7 @@
 import type { AccountSession } from "@sigo/accounts/contract";
+import { accountQueryKeys } from "@sigo/accounts/headless";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import { queryKeys } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -22,8 +24,8 @@ const ADA: AccountSession = {
 /** Pre-seed Account session (null = unauthenticated) and page data so route guards and loaders read directly from cache without making network requests. */
 function seededClient(account: AccountSession | null) {
   const client = createTestQueryClient();
-  client.setQueryData(["account", SERVICE], account);
-  client.setQueryData(["account-environments", SERVICE], { quota: 3, environments: [] });
+  client.setQueryData(accountQueryKeys.session(SERVICE), account);
+  client.setQueryData(accountQueryKeys.environments(SERVICE), { quota: 3, environments: [] });
   return client;
 }
 
@@ -72,7 +74,7 @@ describe("service validation", () => {
 
   test("valid service is preserved across in-app links", async () => {
     const queryClient = seededClient(ADA);
-    queryClient.setQueryData(["device-review", SERVICE, "ABCD2345"], { status: "approved" });
+    queryClient.setQueryData(accountQueryKeys.review(SERVICE, "ABCD2345"), { status: "approved" });
     renderAt(deviceHref("ABCD2345"), queryClient);
     expect(await screen.findByRole("heading", { name: "Device code already used" })).toBeVisible();
     const home = new URL(
@@ -104,7 +106,7 @@ describe("auth guards", () => {
 
   test("authenticated access to sign-in returns to redirect target", async () => {
     const queryClient = seededClient(ADA);
-    queryClient.setQueryData(["device-review", SERVICE, "ABCD2345"], { status: "pending" });
+    queryClient.setQueryData(accountQueryKeys.review(SERVICE, "ABCD2345"), { status: "pending" });
     const login = `/login?${new URLSearchParams({ service: SERVICE, redirect: deviceHref("ABCD2345") })}`;
     const router = renderAt(login, queryClient);
     expect(
@@ -137,7 +139,7 @@ describe("auth guards", () => {
       vi.fn(() => Promise.resolve(new Response(null, { status: 401 }))),
     );
     const queryClient = seededClient(ADA);
-    queryClient.removeQueries({ queryKey: ["account-environments", SERVICE] });
+    queryClient.removeQueries({ queryKey: accountQueryKeys.environments(SERVICE) });
     const router = renderAt(deviceHref("ABCD2345"), queryClient);
     expect(await screen.findByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/login");
@@ -145,7 +147,7 @@ describe("auth guards", () => {
       service: SERVICE,
       redirect: deviceHref("ABCD2345"),
     });
-    expect(queryClient.getQueryData(["account", SERVICE])).toBeNull();
+    expect(queryClient.getQueryData(accountQueryKeys.session(SERVICE))).toBeNull();
   });
 
   test("preloading device confirmation does not fetch the device code", async () => {
@@ -156,7 +158,7 @@ describe("auth guards", () => {
       to: "/device",
       search: { service: SERVICE, user_code: "ABCD2345" },
     });
-    expect(queryClient.getQueryState(["device-review", SERVICE, "ABCD2345"])).toBeUndefined();
+    expect(queryClient.getQueryState(accountQueryKeys.review(SERVICE, "ABCD2345"))).toBeUndefined();
     expect(vi.mocked(fetch).mock.calls.map(([input]) => String(input))).not.toContainEqual(
       expect.stringContaining("/api/auth/device"),
     );
@@ -283,7 +285,7 @@ describe("环境工作台路由", () => {
   test("a malformed legacy terminal link offers canonical workbench recovery", async () => {
     // Seed the authorized Computer so the router can render the invalid-parameter boundary.
     const queryClient = seededClient(ADA);
-    queryClient.setQueryData(["environment", "terminals", `browser:${SERVICE}:${OTHER}`], {
+    queryClient.setQueryData(queryKeys.environment(`browser:${SERVICE}:${OTHER}`, "terminals"), {
       kind: "directory",
       directory: {
         environmentId: OTHER,
@@ -329,7 +331,7 @@ describe("设置弹窗", () => {
   /** Pre-seed this Computer's directory so the workbench renders immediately without waiting to connect. */
   function seededWorkbench() {
     const queryClient = seededClient(ADA);
-    queryClient.setQueryData(["environment", "terminals", `browser:${SERVICE}:${OTHER}`], {
+    queryClient.setQueryData(queryKeys.environment(`browser:${SERVICE}:${OTHER}`, "terminals"), {
       kind: "directory",
       directory: { environmentId: OTHER, name: "Tokyo", cores: [] },
     });

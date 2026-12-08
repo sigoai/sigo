@@ -1,11 +1,17 @@
 import { readAddDeviceLink, type AddDeviceCode } from "@sigo/access/contract";
+import { resetServiceAccountQueries } from "@sigo/accounts/headless";
 import { createSigoQueryClient } from "@sigo/state/react";
 import {
   sameTerminalReference,
   shownTitle,
   type TerminalReference,
 } from "@sigo/terminals/contract";
-import { focusManager, onlineManager, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  QueryClientProvider,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { getLastNotificationResponse } from "expo-notifications";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -222,6 +228,7 @@ function InlineReplyPanel({
 }
 
 function MobileScreen() {
+  const accountCache = useQueryClient();
   const { width, height } = useWindowDimensions();
   const windowLayout = useSplitLayout();
   /** Enable split layout only after sign-in: welcome, sign-in, and unreachable service screens render full-screen. */
@@ -271,7 +278,12 @@ function MobileScreen() {
   async function confirmPairing(code: AddDeviceCode) {
     const target = new URL(code.service);
     if (service?.origin !== target.origin) serviceChoice.choose(target);
-    await addThisPhone(code, AbortSignal.timeout(60_000));
+    try {
+      await addThisPhone(code, AbortSignal.timeout(60_000));
+    } finally {
+      // The handoff can replace the Account session even if the computer rejects the ticket.
+      await resetServiceAccountQueries(accountCache, target.origin);
+    }
     selectLink(undefined);
     setTab("spaces");
     setPairing(undefined);

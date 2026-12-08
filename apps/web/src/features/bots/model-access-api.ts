@@ -1,17 +1,9 @@
+import type { ModelAccessApiTransport } from "@sigo/model-access/client";
 import {
-  clearQuotaWindow,
-  deleteModelCredential,
-  detectCliAgents,
-  getModelAccessOverview,
-  updateModelSlots,
-  upsertModelCredential,
-  type ModelAccessApiTransport,
-} from "@sigo/model-access/client";
-import type {
-  UpdateModelSlotsRequest,
-  UpsertModelCredentialRequest,
-} from "@sigo/model-access/contract";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+  useModelAccessMutations as useSharedModelAccess,
+  modelAccessOverviewQueryOptions,
+} from "@sigo/model-access/headless";
+import { useQuery } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 import { z } from "zod";
 
@@ -31,21 +23,14 @@ const errorBodySchema = z.object({
 /** Typed client error preserving Companion's stable error code and user-readable validation message. */
 export class ModelAccessRequestError extends Error {
   readonly code: string;
+  readonly status: number;
 
-  constructor(code: string, message: string) {
+  constructor(code: string, message: string, status: number) {
     super(message);
     this.name = "ModelAccessRequestError";
     this.code = code;
+    this.status = status;
   }
-}
-
-export function modelAccessOverviewQueryKey(client: EnvironmentClient, botId?: string) {
-  return [
-    "model-access",
-    "overview",
-    environmentKey(client.target),
-    botId ?? "environment",
-  ] as const;
 }
 
 /** Build a `ModelAccessApiTransport` over an `EnvironmentClient` (reuses `"bots"` access proof). */
@@ -69,6 +54,7 @@ export function createWebModelAccessTransport(client: EnvironmentClient): ModelA
             throw new ModelAccessRequestError(
               parsed.data.error ?? "model_request_failed",
               parsed.data.message ?? parsed.data.error ?? "Request failed.",
+              error.response.status,
             );
           }
         }
@@ -78,69 +64,23 @@ export function createWebModelAccessTransport(client: EnvironmentClient): ModelA
   };
 }
 
-/** Fetch environment/Bot model credentials metadata, detected CLIs, slots, and quota status. */
-export function useModelAccessOverview(environmentId: string, botId?: string, enabled = true) {
-  const workbench = useWorkbench();
-  const client = computerClient(workbench, environmentId);
-  const transport = createWebModelAccessTransport(client);
-
-  return useQuery({
-    queryKey: modelAccessOverviewQueryKey(client, botId),
-    queryFn: ({ signal }) => getModelAccessOverview(transport, botId ? { botId } : {}, signal),
-    enabled,
-    staleTime: 10_000,
-    retry: false,
-  });
+export function useModelAccessMutations(environmentId: string, botId?: string) {
+  const client = computerClient(useWorkbench(), environmentId);
+  return useSharedModelAccess(
+    environmentKey(client.target),
+    createWebModelAccessTransport(client),
+    botId,
+  );
 }
 
-/** Mutations for managing environment credentials, CLI detection, model slots, and quota windows. */
-export function useModelAccessMutations(environmentId: string, botId?: string) {
-  const workbench = useWorkbench();
-  const queryClient = useQueryClient();
-  const client = computerClient(workbench, environmentId);
-  const transport = createWebModelAccessTransport(client);
-
-  function invalidateOverview() {
-    void queryClient.invalidateQueries({
-      queryKey: ["model-access", "overview", environmentKey(client.target)],
-    });
-  }
-
-  const detectClis = useMutation({
-    mutationFn: () => detectCliAgents(transport),
-    onSuccess: invalidateOverview,
-  });
-
-  const upsertCredential = useMutation({
-    mutationFn: (request: UpsertModelCredentialRequest) =>
-      upsertModelCredential(transport, request),
-    onSuccess: invalidateOverview,
-  });
-
-  const deleteCredential = useMutation({
-    mutationFn: (credentialId: string) => deleteModelCredential(transport, credentialId),
-    onSuccess: invalidateOverview,
-  });
-
-  const updateSlots = useMutation({
-    mutationFn: (request: UpdateModelSlotsRequest) =>
-      updateModelSlots(transport, {
-        ...(botId && !request.scopeId ? { scopeId: botId } : {}),
-        ...request,
-      }),
-    onSuccess: invalidateOverview,
-  });
-
-  const clearQuota = useMutation({
-    mutationFn: (subscriptionKey: string) => clearQuotaWindow(transport, { subscriptionKey }),
-    onSuccess: invalidateOverview,
-  });
-
-  return {
-    detectClis,
-    upsertCredential,
-    deleteCredential,
-    updateSlots,
-    clearQuota,
-  };
+export function useModelAccessOverview(environmentId: string, botId?: string, enabled = true) {
+  const client = computerClient(useWorkbench(), environmentId);
+  return useQuery(
+    modelAccessOverviewQueryOptions(
+      environmentKey(client.target),
+      createWebModelAccessTransport(client),
+      botId,
+      enabled,
+    ),
+  );
 }

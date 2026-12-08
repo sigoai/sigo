@@ -25,7 +25,6 @@ import {
   StatusDot,
 } from "../../ui/index.ts";
 import { botLink } from "../bots/bot-links.ts";
-import { useStopAddPhone } from "../devices/add-phone.ts";
 import { AddPhoneDialog } from "../devices/desktop-add-phone.tsx";
 import { computerClient } from "../environment/environment-api.ts";
 import { useEnvironmentProjections } from "../environment/environment-projection.ts";
@@ -216,7 +215,6 @@ export function CommandPalette({
       }
     | undefined
   >(undefined);
-  const stopAddPhone = useStopAddPhone();
   const baseShown = computers.flatMap(({ directory, name, status }) =>
     directory ? [{ directory, name, status }] : [],
   );
@@ -582,7 +580,6 @@ export function CommandPalette({
         onOpenChange={(next) => {
           if (next || addingPhone === undefined) return;
           setAddingPhone(undefined);
-          stopAddPhone();
           requestAnimationFrame(() => restoreFocus(addingPhone));
         }}
       />
