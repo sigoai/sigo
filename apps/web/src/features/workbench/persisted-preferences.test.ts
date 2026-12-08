@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { useBotsSidebarHidden } from "../bots/bots-api.ts";
 import { rememberedWorktreeTab, rememberWorktreeVisit } from "./compact-worktree.ts";
 import { useComputerFilter } from "./computer-filter-preference.ts";
 
@@ -50,4 +51,21 @@ test("rejects corrupt Worktree visits and preserves the previous history on a fa
     JSON.stringify({ projects: [{ ...scope, tabId: "external-tab" }], checkouts: [] }),
   );
   expect(rememberedWorktreeTab(scope)).toBe("external-tab");
+});
+
+test("keeps Bot sidebar visibility when persistent storage rejects a write", () => {
+  const key = "sigo:bots-sidebar-hidden";
+  externalWrite(key, '{"hidden":true}');
+  const preference = renderHook(useBotsSidebarHidden);
+  expect(preference.result.current.hidden).toBe(false);
+  act(preference.result.current.hide);
+  expect(preference.result.current.hidden).toBe(true);
+  expect(localStorage.getItem(key)).toBe("true");
+
+  vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
+    throw new Error("Quota full");
+  });
+  act(preference.result.current.show);
+  expect(preference.result.current.hidden).toBe(true);
+  expect(localStorage.getItem(key)).toBe("true");
 });

@@ -146,13 +146,14 @@ async function migrateLegacy<T>(
   decode: (raw: string) => unknown = (raw) => raw,
 ) {
   const raw = await legacy.getItemAsync(key);
-  if (raw === null) return;
-  if (sqlite.getItem(key) === null) {
+  if (sqlite.getItem(key) !== null) {
+    store.rehydrate();
+  } else if (raw !== null) {
     const parsed = schema.safeParse(decode(raw));
     if (parsed.success) store.setState(parsed.data);
   }
   // A failed SQLite read or write leaves the legacy value intact for a later attempt.
-  await legacy.deleteItemAsync(key);
+  if (raw !== null) await legacy.deleteItemAsync(key);
 }
 
 let migration: Promise<void> | undefined;

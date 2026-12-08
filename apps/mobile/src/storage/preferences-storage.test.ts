@@ -114,3 +114,23 @@ it("retries a failed write or delete without losing legacy data or replaying a m
   expect(serviceChoiceStore.getState()).toBeNull();
   expect(secure.size).toBe(0);
 });
+
+it("rejects invalid SQLite service and link values and retains the last good values on write failure", async () => {
+  sqlite.set("sigo.service", "https://user:non-secret-test@example.com");
+  sqlite.set("sigo.last-terminal-link", link.replace("terminal=t", "terminal="));
+  const { loadServiceChoice, officialService, saveServiceChoice } =
+    await import("../account/service-choice.ts");
+  const { lastTerminalStore } = await import("./preferences-storage.ts");
+
+  expect(loadServiceChoice()).toEqual(officialService);
+  expect(lastTerminalStore.getState()).toBeNull();
+  saveServiceChoice(new URL("https://sigo.example"));
+  lastTerminalStore.setState(link);
+
+  fail.write = "sigo.service";
+  expect(() => saveServiceChoice(new URL("https://other.example"))).toThrow("sigo.service");
+  expect(loadServiceChoice()?.origin).toBe("https://sigo.example");
+  fail.write = "sigo.last-terminal-link";
+  expect(() => lastTerminalStore.setState(null)).toThrow("sigo.last-terminal-link");
+  expect(lastTerminalStore.getState()).toBe(link);
+});
