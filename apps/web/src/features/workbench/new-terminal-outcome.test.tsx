@@ -85,6 +85,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     };
 
     const queryClient = createTestQueryClient();
+    const stores = createWorkbenchStores();
     const onCreated = vi.fn();
     const onClose = vi.fn();
 
@@ -107,7 +108,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
 
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+        <WorkbenchStoresProvider stores={stores}>
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={initialComputers}
@@ -129,7 +130,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     // Enters outcome-unknown reconciliation (while still reconnecting, shows checking and disables submit).
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+        <WorkbenchStoresProvider stores={stores}>
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(
@@ -158,7 +159,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     // Connection recovers and pushes a fresh shared directory snapshot (including t8): auto-reconciles to found_in_directory and never resends create.
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+        <WorkbenchStoresProvider stores={stores}>
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(
@@ -223,6 +224,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       relayAccount: undefined,
     };
     const queryClient = createTestQueryClient();
+    const stores = createWorkbenchStores();
     const onCreated = vi.fn();
 
     const makeComputers = (generation: number): DialogComputer[] => [
@@ -247,7 +249,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
 
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+        <WorkbenchStoresProvider stores={stores}>
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(1)}
@@ -270,7 +272,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     // Before the old receipt returns, the core session disconnected and recovered at generation = 2.
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+        <WorkbenchStoresProvider stores={stores}>
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(2)}
@@ -327,6 +329,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       relayAccount: undefined,
     };
     const queryClient = createTestQueryClient();
+    const stores = createWorkbenchStores();
 
     const makeComputers = (
       generation: number,
@@ -347,7 +350,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
 
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+        <WorkbenchStoresProvider stores={stores}>
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(1, [
@@ -372,7 +375,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     // Simulate Companion reconnecting first, advancing to generation=2 and syncing a fresh shared directory with t8.
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+        <WorkbenchStoresProvider stores={stores}>
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(2, [
@@ -424,11 +427,12 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       relayAccount: undefined,
     };
     const queryClient = createTestQueryClient();
+    const stores = createWorkbenchStores();
     const onClose = vi.fn();
 
     render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+        <WorkbenchStoresProvider stores={stores}>
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={[

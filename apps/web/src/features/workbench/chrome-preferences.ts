@@ -3,20 +3,23 @@ import { z } from "zod";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
-function createVisibilityPreference(name: string) {
-  return createPersistedStore({
-    key: { name, medium: "localStorage", retention: "device" },
-    storage: localPreferenceStorage,
-    schema: z.boolean(),
-    defaultValue: false,
-    decode: (raw) => raw === "true",
-    encode: (value) => String(value),
-    register: true,
-  });
-}
+const visibilityPreference = {
+  storage: localPreferenceStorage,
+  schema: z.boolean(),
+  defaultValue: false,
+  decode: (raw: string) => raw === "true",
+  encode: String,
+  register: true,
+};
 
-const sidebar = createVisibilityPreference("sigo:sidebar-collapsed");
-const files = createVisibilityPreference("sigo:files-rail-open");
+const sidebar = createPersistedStore({
+  ...visibilityPreference,
+  key: { name: "sigo:sidebar-collapsed", medium: "localStorage", retention: "device" },
+});
+const files = createPersistedStore({
+  ...visibilityPreference,
+  key: { name: "sigo:files-rail-open", medium: "localStorage", retention: "device" },
+});
 
 export const readSidebarCollapsed = sidebar.getState;
 export const readFilesRailOpen = files.getState;
