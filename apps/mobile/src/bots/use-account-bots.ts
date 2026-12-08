@@ -14,7 +14,7 @@ import {
   useProvisionCloudEnvironment,
 } from "@sigo/cloud-environments/headless";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRandomBytes } from "expo-crypto";
+import { randomUUID } from "expo-crypto";
 
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
 import type { AccountBotEntry } from "./bot-preferences.ts";
@@ -59,7 +59,7 @@ export function useAccountBots(
   const provision = useProvisionCloudEnvironment(
     origin,
     cloudClient,
-    getRandomBytes,
+    randomUUID,
     useRefreshAccountEnvironments(origin),
   );
   const cloudUsage = usage.data ?? undefined;

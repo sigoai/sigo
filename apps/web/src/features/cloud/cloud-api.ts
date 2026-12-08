@@ -164,7 +164,7 @@ export function useProvisionCloudEnvironment() {
   return useSharedProvisionCloudEnvironment(
     origin,
     () => resolveCloudClientOptions(workbench, desktopBridge),
-    (length) => crypto.getRandomValues(new Uint8Array(length)),
+    () => crypto.randomUUID(),
     useRefreshAccountEnvironments(origin),
   );
 }

@@ -75,7 +75,7 @@ export interface ProvisionCloudEnvironmentInput {
 export function useProvisionCloudEnvironment(
   origin: string,
   client: ResolveCloudClient,
-  randomBytes: (length: number) => Uint8Array,
+  newEnvironmentId: () => string,
   refreshComputers: () => Promise<void>,
 ): UseMutationResult<CloudEnvironmentStatus, Error, ProvisionCloudEnvironmentInput> {
   const queryClient = useQueryClient();
@@ -86,11 +86,8 @@ export function useProvisionCloudEnvironment(
     async mutationFn(input) {
       const options = await client();
       if (!options) throw new Error("Sign in to provision a cloud environment.");
-      const environmentId =
-        input.environmentId ??
-        Array.from(randomBytes(12), (byte) => byte.toString(16).padStart(2, "0")).join("");
       return createCloudEnvironment(options, {
-        environmentId,
+        environmentId: input.environmentId ?? newEnvironmentId(),
         name: input.name?.trim() || "Cloud environment",
       });
     },

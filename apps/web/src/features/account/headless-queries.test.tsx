@@ -9,6 +9,7 @@ import {
   useRefreshAccountSession,
 } from "@sigo/accounts/headless";
 import { CloudRequestError } from "@sigo/cloud-environments/client";
+import { createCloudEnvironmentRequestSchema } from "@sigo/cloud-environments/contract";
 import {
   cloudEnvironmentStatusQueryOptions,
   cloudUsageQueryOptions,
@@ -272,7 +273,7 @@ describe("Account, Access, and Cloud query policy", () => {
     expect(remoteRead).toHaveBeenCalledTimes(1);
   });
 
-  test("Cloud provisioning invalidates status and usage only for its Service", async () => {
+  test("Cloud first-use provisioning submits a valid request and invalidates only its Service", async () => {
     const client = queryClient();
     const cloudId = "01234567-89ab-4def-8123-456789abcdef";
     const stubStatus = {
@@ -301,8 +302,13 @@ describe("Account, Access, and Cloud query policy", () => {
       resetsAt: "2027-01-01",
       environments: [],
     };
-    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (!(input instanceof URL)) throw new Error("Expected a Cloud Service URL.");
+      if (init?.method === "POST") {
+        if (typeof init.body !== "string") throw new Error("Expected a Cloud provision request.");
+        const request = createCloudEnvironmentRequestSchema.parse(JSON.parse(init.body));
+        expect(request).toEqual({ environmentId: cloudId, name: "Cloud environment" });
+      }
       return Response.json(input.pathname === "/v1/cloud/usage" ? stubUsage : stubStatus);
     });
     const cloudClient = (origin: string) => () => ({
@@ -322,12 +328,12 @@ describe("Account, Access, and Cloud query policy", () => {
         useProvisionCloudEnvironment(
           service,
           cloudClient(service),
-          (length) => new Uint8Array(length),
+          () => cloudId,
           useRefreshAccountEnvironments(service),
         ),
       { wrapper: queryWrapper(client) },
     );
-    await act(() => result.current.mutateAsync({ environmentId: cloudId }));
+    await act(() => result.current.mutateAsync({}));
     await client.fetchQuery(first);
     await client.fetchQuery(second);
     await client.fetchQuery(status);
@@ -352,7 +358,7 @@ describe("Account, Access, and Cloud query policy", () => {
         useProvisionCloudEnvironment(
           service,
           cloudClient,
-          (length) => new Uint8Array(length),
+          () => "01234567-89ab-4def-8123-456789abcdef",
           useRefreshAccountEnvironments(service),
         ),
       { wrapper: queryWrapper(client) },
