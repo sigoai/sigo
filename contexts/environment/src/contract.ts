@@ -615,3 +615,5 @@ export {
   type ProjectedTerminalProgram,
 } from "./environment-stream-contract.ts";
 export { shownTitle } from "./shown-title.ts";
+
+export { tabLabel, type TabLabelTerminal } from "./tab-label.ts";

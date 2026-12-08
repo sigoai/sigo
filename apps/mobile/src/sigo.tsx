@@ -1,6 +1,10 @@
 import { readAddDeviceLink, type AddDeviceCode } from "@sigo/access/contract";
 import { createSigoQueryClient } from "@sigo/state/react";
-import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
+import {
+  sameTerminalReference,
+  shownTitle,
+  type TerminalReference,
+} from "@sigo/terminals/contract";
 import { focusManager, onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { getLastNotificationResponse } from "expo-notifications";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
@@ -39,7 +43,7 @@ import { relayConnectionFor } from "./environment/relay.ts";
 import type { HomeTab } from "./home-tabs.tsx";
 import { parseInboxLink } from "./inbox/inbox-link.ts";
 import { useNow, type InboxVerification, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
-import { terminalPlace } from "./inbox/inbox-view.ts";
+import { folderName, terminalPlace } from "./inbox/inbox-view.ts";
 import { QuickReply } from "./inbox/quick-reply.tsx";
 import { useMobileBack } from "./mobile-back.ts";
 import { useAppFonts } from "./platform/theme/fonts.ts";
@@ -98,9 +102,15 @@ function TerminalScreen({
   const [draft, setDraft] = useState("");
   const [replyUnconfirmed, setReplyUnconfirmed] = useState(false);
   const environment = relayConnectionFor(link.service, link.environmentId);
-  const projection = useEnvironmentProjection(environment, active && !refusal, networkEpoch);
+  const projection = useEnvironmentProjection(
+    environment,
+    active && !refusal,
+    networkEpoch,
+    link.reference,
+  );
   // Terminal screen mounts per link; paste operations and notices stay on the screen, preserving feedback across disconnects and background switches.
   const latestPaste = useRef<TerminalClipboardOperation | undefined>(undefined);
+  const folder = folderName(projection.terminal?.cwd ?? null);
   const [pasteNotice, setPasteNotice] = useState("");
 
   if (refusal)
@@ -142,8 +152,8 @@ function TerminalScreen({
       link={link}
       environment={environment}
       environmentState={projection.state}
-      title={title}
-      place={place}
+      title={projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title}
+      place={folder ? { ...place, folder } : place}
       hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
       draft={draft}
       setDraft={setDraft}

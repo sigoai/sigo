@@ -12,9 +12,10 @@ import {
   type EnvironmentReply,
 } from "./connection.ts";
 import {
-  MobileEnvironmentProjectionStore,
+  createMobileProjectionStore,
+  toMobileProjection,
   resetEnvironmentProjectionStores,
-} from "./environment-projection.ts";
+} from "./environment-projection-store.ts";
 import { AccessRefused, ApprovalPending } from "./join.ts";
 
 const LOCAL_CONNECTED: LocalCoreStatus = {
@@ -164,7 +165,7 @@ describe("MobileEnvironmentProjectionStore", () => {
       stream.events(signal),
     );
     const connection = fakeConnection();
-    const store = new MobileEnvironmentProjectionStore(connection, {
+    const store = createMobileProjectionStore(connection, {
       subscribe,
       retryMinMs: 20,
       retryMaxMs: 40,
@@ -174,15 +175,17 @@ describe("MobileEnvironmentProjectionStore", () => {
     await flush();
 
     expect(subscribe).toHaveBeenCalledTimes(1);
-    expect(store.getSnapshot().phase).toBe("loading");
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("loading");
 
     stream.push(snapshotEvent());
     await flush();
 
-    expect(store.getSnapshot().phase).toBe("ready");
-    expect(store.getSnapshot().transport).toBe("connected");
-    expect(store.getSnapshot().projection?.revision).toBe(1);
-    expect(store.getSnapshot().projection?.directory.cores[0]?.terminals).toHaveLength(1);
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("ready");
+    expect(toMobileProjection(store.getSnapshot()).transport).toBe("connected");
+    expect(toMobileProjection(store.getSnapshot()).projection?.revision).toBe(1);
+    expect(
+      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals,
+    ).toHaveLength(1);
 
     // Incrementally add a new terminal
     stream.push({
@@ -194,9 +197,11 @@ describe("MobileEnvironmentProjectionStore", () => {
     });
     await flush();
 
-    expect(store.getSnapshot().projection?.revision).toBe(2);
+    expect(toMobileProjection(store.getSnapshot()).projection?.revision).toBe(2);
     expect(
-      store.getSnapshot().projection?.directory.cores[0]?.terminals.map((t) => t.address),
+      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals.map(
+        (t) => t.address,
+      ),
     ).toEqual(["t1", "t2"]);
 
     // Status-only update for Machine target state and local core freshness
@@ -221,8 +226,10 @@ describe("MobileEnvironmentProjectionStore", () => {
     });
     await flush();
 
-    expect(store.getSnapshot().projection?.localCore.freshness).toBe("stale");
-    expect(store.getSnapshot().projection?.machines[0]?.state).toBe("unreachable");
+    expect(toMobileProjection(store.getSnapshot()).projection?.localCore.freshness).toBe("stale");
+    expect(toMobileProjection(store.getSnapshot()).projection?.machines[0]?.state).toBe(
+      "unreachable",
+    );
 
     // Normal heartbeat does not trigger resync
     stream.push({ kind: "heartbeat", revision: 3, generation: 1, at: 3_000 });
@@ -241,7 +248,7 @@ describe("MobileEnvironmentProjectionStore", () => {
       calls += 1;
       return (calls === 1 ? first : second).events(signal);
     });
-    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+    const store = createMobileProjectionStore(fakeConnection(), {
       subscribe,
       retryMinMs: 5_000,
       retryMaxMs: 10_000,
@@ -289,9 +296,11 @@ describe("MobileEnvironmentProjectionStore", () => {
     );
     await flush();
 
-    expect(store.getSnapshot().projection?.revision).toBe(6);
+    expect(toMobileProjection(store.getSnapshot()).projection?.revision).toBe(6);
     expect(
-      store.getSnapshot().projection?.directory.cores[0]?.terminals.map((t) => t.address),
+      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals.map(
+        (t) => t.address,
+      ),
     ).toEqual(["t1", "t9"]);
 
     release();
@@ -305,7 +314,7 @@ describe("MobileEnvironmentProjectionStore", () => {
       calls += 1;
       return (calls === 1 ? first : second).events(signal);
     });
-    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+    const store = createMobileProjectionStore(fakeConnection(), {
       subscribe,
       retryMinMs: 5_000,
     });
@@ -314,7 +323,7 @@ describe("MobileEnvironmentProjectionStore", () => {
     await flush();
     first.push(snapshotEvent({ revision: 1, generation: 1 }));
     await flush();
-    expect(store.getSnapshot().phase).toBe("ready");
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("ready");
     expect(first.aborted).toBe(false);
 
     // Backgrounding (all subscribers released)
@@ -322,8 +331,10 @@ describe("MobileEnvironmentProjectionStore", () => {
     await flush();
     expect(first.aborted).toBe(true);
     // Retain the latest projection snapshot without entering failed state
-    expect(store.getSnapshot().phase).toBe("ready");
-    expect(store.getSnapshot().projection?.directory.cores[0]?.terminals[0]?.address).toBe("t1");
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("ready");
+    expect(
+      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals[0]?.address,
+    ).toBe("t1");
 
     // Foregrounding re-subscribes
     const release2 = store.retain();
@@ -353,9 +364,11 @@ describe("MobileEnvironmentProjectionStore", () => {
     );
     await flush();
 
-    expect(store.getSnapshot().projection?.generation).toBe(2);
-    expect(store.getSnapshot().projection?.directory.cores[0]?.terminals[0]?.address).toBe("t2");
-    expect(store.getSnapshot().transport).toBe("connected");
+    expect(toMobileProjection(store.getSnapshot()).projection?.generation).toBe(2);
+    expect(
+      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals[0]?.address,
+    ).toBe("t2");
+    expect(toMobileProjection(store.getSnapshot()).transport).toBe("connected");
 
     release2();
   });
@@ -368,7 +381,7 @@ describe("MobileEnvironmentProjectionStore", () => {
       calls += 1;
       return (calls === 1 ? first : second).events(signal);
     });
-    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+    const store = createMobileProjectionStore(fakeConnection(), {
       subscribe,
       retryMinMs: 30_000,
       retryMaxMs: 30_000,
@@ -383,69 +396,75 @@ describe("MobileEnvironmentProjectionStore", () => {
     first.fail(new Error("relay socket dropped"));
     await flush();
 
-    expect(store.getSnapshot().phase).toBe("ready");
-    expect(store.getSnapshot().transport).toBe("reconnecting");
-    expect(store.getSnapshot().projection?.directory.cores).toHaveLength(1);
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("ready");
+    expect(toMobileProjection(store.getSnapshot()).transport).toBe("reconnecting");
+    expect(toMobileProjection(store.getSnapshot()).projection?.directory.cores).toHaveLength(1);
     expect(subscribe).toHaveBeenCalledTimes(1);
 
     // Wake up on network recovery
-    store.reconnectNow();
+    store.reconnect();
     await flush();
     expect(subscribe).toHaveBeenCalledTimes(2);
 
     second.push(snapshotEvent({ revision: 2, reason: "reconnect" }));
     await flush();
 
-    expect(store.getSnapshot().transport).toBe("connected");
-    expect(store.getSnapshot().recoveries).toBe(1);
+    expect(toMobileProjection(store.getSnapshot()).transport).toBe("connected");
+    expect(toMobileProjection(store.getSnapshot()).recoveries).toBe(1);
     release();
   });
 
-  it("撤销设备授权后（流正常结束 + join 报 device_revoked）：立即停止订阅、清除受保护目录并停在 refused", async () => {
-    const first = new ControlledEventStream();
-    const subscribe = vi.fn((_conn: EnvironmentConnection, signal: AbortSignal) =>
-      first.events(signal),
-    );
-    const connection = fakeConnection();
-    connection.joinMock.mockRejectedValue(new AccessRefused("device_revoked"));
+  it.each([
+    { termination: "clean EOF", error: undefined },
+    { termination: "Relay interruption", error: new Error("Relay disconnected") },
+  ])(
+    "clears a revoked device's projection after $termination and never reconnects",
+    async ({ error }) => {
+      const first = new ControlledEventStream();
+      const subscribe = vi.fn((_conn: EnvironmentConnection, signal: AbortSignal) =>
+        first.events(signal),
+      );
+      const connection = fakeConnection();
+      connection.joinMock.mockRejectedValue(new AccessRefused("device_revoked"));
 
-    const store = new MobileEnvironmentProjectionStore(connection, {
-      subscribe,
-      retryMinMs: 10,
-      retryMaxMs: 20,
-    });
+      const store = createMobileProjectionStore(connection, {
+        subscribe,
+        retryMinMs: 10,
+        retryMaxMs: 20,
+      });
 
-    const release = store.retain();
-    await flush();
-    first.push(snapshotEvent());
-    await flush();
-    expect(store.getSnapshot().phase).toBe("ready");
-    expect(store.getSnapshot().projection).toBeDefined();
+      const release = store.retain();
+      await flush();
+      first.push(snapshotEvent());
+      await flush();
+      expect(toMobileProjection(store.getSnapshot()).phase).toBe("ready");
+      expect(toMobileProjection(store.getSnapshot()).projection).toBeDefined();
 
-    // Server proactively closes /api/environment/stream (clean EOF) due to AccessSession revocation
-    first.end();
-    await flush(8);
+      if (error) first.fail(error);
+      else first.end();
+      await flush(8);
 
-    expect(store.getSnapshot().phase).toBe("refused");
-    expect(store.getSnapshot().refusal).toBe("device_revoked");
-    expect(store.getSnapshot().transport).toBe("unauthorized");
-    expect(store.getSnapshot().projection).toBeUndefined();
+      expect(toMobileProjection(store.getSnapshot()).phase).toBe("refused");
+      expect(toMobileProjection(store.getSnapshot()).refusal).toBe("device_revoked");
+      expect(toMobileProjection(store.getSnapshot()).transport).toBe("unauthorized");
+      expect(toMobileProjection(store.getSnapshot()).projection).toBeUndefined();
 
-    // Wait briefly and toggle foreground/background; must never re-subscribe
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    release();
-    const releaseAgain = store.retain();
-    await flush();
-    expect(subscribe).toHaveBeenCalledTimes(1);
-    releaseAgain();
-  });
+      // Wait briefly and toggle foreground/background; must never re-subscribe
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      release();
+      const releaseAgain = store.retain();
+      await flush();
+      expect(subscribe).toHaveBeenCalledTimes(1);
+      releaseAgain();
+    },
+  );
 
   it("请求返回 401 或 AccessRefused 时立即停止订阅并清除目录", async () => {
     const subscribe = vi.fn(async function* () {
       yield* [];
       throw new EnvironmentError(401);
     });
-    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+    const store = createMobileProjectionStore(fakeConnection(), {
       subscribe,
       retryMinMs: 10,
     });
@@ -453,10 +472,10 @@ describe("MobileEnvironmentProjectionStore", () => {
     const release = store.retain();
     await flush();
 
-    expect(store.getSnapshot().phase).toBe("refused");
-    expect(store.getSnapshot().refusal).toBe("grant_rejected");
-    expect(store.getSnapshot().transport).toBe("unauthorized");
-    expect(store.getSnapshot().projection).toBeUndefined();
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("refused");
+    expect(toMobileProjection(store.getSnapshot()).refusal).toBe("grant_rejected");
+    expect(toMobileProjection(store.getSnapshot()).transport).toBe("unauthorized");
+    expect(toMobileProjection(store.getSnapshot()).projection).toBeUndefined();
 
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(subscribe).toHaveBeenCalledTimes(1);
@@ -488,7 +507,7 @@ describe("MobileEnvironmentProjectionStore", () => {
       return { state: "approved" as const };
     });
 
-    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+    const store = createMobileProjectionStore(fakeConnection(), {
       subscribe,
       readApproval,
       approvalPollMs: 10,
@@ -497,8 +516,11 @@ describe("MobileEnvironmentProjectionStore", () => {
 
     const release = store.retain();
     await flush();
-    expect(store.getSnapshot().phase).toBe("waiting");
-    expect(store.getSnapshot().waiting).toEqual({ code: "AB12-CD34", expiresAt: 5_000 });
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("waiting");
+    expect(toMobileProjection(store.getSnapshot()).waiting).toEqual({
+      code: "AB12-CD34",
+      expiresAt: 5_000,
+    });
 
     openGate();
     await vi.waitFor(() => expect(subscribe).toHaveBeenCalledTimes(2), UNTIL);
@@ -509,8 +531,8 @@ describe("MobileEnvironmentProjectionStore", () => {
     stream.push(snapshotEvent());
     await flush();
 
-    expect(store.getSnapshot().phase).toBe("ready");
-    expect(store.getSnapshot().waiting).toBeUndefined();
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("ready");
+    expect(toMobileProjection(store.getSnapshot()).waiting).toBeUndefined();
     expect(ENVIRONMENT_STREAM_PATH).toBe("/api/environment/stream");
     release();
   });
@@ -522,18 +544,21 @@ describe("MobileEnvironmentProjectionStore", () => {
     });
     const readApproval = vi.fn(async () => ({ state: "denied" as const }));
 
-    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+    const store = createMobileProjectionStore(fakeConnection(), {
       subscribe,
       readApproval,
       approvalPollMs: 10,
     });
 
     const release = store.retain();
-    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("refused"), UNTIL);
+    await vi.waitFor(
+      () => expect(toMobileProjection(store.getSnapshot()).phase).toBe("refused"),
+      UNTIL,
+    );
     await flush();
 
-    expect(store.getSnapshot().phase).toBe("refused");
-    expect(store.getSnapshot().refusal).toBe("approval_denied");
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("refused");
+    expect(toMobileProjection(store.getSnapshot()).refusal).toBe("approval_denied");
     expect(readApproval).toHaveBeenCalledTimes(1);
     expect(subscribe).toHaveBeenCalledTimes(1);
     release();
@@ -544,7 +569,7 @@ describe("MobileEnvironmentProjectionStore", () => {
     const subscribe = vi.fn((_conn: EnvironmentConnection, signal: AbortSignal) =>
       stream.events(signal),
     );
-    const store = new MobileEnvironmentProjectionStore(fakeConnection(), { subscribe });
+    const store = createMobileProjectionStore(fakeConnection(), { subscribe });
 
     const releaseSpaces = store.retain();
     const releaseTerminal = store.retain();
@@ -576,7 +601,7 @@ describe("MobileEnvironmentProjectionStore", () => {
       }
       yield* stream.events(signal);
     });
-    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+    const store = createMobileProjectionStore(fakeConnection(), {
       subscribe,
       retryMinMs: 15,
       retryMaxMs: 30,
@@ -586,9 +611,9 @@ describe("MobileEnvironmentProjectionStore", () => {
     await flush();
 
     // First 503 core_unavailable: do not enter failed or attribute to relay_disconnected; mark coreUnavailable and keep retrying with backoff
-    expect(store.getSnapshot().phase).toBe("loading");
-    expect(store.getSnapshot().transport).toBe("connected");
-    expect(store.getSnapshot().coreUnavailable).toBe(true);
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("loading");
+    expect(toMobileProjection(store.getSnapshot()).transport).toBe("connected");
+    expect(toMobileProjection(store.getSnapshot()).coreUnavailable).toBe(true);
 
     // Wait for automatic backoff retry to reach the 3rd attempt and receive the initial snapshot
     await vi.waitFor(() => expect(subscribe).toHaveBeenCalledTimes(3), UNTIL);
@@ -596,10 +621,12 @@ describe("MobileEnvironmentProjectionStore", () => {
     stream.push(snapshotEvent());
     await flush();
 
-    expect(store.getSnapshot().phase).toBe("ready");
-    expect(store.getSnapshot().transport).toBe("connected");
-    expect(store.getSnapshot().coreUnavailable).toBe(false);
-    expect(store.getSnapshot().projection?.directory.cores[0]?.terminals[0]?.address).toBe("t1");
+    expect(toMobileProjection(store.getSnapshot()).phase).toBe("ready");
+    expect(toMobileProjection(store.getSnapshot()).transport).toBe("connected");
+    expect(toMobileProjection(store.getSnapshot()).coreUnavailable).toBe(false);
+    expect(
+      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals[0]?.address,
+    ).toBe("t1");
     release();
   });
 });

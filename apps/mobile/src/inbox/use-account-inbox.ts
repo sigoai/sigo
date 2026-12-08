@@ -1,15 +1,13 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { AccountInboxStore, type AccountComputer } from "@sigo/environment/client";
+import { useAccountInbox as useInbox } from "@sigo/environment/headless";
+import { useEffect, useState } from "react";
 
 import { refusalMessages } from "../account/computer-screen.tsx";
 import { subscribeInbox } from "../environment-api.ts";
 import { AccessRefused, ApprovalPending } from "../environment/join.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { clearStalePresented } from "../push-notifications.ts";
-import {
-  AccountInboxFeed,
-  type AccountComputer,
-  type ComputerInbox,
-} from "./account-inbox-feed.ts";
+import type { ComputerInbox } from "./account-inbox-feed.ts";
 
 /** Inputs for notification reconciliation: which computers are connected and which Needs you requests each still holds. */
 function pendingRequestsKey(inboxes: readonly ComputerInbox[]) {
@@ -42,7 +40,7 @@ export function useAccountInbox(
 ) {
   const [feed] = useState(
     () =>
-      new AccountInboxFeed(
+      new AccountInboxStore(
         (environmentId, signal) =>
           subscribeInbox(relayConnectionFor(service, environmentId), signal),
         refusalOf,
@@ -57,7 +55,7 @@ export function useAccountInbox(
   useEffect(() => {
     if (computers) feed.sync(computers);
   }, [feed, computers]);
-  const inboxes = useSyncExternalStore(feed.subscribe, feed.snapshot);
+  const inboxes = useInbox(feed);
   // Reconcile presented notifications against Inbox on app open: clear requests from Notification Center if the connected computer no longer has them.
   // Re-run only when connected computers or their Needs you requests change, avoiding per-frame decryption.
   const reconcileKey = active ? pendingRequestsKey(inboxes) : undefined;

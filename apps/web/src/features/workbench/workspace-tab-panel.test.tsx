@@ -468,9 +468,8 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
     render(<RouterProvider router={router} />);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.waitFor(() => expect(pushStream).toBeDefined());
     });
-    expect(pushStream).toBeDefined();
     await act(async () => {
       pushStream?.({
         kind: "snapshot",

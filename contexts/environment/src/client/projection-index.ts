@@ -2,13 +2,12 @@ import type {
   EnvironmentDirectory,
   EnvironmentProjectionState,
   LocalCoreStatus,
+  MachineTargetStatus,
   ProjectedCoreDirectory,
   ProjectedMachine,
   ProjectedTerminal,
-} from "@sigo/environment/contract";
-import { tabLabel } from "@sigo/terminals/contract";
-
-import type { EnvironmentProjectionStoreState } from "./environment-projection.ts";
+} from "../contract.ts";
+import type { EnvironmentProjectionStoreState } from "./projection-store.ts";
 
 export interface SpaceTabDescriptor {
   readonly id: string;
@@ -61,8 +60,8 @@ export function sameLocalCoreStatus(
 }
 
 export function sameProjectedMachine(
-  a: ProjectedMachine | undefined,
-  b: ProjectedMachine | undefined,
+  a: ProjectedMachine | MachineTargetStatus | undefined,
+  b: ProjectedMachine | MachineTargetStatus | undefined,
 ): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
@@ -97,14 +96,14 @@ function sameTerminalAddressSet(
 function shareCoreDirectory(
   prevCore: ProjectedCoreDirectory | undefined,
   nextCore: ProjectedCoreDirectory,
-  prevMap: ReadonlyMap<string, ProjectedTerminal>,
+  readTerminal: (key: string) => ProjectedTerminal | undefined,
 ): ProjectedCoreDirectory {
   if (prevCore === nextCore) return nextCore;
   let terminalsChanged = prevCore ? prevCore.terminals.length !== nextCore.terminals.length : true;
   const sharedTerminals: ProjectedTerminal[] = [];
   for (let index = 0; index < nextCore.terminals.length; index += 1) {
     const nextTerminal = nextCore.terminals[index]!;
-    const existing = prevMap.get(terminalStoreKey(nextCore.coreId, nextTerminal.address));
+    const existing = readTerminal(terminalStoreKey(nextCore.coreId, nextTerminal.address));
     const chosen =
       existing && sameProjectedTerminal(existing, nextTerminal) ? existing : nextTerminal;
     sharedTerminals.push(chosen);
@@ -137,7 +136,7 @@ function shareCoreDirectory(
 export function shareProjectionState(
   prev: EnvironmentProjectionState | undefined,
   next: EnvironmentProjectionState | undefined,
-  prevMap: ReadonlyMap<string, ProjectedTerminal>,
+  readTerminal: (key: string) => ProjectedTerminal | undefined,
 ): EnvironmentProjectionState | undefined {
   if (!next || !prev || prev === next) return next;
   const prevCoresById = new Map(prev.directory.cores.map((core) => [core.coreId, core]));
@@ -145,7 +144,7 @@ export function shareProjectionState(
   const sharedCores: ProjectedCoreDirectory[] = [];
   for (let index = 0; index < next.directory.cores.length; index += 1) {
     const nextCore = next.directory.cores[index]!;
-    const shared = shareCoreDirectory(prevCoresById.get(nextCore.coreId), nextCore, prevMap);
+    const shared = shareCoreDirectory(prevCoresById.get(nextCore.coreId), nextCore, readTerminal);
     sharedCores.push(shared);
     if (!coresChanged && prev.directory.cores[index] !== shared) {
       coresChanged = true;
@@ -194,43 +193,6 @@ export function shareProjectionState(
   };
 }
 
-/**
- * Rebuilds the per-terminal map and returns only `(coreId, address)` keys whose `ProjectedTerminal` reference changed.
- */
-export function diffTerminalMap(
-  prevProjection: EnvironmentProjectionState | undefined,
-  nextProjection: EnvironmentProjectionState | undefined,
-  prevMap: Map<string, ProjectedTerminal>,
-): {
-  readonly terminals: Map<string, ProjectedTerminal>;
-  readonly changedKeys: readonly string[];
-} {
-  if (prevProjection?.directory === nextProjection?.directory) {
-    return { terminals: prevMap, changedKeys: [] };
-  }
-  if (!nextProjection) {
-    if (prevMap.size === 0) return { terminals: prevMap, changedKeys: [] };
-    return { terminals: new Map(), changedKeys: [...prevMap.keys()] };
-  }
-  const nextMap = new Map<string, ProjectedTerminal>();
-  const changedKeys: string[] = [];
-  for (const core of nextProjection.directory.cores) {
-    for (const terminal of core.terminals) {
-      const key = terminalStoreKey(core.coreId, terminal.address);
-      nextMap.set(key, terminal);
-      if (prevMap.get(key) !== terminal) {
-        changedKeys.push(key);
-      }
-    }
-  }
-  for (const key of prevMap.keys()) {
-    if (!nextMap.has(key)) {
-      changedKeys.push(key);
-    }
-  }
-  return { terminals: nextMap, changedKeys };
-}
-
 function sameApproval(
   a: EnvironmentProjectionStoreState["approval"],
   b: EnvironmentProjectionStoreState["approval"],
@@ -241,6 +203,15 @@ function sameApproval(
     a.environmentName === b.environmentName &&
     a.waiting.code === b.waiting.code &&
     a.waiting.expiresAt === b.waiting.expiresAt
+  );
+}
+
+function sameMachineStatus(a: MachineTargetStatus, b: MachineTargetStatus | undefined): boolean {
+  return (
+    b !== undefined &&
+    a.sourceCoreId === b.sourceCoreId &&
+    a.freshness === b.freshness &&
+    sameProjectedMachine(a, b)
   );
 }
 
@@ -275,6 +246,11 @@ export function sameTopologyState(
   if (pa === pb) return true;
   if (!pa || !pb) return false;
   if (!sameLocalCoreStatus(pa.localCore, pb.localCore)) return false;
+  if (pa.machines !== pb.machines) {
+    if (pa.machines.length !== pb.machines.length) return false;
+    if (pa.machines.some((machine, index) => !sameMachineStatus(machine, pb.machines[index])))
+      return false;
+  }
   const da = pa.directory;
   const db = pb.directory;
   if (da === db) return true;
@@ -302,133 +278,4 @@ export function sameTopologyState(
     }
   }
   return true;
-}
-
-export const EMPTY_TAB_LABELS: readonly string[] = [];
-
-const MAX_TAB_LABEL_SNAPSHOTS = 64;
-
-function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index += 1) {
-    if (a[index] !== b[index]) return false;
-  }
-  return true;
-}
-
-export function computeSpaceTabLabels(
-  terminalsByKey: ReadonlyMap<string, ProjectedTerminal> | undefined,
-  coreId: string | undefined,
-  tabs: readonly SpaceTabDescriptor[],
-  zoomedTabId: string | undefined,
-  previous?: readonly string[],
-): readonly string[] {
-  if (!coreId || tabs.length === 0) return EMPTY_TAB_LABELS;
-  const labels = tabs.map((tab) => {
-    const resolved: ProjectedTerminal[] = [];
-    if (terminalsByKey) {
-      for (const address of tab.panes) {
-        const entry = terminalsByKey.get(terminalStoreKey(coreId, address));
-        if (entry) resolved.push(entry);
-      }
-    }
-    return tabLabel({ name: tab.name, panes: tab.panes }, resolved, tab.id === zoomedTabId);
-  });
-  if (previous !== undefined && sameStringArray(previous, labels)) {
-    return previous;
-  }
-  return labels;
-}
-
-/**
- * Fine-grained per-terminal map, key-level subscription registry, and structurally-shared Tab label snapshot cache
- * attached to each `EnvironmentClient`'s projection store.
- */
-export class TerminalProjectionSlice {
-  terminals = new Map<string, ProjectedTerminal>();
-  readonly #listeners = new Map<string, Set<() => void>>();
-  readonly #tabLabelSnapshots = new Map<string, readonly string[]>();
-
-  get hasSubscribers(): boolean {
-    return this.#listeners.size > 0;
-  }
-
-  readTerminal(coreId: string, address: string): ProjectedTerminal | undefined {
-    return this.terminals.get(terminalStoreKey(coreId, address));
-  }
-
-  readTabLabels(
-    coreId: string | undefined,
-    tabs: readonly SpaceTabDescriptor[],
-    zoomedTabId: string | undefined,
-  ): readonly string[] {
-    if (!coreId || tabs.length === 0) return EMPTY_TAB_LABELS;
-    const cacheKey = `${coreId}\0${zoomedTabId ?? ""}\0${tabs.map((tab) => tab.id).join("\x1f")}`;
-    const previous = this.#tabLabelSnapshots.get(cacheKey);
-    const next = computeSpaceTabLabels(this.terminals, coreId, tabs, zoomedTabId, previous);
-    if (next !== previous) {
-      if (this.#tabLabelSnapshots.size >= MAX_TAB_LABEL_SNAPSHOTS) {
-        this.#tabLabelSnapshots.clear();
-      }
-      this.#tabLabelSnapshots.set(cacheKey, next);
-    }
-    return next;
-  }
-
-  subscribeKeys(
-    keys: readonly string[],
-    listener: () => void,
-    onRetain: () => void,
-    onRelease: () => void,
-  ): () => void {
-    if (keys.length === 0) return () => undefined;
-    for (const key of keys) {
-      let bucket = this.#listeners.get(key);
-      if (!bucket) {
-        bucket = new Set();
-        this.#listeners.set(key, bucket);
-      }
-      bucket.add(listener);
-    }
-    onRetain();
-    return () => {
-      for (const key of keys) {
-        const bucket = this.#listeners.get(key);
-        if (!bucket) continue;
-        bucket.delete(listener);
-        if (bucket.size === 0) {
-          this.#listeners.delete(key);
-        }
-      }
-      onRelease();
-    };
-  }
-
-  applyProjection(
-    prevProjection: EnvironmentProjectionState | undefined,
-    nextProjection: EnvironmentProjectionState | undefined,
-  ): readonly string[] {
-    const { terminals, changedKeys } = diffTerminalMap(
-      prevProjection,
-      nextProjection,
-      this.terminals,
-    );
-    this.terminals = terminals;
-    return changedKeys;
-  }
-
-  notifyChanged(changedKeys: readonly string[]): void {
-    for (const key of changedKeys) {
-      const bucket = this.#listeners.get(key);
-      if (bucket) {
-        for (const listener of bucket) listener();
-      }
-    }
-  }
-
-  reset(): void {
-    this.terminals = new Map();
-    this.#tabLabelSnapshots.clear();
-  }
 }

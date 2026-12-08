@@ -30,7 +30,7 @@ export function useShallow<T, S>(selector: (state: T) => S): (state: T) => S {
 }
 
 export function useKeyedStore<K, T, S>(
-  store: KeyedStore<K, T>,
+  store: Pick<KeyedStore<K, T>, "get" | "subscribe">,
   key: K | null | undefined,
   selector: (state: T) => S,
   enabled = true,
