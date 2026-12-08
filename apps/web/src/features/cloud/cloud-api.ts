@@ -246,6 +246,7 @@ export async function syncEnvironmentSnapshotKey(
 export interface DecryptedPresenceResult {
   readonly environmentId: string;
   readonly queuedCount: number;
+  readonly quotaExhausted: boolean;
   readonly updatedAt: number;
   readonly plaintext: BotPresenceSnapshotPlaintext | null;
 }
@@ -268,6 +269,7 @@ export async function fetchDecryptedBotPresence(
     return {
       environmentId,
       queuedCount: envelope.queuedCount,
+      quotaExhausted: envelope.quotaExhausted,
       updatedAt: envelope.updatedAt,
       plaintext: null,
     };
@@ -282,6 +284,7 @@ export async function fetchDecryptedBotPresence(
     return {
       environmentId,
       queuedCount: envelope.queuedCount,
+      quotaExhausted: envelope.quotaExhausted,
       updatedAt: envelope.updatedAt,
       plaintext: parsed,
     };
@@ -289,6 +292,7 @@ export async function fetchDecryptedBotPresence(
     return {
       environmentId,
       queuedCount: envelope.queuedCount,
+      quotaExhausted: envelope.quotaExhausted,
       updatedAt: envelope.updatedAt,
       plaintext: null,
     };

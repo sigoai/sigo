@@ -25,6 +25,13 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@sigo/typescript-config": "workspace:*"
+    "@sigo/typescript-config": "workspace:*",
+    "@tanstack/react-query": "^5.108.3",
+    "@types/react": "^19.3.0",
+    "react": "19.3.0"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.3",
+    "react": "^19.3.0"
   }
 }

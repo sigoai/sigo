@@ -57,7 +57,7 @@ export function createWebSkillTransport(client: EnvironmentClient): SkillApiTran
 }
 
 /** Query + mutations for inspecting, forking, editing, importing/exporting, and cascade-revoking Skills for a Bot. */
-export function useBotSkills(environmentId: string, botId: string) {
+export function useBotSkills(environmentId: string, botId: string, enabled = true) {
   const workbench = useWorkbench();
   const queryClient = useQueryClient();
   const client = computerClient(workbench, environmentId);
@@ -66,6 +66,7 @@ export function useBotSkills(environmentId: string, botId: string) {
 
   const query = useQuery({
     queryKey: listKey,
+    enabled,
     queryFn: ({ signal }) => listSkills(transport, { botId }, signal),
     staleTime: 10_000,
     retry: false,

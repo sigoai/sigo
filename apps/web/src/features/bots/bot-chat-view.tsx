@@ -59,7 +59,7 @@ import {
   BotProofMediaDialog,
   type ProofDiffViewerData,
 } from "./bot-proof-viewers.tsx";
-import { useBotConversation } from "./bots-api.ts";
+import { useBotAvoidWake, useBotConversation } from "./bots-api.ts";
 import { launchAuthenticatedPreview } from "./live-preview-launch.ts";
 
 function DelegatedAnswerEntryRow({
@@ -422,12 +422,12 @@ export function BotChatView({
   const now = useNow();
 
   const cloudEnv = cloudUsage.data?.environments.find((env) => env.environmentId === environmentId);
-  const avoidWake =
-    cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted));
-
-  const { skills } = useBotSkills(environmentId, botId);
-  const { claimProposalUrl, invalidate: invalidateRoutines } = useBotRoutines(environmentId, botId);
-  const slashSuggestions = slashSuggestionsForDraft(composerDraft, skills);
+  const waitingForUsage = !workbench.local && cloudUsage.signedIn && cloudUsage.isPending;
+  const avoidWake = useBotAvoidWake(
+    environmentId,
+    cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted)),
+    !waitingForUsage,
+  );
 
   const {
     view,
@@ -450,7 +450,16 @@ export function BotChatView({
     updatePolicy,
     openPreview,
     fetchProofDiff,
-  } = useBotConversation(environmentId, botId, { avoidWake });
+  } = useBotConversation(environmentId, botId, { avoidWake, active: !waitingForUsage });
+
+  const canReadLive = !waitingForUsage && readOnlySource === "live";
+  const { skills } = useBotSkills(environmentId, botId, canReadLive);
+  const { claimProposalUrl, invalidate: invalidateRoutines } = useBotRoutines(
+    environmentId,
+    botId,
+    canReadLive,
+  );
+  const slashSuggestions = slashSuggestionsForDraft(composerDraft, skills);
 
   const { bot, items, documents, tasks, decisionCards, proofs, activeTurn, deleted } = view;
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
@@ -469,7 +478,7 @@ export function BotChatView({
   }, [bot?.id, botUnread, latestSeq, readOnlySource, avoidWake]);
 
   // Keep latest message / streaming reply in view.
-  const scrollSignal = `${items.length}:${activeTurn?.partialText.length ?? 0}`;
+  const scrollSignal = `${items.at(-1)?.seq ?? 0}:${activeTurn?.partialText.length ?? 0}`;
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -1061,7 +1070,7 @@ export function BotChatView({
                 type="button"
                 size="small"
                 variant="primary"
-                disabled={updateBot.isPending}
+                disabled={updateBot.isPending || !canReadLive}
                 onClick={handleTogglePause}
               >
                 Resume
@@ -1084,6 +1093,7 @@ export function BotChatView({
               />
               <MessageComposer
                 label={`Message ${bot.name}`}
+                disabled={!canReadLive}
                 value={composerDraft}
                 onValueChange={setComposerDraft}
                 placeholder={
@@ -1127,10 +1137,12 @@ export function BotChatView({
             isLocalOffline ? { computerName, queuedCount: offlineQueuedCount } : undefined
           }
           triggersAndAutomationsSlot={
-            <TriggersAndAutomationsSection environmentId={environmentId} botId={bot.id} />
+            canReadLive && (
+              <TriggersAndAutomationsSection environmentId={environmentId} botId={bot.id} />
+            )
           }
           connectedServicesSlot={
-            <ConnectedServicesSection environmentId={environmentId} botId={bot.id} />
+            canReadLive && <ConnectedServicesSection environmentId={environmentId} botId={bot.id} />
           }
         />
       )}
