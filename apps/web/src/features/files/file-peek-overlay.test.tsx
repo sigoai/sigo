@@ -11,6 +11,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { WorkbenchContext, type Workbench } from "../workbench/workbench-context.ts";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { FilePeekOverlay } from "./file-peek-overlay.tsx";
 import type { FilePeekTarget } from "./file-peek-state.ts";
 
@@ -130,16 +131,18 @@ describe("FilePeekOverlay fallback watch and unmount cleanup", () => {
     const queryClient = createTestQueryClient();
     const rendered = render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext value={makeWorkbench()}>
-          <FilePeekOverlay
-            target={targetB}
-            model={model}
-            railOpen={true}
-            sidebarCollapsed={false}
-            onSelectPath={() => undefined}
-            onClose={() => undefined}
-          />
-        </WorkbenchContext>
+        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+          <WorkbenchContext value={makeWorkbench()}>
+            <FilePeekOverlay
+              target={targetB}
+              model={model}
+              railOpen={true}
+              sidebarCollapsed={false}
+              onSelectPath={() => undefined}
+              onClose={() => undefined}
+            />
+          </WorkbenchContext>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -215,16 +218,18 @@ describe("FilePeekOverlay fallback watch and unmount cleanup", () => {
     const queryClient = createTestQueryClient();
     const rendered = render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext value={makeWorkbench()}>
-          <FilePeekOverlay
-            target={targetA}
-            model={model}
-            railOpen={true}
-            sidebarCollapsed={false}
-            onSelectPath={() => undefined}
-            onClose={() => undefined}
-          />
-        </WorkbenchContext>
+        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+          <WorkbenchContext value={makeWorkbench()}>
+            <FilePeekOverlay
+              target={targetA}
+              model={model}
+              railOpen={true}
+              sidebarCollapsed={false}
+              onSelectPath={() => undefined}
+              onClose={() => undefined}
+            />
+          </WorkbenchContext>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 

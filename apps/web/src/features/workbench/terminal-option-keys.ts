@@ -1,4 +1,6 @@
 import type { TerminalOptionMode } from "@sigo/keymap";
+import { createStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import type { TerminalOptionKey } from "@sigo/terminal-view";
 
 import { readTerminalOptionMode } from "../settings/terminal-keyboard-preferences.ts";
@@ -6,25 +8,22 @@ import { readTerminalOptionMode } from "../settings/terminal-keyboard-preference
 type Host = "desktop" | "web";
 type Side = "left" | "right";
 
-const observedSides: Record<Host, Set<Side>> = { desktop: new Set(), web: new Set() };
-const listeners = new Set<() => void>();
+const optionSides = createStore<Record<Host, ReadonlySet<Side>>>(
+  () => ({ desktop: new Set(), web: new Set() }),
+  { register: true },
+);
 
 export function canIdentifyOptionSides(host: Host): boolean {
-  return observedSides[host].size === 2;
+  return optionSides.getState()[host].size === 2;
 }
 
-export function subscribeOptionSideCapability(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+export function useOptionSideCapability(host: Host): boolean {
+  return useStore(optionSides, (state) => state[host].size === 2);
 }
 
 export function observeOptionSide(host: Host, side: Side) {
-  const sides = observedSides[host];
-  if (sides.has(side)) return;
-  sides.add(side);
-  if (sides.size === 2) for (const listener of listeners) listener();
+  const sides = optionSides.getState()[host];
+  if (!sides.has(side)) optionSides.setState({ [host]: new Set([...sides, side]) });
 }
 
 export function effectiveOptionMode(

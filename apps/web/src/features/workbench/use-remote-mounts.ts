@@ -3,6 +3,7 @@ import { useLayoutEffect } from "react";
 
 import { remoteMountKey, remoteMountPolicy } from "./local-vt/remote-mounts.ts";
 import { paneTerminals } from "./tab-status.ts";
+import type { WorkbenchStores } from "./workbench-stores.tsx";
 
 // Workbench integration for local presentation of remote computers (ADR-0028 mount policy, SIGO-293):
 // the active Space tells the mount policy which terminals to keep mounted, and switching to a remote
@@ -34,8 +35,6 @@ function spaceKeys(coreId: string, space: Space): string {
   return [...keys].join("\n");
 }
 
-let waiting: AbortController | undefined;
-
 /**
  * Decide whether switching to `root` needs to wait: returns false for an immediate same-frame switch when
  * all remote terminals in the tab already have their first screen locally; otherwise mounts them first,
@@ -45,15 +44,17 @@ let waiting: AbortController | undefined;
  * will not hijack the view.
  */
 export function awaitRemoteTab(
+  stores: WorkbenchStores,
   environmentId: string,
   coreId: string,
   root: LayoutNode | undefined,
   present: () => void,
   intent: AbortSignal,
 ): boolean {
-  waiting?.abort();
-  waiting = undefined;
-  if (!root) return false;
+  const { attachments } = stores;
+  attachments.remoteWait?.abort();
+  attachments.remoteWait = undefined;
+  if (!root || intent.aborted) return false;
   const policy = remoteMountPolicy(environmentId);
   const keys = [...new Set(paneTerminals(root))].map((address) => remoteMountKey(coreId, address));
   if (keys.every((key) => policy.isReady(key))) {
@@ -62,18 +63,20 @@ export function awaitRemoteTab(
     return false;
   }
   const controller = new AbortController();
-  waiting = controller;
-  if (intent.aborted) controller.abort();
-  else intent.addEventListener("abort", () => controller.abort(), { once: true });
+  attachments.remoteWait = controller;
+  const abort = () => controller.abort();
+  intent.addEventListener("abort", abort, { once: true });
   // Do not strand the user on the old view if frames never arrive (finished terminal, computer disconnected): switch on timeout and let panes show their own state.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => resolve(true), REMOTE_FIRST_SCREEN_WAIT_MS);
   });
+  controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   void Promise.race([policy.whenReady(keys, controller.signal), expired]).then((ready) => {
     clearTimeout(timer);
-    if (waiting !== controller || controller.signal.aborted) return;
-    waiting = undefined;
+    intent.removeEventListener("abort", abort);
+    if (attachments.remoteWait !== controller || controller.signal.aborted) return;
+    attachments.remoteWait = undefined;
     if (ready) present();
   });
   return true;

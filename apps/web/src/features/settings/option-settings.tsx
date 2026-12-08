@@ -1,5 +1,5 @@
 import { terminalOptionModeSchema, webKeyboardHost, type TerminalOptionMode } from "@sigo/keymap";
-import { useId, useState, useSyncExternalStore } from "react";
+import { useId, useState } from "react";
 
 import {
   Alert,
@@ -9,11 +9,7 @@ import {
   SettingsGroup,
   SettingsSection,
 } from "../../ui/index.ts";
-import {
-  canIdentifyOptionSides,
-  effectiveOptionMode,
-  subscribeOptionSideCapability,
-} from "../workbench/terminal-option-keys.ts";
+import { effectiveOptionMode, useOptionSideCapability } from "../workbench/terminal-option-keys.ts";
 import { saveTerminalOptionMode, useTerminalOptionMode } from "./terminal-keyboard-preferences.ts";
 
 const options: Record<TerminalOptionMode, string> = {
@@ -33,9 +29,7 @@ function MacOptionSettings({ host }: { host: "desktop" | "web" }) {
   const limitation = useId();
   const saved = useId();
   const mode = useTerminalOptionMode(host);
-  const capable = useSyncExternalStore(subscribeOptionSideCapability, () =>
-    canIdentifyOptionSides(host),
-  );
+  const capable = useOptionSideCapability(host);
   const active = effectiveOptionMode(mode, capable);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);

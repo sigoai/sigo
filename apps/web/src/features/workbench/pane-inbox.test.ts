@@ -41,11 +41,11 @@ test("别的终端的条目变化时，窗格读到同一个对象；自己的�
   expect(first.entry).toBe(a);
   expect(first.attention).toBeUndefined();
   const listener = vi.fn();
-  inbox.subscribe(listener);
+  const stop = inbox.store.subscribe(JSON.stringify(["env", "core", "a"]), listener);
 
   // Only b changed (under structural sharing, a remains the same object).
   inbox.set([a, entry("b", "done")]);
-  expect(listener).toHaveBeenCalledTimes(1);
+  expect(listener).not.toHaveBeenCalled();
   expect(inbox.read(at("a"))).toBe(first);
 
   // a entered Needs you: replaced with a new object including the attention bar.
@@ -55,6 +55,8 @@ test("别的终端的条目变化时，窗格读到同一个对象；自己的�
   expect(next).not.toBe(first);
   expect(next.entry).toBe(blocked);
   expect(next.attention).toEqual({ since: 5, others: 0 });
+  expect(listener).toHaveBeenCalledTimes(1);
+  stop();
 });
 
 test("等你处理的窗格跟着「还有 N 个在等你」变", () => {

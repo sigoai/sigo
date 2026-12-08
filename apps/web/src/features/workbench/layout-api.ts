@@ -3,10 +3,10 @@ import {
   layoutReceiptSchema,
   layoutSnapshotSchema,
   type LayoutIntent,
-  type LayoutNode,
   type LayoutSnapshot,
   type MovePaneIntent,
 } from "@sigo/layout/contract";
+import { useStore } from "@sigo/state/react";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 
@@ -16,16 +16,12 @@ import {
   type WorkbenchProof,
 } from "../environment/environment-api.ts";
 import {
-  applyObsoleteMovePaneReceipt,
   beginMovePanePrediction,
   classifyMovePaneError,
-  isMovePaneUnsupported,
-  markMovePaneUnsupported,
-  mergeIncomingLayoutView,
   mergeLayoutView,
-  resetMovePaneUnsupportedForTests,
-  rollbackMovePanePrediction,
-  settleActivePrediction,
+  clearMovePrediction,
+  reportMoveError,
+  reportMoveRollback,
   useMovePaneUnsupported,
   type MovePaneOptions,
   type MovePaneOutcome,
@@ -33,13 +29,11 @@ import {
   type MovePaneTracker,
 } from "./layout-prediction.ts";
 import { useLayoutLive, useLayoutLiveBatch, useLayoutPushAvailable } from "./layout-watch.ts";
+import { useWorkbenchStores } from "./workbench-stores.tsx";
 
 export {
-  isMovePaneUnsupported,
-  markMovePaneUnsupported,
   mergeLayoutView,
   parseLayoutView,
-  resetMovePaneUnsupportedForTests,
   useLayoutLive,
   useLayoutLiveBatch,
   useLayoutPushAvailable,
@@ -168,9 +162,9 @@ export function layoutQuery(
         .json();
       return parseLayoutView(reply);
     },
-    // Polling response may arrive after push or during an in-flight move-pane prediction: stale snapshots must not overwrite newer or predicted views.
+    // A polling response may arrive after a newer push snapshot.
     structuralSharing: (current, next) =>
-      mergeIncomingLayoutView(current as LayoutView | undefined, next as LayoutView),
+      mergeLayoutView(current as LayoutView | undefined, next as LayoutView),
   });
 }
 
@@ -235,18 +229,22 @@ type EditVariables = {
   intent: LayoutIntent;
   version: number;
   preview?: true;
-  onBeforePredict?: (predictedRoot: LayoutNode) => void;
-  onBeforeRollback?: (reason: MovePaneRollbackReason, rollbackRoot: LayoutNode | undefined) => void;
+  tracker?: MovePaneTracker;
+  epoch?: object;
 };
-
-const moveTrackers = new WeakMap<EditVariables, MovePaneTracker>();
 
 /** Layout read and edit for one core on a computer; does not query when `computer` is undefined or coreId is empty. */
 export function useLayout(computer: EnvironmentClient | undefined, coreId: string, enabled = true) {
+  const stores = useWorkbenchStores();
   const client = useQueryClient();
   const query = layoutQuery(computer, coreId, enabled);
   const { queryKey } = query;
-  const layout = useQuery(query);
+  const authoritative = useQuery(query);
+  const key = JSON.stringify(queryKey);
+  const prediction = useStore(
+    stores.layoutInteractionStore,
+    ({ movePredictions }) => movePredictions.get(key)?.prediction,
+  );
 
   function publish(snapshot: LayoutSnapshot) {
     // Write receipt carries layout only; keep repository projections from the previous read until the next refresh.
@@ -255,16 +253,13 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
 
   const edit = useMutation({
     onMutate: (variables: EditVariables) => {
-      if (variables.intent.kind !== "move-pane") return;
-      const tracker = beginMovePanePrediction(client, queryKey, variables.intent, {
-        ...(variables.onBeforePredict && { onBeforePredict: variables.onBeforePredict }),
-        ...(variables.onBeforeRollback && { onBeforeRollback: variables.onBeforeRollback }),
-      });
-      moveTrackers.set(variables, tracker);
+      variables.epoch ??= stores.attachments.epoch;
     },
     mutationFn: async (variables: EditVariables) => {
       const { intent, version, preview } = variables;
+      if (variables.epoch !== stores.attachments.epoch) throw new LayoutWriteUnsent();
       return sendLayoutEdit(computer, coreId, version, intent, async (snapshot) => {
+        if (variables.epoch !== stores.attachments.epoch) throw new LayoutWriteUnsent();
         if (preview) {
           await client.cancelQueries({ queryKey });
           publish(snapshot);
@@ -278,41 +273,47 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
           publish(snapshot);
           throw new EndTargetChanged();
         }
-        const tracker = moveTrackers.get(variables);
+        const { tracker } = variables;
         if (tracker) tracker.latestAuthoritative = snapshot;
       });
     },
     onSuccess: async (receipt, variables) => {
-      const tracker = moveTrackers.get(variables);
-      settleActivePrediction(tracker?.prediction);
-      if (tracker && receipt.obsolete && variables.intent.kind === "move-pane") {
-        applyObsoleteMovePaneReceipt(client, queryKey, tracker, receipt.snapshot, publish);
-        return;
+      if (variables.epoch !== stores.attachments.epoch) return;
+      const { tracker } = variables;
+      if (tracker && receipt.obsolete) {
+        reportMoveRollback(stores, key, tracker, "obsolete", receipt.snapshot);
       }
       await client.cancelQueries({ queryKey });
+      if (variables.epoch !== stores.attachments.epoch) return;
+      tracker?.unsubscribe?.();
       publish(receipt.snapshot);
+      if (tracker) clearMovePrediction(stores, key, tracker);
     },
     onError: (error, variables) => {
-      const tracker = moveTrackers.get(variables);
-      settleActivePrediction(tracker?.prediction);
-      if (!tracker || variables.intent.kind !== "move-pane") return;
-      rollbackMovePanePrediction(client, queryKey, tracker, error, computer?.target.environmentId);
+      if (variables.epoch !== stores.attachments.epoch) return;
+      const { tracker } = variables;
+      if (!tracker) return;
+      const current = client.getQueryData<LayoutView>(queryKey);
+      reportMoveError(stores, key, tracker, error, computer?.target.environmentId, current);
+      tracker.unsubscribe?.();
+      if (tracker.latestAuthoritative) publish(tracker.latestAuthoritative);
+      clearMovePrediction(stores, key, tracker);
     },
     onSettled: (_data, _error, variables) => {
-      settleActivePrediction(moveTrackers.get(variables)?.prediction);
-      void client.invalidateQueries({ queryKey });
+      if (variables.epoch === stores.attachments.epoch) void client.invalidateQueries({ queryKey });
     },
   });
 
   /**
-   * Applies a `move-pane` intent locally into the layout cache before the server responds,
+   * Applies a `move-pane` intent locally in this Workbench before the server responds,
    * then reconciles with the authoritative snapshot or rolls back on `obsolete` / rejection (ADR-0020 Addendum).
    */
   async function movePane(
     intent: MovePaneIntent,
     options?: MovePaneOptions,
   ): Promise<MovePaneOutcome> {
-    const version = client.getQueryData<LayoutView>(queryKey)?.version ?? layout.data?.version;
+    const version =
+      client.getQueryData<LayoutView>(queryKey)?.version ?? authoritative.data?.version;
     if (version === undefined) {
       return {
         kind: "error",
@@ -320,15 +321,10 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
         error: new LayoutWriteUnsent("Layout is not loaded yet."),
       };
     }
-    const variables: EditVariables = {
-      version,
-      intent,
-      ...(options?.onBeforePredict && { onBeforePredict: options.onBeforePredict }),
-      ...(options?.onBeforeRollback && { onBeforeRollback: options.onBeforeRollback }),
-    };
+    const tracker = beginMovePanePrediction(stores, client, queryKey, key, intent, options ?? {});
+    const variables: EditVariables = { version, intent, tracker, epoch: tracker.epoch };
     try {
       const receipt = await edit.mutateAsync(variables);
-      const tracker = moveTrackers.get(variables);
       if (receipt.obsolete) {
         return {
           kind: "obsolete",
@@ -338,7 +334,7 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
       }
       return { kind: "settled", snapshot: receipt.snapshot };
     } catch (error) {
-      return classifyMovePaneError(error, moveTrackers.get(variables));
+      return classifyMovePaneError(error, tracker);
     }
   }
 
@@ -347,5 +343,6 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
     void client.invalidateQueries({ queryKey });
   }
 
+  const layout = prediction ? { ...authoritative, data: prediction } : authoritative;
   return { layout, edit, movePane, refresh };
 }

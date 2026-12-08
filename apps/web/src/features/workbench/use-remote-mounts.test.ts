@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { remoteMountKey, remoteMountPolicy } from "./local-vt/remote-mounts.ts";
 import { awaitRemoteTab } from "./use-remote-mounts.ts";
+import { createWorkbenchStores } from "./workbench-stores.tsx";
 
 // Waiting for a remote first screen (ADR-0028, SIGO-293) belongs to that open intent: if the user opens
 // somewhere else meanwhile, neither a late first screen nor a timeout may switch the view (SIGO-305).
@@ -39,7 +40,16 @@ describe("远程第一屏的等待", () => {
     const tab = remoteTab();
     const present = vi.fn();
     const intent = new AbortController();
-    expect(awaitRemoteTab(tab.environmentId, "core", tab.root, present, intent.signal)).toBe(true);
+    expect(
+      awaitRemoteTab(
+        createWorkbenchStores(),
+        tab.environmentId,
+        "core",
+        tab.root,
+        present,
+        intent.signal,
+      ),
+    ).toBe(true);
     await vi.advanceTimersByTimeAsync(100);
     expect(present).not.toHaveBeenCalled();
     tab.firstScreen();
@@ -52,7 +62,16 @@ describe("远程第一屏的等待", () => {
     const tab = remoteTab();
     const present = vi.fn();
     const intent = new AbortController();
-    expect(awaitRemoteTab(tab.environmentId, "core", tab.root, present, intent.signal)).toBe(true);
+    expect(
+      awaitRemoteTab(
+        createWorkbenchStores(),
+        tab.environmentId,
+        "core",
+        tab.root,
+        present,
+        intent.signal,
+      ),
+    ).toBe(true);
     intent.abort();
     tab.firstScreen();
     await vi.advanceTimersByTimeAsync(0);
@@ -64,7 +83,14 @@ describe("远程第一屏的等待", () => {
     const tab = remoteTab();
     const present = vi.fn();
     const intent = new AbortController();
-    awaitRemoteTab(tab.environmentId, "core", tab.root, present, intent.signal);
+    awaitRemoteTab(
+      createWorkbenchStores(),
+      tab.environmentId,
+      "core",
+      tab.root,
+      present,
+      intent.signal,
+    );
     intent.abort();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(present).not.toHaveBeenCalled();

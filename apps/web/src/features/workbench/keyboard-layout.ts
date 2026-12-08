@@ -1,4 +1,5 @@
 import { desktopLayoutCharacter, macosShiftBracket, type DesktopPlatform } from "@sigo/keymap";
+import { createStore } from "@sigo/state";
 
 function keyboardLayoutSource() {
   const keyboard: unknown = Reflect.get(navigator, "keyboard");
@@ -35,53 +36,49 @@ function keyboardLayoutSource() {
 }
 
 type Layout = ReadonlyMap<string, string> | undefined;
-let current: Layout;
-let pending = false;
+const keyboardLayout = createStore<{ current: Layout; pending: boolean }>(
+  () => ({ current: undefined, pending: false }),
+  { register: true },
+);
 let stopWatching: (() => void) | undefined;
-const listeners = new Set<() => void>();
+let subscribers = 0;
 
 export function getKeyboardLayout(): Layout {
-  return current;
+  return keyboardLayout.getState().current;
 }
 
 export function isKeyboardLayoutPending(): boolean {
-  return pending;
+  return keyboardLayout.getState().pending;
 }
 
 /** Keep only one layout listener per page; clean up when the last subscriber leaves. */
 export function subscribeKeyboardLayout(listener: () => void): () => void {
-  listeners.add(listener);
+  const unsubscribe = keyboardLayout.subscribe(listener);
+  subscribers += 1;
   if (!stopWatching) {
     const source = keyboardLayoutSource();
     let disposed = false;
     let request = 0;
     let reading = false;
-    const publish = (next: Layout) => {
-      current = next;
-      for (const callback of listeners) callback();
-    };
     // Start, focus and layoutchange invalidate the layout until their read settles.
     // A periodic check keeps the confirmed layout usable until its result arrives.
     const refresh = (invalidate: boolean) => {
       const generation = ++request;
       reading = source !== undefined;
       if (invalidate) {
-        pending = reading;
-        publish(undefined);
+        keyboardLayout.setState({ current: undefined, pending: reading });
       }
       void source?.read().then(
         (next) => {
           if (!disposed && request === generation) {
             reading = false;
-            pending = false;
-            publish(next);
+            keyboardLayout.setState({ current: next, pending: false });
           }
         },
         () => {
           if (!disposed && request === generation) {
             reading = false;
-            pending = false;
-            publish(undefined);
+            keyboardLayout.setState({ current: undefined, pending: false });
           }
         },
       );
@@ -100,13 +97,16 @@ export function subscribeKeyboardLayout(listener: () => void): () => void {
       window.clearInterval(timer);
       source?.changes?.removeEventListener("layoutchange", changed);
       window.removeEventListener("focus", changed);
-      current = undefined;
-      pending = false;
+      keyboardLayout.setState({ current: undefined, pending: false });
     };
   }
+  let subscribed = true;
   return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) {
+    if (!subscribed) return;
+    subscribed = false;
+    unsubscribe();
+    subscribers -= 1;
+    if (subscribers === 0) {
       stopWatching?.();
       stopWatching = undefined;
     }

@@ -14,7 +14,7 @@ import {
 } from "./pending-choice.ts";
 import {
   WindowSceneContext,
-  type WindowSceneHandoff,
+  WindowSceneHandoff,
   type WindowSceneIntent,
   type WindowSceneChoice,
   type WindowSceneTarget,
@@ -117,19 +117,8 @@ type WindowSceneState = ReturnType<WindowSceneHandoff["snapshot"]>;
 describe("按行订阅准备中的选择（SIGO-296）", () => {
   // Scene stub using only subscribe / snapshot: every set replaces the snapshot object, matching the real handoff.
   function scene() {
-    let state: WindowSceneState = { phase: "idle" };
-    const listeners = new Set<() => void>();
-    const handoff = {
-      subscribe: (listener: () => void) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-      snapshot: () => state,
-    } as unknown as WindowSceneHandoff;
-    const set = (next: WindowSceneState) => {
-      state = next;
-      for (const listener of listeners) listener();
-    };
+    const handoff = new WindowSceneHandoff();
+    const set = (next: WindowSceneState) => handoff.store.setState({ scene: next });
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(WindowSceneContext, { value: handoff }, children);
     return { set, wrapper };

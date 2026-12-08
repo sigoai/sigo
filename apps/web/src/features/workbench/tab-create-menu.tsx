@@ -17,6 +17,7 @@ import { CompactWorktreeDialog, type WorktreeDialogMode } from "./compact-worktr
 import { worktreeCatalogQuery, type CompactWorktreeProject } from "./compact-worktree.ts";
 import { useShortcutHint } from "./shortcuts.ts";
 import { useWindowScene } from "./window-scene.ts";
+import { useWorkbenchStores } from "./workbench-stores.tsx";
 import { subscribeWorkspacePosition, workspacePosition } from "./workspace-position.ts";
 
 export function TabCreateMenu({
@@ -45,6 +46,7 @@ export function TabCreateMenu({
     stillOrigin: () => boolean;
   }>();
   const gesture = useRef(dialog);
+  const stores = useWorkbenchStores();
   const scene = useWindowScene();
   const catalog = useQuery(worktreeCatalogQuery(worktrees, menuOpen));
   const repositoryStatus = catalog.isFetching
@@ -57,7 +59,7 @@ export function TabCreateMenu({
   const noRepository = !catalog.isFetching && !catalog.isError && catalog.data?.kind === "not-git";
 
   function openWorktrees(mode: WorktreeDialogMode) {
-    const origin = workspacePosition();
+    const origin = workspacePosition(stores);
     const state = scene.snapshot();
     const next = {
       mode,
@@ -65,7 +67,7 @@ export function TabCreateMenu({
         ...worktrees,
         source: catalog.data?.kind === "repository" ? catalog.data.source : worktrees.source,
       },
-      stillOrigin: () => workspacePosition() === origin && scene.snapshot() === state,
+      stillOrigin: () => workspacePosition(stores) === origin && scene.snapshot() === state,
     };
     gesture.current = next;
     setDialog(next);
@@ -78,13 +80,13 @@ export function TabCreateMenu({
       gesture.current = undefined;
       setDialog(undefined);
     }
-    const unsubPosition = subscribeWorkspacePosition(checkOrigin);
+    const unsubPosition = subscribeWorkspacePosition(stores, checkOrigin);
     const unsubScene = scene.subscribe(checkOrigin);
     return () => {
       unsubPosition();
       unsubScene();
     };
-  }, [dialog, scene]);
+  }, [dialog, scene, stores]);
 
   function finishWorktree(receipt?: WorktreeReceipt) {
     if (!dialog || gesture.current !== dialog) return;
@@ -99,7 +101,7 @@ export function TabCreateMenu({
   }
 
   function select(action: () => void) {
-    const origin = workspacePosition();
+    const origin = workspacePosition(stores);
     if (
       !origin ||
       origin.environmentId !== worktrees.client.target.environmentId ||
@@ -109,7 +111,7 @@ export function TabCreateMenu({
       return;
     const state = scene.snapshot();
     afterClose.current ??= () => {
-      if (workspacePosition() !== origin || scene.snapshot() !== state) return;
+      if (workspacePosition(stores) !== origin || scene.snapshot() !== state) return;
       const button = trigger.current;
       if (!button?.isConnected || button.disabled) return;
       // Release the menu's focus scope before starting an action that can move focus.

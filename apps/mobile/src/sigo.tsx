@@ -34,6 +34,8 @@ import { ServiceForm } from "./account/service-switch.tsx";
 import { spacesPollingActive } from "./account/spaces-activity.ts";
 import { useServiceChoice } from "./account/use-service-choice.ts";
 import {
+  AppSignalsContext,
+  createAppSignals,
   useForeground,
   useKeyboardVisible,
   useNetworkReconnect,
@@ -67,6 +69,7 @@ import {
 } from "./terminal-link.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
 import { Button, Callout, Card, FormScrollView, Header } from "./ui/index.ts";
+import { SheetPresenceProvider } from "./ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
 function TerminalScreen({
   link,
@@ -595,6 +598,16 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
 const queryClient = createSigoQueryClient();
 
 export function Sigo() {
+  const [signals] = useState(createAppSignals);
+  useEffect(() => signals.attach(), [signals]);
+  return (
+    <AppSignalsContext value={signals}>
+      <MobileStartup />
+    </AppSignalsContext>
+  );
+}
+
+function MobileStartup() {
   const fontsReady = useAppFonts();
   const [launch, setLaunch] = useState<ReturnType<typeof resolveMobileLaunch>>();
   const stopStartupLinks = useRef<() => void>(undefined);
@@ -646,7 +659,9 @@ export function Sigo() {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <SafeAreaProvider>
-            <MobileScreen launch={launch} />
+            <SheetPresenceProvider>
+              <MobileScreen launch={launch} />
+            </SheetPresenceProvider>
           </SafeAreaProvider>
         </ThemeProvider>
       </QueryClientProvider>

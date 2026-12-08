@@ -9,14 +9,10 @@ import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
 import { computerSpaces } from "./computer-spaces.ts";
 import { layoutQuery } from "./layout-api.ts";
 import { defaultSpaceSelection } from "./space-selection.ts";
-import {
-  sameTarget,
-  sceneLink,
-  type WindowSceneHandoff,
-  type WindowSceneTarget,
-} from "./window-scene.ts";
+import { sameTarget, sceneLink, type WindowSceneTarget } from "./window-scene.ts";
 import { workbenchForRoute } from "./workbench-context.ts";
 import { searchId, workbenchSearchSchema } from "./workbench-links.ts";
+import type { WorkbenchStores } from "./workbench-stores.tsx";
 import { subscribeWorkspacePosition, workspacePosition } from "./workspace-position.ts";
 
 type Location = RouterHistory["location"];
@@ -92,7 +88,8 @@ function sameAddress(left: Location, right: Location) {
 }
 
 /** history receives browser events before route components; freeze the old scene in this call stack so a later POP can immediately cancel an earlier one. */
-export function useWindowHistory(scene: WindowSceneHandoff) {
+export function useWindowHistory(stores: WorkbenchStores) {
+  const { scene } = stores;
   const router = useRouter();
   const [initial] = useState(() => readAddress(router, router.history.location)?.target);
   useLayoutEffect(() => {
@@ -174,7 +171,7 @@ export function useWindowHistory(scene: WindowSceneHandoff) {
         committed = location;
         return;
       }
-      const position = workspacePosition();
+      const position = workspacePosition(stores);
       if (
         action.type === "REPLACE" &&
         committed.href === location.href &&
@@ -232,10 +229,10 @@ export function useWindowHistory(scene: WindowSceneHandoff) {
       stop();
       scene.reset();
     };
-  }, [router, scene]);
+  }, [router, scene, stores]);
   useLayoutEffect(() => {
     function rememberTab() {
-      const position = workspacePosition();
+      const position = workspacePosition(stores);
       if (!position || scene.snapshot().phase !== "idle") return;
       const location = router.history.location;
       const address = readAddress(router, location);
@@ -253,7 +250,7 @@ export function useWindowHistory(scene: WindowSceneHandoff) {
       router.history.replace(location.href, { ...location.state, tabId: position.tabId });
     }
     rememberTab();
-    return subscribeWorkspacePosition(rememberTab);
-  }, [router, scene]);
+    return subscribeWorkspacePosition(stores, rememberTab);
+  }, [router, scene, stores]);
   return initial;
 }

@@ -50,6 +50,7 @@ import { useTerminalSearch } from "./use-terminal-search.ts";
 import { useTerminalViewport } from "./use-terminal-viewport.tsx";
 import { WindowSceneRole } from "./window-scene.ts";
 import { useComputerClient } from "./workbench-context.ts";
+import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 import type { PanePosition } from "./workspace-position.ts";
 
 export type { TerminalChrome } from "./terminal-session-types.ts";
@@ -260,10 +261,11 @@ export function TerminalObserver({
   });
 
   // Register this live terminal pane so Peek selection & Files rail actions can target it with guarded paste (SIGO-431).
+  const stores = useOptionalWorkbenchStores();
   const paneId = pane?.paneId;
   useEffect(() => {
-    if (peek || exited || !address) return;
-    return registerTerminalPaneTarget({
+    if (!stores || peek || exited || !address) return;
+    return registerTerminalPaneTarget(stores, {
       reference: { environmentId, coreId: reference.coreId, address },
       paneId,
       title,
@@ -276,7 +278,7 @@ export function TerminalObserver({
       },
       focus: () => enterInput(),
     });
-  }, [environmentId, reference.coreId, address, paneId, title, exited, peek]);
+  }, [environmentId, reference.coreId, address, paneId, title, exited, peek, stores]);
 
   useShortcut("redraw-terminal", () => (session.current?.redraw() ? undefined : false), {
     registered: activeTerminal,

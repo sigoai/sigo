@@ -5,11 +5,22 @@ import type {
   BotSummary,
   BotTask,
 } from "@sigo/bots/contract";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render as renderView, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, test, vi } from "vitest";
 
+import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotProofDiffDialog } from "./bot-proof-viewers.tsx";
+
+function render(ui: ReactElement) {
+  const stores = createWorkbenchStores();
+  return renderView(ui, {
+    wrapper: ({ children }) => (
+      <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>
+    ),
+  });
+}
 
 vi.mock("../skills/bot-skills-section.tsx", () => ({
   BotSkillsSection: () => null,

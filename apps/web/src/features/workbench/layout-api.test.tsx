@@ -4,7 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { HTTPError } from "ky";
 import ky from "ky";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
@@ -18,7 +18,6 @@ import {
   LayoutWriteUnsent,
   mergeLayoutView,
   parseLayoutView,
-  resetMovePaneUnsupportedForTests,
   useLayout,
   useLayoutLive,
   useLayoutLiveBatch,
@@ -27,6 +26,7 @@ import {
 } from "./layout-api.ts";
 import type { Rect } from "./pane-layout.ts";
 import { movePaneTransitionOptions } from "./use-pane-drag.ts";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 
 // Layout query (SIGO-97 B6): when the new-terminal modal has no placement, coreId is empty and must not request the environment with an empty coreId.
 
@@ -52,12 +52,20 @@ const computer = {
 
 afterEach(() => {
   requests.length = 0;
-  resetMovePaneUnsupportedForTests();
 });
+
+function WorkbenchFixture({ children }: { children: ReactNode }) {
+  const [stores] = useState(createWorkbenchStores);
+  return <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>;
+}
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = createTestQueryClient();
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
+  );
 }
 
 test("有 core 时读布局", async () => {
@@ -502,7 +510,9 @@ test("useLayoutLiveBatch 多 core 复用单条 /api/layout/watch 流并按 coreI
 
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result, unmount } = renderHook(
@@ -614,7 +624,7 @@ const swapIntent: MovePaneIntent = {
   target: { paneId: "p-b", zone: "center" },
 };
 
-test("move-pane updates layout cache immediately with predicted tree and overwrites with server snapshot (SIGO-438)", async () => {
+test("move-pane presents an isolated prediction before the authoritative response (SIGO-438)", async () => {
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 3)]);
   const serverAuthoritative = rowSnapshot(2, [
     blockNode("p-b", "t-b", 1),
@@ -638,7 +648,9 @@ test("move-pane updates layout cache immediately with predicted tree and overwri
 
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result } = renderHook(() => useLayout(target, "core-1"), { wrapper: localWrapper });
@@ -658,15 +670,14 @@ test("move-pane updates layout cache immediately with predicted tree and overwri
     });
   });
 
-  // Callback ran before prediction wrote to cache, and cache is already predicted synchronously before fetch resolves.
+  // The origin renders its prediction while the shared cache remains authoritative.
   expect(beforePredictChildIds).toEqual([["p-a", "p-b"]]);
   const cachedImmediate = queryClient.getQueryData<{
     version?: number;
     value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
   }>(["layout", "env-predict-ok", "core-1"]);
   expect(cachedImmediate?.version).toBe(1);
-  expect(rowChildIds(cachedImmediate ?? {})).toEqual(["p-b", "p-a"]);
-  expect(rowChildWeights(cachedImmediate ?? {})).toEqual([1, 3]);
+  expect(rowChildIds(cachedImmediate ?? {})).toEqual(["p-a", "p-b"]);
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]));
   expect(result.current.layout.data?.version).toBe(1);
   expect(rowChildWeights(result.current.layout.data!)).toEqual([1, 3]);
@@ -721,7 +732,9 @@ test("watch event overwrites predicted move-pane layout and subsequent error rol
 
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result, unmount } = renderHook(
@@ -854,7 +867,9 @@ test("move-pane rolls back to authoritative snapshot and signals obsolete when s
 
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result } = renderHook(() => useLayout(target, "core-1"), { wrapper: localWrapper });
@@ -882,7 +897,7 @@ test("move-pane rolls back to authoritative snapshot and signals obsolete when s
     outcome = await movePromise;
   });
 
-  expect(rollbackEvents).toEqual([{ reason: "obsolete", cachedOrder: ["p-b", "p-a"] }]);
+  expect(rollbackEvents).toEqual([{ reason: "obsolete", cachedOrder: ["p-a", "p-b"] }]);
   expect(outcome).toEqual({ kind: "obsolete", snapshot: obsoleteSnapshot, rolledBack: true });
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-a"]));
 });
@@ -1095,7 +1110,9 @@ test("non-move-pane intents do not apply speculative predictions while in flight
 
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result } = renderHook(() => useLayout(target, "core-1"), { wrapper: localWrapper });
@@ -1154,7 +1171,9 @@ test("move-pane drop and rollback trigger CanvasStage.transitionPanes with pre-c
 
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const initialRects = new Map<string, Rect>([
@@ -1229,7 +1248,7 @@ test("move-pane drop and rollback trigger CanvasStage.transitionPanes with pre-c
   expect(transitionCalls[1]?.tab).toBe(key);
   expect(transitionCalls[1]?.fromRects).toEqual(predictedRects);
   expect(transitionCalls[1]?.root?.children?.map((node) => node.id)).toEqual(["p-a", "p-b"]);
-  expect(transitionCalls[1]?.cacheOrderAtCall).toEqual(["p-b", "p-a"]);
+  expect(transitionCalls[1]?.cacheOrderAtCall).toEqual(["p-a", "p-b"]);
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-a", "p-b"]));
 });
 
@@ -1258,7 +1277,9 @@ test("obsolete move-pane rollback passes server authoritative root to transition
 
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const rects = new Map<string, Rect>([
@@ -1324,7 +1345,9 @@ test("fallback poll at base version during in-flight move-pane prediction does n
 
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result } = renderHook(() => useLayout(target, "core-1"), { wrapper: localWrapper });
@@ -1348,7 +1371,7 @@ test("fallback poll at base version during in-flight move-pane prediction does n
   expect(result.current.layout.error).toBeNull();
   expect(
     rowChildIds(queryClient.getQueryData(["layout", "env-poll-race", "core-1"]) ?? {}),
-  ).toEqual(["p-b", "p-a"]);
+  ).toEqual(["p-a", "p-b"]);
   expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]);
 
   // Authoritative settlement replaces the predicted view cleanly.
@@ -1395,7 +1418,9 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
 
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result, unmount } = renderHook(
@@ -1432,7 +1457,7 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
 
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]));
 
-  // External watch update arrives BEFORE the obsolete HTTP receipt: must fire onBeforeRollback synchronously before cache updates.
+  // External watch update arrives BEFORE the obsolete HTTP receipt: fires onBeforeRollback before replacing the Workbench projection.
   serverCurrent = externalWatch;
   act(() => {
     pushEvent(
@@ -1449,7 +1474,7 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
   expect(rollbackCalls).toEqual([
     {
       reason: "obsolete",
-      cachedBefore: ["p-b", "p-a"],
+      cachedBefore: ["p-c", "p-a"],
       incomingChildren: ["p-c", "p-a"],
     },
   ]);
@@ -1495,7 +1520,9 @@ test("watch event matching our own in-flight prediction settles without triggeri
 
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result, unmount } = renderHook(

@@ -6,10 +6,10 @@ import { selectedService } from "../account/service-choice.ts";
 import { registerLocalWindow } from "../environment/local-projection-streams.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
 import { useWindowHistory } from "./use-window-history.ts";
-import { WindowSceneContext, WindowSceneHandoff } from "./window-scene.ts";
 import { WorkbenchContext, workbenchForRoute } from "./workbench-context.ts";
 import { WorkbenchOverlaysProvider } from "./workbench-overlays.tsx";
 import { WorkbenchPage } from "./workbench-page.tsx";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 
 const route = getRouteApi("/computers/$environmentId");
 
@@ -20,18 +20,23 @@ export function ComputerWorkbench() {
   const search = route.useSearch();
   const localBrowser = !!context.local && !context.host;
   useEffect(() => (localBrowser ? registerLocalWindow() : undefined), [localBrowser]);
-  const [scene] = useState(() => new WindowSceneHandoff());
-  const initial = useWindowHistory(scene);
+  const [stores] = useState(createWorkbenchStores);
+  const initial = useWindowHistory(stores);
   const workbench = workbenchForRoute(context, selectedService(search), environmentId);
-  if (!workbench) return context.host ? <DesktopMissingService /> : <MissingService />;
   return (
-    <WindowSceneContext value={scene}>
-      <WorkbenchContext value={workbench}>
-        <WorkbenchOverlaysProvider>
-          <WorkbenchPage initial={initial} search={search} />
-          <SettingsDialog />
-        </WorkbenchOverlaysProvider>
-      </WorkbenchContext>
-    </WindowSceneContext>
+    <WorkbenchStoresProvider stores={stores}>
+      {workbench ? (
+        <WorkbenchContext value={workbench}>
+          <WorkbenchOverlaysProvider>
+            <WorkbenchPage initial={initial} search={search} />
+            <SettingsDialog />
+          </WorkbenchOverlaysProvider>
+        </WorkbenchContext>
+      ) : context.host ? (
+        <DesktopMissingService />
+      ) : (
+        <MissingService />
+      )}
+    </WorkbenchStoresProvider>
   );
 }

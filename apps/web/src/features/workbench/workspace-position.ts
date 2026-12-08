@@ -1,4 +1,7 @@
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useStore } from "@sigo/state/react";
+import { useLayoutEffect } from "react";
+
+import { useWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
 
 export interface SpaceTabTarget {
   environmentId: string;
@@ -13,34 +16,26 @@ export interface PanePosition {
   paneId: string;
 }
 
-interface WorkspacePosition extends SpaceTabTarget {
+export interface WorkspacePosition extends SpaceTabTarget {
   paneId: string | undefined;
   expanded: string | undefined;
 }
 
-let position: WorkspacePosition | undefined;
-
-const listeners = new Set<() => void>();
-function setPosition(next: WorkspacePosition | undefined) {
-  position = next;
-  for (const listener of listeners) listener();
+export function subscribeWorkspacePosition(stores: WorkbenchStores, listener: () => void) {
+  return stores.chromeStore.subscribe((next, previous) => {
+    if (next.position !== previous.position) listener();
+  });
 }
-export function subscribeWorkspacePosition(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-const noPosition = () => undefined;
 
 export function useDisplayedPosition(needed: boolean) {
-  return useSyncExternalStore(subscribeWorkspacePosition, needed ? workspacePosition : noPosition);
+  return useStore(useWorkbenchStores().chromeStore, ({ position }) =>
+    needed ? position : undefined,
+  );
 }
 
 /** Returns the displayed Tab and focused Pane at the moment of the user's click. */
-export function workspacePosition(): WorkspacePosition | undefined {
-  return position;
+export function workspacePosition(stores: WorkbenchStores): WorkspacePosition | undefined {
+  return stores.chromeStore.getState().position;
 }
 
 export function useWorkspacePosition(
@@ -51,12 +46,14 @@ export function useWorkspacePosition(
   paneId: string | undefined,
   expanded: string | undefined,
 ) {
+  const { chromeStore } = useWorkbenchStores();
   useLayoutEffect(() => {
     if (!spaceId || !tabId) return;
     const current = { environmentId, coreId, spaceId, tabId, paneId, expanded };
-    setPosition(current);
+    chromeStore.setState({ position: current });
     return () => {
-      if (position === current) setPosition(undefined);
+      if (chromeStore.getState().position === current)
+        chromeStore.setState({ position: undefined });
     };
-  }, [environmentId, coreId, spaceId, tabId, paneId, expanded]);
+  }, [environmentId, coreId, spaceId, tabId, paneId, expanded, chromeStore]);
 }

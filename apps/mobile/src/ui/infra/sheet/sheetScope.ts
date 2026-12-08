@@ -2,6 +2,7 @@
 // `SheetHeader` publishes the top bar to the native header slot and its close button cancels this sheet,
 // `SheetScrollView` / `SheetFlashList` claim themselves as the native sheet's scrollable, and child `<Sheet>` instances stack on top.
 // Leaf module (depends only on react) so native libraries are not pulled into every component.
+import { createStore } from "@sigo/state";
 import { createContext, useContext, type ReactNode } from "react";
 
 /** Scroll container instance that the native sheet can adopt (ScrollView / FlatList ref). */
@@ -28,61 +29,41 @@ export function useSheetScope(): SheetScope | null {
  * the latest claimant takes effect, and releasing falls back to the previous active one.
  */
 export class SheetScrollableClaims {
-  private readonly claims: SheetScrollable[] = [];
-  private readonly listeners = new Set<() => void>();
-  private ref: { readonly current: SheetScrollable | null } = { current: null };
+  private readonly claims: { readonly current: SheetScrollable }[] = [];
+  readonly store = createStore<{ ref: { readonly current: SheetScrollable | null } }>(() => ({
+    ref: { current: null },
+  }));
 
   readonly claim = (scrollable: SheetScrollable): (() => void) => {
-    this.claims.push(scrollable);
+    const claim = { current: scrollable };
+    this.claims.push(claim);
     this.sync();
     return () => {
-      const index = this.claims.lastIndexOf(scrollable);
+      const index = this.claims.indexOf(claim);
       if (index >= 0) this.claims.splice(index, 1);
       this.sync();
     };
   };
 
-  readonly getRef = (): { readonly current: SheetScrollable | null } => this.ref;
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-
   private sync(): void {
-    const top = this.claims.at(-1) ?? null;
-    if (this.ref.current === top) return;
-    this.ref = { current: top };
-    this.listeners.forEach((listener) => listener());
+    const ref = this.claims.at(-1) ?? this.store.getInitialState().ref;
+    if (this.store.getState().ref !== ref) this.store.setState({ ref });
   }
 }
 
 /** Header slot for a sheet: `SheetHeader` in the body publishes to it and `<Sheet>` renders into the native header slot. */
 export class SheetHeaderSlot {
-  private header: ReactNode = null;
+  readonly store = createStore<{ header: ReactNode }>(() => ({ header: null }));
   private owner: object | null = null;
-  private readonly listeners = new Set<() => void>();
 
   readonly publish = (header: ReactNode): (() => void) => {
     const owner = {};
     this.owner = owner;
-    this.set(header);
+    this.store.setState({ header });
     return () => {
       if (this.owner !== owner) return;
       this.owner = null;
-      this.set(null);
+      this.store.setState({ header: null });
     };
   };
-
-  readonly get = (): ReactNode => this.header;
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-
-  private set(header: ReactNode): void {
-    this.header = header;
-    this.listeners.forEach((listener) => listener());
-  }
 }

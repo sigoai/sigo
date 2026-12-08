@@ -1,6 +1,9 @@
 import type { FilesTreeSnapshot } from "@sigo/files/client";
+import { createPersistedStore } from "@sigo/state";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { z } from "zod";
+
+import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 // File Peek targets and remembered width preference (Decision 0081, FilePeek & FilePeekWide boards, SIGO-421).
 // Stores ONLY the user's preferred pixel width in localStorage — file content is NEVER persisted.
@@ -16,7 +19,15 @@ export const FILE_PEEK_OUTSET_PX = 1;
 /** Persisted width key (registered in docs/agents/storage-dictionary.md). */
 export const FILE_PEEK_WIDTH_STORAGE_KEY = "sigo:files-peek-width";
 
-const storedWidthSchema = z.coerce.number().int().min(FILE_PEEK_MIN_WIDTH).max(4000);
+const peekWidth = createPersistedStore({
+  key: { name: FILE_PEEK_WIDTH_STORAGE_KEY, medium: "localStorage", retention: "device" },
+  schema: z.number().int().min(FILE_PEEK_MIN_WIDTH).max(4000),
+  storage: localPreferenceStorage,
+  defaultValue: FILE_PEEK_DEFAULT_WIDTH,
+  decode: Number,
+  encode: String,
+  register: true,
+});
 
 export interface FilePeekTarget {
   readonly environmentId: string;
@@ -92,23 +103,12 @@ export function clampPeekWidth(width: number): number {
   return Math.max(FILE_PEEK_MIN_WIDTH, Math.min(4000, Math.round(width)));
 }
 
-export function readStoredPeekWidth(): number {
-  try {
-    const raw = localStorage.getItem(FILE_PEEK_WIDTH_STORAGE_KEY);
-    if (raw === null) return FILE_PEEK_DEFAULT_WIDTH;
-    const parsed = storedWidthSchema.safeParse(raw);
-    return parsed.success ? parsed.data : FILE_PEEK_DEFAULT_WIDTH;
-  } catch {
-    // Storage disabled: fall back to default 820px width.
-    return FILE_PEEK_DEFAULT_WIDTH;
-  }
-}
+export const readStoredPeekWidth = peekWidth.getState;
 
 export function writeStoredPeekWidth(width: number): void {
-  const clamped = clampPeekWidth(width);
   try {
-    localStorage.setItem(FILE_PEEK_WIDTH_STORAGE_KEY, String(clamped));
+    peekWidth.setState(clampPeekWidth(width));
   } catch {
-    // Persistence failure should not block dragging the Peek edge in memory.
+    // The open Peek already owns its live width.
   }
 }

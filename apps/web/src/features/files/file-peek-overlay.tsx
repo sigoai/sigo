@@ -15,12 +15,10 @@ import { PeekPaneDropPreview } from "../workbench/peek/peek-pane-drop-preview.ts
 import { usePeekFocusRestore } from "../workbench/peek/use-peek-focus-restore.ts";
 import { usePeekShell } from "../workbench/peek/use-peek-shell.ts";
 import { consumeFocusKey } from "../workbench/shortcuts.ts";
-import {
-  getTerminalPaneTarget,
-  setHighlightedSendTarget,
-} from "../workbench/terminal-pane-targets.ts";
+import { getTerminalPaneTarget, highlightSendTarget } from "../workbench/terminal-pane-targets.ts";
 import type { TerminalControlSnapshot } from "../workbench/terminal-session-types.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
+import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 import { useLiveFileAgentWrite } from "./file-agent-write.ts";
 import { useFileDiff } from "./file-diff-query.ts";
 import { joinAbsoluteFilePath, type OpenFilePaneOptions } from "./file-pane-requests.ts";
@@ -114,6 +112,7 @@ function FilePeekOverlayOpen({
 }) {
   const workbench = useWorkbench();
   const desktopBridge = useDesktopBridge();
+  const stores = useWorkbenchStores();
   const focusedTerminal = useFocusedTerminal();
   const queryClient = useQueryClient();
   const [preferredWidth, setPreferredWidth] = useState<number>(readStoredPeekWidth);
@@ -147,7 +146,7 @@ function FilePeekOverlayOpen({
         address: focusedTerminal.address,
       }
     : undefined;
-  const targetTerminalHandle = getTerminalPaneTarget(targetReference);
+  const targetTerminalHandle = getTerminalPaneTarget(stores, targetReference);
   const targetTerminalName =
     focusedTerminal?.title ?? targetTerminalHandle?.title ?? focusedTerminal?.address;
   const absolutePath = joinRootAndRelativePath(target.rootPath, target.path);
@@ -216,16 +215,12 @@ function FilePeekOverlayOpen({
   const targetCoreId = targetReference?.coreId;
   const targetAddress = targetReference?.address;
   useEffect(() => {
-    if (!hasSelection || !targetEnvId || !targetCoreId || !targetAddress) {
-      setHighlightedSendTarget(null);
-      return;
-    }
-    setHighlightedSendTarget({
+    if (!hasSelection || !targetEnvId || !targetCoreId || !targetAddress) return;
+    return highlightSendTarget(stores, {
       paneId: targetPaneId,
       reference: { environmentId: targetEnvId, coreId: targetCoreId, address: targetAddress },
     });
-    return () => setHighlightedSendTarget(null);
-  }, [hasSelection, targetPaneId, targetEnvId, targetCoreId, targetAddress]);
+  }, [hasSelection, targetPaneId, targetEnvId, targetCoreId, targetAddress, stores]);
 
   // Reset captured selection control snapshot whenever the peeked file changes.
   useEffect(() => {
@@ -355,7 +350,7 @@ function FilePeekOverlayOpen({
     expectedControl: TerminalControlSnapshot | undefined,
     updateSnapshot: (next: TerminalControlSnapshot | undefined) => void,
   ): Promise<void> {
-    const handle = getTerminalPaneTarget(targetReference);
+    const handle = getTerminalPaneTarget(stores, targetReference);
     if (!handle || !targetReference) {
       toast.error("No active terminal to insert into.");
       return;

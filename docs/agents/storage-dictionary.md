@@ -253,8 +253,8 @@ See the [Client Persisted Store Registry](#client-persisted-store-registry) for 
 
 - `sigo-account:<serviceOrigin>` → account Bearer session token (`account-api.ts`); cleared on sign-out or session expiry.
 - `sigo:viewport:<JSON [environmentId, coreId, tabId, paneId, address]>` (+ `:font`, `:history`) → per-pane font size and scrollback offset.
-- `sigo:sidebar-collapsed` → `true` / `false` (`workbench-chrome.tsx`), device-local.
-- `sigo:files-rail-open` → `true` / `false` (`files-rail-state.ts`), device-local Files rail visibility toggle.
+- `sigo:sidebar-collapsed` → `true` / `false` (`chrome-preferences.ts`), device-local.
+- `sigo:files-rail-open` → `true` / `false` (`chrome-preferences.ts`), device-local Files rail visibility toggle.
 - `sigo:files-rail-width` → integer pixel width in `[220, 480]` validated with Zod (`shell-motion.ts`), device-local remembered Files rail width.
 - `sigo:files-peek-width` → integer pixel width in `[420, 4000]` validated with Zod (`file-peek-state.ts`), device-local remembered File Peek width. File contents are strictly memory-only in TanStack Query (never persisted to `localStorage`, `sessionStorage`, or IndexedDB; sensitive files are never prefetched or cached).
 - `sigo:debug:tab-retention` / `sigo:debug:space-switch` → deprecated and no longer read ([ADR-0028](../adr/0028-local-terminal-presentation.md)).

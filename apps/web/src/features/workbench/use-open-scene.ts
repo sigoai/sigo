@@ -14,6 +14,7 @@ import {
 } from "./window-scene.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { workbenchLink } from "./workbench-links.ts";
+import { useWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
 import { workspacePosition } from "./workspace-position.ts";
 
 /** Let the browser handle modified clicks and middle-clicks to preserve copy and new-window behavior. */
@@ -47,10 +48,14 @@ export function useSceneNavigation() {
 }
 
 /** Keep the live view when reselecting the foreground target; cancel any other in-flight transition. */
-export function keepDisplayedScene(scene: WindowSceneHandoff, target: WindowSceneTarget) {
+export function keepDisplayedScene(
+  stores: WorkbenchStores,
+  scene: WindowSceneHandoff,
+  target: WindowSceneTarget,
+) {
   const { phase, request } = scene.snapshot();
   const displayed = scene.displayed();
-  const current = workspacePosition();
+  const current = workspacePosition(stores);
   const alreadyShown =
     target.kind === "workspace"
       ? current?.environmentId === target.environmentId &&
@@ -67,12 +72,13 @@ export function keepDisplayedScene(scene: WindowSceneHandoff, target: WindowScen
 }
 
 export function useOpenScene() {
+  const stores = useWorkbenchStores();
   const scene = useWindowScene();
   const navigate = useSceneNavigation();
   const workbench = useWorkbench();
   const cache = useQueryClient();
   return (target: WindowSceneTarget, onOpen?: () => void, focus?: WindowSceneIntent["focus"]) => {
-    if (keepDisplayedScene(scene, target)) {
+    if (keepDisplayedScene(stores, scene, target)) {
       onOpen?.();
       return;
     }

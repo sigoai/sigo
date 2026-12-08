@@ -13,6 +13,7 @@ import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { WorkbenchFooter } from "../workbench/workbench-chrome.tsx";
 import { WorkbenchContext, type Workbench } from "../workbench/workbench-context.ts";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { BotsSidebarContent } from "./bots-sidebar.tsx";
 
 function renderInWorkbench(ui: React.ReactNode) {
@@ -51,7 +52,12 @@ function renderInWorkbench(ui: React.ReactNode) {
     context: { host },
   });
 
-  render(<RouterProvider router={router} />);
+  const stores = createWorkbenchStores();
+  render(
+    <WorkbenchStoresProvider stores={stores}>
+      <RouterProvider router={router} />
+    </WorkbenchStoresProvider>,
+  );
   return { router };
 }
 

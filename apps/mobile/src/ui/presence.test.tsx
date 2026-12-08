@@ -4,11 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useConfirmDestructive } from "./infra/confirm-destructive/useConfirmDestructive.ts";
 import {
-  publishSheetPresence,
-  subscribeSheetIdle,
+  createSheetPresence,
+  SheetPresenceContext,
   useIsSheetOccludingScreen,
   useIsSheetOpen,
-  withdrawSheetPresence,
 } from "./infra/sheet-presence/sheetPresence.ts";
 
 const mocks = vi.hoisted(() => ({
@@ -55,19 +54,22 @@ beforeEach(() => {
   mocks.alert.mockReset();
   mocks.actionSheet.mockReset();
   mocks.platform.OS = "android";
-  withdrawSheetPresence("sheet-a");
-  withdrawSheetPresence("sheet-b");
 });
 
 describe("sheetPresence", () => {
-  it("在场 / 遮挡分开上报；idle 只在最后一张关闭时触发", async () => {
+  it("reports coverage separately and emits idle only when the last sheet closes", async () => {
     const idle = vi.fn();
-    const unsubscribe = subscribeSheetIdle(idle);
-    const renderer = render(<PresenceProbe />);
+    const scope = createSheetPresence();
+    const unsubscribe = scope.subscribeIdle(idle);
+    const renderer = render(
+      <SheetPresenceContext value={scope}>
+        <PresenceProbe />
+      </SheetPresenceContext>,
+    );
     const presence = () => byTestID(renderer.container, "presence")?.props;
 
     act(() =>
-      publishSheetPresence("sheet-a", {
+      scope.report("sheet-a", {
         active: true,
         covering: false,
         parentId: null,
@@ -77,7 +79,7 @@ describe("sheetPresence", () => {
     expect(presence()).toMatchObject({ open: true, occluding: false });
 
     act(() =>
-      publishSheetPresence("sheet-a", {
+      scope.report("sheet-a", {
         active: true,
         covering: true,
         parentId: null,
@@ -87,18 +89,18 @@ describe("sheetPresence", () => {
     expect(presence()).toMatchObject({ open: true, occluding: true });
 
     act(() =>
-      publishSheetPresence("sheet-b", {
+      scope.report("sheet-b", {
         active: true,
         covering: false,
         parentId: null,
         release: () => undefined,
       }),
     );
-    act(() => withdrawSheetPresence("sheet-a"));
+    act(() => scope.report("sheet-a", undefined));
     expect(idle).not.toHaveBeenCalled();
     expect(presence()?.open).toBe(true);
 
-    act(() => withdrawSheetPresence("sheet-b"));
+    act(() => scope.report("sheet-b", undefined));
     expect(presence()).toMatchObject({ open: false, occluding: false });
     expect(idle).toHaveBeenCalledTimes(1);
     unsubscribe();

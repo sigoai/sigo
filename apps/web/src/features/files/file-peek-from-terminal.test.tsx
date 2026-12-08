@@ -7,6 +7,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { environmentClient } from "../environment/environment-api.ts";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { CodeLineViewer } from "./code-line-viewer.tsx";
 import { FilePeekOverlay } from "./file-peek-overlay.tsx";
 import { selectPeekPathFromRail, type FilePeekTarget } from "./file-peek-state.ts";
@@ -144,14 +145,16 @@ describe("FilePeekOverlay fromTerminal state (FilePeek `fromTerminal`, SIGO-429)
 
     const { container } = render(
       <QueryClientProvider client={queryClient}>
-        <FilePeekOverlay
-          target={target}
-          model={model}
-          railOpen={false}
-          sidebarCollapsed={false}
-          onSelectPath={() => undefined}
-          onClose={() => undefined}
-        />
+        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+          <FilePeekOverlay
+            target={target}
+            model={model}
+            railOpen={false}
+            sidebarCollapsed={false}
+            onSelectPath={() => undefined}
+            onClose={() => undefined}
+          />
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -200,14 +203,16 @@ describe("FilePeekOverlay fromTerminal state (FilePeek `fromTerminal`, SIGO-429)
 
     render(
       <QueryClientProvider client={queryClient}>
-        <FilePeekOverlay
-          target={target}
-          model={model}
-          railOpen={false}
-          sidebarCollapsed={false}
-          onSelectPath={() => undefined}
-          onClose={() => undefined}
-        />
+        <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+          <FilePeekOverlay
+            target={target}
+            model={model}
+            railOpen={false}
+            sidebarCollapsed={false}
+            onSelectPath={() => undefined}
+            onClose={() => undefined}
+          />
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -299,21 +304,23 @@ describe("FilePeekOverlay fromTerminal state (FilePeek `fromTerminal`, SIGO-429)
       });
       return (
         <QueryClientProvider client={queryClient}>
-          <FilePeekOverlay
-            target={target}
-            model={model}
-            railOpen
-            sidebarCollapsed={false}
-            onSelectPath={(nextPath) =>
-              setTarget((current) => {
-                if (!current) return current;
-                const next = selectPeekPathFromRail(current, model.getSnapshot(), nextPath);
-                transitions.push(next);
-                return next;
-              })
-            }
-            onClose={() => setTarget(null)}
-          />
+          <WorkbenchStoresProvider stores={createWorkbenchStores()}>
+            <FilePeekOverlay
+              target={target}
+              model={model}
+              railOpen
+              sidebarCollapsed={false}
+              onSelectPath={(nextPath) =>
+                setTarget((current) => {
+                  if (!current) return current;
+                  const next = selectPeekPathFromRail(current, model.getSnapshot(), nextPath);
+                  transitions.push(next);
+                  return next;
+                })
+              }
+              onClose={() => setTarget(null)}
+            />
+          </WorkbenchStoresProvider>
         </QueryClientProvider>
       );
     }

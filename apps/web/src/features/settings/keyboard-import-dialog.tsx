@@ -7,7 +7,7 @@ import {
   type KeyboardPreferences,
   type KeyboardPreferencesBackup,
 } from "@sigo/keymap";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import {
   Alert,
@@ -29,7 +29,7 @@ import { bindingIssueLabel, sameShortcutEnvironment } from "../workbench/shortcu
 import { readShortcutConfiguration, useShortcutConfiguration } from "../workbench/shortcuts.ts";
 import {
   canIdentifyOptionSides,
-  subscribeOptionSideCapability,
+  useOptionSideCapability,
 } from "../workbench/terminal-option-keys.ts";
 import { inspectKeyboardBackup, keyboardPreferenceSaveError } from "./keyboard-backup-plan.ts";
 import {
@@ -92,9 +92,7 @@ export function KeyboardImportDialog({
   const dialogRoot = useRef<HTMLDivElement>(null);
   const fileInput = useId();
   const configuration = useShortcutConfiguration();
-  const optionSidesAvailable = useSyncExternalStore(subscribeOptionSideCapability, () =>
-    canIdentifyOptionSides(host),
-  );
+  const optionSidesAvailable = useOptionSideCapability(host);
   const target = snapshot?.current;
   const preview =
     draft &&

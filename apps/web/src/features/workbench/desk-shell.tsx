@@ -1,3 +1,4 @@
+import { useStore } from "@sigo/state/react";
 import {
   createContext,
   use,
@@ -5,7 +6,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -21,6 +21,8 @@ import {
   type RailPhase,
   type ShellMotionSnapshot,
 } from "./shell-motion.ts";
+import { attachWorkbenchShortcuts } from "./shortcuts.ts";
+import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 
 export type SidebarPhase = RailPhase;
 export type FilesPhase = RailPhase;
@@ -56,22 +58,16 @@ export function useShellMotionController(): ShellMotionController | null {
   return use(ShellMotionContext);
 }
 
-function subscribeIdle(): () => void {
-  return () => undefined;
-}
+const idleMotion = {
+  subscribe: () => () => undefined,
+  getState: () => IDLE_SNAPSHOT,
+  getInitialState: () => IDLE_SNAPSHOT,
+};
 
-function getIdleSnapshot(): ShellMotionSnapshot {
-  return IDLE_SNAPSHOT;
-}
-
-/** Discrete phase/drag/overlay snapshot of the DeskShell rails (never updates per-frame during motion). */
+/** Discrete phase, drag, and overlay snapshots from the imperative shell driver. */
 export function useShellMotionSnapshot(): ShellMotionSnapshot {
   const controller = use(ShellMotionContext);
-  return useSyncExternalStore(
-    controller ? controller.subscribe : subscribeIdle,
-    controller ? controller.getSnapshot : getIdleSnapshot,
-    getIdleSnapshot,
-  );
+  return useStore(controller?.snapshotStore ?? idleMotion, (snapshot) => snapshot);
 }
 
 /** Current visual lifecycle phase of the DeskShell left sidebar; `"expanded"` outside a DeskShell. */
@@ -252,6 +248,17 @@ export function DeskShell({
   const hasFilesRail = Boolean(filesRail);
   const effectiveFilesOpen = hasFilesRail && (filesOpen ?? true);
   const shellRef = useRef<HTMLDivElement>(null);
+  const stores = useOptionalWorkbenchStores();
+  useLayoutEffect(() => {
+    const root = shellRef.current;
+    if (!stores || !root) return;
+    const detachRoot = stores.attachRoot(root);
+    const detachShortcuts = attachWorkbenchShortcuts(stores);
+    return () => {
+      detachShortcuts();
+      detachRoot();
+    };
+  }, [stores]);
   const prevStateRef = useRef({ leftOpen: !sidebarCollapsed, rightOpen: effectiveFilesOpen });
 
   const [controller] = useState(
@@ -262,11 +269,7 @@ export function DeskShell({
       }),
   );
 
-  const snapshot = useSyncExternalStore(
-    controller.subscribe,
-    controller.getSnapshot,
-    controller.getSnapshot,
-  );
+  const snapshot = useStore(controller.snapshotStore, (state) => state);
 
   const resizeHandle = useFilesRailResize(
     controller,

@@ -4,7 +4,6 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
-import { requestOpenFilePeek } from "./file-pane-requests.ts";
 import type { FilePeekTarget } from "./file-peek-state.ts";
 import { getFilesChannelClient } from "./files-channel-registry.ts";
 
@@ -25,7 +24,7 @@ export function createTerminalFileLinkAction(
   options: TerminalFileLinkActionOptions,
 ): TerminalFileAction {
   const { client, desktopBridge, reference, computerName, terminalTitle } = options;
-  const openPeek = options.openPeek ?? requestOpenFilePeek;
+  const openPeek = options.openPeek;
 
   return async (
     action: "check" | "open",
@@ -60,19 +59,21 @@ export function createTerminalFileLinkAction(
       typeof computerName === "function" ? computerName() : computerName
     )?.trim();
     const targetLine = resolved.matchedLiteral ? undefined : link.line;
-    return openPeek({
-      environmentId: reference.environmentId,
-      rootHandle: resolved.root.handle,
-      rootName: resolved.root.name,
-      rootPath: resolved.root.rootPath,
-      path: resolved.relativePath,
-      revision: resolved.root.revision,
-      ...(resolvedComputerName ? { computerName: resolvedComputerName } : {}),
-      isRemoteComputer: client.target.via === "relay" || resolved.root.isRemoteMachine,
-      origin: "terminal",
-      ...(title ? { sourceTerminalTitle: title } : {}),
-      sourceTerminal: reference,
-      ...(targetLine !== undefined ? { targetLine } : {}),
-    });
+    return (
+      openPeek?.({
+        environmentId: reference.environmentId,
+        rootHandle: resolved.root.handle,
+        rootName: resolved.root.name,
+        rootPath: resolved.root.rootPath,
+        path: resolved.relativePath,
+        revision: resolved.root.revision,
+        ...(resolvedComputerName ? { computerName: resolvedComputerName } : {}),
+        isRemoteComputer: client.target.via === "relay" || resolved.root.isRemoteMachine,
+        origin: "terminal",
+        ...(title ? { sourceTerminalTitle: title } : {}),
+        sourceTerminal: reference,
+        ...(targetLine !== undefined ? { targetLine } : {}),
+      }) ?? false
+    );
   };
 }

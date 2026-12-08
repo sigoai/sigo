@@ -111,7 +111,7 @@ describe("打开失败后的焦点", () => {
       <div class="window-scene-slot" data-scene-role="active">
         <div data-focused="true"><div class="terminal-viewport" tabindex="-1"><textarea aria-label="终端输入"></textarea></div></div>
       </div>`;
-    const handoff = new WindowSceneHandoff();
+    const handoff = new WindowSceneHandoff(undefined, () => document.body);
     handoff.selection.register("env", "core", () => ({ failure: "已失去目标电脑的访问权限。" }));
     return handoff;
   }

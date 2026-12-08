@@ -4,6 +4,7 @@ import { createTestQueryClient } from "@sigo/state/testing";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { FilePaneView, UnknownPaneCard } from "./file-pane-card.tsx";
 import { pinFileTargetAsPane } from "./file-pane-pin.ts";
 import {
@@ -182,7 +183,13 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
       useProvideOpenFilePane({ environmentId: "env-1", coreId: "core-1" }, openFilePane);
       return null;
     }
-    render(<Provider />);
+    const stores = createWorkbenchStores();
+    render(
+      <WorkbenchStoresProvider stores={stores}>
+        <Provider />
+      </WorkbenchStoresProvider>,
+    );
+    const workspaceTarget = () => stores.layoutInteractionStore.getState().filePane;
 
     const queryClient = createTestQueryClient();
     const channelClient = {
@@ -199,6 +206,7 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
 
     const onPinned = vi.fn();
     const binaryResult = await pinFileTargetAsPane({
+      workspaceTarget,
       target: {
         environmentId: "env-1",
         rootHandle: "r1",
@@ -218,6 +226,7 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
     expect(onPinned).not.toHaveBeenCalled();
 
     const textResult = await pinFileTargetAsPane({
+      workspaceTarget,
       target: {
         environmentId: "env-1",
         rootHandle: "r1",

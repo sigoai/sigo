@@ -1,9 +1,11 @@
+import { useStore } from "@sigo/state/react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useLayoutEffect, type ReactNode } from "react";
 
 import { closeSettingsLink } from "../settings/settings-links.ts";
 import { captureFocus as activeFocus } from "./focus-return.ts";
 import { useShortcutTargets } from "./shortcuts.ts";
+import { useWorkbenchStores } from "./workbench-stores.tsx";
 
 interface WorkbenchOverlays {
   paletteOpen: boolean;
@@ -18,22 +20,21 @@ interface WorkbenchOverlays {
   restoreFocus(this: void, generation: number, fallback?: () => void): void;
 }
 
-interface PaletteState {
-  location: string;
-  generation: number;
-  open: boolean;
-}
-
 const OverlayContext = createContext<WorkbenchOverlays | null>(null);
 
 export function WorkbenchOverlaysProvider({ children }: { children: ReactNode }) {
-  const [palette, setPalette] = useState<PaletteState>();
+  const { chromeStore, attachments, setOverlayFocus } = useWorkbenchStores();
+  const palette = useStore(chromeStore, ({ palette }) => palette);
   const location = useLocation({
     select: ({ pathname, search: { settings: _settings, ...workspace } }) =>
       JSON.stringify([pathname, workspace]),
   });
   const paletteOpen = !!palette?.open && palette.location === location;
-  if (palette?.open && !paletteOpen) setPalette({ ...palette, open: false });
+  useLayoutEffect(() => {
+    if (palette?.open && !paletteOpen && chromeStore.getState().palette === palette) {
+      chromeStore.setState({ palette: { ...palette, open: false } });
+    }
+  }, [chromeStore, palette, paletteOpen]);
   const navigate = useNavigate();
   const targets = useShortcutTargets();
   // Palette mounts with the sidebar. Confirm the palette trigger is available before closing Settings so Settings stays open while awaiting approval or without a directory.
@@ -41,31 +42,30 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
     ? undefined
     : "This computer's terminal directory is not available yet";
   const sequence = useRef(0);
-  const returnFocus = useRef<
-    { generation: number; target: HTMLElement | null; input: boolean } | undefined
-  >(undefined);
-
   function captureFocus(preferred?: HTMLElement | null): number {
     const generation = ++sequence.current;
-    const target = returnFocus.current ? returnFocus.current.target : (preferred ?? activeFocus());
-    const input = returnFocus.current?.input ?? !!target?.closest("[data-terminal-input-active]");
-    returnFocus.current = { generation, target, input };
+    const target = attachments.overlayFocus
+      ? attachments.overlayFocus.target
+      : (preferred ?? activeFocus());
+    const input =
+      attachments.overlayFocus?.input ?? !!target?.closest("[data-terminal-input-active]");
+    setOverlayFocus({ generation, target, input });
     return generation;
   }
 
   function ownsFocus(generation: number): boolean {
-    return returnFocus.current?.generation === generation;
+    return attachments.overlayFocus?.generation === generation;
   }
 
   function forgetFocus(generation: number) {
-    if (ownsFocus(generation)) returnFocus.current = undefined;
+    if (ownsFocus(generation)) setOverlayFocus(undefined);
   }
 
   function restoreFocus(generation: number, fallback?: () => void) {
-    const focus = returnFocus.current;
+    const focus = attachments.overlayFocus;
     if (focus?.generation !== generation) return;
     const { target } = focus;
-    returnFocus.current = undefined;
+    setOverlayFocus(undefined);
     const active = activeFocus();
     // When choosing an action like rename, that action moves focus to its own control.
     if (
@@ -85,7 +85,7 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
     } else if (fallback) {
       fallback();
     } else {
-      Array.from(document.querySelectorAll<HTMLElement>("[data-palette-trigger]"))
+      Array.from(attachments.root?.querySelectorAll<HTMLElement>("[data-palette-trigger]") ?? [])
         .find((element) => element.getClientRects().length > 0)
         ?.focus({ preventScroll: true });
     }
@@ -99,12 +99,14 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
         paletteUnavailable,
         openPalette(this: void, fromSettings = false) {
           if (paletteUnavailable) return false;
-          setPalette({ location, generation: captureFocus(), open: true });
+          chromeStore.setState({ palette: { location, generation: captureFocus(), open: true } });
           if (fromSettings) void navigate(closeSettingsLink(true));
         },
-        closePalette: () =>
-          setPalette((current) => (current?.open ? { ...current, open: false } : current)),
-        paletteOpenedFromInput: () => returnFocus.current?.input === true,
+        closePalette: () => {
+          const current = chromeStore.getState().palette;
+          if (current?.open) chromeStore.setState({ palette: { ...current, open: false } });
+        },
+        paletteOpenedFromInput: () => attachments.overlayFocus?.input === true,
         captureFocus,
         ownsFocus,
         forgetFocus,

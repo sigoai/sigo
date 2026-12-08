@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent } from "react";
 
 import { useDesktopFocus } from "../desktop/desktop-focus.ts";
 import { settlePaneFocus, usePaneFocusRequest } from "./pane-requests.ts";
+import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 import type { PanePosition } from "./workspace-position.ts";
 
 export interface TerminalFocusOptions {
@@ -19,6 +20,7 @@ export interface TerminalFocusOptions {
 
 export function useTerminalFocus(options: TerminalFocusOptions) {
   const { reference, peek, viewport, pane, viewing, visible, enterInput } = options;
+  const stores = useOptionalWorkbenchStores();
   const focusHandlers = useDesktopFocus(reference, peek);
   const paneFocus = usePaneFocusRequest(reference, pane);
   const focusRequested = paneFocus !== undefined;
@@ -55,7 +57,7 @@ export function useTerminalFocus(options: TerminalFocusOptions) {
       if (!output?.contains(document.activeElement)) return;
       if (paneFocus.input) enterInput();
     }
-    settlePaneFocus(paneFocus);
+    settlePaneFocus(stores, paneFocus);
   });
   useEffect(() => {
     if (paneFocus && viewing && visible) focusPane();

@@ -31,6 +31,7 @@ import { useShortcutHint } from "../workbench/shortcuts.ts";
 import { getTerminalPaneTarget } from "../workbench/terminal-pane-targets.ts";
 import type { TerminalControlSnapshot } from "../workbench/terminal-session-types.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
+import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 import { buildFileActionMenuItems, FilesRowContextMenu } from "./file-actions-menu.tsx";
 import { filesDiffRootPrefixKey } from "./file-diff-query.ts";
 import type { FilePeekTarget } from "./file-peek-state.ts";
@@ -206,6 +207,7 @@ export function FilesRail({
   const treeRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const workbench = useWorkbench();
+  const stores = useWorkbenchStores();
   const focusedTerminal = useFocusedTerminal();
   const hint = useShortcutHint("toggle-files");
 
@@ -425,7 +427,7 @@ export function FilesRail({
         address: focusedTerminal.address,
       }
     : undefined;
-  const targetTerminalHandle = getTerminalPaneTarget(targetReference);
+  const targetTerminalHandle = getTerminalPaneTarget(stores, targetReference);
   const targetTerminalName =
     focusedTerminal?.title ?? targetTerminalHandle?.title ?? focusedTerminal?.address;
   const activeRootPath = snapshot.activeRoot?.rootPath;
@@ -436,7 +438,7 @@ export function FilesRail({
     relativePath: string,
     expectedControl: TerminalControlSnapshot | undefined,
   ): Promise<void> {
-    const handle = getTerminalPaneTarget(targetReference);
+    const handle = getTerminalPaneTarget(stores, targetReference);
     if (!handle) {
       toast.error("No active terminal to insert into.");
       return;
@@ -681,7 +683,7 @@ export function FilesRail({
             const activeRoot = snapshot.activeRoot;
             if (!activeRoot) return;
             const absPath = joinRootAndRelativePath(activeRoot.rootPath, entry.path);
-            startFilesRailDrag(event.dataTransfer, {
+            startFilesRailDrag(stores, event.dataTransfer, {
               environmentId: targetEnvId,
               rootHandle: activeRoot.handle,
               relativePath: entry.path,
@@ -689,7 +691,7 @@ export function FilesRail({
               name: entry.name,
             });
           }}
-          onDragEndFile={endFilesRailDrag}
+          onDragEndFile={() => endFilesRailDrag(stores)}
           onHoverFile={(filePath) => {
             if (isOffline) {
               prefetchRef.current?.hoverEnd();

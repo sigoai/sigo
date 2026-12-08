@@ -1090,6 +1090,35 @@ test("focus, foregrounding, and resize leave an Observing Peek passive", async (
   });
 });
 
+async function observePeekReplacement(page: Page) {
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    delete root.dataset.peekReplacementFrames;
+    window.addEventListener(
+      "click",
+      () => {
+        const frames: string[] = [];
+        function capture() {
+          const file = document.querySelector('[data-slot="file-peek"]')?.getClientRects().length;
+          const terminal = document.querySelector(".terminal-peek")?.getClientRects().length;
+          frames.push(file && terminal ? "both" : file ? "file" : terminal ? "terminal" : "none");
+          if (frames.length < 4) requestAnimationFrame(capture);
+          else root.dataset.peekReplacementFrames = frames.join(",");
+        }
+        requestAnimationFrame(capture);
+      },
+      { capture: true, once: true },
+    );
+  });
+}
+
+async function expectPeekReplacementFrames(page: Page, expected: "file" | "terminal") {
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-peek-replacement-frames",
+    Array.from({ length: 4 }, () => expected).join(","),
+  );
+}
+
 test("File Peek and Terminal Peek replace each other and dismissal restores pane focus", async ({
   page,
 }) => {
@@ -1116,10 +1145,14 @@ test("File Peek and Terminal Peek replace each other and dismissal restores pane
     const filePeek = page.locator('[data-slot="file-peek"]');
     await readme.click();
     await expect(filePeek).toBeVisible();
+    await observePeekReplacement(page);
     await openObserving(helper, peek);
     await expect(filePeek).toHaveCount(0);
+    await expectPeekReplacementFrames(page, "terminal");
+    await observePeekReplacement(page);
     await readme.click();
     await expect(filePeek).toBeVisible();
     await expect(peek).toHaveCount(0);
+    await expectPeekReplacementFrames(page, "file");
   });
 });

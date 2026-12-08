@@ -273,6 +273,7 @@ describe("ShellMotionController physics and choreography", () => {
 
   test("validates persisted Files rail width from localStorage", () => {
     window.localStorage.setItem("sigo:files-rail-width", "not-a-number");
+    window.dispatchEvent(new StorageEvent("storage", { key: "sigo:files-rail-width" }));
     expect(readStoredFilesRailWidth()).toBe(FILES_DEFAULT_WIDTH);
     writeStoredFilesRailWidth(100);
     expect(readStoredFilesRailWidth()).toBe(FILES_MIN_WIDTH);

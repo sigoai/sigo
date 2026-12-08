@@ -28,6 +28,7 @@ import {
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { environmentKey } from "../environment/environment-api.ts";
 import { useComputerClient } from "../workbench/workbench-context.ts";
+import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 import { CodeLineViewer } from "./code-line-viewer.tsx";
 import { useLiveFileAgentWrite } from "./file-agent-write.ts";
 import { filesDiffRootPrefixKey, useFileDiff } from "./file-diff-query.ts";
@@ -547,6 +548,7 @@ export function FilePaneCard({
   renderDiffContent,
   highlightClient,
 }: FilePaneCardProps) {
+  const stores = useWorkbenchStores();
   const envClient = useComputerClient(environmentId);
   const desktopBridge = useDesktopBridge();
   const channelClient = getFilesChannelClient(envClient, desktopBridge);
@@ -740,7 +742,7 @@ export function FilePaneCard({
       onOpenFileLink={
         resolvedRoot
           ? (targetPath) => {
-              requestOpenFilePeek({
+              requestOpenFilePeek(stores, {
                 environmentId,
                 rootHandle: resolvedRoot.handle,
                 rootName: resolvedRoot.name,

@@ -10,11 +10,12 @@ import type { FilesChangesSnapshot, FilesRootInfo } from "@sigo/files/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { environmentClient } from "../environment/environment-api.ts";
-import { clearFocusedTerminal, publishFocusedTerminal } from "../workbench/focused-terminal.ts";
+import { publishFocusedTerminal } from "../workbench/focused-terminal.ts";
 import { WorkbenchContext, type Workbench } from "../workbench/workbench-context.ts";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { FilesRail } from "./files-rail.tsx";
 import {
   clearAllFilesSnapshots,
@@ -29,16 +30,14 @@ vi.mock("./files-channel-registry.ts", () => ({
   disposeFilesChannelClient: vi.fn(),
 }));
 
-let lastPublishedTerminal:
-  | { environmentId: string; coreId: string; address: string; cwd: string | null }
-  | undefined;
+let stores: ReturnType<typeof createWorkbenchStores>;
+beforeEach(() => {
+  stores = createWorkbenchStores();
+});
 
 afterEach(() => {
   cleanup();
-  if (lastPublishedTerminal) {
-    clearFocusedTerminal(lastPublishedTerminal);
-    lastPublishedTerminal = undefined;
-  }
+
   setBrowserFilesSnapshotCacheForTests(undefined);
   activeChannelClient = undefined;
 });
@@ -195,13 +194,12 @@ describe("FilesRail offline last-known tree & auto-refresh", () => {
     });
     activeChannelClient = channel.client;
 
-    lastPublishedTerminal = {
+    publishFocusedTerminal(stores, {
       environmentId: envId,
       coreId: "core-1",
       address: "%1",
       cwd: null,
-    };
-    publishFocusedTerminal(lastPublishedTerminal);
+    });
 
     const queryClient = createTestQueryClient();
     const model = createFilesTreeModel();
@@ -210,15 +208,17 @@ describe("FilesRail offline last-known tree & auto-refresh", () => {
 
     const { rerender } = render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext value={workbench}>
-          <FilesRail
-            open={true}
-            computerOffline={false}
-            onClose={() => {}}
-            model={model}
-            onPeekFile={onPeekFile}
-          />
-        </WorkbenchContext>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext value={workbench}>
+            <FilesRail
+              open={true}
+              computerOffline={false}
+              onClose={() => {}}
+              model={model}
+              onPeekFile={onPeekFile}
+            />
+          </WorkbenchContext>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -242,15 +242,17 @@ describe("FilesRail offline last-known tree & auto-refresh", () => {
     });
     rerender(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext value={workbench}>
-          <FilesRail
-            open={true}
-            computerOffline={true}
-            onClose={() => {}}
-            model={model}
-            onPeekFile={onPeekFile}
-          />
-        </WorkbenchContext>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext value={workbench}>
+            <FilesRail
+              open={true}
+              computerOffline={true}
+              onClose={() => {}}
+              model={model}
+              onPeekFile={onPeekFile}
+            />
+          </WorkbenchContext>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -286,15 +288,17 @@ describe("FilesRail offline last-known tree & auto-refresh", () => {
     });
     rerender(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext value={workbench}>
-          <FilesRail
-            open={true}
-            computerOffline={false}
-            onClose={() => {}}
-            model={model}
-            onPeekFile={onPeekFile}
-          />
-        </WorkbenchContext>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext value={workbench}>
+            <FilesRail
+              open={true}
+              computerOffline={false}
+              onClose={() => {}}
+              model={model}
+              onPeekFile={onPeekFile}
+            />
+          </WorkbenchContext>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -364,13 +368,12 @@ describe("FilesRail offline last-known tree & auto-refresh", () => {
     channel.setState({ status: "reconnecting", endReason: undefined });
     activeChannelClient = channel.client;
 
-    lastPublishedTerminal = {
+    publishFocusedTerminal(stores, {
       environmentId: envId,
       coreId: "core-1",
       address: "%1",
       cwd: null,
-    };
-    publishFocusedTerminal(lastPublishedTerminal);
+    });
 
     const queryClient = createTestQueryClient();
     const model = createFilesTreeModel();
@@ -378,9 +381,11 @@ describe("FilesRail offline last-known tree & auto-refresh", () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext value={workbench}>
-          <FilesRail open={true} computerOffline={true} onClose={() => {}} model={model} />
-        </WorkbenchContext>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext value={workbench}>
+            <FilesRail open={true} computerOffline={true} onClose={() => {}} model={model} />
+          </WorkbenchContext>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 

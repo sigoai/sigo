@@ -9,9 +9,9 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { toast } from "../../ui/index.ts";
 import {
-  getOpenFilePaneTarget,
   joinAbsoluteFilePath,
   type OpenFilePaneOptions,
+  type OpenFilePaneTarget,
 } from "./file-pane-requests.ts";
 import type { FilePeekTarget } from "./file-peek-state.ts";
 import type { FileReadDocument } from "./file-read-query.ts";
@@ -26,6 +26,7 @@ export interface PinFileTargetOptions {
   readonly target: FilePeekTarget;
   readonly channelClient: FilesChannelClient;
   readonly queryClient: QueryClient;
+  readonly workspaceTarget: () => OpenFilePaneTarget | undefined;
   readonly knownKind?: FilesFileKind | undefined;
   readonly paneOptions?: OpenFilePaneOptions | undefined;
   readonly onPinned?: (() => void) | undefined;
@@ -70,6 +71,7 @@ async function resolveFileKindForPin(
 /** Verify a file is non-binary and pin it into the active workspace tab as a shared File pane. */
 export async function pinFileTargetAsPane({
   target,
+  workspaceTarget: readWorkspaceTarget,
   channelClient,
   queryClient,
   knownKind,
@@ -81,6 +83,7 @@ export async function pinFileTargetAsPane({
     return "unavailable";
   }
 
+  const workspaceTarget = readWorkspaceTarget();
   const checked = await resolveFileKindForPin(target, channelClient, queryClient, knownKind);
   if ("error" in checked) {
     toast.error(checked.error);
@@ -91,8 +94,11 @@ export async function pinFileTargetAsPane({
     return "rejected_binary";
   }
 
-  const workspaceTarget = getOpenFilePaneTarget();
-  if (!workspaceTarget || workspaceTarget.environmentId !== target.environmentId) {
+  if (
+    !workspaceTarget ||
+    workspaceTarget !== readWorkspaceTarget() ||
+    workspaceTarget.environmentId !== target.environmentId
+  ) {
     toast.error("No active workspace pane available.");
     return "unavailable";
   }
@@ -103,6 +109,6 @@ export async function pinFileTargetAsPane({
     toast.error("Could not open file pane.");
     return "unavailable";
   }
-  onPinned?.();
+  if (workspaceTarget === readWorkspaceTarget()) onPinned?.();
   return "pinned";
 }

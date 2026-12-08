@@ -6,6 +6,7 @@ import {
   snapshotAllTerminalControls,
   type ActiveFilesDrag,
 } from "../workbench/terminal-pane-targets.ts";
+import type { WorkbenchStores } from "../workbench/workbench-stores.tsx";
 
 // Drag-and-drop encoding for dragging files from the Files rail onto a terminal pane (Decision 0045, Decision 0081, SIGO-431).
 // Stores payload both in `DataTransfer` (for drop + synthetic tests) and in `terminal-pane-targets` (so panes can
@@ -24,11 +25,12 @@ const draggedFilePayloadSchema = z.strictObject({
 export type DraggedFilePayload = z.infer<typeof draggedFilePayloadSchema>;
 
 export function startFilesRailDrag(
+  stores: WorkbenchStores,
   dataTransfer: DataTransfer | null,
   payload: DraggedFilePayload,
 ): void {
-  const controlSnapshots = snapshotAllTerminalControls();
-  setActiveFilesDrag({
+  const controlSnapshots = snapshotAllTerminalControls(stores);
+  setActiveFilesDrag(stores, {
     environmentId: payload.environmentId,
     rootHandle: payload.rootHandle,
     relativePath: payload.relativePath,
@@ -42,20 +44,24 @@ export function startFilesRailDrag(
   dataTransfer.setData("text/plain", payload.relativePath);
 }
 
-export function endFilesRailDrag(): void {
-  setActiveFilesDrag(null);
+export function endFilesRailDrag(stores: WorkbenchStores): void {
+  setActiveFilesDrag(stores, null);
 }
 
-export function hasFilesRailDragData(dataTransfer: DataTransfer | null): boolean {
-  if (getActiveFilesDrag() !== null) return true;
+export function hasFilesRailDragData(
+  stores: WorkbenchStores,
+  dataTransfer: DataTransfer | null,
+): boolean {
+  if (getActiveFilesDrag(stores) !== null) return true;
   if (!dataTransfer) return false;
   return Array.from(dataTransfer.types).includes(SIGO_FILES_DRAG_MIME);
 }
 
 export function readFilesRailDropPayload(
+  stores: WorkbenchStores,
   dataTransfer: DataTransfer | null,
 ): ActiveFilesDrag | null {
-  const active = getActiveFilesDrag();
+  const active = getActiveFilesDrag(stores);
   if (active) return active;
   if (!dataTransfer) return null;
   const raw = dataTransfer.getData(SIGO_FILES_DRAG_MIME);

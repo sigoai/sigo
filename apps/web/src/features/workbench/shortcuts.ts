@@ -13,7 +13,9 @@ import {
   type ShortcutId,
 } from "@sigo/keymap";
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
-import { use, useLayoutEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { createStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
+import { use, useLayoutEffect, useEffectEvent } from "react";
 
 import { toast } from "../../ui/index.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
@@ -36,10 +38,11 @@ import {
   resetOptionLayout,
 } from "./terminal-option-keys.ts";
 import { WindowSceneRole } from "./window-scene.ts";
+import { useOptionalWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
 
 export const isApple = isAppleKeyboard(navigator.userAgent);
 
-interface RegisteredShortcut {
+export interface RegisteredShortcut {
   run(): void | false;
   available: boolean;
   availableNow: (() => boolean) | undefined;
@@ -49,28 +52,53 @@ interface RegisteredShortcut {
   unavailableReason?: string | undefined;
 }
 
-const handlers = new Map<ShortcutId, Set<RegisteredShortcut>>();
+type ShortcutHandlers = Map<ShortcutId, Set<RegisteredShortcut>>;
+
+const standaloneHandlers: ShortcutHandlers = new Map();
+// One host key listener routes events to the Workbench containing document focus.
+const mountedScopes = new Set<WorkbenchStores>();
 let layoutConfirmed: ReadonlySet<ShortcutId> = new Set();
 let layout: ReadonlyMap<string, string> | undefined;
 let desktopBindings = false;
-const bindingListeners = new Set<() => void>();
 
-function register(id: ShortcutId, handler: RegisteredShortcut) {
-  const targets = handlers.get(id) ?? new Set<RegisteredShortcut>();
-  handlers.set(id, targets);
-  targets.add(handler);
+export function attachWorkbenchShortcuts(stores: WorkbenchStores) {
+  mountedScopes.add(stores);
   changed();
   return () => {
-    targets.delete(handler);
-    if (targets.size === 0) handlers.delete(id);
+    mountedScopes.delete(stores);
     changed();
   };
 }
 
-function shortcutTarget(id: ShortcutId) {
-  const targets = handlers.get(id);
+function activeScope(): WorkbenchStores | undefined {
+  for (const scope of mountedScopes) {
+    if (scope.attachments.root?.contains(document.activeElement)) return scope;
+  }
+  if (mountedScopes.size === 1) return mountedScopes.values().next().value;
+}
+
+function register(
+  id: ShortcutId,
+  handler: RegisteredShortcut,
+  stores: WorkbenchStores | undefined,
+) {
+  const handlers = stores?.attachments.shortcutHandlers ?? standaloneHandlers;
+  const targets = handlers.get(id) ?? new Set<RegisteredShortcut>();
+  handlers.set(id, targets);
+  targets.add(handler);
+  changed(stores);
+  return () => {
+    targets.delete(handler);
+    if (targets.size === 0) handlers.delete(id);
+    changed(stores);
+  };
+}
+
+function shortcutTarget(id: ShortcutId, stores = activeScope()) {
+  const targets = stores?.attachments.shortcutHandlers.get(id) ?? standaloneHandlers.get(id);
   if (targets?.size === 1) return targets.values().next().value;
 }
+
 const pageZoomKey = Symbol();
 let nativePasteGesture: { target: EventTarget; identity: string } | undefined;
 const consumedKeys = new Map<string, ShortcutId | typeof pageZoomKey | null>();
@@ -97,11 +125,10 @@ interface TerminalKeyboardState {
 }
 
 const terminalCompositions = new WeakMap<EventTarget, TerminalKeyboardState>();
-// Notify subscribers when handlers mount or unmount: duplicate Cmd+K actions only appear while a handler is active (e.g., standalone terminal page has no Pane area).
-const listeners = new Set<() => void>();
-
-let actionTargets: ReadonlyMap<ShortcutId, RegisteredShortcut> = new Map();
+const standaloneTargets = createStore<ReadonlyMap<ShortcutId, RegisteredShortcut>>(() => new Map());
 let configuration = createShortcutConfiguration(false, [], []);
+const configurations = createStore(() => configuration);
+const hostTargets = createStore(activeActionTargets);
 /** Comma-joined action set used to compute current bindings (for change comparison). */
 let boundActions = "";
 let bindingsQueued = false;
@@ -111,47 +138,49 @@ function computeBindings() {
   boundActions = actionKeys();
   configuration = createShortcutConfiguration(
     desktopBindings,
-    actionTargets.keys(),
+    activeActionTargets().keys(),
     readShortcutOverrides(host),
     layout,
     layoutConfirmed,
     readTerminalExit(host),
   );
+  configurations.setState(configuration, true);
 }
 
 function refreshBindings() {
   computeBindings();
-  for (const listener of bindingListeners) listener();
 }
 
-function changed() {
-  actionTargets = new Map(
-    Array.from(handlers.keys()).flatMap((id) => {
-      const target = shortcutTarget(id);
+function activeActionTargets() {
+  return activeScope()?.chromeStore.getState().shortcutTargets ?? standaloneTargets.getState();
+}
+
+function changed(stores?: WorkbenchStores) {
+  const handlers = stores?.attachments.shortcutHandlers ?? standaloneHandlers;
+  const targets = new Map(
+    Array.from(handlers).flatMap(([id, registrations]) => {
+      const target = registrations.size === 1 ? registrations.values().next().value : undefined;
       return target ? [[id, target]] : [];
     }),
   );
-  // Bindings depend only on "which actions have targets". Clicking to switch workspaces unregisters and re-registers a batch of shortcuts,
-  // flipping the action set back and forth mid-commit: coalesce into one microtask after the commit batch (SIGO-298: recomputing per change cost ~2ms on click).
-  // Readers of the configuration recompute eagerly if needed.
-  if (!bindingsQueued && actionKeys() !== boundActions) {
-    bindingsQueued = true;
-    queueMicrotask(() => {
-      bindingsQueued = false;
-      if (actionKeys() !== boundActions) computeBindings();
-      for (const listener of bindingListeners) listener();
-    });
-  }
-  for (const listener of listeners) listener();
+  if (stores) stores.chromeStore.setState({ shortcutTargets: targets });
+  else standaloneTargets.setState(targets, true);
+  // A scene can replace several targets in one commit. Recompute bindings once after that commit.
+  hostTargets.setState(activeActionTargets(), true);
+  scheduleBindings();
+}
+
+function scheduleBindings() {
+  if (bindingsQueued || actionKeys() === boundActions) return;
+  bindingsQueued = true;
+  queueMicrotask(() => {
+    bindingsQueued = false;
+    if (actionKeys() !== boundActions) computeBindings();
+  });
 }
 
 function actionKeys() {
-  return Array.from(actionTargets.keys()).join(",");
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  return Array.from(activeActionTargets().keys()).join(",");
 }
 
 function consume(event: KeyboardEvent) {
@@ -433,8 +462,11 @@ function resetConsumedKeys() {
   consumedKeys.clear();
 }
 
-function executeShortcut(id: ShortcutId): "executed" | "unavailable" | "failed" {
-  const target = shortcutTarget(id);
+function executeShortcut(
+  id: ShortcutId,
+  stores?: WorkbenchStores,
+): "executed" | "unavailable" | "failed" {
+  const target = shortcutTarget(id, stores);
   if (!target) return "unavailable";
   try {
     if (!(target.availableNow?.() ?? target.available)) return "unavailable";
@@ -451,16 +483,19 @@ export function shortcutAvailableNow(id: ShortcutId): boolean {
 }
 
 /** Once an action has entered execution, keep it consumed so a failing raw key is not sent to the terminal. */
-export function runShortcut(id: ShortcutId): boolean {
-  return executeShortcut(id) !== "unavailable";
+export function runShortcut(id: ShortcutId, stores?: WorkbenchStores): boolean {
+  return executeShortcut(id, stores) !== "unavailable";
 }
 
 /** Actions executed after palette dismissal must still point to the target chosen at selection time. */
-export function captureTargetedShortcut(id: ShortcutId): (() => boolean) | undefined {
-  const registration = shortcutTarget(id);
+export function captureTargetedShortcut(
+  id: ShortcutId,
+  stores?: WorkbenchStores,
+): (() => boolean) | undefined {
+  const registration = shortcutTarget(id, stores);
   if (!registration?.available || registration.target === undefined) return;
   const target = registration.target;
-  return () => shortcutTarget(id)?.target === target && runShortcut(id);
+  return () => shortcutTarget(id, stores)?.target === target && runShortcut(id, stores);
 }
 
 export function isShortcutTarget(id: ShortcutId, target: string): boolean {
@@ -479,7 +514,6 @@ export function startShortcuts(
   refreshBindings();
   const stopPreferences = subscribeKeyboardPreferences(() => {
     refreshBindings();
-    for (const listener of listeners) listener();
   });
   const stopWebLayout = desktop
     ? undefined
@@ -529,8 +563,12 @@ export function startShortcuts(
       run: executeShortcut,
       isComposing: terminalIsComposing,
       subscribe: (listener) => {
-        listeners.add(listener);
-        return () => void listeners.delete(listener);
+        const stopTargets = hostTargets.subscribe(listener);
+        const stopBindings = configurations.subscribe(listener);
+        return () => {
+          stopTargets();
+          stopBindings();
+        };
       },
       sidebarCollapsed: () => shortcutTarget("toggle-sidebar")?.sidebarCollapsed ?? false,
       layoutChanged: (confirmed, next) => {
@@ -545,6 +583,7 @@ export function startShortcuts(
   window.addEventListener("keydown", keydown, true);
   window.addEventListener("keyup", onKeyUp, true);
   window.addEventListener("blur", resetConsumedKeys);
+  window.addEventListener("focusin", scheduleBindings);
   return () => {
     stopWebLayout?.();
     native?.stop();
@@ -557,6 +596,7 @@ export function startShortcuts(
     window.removeEventListener("keydown", keydown, true);
     window.removeEventListener("keyup", onKeyUp, true);
     window.removeEventListener("blur", resetConsumedKeys);
+    window.removeEventListener("focusin", scheduleBindings);
     resetConsumedKeys();
   };
 }
@@ -583,6 +623,7 @@ export function useShortcut(
     unavailableReason?: string;
   } = {},
 ): void {
+  const stores = useOptionalWorkbenchStores();
   const run = useEffectEvent(handler);
   const role = use(WindowSceneRole);
   const checkAvailability = useEffectEvent(() => availableNow?.() ?? available);
@@ -590,15 +631,19 @@ export function useShortcut(
   useLayoutEffect(
     () =>
       registered && role === "active"
-        ? register(id, {
-            run: () => run(),
-            available,
-            availableNow: checksAvailability ? () => checkAvailability() : undefined,
-            sidebarCollapsed,
-            target,
-            targetLabel,
-            unavailableReason,
-          })
+        ? register(
+            id,
+            {
+              run: () => run(),
+              available,
+              availableNow: checksAvailability ? () => checkAvailability() : undefined,
+              sidebarCollapsed,
+              target,
+              targetLabel,
+              unavailableReason,
+            },
+            stores,
+          )
         : undefined,
     [
       id,
@@ -610,36 +655,40 @@ export function useShortcut(
       target,
       targetLabel,
       unavailableReason,
+      stores,
     ],
   );
 }
 
 export function useShortcutTargets() {
-  return useSyncExternalStore(subscribe, () => actionTargets);
+  const stores = useOptionalWorkbenchStores();
+  const scoped = useStore<
+    { shortcutTargets?: ReadonlyMap<ShortcutId, RegisteredShortcut> | undefined },
+    ReadonlyMap<ShortcutId, RegisteredShortcut> | undefined
+  >(stores?.chromeStore ?? emptyChromeStore, ({ shortcutTargets }) => shortcutTargets);
+  const standalone = useStore(standaloneTargets, (targets) => targets);
+  return scoped ?? standalone;
 }
 
-function subscribeBindings(listener: () => void) {
-  bindingListeners.add(listener);
-  return () => {
-    bindingListeners.delete(listener);
-  };
-}
+const emptyChromeStore = {
+  getState: () => ({ shortcutTargets: undefined }),
+  getInitialState: () => ({ shortcutTargets: undefined }),
+  subscribe: () => () => undefined,
+};
 
 export function readShortcutConfiguration() {
-  // Read before the microtask runs: recompute eagerly for the current action set without notifying (notification stays in the microtask).
-  if (bindingsQueued && actionKeys() !== boundActions) computeBindings();
-  return configuration;
+  if (actionKeys() !== boundActions) computeBindings();
+  return configurations.getState();
 }
 
 export function useShortcutConfiguration() {
-  return useSyncExternalStore(subscribeBindings, readShortcutConfiguration);
+  return useStore(configurations, (configuration) => configuration);
 }
 
 /** Compute the primary hint once per configuration: many components subscribe (each Pane and group header), so snapshot reads avoid re-filtering bindings. */
 const hints = new WeakMap<ShortcutConfiguration, Map<ShortcutId, string>>();
 
-function readShortcutHint(id: ShortcutId): string {
-  const current = readShortcutConfiguration();
+function readShortcutHint(current: ShortcutConfiguration, id: ShortcutId): string {
   let byId = hints.get(current);
   if (!byId) {
     byId = new Map();
@@ -658,5 +707,5 @@ function readShortcutHint(id: ShortcutId): string {
  * clicking to switch Space changes the action set and recomputes the whole configuration, while components whose hint did not change avoid re-rendering.
  */
 export function useShortcutHint(id: ShortcutId, _desktop?: boolean): string {
-  return useSyncExternalStore(subscribeBindings, () => readShortcutHint(id));
+  return useStore(configurations, (configuration) => readShortcutHint(configuration, id));
 }

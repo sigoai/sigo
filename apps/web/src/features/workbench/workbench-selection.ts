@@ -1,8 +1,10 @@
 // Workbench selection state (ADR-0028, SIGO-290): for local presentation, Space / Tab selection lives in a synchronous store outside React.
 // Entry points (sidebar, tab bar, Inbox, command palette, navigation shortcuts, browser back/forward) all go through window handoff `open()`;
 // when in-place presentation succeeds, update this store and switch the canvas scene in the same handler, followed by the URL update. Each sidebar row and tab subscribes only to whether it is selected.
-// React-free: a subscribable store read on the React side via useSyncExternalStore.
+import type { StoreApi } from "@sigo/state";
+
 import type { WindowWorkspaceTarget } from "./window-scene.ts";
+import type { WorkbenchNavigationState } from "./workbench-stores.tsx";
 
 /** Selection after in-place presentation: computer, core, Space, and Tab (undefined when the Space has no tabs). */
 export interface WorkbenchChoice {
@@ -48,22 +50,19 @@ function presenterKey(environmentId: string, coreId: string) {
 }
 
 export class WorkbenchSelection {
-  #choice: WorkbenchChoice | undefined;
   readonly #presenters = new Map<string, WorkbenchPresenter>();
   #navigating = 0;
-  readonly #listeners = new Set<() => void>();
+  #navigationGeneration = 0;
+  readonly store: StoreApi<WorkbenchNavigationState>;
 
-  choice = (): WorkbenchChoice | undefined => this.#choice;
+  constructor(store: StoreApi<WorkbenchNavigationState>) {
+    this.store = store;
+  }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
+  choice = (): WorkbenchChoice | undefined => this.store.getState().choice;
 
   choose(choice: WorkbenchChoice): void {
-    const current = this.#choice;
+    const current = this.choice();
     if (
       current?.environmentId === choice.environmentId &&
       current.coreId === choice.coreId &&
@@ -72,23 +71,20 @@ export class WorkbenchSelection {
       current.terminal === choice.terminal
     )
       return;
-    this.#choice = choice;
-    this.#notify();
+    this.store.setState({ choice });
   }
 
   /** Workspace registered the new scene's focused terminal: let Inbox follow focused terminal and clear the click hint. */
   settleFocus(): void {
-    const current = this.#choice;
+    const current = this.choice();
     if (!current?.terminal) return;
     const { environmentId, coreId, spaceId, tabId } = current;
-    this.#choice = { environmentId, coreId, spaceId, tabId };
-    this.#notify();
+    this.store.setState({ choice: { environmentId, coreId, spaceId, tabId } });
   }
 
   clear(): void {
-    if (!this.#choice) return;
-    this.#choice = undefined;
-    this.#notify();
+    if (!this.choice()) return;
+    this.store.setState({ choice: undefined });
   }
 
   /**
@@ -101,8 +97,8 @@ export class WorkbenchSelection {
     return () => {
       if (this.#presenters.get(key) !== presenter) return;
       this.#presenters.delete(key);
-      if (this.#choice?.environmentId === environmentId && this.#choice.coreId === coreId)
-        this.clear();
+      const choice = this.choice();
+      if (choice?.environmentId === environmentId && choice.coreId === coreId) this.clear();
     };
   }
 
@@ -123,14 +119,22 @@ export class WorkbenchSelection {
 
   track(navigation: Promise<unknown>): void {
     this.#navigating += 1;
+    const generation = this.#navigationGeneration;
     const settle = () => {
-      this.#navigating -= 1;
+      if (this.#navigationGeneration === generation) this.#navigating -= 1;
     };
     void navigation.then(settle, settle);
   }
 
-  #notify() {
-    for (const listener of this.#listeners) listener();
+  reset() {
+    this.#navigationGeneration += 1;
+    this.#navigating = 0;
+    this.clear();
+  }
+
+  dispose() {
+    this.reset();
+    this.#presenters.clear();
   }
 }
 

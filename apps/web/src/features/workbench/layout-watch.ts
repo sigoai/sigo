@@ -6,7 +6,7 @@ import { useEffect } from "react";
 
 import { workbenchProof, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useLocalProjectionStreams } from "../environment/local-projection-streams.ts";
-import { mergeIncomingLayoutView } from "./layout-prediction.ts";
+import { mergeLayoutView } from "./layout-prediction.ts";
 
 /** Layout stream reconnect interval: starts fast then backs off up to 10 s; query fallback polling keeps running while push is down. */
 const LIVE_RETRY_MIN_MS = 500;
@@ -132,7 +132,7 @@ export function useLayoutLiveBatch(
             onSnapshot: (targetCoreId, snapshot, places, home) => {
               const queryKey = ["layout", activeClient.target.environmentId, targetCoreId] as const;
               queryClient.setQueryData<LayoutView>(queryKey, (current) =>
-                mergeIncomingLayoutView(current, {
+                mergeLayoutView(current, {
                   ...snapshot,
                   ...(places && { places }),
                   ...(home && { home }),

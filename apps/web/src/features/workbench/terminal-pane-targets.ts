@@ -1,11 +1,12 @@
+import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useSyncExternalStore } from "react";
 
 import type {
   GuardedPasteOptions,
   GuardedPasteResult,
   TerminalControlSnapshot,
 } from "./terminal-session-types.ts";
+import { useWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
 
 // Live registry of mounted terminal panes for Files rail / Peek interactions (Decision 0045, Decision 0081, SIGO-431):
 // - Maps each live terminal pane to its guarded-paste handler, control ownership snapshot, and focus function.
@@ -35,35 +36,13 @@ export function terminalTargetKey(reference: TerminalReference): string {
   return `${reference.environmentId}\0${reference.coreId}\0${reference.address}`;
 }
 
-const targetsByRef = new Map<string, TerminalPaneTargetHandle>();
-const highlightListeners = new Set<() => void>();
-const dragListeners = new Set<() => void>();
-
-let highlightedPaneId: string | null = null;
-let highlightedTerminalKey: string | null = null;
-let activeFilesDrag: ActiveFilesDrag | null = null;
-
-function notifyHighlight(): void {
-  for (const listener of highlightListeners) listener();
-}
-
-function notifyDrag(): void {
-  for (const listener of dragListeners) listener();
-}
-
-function subscribeHighlight(listener: () => void): () => void {
-  highlightListeners.add(listener);
-  return () => highlightListeners.delete(listener);
-}
-
-function subscribeDrag(listener: () => void): () => void {
-  dragListeners.add(listener);
-  return () => dragListeners.delete(listener);
-}
-
 /** Register a mounted terminal pane so Peek selection and Files rail actions can target it cleanly. */
-export function registerTerminalPaneTarget(handle: TerminalPaneTargetHandle): () => void {
+export function registerTerminalPaneTarget(
+  stores: WorkbenchStores,
+  handle: TerminalPaneTargetHandle,
+): () => void {
   const key = terminalTargetKey(handle.reference);
+  const targetsByRef = stores.terminalTargets;
   targetsByRef.set(key, handle);
   return () => {
     if (targetsByRef.get(key) === handle) {
@@ -73,49 +52,52 @@ export function registerTerminalPaneTarget(handle: TerminalPaneTargetHandle): ()
 }
 
 export function getTerminalPaneTarget(
+  stores: WorkbenchStores,
   reference: TerminalReference | undefined,
 ): TerminalPaneTargetHandle | undefined {
   if (!reference) return undefined;
-  return targetsByRef.get(terminalTargetKey(reference));
-}
-
-export function findTerminalPaneTargetByPaneId(
-  paneId: string | undefined,
-): TerminalPaneTargetHandle | undefined {
-  if (!paneId) return undefined;
-  for (const target of targetsByRef.values()) {
-    if (target.paneId === paneId) return target;
-  }
-  return undefined;
+  return stores.terminalTargets.get(terminalTargetKey(reference));
 }
 
 /** Snapshot every mounted terminal's current control state (captured when starting a drag or menu). */
-export function snapshotAllTerminalControls(): Map<string, TerminalControlSnapshot> {
+export function snapshotAllTerminalControls(
+  stores: WorkbenchStores,
+): Map<string, TerminalControlSnapshot> {
   const map = new Map<string, TerminalControlSnapshot>();
-  for (const [key, target] of targetsByRef) {
+  for (const [key, target] of stores.terminalTargets) {
     map.set(key, target.getControlSnapshot());
   }
   return map;
 }
 
 /** Focus a specific terminal pane by reference (returns true if found and focused). */
-export function focusTerminalPaneTarget(reference: TerminalReference | undefined): boolean {
-  const target = getTerminalPaneTarget(reference);
+export function focusTerminalPaneTarget(
+  stores: WorkbenchStores,
+  reference: TerminalReference | undefined,
+): boolean {
+  const target = getTerminalPaneTarget(stores, reference);
   if (!target) return false;
   target.focus();
   return true;
 }
 
 /** Highlight (or clear) the target terminal pane with Decision 0045's dashed accent frame (FilePeekWide selection). */
-export function setHighlightedSendTarget(
-  target: { readonly paneId?: string | undefined; readonly reference?: TerminalReference } | null,
-): void {
-  const nextPaneId = target?.paneId ?? null;
-  const nextKey = target?.reference ? terminalTargetKey(target.reference) : null;
-  if (highlightedPaneId === nextPaneId && highlightedTerminalKey === nextKey) return;
-  highlightedPaneId = nextPaneId;
-  highlightedTerminalKey = nextKey;
-  notifyHighlight();
+export function highlightSendTarget(
+  stores: WorkbenchStores,
+  target: { readonly paneId?: string | undefined; readonly reference: TerminalReference },
+): () => void {
+  const { layoutInteractionStore, attachments } = stores;
+  const owner = {};
+  attachments.highlightOwner = owner;
+  layoutInteractionStore.setState({
+    highlightedPaneId: target.paneId ?? null,
+    highlightedTerminalKey: terminalTargetKey(target.reference),
+  });
+  return () => {
+    if (attachments.highlightOwner !== owner) return;
+    attachments.highlightOwner = undefined;
+    layoutInteractionStore.setState({ highlightedPaneId: null, highlightedTerminalKey: null });
+  };
 }
 
 export function useIsSendTargetHighlighted(
@@ -123,25 +105,29 @@ export function useIsSendTargetHighlighted(
   reference: TerminalReference | undefined,
 ): boolean {
   const key = reference ? terminalTargetKey(reference) : null;
-  return useSyncExternalStore(
-    subscribeHighlight,
-    () =>
+  return useStore(
+    useWorkbenchStores().layoutInteractionStore,
+    ({ highlightedPaneId, highlightedTerminalKey }) =>
       (paneId !== undefined && highlightedPaneId === paneId) ||
       (key !== null && highlightedTerminalKey === key),
   );
 }
 
 /** Publish the currently dragged Files-rail item (or null when drag ends). */
-export function setActiveFilesDrag(next: ActiveFilesDrag | null): void {
-  if (activeFilesDrag === next) return;
-  activeFilesDrag = next;
-  notifyDrag();
+export function setActiveFilesDrag(stores: WorkbenchStores, next: ActiveFilesDrag | null): void {
+  const { layoutInteractionStore } = stores;
+  if (layoutInteractionStore.getState().activeFilesDrag !== next) {
+    layoutInteractionStore.setState({ activeFilesDrag: next });
+  }
 }
 
-export function getActiveFilesDrag(): ActiveFilesDrag | null {
-  return activeFilesDrag;
+export function getActiveFilesDrag(stores: WorkbenchStores): ActiveFilesDrag | null {
+  return stores.layoutInteractionStore.getState().activeFilesDrag;
 }
 
 export function useActiveFilesDrag(): ActiveFilesDrag | null {
-  return useSyncExternalStore(subscribeDrag, () => activeFilesDrag);
+  return useStore(
+    useWorkbenchStores().layoutInteractionStore,
+    ({ activeFilesDrag }) => activeFilesDrag,
+  );
 }
