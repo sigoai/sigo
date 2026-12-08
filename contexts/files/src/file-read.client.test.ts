@@ -194,19 +194,27 @@ describe("FilesChannelClient.readFile streaming", () => {
 
 describe("Files query key helpers", () => {
   test("builds hierarchical memory-only TanStack Query keys for watch invalidation", () => {
-    expect(filesReadAllKey()).toEqual(["files", "read"]);
-    expect(filesReadRootPrefixKey("env-1", "root-a")).toEqual(["files", "read", "env-1", "root-a"]);
-    expect(filesReadFilePrefixKey("env-1", "root-a", "src/a.ts")).toEqual([
+    expect(filesReadAllKey("env-1")).toEqual(["environment", "env-1", "files", "read"]);
+    expect(filesReadRootPrefixKey("env-1", "root-a")).toEqual([
+      "environment",
+      "env-1",
       "files",
       "read",
+      "root-a",
+    ]);
+    expect(filesReadFilePrefixKey("env-1", "root-a", "src/a.ts")).toEqual([
+      "environment",
       "env-1",
+      "files",
+      "read",
       "root-a",
       "src/a.ts",
     ]);
     expect(filesReadQueryKey("env-1", "root-a", "src/a.ts", 4)).toEqual([
+      "environment",
+      "env-1",
       "files",
       "read",
-      "env-1",
       "root-a",
       "src/a.ts",
       4,
@@ -226,7 +234,7 @@ describe("createFilesPrefetchController", () => {
 
     // Leave before 120ms -> never prefetches.
     controller.hoverStart({
-      environmentId: "e1",
+      environmentKey: "e1",
       rootHandle: "r1",
       path: "README.md",
       revision: 1,
@@ -238,7 +246,7 @@ describe("createFilesPrefetchController", () => {
 
     // Stay >= 120ms -> prefetches with 64 KiB window; leaving afterwards aborts signal.
     controller.hoverStart({
-      environmentId: "e1",
+      environmentKey: "e1",
       rootHandle: "r1",
       path: "src/index.ts",
       revision: 2,
@@ -264,7 +272,7 @@ describe("createFilesPrefetchController", () => {
       ".netrc",
     ]) {
       controller.hoverStart({
-        environmentId: "e1",
+        environmentKey: "e1",
         rootHandle: "r1",
         path: sensitivePath,
         revision: 1,

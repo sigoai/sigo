@@ -74,7 +74,7 @@ function FilterHarness({
       <FilesTreeView
         treeRef={treeRef}
         model={model}
-        snapshot={snapshot}
+
         onOpenFilter={() => model.openFilter()}
         onCloseFilter={() => {
           model.closeFilter();

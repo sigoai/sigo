@@ -4,7 +4,7 @@ import {
   buildFilesRootSnapshot,
   countFilesRootSnapshotRows,
   createFilesTreeModel,
-  createMemoryFilesSnapshotStore,
+  createMemoryFilesSnapshotCache,
   FILES_SNAPSHOT_MAX_ROOTS,
   FILES_SNAPSHOT_MAX_ROWS_PER_ROOT,
   FILES_SNAPSHOT_VERSION,
@@ -53,7 +53,7 @@ function collectObjectKeys(value: unknown, keys = new Set<string>()): ReadonlySe
   return keys;
 }
 
-describe("FilesSnapshotStore & snapshot helpers (@sigo/files/client)", () => {
+describe("FilesSnapshotCache & snapshot helpers (@sigo/files/client)", () => {
   test("buildFilesRootSnapshot persists only directory entries, Git marks, expansion, root metadata, and timestamps with zero file contents", () => {
     const dirtyEntry = {
       name: "README.md",
@@ -196,7 +196,7 @@ describe("FilesSnapshotStore & snapshot helpers (@sigo/files/client)", () => {
   test("enforces 20-root LRU eviction and refreshes recency on load", async () => {
     expect(FILES_SNAPSHOT_MAX_ROOTS).toBe(20);
     let clock = 1_000;
-    const store = createMemoryFilesSnapshotStore({ now: () => ++clock });
+    const store = createMemoryFilesSnapshotCache({ now: () => ++clock });
 
     for (let i = 1; i <= 20; i += 1) {
       await store.save(
@@ -269,7 +269,7 @@ describe("FilesSnapshotStore & snapshot helpers (@sigo/files/client)", () => {
 
   test("clearEnvironment isolates by environmentId, clearAll removes all, and loadLatestForEnvironment prefers terminalKey", async () => {
     let clock = 10_000;
-    const store = createMemoryFilesSnapshotStore({ now: () => ++clock });
+    const store = createMemoryFilesSnapshotCache({ now: () => ++clock });
 
     await store.save(
       buildFilesRootSnapshot({

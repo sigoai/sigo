@@ -1,6 +1,5 @@
 import { createFilesTreeModel } from "@sigo/files/client";
 import type { FilesAgentWrite, FilesFileReadMeta, FilesRootInfo } from "@sigo/files/contract";
-import { useFilesTreeSnapshot } from "@sigo/files/headless";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 
@@ -190,8 +189,7 @@ describe("FilesTreeView & FilePeekSheet live agent write UI", () => {
     });
 
     function TreeHarness() {
-      const snapshot = useFilesTreeSnapshot(model);
-      return <FilesTreeView model={model} snapshot={snapshot} />;
+      return <FilesTreeView model={model} />;
     }
 
     render(<TreeHarness />);

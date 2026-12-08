@@ -1,33 +1,20 @@
-import type { FilesChannelClient, FilesChannelState, FilesTreeModel } from "@sigo/files/client";
-import { useFilesOfflineSnapshot } from "@sigo/files/headless";
+import type { FilesChannelClient, FilesTreeModel } from "@sigo/files/client";
+import { filesDiffAllKey, filesReadAllKey } from "@sigo/files/client";
+import { useFilesChannelState, useFilesOfflineSnapshot } from "@sigo/files/headless";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { probeEnvironmentProjection } from "../environment/environment-projection.ts";
-import { filesReadAllKey } from "./file-read-query.ts";
 import {
-  getBrowserFilesSnapshotStore,
+  getBrowserFilesSnapshotCache,
   subscribeFilesSnapshotsCleared,
 } from "./files-snapshot-idb.ts";
 
 // Coordinates offline detection, IndexedDB snapshot persistence/hydration, relative-age ticking,
 // revocation cleanup, and automatic live refresh on reconnect for `FilesRail` (ADR-0039, SIGO-426).
 
-const IDLE_CHANNEL_STATE: FilesChannelState = { status: "idle", endReason: undefined };
 const AGE_TICK_MS = 30_000;
-
-function subscribeOptionalChannel(
-  client: FilesChannelClient | undefined,
-  listener: () => void,
-): () => void {
-  if (!client) return () => {};
-  return client.subscribe(listener);
-}
-
-function readOptionalChannelState(client: FilesChannelClient | undefined): FilesChannelState {
-  return client ? client.getState() : IDLE_CHANNEL_STATE;
-}
 
 export interface UseFilesOfflineCoordinationOptions {
   readonly open: boolean;
@@ -55,13 +42,8 @@ export function useFilesOfflineCoordination(
     options;
   const queryClient = useQueryClient();
 
-  const channelState = useSyncExternalStore(
-    (listener) => subscribeOptionalChannel(channelClient, listener),
-    () => readOptionalChannelState(channelClient),
-    () => IDLE_CHANNEL_STATE,
-  );
-
-  const channelOffline = channelState.status === "reconnecting" || channelState.status === "closed";
+  const channelStatus = useFilesChannelState(channelClient, (state) => state.status);
+  const channelOffline = channelStatus === "reconnecting" || channelStatus === "closed";
   const isOffline = computerOffline || channelOffline;
 
   const [refreshToken, setRefreshToken] = useState(0);
@@ -78,17 +60,19 @@ export function useFilesOfflineCoordination(
     if (wasOffline && !isOffline) {
       setOfflineBlockedFile(null);
       setRefreshToken((token) => token + 1);
-      void queryClient.invalidateQueries({ queryKey: filesReadAllKey() });
+      const key = environmentKey(envClient.target);
+      void queryClient.invalidateQueries({ queryKey: filesReadAllKey(key) });
+      void queryClient.invalidateQueries({ queryKey: filesDiffAllKey(key) });
     }
-  }, [isOffline, queryClient]);
+  }, [isOffline, queryClient, envClient.target]);
 
   // If the Files channel reopens while the Environment projection stream is still in backoff,
   // wake the projection stream immediately so both converge online together.
   useEffect(() => {
-    if (open && computerOffline && channelState.status === "open") {
+    if (open && computerOffline && channelStatus === "open") {
       probeEnvironmentProjection(envClient);
     }
-  }, [open, computerOffline, channelState.status, envClient]);
+  }, [open, computerOffline, channelStatus, envClient]);
 
   // Clear in-memory tree immediately whenever snapshots are cleared by sign-out or device revocation.
   useEffect(() => {
@@ -106,7 +90,7 @@ export function useFilesOfflineCoordination(
     environmentId,
     terminalKey,
     model,
-    store: getBrowserFilesSnapshotStore(),
+    cache: getBrowserFilesSnapshotCache(),
   });
 
   // Update the relative age display ("Showing files from N min ago") periodically while offline.

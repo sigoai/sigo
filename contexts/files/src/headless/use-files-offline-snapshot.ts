@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { FilesSnapshotStore, FilesTreeModel } from "../client.ts";
-import { useFilesTreeSnapshot } from "./index.ts";
+import type { FilesSnapshotCache, FilesTreeModel, FilesTreeStoreState } from "../client.ts";
+import { useFilesTreeState, useShallow } from "./files-selectors.ts";
 
 // Headless React hook managing offline Files tree snapshots (ADR-0039, SIGO-426):
 // - While online, persists loaded directory entries, Git change marks/summary, expansion state,
-//   and root metadata (never file contents) into `FilesSnapshotStore`.
+//   and root metadata (never file contents) into `FilesSnapshotCache`.
 // - While offline, hydrates the last saved snapshot when no live tree is in memory and exposes `savedAt`.
 
 const SAVE_DEBOUNCE_MS = 50;
@@ -20,7 +20,7 @@ export interface UseFilesOfflineSnapshotOptions {
   /** Focused terminal key (`<coreId>:<address>`) to match offline reloads to the right root. */
   readonly terminalKey?: string | undefined;
   readonly model: FilesTreeModel;
-  readonly store: FilesSnapshotStore | undefined;
+  readonly cache: FilesSnapshotCache | undefined;
   /** Optional clock override for deterministic tests. */
   readonly now?: (() => number) | undefined;
 }
@@ -28,7 +28,7 @@ export interface UseFilesOfflineSnapshotOptions {
 export interface UseFilesOfflineSnapshotResult {
   /** Timestamp (epoch ms) of the currently displayed tree snapshot, or `null` if none exists. */
   readonly savedAt: number | null;
-  /** True while reading a saved snapshot from `FilesSnapshotStore` on offline mount. */
+  /** True while reading a saved snapshot from `FilesSnapshotCache` on offline mount. */
   readonly hydrating: boolean;
 }
 
@@ -68,8 +68,17 @@ function buildPersistSignature(model: FilesTreeModel, rootKey: string): string |
 export function useFilesOfflineSnapshot(
   options: UseFilesOfflineSnapshotOptions,
 ): UseFilesOfflineSnapshotResult {
-  const { enabled, offline, environmentId, terminalKey, model, store, now } = options;
-  const snapshot = useFilesTreeSnapshot(model);
+  const { enabled, offline, environmentId, terminalKey, model, cache, now } = options;
+  const snapshot = useFilesTreeState(
+    model,
+    useShallow((state: FilesTreeStoreState) => ({
+      activeRoot: state.activeRoot,
+      activeRootKey: state.activeRootKey,
+      directoryVersion: state.directoryVersion,
+      expandedPaths: state.expandedPaths,
+      changes: state.changes,
+    })),
+  );
 
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [settledHydrateKey, setSettledHydrateKey] = useState<string | null>(null);
@@ -89,14 +98,14 @@ export function useFilesOfflineSnapshot(
     model.setOffline(offline);
   }, [model, offline]);
 
-  // Persist live loaded tree snapshots to `FilesSnapshotStore` whenever structure, expansion, or Git marks change.
+  // Persist live loaded tree snapshots to `FilesSnapshotCache` whenever structure, expansion, or Git marks change.
   const activeRootKey = snapshot.activeRootKey;
   const envPrefix = `${environmentId}:`;
   const hasActiveRootForEnv =
     activeRootKey !== null && snapshot.activeRoot !== null && activeRootKey.startsWith(envPrefix);
 
   useEffect(() => {
-    if (!enabled || !store || offline || !hasActiveRootForEnv || !activeRootKey) {
+    if (!enabled || !cache || offline || !hasActiveRootForEnv || !activeRootKey) {
       return;
     }
 
@@ -119,7 +128,7 @@ export function useFilesOfflineSnapshot(
       lastSavedSignatureRef.current = signature;
       savedAtByEnvRef.current.set(environmentId, built.savedAt);
       setSavedAt(built.savedAt);
-      void store.save(built).catch(() => {
+      void cache.save(built).catch(() => {
         // Non-fatal: storage quota or private browsing errors must never break browsing.
       });
     };
@@ -131,7 +140,7 @@ export function useFilesOfflineSnapshot(
     pendingSaveTimerRef.current = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
   }, [
     enabled,
-    store,
+    cache,
     offline,
     hasActiveRootForEnv,
     activeRootKey,
@@ -160,19 +169,19 @@ export function useFilesOfflineSnapshot(
     };
   }, []);
 
-  // Hydrate the last saved snapshot from `FilesSnapshotStore` when offline and no live tree is loaded for this environment.
+  // Hydrate the last saved snapshot from `FilesSnapshotCache` when offline and no live tree is loaded for this environment.
   const hasLoadedInMemory =
     activeRootKey !== null &&
     activeRootKey.startsWith(envPrefix) &&
     model.getLoadedDirs(activeRootKey).length > 0;
   const hydrateKey =
-    enabled && offline && store && !hasLoadedInMemory
+    enabled && offline && cache && !hasLoadedInMemory
       ? `${environmentId}\0${terminalKey ?? ""}`
       : null;
   const hydrating = hydrateKey !== null && settledHydrateKey !== hydrateKey;
 
   useEffect(() => {
-    if (!enabled || !offline || !store) {
+    if (!enabled || !offline || !cache) {
       return;
     }
 
@@ -187,8 +196,8 @@ export function useFilesOfflineSnapshot(
           cancelled = true;
         };
       }
-      // Recover savedAt from store if in-memory tree existed before hook initialized.
-      void store
+      // Recover savedAt from cache if in-memory tree existed before hook initialized.
+      void cache
         .loadLatestForEnvironment(environmentId, terminalKey)
         .then((loaded) => {
           if (cancelled) return;
@@ -208,7 +217,7 @@ export function useFilesOfflineSnapshot(
 
     const activeHydrateKey = hydrateKey;
     let cancelled = false;
-    void store
+    void cache
       .loadLatestForEnvironment(environmentId, terminalKey)
       .then((loaded) => {
         if (cancelled) return;
@@ -231,7 +240,7 @@ export function useFilesOfflineSnapshot(
     return () => {
       cancelled = true;
     };
-  }, [enabled, offline, store, environmentId, hasLoadedInMemory, hydrateKey, terminalKey, model]);
+  }, [enabled, offline, cache, environmentId, hasLoadedInMemory, hydrateKey, terminalKey, model]);
 
   // Reset cached savedAt when the active environment's tree is cleared (e.g., on sign-out or device revocation).
   const displayedSavedAt = hasActiveRootForEnv || hydrating ? savedAt : offline ? null : savedAt;

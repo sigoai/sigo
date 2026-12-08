@@ -1,5 +1,6 @@
 import {
   FilesClientError,
+  filesEnvironmentKey,
   filesDiffAllKey,
   filesDiffFilePrefixKey,
   filesDiffQueryKey,
@@ -15,7 +16,7 @@ import { subscribeFilesWatchEvents } from "./files-watch-bus.ts";
 
 // Memory-only TanStack Query hook for `file.diff` relative to HEAD (ADR-0038, ADR-0039, SIGO-428):
 // - Reusable across FilePeek, FilePane (SIGO-432), and Changes view.
-// - Non-sensitive diffs live in TanStack Query memory cache keyed by (environmentId, rootHandle, path, revision).
+// - Non-sensitive diffs live in TanStack Query memory cache keyed by (environmentKey, rootHandle, path, revision).
 // - Sensitive files (`.env*`, `*.pem`, `*.key`, etc.) use ephemeral component state and are NEVER stored in QueryClient.
 
 export { filesDiffAllKey, filesDiffFilePrefixKey, filesDiffQueryKey, filesDiffRootPrefixKey };
@@ -45,7 +46,7 @@ export type FileDiffViewState =
 export interface UseFileDiffOptions {
   readonly enabled: boolean;
   readonly client: FilesChannelClient | undefined;
-  readonly environmentId: string;
+  readonly environmentKey: string;
   readonly rootHandle: string;
   readonly path: string;
   readonly revision: number;
@@ -64,10 +65,18 @@ interface SensitiveDiffState {
  * Cancels in-flight requests cleanly on path switch, view toggle, or unmount.
  */
 export function useFileDiff(options: UseFileDiffOptions): FileDiffViewState {
-  const { enabled, client, environmentId, rootHandle, path, revision, priority = "peek" } = options;
+  const {
+    enabled,
+    client,
+    environmentKey,
+    rootHandle,
+    path,
+    revision,
+    priority = "peek",
+  } = options;
   const sensitive = isSensitiveFilePath(path);
   const canRun = enabled && Boolean(client) && rootHandle.length > 0 && path.length > 0;
-  const requestKey = `${environmentId}\0${rootHandle}\0${path}\0${revision}`;
+  const requestKey = `${environmentKey}\0${rootHandle}\0${path}\0${revision}`;
 
   // Ephemeral in-component state for sensitive files (NEVER persisted or stored in QueryClient).
   const [sensitiveState, setSensitiveState] = useState<SensitiveDiffState | null>(null);
@@ -99,7 +108,7 @@ export function useFileDiff(options: UseFileDiffOptions): FileDiffViewState {
     };
 
     load();
-    const unsubscribe = subscribeFilesWatchEvents(environmentId, rootHandle, (event) => {
+    const unsubscribe = subscribeFilesWatchEvents(environmentKey, rootHandle, (event) => {
       if (disposed) return;
       if (
         event.overflow ||
@@ -115,23 +124,32 @@ export function useFileDiff(options: UseFileDiffOptions): FileDiffViewState {
       unsubscribe();
       activeController?.abort();
     };
-  }, [canRun, client, sensitive, environmentId, rootHandle, path, priority, requestKey]);
+  }, [canRun, client, sensitive, environmentKey, rootHandle, path, priority, requestKey]);
 
   const queryKey = sensitive
-    ? (["files", "diff-ephemeral-disabled"] as const)
-    : filesDiffQueryKey(environmentId, rootHandle, path, revision);
+    ? filesEnvironmentKey(environmentKey, "ephemeral-diff" as const)
+    : filesDiffQueryKey(environmentKey, rootHandle, path, revision);
 
   const query = useQuery<FilesFileDiffReply, FilesClientError>({
     queryKey,
     enabled: canRun && !sensitive,
-    staleTime: 30_000,
+    staleTime: () => (client?.isWatchingRoot?.(rootHandle) ? Infinity : 30_000),
     gcTime: sensitive ? 0 : 5 * 60_000,
     retry: false,
+    refetchOnWindowFocus: () => !client?.isWatchingRoot?.(rootHandle),
+    refetchOnReconnect: () => !client?.isWatchingRoot?.(rootHandle),
     queryFn: async ({ signal }) => {
       if (!client) {
         throw new FilesClientError("disconnected", "Files channel is not connected.");
       }
-      return client.readDiff(rootHandle, path, { priority, signal });
+      const reply = await client.readDiff(rootHandle, path, { priority, signal });
+      if (reply.meta.sensitive) {
+        throw new FilesClientError(
+          "sensitive_prefetch_denied",
+          "This file requires an uncached diff.",
+        );
+      }
+      return reply;
     },
   });
 
