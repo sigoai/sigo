@@ -1,51 +1,50 @@
-import { useEffect, useSyncExternalStore } from "react";
+import type { ProjectedTerminal } from "@sigo/environment/contract";
+import {
+  useEnvironmentProjection as useProjection,
+  useEnvironmentTerminal,
+} from "@sigo/environment/headless";
+import { useShallow } from "@sigo/state/react";
+import { useEffect } from "react";
 
 import type { EnvironmentConnection } from "./connection.ts";
 import {
   getEnvironmentProjectionStore,
+  toMobileProjection,
   type MobileEnvironmentProjectionState,
 } from "./environment-projection-store.ts";
 
 export {
-  APPROVAL_POLL_MS,
-  getEnvironmentProjectionStore,
-  MobileEnvironmentProjectionStore,
   resetEnvironmentProjectionStores,
-  type EnvironmentProjectionStoreOptions,
-  type MobileEnvironmentPhase,
   type MobileEnvironmentProjectionState,
 } from "./environment-projection-store.ts";
 
-/**
- * Subscribe to the unified environment projection stream for a computer:
- * - When `active` is false (backgrounded or screen not visible), releases retention and aborts the stream when no other consumers remain to save battery;
- * - When `networkEpoch` increments (network recovery), immediately wakes backoff retry to sync the latest snapshot.
- */
 export function useEnvironmentProjection(
   connection: EnvironmentConnection,
   active: boolean,
   networkEpoch = 0,
+  reference?: { coreId: string; address: string },
 ): {
   state: MobileEnvironmentProjectionState;
+  terminal: ProjectedTerminal | undefined;
   retry: () => void;
   reconnectNow: () => void;
 } {
   const store = getEnvironmentProjectionStore(connection);
-  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const state = useProjection(store, {
+    active,
+    topology: reference !== undefined,
+    selector: useShallow(toMobileProjection),
+  });
+  const terminal = useEnvironmentTerminal(store, reference?.coreId, reference?.address, active);
 
   useEffect(() => {
-    if (!active) return;
-    return store.retain();
-  }, [store, active]);
-
-  useEffect(() => {
-    if (!active || networkEpoch === 0) return;
-    store.reconnectNow();
+    if (active && networkEpoch !== 0) store.reconnect();
   }, [store, active, networkEpoch]);
 
   return {
     state,
+    terminal,
     retry: () => store.retry(),
-    reconnectNow: () => store.reconnectNow(),
+    reconnectNow: () => store.reconnect(),
   };
 }

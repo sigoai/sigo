@@ -3,7 +3,6 @@ import {
   answerDecisionCardResponseSchema,
   botInboxResponseSchema,
   botSnapshotKeyResponseSchema,
-  botStreamEventSchema,
   correctDelegatedAnswerResponseSchema,
   createBotResponseSchema,
   createBotTaskResponseSchema,
@@ -31,7 +30,6 @@ import {
   type BotDocumentKind,
   type BotInboxResponse,
   type BotSnapshotKeyResponse,
-  type BotStreamEvent,
   type CorrectDelegatedAnswerRequest,
   type CorrectDelegatedAnswerResponse,
   type CreateBotRequest,
@@ -68,9 +66,6 @@ import {
   type UpdateBotTaskRequest,
   type UpdateBotTaskResponse,
 } from "./contract.ts";
-
-/** Maximum single NDJSON event line length accepted from `/api/bots/stream` (fail closed on overflow). */
-export const MAX_BOT_STREAM_LINE_BYTES: number = 512 * 1024;
 
 /** Minimal transport abstraction injected by Web, Desktop, or Mobile shells. */
 export interface BotApiTransport {
@@ -481,55 +476,22 @@ export async function importBotMigration(
   return importBotMigrationResponseSchema.parse(raw);
 }
 
-/**
- * Consume the NDJSON `/api/bots/stream` response line-by-line with strict Zod validation
- * and a hard per-line byte limit (fails closed on overflow or malformed JSON).
- */
-export async function streamBots(
-  transport: BotApiTransport,
-  options: {
-    readonly botId?: string | undefined;
-    readonly signal?: AbortSignal | undefined;
-    readonly onEvent: (event: BotStreamEvent) => void;
-  },
-): Promise<void> {
-  const response = await transport.openStream(
-    BOT_API_PATHS.stream,
-    options.botId ? { botId: options.botId } : {},
-    options.signal,
-  );
-  if (!response.ok || !response.body) {
-    throw new Error(`Bot stream rejected with status ${response.status}.`);
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      buffer += decoder.decode(chunk.value, { stream: true });
-      if (buffer.length > MAX_BOT_STREAM_LINE_BYTES) {
-        throw new Error("Bot stream event line exceeded maximum allowed size.");
-      }
-      let newlineIndex = buffer.indexOf("\n");
-      while (newlineIndex >= 0) {
-        const line = buffer.slice(0, newlineIndex).trim();
-        buffer = buffer.slice(newlineIndex + 1);
-        if (line.length > 0) {
-          const parsed = botStreamEventSchema.parse(JSON.parse(line));
-          options.onEvent(parsed);
-        }
-        newlineIndex = buffer.indexOf("\n");
-      }
-    }
-    const trailing = (buffer + decoder.decode()).trim();
-    if (trailing.length > 0) {
-      throw new Error("Bot stream terminated with an incomplete NDJSON frame.");
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
+export {
+  createBotConversationStore,
+  mergeBotItems,
+  type BotConversationState,
+  type BotConversationStore,
+} from "./client/bot-conversation.client.ts";
+export {
+  readBotPresence,
+  readBotSnapshot,
+  type BotConversationRead,
+  type BotSnapshotPresence,
+  type BotSnapshotReaderPort,
+} from "./client/bot-snapshots.client.ts";
+export { MAX_BOT_STREAM_LINE_BYTES, runBotStream, streamBots } from "./client/bot-stream.client.ts";
+export {
+  createEnvironmentBotsStore,
+  upsertBotSummary,
+  type EnvironmentBotsStore,
+} from "./client/environment-bots.client.ts";
