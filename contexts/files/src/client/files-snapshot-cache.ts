@@ -68,7 +68,7 @@ export interface BuildFilesRootSnapshotInput {
   readonly maxRows?: number | undefined;
 }
 
-export interface FilesSnapshotStore {
+export interface FilesSnapshotCache {
   save(snapshot: FilesRootSnapshot): Promise<void>;
   load(rootKey: string): Promise<FilesRootSnapshot | null>;
   loadLatestForEnvironment(
@@ -329,16 +329,16 @@ export function formatFilesOfflineNoticeDetail(
   return `Showing files from ${formatFilesSnapshotAge(savedAtMs, nowMs)}. Files open again when the computer is back.`;
 }
 
-export interface MemoryFilesSnapshotStoreOptions {
+export interface MemoryFilesSnapshotCacheOptions {
   readonly maxRoots?: number | undefined;
   readonly maxRowsPerRoot?: number | undefined;
   readonly now?: (() => number) | undefined;
 }
 
-/** In-memory `FilesSnapshotStore` implementation (used for tests and fallback when IndexedDB is unavailable). */
-export function createMemoryFilesSnapshotStore(
-  options: MemoryFilesSnapshotStoreOptions = {},
-): FilesSnapshotStore {
+/** In-memory `FilesSnapshotCache` implementation (used for tests and fallback when IndexedDB is unavailable). */
+export function createMemoryFilesSnapshotCache(
+  options: MemoryFilesSnapshotCacheOptions = {},
+): FilesSnapshotCache {
   const maxRoots = options.maxRoots ?? FILES_SNAPSHOT_MAX_ROOTS;
   const maxRows = options.maxRowsPerRoot ?? FILES_SNAPSHOT_MAX_ROWS_PER_ROOT;
   const now = options.now ?? (() => Date.now());

@@ -4,6 +4,7 @@ import {
   createFilesChannelClient,
   createFilesTreeModel,
   FilesClientError,
+  filesReadQueryKey,
   type FilesClientTransportEvents,
 } from "./client.ts";
 import {
@@ -339,4 +340,59 @@ describe("FilesTreeModel", () => {
     expect(model.typeAhead("r")).toBe("README.md");
     expect(model.typeAhead("d")).toBe("docs");
   });
+});
+
+test("scopes file windows to the Environment identity before the Files namespace", () => {
+  expect(
+    filesReadQueryKey("relay:https://self-host.test:computer", "root-1", "src/app.ts", 7),
+  ).toEqual([
+    "environment",
+    "relay:https://self-host.test:computer",
+    "files",
+    "read",
+    "root-1",
+    "src/app.ts",
+    7,
+  ]);
+});
+
+test("keeps unrelated row projections stable when selecting, expanding, and highlighting", () => {
+  const model = createFilesTreeModel();
+  model.setFocusedRoot("local:root", {
+    handle: "root",
+    name: "repo",
+    kind: "git",
+    branch: "main",
+    revision: 1,
+    isRemoteMachine: false,
+  });
+  model.setDirLoaded(
+    "local:root",
+    "",
+    [
+      { name: "src", path: "src", kind: "dir" },
+      { name: "README.md", path: "README.md", kind: "file" },
+      { name: "other.ts", path: "other.ts", kind: "file" },
+    ],
+    false,
+  );
+  const row = (path: string) =>
+    model.getSnapshot().rows.find((item) => item.kind === "entry" && item.entry.path === path);
+  const other = row("other.ts");
+  expect(other).toBeDefined();
+
+  model.select("README.md");
+  expect(row("README.md")).toMatchObject({ selected: true });
+  expect(row("other.ts")).toBe(other);
+  expect(row("src")).toMatchObject({ focused: false });
+
+  model.setExpanded("src", true);
+  expect(row("src")).toMatchObject({ expanded: true });
+  expect(row("other.ts")).toBe(other);
+
+  model.setRootAgentWrites("local:root", [
+    { path: "README.md", agentName: "Agent", updatedAt: 10, expiresAt: Date.now() + 1000 },
+  ]);
+  expect(row("README.md")).toMatchObject({ agentWrite: { agentName: "Agent" } });
+  expect(row("other.ts")).toBe(other);
 });

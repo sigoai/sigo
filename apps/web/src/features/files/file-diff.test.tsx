@@ -113,7 +113,7 @@ function DiffQueryHarness({
   const state = useFileDiff({
     enabled,
     client,
-    environmentId: "env-1",
+    environmentKey: "env-1",
     rootHandle: "r1",
     path,
     revision: 1,
@@ -470,7 +470,7 @@ describe("FileDiffView & FilePeekSheet diff integration", () => {
       const state = useFileDiff({
         enabled: true,
         client,
-        environmentId: "env-1",
+        environmentKey: "env-1",
         rootHandle: "r1",
         path: ".env",
         revision: 1,
@@ -503,6 +503,6 @@ describe("FileDiffView & FilePeekSheet diff integration", () => {
     await waitFor(() => {
       expect(screen.getByTestId("diff-added").textContent).toBe("3");
     });
-    expect(queryClient.getQueriesData({ queryKey: filesDiffAllKey() })).toEqual([]);
+    expect(queryClient.getQueriesData({ queryKey: filesDiffAllKey("env-1") })).toEqual([]);
   });
 });

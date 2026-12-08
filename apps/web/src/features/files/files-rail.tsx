@@ -5,12 +5,14 @@ import {
   formatFilesOfflineNoticeDetail,
   type FilesPrefetchController,
   type FilesTreeModel,
+  type FilesTreeStoreState,
 } from "@sigo/files/client";
 import {
   useFilesChanges,
   useFilesDirectoryLoader,
   useFilesSearch,
-  useFilesTreeSnapshot,
+  useFilesTreeState,
+  useShallow,
   useFilesWatch,
 } from "@sigo/files/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
@@ -23,7 +25,7 @@ import {
   desktopFileActionResultSchema,
   type DesktopWorkbench,
 } from "../desktop/desktop-workbench.ts";
-import { computerClient } from "../environment/environment-api.ts";
+import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useFocusedTerminal } from "../workbench/focused-terminal.ts";
 import { useShortcutHint } from "../workbench/shortcuts.ts";
 import { getTerminalPaneTarget } from "../workbench/terminal-pane-targets.ts";
@@ -212,6 +214,7 @@ export function FilesRail({
     ? `${focusedTerminal.coreId}:${focusedTerminal.address}`
     : undefined;
   const envClient = computerClient(workbench, targetEnvId);
+  const targetEnvironmentKey = environmentKey(envClient.target);
   const isRemoteComputer = envClient.target.via === "relay";
   const channelClient = open ? getFilesChannelClient(envClient, desktopBridge) : undefined;
 
@@ -247,6 +250,8 @@ export function FilesRail({
   }, [open, channelClient, isOffline, queryClient]);
 
   useFilesDirectoryLoader({
+    queryClient,
+    environmentKey: targetEnvironmentKey,
     enabled: open,
     client: channelClient,
     model,
@@ -265,9 +270,29 @@ export function FilesRail({
     },
   });
 
-  const snapshot = useFilesTreeSnapshot(model);
+  const snapshot = useFilesTreeState(
+    model,
+    useShallow((state: FilesTreeStoreState) => ({
+      activeRootKey: state.activeRootKey,
+      activeRoot: state.activeRoot,
+      computerName: state.computerName,
+      isRemoteComputer: state.isRemoteComputer,
+      pinned: state.pinned,
+      rootLoading: state.rootLoading,
+      rootError: state.rootError,
+      changedOnly: state.changedOnly,
+      changes: state.changes,
+      filterOpen: state.filterOpen,
+      filterQuery: state.filterQuery,
+      filterLoading: state.filterLoading,
+      filterTotalMatches: state.filterTotalMatches,
+      filterTruncated: state.filterTruncated,
+    })),
+  );
 
   useFilesWatch({
+    queryClient,
+    environmentKey: targetEnvironmentKey,
     enabled: open && !computerOffline,
     client: channelClient,
     model,
@@ -275,7 +300,7 @@ export function FilesRail({
     rootHandle: snapshot.activeRoot?.handle,
     refreshToken,
     onWatchEvent: (event) => {
-      invalidateFilesQueriesOnWatchEvent(queryClient, targetEnvId, event);
+      invalidateFilesQueriesOnWatchEvent(queryClient, targetEnvironmentKey, event);
       if (
         model.getSnapshot().filterOpen &&
         (event.gitMetaChanged ||
@@ -284,7 +309,7 @@ export function FilesRail({
       ) {
         setSearchRefreshVersion((v) => v + 1);
       }
-      publishFilesWatchEvent(targetEnvId, event);
+      publishFilesWatchEvent(targetEnvironmentKey, event);
     },
   });
 
@@ -297,16 +322,18 @@ export function FilesRail({
     refreshToken,
     onSnapshot: (changesSnapshot) => {
       queryClient.setQueryData(
-        filesChangesQueryKey(targetEnvId, changesSnapshot.root),
+        filesChangesQueryKey(targetEnvironmentKey, changesSnapshot.root),
         changesSnapshot,
       );
       void queryClient.invalidateQueries({
-        queryKey: filesDiffRootPrefixKey(targetEnvId, changesSnapshot.root),
+        queryKey: filesDiffRootPrefixKey(targetEnvironmentKey, changesSnapshot.root),
       });
     },
   });
 
   useFilesSearch({
+    queryClient,
+    environmentKey: targetEnvironmentKey,
     enabled: open && !isOffline && !snapshot.activeRoot?.isRemoteMachine,
     client: channelClient,
     model,
@@ -629,7 +656,7 @@ export function FilesRail({
         <FilesTreeView
           treeRef={treeRef}
           model={model}
-          snapshot={snapshot}
+
           offline={isOffline}
           peekOpen={peekPath !== null}
           peekPath={peekPath}
@@ -674,7 +701,7 @@ export function FilesRail({
               return;
             }
             prefetchRef.current?.hoverStart({
-              environmentId: targetEnvId,
+              environmentKey: targetEnvironmentKey,
               rootHandle: activeRoot.handle,
               path: filePath,
               revision: activeRoot.revision,

@@ -1,37 +1,28 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 
 import {
   FilesClientError,
   type FilesChannelClient,
-  type FilesChannelState,
   type FilesRootDisplayMeta,
   type FilesTreeModel,
-  type FilesTreeSnapshot,
+  type FilesTreeStoreState,
 } from "../client.ts";
+import { fetchFilesDirectory, type FilesQueryOptions } from "./files-queries.ts";
+import { useFilesTreeState, useShallow } from "./files-selectors.ts";
 
 // React hooks shared by Web, Desktop, and Mobile (ADR-0039, SIGO-420):
 // zero JSX, zero DOM, and zero React Native imports.
 
-/** Subscribe to a `FilesTreeModel` snapshot via `useSyncExternalStore`. */
-export function useFilesTreeSnapshot(model: FilesTreeModel): FilesTreeSnapshot {
-  return useSyncExternalStore(
-    (listener) => model.subscribe(listener),
-    () => model.getSnapshot(),
-    () => model.getSnapshot(),
-  );
-}
+export {
+  useFilesChannelState,
+  useFilesTreeRow,
+  useFilesTreeSnapshot,
+  useFilesTreeState,
+  useShallow,
+} from "./files-selectors.ts";
 
-/** Subscribe to a `FilesChannelClient`'s connection state via `useSyncExternalStore`. */
-export function useFilesChannelState(client: FilesChannelClient): FilesChannelState {
-  return useSyncExternalStore(
-    (listener) => client.subscribe(listener),
-    () => client.getState(),
-    () => client.getState(),
-  );
-}
-
-export interface UseFilesDirectoryLoaderOptions {
+export interface UseFilesDirectoryLoaderOptions extends FilesQueryOptions {
   /** Whether the Files rail / tree is currently active (open). */
   readonly enabled: boolean;
   readonly client: FilesChannelClient | undefined;
@@ -59,8 +50,18 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     displayMeta,
     offline = false,
     refreshToken = 0,
+    queryClient,
+    environmentKey,
   } = options;
-  const snapshot = useFilesTreeSnapshot(model);
+  const { activeRootKey, activeHandle, changedOnly, expandedPaths } = useFilesTreeState(
+    model,
+    useShallow((state: FilesTreeStoreState) => ({
+      activeRootKey: state.activeRootKey,
+      activeHandle: state.activeRoot?.handle,
+      changedOnly: state.changedOnly,
+      expandedPaths: state.expandedPaths,
+    })),
+  );
   const inFlightDirs = useRef<Map<string, AbortController>>(new Map());
   const lastRefreshToken = useRef(refreshToken);
   const lastTerminalKey = useRef<string | null>(null);
@@ -126,8 +127,15 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
             new Set(["", ...model.getLoadedDirs(rootKey), ...updated.expandedPaths]),
           );
           for (const dirPath of dirsToRefresh) {
-            void client
-              .listDir(root.handle, dirPath, { priority: "pane", signal: controller.signal })
+            void fetchFilesDirectory(
+              queryClient,
+              environmentKey,
+              client,
+              root.handle,
+              dirPath,
+              controller.signal,
+              true,
+            )
               .then((reply) => {
                 if (controller.signal.aborted) return;
                 model.setDirLoaded(rootKey, dirPath, reply.entries, reply.truncated);
@@ -174,15 +182,12 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     isRemoteComputer,
     offline,
     refreshToken,
+    queryClient,
+    environmentKey,
   ]);
 
   // Effect 2: Lazily load the active root directory and any expanded subdirectories not yet loaded.
   // Skips listing while `changedOnly` or `offline` is active.
-  const activeRootKey = snapshot.activeRootKey;
-  const activeHandle = snapshot.activeRoot?.handle;
-  const changedOnly = snapshot.changedOnly;
-  const expandedKey = Array.from(snapshot.expandedPaths).sort().join("\0");
-
   useEffect(() => {
     const controllers = inFlightDirs.current;
     if (!enabled || !client || !activeRootKey || !activeHandle || changedOnly || offline) {
@@ -191,7 +196,7 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
       return;
     }
 
-    const wantedDirs = ["", ...snapshot.expandedPaths];
+    const wantedDirs = ["", ...expandedPaths];
     const wantedKeys = new Set(wantedDirs.map((dirPath) => `${activeRootKey}\0${dirPath}`));
 
     // Cancel any in-flight dir.list for collapsed dirs or a previous root.
@@ -212,8 +217,14 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
       controllers.set(inflightKey, controller);
       model.markDirLoading(activeRootKey, dirPath);
 
-      void client
-        .listDir(activeHandle, dirPath, { priority: "pane", signal: controller.signal })
+      void fetchFilesDirectory(
+        queryClient,
+        environmentKey,
+        client,
+        activeHandle,
+        dirPath,
+        controller.signal,
+      )
         .then((reply) => {
           if (controller.signal.aborted) return;
           controllers.delete(inflightKey);
@@ -242,8 +253,9 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     activeHandle,
     changedOnly,
     offline,
-    expandedKey,
-    snapshot.expandedPaths,
+    expandedPaths,
+    queryClient,
+    environmentKey,
   ]);
 
   // Clean up all in-flight dir requests on unmount.

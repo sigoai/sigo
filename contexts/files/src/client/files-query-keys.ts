@@ -1,75 +1,87 @@
-// React-free TanStack Query key helpers for memory-only Files caching and watch invalidation (ADR-0039, SIGO-421).
+type FilesKey<T extends readonly unknown[]> = readonly ["environment", string, "files", ...T];
 
-export const FILES_QUERY_NAMESPACE = "files" as const;
-
-export function filesReadAllKey(): readonly ["files", "read"] {
-  return [FILES_QUERY_NAMESPACE, "read"] as const;
+export function filesEnvironmentKey<T extends readonly unknown[]>(
+  environmentKey: string,
+  ...parts: T
+): FilesKey<T> {
+  return ["environment", environmentKey, "files", ...parts];
 }
 
-export function filesReadRootPrefixKey(
-  environmentId: string,
-  rootHandle: string,
-): readonly ["files", "read", string, string] {
-  return [FILES_QUERY_NAMESPACE, "read", environmentId, rootHandle] as const;
-}
+export const filesReadAllKey = (environmentKey: string): FilesKey<["read"]> =>
+  filesEnvironmentKey(environmentKey, "read" as const);
 
-export function filesReadFilePrefixKey(
-  environmentId: string,
-  rootHandle: string,
+export const filesReadRootPrefixKey = (
+  environmentKey: string,
+  root: string,
+): FilesKey<["read", string]> => [...filesReadAllKey(environmentKey), root] as const;
+
+export const filesReadFilePrefixKey = (
+  environmentKey: string,
+  root: string,
   path: string,
-): readonly ["files", "read", string, string, string] {
-  return [FILES_QUERY_NAMESPACE, "read", environmentId, rootHandle, path] as const;
-}
+): FilesKey<["read", string, string]> =>
+  [...filesReadRootPrefixKey(environmentKey, root), path] as const;
 
-export function filesReadQueryKey(
-  environmentId: string,
-  rootHandle: string,
-  path: string,
-  revision: number,
-): readonly ["files", "read", string, string, string, number] {
-  return [FILES_QUERY_NAMESPACE, "read", environmentId, rootHandle, path, revision] as const;
-}
-
-export function filesReadPreviewQueryKey(
-  environmentId: string,
-  rootHandle: string,
+export const filesReadQueryKey = (
+  environmentKey: string,
+  root: string,
   path: string,
   revision: number,
-): readonly ["files", "read-preview", string, string, string, number] {
-  return [
-    FILES_QUERY_NAMESPACE,
-    "read-preview",
-    environmentId,
-    rootHandle,
-    path,
-    revision,
-  ] as const;
-}
+): FilesKey<["read", string, string, number]> =>
+  [...filesReadFilePrefixKey(environmentKey, root, path), revision] as const;
 
-export function filesDiffAllKey(): readonly ["files", "diff"] {
-  return [FILES_QUERY_NAMESPACE, "diff"] as const;
-}
-
-export function filesDiffRootPrefixKey(
-  environmentId: string,
-  rootHandle: string,
-): readonly ["files", "diff", string, string] {
-  return [FILES_QUERY_NAMESPACE, "diff", environmentId, rootHandle] as const;
-}
-
-export function filesDiffFilePrefixKey(
-  environmentId: string,
-  rootHandle: string,
-  path: string,
-): readonly ["files", "diff", string, string, string] {
-  return [FILES_QUERY_NAMESPACE, "diff", environmentId, rootHandle, path] as const;
-}
-
-export function filesDiffQueryKey(
-  environmentId: string,
-  rootHandle: string,
+export const filesReadPreviewQueryKey = (
+  environmentKey: string,
+  root: string,
   path: string,
   revision: number,
-): readonly ["files", "diff", string, string, string, number] {
-  return [FILES_QUERY_NAMESPACE, "diff", environmentId, rootHandle, path, revision] as const;
-}
+): FilesKey<["read-preview", string, string, number]> =>
+  filesEnvironmentKey(environmentKey, "read-preview" as const, root, path, revision);
+
+export const filesDiffAllKey = (environmentKey: string): FilesKey<["diff"]> =>
+  filesEnvironmentKey(environmentKey, "diff" as const);
+
+export const filesDiffRootPrefixKey = (
+  environmentKey: string,
+  root: string,
+): FilesKey<["diff", string]> => [...filesDiffAllKey(environmentKey), root] as const;
+
+export const filesDiffFilePrefixKey = (
+  environmentKey: string,
+  root: string,
+  path: string,
+): FilesKey<["diff", string, string]> =>
+  [...filesDiffRootPrefixKey(environmentKey, root), path] as const;
+
+export const filesDiffQueryKey = (
+  environmentKey: string,
+  root: string,
+  path: string,
+  revision: number,
+): FilesKey<["diff", string, string, number]> =>
+  [...filesDiffFilePrefixKey(environmentKey, root, path), revision] as const;
+
+export const filesChangesQueryKey = (
+  environmentKey: string,
+  root: string,
+): FilesKey<["changes", string]> => filesEnvironmentKey(environmentKey, "changes" as const, root);
+
+export const filesDirectoryQueryKey = (
+  environmentKey: string,
+  root: string,
+  path: string,
+): FilesKey<["directory", string, string]> =>
+  filesEnvironmentKey(environmentKey, "directory" as const, root, path);
+
+export const filesSearchRootPrefixKey = (
+  environmentKey: string,
+  root: string,
+): FilesKey<["search", string]> => filesEnvironmentKey(environmentKey, "search" as const, root);
+
+export const filesSearchQueryKey = (
+  environmentKey: string,
+  root: string,
+  query: string,
+  limit: number | undefined,
+): FilesKey<["search", string, string, number | undefined]> =>
+  [...filesSearchRootPrefixKey(environmentKey, root), query, limit] as const;

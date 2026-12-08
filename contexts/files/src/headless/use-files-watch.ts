@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { FilesClientError, type FilesChannelClient, type FilesTreeModel } from "../client.ts";
 import type { FilesWatchEvent } from "../contract.ts";
+import { fetchFilesDirectory, type FilesQueryOptions } from "./files-queries.ts";
 
 // Headless React hook subscribing to live `watch` notices for the active Files root (ADR-0038, SIGO-423):
 // - Refetches ONLY already-loaded directories affected by `watch.event` (never unloaded directories).
@@ -9,7 +10,7 @@ import type { FilesWatchEvent } from "../contract.ts";
 // - Updates root branch metadata on `git checkout` and forwards raw events to `onWatchEvent`
 //   so client shells can refresh open Peek / File panes and working-tree changes.
 
-export interface UseFilesWatchOptions {
+export interface UseFilesWatchOptions extends FilesQueryOptions {
   /** Whether live watching is active (e.g. rail open and local root). */
   readonly enabled: boolean;
   readonly client: FilesChannelClient | undefined;
@@ -22,7 +23,17 @@ export interface UseFilesWatchOptions {
 }
 
 export function useFilesWatch(options: UseFilesWatchOptions): void {
-  const { enabled, client, model, rootKey, rootHandle, refreshToken = 0, onWatchEvent } = options;
+  const {
+    enabled,
+    client,
+    model,
+    rootKey,
+    rootHandle,
+    refreshToken = 0,
+    onWatchEvent,
+    queryClient,
+    environmentKey,
+  } = options;
   const onWatchEventRef = useRef(onWatchEvent);
 
   useEffect(() => {
@@ -42,8 +53,15 @@ export function useFilesWatch(options: UseFilesWatchOptions): void {
       const refreshController = new AbortController();
       dirRefreshControllers.set(dirPath, refreshController);
 
-      void client
-        .listDir(rootHandle, dirPath, { priority: "pane", signal: refreshController.signal })
+      void fetchFilesDirectory(
+        queryClient,
+        environmentKey,
+        client,
+        rootHandle,
+        dirPath,
+        refreshController.signal,
+        true,
+      )
         .then((reply) => {
           if (disposed || refreshController.signal.aborted) return;
           dirRefreshControllers.delete(dirPath);
@@ -76,7 +94,20 @@ export function useFilesWatch(options: UseFilesWatchOptions): void {
     };
 
     void client
-      .watchRoot(rootHandle, handleEvent, { signal: watchController.signal })
+      .watchRoot(rootHandle, handleEvent, {
+        signal: watchController.signal,
+        onReconnect: () =>
+          handleEvent({
+            root: rootHandle,
+            seq: 0,
+            dirs: [],
+            files: [],
+            gitMetaChanged: true,
+            changesChanged: true,
+            overflow: true,
+            agentWrites: [],
+          }),
+      })
       .then((stop) => {
         if (disposed || watchController.signal.aborted) {
           stop();
@@ -99,5 +130,5 @@ export function useFilesWatch(options: UseFilesWatchOptions): void {
       }
       dirRefreshControllers.clear();
     };
-  }, [enabled, client, model, rootKey, rootHandle, refreshToken]);
+  }, [enabled, client, model, rootKey, rootHandle, refreshToken, queryClient, environmentKey]);
 }

@@ -1,13 +1,20 @@
 import { useEffect } from "react";
 
-import { FilesClientError, type FilesChannelClient, type FilesTreeModel } from "../client.ts";
+import {
+  FilesClientError,
+  filesSearchQueryKey,
+  type FilesChannelClient,
+  type FilesSearchReply,
+  type FilesTreeModel,
+} from "../client.ts";
 import { FILES_SEARCH_DEBOUNCE_MS } from "../contract.ts";
-import { useFilesTreeSnapshot } from "./index.ts";
+import type { FilesQueryOptions } from "./files-queries.ts";
+import { useFilesTreeState } from "./files-selectors.ts";
 
 // React-DOM/RN-free hook coordinating debounced, cancellable repository-wide path search
 // for the active Files root (ADR-0038, ADR-0039, SIGO-425).
 
-export interface UseFilesSearchOptions {
+export interface UseFilesSearchOptions extends FilesQueryOptions {
   /** Whether the Files rail / search host is currently open and able to query. */
   readonly enabled: boolean;
   readonly client: FilesChannelClient | undefined;
@@ -32,9 +39,12 @@ export function useFilesSearch(options: UseFilesSearchOptions): void {
     debounceMs = FILES_SEARCH_DEBOUNCE_MS,
     limit,
     refreshVersion = 0,
+    queryClient,
+    environmentKey,
   } = options;
-  const snapshot = useFilesTreeSnapshot(model);
-  const trimmedQuery = snapshot.filterOpen ? snapshot.filterQuery.trim() : "";
+  const trimmedQuery = useFilesTreeState(model, (state) =>
+    state.filterOpen ? state.filterQuery.trim() : "",
+  );
 
   useEffect(() => {
     if (!enabled || !client || !rootKey || !rootHandle || trimmedQuery.length === 0) {
@@ -49,10 +59,10 @@ export function useFilesSearch(options: UseFilesSearchOptions): void {
       model.setFilterLoading(rootKey, trimmedQuery);
       let firstChunk = true;
 
-      void client
-        .search(rootHandle, trimmedQuery, {
+      const search = (signal: AbortSignal): Promise<FilesSearchReply> =>
+        client.search(rootHandle, trimmedQuery, {
           priority: "pane",
-          signal: controller.signal,
+          signal,
           ...(limit !== undefined && { limit }),
           onChunk: (chunk) => {
             if (controller.signal.aborted) return;
@@ -65,6 +75,21 @@ export function useFilesSearch(options: UseFilesSearchOptions): void {
             });
             firstChunk = false;
           },
+        });
+      const result =
+        queryClient && environmentKey !== undefined
+          ? queryClient.fetchQuery({
+              queryKey: filesSearchQueryKey(environmentKey, rootHandle, trimmedQuery, limit),
+              retry: false,
+              staleTime: 30_000,
+              queryFn: ({ signal }) => search(AbortSignal.any([signal, controller.signal])),
+            })
+          : search(controller.signal);
+      void result
+        .then((reply) => {
+          // An already-cached result has no streamed chunks.
+          if (!controller.signal.aborted && firstChunk)
+            model.setFilterResult(rootKey, trimmedQuery, reply);
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
@@ -95,5 +120,7 @@ export function useFilesSearch(options: UseFilesSearchOptions): void {
     debounceMs,
     limit,
     refreshVersion,
+    queryClient,
+    environmentKey,
   ]);
 }

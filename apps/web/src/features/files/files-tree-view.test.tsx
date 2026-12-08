@@ -1,5 +1,5 @@
 import { createFilesTreeModel } from "@sigo/files/client";
-import { useFilesTreeSnapshot } from "@sigo/files/headless";
+import { useFilesTreeRow } from "@sigo/files/headless";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -16,11 +16,10 @@ function Harness({
   readonly onActivateFile?: (path: string) => void;
   readonly onOpenAsPane?: (path: string) => void;
 }) {
-  const snapshot = useFilesTreeSnapshot(model);
   return (
     <FilesTreeView
       model={model}
-      snapshot={snapshot}
+
       onActivateFile={onActivateFile}
       onOpenAsPane={onOpenAsPane}
     />
@@ -148,4 +147,84 @@ describe("FilesTreeView WAI-ARIA adapter", () => {
     fireEvent.doubleClick(row);
     expect(onOpenAsPane).toHaveBeenCalledTimes(2);
   });
+});
+
+test("row selectors leave sibling subscribers idle during a local tree interaction", () => {
+  const model = createFilesTreeModel();
+  model.setFocusedRoot("local:root", {
+    handle: "root",
+    name: "repo",
+    kind: "git",
+    branch: "main",
+    revision: 1,
+    isRemoteMachine: false,
+  });
+  model.setDirLoaded(
+    "local:root",
+    "",
+    [
+      { name: "src", path: "src", kind: "dir" },
+      { name: "README.md", path: "README.md", kind: "file" },
+      { name: "other.ts", path: "other.ts", kind: "file" },
+    ],
+    false,
+  );
+  const renders = vi.fn<(path: string) => void>();
+
+  function RowSubscriber({ path }: { readonly path: string }) {
+    const row = useFilesTreeRow(model, `entry:${path}`);
+    renders(path);
+    return <span>{row?.kind === "entry" ? row.entry.name : ""}</span>;
+  }
+
+  render(
+    <>
+      <RowSubscriber path="src" />
+      <RowSubscriber path="README.md" />
+      <RowSubscriber path="other.ts" />
+    </>,
+  );
+  renders.mockClear();
+  act(() => model.setExpanded("src", true));
+  expect(renders.mock.calls).toEqual([["src"]]);
+
+  renders.mockClear();
+  act(() => model.select("README.md"));
+  expect(renders.mock.calls).toEqual([["src"], ["README.md"]]);
+
+  renders.mockClear();
+  act(() =>
+    model.setRootAgentWrites("local:root", [
+      { path: "README.md", agentName: "Agent", updatedAt: 100, expiresAt: 4000 },
+    ]),
+  );
+  expect(renders.mock.calls).toEqual([["README.md"]]);
+});
+
+test("an unrelated tree control update leaves mounted row views idle", () => {
+  const model = createFilesTreeModel();
+  model.setFocusedRoot("local:root", {
+    handle: "root",
+    name: "repo",
+    kind: "git",
+    branch: "main",
+    revision: 1,
+    isRemoteMachine: false,
+  });
+  model.setDirLoaded(
+    "local:root",
+    "",
+    [
+      { name: "README.md", path: "README.md", kind: "file" },
+      { name: "other.ts", path: "other.ts", kind: "file" },
+    ],
+    false,
+  );
+  const getRow = vi.spyOn(model.rows, "get");
+  const view = render(<FilesTreeView model={model} />);
+  expect(screen.getByRole("treeitem", { name: "other.ts" })).toBeVisible();
+  getRow.mockClear();
+
+  view.rerender(<FilesTreeView model={model} peekOpen />);
+  expect(getRow).not.toHaveBeenCalled();
 });
