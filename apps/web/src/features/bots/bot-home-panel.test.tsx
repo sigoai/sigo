@@ -1,0 +1,283 @@
+import type {
+  BotDecisionCardView,
+  BotDeliveryProof,
+  BotDocument,
+  BotSummary,
+  BotTask,
+} from "@sigo/bots/contract";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
+
+import { BotHomePanel } from "./bot-home-panel.tsx";
+import { BotProofDiffDialog } from "./bot-proof-viewers.tsx";
+
+vi.mock("../skills/bot-skills-section.tsx", () => ({
+  BotSkillsSection: () => null,
+}));
+
+const sampleBot: BotSummary = {
+  id: "bot_iris",
+  environmentId: "env_local",
+  name: "Iris",
+  preset: "issue-to-pr",
+  avatar: { seed: 1, tone: 1 },
+  responsibility: "Turn issues into verified PRs",
+  runtime: "local",
+  agentDriver: "claude-code",
+  status: "active",
+  createdAt: 1_000,
+  updatedAt: 2_000,
+  lastActivityAt: 2_000,
+  lastMessagePreview: "Ready for review",
+  lastMessageSeq: 4,
+  readSeq: 4,
+  unread: false,
+  needsYouCount: 1,
+  inProgressCount: 1,
+  pausedAt: null,
+  soulUpdatedAt: 1_000,
+  soulUpdatedBy: "user",
+  memoryUpdatedAt: 1_500,
+  memoryUpdatedBy: "bot",
+  memoryNoteCount: 2,
+  autonomyLevel: "routine_questions",
+  guardrails: [],
+};
+
+const sampleDocs: readonly BotDocument[] = [
+  {
+    kind: "soul",
+    fileName: "SOUL.md",
+    content: "# Iris",
+    updatedAt: 1_000,
+    updatedBy: "user",
+  },
+  {
+    kind: "memory",
+    fileName: "MEMORY.md",
+    content: "- Use pnpm",
+    updatedAt: 1_500,
+    updatedBy: "bot",
+  },
+];
+
+describe("BotHomePanel Tasks & Materials tabs (SIGO-373)", () => {
+  test("groups Tasks into Needs you / In progress / Planned, omits empty groups, folds Done N, and scrolls on click; lists reverse-chronological Delivery evidence in Materials", () => {
+    const tasks: readonly BotTask[] = [
+      {
+        id: "task_41",
+        botId: "bot_iris",
+        number: 41,
+        title: "Safari pay button unresponsive",
+        source: "conversation",
+        acceptanceCriteria: [],
+        status: "needs_you",
+        attemptCount: 1,
+        retryCount: 0,
+        maxRetries: 2,
+        read: false,
+        createdAt: 1_000,
+        updatedAt: 3_000,
+      },
+      {
+        id: "task_40",
+        botId: "bot_iris",
+        number: 40,
+        title: "Coupon stacking rules",
+        source: "conversation",
+        acceptanceCriteria: [],
+        status: "waiting",
+        waitingReason: "ci",
+        attemptCount: 1,
+        retryCount: 0,
+        maxRetries: 2,
+        read: false,
+        createdAt: 1_000,
+        updatedAt: 2_500,
+      },
+      {
+        id: "task_39",
+        botId: "bot_iris",
+        number: 39,
+        title: "Old finished task",
+        source: "conversation",
+        acceptanceCriteria: [],
+        status: "done",
+        attemptCount: 1,
+        retryCount: 0,
+        maxRetries: 2,
+        read: true,
+        createdAt: 500,
+        updatedAt: 900,
+        completedAt: 900,
+      },
+    ];
+
+    const deliveryCard: BotDecisionCardView = {
+      id: "card_41",
+      botId: "bot_iris",
+      taskId: "task_41",
+      taskNumber: 41,
+      kind: "delivery",
+      status: "pending",
+      version: 1,
+      payload: {
+        proofId: "proof_41",
+        taskId: "task_41",
+        taskNumber: 41,
+        title: "Safari pay button unresponsive",
+        summary: ["Switched to pointerup"],
+        criteria: [],
+        checks: ["CI passed"],
+      },
+      createdAt: 3_000,
+      updatedAt: 3_000,
+    };
+
+    const proofs: readonly BotDeliveryProof[] = [
+      {
+        id: "proof_41",
+        botId: "bot_iris",
+        taskId: "task_41",
+        taskNumber: 41,
+        cardId: "card_41",
+        title: "Safari pay button unresponsive",
+        elapsedMs: 18 * 60_000,
+        elapsedLabel: "18m elapsed",
+        additions: 142,
+        deletions: 38,
+        summary: ["Switched to pointerup"],
+        criteria: [],
+        checks: ["CI passed"],
+        media: [
+          { id: "m1", kind: "screenshot", label: "Safari · pay page", mimeType: "image/png" },
+          { id: "m2", kind: "recording", label: "Recording 0:42", mimeType: "video/webm" },
+        ],
+        preview: {
+          state: "ready",
+          title: "Live preview · pay-41",
+          targetUrl: "http://127.0.0.1:4173/pay",
+          environmentKind: "local",
+        },
+        files: [
+          { path: "src/pay/pay-button.tsx", status: "modified", add: 38, del: 12, diff: "+ok" },
+        ],
+        totalFiles: 1,
+        prLabel: "PR #10812",
+        createdAt: 3_000,
+        updatedAt: 3_000,
+      },
+    ];
+
+    const onSelectTask = vi.fn();
+    const onOpenProofDiff = vi.fn();
+    const onOpenProofMedia = vi.fn();
+    const onOpenProofPreview = vi.fn();
+
+    render(
+      <BotHomePanel
+        environmentId="env_test"
+        bot={sampleBot}
+        tasks={tasks}
+        decisionCards={[deliveryCard]}
+        proofs={proofs}
+        documents={sampleDocs}
+        savingDocument={false}
+        updatingBot={false}
+        updatingPolicy={false}
+        deletingBot={false}
+        onClose={() => undefined}
+        onSelectTask={onSelectTask}
+        onOpenProofDiff={onOpenProofDiff}
+        onOpenProofMedia={onOpenProofMedia}
+        onOpenProofPreview={onOpenProofPreview}
+        onSaveDocument={async () => undefined}
+        onTogglePause={() => undefined}
+        onUpdateAutonomy={() => undefined}
+        onDelete={() => undefined}
+      />,
+    );
+
+    // Needs you & In progress visible; empty Planned group omitted; Done 1 folded!
+    expect(screen.getByRole("region", { name: "Needs you" })).toBeDefined();
+    expect(screen.getByRole("region", { name: "In progress" })).toBeDefined();
+    expect(screen.queryByRole("region", { name: "Planned" })).toBeNull();
+    expect(screen.getByText("To review")).toBeDefined();
+    expect(screen.getByText("Waiting CI")).toBeDefined();
+    expect(screen.getByText("Done 1")).toBeDefined();
+    expect(screen.queryByText("Old finished task")).toBeNull();
+
+    // Clicking a task row scrolls conversation to that task's latest card.
+    fireEvent.click(screen.getByRole("button", { name: /#41.*Safari pay button/i }));
+    expect(onSelectTask).toHaveBeenCalledWith("task_41");
+
+    // Expanding Done 1 reveals done task
+    fireEvent.click(screen.getByRole("button", { name: /Done 1/i }));
+    expect(screen.getByText("Old finished task")).toBeDefined();
+
+    // Switch to Materials tab -> Delivery evidence section + Rules and memory (SOUL.md, MEMORY.md)
+    fireEvent.click(screen.getByRole("tab", { name: "Materials" }));
+    expect(screen.getByRole("region", { name: "Delivery evidence" })).toBeDefined();
+    expect(screen.getByRole("region", { name: "Rules and memory" })).toBeDefined();
+    expect(screen.getByText("SOUL.md")).toBeDefined();
+    expect(screen.getByText("MEMORY.md")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /PR #10812 Safari pay button/i }));
+    expect(onOpenProofDiff).toHaveBeenCalledWith(proofs[0]);
+
+    fireEvent.click(screen.getByRole("button", { name: /Live preview · pay-41/i }));
+    expect(onOpenProofPreview).toHaveBeenCalledWith(proofs[0]);
+
+    fireEvent.click(screen.getByRole("button", { name: /QA screenshot \(1\), recording \(1\)/i }));
+    expect(onOpenProofMedia).toHaveBeenCalledWith(proofs[0]);
+  });
+
+  test("BotProofDiffDialog renders read-only diffs, switches files, and marks binary/oversized files", () => {
+    render(
+      <BotProofDiffDialog
+        open
+        data={{
+          proofId: "proof_41",
+          taskNumber: 41,
+          title: "Safari pay button",
+          additions: 40,
+          deletions: 12,
+          totalFiles: 3,
+          files: [
+            {
+              path: "src/pay/pay-button.tsx",
+              status: "modified",
+              add: 38,
+              del: 12,
+              diff: "@@ -1,2 +1,2 @@\n-onClick={pay}\n+onPointerUp={pay}",
+            },
+            {
+              path: "assets/logo.png",
+              status: "binary",
+              add: 0,
+              del: 0,
+              binary: true,
+            },
+            {
+              path: "dist/bundle.js",
+              status: "oversized",
+              add: 5000,
+              del: 0,
+              oversized: true,
+            },
+          ],
+        }}
+        onOpenChange={() => undefined}
+      />,
+    );
+
+    expect(screen.getByText("View-only diff")).toBeDefined();
+    expect(screen.getByText("+onPointerUp={pay}")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /assets\/logo\.png/i }));
+    expect(screen.getByText(/Binary file is not shown in the diff viewer/i)).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /dist\/bundle\.js/i }));
+    expect(screen.getByText(/File diff is oversized/i)).toBeDefined();
+  });
+});

@@ -1,0 +1,27 @@
+export {
+  Access,
+  isSessionPurpose,
+  MIN_DEVICE_PREFIX,
+  type AccessOptions,
+  type GrantOutcome,
+  type LocalApprovalMatch,
+  type LinkedAccount,
+  type LocalDeviceMatch,
+  type NewDevice,
+} from "./application/access.ts";
+export {
+  SESSION_LIFETIME_SECONDS,
+  type RevocationCascade,
+} from "./infrastructure/access-database.ts";
+export { accessSessionCookie } from "./infrastructure/access-session-cookie.ts";
+export { ServiceDiscovery, ServiceUnavailable } from "./infrastructure/service-discovery.ts";
+export {
+  issueLocalOwnerToken,
+  LOCAL_CREDENTIAL_FILE,
+  LOCAL_TOKEN_TTL_MS,
+  LocalOwnerAuth,
+  localOwnerCookieName,
+  localWorkbenchUrl,
+  readLocalCredential,
+  type LocalCredential,
+} from "./infrastructure/local-owner.ts";

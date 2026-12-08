@@ -1,0 +1,24 @@
+.peek-pane-drop-frame {
+  position: fixed;
+  z-index: 29;
+  border: 1.5px dashed var(--accent);
+  border-radius: var(--radius-card);
+  background: var(--accent-dim);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.peek-pane-drop-badge {
+  padding: 6px 12px;
+  border-radius: var(--radius-capsule);
+  background: var(--surface-float);
+  box-shadow:
+    var(--elevation-overlay),
+    0 0 0 1px var(--line-overlay);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--fg);
+}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Settings nav</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<nav aria-label="Settings" class="{{themeClass}}" style="height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 0 8px; background: var(--surface-card-dim); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <!-- Account card (decision 0069): the account lives at the top of Settings instead of the sidebar footer; it opens Account and devices, and carries the plan tag -->
+  <a href="DeskDevices.dc.html" aria-current="{{accountCurrent}}" aria-label="{{accountName}}, Account" style="{{accountCard}}">
+    <span aria-hidden="true" style="width: 28px; height: 28px; flex: none; border-radius: var(--radius-capsule); display: grid; place-items: center; background: var(--fill-strong); color: var(--fg); font-size: 12px; font-weight: 600">
+      <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">Z</sc-if>
+      <sc-if value="{{signedOut}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.6"></circle><path d="M2.8 13.6c.9-2.2 2.8-3.4 5.2-3.4s4.3 1.2 5.2 3.4"></path></svg></sc-if>
+    </span>
+    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+      <span style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{accountName}}</span>
+      <span style="font-size: 11px; line-height: 14px; color: var(--fg-subtle)">Account</span>
+    </span>
+    <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
+      <span style="flex: none; height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); background: var(--accent-dim); color: var(--accent); font-size: 11px; font-weight: 600">Pro</span>
+    </sc-if>
+  </a>
+  <sc-for list="{{nav}}" as="n" hint-placeholder-count="5">
+    <a href="{{n.href}}" aria-current="{{n.current}}" style="{{n.style}}">{{n.name}}</a>
+  </sc-for>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","account","plan"],"default":"appearance"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"$preview":{"width":208,"height":300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const page = this.props.page ?? 'appearance';
+    const desktop = (this.props.platform ?? 'desktop') === 'desktop';
+    // Decision 0080: signed out, the account card is a placeholder avatar with 'Not Signed In' and no plan tag; it still opens Account and devices, which holds the only sign-in entry
+    const signedIn = this.props.signedIn ?? true;
+    // Section nav for the left column of the settings dialog: the ‘Settings’ title and close button belong to the dialog, not the component.
+    // Desktop has ‘General’ (core selection is desktop-only); Web reuses the same settings dialog and does not show ‘General’ (README · DeskAppearance / SIGO-94)
+    const item = (id, name, href) => {
+      const on = id === page;
+      return {
+        name, href: href || '#', current: on ? 'page' : 'false',
+        style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; color: ' + (on ? 'var(--fg); background: var(--fill-selected); font-weight: 500;' : 'var(--fg-muted);')
+      };
+    };
+    const nav = [
+      item('general', 'General'),
+      item('appearance', 'Appearance', 'DeskAppearance.dc.html'),
+      item('shortcuts', 'Shortcuts'),
+      item('plan', 'Plan and usage', 'DeskPlanUsage.dc.html'),
+      item('notifications', 'Notifications'),
+      // Labs (decision 0069): experimental features such as Spaces; on by default, each adds an entry to the left of the sidebar footer
+      item('labs', 'Labs')
+    ].filter((n) => desktop || n.name !== 'General');
+    const accountOn = page === 'account';
+    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', nav, signedIn, signedOut: !signedIn, accountName: signedIn ? 'zio-314' : 'Not Signed In',
+      accountCurrent: accountOn ? 'page' : 'false',
+      accountCard: 'height: 46px; flex: none; display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 0 10px 0 8px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg); background: ' + (accountOn ? 'var(--fill-selected)' : 'var(--fill-faint)') + ';' };
+  }
+}
+</script>
+</body>
+</html>

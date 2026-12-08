@@ -1,0 +1,102 @@
+import { createHash, createPublicKey, verify } from "node:crypto";
+
+import { p256 } from "@noble/curves/nist.js";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+// Device key (ADR-0002): private keys are generated in Secure Enclave / Android Keystore and never leave hardware; JS only receives the public key and signatures.
+// The native module acts as a stub matching platform behavior: keys are persisted by alias and signatures use X9.62 DER (SecKey and SHA256withECDSA format).
+// Signatures are verified independently with node:crypto using the presented JWK (P1363), matching Access verification.
+
+const native = vi.hoisted(() => ({
+  keys: new Map<string, Uint8Array>(),
+  report: { level: "secureEnclave", privateKeyExportable: false },
+}));
+
+vi.mock("../../modules/device-key/index.ts", () => {
+  const describeKey = (secret: Uint8Array) => ({
+    publicKey: btoa(String.fromCharCode(...p256.getPublicKey(secret, false))),
+    ...native.report,
+  });
+  return {
+    DeviceKeyNative: {
+      getKey: async (alias: string) => {
+        const secret = native.keys.get(alias);
+        return secret ? describeKey(secret) : null;
+      },
+      getOrCreateKey: async (alias: string) => {
+        const secret = native.keys.get(alias) ?? p256.utils.randomSecretKey();
+        native.keys.set(alias, secret);
+        return describeKey(secret);
+      },
+      sign: async (alias: string, message: string) => {
+        const secret = native.keys.get(alias);
+        if (!secret) throw new Error("missing key");
+        const bytes = Uint8Array.from(atob(message), (char) => char.charCodeAt(0));
+        return btoa(String.fromCharCode(...p256.sign(bytes, secret, { format: "der" })));
+      },
+    },
+  };
+});
+
+vi.mock("expo-crypto", () => ({
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  digestStringAsync: async (_algorithm: string, value: string) =>
+    createHash("sha256").update(value).digest("hex"),
+}));
+
+const { loadDevice, loadOrCreateDevice } = await import("./device-key.ts");
+
+function verifies(key: object, message: Uint8Array, signature: Uint8Array) {
+  const publicKey = createPublicKey({ key: { ...key }, format: "jwk" });
+  return verify("sha256", message, { key: publicKey, dsaEncoding: "ieee-p1363" }, signature);
+}
+
+const SCOPE = "relay:https://sigo.example|env-1";
+
+beforeEach(() => {
+  native.keys.clear();
+  native.report = { level: "secureEnclave", privateKeyExportable: false };
+});
+
+describe("硬件设备钥", () => {
+  test("新建的设备钥签名是 P1363 格式，能用出示的公钥验过", async () => {
+    const device = await loadOrCreateDevice(SCOPE);
+    // Sign multiple times to cover DER encodings where r/s have leading 0x00 or fewer than 32 bytes.
+    for (let index = 0; index < 64; index += 1) {
+      const message = new TextEncoder().encode(`sigo-proof connect ${index}`);
+      const signature = await device.sign(message);
+      expect(signature).toHaveLength(64);
+      expect(verifies(device.key, message, signature)).toBe(true);
+    }
+  });
+
+  test("同一作用域再次读取得到同一把钥，不同作用域各自一把", async () => {
+    const first = await loadOrCreateDevice(SCOPE);
+    expect((await loadDevice(SCOPE))?.key).toEqual(first.key);
+    expect((await loadOrCreateDevice(SCOPE)).key).toEqual(first.key);
+    expect((await loadOrCreateDevice("relay:https://sigo.example|env-2")).key).not.toEqual(
+      first.key,
+    );
+  });
+
+  test("没有设备钥时 loadDevice 不会新建", async () => {
+    expect(await loadDevice(SCOPE)).toBeUndefined();
+    expect(native.keys.size).toBe(0);
+  });
+
+  test("原生报告私钥可导出时拒绝使用，只有模拟器的钥串回退例外", async () => {
+    native.report = { level: "trustedEnvironment", privateKeyExportable: true };
+    await expect(loadOrCreateDevice(SCOPE)).rejects.toThrow("Device key is exportable");
+
+    native.report = { level: "simulatorKeychain", privateKeyExportable: true };
+    const device = await loadOrCreateDevice(SCOPE);
+    const message = new TextEncoder().encode("sigo-proof grant");
+    expect(verifies(device.key, message, await device.sign(message))).toBe(true);
+  });
+
+  test("原生公钥不是未压缩 P-256 点时失败关闭", async () => {
+    native.keys.set("ignored", new Uint8Array());
+    native.report = { level: "quantumVault", privateKeyExportable: false };
+    await expect(loadOrCreateDevice(SCOPE)).rejects.toThrow("Invalid device key");
+  });
+});

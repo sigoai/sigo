@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS Computer offline</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--surface-glass:rgba(38,38,42,.62);--line-glass:rgba(255,255,255,.16);--line-glass-highlight:rgba(255,255,255,.08);--fill-key:rgba(255,255,255,.1);--accent:#8B93FF;--status-attention:#FF9F0A;--status-active:#0A84FF;--status-done:#30D158;--fg-offline:rgba(235,235,245,.3);--tile-1:rgba(48,209,88,.18);--fg-on-tile-1:#7EE29A;--tile-4:rgba(255,159,10,.18);--fg-on-tile-4:#FFC66B}
+.t-light{--surface-canvas:#FFFFFF;--surface-card:#F2F2F7;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--surface-glass:rgba(250,250,252,.72);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--fill-key:rgba(0,0,0,.06);--accent:#4F57D9;--status-attention:#C2410C;--status-active:#007AFF;--status-done:#248A3D;--fg-offline:rgba(60,60,67,.3);--tile-1:rgba(36,138,61,.12);--fg-on-tile-1:#1B6B2F;--tile-4:rgba(194,65,12,.12);--fg-on-tile-4:#9A3412}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <div style="height: 106px"></div>
+  <h1 style="margin: 0; padding: 6px 20px 10px; font-size: 34px; line-height: 41px; font-weight: 700">Inbox</h1>
+
+  <div role="status" style="margin: 0 16px; padding: 14px 16px; border-radius: 22px; background: var(--surface-card); display: flex; gap: 12px; align-items: flex-start">
+    <span style="width: 10px; height: 10px; margin-top: 5px; flex: none; border-radius: 999px; border: 2px solid var(--fg-offline); box-sizing: border-box"></span>
+    <span style="flex: 1; display: flex; flex-direction: column; gap: 3px">
+      <span style="font-size: 15px; font-weight: 600">vps-tokyo unreachable</span>
+      <span style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">Last online 3 min ago. Inbox updates automatically once reconnected.</span>
+    </span>
+    <button type="button" style="height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--accent); font: inherit; font-size: 15px; font-weight: 600">Retry</button>
+  </div>
+
+  <section style="display: flex; flex-direction: column; padding-top: 8px">
+    <div style="padding: 14px 20px 4px; display: flex; align-items: baseline; gap: 6px">
+      <span style="font-size: 15px; font-weight: 600">Needs you</span>
+      <span style="font-size: 15px; color: var(--fg-subtle)">1</span>
+    </div>
+    <a href="IOSTerminal.dc.html" style="display: flex; gap: 12px; padding-left: 20px; text-decoration: none; color: var(--fg)">
+      <span style="padding-top: 12px"><span style="width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 16px; font-weight: 600; background: var(--tile-1); color: var(--fg-on-tile-1)">H</span></span>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 10px 16px 10px 0; border-bottom: 0.5px solid var(--line-hair)">
+        <span style="display: flex; align-items: center; gap: 6px">
+          <span style="flex: 1; font-size: 17px; line-height: 22px; font-weight: 600">SIGO-13 wrap-up</span>
+          <span style="width: 8px; height: 8px; border-radius: 999px; background: var(--status-attention)"></span>
+          <span style="font-size: 15px; color: var(--fg-subtle)">4m</span>
+        </span>
+        <span style="font-size: 15px; line-height: 20px">Mark Android observing, take control and input as unverified, and move to done?</span>
+        <span style="font-size: 13px; line-height: 18px; color: var(--fg-subtle)">sigo · sigo-13 · MacBook Pro</span>
+      </span>
+    </a>
+  </section>
+
+  <section style="display: flex; flex-direction: column">
+    <div style="padding: 18px 20px 4px; display: flex; align-items: baseline; gap: 6px">
+      <span style="font-size: 15px; font-weight: 600; color: var(--fg-muted)">vps-tokyo · last known state</span>
+    </div>
+    <sc-for list="{{offline}}" as="a" hint-placeholder-count="2">
+      <div style="display: flex; gap: 12px; padding-left: 20px; text-decoration: none; color: var(--fg-muted)">
+        <span style="padding-top: 12px; opacity: .55"><span style="width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 16px; font-weight: 600; background: var(--tile-4); color: var(--fg-on-tile-4)">S</span></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 10px 16px 10px 0; border-bottom: 0.5px solid var(--line-hair)">
+          <span style="display: flex; align-items: center; gap: 6px">
+            <span style="flex: 1; font-size: 17px; line-height: 22px; font-weight: 600">{{a.title}}</span>
+          </span>
+          <span style="font-size: 13px; line-height: 18px; color: var(--fg-subtle)">{{a.meta}}</span>
+        </span>
+      </div>
+    </sc-for>
+    <p style="margin: 10px 20px 0 68px; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">Open the terminal and take action once reconnected.</p>
+  </section>
+
+  <nav aria-label="Main navigation" style="position: absolute; left: 0; right: 0; bottom: 30px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 0 16px">
+    <div style="height: 62px; display: flex; align-items: center; padding: 4px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), 0 8px 30px rgba(0,0,0,.25); box-sizing: border-box">
+      <a href="#" aria-current="page" style="width: 104px; height: 54px; border-radius: 999px; background: var(--fill-key); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--accent); font-size: 10px; font-weight: 600">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"></path><path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5"></path></svg>
+        Inbox
+      </a>
+      <a href="IOSSpaces.dc.html" style="width: 104px; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--fg); font-size: 10px; font-weight: 500">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M12 4.5v15M12 12h8.5"></path></svg>
+        Projects
+      </a>
+    </div>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;dark&quot;,&quot;light&quot;],&quot;default&quot;:&quot;light&quot;},&quot;$preview&quot;:{&quot;width&quot;:390,&quot;height&quot;:844}}">
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const offline = [
+      { title: 'Metrics API', meta: 'running · service-api · metrics' },
+      { title: 'Log rotation script', meta: 'idle · ops-scripts' }
+    ];
+    return { themeClass: theme === 'light' ? 't-light' : 't-dark', offline };
+  }
+}
+</script>
+</body>
+</html>

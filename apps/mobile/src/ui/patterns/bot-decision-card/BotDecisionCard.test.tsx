@@ -1,0 +1,195 @@
+import type { BotDecisionCardView } from "@sigo/bots/contract";
+import { act } from "react";
+import { createRoot } from "test-renderer";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("react-native", async () => {
+  const { createElement } = await import("react");
+  const host = (name: string) => (props: Record<string, unknown>) => createElement(name, props);
+  return {
+    Platform: { OS: "ios", Version: 18 },
+    View: host("View"),
+    Text: host("Text"),
+    Pressable: host("Pressable"),
+    TextInput: host("TextInput"),
+    ActivityIndicator: host("ActivityIndicator"),
+    StyleSheet: {
+      hairlineWidth: 0.5,
+      create: <T,>(styles: T) => styles,
+    },
+  };
+});
+vi.mock("../../primitives/icon/Icon.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    Icon: (props: Record<string, unknown>) => createElement("Icon", props),
+  };
+});
+vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
+  useThemeColors: () => ({
+    surfaceCard: "#1C1C1E",
+    surfaceCardDim: "#1A1A20",
+    lineHair: "#333",
+    statusAttention: "#FF453A",
+    statusAttentionRing: "#FF453A60",
+    statusDone: "#30D158",
+    danger: "#FF453A",
+    fg: "#FFF",
+    fgMuted: "#AAA",
+    fgSubtle: "#777",
+    fillKey: "#2C2C2E",
+    fgOnPrimary: "#000",
+    fgDisabled: "#555",
+  }),
+}));
+vi.mock("../../../platform/theme/themeState.ts", () => ({
+  useMobilePlatform: () => "ios",
+}));
+
+const { BotDecisionCard } = await import("./BotDecisionCard.tsx");
+
+function guardrailCard(overrides: Partial<BotDecisionCardView> = {}): BotDecisionCardView {
+  return {
+    id: "card-guardrail",
+    botId: "bot-iris",
+    taskId: "task-43",
+    taskNumber: 43,
+    kind: "guardrail",
+    status: "pending",
+    version: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    payload: {
+      title: "Add index to orders table",
+      ruleId: "prod_db",
+      ruleLabel: "Production writes need your approval",
+      actionCommand: 'psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql',
+      detail: "On cloud-1 · lock under 2 s expected",
+    },
+    ...overrides,
+  } as BotDecisionCardView;
+}
+
+function byTestId(root: ReturnType<typeof createRoot>, id: string) {
+  const found = root.container.queryAll((node) => node.props.testID === id)[0];
+  if (!found) throw new Error(`Element with testID=${id} not found`);
+  return found;
+}
+
+describe("BotDecisionCard (mobile)", () => {
+  it("renders open guardrail with Approve / Decline / Open terminal and submits explicit approval", () => {
+    const onAnswer = vi.fn();
+    const onOpenTerminal = vi.fn();
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotDecisionCard
+          card={guardrailCard()}
+          timeLabel="waiting 1 min"
+          onAnswer={onAnswer}
+          onOpenTerminal={onOpenTerminal}
+        />,
+      ),
+    );
+
+    const approve = byTestId(root, "bot-decision-card-card-guardrail-approve");
+    act(() => approve.props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "approve" });
+
+    const terminal = byTestId(root, "bot-decision-card-card-guardrail-open-terminal");
+    act(() => terminal.props.onPress());
+    expect(onOpenTerminal).toHaveBeenCalledTimes(1);
+    act(() => root.unmount());
+  });
+
+  it("collapses resolved cards into a single summary line and disables expired cards", () => {
+    const onAnswer = vi.fn();
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotDecisionCard
+          card={guardrailCard({
+            status: "answered",
+            answeredBy: "MacBook Pro",
+            answer: { decision: "approve" },
+          })}
+          currentDeviceLabel="iPhone"
+          onAnswer={onAnswer}
+        />,
+      ),
+    );
+    const texts = root.container
+      .queryAll((node) => node.type === "Text")
+      .map((n) => n.props.children);
+    expect(texts.join(" ")).toContain("Approved on MacBook Pro");
+    expect(
+      root.container.queryAll((n) => n.props.testID === "bot-decision-card-card-guardrail-approve"),
+    ).toHaveLength(0);
+
+    act(() =>
+      root.render(
+        <BotDecisionCard
+          card={guardrailCard({
+            status: "expired",
+            staleReason: "Expired · task canceled",
+          })}
+          onAnswer={onAnswer}
+        />,
+      ),
+    );
+    const expiredApprove = byTestId(root, "bot-decision-card-card-guardrail-approve");
+    expect(expiredApprove.props.disabled).toBe(true);
+    act(() => root.unmount());
+  });
+
+  it("renders delivery evidence with Live Preview and read-only diff file actions", () => {
+    const onOpenPreview = vi.fn();
+    const onOpenFileDiff = vi.fn();
+    const onAnswer = vi.fn();
+    const delivery: BotDecisionCardView = {
+      id: "card-delivery",
+      botId: "bot-iris",
+      taskId: "task-41",
+      taskNumber: 41,
+      kind: "delivery",
+      status: "pending",
+      version: 2,
+      createdAt: 1000,
+      updatedAt: 2000,
+      payload: {
+        title: "Safari payment button unresponsive",
+        proofId: "proof-41",
+        summary: ["Fixed touch target handler for Safari"],
+        criteria: [{ id: "c1", text: "Pay button works on Safari", status: "verified" }],
+        checks: ["CI passed"],
+        previewState: "ready",
+        previewTitle: "Live preview · pay page",
+        files: [{ path: "src/pay/pay-button.tsx", add: 38, del: 12 }],
+        additions: 38,
+        deletions: 12,
+        totalFiles: 1,
+      },
+    };
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotDecisionCard
+          card={delivery}
+          onAnswer={onAnswer}
+          onOpenPreview={onOpenPreview}
+          onOpenFileDiff={onOpenFileDiff}
+        />,
+      ),
+    );
+
+    act(() => byTestId(root, "bot-decision-card-card-delivery-open-preview").props.onPress());
+    expect(onOpenPreview).toHaveBeenCalledTimes(1);
+
+    act(() => byTestId(root, "bot-decision-card-card-delivery-file-0").props.onPress());
+    expect(onOpenFileDiff).toHaveBeenCalledWith("src/pay/pay-button.tsx");
+
+    act(() => byTestId(root, "bot-decision-card-card-delivery-approve-merge").props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "approve_merge" });
+    act(() => root.unmount());
+  });
+});

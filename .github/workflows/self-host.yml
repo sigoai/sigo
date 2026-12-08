@@ -1,0 +1,41 @@
+name: Self-host package
+# Publishes the standalone self-host bundle (output of apps/self-host/scripts/pack-self-host.ts) to the `self-host` branch.
+# The "Deploy to Cloudflare" button points to this branch because Cloudflare requires a self-contained repository root.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: self-host-package
+  cancel-in-progress: true
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter @sigo/self-host
+      - run: pnpm --filter @sigo/self-host pack:self-host "$RUNNER_TEMP/self-host"
+      - name: Publish to the self-host branch
+        working-directory: ${{ runner.temp }}/self-host
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q -b self-host
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "self-host package from ${SOURCE_SHA}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${REPOSITORY}.git" self-host

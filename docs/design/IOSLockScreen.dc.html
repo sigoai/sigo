@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS lock screen notifications</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.lk{--surface-glass:rgba(30,30,34,.55);--line-glass-highlight:rgba(255,255,255,.1);--line-glass:rgba(255,255,255,.14);--fg:#FFF;--fg-muted:rgba(255,255,255,.72);--fg-subtle:rgba(255,255,255,.55);--fill-key:rgba(255,255,255,.16);--accent:#8B93FF;--status-attention:#FFB340;--status-active:#64B5FF;--status-done:#4CD964;--surface-terminal:rgba(0,0,0,.35)}
+</style>
+</helmet>
+<div class="lk" style="position: relative; width: 390px; height: 844px; overflow: hidden; color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; background: radial-gradient(120% 70% at 20% 10%, #3B3F7A 0%, transparent 60%), radial-gradient(90% 60% at 90% 80%, #1F5C5A 0%, transparent 60%), #101118">
+
+  <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ true }}">
+    <div style="padding-top: 70px; text-align: center">
+      <div style="font-size: 17px; font-weight: 600; color: var(--fg-muted)">Tue, Nov 24</div>
+      <div style="font-size: 88px; line-height: 96px; font-weight: 600; letter-spacing: -0.02em">9:41</div>
+    </div>
+
+    <section aria-label="Live activity: Sigo" style="margin: 18px 12px 0; padding: 14px 16px; border-radius: 24px; background: var(--surface-glass); backdrop-filter: blur(30px) saturate(160%); border: 0.5px solid var(--line-glass); box-shadow: inset 0 1px 0 var(--line-glass-highlight); display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 8px">
+        <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="5" fill="#fff"></rect><path d="M5 11h2.5l1.5-4 2 7 1.5-3H15" fill="none" stroke="#101118" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        <span style="flex: 1; font-size: 13px; font-weight: 600; color: var(--fg-muted)">Sigo · 2 computers</span>
+        <span style="font-size: 13px; color: var(--fg-subtle)">Live</span>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px">
+        <span style="display: flex; flex-direction: column; gap: 2px">
+          <span style="font-size: 28px; line-height: 32px; font-weight: 700; color: var(--status-attention)">2</span>
+          <span style="font-size: 13px; color: var(--fg-muted)">Needs you</span>
+        </span>
+        <span style="display: flex; flex-direction: column; gap: 2px">
+          <span style="font-size: 28px; line-height: 32px; font-weight: 700; color: var(--status-active)">3</span>
+          <span style="font-size: 13px; color: var(--fg-muted)">In progress</span>
+        </span>
+        <span style="display: flex; flex-direction: column; gap: 2px">
+          <span style="font-size: 28px; line-height: 32px; font-weight: 700; color: var(--status-done)">4</span>
+          <span style="font-size: 13px; color: var(--fg-muted)">Done today</span>
+        </span>
+      </div>
+    </section>
+
+    <section aria-label="Notification: SIGO-13 wrap-up needs you" style="margin: 10px 12px 0; padding: 14px 14px 12px; border-radius: 24px; background: var(--surface-glass); backdrop-filter: blur(30px) saturate(160%); border: 0.5px solid var(--line-glass); box-shadow: inset 0 1px 0 var(--line-glass-highlight); display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: center; gap: 10px">
+        <span style="width: 38px; height: 38px; flex: none; border-radius: 10px; background: #fff; display: grid; place-items: center">
+          <svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 11h2.5l1.5-4 2 7 1.5-3H15" fill="none" stroke="#101118" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        </span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+          <span style="display: flex; gap: 6px; align-items: baseline">
+            <span style="flex: 1; font-size: 15px; font-weight: 600">SIGO-13 wrap-up needs you</span>
+            <span style="font-size: 13px; color: var(--fg-subtle)">4 min ago</span>
+          </span>
+          <span style="font-size: 13px; color: var(--fg-muted)">sigo · MacBook Pro</span>
+        </span>
+      </div>
+      <pre style="margin: 0; padding: 8px 10px; border-radius: 12px; background: var(--surface-terminal); font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 16px; color: var(--fg); white-space: pre-wrap"><span style="color: var(--status-attention)">?</span> Mark them as “unverified” and move to done?
+    ❯ 1  Mark as unverified, move to done
+      2  Wait until I finish testing on Android
+      3  Other reply…</pre>
+      <!-- Decision 0057: notification actions use option text, not bare keys -->
+      <div role="group" aria-label="Notification actions" style="display: flex; flex-direction: column; gap: 6px">
+        <button type="button" style="min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; text-align: left"><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 400; color: var(--fg-subtle)">1</span>Mark as unverified, move to done</button>
+        <button type="button" style="min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; text-align: left"><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 400; color: var(--fg-subtle)">2</span>Wait until I finish testing on Android</button>
+        <button type="button" style="min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; text-align: left">Reply…</button>
+      </div>
+      <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Replies need Face ID unlock before they are delivered.</span>
+    </section>
+
+    <section aria-label="Notification: MR 769 review done" style="margin: 10px 20px 0; padding: 12px 14px; border-radius: 22px; background: var(--surface-glass); backdrop-filter: blur(30px); border: 0.5px solid var(--line-glass); display: flex; align-items: center; gap: 10px; opacity: .9">
+      <span style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-done)"></span>
+      <span style="flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">MR 769 review done · 3 suggestions</span>
+      <span style="font-size: 12px; color: var(--fg-subtle)">12 min ago</span>
+    </section>
+
+  </sc-if>
+
+  <sc-if value="{{isBots}}" hint-placeholder-val="{{ false }}">
+    <div style="padding-top: 52px; text-align: center">
+      <div style="font-size: 17px; font-weight: 600; color: var(--fg-muted)">Thu, Dec 3</div>
+      <div style="font-size: 72px; line-height: 80px; font-weight: 600; letter-spacing: -0.02em">9:41</div>
+    </div>
+    <section aria-label="Live activity: Bots" style="margin: 14px 12px 0; padding: 12px 16px; border-radius: 24px; background: var(--surface-glass); backdrop-filter: blur(30px) saturate(160%); border: 0.5px solid var(--line-glass); box-shadow: inset 0 1px 0 var(--line-glass-highlight); display: flex; align-items: center; gap: 12px">
+      <span aria-hidden="true" style="display: flex">
+        <sc-for list="{{laAvatars}}" as="a" hint-placeholder-count="3"><svg class="si-dark" width="26" height="26" viewBox="0 0 24 24" style="{{a.wrap}}"><path d="{{a.d}}" style="{{a.fill}}"></path></svg></sc-for>
+      </span>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+        <span style="font-size: 13px; font-weight: 600; color: var(--fg-muted)">Bots</span>
+        <span style="font-size: 15px; font-weight: 600"><span style="color: var(--status-active)">3</span> tasks running · <span style="color: var(--status-attention)">2</span> need you</span>
+      </span>
+      <span style="font-size: 13px; color: var(--fg-subtle)">Live</span>
+    </section>
+    <section aria-label="Time-sensitive notification: Iris awaiting approval" style="margin: 8px 12px 0; padding: 12px 14px; border-radius: 24px; background: var(--surface-glass); backdrop-filter: blur(30px) saturate(160%); border: 0.5px solid var(--line-glass); box-shadow: inset 0 1px 0 var(--line-glass-highlight); box-shadow: inset 0 1px 0 var(--line-glass-highlight), 0 0 0 1px var(--status-attention); display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: flex-start; gap: 10px">
+        <span style="position: relative; width: 38px; height: 38px; flex: none">
+          <svg class="si-dark" width="38" height="38" viewBox="0 0 24 24" aria-hidden="true" style="background: transparent"><path d="{{avIris}}" style="{{avIrisFill}}"></path></svg>
+        </span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+          <span style="display: flex; gap: 6px; align-items: baseline">
+            <span style="flex: 1; min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Iris</span>
+            <span style="flex: none; font-size: 13px; color: var(--fg-subtle)">2 min ago</span>
+          </span>
+          <span style="font-size: 13px; color: var(--fg-muted)">#43 Add index to orders table · Guardrail</span>
+          <span style="font-size: 15px; line-height: 20px">An index migration needs to run on production and is awaiting your approval. Open Sigo to review, then approve.</span>
+        </span>
+      </div>
+      <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--status-attention)">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.5V8l2.5 1.5"></path></svg>
+        Time-sensitive notification · cannot approve from lock screen
+      </span>
+    </section>
+    <section aria-label="Notification: Iris asked you a question" style="margin: 8px 12px 0; padding: 12px 14px; border-radius: 24px; background: var(--surface-glass); backdrop-filter: blur(30px) saturate(160%); border: 0.5px solid var(--line-glass); box-shadow: inset 0 1px 0 var(--line-glass-highlight); display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: flex-start; gap: 10px">
+        <span style="position: relative; width: 38px; height: 38px; flex: none">
+          <svg class="si-dark" width="38" height="38" viewBox="0 0 24 24" aria-hidden="true" style="background: transparent"><path d="{{avIris}}" style="{{avIrisFill}}"></path></svg>
+        </span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+          <span style="display: flex; gap: 6px; align-items: baseline">
+            <span style="flex: 1; min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Iris</span>
+            <span style="flex: none; font-size: 13px; color: var(--fg-subtle)">Just now</span>
+          </span>
+          <span style="font-size: 13px; color: var(--fg-muted)">#41 Safari payment button · question</span>
+          <span style="font-size: 15px; line-height: 20px">Also fix the occasional Chrome payment failure?</span>
+        </span>
+      </div>
+      <div role="group" aria-label="Quick replies" style="display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 6px">
+        <button type="button" style="height: 38px; border: 0; border-radius: 12px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600">Fix together</button>
+        <button type="button" style="height: 38px; border: 0; border-radius: 12px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600">Ignore for now</button>
+        <button type="button" style="height: 38px; border: 0; border-radius: 12px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600">Reply…</button>
+      </div>
+    </section>
+    <section aria-label="Notification: Iris delivery awaiting review" style="margin: 8px 12px 0; padding: 12px 14px; border-radius: 24px; background: var(--surface-glass); backdrop-filter: blur(30px) saturate(160%); border: 0.5px solid var(--line-glass); box-shadow: inset 0 1px 0 var(--line-glass-highlight); display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: flex-start; gap: 10px">
+        <span style="position: relative; width: 38px; height: 38px; flex: none">
+          <svg class="si-dark" width="38" height="38" viewBox="0 0 24 24" aria-hidden="true" style="background: transparent"><path d="{{avIris}}" style="{{avIrisFill}}"></path></svg>
+        </span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+          <span style="display: flex; gap: 6px; align-items: baseline">
+            <span style="flex: 1; min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Iris</span>
+            <span style="flex: none; font-size: 13px; color: var(--fg-subtle)">6 min ago</span>
+          </span>
+          <span style="font-size: 13px; color: var(--fg-muted)">#41 Safari payment button unresponsive · delivery</span>
+          <span style="font-size: 15px; line-height: 20px">Fixed, all tests pass, ready for your review.</span>
+        </span>
+      </div>
+    </section>
+    <section aria-label="Notification: Sentry on-call task failed" style="margin: 8px 12px 0; padding: 12px 14px; border-radius: 24px; background: var(--surface-glass); backdrop-filter: blur(30px) saturate(160%); border: 0.5px solid var(--line-glass); box-shadow: inset 0 1px 0 var(--line-glass-highlight); display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: flex-start; gap: 10px">
+        <span style="position: relative; width: 38px; height: 38px; flex: none">
+          <svg class="si-dark" width="38" height="38" viewBox="0 0 24 24" aria-hidden="true" style="background: transparent"><path d="{{avSentry}}" style="{{avSentryFill}}"></path></svg>
+        </span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+          <span style="display: flex; gap: 6px; align-items: baseline">
+            <span style="flex: 1; min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Sentry on-call</span>
+            <span style="flex: none; font-size: 13px; color: var(--fg-subtle)">18 min ago</span>
+          </span>
+          <span style="font-size: 13px; color: var(--fg-muted)">#44 investigate Sentry #88190 · failed</span>
+          <span style="font-size: 15px; line-height: 20px">Cannot reach the staging database, stopped. Change direction or cancel?</span>
+        </span>
+      </div>
+    </section>
+  </sc-if>
+
+  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 40px; display: flex; justify-content: space-between; padding: 0 46px">
+    <span style="width: 50px; height: 50px; border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(20px)"></span>
+    <span style="width: 50px; height: 50px; border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(20px)"></span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scene":{"editor":"enum","options":["terminal","bots"],"default":"terminal"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const scene = this.props.scene ?? 'terminal';
+    const botDots = (seed, n) => {
+      const R = 10, N = n || 7, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
+      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
+      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
+        if (dc > 10.6) continue;
+        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
+        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
+        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
+        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
+      }
+      return out.join(' ');
+    };
+    const botFills = ['', 'fill: var(--fg-bot-1);', 'fill: var(--fg-bot-2);', 'fill: var(--fg-bot-3);', 'fill: var(--fg-bot-4);', 'fill: var(--fg-bot-5);'];
+    const fill = (tone) => botFills[tone];
+    return {
+      isTerminal: scene === 'terminal', isBots: scene === 'bots',
+      avIris: botDots(1, 9), avIrisFill: fill(1),
+      avSentry: botDots(3, 9), avSentryFill: fill(3),
+      laAvatars: [[1, 1], [3, 3], [2, 2]].map(([seed, tone], k) => ({ d: botDots(seed), fill: fill(tone), wrap: 'flex: none; background: transparent;' + (k ? ' margin-left: 4px;' : '') }))
+    };
+  }
+}
+</script>
+</body>
+</html>

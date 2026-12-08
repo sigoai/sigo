@@ -1,0 +1,19 @@
+/*
+ * CSS animation degradation under system "Reduce Motion" (ADR-0010). Motion components are handled by
+ * MotionProvider's `reducedMotion="user"`; this covers Tailwind transitions and tw-animate-css only.
+ *
+ * - Compress transitions and enter/exit animations to near 0: transitionend / animationend still fire so Radix popovers unmount normally.
+ *   Avoid `animation: none`, which prevents components waiting on animationend from receiving the event.
+ * - Looping animations run once and stop at their end state: skeletons and cursor breathing become static.
+ * - Exempt `animate-spin`: spinners indicate "in progress", an essential animation permitted by WCAG 2.3.3.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,81 @@
+import type { InboxRequest, QuickReplyKey, StaleRequest } from "@sigo/terminals/contract";
+
+import type { previewInboxRequest, replyInboxRequest } from "../environment-api.ts";
+import {
+  EnvironmentError,
+  InboxConnectionChanged,
+  type EnvironmentConnection,
+} from "../environment/connection.ts";
+import { AccessRefused } from "../environment/join.ts";
+
+/**
+ * Outcome of an inline card reply: sent, stale (not sent), verification failed (not sent), access revoked (definitely not sent),
+ * or unconfirmed (may have been delivered; do not resend). Verification failure, access revocation, and unconfirmed outcomes are distinct:
+ * only the last requires the user to check the terminal for duplicates (SIGO-202 A4).
+ */
+export type CardReplyOutcome =
+  | { kind: "sent" }
+  | { kind: "stale"; stale: StaleRequest }
+  | { kind: "failed" }
+  | { kind: "refused" }
+  | { kind: "unconfirmed" };
+
+/** 401 / revocation means "definitely not sent": inform the user that access is revoked rather than warning about a possible duplicate. */
+function isRefused(error: unknown): boolean {
+  return (
+    error instanceof AccessRefused ||
+    (error instanceof EnvironmentError && (error.status === 401 || error.status === 403))
+  );
+}
+
+/**
+ * Suppress banner actions while verification is in progress: the user may have already opened another terminal,
+ * so a late verification result must not hijack navigation back (SIGO-202 A5).
+ */
+export function replyNoticeAction(
+  verifying: boolean,
+  action: { label: string; onPress: () => void },
+): { label: string; onPress: () => void } | undefined {
+  return verifying ? undefined : action;
+}
+
+/**
+ * Verify and send a single key (decision 0036, pure flow): runs the same `inbox/preview` check as Quick reply and skips `inbox/reply` if the request is stale.
+ * Failures during the send phase may have been delivered and report `unconfirmed` without auto-retrying; access denial is guaranteed unsent and reports `refused`.
+ */
+export async function sendCardReply({
+  environment,
+  request,
+  key,
+  signal,
+  preview,
+  send,
+  canSend,
+}: {
+  environment: EnvironmentConnection;
+  request: InboxRequest;
+  key: QuickReplyKey;
+  signal: AbortSignal;
+  preview: typeof previewInboxRequest;
+  send: typeof replyInboxRequest;
+  canSend?: (() => boolean) | undefined;
+}): Promise<CardReplyOutcome> {
+  if (canSend?.() === false) return { kind: "failed" };
+  let checked: Awaited<ReturnType<typeof previewInboxRequest>>;
+  try {
+    checked = await preview(environment, request, signal);
+  } catch (error) {
+    // Verification did not complete, so nothing was sent; distinguish expiration/revocation from network failures.
+    return isRefused(error) ? { kind: "refused" } : { kind: "failed" };
+  }
+  if (signal.aborted || canSend?.() === false) return { kind: "failed" };
+  if (checked.status !== "current") return { kind: "stale", stale: checked };
+  try {
+    const result = await send(environment, request, { kind: "key", key }, signal, canSend);
+    return result.status === "sent" ? { kind: "sent" } : { kind: "stale", stale: result };
+  } catch (error) {
+    if (error instanceof InboxConnectionChanged) return { kind: "failed" };
+    // Access refusal guarantees nothing was sent; only timeouts/disconnects leave delivery unknown without auto-resending.
+    return isRefused(error) ? { kind: "refused" } : { kind: "unconfirmed" };
+  }
+}

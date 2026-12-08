@@ -1,0 +1,4 @@
+# Zig build output and patched Ghostty source.
+target/
+# Downloaded prebuilt wasm (verified against wasm.json); binaries are not committed, see ADR-0028.
+prebuilds/

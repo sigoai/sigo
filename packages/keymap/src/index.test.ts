@@ -1,0 +1,192 @@
+import { describe, expect, test } from "vitest";
+
+import {
+  isShortcutId,
+  resolveDesktopShortcut,
+  matchesTerminalEntry,
+  matchesTerminalExit,
+  isWebHostKey,
+  matchWebShortcut,
+  webShortcutChord,
+  desktopShortcutLabel,
+  type KeyPress,
+} from "./index.ts";
+
+describe("终端焦点键与浏览器保留键", () => {
+  test("Web 窗格放大匹配带平台修饰的 Shift+Enter", () => {
+    const mac = { ...press("Enter", { metaKey: true, shiftKey: true }), key: "Enter" };
+    const pc = { ...press("Enter", { ctrlKey: true, shiftKey: true }), key: "Enter" };
+    expect(matchWebShortcut(mac, true)).toBe("toggle-pane-zoom");
+    expect(matchWebShortcut(pc, false)).toBe("toggle-pane-zoom");
+    expect(matchWebShortcut(pc, true)).toBeUndefined();
+    expect(matchWebShortcut({ ...mac, shiftKey: false }, true)).toBeUndefined();
+    expect(matchWebShortcut({ ...pc, altKey: true }, false)).toBeUndefined();
+  });
+
+  test("地址栏与标签键按浏览器和精确修饰键放行", () => {
+    const chrome = { browser: "chromium", platform: "linux" } as const;
+    const firefox = { browser: "firefox", platform: "linux" } as const;
+    const key = (name: string, code: string, mods: Parameters<typeof press>[1]) => ({
+      ...press(code, mods),
+      key: name,
+    });
+    const ctrl = { ctrlKey: true };
+    const alt = { altKey: true };
+    for (const event of [
+      key("F4", "F4", ctrl),
+      key("F5", "F5", ctrl),
+      key("F6", "F6", {}),
+      key("d", "KeyD", alt),
+      key("e", "KeyE", ctrl),
+    ])
+      expect(isWebHostKey(event, false, chrome)).toBe(true);
+    expect(isWebHostKey(key("1", "Digit1", alt), false, firefox)).toBe(true);
+    expect(isWebHostKey(key("1", "Digit1", alt), false, chrome)).toBe(false);
+    expect(isWebHostKey(key("1", "Digit1", alt), false, { ...firefox, platform: "windows" })).toBe(
+      false,
+    );
+    const macNext = key("ArrowRight", "ArrowRight", { altKey: true, metaKey: true });
+    expect(isWebHostKey(macNext, true, { ...chrome, platform: "macos" })).toBe(true);
+    expect(isWebHostKey(macNext, true, { browser: "safari", platform: "macos" })).toBe(false);
+    expect(isWebHostKey(key("F4", "F4", { ...ctrl, shiftKey: true }), false, chrome)).toBe(false);
+    expect(isWebHostKey(key("E", "KeyE", { ...ctrl, shiftKey: true }), false, chrome)).toBe(false);
+    expect(isWebHostKey(key("D", "KeyD", { ...alt, shiftKey: true }), false, chrome)).toBe(false);
+    expect(isWebHostKey(key("F6", "F6", { shiftKey: true }), false, chrome)).toBe(false);
+  });
+  test("精确 Enter 进入、桌面 Shift+Escape 退出，额外修饰不会命中", () => {
+    const escape = press("Escape", { shiftKey: true });
+    expect(matchesTerminalExit({ ...escape, key: "Escape" }, "Escape")).toBe(true);
+    for (const extra of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+      expect(matchesTerminalExit({ ...escape, ...extra, key: "Escape" }, "Escape")).toBe(false);
+      expect(matchesTerminalEntry({ ...press("Enter"), ...extra, key: "Enter" })).toBe(false);
+    }
+    expect(matchesTerminalEntry({ ...press("Enter"), key: "Enter" })).toBe(true);
+    expect(matchesTerminalExit({ ...press("Escape"), key: "Escape" }, "Escape")).toBe(false);
+  });
+
+  test("Web 保留打印、工具和地址栏，分屏只匹配已声明的焦点键", () => {
+    for (const [key, code, modifiers] of [
+      ["P", "KeyP", { ctrlKey: true, shiftKey: true }],
+      ["J", "KeyJ", { ctrlKey: true, shiftKey: true }],
+      ["t", "KeyT", { ctrlKey: true }],
+      ["l", "KeyL", { ctrlKey: true }],
+      ["Tab", "Tab", { ctrlKey: true }],
+      ["+", "Equal", { ctrlKey: true }],
+      ["F12", "F12", {}],
+    ] as const) {
+      const event = { ...press(code, modifiers), key };
+      expect(isWebHostKey(event, false)).toBe(true);
+      expect(matchWebShortcut(event, false)).toBeUndefined();
+    }
+    expect(
+      matchWebShortcut({ ...press("KeyO", { ctrlKey: true, shiftKey: true }), key: "O" }, false),
+    ).toBe("split-right");
+    expect(isWebHostKey({ ...press("KeyK", { metaKey: true }), key: "k" }, true)).toBe(true);
+    expect(
+      matchWebShortcut({ ...press("KeyK", { metaKey: true }), key: "k" }, true),
+    ).toBeUndefined();
+  });
+
+  test("Web 分屏跟随可靠的语义字符，物理位置冲突和未知字符放行", () => {
+    const pc = { ctrlKey: true, shiftKey: true };
+    expect(matchWebShortcut({ ...press("KeyW", pc), key: "O" }, false)).toBe("split-right");
+    expect(matchWebShortcut({ ...press("KeyY", pc), key: "E" }, false)).toBe("split-down");
+    expect(matchWebShortcut({ ...press("KeyO", pc), key: "A" }, false)).toBeUndefined();
+    expect(matchWebShortcut({ ...press("KeyE", pc), key: "Dead" }, false)).toBeUndefined();
+    expect(matchWebShortcut({ ...press("KeyQ", { metaKey: true }), key: "d" }, true)).toBe(
+      "split-right",
+    );
+    expect(
+      matchWebShortcut({ ...press("KeyD", { metaKey: true }), key: "q" }, true),
+    ).toBeUndefined();
+    expect(
+      matchWebShortcut({ ...press("KeyO", { ctrlKey: true }), key: "O" }, false),
+    ).toBeUndefined();
+    expect(
+      matchWebShortcut({ ...press("KeyO", { ...pc, altKey: true }), key: "O" }, false),
+    ).toBeUndefined();
+    expect(matchWebShortcut({ ...press("KeyO", pc), key: "O" }, false, "a")).toBeUndefined();
+  });
+
+  test("Web 搜索沿用语义键匹配并保留各平台的修饰键", () => {
+    const mac = { ...press("KeyU", { metaKey: true }), key: "f" };
+    const pc = { ...press("KeyF", { ctrlKey: true, shiftKey: true }), key: "F" };
+    expect(webShortcutChord("terminal-search", true)).toBe("Meta+KeyF");
+    expect(webShortcutChord("terminal-search", false)).toBe("Ctrl+Shift+KeyF");
+    expect(matchWebShortcut(mac, true, "f")).toBe("terminal-search");
+    expect(matchWebShortcut(mac, true, "u")).toBeUndefined();
+    expect(matchWebShortcut(pc, false)).toBe("terminal-search");
+    expect(isWebHostKey(mac, true)).toBe(false);
+    expect(isWebHostKey(pc, false)).toBe(false);
+    expect(matchWebShortcut({ ...pc, key: "f", shiftKey: false }, false)).toBeUndefined();
+    expect(matchWebShortcut({ ...pc, altKey: true }, false)).toBeUndefined();
+  });
+});
+
+function press(code: string, keys: Partial<Omit<KeyPress, "code">> = {}): KeyPress {
+  return { code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...keys };
+}
+
+describe("桌面默认解析", () => {
+  test("动作身份包括有键和无默认键的动作", () => {
+    expect(isShortcutId("next-attention")).toBe(true);
+    expect(isShortcutId("keyboard-settings")).toBe(true);
+    expect(isShortcutId("next")).toBe(false);
+    expect(isShortcutId(undefined)).toBe(false);
+  });
+
+  test("侧栏跟随布局字符并区分 Shift 与 CapsLock", () => {
+    const mac = { metaKey: true };
+    const pc = { ctrlKey: true, shiftKey: true };
+    const resolve = (
+      key: string,
+      code: string,
+      character: string | undefined,
+      mods: typeof mac | typeof pc,
+      platform: "macos" | "windows" = "macos",
+    ) =>
+      resolveDesktopShortcut({ ...press(code, mods), key, character }, platform, [
+        "toggle-sidebar",
+      ]);
+    expect(resolve("b", "KeyN", "b", mac)).toBe("toggle-sidebar");
+    expect(resolve("B", "KeyN", "b", mac)).toBe("toggle-sidebar");
+    expect(
+      resolveDesktopShortcut(
+        { ...press("KeyN", { ...mac, shiftKey: true }), key: "B", character: "b" },
+        "macos",
+        ["toggle-sidebar"],
+      ),
+    ).toBeUndefined();
+    expect(resolve("и", "KeyB", "и", mac)).toBeUndefined();
+    expect(resolve("b", "KeyB", undefined, mac)).toBeUndefined();
+    expect(resolve("\\", "Backslash", "\\", mac)).toBeUndefined();
+    expect(resolve("B", "KeyN", "b", pc, "windows")).toBe("toggle-sidebar");
+  });
+
+  test("匹配具名键无需布局；保护组字与 AltGr，且无可用动作时放行", () => {
+    const sidebar = {
+      ...press("KeyB", { ctrlKey: true, shiftKey: true }),
+      key: "B",
+      character: "b",
+    };
+    expect(resolveDesktopShortcut(sidebar, "linux", [])).toBeUndefined();
+    expect(
+      resolveDesktopShortcut({ ...sidebar, isComposing: true }, "linux", ["toggle-sidebar"]),
+    ).toBeUndefined();
+    expect(
+      resolveDesktopShortcut({ ...sidebar, altGraph: true }, "linux", ["toggle-sidebar"]),
+    ).toBeUndefined();
+    const tab = { ...press("Unidentified", { ctrlKey: true }), key: "PageDown" };
+    expect(resolveDesktopShortcut(tab, "linux", ["next-tab"])).toBe("next-tab");
+    expect(resolveDesktopShortcut(tab, "windows", ["next-tab"])).toBeUndefined();
+  });
+
+  test("标签与真实平台默认一致", () => {
+    expect(desktopShortcutLabel("toggle-sidebar", "macos")).toBe("⌘B");
+    expect(desktopShortcutLabel("toggle-sidebar", "windows")).toBe("Ctrl+Shift+B");
+    expect(desktopShortcutLabel("toggle-sidebar", "linux")).toBe("Ctrl+Shift+B");
+    expect(desktopShortcutLabel("command-palette", "macos")).toBe("⇧⌘P");
+    expect(desktopShortcutLabel("settings", "linux")).toBe("");
+    expect(desktopShortcutLabel("next-attention", "windows")).toBe("");
+  });
+});

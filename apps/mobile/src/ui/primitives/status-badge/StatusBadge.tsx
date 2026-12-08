@@ -1,0 +1,119 @@
+// Four-state status badge: status dot + status label. Values match web (Needs you / In progress / Done / Idle);
+// colors come from dedicated design-tokens status-* slots, with platform differences handled in token mode rather than here.
+import { useEffect } from "react";
+import { Text, View } from "react-native";
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from "react-native-reanimated";
+
+import type { ThemeColorKey } from "../../../platform/theme/palette.ts";
+
+/** Status for the four Inbox groups; matches `@sigo/terminals` `InboxGroup`, kept decoupled from domain packages. */
+export type Status = "attention" | "active" | "done" | "idle";
+
+const STATUS_TOKEN = {
+  attention: { color: "statusAttention", bg: "bg-status-attention", text: "text-status-attention" },
+  active: { color: "statusActive", bg: "bg-status-active", text: "text-status-active" },
+  done: { color: "statusDone", bg: "bg-status-done", text: "text-status-done" },
+  idle: { color: "statusIdle", bg: "bg-status-idle", text: "text-status-idle" },
+} as const satisfies Record<
+  Status,
+  { readonly color: ThemeColorKey; readonly bg: string; readonly text: string }
+>;
+
+/** Canonical agent status labels (shared by group headers and screen readers). */
+export const STATUS_LABEL: Record<Status, string> = {
+  attention: "Needs you",
+  active: "In progress",
+  done: "Done",
+  idle: "Idle",
+};
+
+/** Palette key for the status color: use `colors[statusColor(s)]` when imperative color access (SVG, native controls) is needed. */
+export function statusColor(status: Status): ThemeColorKey {
+  return STATUS_TOKEN[status].color;
+}
+
+const DOT_SIZE = { sm: "h-[4px] w-[4px]", md: "h-[6px] w-[6px]" } as const;
+
+/** Ping loop matching web `animate-status-ping`: 1.25s, concentric scale 1 -> 2.6 while fading 0.85 -> 0, curve cubic-bezier(0, 0, 0.2, 1). */
+const PING_DURATION = 1250;
+const PING_EASING = Easing.bezier(0, 0, 0.2, 1);
+
+/** Ring that pings outward behind the solid dot; only used for the `active` (In progress) status. */
+function PingRing({ bgClass, size }: { bgClass: string; size: keyof typeof DOT_SIZE }) {
+  const progress = useSharedValue(0);
+  const reduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (reduceMotion) {
+      // Reduce Motion: stop the loop with the ring invisible, leaving the solid dot.
+      cancelAnimation(progress);
+      progress.value = 1;
+      return;
+    }
+    progress.value = withRepeat(
+      withTiming(1, { duration: PING_DURATION, easing: PING_EASING }),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(progress);
+  }, [progress, reduceMotion]);
+
+  const ringStyle = useAnimatedStyle(() => ({
+    opacity: 0.85 * (1 - progress.value),
+    transform: [{ scale: 1 + 1.6 * progress.value }],
+  }));
+
+  return (
+    <Animated.View
+      accessible={false}
+      className={`absolute rounded-full ${DOT_SIZE[size]} ${bgClass}`}
+      style={ringStyle}
+    />
+  );
+}
+
+/** Decorative status dot; Idle renders nothing so only active/attention/done entries draw indicators. */
+export function StatusDot({
+  status,
+  size = "md",
+}: {
+  status: Status;
+  size?: keyof typeof DOT_SIZE;
+}) {
+  if (status === "idle") return null;
+  if (status !== "active")
+    return (
+      <View
+        accessible={false}
+        testID={`status-dot-${status}`}
+        className={`rounded-full ${DOT_SIZE[size]} ${STATUS_TOKEN[status].bg}`}
+      />
+    );
+  return (
+    <View className={`items-center justify-center ${DOT_SIZE[size]}`}>
+      <PingRing bgClass={STATUS_TOKEN[status].bg} size={size} />
+      <View
+        accessible={false}
+        testID={`status-dot-${status}`}
+        className={`rounded-full ${DOT_SIZE[size]} ${STATUS_TOKEN[status].bg}`}
+      />
+    </View>
+  );
+}
+
+/** Status label text using the status color. */
+export function StatusLabel({ status, className }: { status: Status; className?: string }) {
+  return (
+    <Text className={`text-label font-medium ${STATUS_TOKEN[status].text} ${className ?? ""}`}>
+      {STATUS_LABEL[status]}
+    </Text>
+  );
+}

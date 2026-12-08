@@ -1,0 +1,605 @@
+import {
+  ENVIRONMENT_STREAM_PATH,
+  type EnvironmentStreamEvent,
+  type LocalCoreStatus,
+  type MachineTargetStatus,
+} from "@sigo/environment/contract";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  EnvironmentError,
+  type EnvironmentConnection,
+  type EnvironmentReply,
+} from "./connection.ts";
+import {
+  MobileEnvironmentProjectionStore,
+  resetEnvironmentProjectionStores,
+} from "./environment-projection.ts";
+import { AccessRefused, ApprovalPending } from "./join.ts";
+
+const LOCAL_CONNECTED: LocalCoreStatus = {
+  state: "connected",
+  generation: 1,
+  freshness: "fresh",
+  lastSyncedAt: 1_000,
+};
+
+function snapshotEvent(
+  overrides: Partial<Extract<EnvironmentStreamEvent, { kind: "snapshot" }>> = {},
+): Extract<EnvironmentStreamEvent, { kind: "snapshot" }> {
+  return {
+    kind: "snapshot",
+    revision: 1,
+    generation: 1,
+    reason: "initial",
+    localCore: LOCAL_CONNECTED,
+    machines: [],
+    directory: {
+      environmentId: "env-1",
+      name: "MacBook Pro",
+      freshness: "fresh",
+      coreStatus: LOCAL_CONNECTED,
+      cores: [
+        {
+          coreId: "core-local",
+          name: "默认 core",
+          freshness: "fresh",
+          terminals: [{ address: "t1", name: "shell", title: "zsh", state: "live" }],
+        },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+class ControlledEventStream {
+  readonly #queue: EnvironmentStreamEvent[] = [];
+  #ended = false;
+  #error: unknown;
+  #wake: (() => void) | undefined;
+  aborted = false;
+
+  push(event: EnvironmentStreamEvent): void {
+    this.#queue.push(event);
+    this.#wake?.();
+  }
+
+  end(): void {
+    this.#ended = true;
+    this.#wake?.();
+  }
+
+  fail(error: unknown): void {
+    this.#error = error;
+    this.#ended = true;
+    this.#wake?.();
+  }
+
+  async *events(signal: AbortSignal): AsyncGenerator<EnvironmentStreamEvent> {
+    const onAbort = () => {
+      this.aborted = true;
+      this.#wake?.();
+    };
+    if (signal.aborted) {
+      this.aborted = true;
+      return;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      for (;;) {
+        const next = this.#queue.shift();
+        if (next !== undefined) {
+          yield next;
+          continue;
+        }
+        if (signal.aborted) return;
+        if (this.#ended) {
+          if (this.#error !== undefined) throw this.#error;
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          this.#wake = resolve;
+        });
+        this.#wake = undefined;
+      }
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
+function fakeConnection(overrides: Partial<EnvironmentConnection> = {}): EnvironmentConnection & {
+  paths: string[];
+  joinMock: ReturnType<typeof vi.fn>;
+} {
+  const paths: string[] = [];
+  const joinMock = vi.fn<EnvironmentConnection["join"]>().mockResolvedValue(undefined);
+  return {
+    id: "relay:test|env-1",
+    paths,
+    joinMock,
+    device: async () => ({
+      key: { kty: "EC", crv: "P-256", x: "x".repeat(43), y: "y".repeat(43) },
+      sign: async () => new Uint8Array(64),
+    }),
+    post: async (path): Promise<EnvironmentReply> => {
+      paths.push(path);
+      return {
+        status: 404,
+        async *chunks() {
+          yield new TextEncoder().encode(JSON.stringify({ error: "not_found" }));
+        },
+        discard: async () => undefined,
+      };
+    },
+    join: (signal) => joinMock(signal),
+    lease() {
+      return { session: null, post: (...args) => this.post(...args) };
+    },
+    ...overrides,
+  };
+}
+
+/**
+ * Poll until the condition holds instead of sleeping a fixed duration. The default 1s cap trips early under load (SIGO-307);
+ * keep this cap strictly as a hang guard inside the 15s test timeout so it fails first with the latest assertion.
+ */
+const UNTIL = { timeout: 12_000, interval: 5 } as const;
+
+async function flush(turns = 4): Promise<void> {
+  for (let i = 0; i < turns; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+describe("MobileEnvironmentProjectionStore", () => {
+  afterEach(() => {
+    resetEnvironmentProjectionStores();
+    vi.useRealTimers();
+  });
+
+  it("接收首帧快照与增量 delta/status/heartbeat，且不轮询 /api/terminals", async () => {
+    const stream = new ControlledEventStream();
+    const subscribe = vi.fn((_conn: EnvironmentConnection, signal: AbortSignal) =>
+      stream.events(signal),
+    );
+    const connection = fakeConnection();
+    const store = new MobileEnvironmentProjectionStore(connection, {
+      subscribe,
+      retryMinMs: 20,
+      retryMaxMs: 40,
+    });
+
+    const release = store.retain();
+    await flush();
+
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().phase).toBe("loading");
+
+    stream.push(snapshotEvent());
+    await flush();
+
+    expect(store.getSnapshot().phase).toBe("ready");
+    expect(store.getSnapshot().transport).toBe("connected");
+    expect(store.getSnapshot().projection?.revision).toBe(1);
+    expect(store.getSnapshot().projection?.directory.cores[0]?.terminals).toHaveLength(1);
+
+    // Incrementally add a new terminal
+    stream.push({
+      kind: "delta",
+      revision: 2,
+      generation: 1,
+      coreId: "core-local",
+      upserts: [{ address: "t2", name: "dev", title: "pnpm dev", state: "live" }],
+    });
+    await flush();
+
+    expect(store.getSnapshot().projection?.revision).toBe(2);
+    expect(
+      store.getSnapshot().projection?.directory.cores[0]?.terminals.map((t) => t.address),
+    ).toEqual(["t1", "t2"]);
+
+    // Status-only update for Machine target state and local core freshness
+    const machineDown: MachineTargetStatus = {
+      id: "machine-a",
+      name: "alpha",
+      sourceCoreId: "core-local",
+      state: "unreachable",
+      freshness: "stale",
+      since: 2_000,
+      why: "ssh closed",
+      host: "alpha.internal",
+      version: "0.1.22",
+    };
+    stream.push({
+      kind: "status",
+      revision: 3,
+      generation: 1,
+      localCore: { ...LOCAL_CONNECTED, freshness: "stale" },
+      freshness: "stale",
+      machines: [machineDown],
+    });
+    await flush();
+
+    expect(store.getSnapshot().projection?.localCore.freshness).toBe("stale");
+    expect(store.getSnapshot().projection?.machines[0]?.state).toBe("unreachable");
+
+    // Normal heartbeat does not trigger resync
+    stream.push({ kind: "heartbeat", revision: 3, generation: 1, at: 3_000 });
+    await flush();
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(connection.paths).not.toContain("/api/terminals");
+
+    release();
+  });
+
+  it("消费落后（跳号增量）立即重连并从新快照恢复", async () => {
+    const first = new ControlledEventStream();
+    const second = new ControlledEventStream();
+    let calls = 0;
+    const subscribe = vi.fn((_conn: EnvironmentConnection, signal: AbortSignal) => {
+      calls += 1;
+      return (calls === 1 ? first : second).events(signal);
+    });
+    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+      subscribe,
+      retryMinMs: 5_000,
+      retryMaxMs: 10_000,
+    });
+
+    const release = store.retain();
+    await flush();
+    first.push(snapshotEvent({ revision: 1, generation: 1 }));
+    await flush();
+
+    // Out-of-order delta (revision 5 != 2) triggers resyncRequired
+    first.push({
+      kind: "delta",
+      revision: 5,
+      generation: 1,
+      coreId: "core-local",
+      upserts: [{ address: "t9", name: "late", title: "", state: "live" }],
+    });
+    await flush();
+
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    second.push(
+      snapshotEvent({
+        revision: 6,
+        generation: 1,
+        reason: "lagged",
+        directory: {
+          environmentId: "env-1",
+          name: "MacBook Pro",
+          freshness: "fresh",
+          coreStatus: LOCAL_CONNECTED,
+          cores: [
+            {
+              coreId: "core-local",
+              name: "默认 core",
+              freshness: "fresh",
+              terminals: [
+                { address: "t1", name: "shell", title: "zsh", state: "live" },
+                { address: "t9", name: "late", title: "", state: "live" },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    await flush();
+
+    expect(store.getSnapshot().projection?.revision).toBe(6);
+    expect(
+      store.getSnapshot().projection?.directory.cores[0]?.terminals.map((t) => t.address),
+    ).toEqual(["t1", "t9"]);
+
+    release();
+  });
+
+  it("前后台切换：进后台安全中止流并保留快照，回前台立即重连收新快照对齐", async () => {
+    const first = new ControlledEventStream();
+    const second = new ControlledEventStream();
+    let calls = 0;
+    const subscribe = vi.fn((_conn: EnvironmentConnection, signal: AbortSignal) => {
+      calls += 1;
+      return (calls === 1 ? first : second).events(signal);
+    });
+    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+      subscribe,
+      retryMinMs: 5_000,
+    });
+
+    const release1 = store.retain();
+    await flush();
+    first.push(snapshotEvent({ revision: 1, generation: 1 }));
+    await flush();
+    expect(store.getSnapshot().phase).toBe("ready");
+    expect(first.aborted).toBe(false);
+
+    // Backgrounding (all subscribers released)
+    release1();
+    await flush();
+    expect(first.aborted).toBe(true);
+    // Retain the latest projection snapshot without entering failed state
+    expect(store.getSnapshot().phase).toBe("ready");
+    expect(store.getSnapshot().projection?.directory.cores[0]?.terminals[0]?.address).toBe("t1");
+
+    // Foregrounding re-subscribes
+    const release2 = store.retain();
+    await flush();
+    expect(subscribe).toHaveBeenCalledTimes(2);
+
+    second.push(
+      snapshotEvent({
+        revision: 3,
+        generation: 2,
+        reason: "reconnect",
+        directory: {
+          environmentId: "env-1",
+          name: "MacBook Pro",
+          freshness: "fresh",
+          coreStatus: { ...LOCAL_CONNECTED, generation: 2 },
+          cores: [
+            {
+              coreId: "core-local",
+              name: "默认 core",
+              freshness: "fresh",
+              terminals: [{ address: "t2", name: "after-resume", title: "", state: "live" }],
+            },
+          ],
+        },
+      }),
+    );
+    await flush();
+
+    expect(store.getSnapshot().projection?.generation).toBe(2);
+    expect(store.getSnapshot().projection?.directory.cores[0]?.terminals[0]?.address).toBe("t2");
+    expect(store.getSnapshot().transport).toBe("connected");
+
+    release2();
+  });
+
+  it("网络恢复时立即唤醒退避重连，不等退避到期", async () => {
+    const first = new ControlledEventStream();
+    const second = new ControlledEventStream();
+    let calls = 0;
+    const subscribe = vi.fn((_conn: EnvironmentConnection, signal: AbortSignal) => {
+      calls += 1;
+      return (calls === 1 ? first : second).events(signal);
+    });
+    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+      subscribe,
+      retryMinMs: 30_000,
+      retryMaxMs: 30_000,
+    });
+
+    const release = store.retain();
+    await flush();
+    first.push(snapshotEvent());
+    await flush();
+
+    // Simulate environment transport drop
+    first.fail(new Error("relay socket dropped"));
+    await flush();
+
+    expect(store.getSnapshot().phase).toBe("ready");
+    expect(store.getSnapshot().transport).toBe("reconnecting");
+    expect(store.getSnapshot().projection?.directory.cores).toHaveLength(1);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+
+    // Wake up on network recovery
+    store.reconnectNow();
+    await flush();
+    expect(subscribe).toHaveBeenCalledTimes(2);
+
+    second.push(snapshotEvent({ revision: 2, reason: "reconnect" }));
+    await flush();
+
+    expect(store.getSnapshot().transport).toBe("connected");
+    expect(store.getSnapshot().recoveries).toBe(1);
+    release();
+  });
+
+  it("撤销设备授权后（流正常结束 + join 报 device_revoked）：立即停止订阅、清除受保护目录并停在 refused", async () => {
+    const first = new ControlledEventStream();
+    const subscribe = vi.fn((_conn: EnvironmentConnection, signal: AbortSignal) =>
+      first.events(signal),
+    );
+    const connection = fakeConnection();
+    connection.joinMock.mockRejectedValue(new AccessRefused("device_revoked"));
+
+    const store = new MobileEnvironmentProjectionStore(connection, {
+      subscribe,
+      retryMinMs: 10,
+      retryMaxMs: 20,
+    });
+
+    const release = store.retain();
+    await flush();
+    first.push(snapshotEvent());
+    await flush();
+    expect(store.getSnapshot().phase).toBe("ready");
+    expect(store.getSnapshot().projection).toBeDefined();
+
+    // Server proactively closes /api/environment/stream (clean EOF) due to AccessSession revocation
+    first.end();
+    await flush(8);
+
+    expect(store.getSnapshot().phase).toBe("refused");
+    expect(store.getSnapshot().refusal).toBe("device_revoked");
+    expect(store.getSnapshot().transport).toBe("unauthorized");
+    expect(store.getSnapshot().projection).toBeUndefined();
+
+    // Wait briefly and toggle foreground/background; must never re-subscribe
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    release();
+    const releaseAgain = store.retain();
+    await flush();
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    releaseAgain();
+  });
+
+  it("请求返回 401 或 AccessRefused 时立即停止订阅并清除目录", async () => {
+    const subscribe = vi.fn(async function* () {
+      yield* [];
+      throw new EnvironmentError(401);
+    });
+    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+      subscribe,
+      retryMinMs: 10,
+    });
+
+    const release = store.retain();
+    await flush();
+
+    expect(store.getSnapshot().phase).toBe("refused");
+    expect(store.getSnapshot().refusal).toBe("grant_rejected");
+    expect(store.getSnapshot().transport).toBe("unauthorized");
+    expect(store.getSnapshot().projection).toBeUndefined();
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    release();
+  });
+
+  it("等待批准流程：ApprovalPending 进入 waiting，按 APPROVAL_POLL_MS 轮询 /api/approval，批准后立即接入流", async () => {
+    const stream = new ControlledEventStream();
+    let subCalls = 0;
+    const subscribe = vi.fn(async function* (_conn: EnvironmentConnection, signal: AbortSignal) {
+      subCalls += 1;
+      if (subCalls === 1) {
+        throw new ApprovalPending({ code: "AB12-CD34", expiresAt: 5_000 });
+      }
+      yield* stream.events(signal);
+    });
+    let approvalCalls = 0;
+    // Gate the first poll so the initial waiting assertion is not raced by the 10ms poll under machine load
+    let openGate = () => {};
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    const readApproval = vi.fn(async () => {
+      approvalCalls += 1;
+      if (approvalCalls === 1) {
+        await gate;
+        return { state: "pending" as const, expiresAt: 6_000 };
+      }
+      return { state: "approved" as const };
+    });
+
+    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+      subscribe,
+      readApproval,
+      approvalPollMs: 10,
+      retryMinMs: 10,
+    });
+
+    const release = store.retain();
+    await flush();
+    expect(store.getSnapshot().phase).toBe("waiting");
+    expect(store.getSnapshot().waiting).toEqual({ code: "AB12-CD34", expiresAt: 5_000 });
+
+    openGate();
+    await vi.waitFor(() => expect(subscribe).toHaveBeenCalledTimes(2), UNTIL);
+    await flush();
+
+    expect(readApproval).toHaveBeenCalledTimes(2);
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    stream.push(snapshotEvent());
+    await flush();
+
+    expect(store.getSnapshot().phase).toBe("ready");
+    expect(store.getSnapshot().waiting).toBeUndefined();
+    expect(ENVIRONMENT_STREAM_PATH).toBe("/api/environment/stream");
+    release();
+  });
+
+  it("等待批准被拒绝时进入 approval_denied 并停止轮询", async () => {
+    const subscribe = vi.fn(async function* () {
+      yield* [];
+      throw new ApprovalPending({ code: "AB12-CD34", expiresAt: 5_000 });
+    });
+    const readApproval = vi.fn(async () => ({ state: "denied" as const }));
+
+    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+      subscribe,
+      readApproval,
+      approvalPollMs: 10,
+    });
+
+    const release = store.retain();
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("refused"), UNTIL);
+    await flush();
+
+    expect(store.getSnapshot().phase).toBe("refused");
+    expect(store.getSnapshot().refusal).toBe("approval_denied");
+    expect(readApproval).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    release();
+  });
+
+  it("多消费者（如 Spaces 与终端页）共享同一条投影流，全部释放后才中止流", async () => {
+    const stream = new ControlledEventStream();
+    const subscribe = vi.fn((_conn: EnvironmentConnection, signal: AbortSignal) =>
+      stream.events(signal),
+    );
+    const store = new MobileEnvironmentProjectionStore(fakeConnection(), { subscribe });
+
+    const releaseSpaces = store.retain();
+    const releaseTerminal = store.retain();
+    await flush();
+    stream.push(snapshotEvent());
+    await flush();
+
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(stream.aborted).toBe(false);
+
+    // Switch to full-screen terminal, Spaces releases retention: terminal is still active so stream must stay open
+    releaseSpaces();
+    await flush();
+    expect(stream.aborted).toBe(false);
+
+    // Backgrounded, terminal also releases retention: immediately abort stream to save battery
+    releaseTerminal();
+    await flush();
+    expect(stream.aborted).toBe(true);
+  });
+
+  it("首连遇到 503 core_unavailable 时归因为 local_core 失联而非中继断链，并按退避持续重连直到恢复（Spec A3）", async () => {
+    const stream = new ControlledEventStream();
+    let attempts = 0;
+    const subscribe = vi.fn(async function* (_conn: EnvironmentConnection, signal: AbortSignal) {
+      attempts += 1;
+      if (attempts <= 2) {
+        throw new EnvironmentError(503, "core_unavailable");
+      }
+      yield* stream.events(signal);
+    });
+    const store = new MobileEnvironmentProjectionStore(fakeConnection(), {
+      subscribe,
+      retryMinMs: 15,
+      retryMaxMs: 30,
+    });
+
+    const release = store.retain();
+    await flush();
+
+    // First 503 core_unavailable: do not enter failed or attribute to relay_disconnected; mark coreUnavailable and keep retrying with backoff
+    expect(store.getSnapshot().phase).toBe("loading");
+    expect(store.getSnapshot().transport).toBe("connected");
+    expect(store.getSnapshot().coreUnavailable).toBe(true);
+
+    // Wait for automatic backoff retry to reach the 3rd attempt and receive the initial snapshot
+    await vi.waitFor(() => expect(subscribe).toHaveBeenCalledTimes(3), UNTIL);
+
+    stream.push(snapshotEvent());
+    await flush();
+
+    expect(store.getSnapshot().phase).toBe("ready");
+    expect(store.getSnapshot().transport).toBe("connected");
+    expect(store.getSnapshot().coreUnavailable).toBe(false);
+    expect(store.getSnapshot().projection?.directory.cores[0]?.terminals[0]?.address).toBe("t1");
+    release();
+  });
+});

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="How the official Sigo service handles account, device, and Google sign-in data."
+    />
+    <title>Privacy Policy | Sigo</title>
+    <link rel="canonical" href="https://sigo.sh/privacy" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/public-pages.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/about"
+        ><img src="/favicon.svg" alt="" width="24" height="24" />Sigo</a
+      >
+      <a href="/login">Sign in</a>
+    </header>
+    <main>
+      <h1>Privacy Policy</h1>
+      <p class="updated">Last updated <time datetime="2026-12-08">December 8, 2026</time></p>
+      <p>
+        This policy covers the official Sigo service and Sigo apps when they connect to it. A
+        self-hosted Sigo instance is managed by its operator, whose privacy practices apply to the
+        data it handles. If you use an official service feature with a self-hosted instance, such as
+        the mobile notification gateway, this policy covers the data that feature sends to us.
+      </p>
+
+      <section>
+        <h2>Information we collect</h2>
+        <ul>
+          <li>
+            <strong>Account and sign-in data.</strong> Your sign-in provider, provider account ID,
+            email address and verification status, and available profile information such as your
+            name and avatar. We keep session records to keep you signed in and secure your account.
+          </li>
+          <li>
+            <strong>Linked computers and connection data.</strong> We store each linked computer's
+            name, public key, and link and connection timestamps so your devices can find it and
+            show whether it is online.
+          </li>
+          <li>
+            <strong>Technical data.</strong> Our infrastructure processes IP addresses, request
+            metadata, and errors to operate the service, troubleshoot failures, and enforce rate
+            limits.
+          </li>
+          <li>
+            <strong>Optional notifications.</strong> If you enable mobile notifications or Live
+            Activities, we process delivery tokens, installation identifiers, and delivery metadata.
+            Notification details sent through Sigo's notification service are encrypted for the
+            destination device.
+          </li>
+          <li>
+            <strong>Optional cloud features.</strong> If you use a Sigo-hosted Cloud environment, we
+            process its lifecycle and runtime usage, and store encrypted backups and snapshots for
+            recovery and access. If you configure a Bot or external integration, the Bot can send
+            the data needed for its work to the providers you use.
+          </li>
+          <li>
+            <strong>Support requests.</strong> If you contact us, we receive your email address and
+            the information you choose to share.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Google sign-in</h2>
+        <p>
+          When you choose Google, Sigo requests the OpenID Connect scopes <code>openid</code>,
+          <code>email</code>, and <code>profile</code>. We use the Google account identifier, email
+          address and verification status, and any name or profile image Google provides to create
+          or find your Sigo account, sign you in, and show your profile. We encrypt OAuth access and
+          refresh tokens at rest when we store them.
+        </p>
+        <p>
+          Google sign-in does not grant Sigo access to Gmail, Google Drive, Google Calendar, or
+          other Google account content. We do not sell Google user data or use it for advertising or
+          AI training. You can revoke Sigo's access from your
+          <a href="https://myaccount.google.com/connections">Google Account connections</a>.
+        </p>
+      </section>
+
+      <section>
+        <h2>Terminal traffic and local data</h2>
+        <p>
+          Terminal input and output sent through the Relay are end-to-end encrypted between your
+          devices and the computer running the terminal. The Relay forwards ciphertext and processes
+          the connection metadata needed to route it. Your trusted devices and the computer running
+          the terminal can read the content.
+        </p>
+        <p>
+          Other features handle their own data. If you open a Live Preview, the Relay proxies the
+          preview's HTTP traffic. Your browser and apps also keep local session information, device
+          credentials, and preferences so you can stay signed in and reconnect.
+        </p>
+      </section>
+
+      <section>
+        <h2>How we use and share information</h2>
+        <p>
+          We use this information to authenticate you, keep your account and connections secure,
+          provide the features you use, and respond to support requests. Cloudflare provides
+          hosting, storage, and networking. The sign-in provider you choose handles authentication
+          under its own privacy policy. Expo and Apple receive the delivery information needed for
+          supported mobile notifications and Live Activities. We may also disclose information when
+          required by law.
+        </p>
+      </section>
+
+      <section>
+        <h2>Retention and your choices</h2>
+        <p>
+          We keep account and computer link records while needed to operate your account. Session
+          and verification records have expiration times. We keep operational records as needed for
+          security, reliability, and legal obligations.
+        </p>
+        <p>
+          To delete your Sigo account, sign in to the
+          <a href="/">web workbench</a> and choose <strong>Delete account</strong> on
+          <strong>My computers</strong>. Account deletion removes the account, linked sign-in
+          records, and computer links from the service. To remove locally trusted devices, revoke
+          them on each computer. Files, terminals, and other data on computers you operate stay
+          under your control.
+        </p>
+        <p>
+          Contact us to request access, correction, or deletion of your personal information or to
+          ask about privacy.
+        </p>
+      </section>
+
+      <section>
+        <h2>Contact</h2>
+        <p>
+          Email <a href="mailto:forsigner@gmail.com">forsigner@gmail.com</a> for privacy questions
+          and requests.
+        </p>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <nav aria-label="Legal">
+        <a href="/privacy" aria-current="page">Privacy Policy</a>
+        <a href="/terms">Terms of Service</a>
+      </nav>
+    </footer>
+  </body>
+</html>

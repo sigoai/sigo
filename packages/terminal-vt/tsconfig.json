@@ -1,0 +1,11 @@
+{
+  "extends": "@sigo/typescript-config/base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "WebWorker"],
+    "types": ["node"],
+    "isolatedDeclarations": true,
+    "noEmit": true,
+    "declaration": true
+  },
+  "include": ["src", "scripts", "test", "tsdown.config.ts"]
+}

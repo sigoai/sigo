@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "sortImports": true,
+  "ignorePatterns": [
+    ".claude/**",
+    "pnpm-lock.yaml",
+    "**/*.generated.ts",
+    "**/*.generated.js",
+    "apps/web/src/routeTree.gen.ts",
+    "packages/design-tokens/src/theme.css",
+    "docs/design/sigo-desk.css",
+    "docs/design/sigo-ios.css",
+    "docs/design/sigo-android.css",
+    "docs/design-system/tokens.md",
+    "docs/design-system/tokens.dtcg.json",
+    "apps/server/migrations/**",
+    "docs/design/*.dc.html",
+    "docs/design/canvas.json",
+    "docs/design/export/*.spec.md",
+    "docs/design/export/*/shots.json",
+    "docs/design/literal-colors.baseline.json"
+  ],
+  "overrides": [
+    {
+      "files": ["apps/web/**"],
+      "options": {
+        "sortTailwindcss": {
+          "stylesheet": "./apps/web/src/styles.css",
+          "functions": ["cn", "cva"]
+        }
+      }
+    },
+    {
+      "files": ["apps/mobile/**"],
+      "options": {
+        "sortTailwindcss": {
+          "config": "./apps/mobile/tailwind.config.js"
+        }
+      }
+    }
+  ]
+}

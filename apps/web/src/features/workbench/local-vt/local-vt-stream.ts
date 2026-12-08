@@ -1,0 +1,535 @@
+// Stream mounting and view lifecycle for a local terminal pane (ADR-0028): attach to the data channel, mount the terminal view and register
+// with the stage once screen SAB and local grid arrive; frames follow the SAB frame by frame. Remote environments via Relay mount/unmount per
+// policy (SIGO-293): retain the old screen on disconnect and remount with backoff, swapping in the new screen only once the first frame arrives;
+// terminate immediately and clear the screen on revocation. Mount events are routed to takeover (LocalVtAttention) and input (LocalVtInput).
+import type { TerminalRenderer } from "@sigo/terminal-renderer/client";
+import { mountTerminalView, type TerminalFileLink, type TerminalView } from "@sigo/terminal-view";
+import type { TerminalGrid } from "@sigo/terminals/contract";
+
+import { isDevHudEnabled, latencyTracer } from "../../dev-hud/dev-hud-runtime.ts";
+import { currentTerminalLook } from "../../settings/terminal-appearance.ts";
+import { isForwardedHostKey, terminalKeyPolicy } from "../shortcuts.ts";
+import { terminalClipboardWrite } from "../terminal-clipboard.ts";
+import { cardSurface } from "../terminal-session-types.ts";
+import type { AttachTerminalViewport } from "../terminal-viewport.ts";
+import { LatencyPresentation } from "./latency-presentation.ts";
+import {
+  LocalQueryFailed,
+  type LocalChannel,
+  type LocalMount,
+  type LocalMountEvent,
+} from "./local-channel.ts";
+import { localSearchHost } from "./local-search.ts";
+import type { LocalVtAttention } from "./local-vt-attention.ts";
+import type { LocalVtInput } from "./local-vt-input.ts";
+import type { LocalVtPorts } from "./local-vt-link.ts";
+import { remoteMountKey, type RemoteMountLease } from "./remote-mounts.ts";
+import { ScreenModel } from "./screen-model.ts";
+
+/** Backoff for remounting after disconnect. */
+const RETRY_MIN_MS = 500;
+const RETRY_MAX_MS = 8000;
+/** Timeout for restoring scrollback reading position after reflow while waiting for history pages at the new width; keeps browser position afterward. */
+const REFLOW_RESTORE_MS = 2000;
+
+type StreamEvent = Extract<LocalMountEvent, { t: "screen" | "ready" | "unmounted" | "end" }>;
+
+export interface StreamParts {
+  readonly element: HTMLDivElement;
+  readonly renderer: TerminalRenderer;
+  readonly channel: LocalChannel;
+  readonly ports: LocalVtPorts;
+}
+
+export class LocalVtStream {
+  readonly #parts: StreamParts;
+  readonly #latency: LatencyPresentation | undefined;
+  #attention!: LocalVtAttention;
+  #input!: LocalVtInput;
+  /** Terminal key in the mount policy. */
+  readonly #address: string;
+  #lease: RemoteMountLease | undefined;
+  #mount: LocalMount | undefined;
+  #mountAbort: AbortController | undefined;
+  #model: ScreenModel | undefined;
+  /** PTY size reported by core (header grid). */
+  #pty: TerminalGrid | undefined;
+  /** Local screen grid (set by channel worker: set locally on takeover or resize, follows PTY when held by others). */
+  #drawn: TerminalGrid | undefined;
+  /** New screen after remount: hold off swapping in until first frame arrives (ready), keeping old screen in main area (SIGO-293). */
+  #heldScreen: SharedArrayBuffer | undefined;
+  /** First screen for this mount has arrived (ready may precede view mount). */
+  #firstScreen = false;
+  #firstScreenWaiters: (() => void)[] = [];
+  #retryTimer: ReturnType<typeof setTimeout> | undefined;
+  #retryDelay = RETRY_MIN_MS;
+  #released = false;
+  #finished = false;
+  #frame = 0;
+  /** Restore scrollback reading position after reflow (wait for history pages at new width): returns true when done; drops on timeout. */
+  #restoreReflow: { run: () => boolean; until: number } | undefined;
+  #detachViewport: ReturnType<AttachTerminalViewport> | undefined;
+  #leaveStage: (() => void) | undefined;
+  /** Device-pixel cell size last sent to this mount's local VT (SIGO-304); reset per mount. */
+  #cellSent: { width: number; height: number } | undefined;
+
+  constructor(parts: StreamParts) {
+    this.#parts = parts;
+    if (isDevHudEnabled())
+      this.#latency = new LatencyPresentation(parts.renderer, parts.ports.signal);
+    const { reference } = parts.ports;
+    this.#address = remoteMountKey(reference.coreId, reference.address);
+  }
+
+  /** Connect takeover and input (circular references wired once after construction). */
+  connect(attention: LocalVtAttention, input: LocalVtInput): void {
+    this.#attention = attention;
+    this.#input = input;
+  }
+
+  get mount(): LocalMount | undefined {
+    return this.#mount;
+  }
+  get model(): ScreenModel | undefined {
+    return this.#model;
+  }
+  get pty(): TerminalGrid | undefined {
+    return this.#pty;
+  }
+  get drawn(): TerminalGrid | undefined {
+    return this.#drawn;
+  }
+  get lease(): RemoteMountLease | undefined {
+    return this.#lease;
+  }
+
+  /** Visible in foreground or preparing in a scene slot: both need frames received and painted. */
+  drawing(): boolean {
+    const { viewer } = this.#parts.ports;
+    return viewer.visible || !!viewer.preparing;
+  }
+
+  /** Local environment mounts unconditionally; remote environments follow mount policy (currently viewed, current Space, recent). */
+  start(): void {
+    // Lease only once takeover is wired: the policy prepares a pane leased while a switch already waits on its terminal.
+    this.#lease = this.#parts.ports.remote?.policy.lease(
+      this.#address,
+      (mounted) => (mounted ? this.attach() : this.detach()),
+      this.#parts.ports.peek ? undefined : () => this.#attention.prepare(),
+    );
+    if (this.#parts.ports.peek && this.#parts.ports.viewer.visible) {
+      this.#lease?.setVisible(true);
+    }
+    if (!this.#lease || this.#lease.mounted || this.drawing()) this.attach();
+  }
+
+  attach(): void {
+    if (this.#mount || this.#finished || this.#parts.ports.signal.aborted) return;
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = undefined;
+    this.#firstScreen = false;
+    this.#firstScreenWaiters = [];
+    this.#cellSent = undefined;
+    const attached: LocalMount = this.#parts.channel.mount(
+      this.#parts.ports.reference,
+      this.drawing(),
+      (event) => {
+        if (this.#mount === attached) this.#route(event);
+      },
+      {
+        retainScreen: !!(
+          this.#parts.ports.remote &&
+          this.#model &&
+          this.#parts.ports.viewer.terminal
+        ),
+        trackOutputCwd: Boolean(this.#parts.ports.fileLinks),
+        retainFinalScreen: Boolean(this.#parts.ports.peek),
+      },
+    );
+    this.#mount = attached;
+    this.#mountAbort = new AbortController();
+  }
+
+  /** Detach stream (unmounted by policy or disconnected on remote environment): retain last frame and clear takeover state. */
+  detach(): void {
+    const current = this.#mount;
+    this.#mount = undefined;
+    this.#mountAbort?.abort();
+    this.#mountAbort = undefined;
+    this.#firstScreen = false;
+    for (const notify of this.#firstScreenWaiters.splice(0)) notify();
+    this.#heldScreen = undefined;
+    this.#latency?.reset();
+    this.#attention.reset();
+    this.#parts.ports.remote?.policy.screenReady(this.#address, false);
+    current?.dispose();
+  }
+
+  /** First screen arrived and (when preparing) PTY matches pane size: tell mount policy it is ready to switch. */
+  reportReady(): void {
+    if (!this.#firstScreen || !this.#parts.ports.viewer.terminal) return;
+    if (!this.#attention.settlePrepared()) return;
+    this.#parts.ports.remote?.policy.screenReady(this.#address, true);
+    this.#parts.ports.peek?.onReady();
+  }
+
+  /** Dispose renderer (once). */
+  release(): void {
+    if (this.#released) return;
+    this.#released = true;
+    this.#parts.renderer.dispose();
+  }
+
+  /** Pane unmounted: stop frame loop, leave stage, and detach stream. */
+  dispose(): void {
+    cancelAnimationFrame(this.#frame);
+    this.#leaveStage?.();
+    this.#detachViewport?.dispose();
+    clearTimeout(this.#retryTimer);
+    this.detach();
+    this.#lease?.release();
+  }
+
+  /** Stage switched pane to foreground in place: lay out viewport synchronously and jump to latest. */
+  reveal(): void {
+    this.#detachViewport?.reveal();
+  }
+
+  #route(event: LocalMountEvent) {
+    if (this.#parts.ports.signal.aborted) return;
+    switch (event.t) {
+      case "screen":
+      case "ready":
+      case "unmounted":
+      case "end":
+        return this.#stream(event);
+      case "control":
+        this.#attention.control(event);
+        if (this.#parts.ports.peek) this.#detachViewport?.commitGrid(false);
+        return;
+      case "retake":
+        return this.#attention.retake();
+      case "redrawn":
+        return this.#attention.cancelRedraws();
+      case "winch":
+        return this.#attention.programRedraws(event.redraws);
+      case "size":
+        this.#pty = { cols: event.cols, rows: event.rows };
+        return this.#parts.ports.setGrid(this.#pty);
+      case "grid": {
+        const restore = this.#detachViewport?.rememberReflow(event.cols);
+        if (restore)
+          this.#restoreReflow = { run: restore, until: performance.now() + REFLOW_RESTORE_MS };
+        this.#drawn = { cols: event.cols, rows: event.rows };
+        this.#parts.ports.viewer.terminal?.resize(event.cols, event.rows);
+        // Local client determines grid (holds control or takeover sent): screen is laid out for this pane, no "full screen" zoom needed, restore base font size.
+        const ownsGrid = this.#attention.ownsGrid();
+        if (ownsGrid || this.#parts.ports.peek) this.#detachViewport?.commitGrid(ownsGrid);
+        return this.#mountWhenReady();
+      }
+      case "traceSent":
+        return latencyTracer().mark(event.trace, "send", event.at - performance.timeOrigin);
+      case "traceReceipt":
+        return latencyTracer().settleCore(
+          event.trace,
+          event.at === undefined ? undefined : event.at - performance.timeOrigin,
+        );
+      case "traceDropped":
+        return latencyTracer().abandon(event.trace);
+      case "traceEcho":
+        return latencyTracer().mark(event.trace, "echo", event.at - performance.timeOrigin);
+      case "tracedFrame":
+        if (!this.#heldScreen) this.#latency?.published(event.frame, event.traces);
+        return;
+      case "unsent":
+        return this.#parts.ports.setError("Input was not sent.");
+      case "unknown":
+        return this.#parts.ports.setError("Input outcome unknown. Check the terminal first.");
+      case "guardedInput":
+        return this.#input.guardedSettled(event.guardedId, event.result);
+      case "paste":
+        return this.#input.pasted(event.pasteId, event.result);
+      case "clipboard":
+        return this.#clipboard(event.text);
+      case "kittyImage": {
+        const { t: _t, mountId: _mountId, ...image } = event;
+        return this.#parts.renderer.putKittyImage(image);
+      }
+    }
+  }
+
+  #stream(event: StreamEvent) {
+    switch (event.t) {
+      case "screen":
+        // Remote terminal remounting (disconnect recovery or policy remount): keep old screen if already shown and swap once first frame arrives (avoids blank flash or partial frame).
+        if (this.#parts.ports.remote && this.#model && this.#parts.ports.viewer.terminal)
+          this.#heldScreen = event.buffer;
+        else this.#showScreen(event.buffer);
+        return this.#mountWhenReady();
+      case "ready":
+        this.#retryDelay = RETRY_MIN_MS;
+        this.#firstScreen = true;
+        for (const notify of this.#firstScreenWaiters.splice(0)) notify();
+        if (this.#heldScreen) {
+          this.#showScreen(this.#heldScreen);
+          this.#heldScreen = undefined;
+          this.#parts.ports.viewer.terminal?.refresh();
+        }
+        return this.reportReady();
+      case "unmounted":
+        return this.#unmounted(event.reason);
+      case "end":
+        return this.#ended(event.reason);
+    }
+  }
+
+  #unmounted(reason: Extract<LocalMountEvent, { t: "unmounted" }>["reason"]) {
+    const { ports } = this.#parts;
+    this.#input.settlePastes();
+    this.#attention.cancelRedraws();
+    // Remote environment hit mount limit or was unmounted externally: keep screen and remount later per policy.
+    if (ports.remote && (reason === "limit" || reason === "unmounted"))
+      return this.#reconnectLater();
+    if (ports.peek && reason === "terminal_ended") {
+      this.#finished = true;
+      if (this.#heldScreen) this.#showScreen(this.#heldScreen);
+      this.#mountWhenReady();
+      const view = ports.viewer.terminal;
+      const model = this.#model;
+      model?.sync();
+      const retained = Boolean(view && model && model.screenStamp().frame > 0);
+      if (retained && view) {
+        this.detach();
+        this.#lease?.release();
+        this.#lease = undefined;
+        cancelAnimationFrame(this.#frame);
+        view.cancelComposition();
+        view.setInputEnabled(false);
+        this.#detachViewport?.reveal();
+        view.refresh();
+      }
+      ports.peek.onEnd(retained);
+      ports.setStatus("unavailable");
+      if (!retained) ports.viewer.disconnect();
+      return;
+    }
+    if (!ports.viewer.visible) ports.expireHidden();
+    ports.setStatus(
+      reason === "terminal_unavailable" || reason === "terminal_ended" ? "unavailable" : "closed",
+    );
+    ports.viewer.disconnect();
+  }
+
+  #ended(reason: string) {
+    const { ports } = this.#parts;
+    this.#input.settlePastes();
+    if (ports.remote && reason === "access_revoked") {
+      // Revocation terminates the entire channel immediately and clears the screen (ADR-0028).
+      this.#clearScreen();
+      ports.setStatus("closed");
+      ports.viewer.disconnect();
+      return;
+    }
+    // Remote environment disconnected, Companion restarted, or core swapped: auto-recover and show latest screen after remount.
+    if (ports.remote) {
+      ports.remote.dropped();
+      return this.#reconnectLater();
+    }
+    if (!ports.viewer.visible) ports.expireHidden();
+    ports.setStatus("closed");
+    ports.viewer.disconnect();
+  }
+
+  /** Remote environment disconnected (not revoked): keep old screen and remount with backoff; swap to latest screen once first frame arrives. */
+  #reconnectLater() {
+    this.detach();
+    if (this.#parts.ports.signal.aborted || this.#retryTimer !== undefined) return;
+    this.#retryTimer = setTimeout(() => {
+      this.#retryTimer = undefined;
+      if (this.#lease?.mounted) this.attach();
+    }, this.#retryDelay);
+    this.#retryDelay = Math.min(this.#retryDelay * 2, RETRY_MAX_MS);
+  }
+
+  /** Revocation: terminate immediately and clear the screen (leave no terminal content from this environment). */
+  #clearScreen() {
+    this.detach();
+    this.#leaveStage?.();
+    this.#leaveStage = undefined;
+    cancelAnimationFrame(this.#frame);
+    const { viewer } = this.#parts.ports;
+    viewer.terminal?.dispose();
+    delete viewer.terminal;
+    this.#model = undefined;
+    this.release();
+  }
+
+  #clipboard(text: string) {
+    const { viewer, host } = this.#parts.ports;
+    const allowed = terminalClipboardWrite(text, {
+      paneFocused: viewer.terminal?.hasFocus() ?? false,
+      windowFocused: document.hasFocus(),
+      visible: viewer.visible && !host()?.closest("[hidden]"),
+    });
+    // Ignore clipboard write failure (browser denied permission) silently: the program receives no ack anyway.
+    if (allowed !== undefined) void navigator.clipboard?.writeText(allowed).catch(() => undefined);
+  }
+
+  #showScreen(buffer: SharedArrayBuffer) {
+    this.#latency?.reset();
+    if (this.#model) this.#model.replace(buffer);
+    else
+      this.#model = new ScreenModel(buffer, (start, count) =>
+        this.#mount ? this.#mount.history(start, count) : Promise.reject(new LocalQueryFailed()),
+      );
+    this.#parts.renderer.attachScreen(buffer);
+  }
+
+  /** Follow SAB frame by frame: refresh view (input layer, screen reader, cursor) whenever generation changes; renderer paints the screen itself. */
+  /** Keep the local VT's cell size equal to the renderer's device-pixel cell, so kitty images size and place like the text (SIGO-304). */
+  #syncCell() {
+    const look = this.#parts.renderer.appearance;
+    const mount = this.#mount;
+    if (!look || !mount) return;
+    const width = Math.round(look.cellWidth * look.dpr);
+    const height = Math.round(look.cellHeight * look.dpr);
+    if (this.#cellSent?.width === width && this.#cellSent.height === height) return;
+    this.#cellSent = { width, height };
+    mount.setCellSize(width, height);
+  }
+
+  #follow = () => {
+    if (this.#parts.ports.signal.aborted) return;
+    this.#syncCell();
+    if (this.#model?.sync()) {
+      this.#parts.ports.viewer.terminal?.refresh();
+      this.#parts.ports.onFrame?.(Date.now());
+      this.#detachViewport?.historySynced();
+      const restore = this.#restoreReflow;
+      if (restore && (restore.run() || performance.now() > restore.until))
+        this.#restoreReflow = undefined;
+    }
+    this.#frame = requestAnimationFrame(this.#follow);
+  };
+
+  #mountWhenReady() {
+    const { ports, renderer } = this.#parts;
+    const { viewer } = ports;
+    if (viewer.terminal || !this.#model || !this.#drawn) return;
+    const view = this.#mountView(this.#model, this.#drawn);
+    viewer.terminal = view;
+    viewer.painted = true;
+    ports.setStatus("viewing");
+    const container = ports.viewport();
+    const attention = this.#attention;
+    if (ports.stage && container)
+      this.#leaveStage = ports.stage.registerPane({
+        renderer,
+        viewport: container,
+        cell: () => view.cellSize,
+        ...(ports.peek && { screenScale: () => this.#detachViewport?.screenScale() ?? 1 }),
+        onGrid: (grid) => attention.followLayout(grid),
+        onPresented: (shown) => {
+          if (attention.presentedChanged(shown)) this.reveal();
+        },
+        // Remote environments mount/unmount per policy and wait for first screen on click (SIGO-293); skip presize.
+        ...(!ports.remote &&
+          !ports.peek && {
+            presize: (grid: TerminalGrid) => attention.presize(grid),
+            prepare: (signal: AbortSignal) => attention.prepareRedraw(signal),
+          }),
+      });
+    this.#follow();
+    // Clicked before mounting (waiting for first screen): followLayout takes control once layout engine provides the grid.
+    this.reportReady();
+    // Pane visible on mount (opening terminal or switching to this tab) counts as gaining attention; background mounts do not (claim checks visibility).
+    attention.claim(true);
+  }
+
+  async #terminalFile(
+    action: "check" | "open",
+    link: TerminalFileLink,
+    callerSignal?: AbortSignal,
+  ): Promise<boolean> {
+    const { ports } = this.#parts;
+    const mount = this.#mount;
+    const mountSignal = this.#mountAbort?.signal;
+    if (
+      !ports.fileLinks ||
+      !mount ||
+      !mountSignal ||
+      !ports.viewer.visible ||
+      ports.signal.aborted ||
+      ports.inputPaused?.()
+    )
+      return false;
+    const signals = [ports.signal, mountSignal, ...(callerSignal ? [callerSignal] : [])];
+    const combined = AbortSignal.any(signals);
+    if (!this.#firstScreen) {
+      await new Promise<void>((resolve) => {
+        if (this.#firstScreen || combined.aborted) {
+          resolve();
+          return;
+        }
+        const finish = () => {
+          combined.removeEventListener("abort", finish);
+          resolve();
+        };
+        combined.addEventListener("abort", finish, { once: true });
+        this.#firstScreenWaiters.push(finish);
+      });
+      if (
+        combined.aborted ||
+        !this.#firstScreen ||
+        mount !== this.#mount ||
+        !ports.viewer.visible
+      ) {
+        return false;
+      }
+    }
+    const allowed = await ports.fileLinks(action, link, combined);
+    return allowed && !combined.aborted && mount === this.#mount && ports.viewer.visible;
+  }
+
+  #mountView(screen: ScreenModel, size: TerminalGrid): TerminalView {
+    const { ports, element, renderer } = this.#parts;
+    const { look, theme, fontFamily } = currentTerminalLook();
+    const search = (needle: string, options: Parameters<LocalMount["search"]>[1]) =>
+      this.#mount ? this.#mount.search(needle, options) : Promise.reject(new LocalQueryFailed());
+    const view = mountTerminalView(element, {
+      ...size,
+      appearance: { fontSize: ports.fontSize(), fontFamily, theme },
+      label: "Terminal input",
+      inputTabIndex: -1,
+      fileLinks:
+        ports.fileLinks && ((action, link, signal) => this.#terminalFile(action, link, signal)),
+      allowHostKey: isForwardedHostKey,
+      ...terminalKeyPolicy,
+      externalScroll: true,
+      ...(ports.peek && {
+        screenClick: {
+          pending: () => !this.#attention.ownsInput(),
+          activate: this.#input.screenClick,
+        },
+      }),
+      model: screen,
+      renderer,
+      host: localSearchHost({ search }, () => this.#model),
+    });
+    ports.viewer.look = look;
+    const container = ports.viewport();
+    container?.style.setProperty("--surface-terminal", theme.background ?? "");
+    const surface = cardSurface(container);
+    if (surface) {
+      view.setSurface(surface);
+      container?.style.setProperty("--surface-terminal", surface);
+    }
+    this.#detachViewport = ports.attachViewport(view, screen, () =>
+      ports.peek ? this.#attention.ownsInput() : this.#attention.ownsGrid(),
+    );
+    view.setVisible(this.drawing());
+    view.on("input", this.#input.input);
+    view.on("focus", (focused) => this.#input.focus(focused, screen));
+    return view;
+  }
+}

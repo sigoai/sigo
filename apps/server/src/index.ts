@@ -1,0 +1,22 @@
+import { handleApiRequest, sweepApi, type ApiEnv, type RelayControlPort } from "./api.ts";
+
+export { CloudEnvironmentDO } from "./cloud-environment.ts";
+
+interface Env extends ApiEnv {
+  /**
+   * Private `RelayControl` entrypoint of `sigo-relay` (ADR-0040). A service binding keeps every call to live
+   * Relay state behind one typed RPC surface owned by Relay, instead of letting the API address `EnvironmentRelay`
+   * Durable Objects of another script directly.
+   */
+  RELAY_CONTROL: RelayControlPort;
+}
+
+export default {
+  fetch(request, env) {
+    return handleApiRequest(request, env, env.RELAY_CONTROL);
+  },
+
+  scheduled(_controller, env, context) {
+    context.waitUntil(sweepApi(env));
+  },
+} satisfies ExportedHandler<Env>;

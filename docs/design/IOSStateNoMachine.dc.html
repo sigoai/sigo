@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS No computer yet</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--fill-key:rgba(255,255,255,.12);--accent:#8B93FF;--accent-dim:rgba(139,147,255,.16);--fg-on-accent:#0B0B0D}
+.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFF;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--fill-key:rgba(0,0,0,.07);--accent:#4F57D9;--accent-dim:rgba(79,87,217,.1);--fg-on-accent:#FFF}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <div style="height: 54px"></div>
+  <div style="height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
+    <button type="button" aria-label="Settings" style="width: 44px; height: 44px; border-radius: 999px; border: 0; background: var(--fill-key); color: var(--fg); display: grid; place-items: center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg>
+    </button>
+  </div>
+
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 28px 0; text-align: center">
+    <span style="position: relative; width: 112px; height: 112px; display: grid; place-items: center">
+      <span aria-hidden="true" style="position: absolute; inset: 0; border-radius: 999px; background: var(--accent-dim)"></span>
+      <span aria-hidden="true" style="position: absolute; inset: 18px; border-radius: 999px; background: var(--accent-dim)"></span>
+      <svg width="44" height="44" viewBox="0 0 16 16" fill="none" stroke="var(--accent)" stroke-width="1.1" style="position: relative" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
+    </span>
+    <h1 style="margin: 6px 0 0; font-size: 26px; line-height: 32px; font-weight: 700">No computer yet</h1>
+    <p style="margin: 0; font-size: 15px; line-height: 21px; color: var(--fg-muted)">Install Sigo on a computer and sign in as alex-chen.<br>It appears here automatically once the computer is online.</p>
+  </div>
+
+  <div style="margin: 32px 16px 0; border-radius: 22px; background: var(--surface-card); overflow: hidden">
+    <a href="#" style="min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 16px; text-decoration: none; color: var(--fg)">
+      <span style="width: 34px; height: 34px; flex: none; border-radius: 9px; background: var(--accent); display: grid; place-items: center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--fg-on-accent)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"></path></svg>
+      </span>
+      <span style="flex: 1; display: flex; flex-direction: column; gap: 1px; padding: 12px 0; border-bottom: 0.5px solid var(--line-hair)">
+        <span style="font-size: 17px; line-height: 22px">Send the download link to your computer</span>
+        <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">macOS · Windows · Linux desktop</span>
+      </span>
+    </a>
+    <div style="min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 16px">
+      <span style="width: 34px; height: 34px; flex: none; border-radius: 9px; background: #636366; display: grid; place-items: center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7l5 5-5 5M12 18h7"></path></svg>
+      </span>
+      <span style="flex: 1; display: flex; flex-direction: column; gap: 1px; padding: 12px 0">
+        <span style="font-size: 17px; line-height: 22px">Server has no GUI</span>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 18px; color: var(--fg-muted)">sigo login</span>
+      </span>
+      <button type="button" aria-label="Copy command" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); display: grid; place-items: center">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"></rect><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"></path></svg>
+      </button>
+    </div>
+  </div>
+  <p style="margin: 8px 20px 0; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">CLI sign-in shows a short code. Confirm it on this iPhone.</p>
+
+  <div role="status" style="position: absolute; left: 0; right: 0; bottom: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; color: var(--fg-muted)">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--line-hair)" stroke-width="2"></circle><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"></path></svg>
+    Waiting for computer to come online…
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 't-light' : 't-dark' };
+  }
+}
+</script>
+</body>
+</html>

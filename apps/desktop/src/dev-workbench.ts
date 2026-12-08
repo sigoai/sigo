@@ -1,0 +1,125 @@
+import { isAbsolute } from "node:path";
+
+import { isLoopbackOrigin } from "@sigo/accounts/contract";
+
+import { loopbackFetch } from "./companion-client.ts";
+import {
+  CROSS_ORIGIN_ISOLATION_HEADERS,
+  RECORDS_CONNECT_SOURCE,
+  relayConnectSource,
+  WORKBENCH_HEADERS,
+} from "./workbench-headers.ts";
+
+// `pnpm dev:desktop` (SIGO-168): the workbench window remains `sigo-local://workbench/` (window
+// identity, IPC verification, and `/api` forwarding are unchanged); only pages and static files are
+// fetched from the Vite dev server, with Vite HMR WebSocket connecting directly to Vite.
+// Dev mode is enabled only via env vars from `tooling/dev`; packaged builds (`app.isPackaged`)
+// always ignore it and serve from the web build output directory.
+
+/** Vite dev server address (loopback http origin with port). */
+const WEB_ORIGIN_VARIABLE = "SIGO_DEV_WEB_ORIGIN";
+/** Separate Electron userData for the dev instance (keeps single-instance lock and session partition separate from daily Sigo). */
+const USER_DATA_VARIABLE = "SIGO_DEV_USER_DATA";
+
+export interface DevWorkbench {
+  /** Vite dev server origin, e.g. `http://127.0.0.1:5173`. */
+  webOrigin: string;
+  userData: string;
+}
+
+/**
+ * Reads dev mode config. Returns undefined when `SIGO_DEV_WEB_ORIGIN` is unset or when packaged
+ * (production behavior). Throws if set to an invalid value (non-loopback, missing port, or
+ * non-absolute userData) so a misconfigured dev entry fails loudly instead of falling back to prod.
+ */
+export function readDevWorkbench(
+  env: NodeJS.ProcessEnv,
+  packaged: boolean,
+): DevWorkbench | undefined {
+  const webOrigin = env[WEB_ORIGIN_VARIABLE];
+  if (packaged || !webOrigin) return undefined;
+  if (!isLoopbackOrigin(webOrigin) || !new URL(webOrigin).port)
+    throw new Error(
+      `${WEB_ORIGIN_VARIABLE} must be a loopback http origin with a port: ${webOrigin}`,
+    );
+  const userData = env[USER_DATA_VARIABLE];
+  if (!userData || !isAbsolute(userData))
+    throw new Error(`${USER_DATA_VARIABLE} must be an absolute path.`);
+  return { webOrigin, userData };
+}
+
+/**
+ * CSP for dev mode pages: extends production CSP (including the data channel loopback WebSocket)
+ * to allow the HMR WebSocket for this Vite origin only (plus the discovered Relay origin, as in
+ * production), and permits inline scripts (React Refresh preamble, router hydration) and inline
+ * styles (CSS HMR injects `<style>`) required by Vite dev pages.
+ * Used only for pages and static files from the dev server; `/api` replies still carry prod headers.
+ */
+export function devContentSecurityPolicy(webOrigin: string, relay?: URL): string {
+  const hmr = new URL(webOrigin);
+  hmr.protocol = "ws:";
+  // Allow the discovered Relay WebSocket just like in production (SIGO-167: renderer connects to other Environments via Relay).
+  const source = relay ? ` ${relayConnectSource(relay)}` : "";
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    `connect-src 'self' ${RECORDS_CONNECT_SOURCE} ${hmr.origin}${source}`,
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "frame-src 'none'",
+    "form-action 'self'",
+  ].join("; ");
+}
+
+/** Request headers forwarded to Vite: only those that determine response shape (Vite uses Accept / Sec-Fetch-Dest to distinguish CSS modules from stylesheets). */
+const FORWARDED_REQUEST_HEADERS = ["accept", "accept-language", "sec-fetch-dest", "sec-fetch-mode"];
+/** Vite response headers stripped before passing to the renderer: hop-by-hop and length headers are re-determined by Electron, and security headers are replaced with dev CSP. */
+const DROPPED_RESPONSE_HEADERS = [
+  "connection",
+  "keep-alive",
+  "transfer-encoding",
+  "content-length",
+  "set-cookie",
+  "content-security-policy",
+  "x-content-type-options",
+];
+
+/**
+ * Forwards a page or static asset protocol request (caller has verified window identity and confirmed
+ * it is not `/api/`) verbatim to the Vite dev server. Targets only this origin using the pathname
+ * and query string from the protocol URL; returns 502 if Vite is unreachable.
+ */
+export async function serveDevPage(
+  request: Request,
+  webOrigin: string,
+  relay?: URL,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const target = new URL(url.pathname + url.search, webOrigin);
+  const headers: Record<string, string> = {};
+  for (const name of FORWARDED_REQUEST_HEADERS) {
+    const value = request.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  const policy = {
+    ...WORKBENCH_HEADERS,
+    ...CROSS_ORIGIN_ISOLATION_HEADERS,
+    "Content-Security-Policy": devContentSecurityPolicy(webOrigin, relay),
+  };
+  let reply: Response;
+  try {
+    reply = await loopbackFetch(target, { method: "GET", headers, signal: request.signal });
+  } catch (error: unknown) {
+    if (!request.signal.aborted) console.error(error);
+    return new Response(null, { status: 502, headers: policy });
+  }
+  const replyHeaders = new Headers(reply.headers);
+  for (const name of DROPPED_RESPONSE_HEADERS) replyHeaders.delete(name);
+  for (const [name, value] of Object.entries(policy)) replyHeaders.set(name, value);
+  return new Response(reply.body, {
+    status: reply.status,
+    statusText: reply.statusText,
+    headers: replyHeaders,
+  });
+}

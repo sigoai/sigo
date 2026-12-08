@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Space settings · Labels</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <!-- Space settings overlays the Spaces view (decision 0074): DeskShell with the footer Spaces entry active, window ground over its main area, plus fill-scrim -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" boards="shared" boards-active="true" hint-size="100%,900px"></dc-import>
+  </div>
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
+    <section role="dialog" aria-modal="true" aria-label="Space settings: Payments" style="position: relative; width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+      <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
+        <div style="display: flex; align-items: center; gap: 10px; padding: 0 18px">
+          <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-tile); background: var(--fg-on-tile-1)"></span>
+          <span style="display: flex; flex-direction: column">
+            <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">Payments</h2>
+            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Space settings</span>
+          </span>
+        </div>
+        <nav aria-label="Space settings" style="display: flex; flex-direction: column; gap: 1px; padding: 0 8px">
+          <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
+            <a href="#" aria-current="{{n.current}}" style="{{n.style}}">{{n.name}}</a>
+          </sc-for>
+        </nav>
+      </aside>
+
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
+          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">Labels</h3>
+          <button type="button" aria-label="Close Space settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+          </button>
+        </header>
+        <main style="flex: 1; min-height: 0; overflow: hidden">
+          <div style="max-width: 720px; margin: 0 auto; padding: 4px 32px 24px; display: flex; flex-direction: column; gap: 14px">
+            <p style="margin: 0 0 0 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Labels belong to this Space. Members create them from the label picker; Owners rename, recolor, merge, and delete them here.</p>
+
+            <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
+              <p style="margin: -6px 0 0 0; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>
+                Only Space Owners can change labels here. You can still create labels from a Task.
+              </p>
+            </sc-if>
+
+            <!-- Toolbar: filter by name, then New label (Owners); no label groups (decision 0072) -->
+            <sc-if value="{{hasLabels}}" hint-placeholder-val="{{ true }}">
+              <div style="display: flex; align-items: center; gap: 8px">
+                <span role="searchbox" aria-label="Filter labels" style="flex: 1; height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-subtle)">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
+                  Filter labels
+                </span>
+                <span style="font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{countText}}</span>
+                <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" style="{{primaryBtn}}">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+                    New label
+                  </button>
+                </sc-if>
+              </div>
+
+              <div style="display: flex; flex-direction: column; gap: 0">
+                <div style="height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0; border-bottom: .5px solid var(--line-hair); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">
+                  <span style="flex: 1">Name</span>
+                  <span style="width: 64px; text-align: right">Tasks</span>
+                  <span style="width: 96px">Created</span>
+                  <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}"><span style="width: 26px"></span></sc-if>
+                </div>
+                <ul style="{{group}} margin: 0; padding: 0; list-style: none">
+                  <!-- New label: inline row on top, name focused, color preset to the next unused palette color -->
+                  <sc-if value="{{creating}}" hint-placeholder-val="{{ false }}">
+                    <li style="{{row}} gap: 10px;">
+                      <button type="button" aria-haspopup="dialog" aria-expanded="true" aria-label="Color: Blue" style="width: 22px; height: 22px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-selected)">
+                        <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: var(--radius-capsule); background: var(--label-blue)"></span>
+                      </button>
+                      <span role="textbox" aria-label="Label name" style="{{input}} flex: 1; box-shadow: inset 0 0 0 1px var(--line-well-focus), 0 0 0 3px var(--line-focus);">Refunds<span aria-hidden="true" style="width: 1px; height: 14px; margin-left: 1px; background: var(--fg)"></span></span>
+                      <button type="button" style="{{ghostBtn}}">Cancel</button>
+                      <button type="button" style="{{primaryBtn}}">Create</button>
+                    </li>
+                  </sc-if>
+                  <sc-for list="{{labels}}" as="l" hint-placeholder-count="8">
+                    <li aria-label="{{l.aria}}" style="{{l.style}}">
+                      <span aria-hidden="true" style="width: 22px; height: 22px; flex: none; display: grid; place-items: center">
+                        <span style="{{l.dot}}"></span>
+                      </span>
+                      <span style="flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.name}}</span>
+                      <!-- The count opens the Task list filtered by this label -->
+                      <a href="#" aria-label="{{l.countLabel}}" style="width: 64px; flex: none; text-align: right; font-size: 12px; color: var(--fg-muted); text-decoration: none; font-variant-numeric: tabular-nums">{{l.count}}</a>
+                      <span style="width: 96px; flex: none; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.created}}</span>
+                      <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
+                        <button type="button" aria-haspopup="menu" aria-expanded="{{l.menuOpen}}" aria-label="Actions for {{l.name}}" style="{{l.moreStyle}}">
+                          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg>
+                        </button>
+                      </sc-if>
+                    </li>
+                  </sc-for>
+                </ul>
+              </div>
+            </sc-if>
+
+            <!-- Empty: a new Space has no labels -->
+            <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+              <section aria-label="No labels" style="margin-top: 120px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center">
+                <svg width="28" height="28" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M2.5 3.5v4l6 6 5-5-6-6h-4z"></path><circle cx="5.5" cy="5.5" r="1"></circle></svg>
+                <div style="display: flex; flex-direction: column; gap: 4px; max-width: 360px">
+                  <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">No labels yet</h2>
+                  <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Labels sort Tasks across statuses, like Bug or Checkout. Create one here, or type a new name in any Task’s label picker.</p>
+                </div>
+                <button type="button" style="{{primaryBtn}}">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+                  New label
+                </button>
+              </section>
+            </sc-if>
+          </div>
+        </main>
+      </div>
+
+      <!-- Color picker for the new label: the fixed eight-color label-* palette (decision 0072), names as accessible labels -->
+      <sc-if value="{{creating}}" hint-placeholder-val="{{ false }}">
+        <div role="dialog" aria-label="Label color" style="position: absolute; top: 202px; left: 252px; display: grid; grid-template-columns: repeat(4, 28px); gap: 4px; padding: 8px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
+          <sc-for list="{{palette}}" as="p" hint-placeholder-count="8">
+            <button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" style="{{p.style}}">
+              <span aria-hidden="true" style="{{p.dot}}"></span>
+            </button>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <!-- Row menu: Rename, Change color, Merge into, Delete -->
+      <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+        <div role="menu" aria-label="Actions for UI copy" style="position: absolute; top: {{menuTop}}; right: 40px; width: 208px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
+          <button type="button" role="menuitem" style="{{menuItem}}">Rename</button>
+          <button type="button" role="menuitem" aria-haspopup="dialog" style="{{menuItem}}">Change color<span style="flex: 1"></span><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></button>
+          <button type="button" role="menuitem" style="{{menuItem}}">Merge into…</button>
+          <div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div>
+          <button type="button" role="menuitem" style="{{menuItem}} color: var(--danger);">Delete label…</button>
+        </div>
+      </sc-if>
+
+      <!-- Merge: the source label's Tasks get the target label, then the source is deleted -->
+      <sc-if value="{{merging}}" hint-placeholder-val="{{ false }}">
+        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+        <div role="dialog" aria-modal="true" aria-labelledby="merge-title" style="{{dialog}}">
+          <h2 id="merge-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Merge UI copy into another label</h2>
+          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">The 1 Task labeled UI copy gets the label you choose, then UI copy is deleted. Their timelines record the change.</p>
+          <div style="display: flex; align-items: center; gap: 12px">
+            <span style="flex: 1; font-size: 12px; font-weight: 500; color: var(--fg-muted)">Merge into</span>
+            <button type="button" aria-haspopup="listbox" aria-label="Merge into: Copy" style="{{selectBtn}}">
+              <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: var(--radius-capsule); background: var(--label-orange)"></span>
+              Copy
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
+            </button>
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
+            <button type="button" style="{{ghostBtn}}">Cancel</button>
+            <button type="button" style="{{primaryBtn}}">Merge labels</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- Delete: removes the label from every Task on the Space -->
+      <sc-if value="{{deleting}}" hint-placeholder-val="{{ false }}">
+        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+        <div role="alertdialog" aria-modal="true" aria-labelledby="delete-title" style="{{dialog}}">
+          <h2 id="delete-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Delete Tech debt?</h2>
+          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">It is removed from 6 Tasks. Saved filters that use it stop matching. This can’t be undone.</p>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
+            <button type="button" style="{{ghostBtn}}">Cancel</button>
+            <button type="button" style="{{dangerBtn}}">Delete label</button>
+          </div>
+        </div>
+      </sc-if>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","create","menu","merge","delete","empty","member"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'owner';
+    const canEdit = state !== 'member';
+    const isEmpty = state === 'empty';
+
+    // Flat list: no fill, no radius; hairlines between rows (hover shows the row fill in the product)
+    const group = 'background: transparent;';
+    const sep = ' border-top: .5px solid var(--line-hair);';
+    const row = 'min-height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0;';
+    const dot = (c, size) => 'display: block; width: ' + size + 'px; height: ' + size + 'px; border-radius: var(--radius-capsule); background: var(--' + c + ');';
+
+    // Payments Space labels, sorted by name; colors match DeskTaskList / DeskTaskDetail. UI copy duplicates Copy (merge example); Tech debt is the delete example
+    const data = [
+      ['Bug', 'label-red', 7, 'Mei · Oct 2'], ['Checkout', 'label-blue', 9, 'Mei · Oct 2'], ['Copy', 'label-orange', 2, 'You · Oct 9'],
+      ['Infra', 'label-violet', 5, 'Leen · Oct 3'], ['Payouts', 'label-green', 3, 'You · Oct 12'], ['Safari', 'label-teal', 4, 'Mei · Nov 18'],
+      ['Tech debt', 'label-gray', 6, 'Leen · Nov 2'], ['UI copy', 'label-yellow', 1, 'Ada · Nov 30']
+    ];
+    const menuOpen = state === 'menu';
+    const labels = isEmpty ? [] : data.map(([name, color, n, created], i) => { const open = menuOpen && name === 'UI copy';
+      return { name, created, count: String(n), countLabel: n + (n === 1 ? ' Task' : ' Tasks') + ' labeled ' + name + ', open in Task list',
+        aria: name + ', ' + color.slice(6) + ', ' + n + (n === 1 ? ' Task' : ' Tasks'), dot: dot(color, 10),
+        style: (i || state === 'create' ? row + sep : row),
+        menuOpen: String(open),
+        moreStyle: 'width: 26px; height: 26px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (open ? 'var(--fill-selected)' : 'transparent') + ';' }; });
+
+    // Palette order of the label-* tokens; with all eight in use, the new label cycles through the palette and lands on Blue
+    const palette = ['label-gray', 'label-red', 'label-orange', 'label-yellow', 'label-green', 'label-teal', 'label-blue', 'label-violet'].map((c) => { const on = c === 'label-blue'; const n = c.slice(6);
+      return { name: n[0].toUpperCase() + n.slice(1), checked: String(on), dot: dot(c, 12),
+        style: 'width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (on ? 'var(--fill-selected)' : 'transparent') + ';' + (on ? ' box-shadow: inset 0 0 0 1.5px var(--line-control);' : '') }; });
+
+    const nav = ['General', 'Members', 'Statuses', 'Labels'].map((name) => { const on = name === 'Labels';
+      return { name, current: on ? 'page' : 'false',
+        style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; font-size: 13px; color: var(--fg); ' + (on ? 'background: var(--fill-selected); font-weight: 600;' : 'background: transparent;') }; });
+
+    const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      nav, labels, palette, canEdit, isMember: !canEdit, isEmpty, hasLabels: !isEmpty,
+      creating: state === 'create', menuOpen, merging: state === 'merge', deleting: state === 'delete',
+      // UI copy is the eighth row: list top + header (32px) + seven rows
+      menuTop: '492px',
+      countText: labels.length + ' labels',
+      group, row,
+      input: 'height: 28px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px;',
+      selectBtn: capsule + ' padding: 0 10px; background: var(--fill-regular); color: var(--fg); font-weight: 500;',
+      ghostBtn: capsule + ' background: var(--fill-regular); color: var(--fg); font-weight: 500;',
+      primaryBtn: capsule + ' background: var(--accent); color: var(--fg-on-accent); font-weight: 600;',
+      dangerBtn: capsule + ' background: var(--danger); color: var(--fg-on-danger); font-weight: 600;',
+      dialog: 'position: absolute; left: 50%; top: 220px; width: 400px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);',
+      menuItem: 'width: 100%; height: 30px; display: flex; align-items: center; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; text-align: left;'
+    };
+  }
+}
+</script>
+</body>
+</html>

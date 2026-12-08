@@ -1,0 +1,73 @@
+{
+  // API Worker (ADR-0040): the public control plane and the Service identity. The top level is the local and test
+  // configuration with no routes; `env.production` and `env.staging` carry custom domains and origins. Wrangler
+  // environments do not inherit bindings or vars, so each environment repeats them.
+  "name": "sigo-server",
+  "send_metrics": false,
+  "main": "src/index.ts",
+  "compatibility_date": "2026-02-01",
+  // better-auth depends on node:crypto and AsyncLocalStorage.
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Do not commit database_id: wrangler resolves it from database_name on deploy. This Worker owns the schema and
+  // its migrations; Relay binds the same database read-only by convention.
+  "d1_databases": [{ "binding": "DB", "database_name": "sigo", "migrations_dir": "migrations" }],
+  // R2 bucket for Cloud environment DirectoryBackup archives and zero-wake EncryptedBotReadSnapshot blobs (ADR-0030).
+  "r2_buckets": [{ "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" }],
+  // Scheduled cleanup for Lock Screen Live Activities (end when counts hit zero, expire after 8 hours).
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "durable_objects": {
+    "bindings": [{ "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" }],
+  },
+  // CloudEnvironmentDO is new on sigo-server (it never shipped on sigo-relay in production), so its history starts here.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CloudEnvironmentDO"] }],
+  // Private RPC into live Relay state (statuses, link disconnects, webhook mailbox). Relay deploys first.
+  "services": [
+    { "binding": "RELAY_CONTROL", "service": "sigo-relay", "entrypoint": "RelayControl" },
+  ],
+  "env": {
+    "production": {
+      "name": "sigo-server",
+      "routes": [{ "pattern": "api.sigo.sh", "custom_domain": true }],
+      "vars": {
+        "SIGO_WEB_ORIGIN": "https://sigo.sh",
+        "SIGO_SERVICE_ORIGIN": "https://api.sigo.sh",
+        "SIGO_RELAY_ORIGIN": "https://relay.sigo.sh",
+      },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "sigo", "migrations_dir": "migrations" },
+      ],
+      "r2_buckets": [{ "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" }],
+      "durable_objects": {
+        "bindings": [{ "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" }],
+      },
+      "services": [
+        { "binding": "RELAY_CONTROL", "service": "sigo-relay", "entrypoint": "RelayControl" },
+      ],
+    },
+    "staging": {
+      "name": "sigo-server-staging",
+      "routes": [{ "pattern": "api.staging.sigo.sh", "custom_domain": true }],
+      "vars": {
+        "SIGO_WEB_ORIGIN": "https://staging.sigo.sh",
+        "SIGO_SERVICE_ORIGIN": "https://api.staging.sigo.sh",
+        "SIGO_RELAY_ORIGIN": "https://relay.staging.sigo.sh",
+      },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "sigo-staging", "migrations_dir": "migrations" },
+      ],
+      "r2_buckets": [{ "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud-staging" }],
+      "durable_objects": {
+        "bindings": [{ "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" }],
+      },
+      "services": [
+        {
+          "binding": "RELAY_CONTROL",
+          "service": "sigo-relay-staging",
+          "entrypoint": "RelayControl",
+        },
+      ],
+    },
+  },
+}

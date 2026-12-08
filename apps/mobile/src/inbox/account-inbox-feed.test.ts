@@ -1,0 +1,223 @@
+import type { InboxEntry, TerminalInbox } from "@sigo/terminals/contract";
+import { describe, expect, test, vi } from "vitest";
+
+import { AccountInboxFeed, type ComputerInbox } from "./account-inbox-feed.ts";
+import { accountInboxView, connectionMessage } from "./inbox-view.ts";
+
+function entry(environmentId: string, address: string, over: Partial<InboxEntry> = {}): InboxEntry {
+  return {
+    reference: { environmentId, coreId: "core", address },
+    group: "attention",
+    state: "blocked",
+    title: `${environmentId}/${address}`,
+    agent: null,
+    kind: "question",
+    message: "继续吗？",
+    progress: null,
+    since: 1_000,
+    turn: 1,
+    parent: null,
+    cwd: "/repo/sigo",
+    request: null,
+    createdAt: 1,
+    mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
+    ...over,
+  };
+}
+
+/** Manually pushed Inbox streams: one per computer, supporting snapshot pushes and disconnects. */
+class FakeStreams {
+  readonly #queues = new Map<string, { push: (inbox: TerminalInbox | Error) => void }>();
+  readonly opened: string[] = [];
+
+  follow = (environmentId: string, signal: AbortSignal): AsyncIterable<TerminalInbox> => {
+    this.opened.push(environmentId);
+    const pending: (TerminalInbox | Error)[] = [];
+    let wake: (() => void) | undefined;
+    this.#queues.set(environmentId, {
+      push(item) {
+        pending.push(item);
+        wake?.();
+      },
+    });
+    return {
+      async *[Symbol.asyncIterator]() {
+        while (!signal.aborted) {
+          const item = pending.shift();
+          if (item instanceof Error) throw item;
+          if (item) {
+            yield item;
+            continue;
+          }
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+            signal.addEventListener("abort", () => resolve(), { once: true });
+          });
+        }
+      },
+    };
+  };
+
+  push(environmentId: string, item: TerminalInbox | Error) {
+    this.#queues.get(environmentId)?.push(item);
+  }
+}
+
+/**
+ * Poll until the condition holds instead of sleeping a fixed duration. The default 1s cap trips early under load (SIGO-307);
+ * keep this cap strictly as a hang guard inside the 15s test timeout so it fails first with the latest assertion.
+ */
+const UNTIL = { timeout: 12_000, interval: 5 } as const;
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function names(inboxes: readonly ComputerInbox[]) {
+  return inboxes.map(({ computer, connected }) => `${computer.name}:${connected ? "on" : "off"}`);
+}
+
+describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
+  test("每台在线电脑各订阅一条流，合并后两台的条目都在，筛选后只剩一台", async () => {
+    const streams = new FakeStreams();
+    const feed = new AccountInboxFeed(streams.follow, () => undefined, 10);
+    feed.resume();
+    feed.sync([
+      { id: "mac", name: "MacBook", online: true },
+      { id: "vps", name: "vps-tokyo", online: true },
+    ]);
+    expect(streams.opened).toEqual(["mac", "vps"]);
+    streams.push("mac", { entries: [entry("mac", "t1")], fallback: null });
+    streams.push("vps", { entries: [entry("vps", "t2", { since: 2_000 })], fallback: null });
+    await tick();
+
+    const all = accountInboxView(feed.snapshot(), { kind: "all" });
+    expect(all.sections[0]?.rows.map(({ entry }) => entry.title)).toEqual(["vps/t2", "mac/t1"]);
+    expect(all.attention).toBe(2);
+
+    const vps = accountInboxView(feed.snapshot(), { kind: "computer", id: "vps" });
+    expect(vps.sections[0]?.rows.map(({ entry }) => entry.title)).toEqual(["vps/t2"]);
+    expect(vps.attention).toBe(2);
+    feed.suspend();
+  });
+
+  test("流断开后条目保留并标为离线，重连拿到新快照后恢复", async () => {
+    const streams = new FakeStreams();
+    const feed = new AccountInboxFeed(streams.follow, () => undefined, 10);
+    feed.resume();
+    feed.sync([
+      { id: "mac", name: "MacBook", online: true },
+      { id: "vps", name: "vps-tokyo", online: true },
+    ]);
+    const snoozed = entry("mac", "later", {
+      mark: { read: true, snoozedUntil: 2_000, remindedAt: null, muted: true },
+    });
+    streams.push("mac", { entries: [entry("mac", "t1"), snoozed], fallback: null });
+    streams.push("vps", { entries: [entry("vps", "t2")], fallback: null });
+    await tick();
+    expect(names(feed.snapshot())).toEqual(["MacBook:on", "vps-tokyo:on"]);
+    const originalConnection = feed.connectionToken("mac");
+    expect(originalConnection).toEqual(expect.any(Symbol));
+
+    streams.push("mac", new Error("tunnel closed"));
+    await tick();
+    expect(names(feed.snapshot())).toEqual(["MacBook:off", "vps-tokyo:on"]);
+    const offline = accountInboxView(feed.snapshot(), { kind: "all" });
+    expect(offline.sections[0]?.rows.map(({ entry }) => entry.title)).toEqual(["vps/t2"]);
+    expect(offline.offline.map(({ computer }) => computer.id)).toEqual(["mac"]);
+    expect(offline.offline[0]?.rows.map(({ entry }) => entry.title)).toEqual(["mac/t1"]);
+    expect(offline.offline[0]?.snoozed[0]?.entry.mark).toEqual(snoozed.mark);
+    expect(offline.snoozed).toEqual([]);
+    expect(offline.attention).toBe(1);
+    expect(accountInboxView(feed.snapshot(), { kind: "computer", id: "vps" }).unreachable).toEqual(
+      [],
+    );
+    expect(feed.snapshot()[0]?.failure?.disconnectedAt).toEqual(expect.any(Number));
+    expect(feed.connectionToken("mac")).toBeUndefined();
+    expect(offline.computers.get("mac")).toEqual({ name: "MacBook", offline: true });
+
+    await vi.waitFor(() => expect(streams.opened).toEqual(["mac", "vps", "mac"]), UNTIL);
+    streams.push("mac", {
+      entries: [entry("mac", "t1", { state: "working", group: "active" })],
+      fallback: null,
+    });
+    await tick();
+    const back = accountInboxView(feed.snapshot(), { kind: "all" });
+    expect(back.computers.get("mac")).toEqual({ name: "MacBook", offline: false });
+    expect(back.sections.find(({ group }) => group === "active")?.rows).toHaveLength(1);
+    expect(back.offline).toHaveLength(0);
+    expect(feed.connectionToken("mac")).toEqual(expect.any(Symbol));
+    expect(feed.connectionToken("mac")).not.toBe(originalConnection);
+    feed.suspend();
+  });
+
+  test("exits loading after initial subscription failure with no snapshot or disconnect duration", async () => {
+    const streams = new FakeStreams();
+    const feed = new AccountInboxFeed(streams.follow, () => undefined);
+    feed.resume();
+    feed.sync([{ id: "mac", name: "MacBook", online: true }]);
+    streams.push("mac", new Error("connection failed"));
+    await tick();
+
+    try {
+      const view = accountInboxView(feed.snapshot(), { kind: "all" });
+      expect(view.loading).toBe(0);
+      expect(view.offline).toEqual([]);
+      const [failed] = view.unreachable;
+      expect(failed && connectionMessage(failed, Date.now())).toBe(
+        "No previous Inbox state available. Inbox updates automatically once reconnected.",
+      );
+    } finally {
+      feed.suspend();
+    }
+  });
+
+  test("账号把电脑标为离线时停掉它的流但保留条目；移出账号连同条目删掉", async () => {
+    const streams = new FakeStreams();
+    const feed = new AccountInboxFeed(streams.follow, () => undefined, 10);
+    feed.resume();
+    feed.sync([
+      { id: "mac", name: "MacBook", online: true },
+      { id: "vps", name: "vps-tokyo", online: true },
+    ]);
+    streams.push("vps", { entries: [entry("vps", "t2")], fallback: null });
+    await tick();
+    feed.sync([
+      { id: "mac", name: "MacBook", online: true },
+      { id: "vps", name: "vps-tokyo", online: false },
+    ]);
+    expect(names(feed.snapshot())).toEqual(["MacBook:off", "vps-tokyo:off"]);
+    expect(feed.snapshot()[1]?.inbox?.entries).toHaveLength(1);
+
+    feed.sync([{ id: "mac", name: "MacBook", online: true }]);
+    expect(feed.snapshot().map(({ computer }) => computer.id)).toEqual(["mac"]);
+    feed.suspend();
+  });
+
+  test("被电脑拒绝时不自动重连，显示原因；暂停后不保持任何流", async () => {
+    const streams = new FakeStreams();
+    const refusal = new Error("refused");
+    const feed = new AccountInboxFeed(
+      streams.follow,
+      (error) => (error === refusal ? "已撤销" : undefined),
+      10,
+    );
+    feed.sync([{ id: "mac", name: "MacBook", online: true }]);
+    expect(streams.opened).toEqual([]);
+    feed.resume();
+    expect(streams.opened).toEqual(["mac"]);
+    streams.push("mac", { entries: [entry("mac", "t1")], fallback: null });
+    await tick();
+    streams.push("mac", refusal);
+    await vi.waitFor(() => expect(feed.snapshot()[0]?.refused).toBe("已撤销"), UNTIL);
+    // Negative check: no reconnect occurs after a short pause (under load this only weakens the check rather than flaking).
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(streams.opened).toEqual(["mac"]);
+    const view = accountInboxView(feed.snapshot(), { kind: "all" });
+    expect(view.refused).toHaveLength(1);
+    expect(view.unreachable).toEqual([]);
+    expect(view.offline).toEqual([]);
+    expect(feed.snapshot()[0]?.inbox).toBeUndefined();
+    feed.suspend();
+    feed.retry("mac");
+    expect(streams.opened).toEqual(["mac"]);
+  });
+});

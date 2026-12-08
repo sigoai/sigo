@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terminal Option settings</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+/* Decision 0055: settings group uses inset grouped style (fill-regular background, card corner radius 12, no stroke or shadow), placed on the surface-card content area of the settings sheet */
+.option-preview{box-sizing:border-box;min-height:100vh;padding:16px;background:var(--surface-card);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.option-card{display:grid;gap:8px;padding:16px;border-radius:var(--radius-card);background:var(--fill-regular)}
+.option-card h2,.option-card p{margin:0}
+.option-card h2{font:600 14px/20px var(--font-sans)}
+.option-card p{color:var(--fg-muted)}
+.option-choices{display:grid;gap:2px;margin:0 -8px}
+.option-choice{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:4px 8px;border:0;border-radius:var(--radius-row);background:transparent;color:inherit;font:inherit;text-align:left}
+.option-choice:hover{background:var(--fill-hover)}
+.option-choice[aria-disabled=true]{color:var(--fg-disabled)}
+.option-choice:focus-visible,.option-focused{outline:2px solid color-mix(in oklch,var(--line-focus) 50%,transparent);outline-offset:2px}
+.option-choice svg{width:14px;height:14px;color:var(--fill-primary)}
+</style>
+</helmet>
+<div class="option-preview {{themeClass}}">
+  <section class="option-card" aria-labelledby="option-title">
+    <h2 id="option-title">Option key</h2>
+    <p id="option-help">Native mode types characters and accents using the keyboard layout. When set to Alt, that side's Option key sends terminal Alt combinations. If the layout character cannot be confirmed, native input is kept.</p>
+    <div class="option-choices" role="radiogroup" aria-labelledby="option-title" aria-describedby="{{description}}">
+      <sc-for list="{{choices}}" as="choice" hint-placeholder-count="4">
+        <button type="button" role="radio" class="option-choice {{choice.focusClass}}" tabindex="{{choice.tabIndex}}" aria-checked="{{choice.checked}}" aria-disabled="{{choice.disabled}}">
+          <span>{{choice.label}}</span>
+          <sc-if value="{{choice.selected}}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg></sc-if>
+        </button>
+      </sc-for>
+    </div>
+    <sc-if value="{{limited}}">
+      <p id="option-capability">The current host cannot yet tell left and right Option apart. Press and release left and right Option separately in the terminal input area. Until confirmed, you can only choose both sides native or both sides as Alt.</p>
+    </sc-if>
+    <sc-if value="{{storedSide}}">
+      <p id="option-stored">Saved "Right side only as Alt". Both sides are currently treated as native; the choice is restored once side-specific support returns.</p>
+    </sc-if>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["native","leftAlt","rightAlt","bothAlt","limited","limitedWithSavedSide"],"default":"native"},"$preview":{"width":720,"height":340}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const state = this.props.state ?? 'native';
+    const storedSide = state === 'limitedWithSavedSide';
+    const limited = state === 'limited' || storedSide;
+    const selected = limited ? 'native' : state;
+    const choices = [
+      ['native', 'Both sides native'],
+      ['leftAlt', 'Left side only as Alt'],
+      ['rightAlt', 'Right side only as Alt'],
+      ['bothAlt', 'Both sides as Alt'],
+    ].map(([id, label]) => ({
+      label,
+      selected: id === selected,
+      checked: String(id === selected),
+      disabled: String(limited && (id === 'leftAlt' || id === 'rightAlt')),
+      tabIndex: id === selected ? 0 : -1,
+      focusClass: state === 'leftAlt' && id === selected ? 'option-focused' : '',
+    }));
+    return {
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      choices,
+      limited,
+      storedSide,
+      description: ['option-help', limited && 'option-capability', storedSide && 'option-stored'].filter(Boolean).join(' '),
+    };
+  }
+}
+</script>
+</body>
+</html>

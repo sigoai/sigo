@@ -1,0 +1,55 @@
+{
+  // Relay Worker (ADR-0040): the public data plane. It serves only the Environment WebSockets and the Live Preview
+  // proxy, plus the private `RelayControl` entrypoint bound by sigo-server. The top level is the local and test
+  // configuration with no routes; `env.production` and `env.staging` carry custom domains and origins. Wrangler
+  // environments do not inherit bindings or vars, so each environment repeats them.
+  "name": "sigo-relay",
+  "send_metrics": false,
+  "main": "src/index.ts",
+  "compatibility_date": "2026-02-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Shared Service database, read only: Environment links, webhook route owners, and the API's public signing keys.
+  // apps/server owns the schema and migrations.
+  "d1_databases": [{ "binding": "DB", "database_name": "sigo" }],
+  "durable_objects": {
+    "bindings": [{ "name": "ENVIRONMENT_RELAY", "class_name": "EnvironmentRelay" }],
+  },
+  // These are the tags the production sigo-relay already applied, kept verbatim so its EnvironmentRelay namespace survives.
+  // v2: Relay switched from one DO per Account to one DO per Environment (SIGO-38); old instances held only connections with no data to migrate.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AccountRelay"] },
+    {
+      "tag": "v2",
+      "deleted_classes": ["AccountRelay"],
+      "new_sqlite_classes": ["EnvironmentRelay"],
+    },
+  ],
+  "env": {
+    "production": {
+      "name": "sigo-relay",
+      "routes": [{ "pattern": "relay.sigo.sh", "custom_domain": true }],
+      "vars": {
+        "SIGO_WEB_ORIGIN": "https://sigo.sh",
+        "SIGO_SERVICE_ORIGIN": "https://api.sigo.sh",
+      },
+      "d1_databases": [{ "binding": "DB", "database_name": "sigo" }],
+      "durable_objects": {
+        "bindings": [{ "name": "ENVIRONMENT_RELAY", "class_name": "EnvironmentRelay" }],
+      },
+    },
+    "staging": {
+      "name": "sigo-relay-staging",
+      "routes": [{ "pattern": "relay.staging.sigo.sh", "custom_domain": true }],
+      "vars": {
+        "SIGO_WEB_ORIGIN": "https://staging.sigo.sh",
+        "SIGO_SERVICE_ORIGIN": "https://api.staging.sigo.sh",
+      },
+      "d1_databases": [{ "binding": "DB", "database_name": "sigo-staging" }],
+      "durable_objects": {
+        "bindings": [{ "name": "ENVIRONMENT_RELAY", "class_name": "EnvironmentRelay" }],
+      },
+    },
+  },
+}

@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS Terminal</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-terminal); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+
+  <div style="position: absolute; left: 0; right: 0; top: 0; z-index: 2; padding-top: 54px; background: linear-gradient(var(--surface-terminal) 75%, transparent)">
+    <div style="height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px">
+      <a href="IOSInbox.dc.html" aria-label="Back to Inbox" style="width: 44px; height: 44px; flex: none; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg); display: grid; place-items: center">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
+      </a>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center">
+        <span style="font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap">SIGO-13 wrap-up</span>
+        <span style="font-size: 12px; line-height: 15px; color: var(--fg-subtle)">sigo · sigo-13</span>
+        <span aria-label="Pane 1 of 3" style="display: flex; gap: 4px; padding-top: 3px">
+          <span style="width: 5px; height: 5px; border-radius: 999px; background: var(--fg)"></span>
+          <span style="width: 5px; height: 5px; border-radius: 999px; background: var(--fill-key-active)"></span>
+          <span style="width: 5px; height: 5px; border-radius: 999px; background: var(--fill-key-active)"></span>
+        </span>
+      </div>
+      <div style="height: 44px; flex: none; display: flex; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)">
+        <button type="button" aria-label="Panes in tab: 3, current is left" style="width: 48px; height: 44px; border: 0; background: transparent; display: grid; place-items: center">
+          <span aria-hidden="true" style="position: relative; width: 24px; height: 18px; display: grid; grid-template-columns: 1.2fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px">
+            <span style="grid-row: span 2; border-radius: 3px; background: var(--accent)"></span>
+            <span style="border-radius: 2px; background: var(--fill-key-active)"></span>
+            <span style="border-radius: 2px; background: var(--fill-key-active)"></span>
+            <span style="position: absolute; left: 2px; top: 2px; width: 4px; height: 4px; border-radius: 999px; background: var(--status-attention)"></span>
+          </span>
+        </button>
+        <button type="button" aria-label="More" style="width: 44px; height: 44px; border: 0; background: transparent; color: var(--fg); display: grid; place-items: center">
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg>
+        </button>
+      </div>
+    </div>
+    <div style="display: flex; justify-content: center; align-items: center; gap: 8px; padding: 4px 0 10px">
+      <div role="group" aria-label="View" style="height: 30px; display: flex; padding: 2px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); box-sizing: border-box; flex: none">
+        <span aria-current="page" style="width: 52px; height: 24px; display: grid; place-items: center; border-radius: 999px; background: var(--fill-key); font-size: 12px; font-weight: 600; color: var(--fg)">Terminal</span>
+        <a href="IOSChat.dc.html" style="width: 52px; height: 24px; display: grid; place-items: center; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--fg-muted); text-decoration: none">Chat</a>
+      </div>
+      <sc-if value="{{showPeerNote}}" hint-placeholder-val="{{ true }}">
+        <span style="height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 999px; background: var(--fill-key); font-size: 12px; font-weight: 500; color: var(--fg-muted)">MacBook Pro typed just now</span>
+      </sc-if>
+    </div>
+  </div>
+
+  <sc-if value="{{observing}}" hint-placeholder-val="{{ true }}">
+    <pre aria-label="{{frameLabel}}" style="{{frameStyle}}">SIGO-22 merged into integration branch <span style="color: var(--accent)">5a993123</span>, Standards and Spec reviews ran in parallel
+<span style="color: var(--status-done)">●</span> pnpm check
+  <span style="color: var(--fg-terminal-dim)">lint ✓   types ✓   boundaries ✓   tests 412 passed · 0 fail
+
+</span><span style="color: var(--status-done)">●</span> Subtask status
+  <span style="color: var(--fg-terminal-dim)">SIGO-19  mobile forms     done    merged 9ff0c9f7  2 day</span>
+  <span style="color: var(--fg-terminal-dim)">SIGO-20  mobile overlays  done    merged bdadb3f1  2 day</span>
+  <span style="color: var(--fg-terminal-dim)">SIGO-21  mobile display   done    merged abca62a0  1 day</span>
+  <span style="color: var(--fg-terminal-dim)">SIGO-22  completeness     done    merged 5d1375e7  4 hou</span>
+
+Ready to tick SIGO-13 in the issue tracker for acceptance. Android only verified to the pairing page, 
+observing / take control / input untested on device.
+
+<span style="color: var(--status-attention)">?</span> Mark them as unverified and move to done?
+
+  <span style="color: var(--fg)">❯ 1  Mark as unverified, move to done</span>
+    <span style="color: var(--fg-terminal-dim)">2  Wait for me to finish Android testing</span>
+    <span style="color: var(--fg-terminal-dim)">3  Other reply…</span></pre>
+    <div aria-label="Viewport position: left, 148 columns total" style="{{viewportStyle}}">
+      <span style="display: block; width: 22px; height: 100%; border-radius: 2px; background: var(--accent); opacity: .7"></span>
+    </div>
+  </sc-if>
+  <sc-if value="{{agentFrame}}" hint-placeholder-val="{{ false }}">
+    <pre style="position: absolute; left: 0; right: 0; top: 156px; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre-wrap">  <span style="color: var(--fg-terminal-dim)">SIGO-21  display    done</span>
+  <span style="color: var(--fg-terminal-dim)">SIGO-22  complete   done</span>
+
+Ready to tick SIGO-13 in the issue tracker
+for acceptance. Android only verified to the pairing page, observing
+/ take control / input untested on device.
+
+<span style="color: var(--status-attention)">?</span> Mark them as unverified and move to
+  done?
+
+  <span style="color: var(--fg)">❯ 1  Mark as unverified, move to done</span>
+    <span style="color: var(--fg-terminal-dim)">2  Wait for me to finish Android testing</span>
+    <span style="color: var(--fg-terminal-dim)">3  Other reply…
+
+</span><span style="color: var(--fg-terminal-dim)">⏎ confirm · esc cancel</span></pre>
+  </sc-if>
+  <sc-if value="{{shellFrame}}" hint-placeholder-val="{{ false }}">
+    <!-- Command prompt jump: when the shell reports command positions (e.g. OSC 133), the jumped-to line briefly gets a faint accent highlight -->
+    <pre style="position: absolute; left: 0; right: 0; top: 156px; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre-wrap"><sc-for list="{{shellLines}}" as="l" hint-placeholder-count="12"><span aria-current="{{l.current}}" style="{{l.style}}"><span style="{{l.promptStyle}}">{{l.prompt}}</span>{{l.text}}</span></sc-for></pre>
+  </sc-if>
+
+  <sc-if value="{{showPinch}}" hint-placeholder-val="{{ false }}">
+    <!-- Pinch to resize: local display only; PTY rows and columns change only when this phone holds input (0040) -->
+    <div role="status" style="position: absolute; left: 50%; top: 360px; z-index: 4; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 20px; border-radius: 18px; background: var(--surface-tooltip); color: var(--fg-on-tooltip); box-shadow: var(--elevation-overlay)">
+      <span style="font-size: 22px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums">13 pt</span>
+      <span style="font-size: 12px; line-height: 16px; opacity: .8">This phone only</span>
+    </div>
+  </sc-if>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 32px 12px 30px; background: linear-gradient(transparent, var(--surface-terminal) 26%); display: flex; flex-direction: column; gap: 10px">
+    <sc-if value="{{showToast}}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="align-self: center; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 999px; background: var(--surface-tooltip); color: var(--fg-on-tooltip); font-size: 13px; font-weight: 500; box-shadow: var(--elevation-overlay)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5M12 16.5v.5"></path></svg>
+        This shell did not report command positions
+      </div>
+    </sc-if>
+    <sc-if value="{{showBar}}" hint-placeholder-val="{{ true }}">
+    <!-- One bottom row (decision 0060): key bar + keyboard toggle + compose. The system keyboard types straight into the terminal; long text, paste, images and dictation go through compose (IOSCompose) -->
+    <div style="display: flex; gap: 8px">
+      <div role="toolbar" aria-label="{{toolbarLabel}}" style="flex: 1; min-width: 0; height: 50px; display: flex; flex-direction: column; justify-content: center; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); box-sizing: border-box; padding: 0 6px">
+        <div style="display: flex; align-items: center; justify-content: space-between">
+          <sc-if value="{{showKeysPage1}}" hint-placeholder-val="{{ true }}">
+            <sc-for list="{{keys}}" as="k" hint-placeholder-count="5">
+              <button type="button" onClick="{{k.press}}" style="height: 36px; min-width: 34px; padding: 0 4px; border: 0; border-radius: 8px; background: transparent; color: var(--fg); font-family: 'JetBrains Mono', monospace; font-size: 14px">{{k.glyph}}</button>
+            </sc-for>
+            <button type="button" aria-label="Arrow keys, hold to drag" onClick="{{takeControl}}" style="width: 36px; height: 36px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg); display: grid; place-items: center">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"></path></svg>
+            </button>
+          </sc-if>
+          <sc-if value="{{showKeysPage2}}" hint-placeholder-val="{{ false }}">
+            <!-- Page 2 holds paging and navigation keys: pgup, pgdn, home, end, plus "previous / next command" -->
+            <sc-for list="{{navKeys}}" as="k" hint-placeholder-count="4">
+              <button type="button" style="height: 36px; min-width: 34px; padding: 0 3px; border: 0; border-radius: 8px; background: transparent; color: var(--fg); font-family: 'JetBrains Mono', monospace; font-size: 14px">{{k.glyph}}</button>
+            </sc-for>
+            <button type="button" aria-label="Previous command" aria-disabled="{{promptDisabled}}" style="{{promptKeyStyle}}">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19l4-4-4-4M12 19h7M12 9l4-4 4 4"></path></svg>
+            </button>
+            <button type="button" aria-label="Next command" aria-disabled="{{promptDisabled}}" style="{{promptKeyStyle}}">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4-4-4-4M12 13h7M12 15l4 4 4-4"></path></svg>
+            </button>
+          </sc-if>
+        </div>
+        <div aria-hidden="true" style="display: flex; justify-content: center; gap: 4px; margin-top: -2px">
+          <sc-for list="{{pageDots}}" as="dot" hint-placeholder-count="3"><span style="{{dot.style}}"></span></sc-for>
+        </div>
+      </div>
+      <div style="height: 50px; flex: none; display: flex; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)">
+        <button type="button" aria-label="{{keyboardLabel}}" aria-pressed="{{keyboardPressed}}" onClick="{{takeControl}}" style="{{keyboardBtn}}">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="12" rx="2"></rect><path d="M6 9h1M10 9h1M14 9h1M18 9h0M6 13h12"></path><path d="M10 20.5l2 1.5 2-1.5"></path></svg>
+        </button>
+        <span aria-hidden="true" style="width: 0.5px; margin: 12px 0; background: var(--line-hair)"></span>
+        <a href="IOSCompose.dc.html" aria-label="Compose" style="width: 46px; height: 50px; display: grid; place-items: center; color: var(--fg)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"></path><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L12 14.8 8.5 15.5l.7-3.5z"></path></svg>
+        </a>
+      </div>
+    </div>
+    </sc-if>
+    <sc-if value="{{showInterrupted}}" hint-placeholder-val="{{ false }}">
+    <!-- Interrupted: computer restarted or host process lost; terminal stays on the last frame; status card replaces the input bar -->
+    <section aria-labelledby="interrupted-title" style="display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 20px; background: var(--surface-card); box-shadow: var(--elevation-overlay)">
+      <div style="display: flex; align-items: flex-start; gap: 12px">
+        <span style="width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--fill-key); color: var(--fg-muted); display: grid; place-items: center">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"></path><path d="M6.3 6.8a8 8 0 1 0 11.4 0"></path></svg>
+        </span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+          <h2 id="interrupted-title" style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600">{{interruptedTitle}}</h2>
+          <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle); font-family: inherit">{{interruptedMeta}}</span>
+          <sc-if value="{{noResume}}" hint-placeholder-val="{{ false }}">
+            <span style="font-size: 14px; line-height: 19px; color: var(--fg-muted); padding-top: 4px">No resumable conversation found</span>
+          </sc-if>
+        </span>
+      </div>
+      <sc-if value="{{canResume}}" hint-placeholder-val="{{ true }}">
+        <button type="button" style="height: 50px; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 17px; font-weight: 600">Resume Claude conversation</button>
+        <button type="button" style="height: 50px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 17px; font-weight: 500">Open shell in original directory</button>
+      </sc-if>
+      <sc-if value="{{noResume}}" hint-placeholder-val="{{ false }}">
+        <button type="button" style="height: 50px; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 17px; font-weight: 600">Open shell in original directory</button>
+      </sc-if>
+    </section>
+    </sc-if>
+    <sc-if value="{{showKeyboard}}" hint-placeholder-val="{{ false }}">
+    <!-- System keyboard (drawn for scale only): typing goes straight to the terminal; CJK IME preedit is drawn inline at the terminal cursor -->
+    <div aria-hidden="true" style="margin: 0 -12px -30px; padding: 8px 3px 34px; background: var(--surface-grouped); display: flex; flex-direction: column; gap: 11px">
+      <sc-for list="{{kbRows}}" as="r" hint-placeholder-count="4">
+        <div style="{{r.style}}">
+          <sc-for list="{{r.keys}}" as="k" hint-placeholder-count="10"><span style="{{k.style}}">{{k.label}}</span></sc-for>
+        </div>
+      </sc-for>
+    </div>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"mode":{"editor":"enum","options":["observe","control"],"default":"observe"},"prompt":{"editor":"enum","options":["none","jump","unavailable"],"default":"none"},"interrupted":{"editor":"enum","options":["none","resume","shellOnly"],"default":"none"},"pinch":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const mode = this.state.mode ?? this.props.mode ?? 'observe';
+    const takeControl = () => this.setState({ mode: 'control' });
+    const keys = ['esc', 'ctrl', 'alt', 'tab', '⇧tab'].map((glyph) => ({ glyph, press: takeControl }));
+    // Interrupted: takes priority over other states; terminal stays on the last frame (observed frame dimmed), status card replaces the input bar
+    const interrupted = this.props.interrupted ?? 'none';
+    const down = interrupted !== 'none';
+    // Command jump (prompt): key bar only appears when taking control; when prompt≠none, render as taking control and flip to page 2
+    const prompt = down ? 'none' : (this.props.prompt ?? 'none');
+    const promptOn = prompt !== 'none';
+    const controlling = !down && (mode === 'control' || promptOn);
+    const observing = !controlling;
+    const navKeys = ['pgup', 'pgdn', 'home', 'end'].map((glyph) => ({ glyph }));
+    // Keyboard is up while controlling, except during command jump (navigating with page-2 keys)
+    const keyboardUp = controlling && !promptOn;
+    // Pinch HUD (decision 0061): pinch changes this phone's font size only and writes back to Settings > Look > Font
+    const pinch = !!this.props.pinch;
+    const key = (label, w, alt) => ({ label, style: 'height: 42px; ' + (w ? 'flex: ' + w + ';' : 'flex: 1;') + ' min-width: 0; border-radius: 6px; display: grid; place-items: center; font-size: ' + (label.length > 1 ? 15 : 22) + 'px; color: var(--fg); background: ' + (alt ? 'var(--fill-key-active)' : 'var(--surface-card)') + '; box-shadow: 0 1px 0 var(--line-hair);' });
+    const row = (keys, pad) => ({ keys, style: 'display: flex; gap: 6px; padding: 0 ' + (pad || 0) + 'px;' });
+    const kbRows = [
+      row('qwertyuiop'.split('').map((c) => key(c))),
+      row('asdfghjkl'.split('').map((c) => key(c)), 18),
+      row([key('⇧', 1.4, true), ...'zxcvbnm'.split('').map((c) => key(c)), key('⌫', 1.4, true)]),
+      row([key('123', 1.3, true), key('ABC', 1.1, true), key('space', 5), key('return', 2.2, true)])
+    ];
+    const unavailable = prompt === 'unavailable';
+    const P = '~/repos/sigo (main) ❯ ';
+    // [prompt, command or output, whether this is the jumped-to command]
+    const shellRaw = [
+      ['', 'tests 412 passed · 0 fail'],
+      ['', 'Done in 48.2s'],
+      [P, 'git status --short'],
+      ['', ' M GLOSSARY.md'],
+      ['', ' M docs/design/IOSTerminal.dc.html'],
+      [P, 'git diff --stat', true],
+      ['', ' GLOSSARY.md                    |  6 ++++--'],
+      ['', ' docs/design/IOSTerminal.dc.html | 41 ++++++++++++++++------'],
+      ['', ' 2 files changed, 33 insertions(+), 14 deletions(-)'],
+      [P, 'pnpm design:check'],
+      ['', 'design:check passed'],
+      [P, '']
+    ];
+    const shellLines = shellRaw.map((l) => {
+      const hit = prompt === 'jump' && !!l[2];
+      return { prompt: l[0], text: l[1], current: hit ? 'true' : 'false',
+        promptStyle: 'color: var(--accent);',
+        style: 'display: block; margin: 0 -14px; padding: 0 14px;' + (l[0] ? ' color: var(--fg);' : ' color: var(--fg-terminal-dim);') + (hit ? ' background: var(--accent-dim); box-shadow: inset 2px 0 0 var(--accent);' : '') };
+    });
+    const termFrame = "position: absolute; left: 0; right: 0; top: 156px; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre";
+    const dim = down ? '; opacity: .38; filter: saturate(0)' : '';
+    return {
+      themeClass: theme === 'light' ? 'si-light' : 'si-dark',
+      controlling, observing,
+      showPeerNote: observing && !down,
+      agentFrame: controlling && !promptOn,
+      shellFrame: promptOn, shellLines,
+      frameStyle: termFrame + dim,
+      frameLabel: down ? 'Last terminal frame (interrupted)' : 'Terminal frame',
+      viewportStyle: 'position: absolute; right: 16px; top: 162px; z-index: 2; width: 58px; height: 22px; border-radius: 5px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(16px); box-sizing: border-box; padding: 3px' + dim,
+      showBar: !down,
+      showKeysPage1: !promptOn,
+      showKeysPage2: promptOn,
+      toolbarLabel: promptOn ? 'Terminal keys, page 2 of 3' : 'Terminal keys, page 1 of 3',
+      pageDots: [0, 1, 2].map((i) => ({ style: 'width: 4px; height: 4px; border-radius: 999px; background: ' + (i === (promptOn ? 1 : 0) ? 'var(--fg-muted)' : 'var(--fill-key-active)') + ';' })),
+      // Keyboard toggle: observing = tap to type (first key takes control, 0012); controlling = keyboard up, tap to hide
+      showKeyboard: keyboardUp, kbRows,
+      keyboardLabel: keyboardUp ? 'Hide keyboard' : 'Type in terminal',
+      keyboardPressed: keyboardUp ? 'true' : 'false',
+      keyboardBtn: 'width: 50px; height: 50px; border: 0; border-radius: 999px; display: grid; place-items: center; ' + (keyboardUp ? 'background: var(--fill-key-active); color: var(--accent);' : 'background: transparent; color: var(--fg);'),
+      showPinch: pinch && !down,
+      navKeys,
+      promptDisabled: unavailable ? 'true' : 'false',
+      promptKeyStyle: 'width: 36px; height: 36px; border: 0; border-radius: 999px; background: var(--fill-key); display: grid; place-items: center; color: ' + (unavailable ? 'var(--fg-disabled)' : 'var(--fg)') + ';',
+      showToast: unavailable,
+      showInterrupted: down,
+      canResume: interrupted === 'resume',
+      noResume: interrupted === 'shellOnly',
+      interruptedTitle: 'Interrupted · computer restarted',
+      interruptedMeta: 'Today 09:12 · ~/repos/sigo',
+      keys,
+      takeControl
+    };
+  }
+}
+</script>
+</body>
+</html>

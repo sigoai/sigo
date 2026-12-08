@@ -1,0 +1,138 @@
+<!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
+
+# Desktop · New Task (DeskNewTask)
+
+- Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
+- Source hash: `sha256:c621571b52a8caf4`
+- Page title: Desktop · New Task
+- Group: Desktop / Web
+- Preview size: 1440 × 900
+- Theme: dark / light
+
+## State table
+
+Board attributes (`data-props` in the canvas attribute editor):
+
+| Attribute | Type | Values | Default |
+| --- | --- | --- | --- |
+| `theme` | enum | dark / light | "light" |
+| `platform` | enum | desktop / web | "desktop" |
+| `state` | enum | blank / filled | "filled" |
+
+Manifest records (`docs/design/manifest.json`):
+
+| State | Platform | Implementation | Deviations |
+| --- | --- | --- | --- |
+| state=blank / filled, platform=desktop | desktop | not-started | 0 |
+| state=blank / filled, platform=web | web | not-started | 0 |
+
+State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export/DeskNewTask/`, 2×, not committed):
+
+| State | Theme | File |
+| --- | --- | --- |
+| platform=desktop, state=blank | dark | `DeskNewTask/platform-desktop__state-blank.dark.png` |
+| platform=desktop, state=blank | light | `DeskNewTask/platform-desktop__state-blank.light.png` |
+| platform=desktop, state=filled | dark | `DeskNewTask/platform-desktop__state-filled.dark.png` |
+| platform=desktop, state=filled | light | `DeskNewTask/platform-desktop__state-filled.light.png` |
+| platform=web, state=blank | dark | `DeskNewTask/platform-web__state-blank.dark.png` |
+| platform=web, state=blank | light | `DeskNewTask/platform-web__state-blank.light.png` |
+| platform=web, state=filled | dark | `DeskNewTask/platform-web__state-filled.dark.png` |
+| platform=web, state=filled | light | `DeskNewTask/platform-web__state-filled.light.png` |
+
+## Shared components
+
+- **DeskTaskList** (theme={{theme}}, platform={{platform}}, state=all)
+
+## Token
+
+`--accent`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-thumb`, `--font-sans`, `--label-red`, `--label-teal`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`
+
+## Structure
+
+Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
+
+- component **DeskTaskList**
+- div role=“dialog” aria-label=“New Task”
+  - button aria-label=“Space: Payments” type=“button” title=“Visible to 3 Space members”
+    - “Payments”
+    - svg
+  - svg
+  - “New Task”
+  - button aria-label=“Close” type=“button”
+    - svg
+  - input aria-label=“Title” type=“text” placeholder=“Task title”
+  - div role=“textbox” aria-label=“Description”
+    - each `{{descriptionLines}}` as `d`
+      - if `{{d.isItem}}`
+      - “{{d.text}}”
+  - div role=“group” aria-label=“Properties”
+    - button aria-label=“Status: Planned” type=“button”
+      - svg
+      - “Planned”
+    - button aria-label=“Priority: {{priorityText}}” type=“button”
+      - if `{{hasPriority}}`
+        - svg
+      - if `{{noPriority}}`
+        - svg
+      - “{{priorityText}}”
+    - button aria-label=“Owner: Unassigned” type=“button” “Unassigned”
+    - button aria-label=“Labels: {{labelsText}}” type=“button”
+      - each `{{labels}}` as `l`
+      - if `{{noLabels}}`
+        - svg
+      - “{{labelsText}}”
+    - button aria-label=“Due date” type=“button”
+      - svg
+      - “{{dueText}}”
+    - button aria-label=“More properties: parent Task, blocked by, related” type=“button” title=“Sub-task of…, Blocked by…, Related to…”
+      - svg
+  - button aria-label=“Import GitHub Issue” type=“button” title=“Import GitHub Issue”
+    - svg
+  - label
+    - span role=“switch” aria-label=“Create more” aria-checked=“false”
+    - “Create more”
+  - button type=“button”
+    - “Create Task”
+    - kbd “⌘↵”
+
+## Copy
+
+### Template
+
+- “New Task”
+- “Space: Payments”
+- “Visible to 3 Space members”
+- “Payments”
+- “Close”
+- “Title”
+- “Task title”
+- “Description”
+- “Properties”
+- “Status: Planned”
+- “Planned”
+- “Priority: {{priorityText}}”
+- “Owner: Unassigned”
+- “Unassigned”
+- “Labels: {{labelsText}}”
+- “Due date”
+- “More properties: parent Task, blocked by, related”
+- “Sub-task of…, Blocked by…, Related to…”
+- “Import GitHub Issue”
+- “Create more”
+- “Create Task”
+- “⌘↵”
+
+### Script (default data and state-switched copy)
+
+- “The pay button on the checkout page does not respond to clicks in Safari 17. Customers on Safari cannot complete payment.”
+- “Safari 17: the pay window opens within 300 ms of a click”
+- “Chrome and Firefox behavior unchanged”
+- “VoiceOver reads the button label and price”
+- “Add description... use - [ ] for what done looks like”
+- “Bug, Safari”
+- “Labels”
+- “High”
+- “Priority”
+- “Dec 12”
+- “Due date”
+- “Fix Safari pay click”

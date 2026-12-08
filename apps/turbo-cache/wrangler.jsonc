@@ -1,0 +1,16 @@
+{
+  // turbo remote cache (ADR-0041): the `/v8/artifacts` subset the turbo client uses, stored in R2.
+  // Infrastructure, not part of a Sigo release: deploy by hand with `pnpm --filter @sigo/turbo-cache deploy`.
+  // Secrets `TURBO_WRITE_TOKENS` (CI, read and write) and `TURBO_READ_TOKENS` (local, read only) are set with
+  // `wrangler secret put` and never live in this file.
+  "name": "sigo-turbo-cache",
+  "send_metrics": false,
+  "main": "src/index.ts",
+  "compatibility_date": "2026-02-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "routes": [{ "pattern": "turbo-cache.sigo.sh", "custom_domain": true }],
+  // The bucket expires objects after 30 days (R2 lifecycle rule), so the cache never needs manual pruning.
+  "r2_buckets": [{ "binding": "ARTIFACTS", "bucket_name": "sigo-turbo-cache" }],
+}

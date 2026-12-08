@@ -1,0 +1,22 @@
+{
+  "name": "@sigo/bot-tooling",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sigo/decision-protocol": "workspace:*",
+    "@sigo/sqlite-store": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

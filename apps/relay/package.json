@@ -1,0 +1,32 @@
+{
+  "name": "@sigo/relay-worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./relay": "./src/relay.ts"
+  },
+  "scripts": {
+    "build": "wrangler deploy --env '' --dry-run --outdir dist",
+    "types:check": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sigo/accounts": "workspace:*",
+    "@sigo/cloud-environments": "workspace:*",
+    "@sigo/relay": "workspace:*",
+    "@sigo/sqlite-store": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "jose": "6.2.18",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20260730.1",
+    "@sigo/relay-tunnel": "workspace:*",
+    "@sigo/typescript-config": "workspace:*",
+    "@types/node": "^26.0.0",
+    "miniflare": "4.20260730.0",
+    "vitest": "5.1.1",
+    "wrangler": "4.116.0"
+  }
+}

@@ -1,0 +1,241 @@
+import { CircleX } from "lucide-react";
+import type * as React from "react";
+
+import { AgentMark } from "./agent-mark.tsx";
+import { cn } from "./lib/utils.ts";
+import { SlidingThumb, SlidingThumbGroup } from "./motion/index.ts";
+import { StatusDot, type Status } from "./status-badge.tsx";
+
+/** Card status: the four Inbox groups plus exited process. */
+type PaneCardStatus = Status | "exited";
+
+/** Card body: terminal canvas or chat view (decision 0028; switching replaces body only). */
+type PaneCardView = "terminal" | "chat";
+
+interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
+  /** Status icon; `attention` adds a `status-attention-ring`, `exited` swaps to a red cross and `fg-muted` title. */
+  status: PaneCardStatus;
+  /** Focused card: `surface-card`; unfocused: `surface-card-dim`. Both use `elevation-rest` (no lift on focus) and keep full content opacity. */
+  focused: boolean;
+  title: string;
+  /** Agent running in this pane, as its display label (`claude`, `codex`, ...). Omitted or null: plain terminal, shown with the shell mark. */
+  agent?: string | null | undefined;
+  /** Subtitle `agent · worktree · branch`, `<Device> just typed`, or computer name when offline. Omitted when empty. */
+  meta?: React.ReactNode;
+  /** Computer offline: hollow circle icon, `fg-muted` title, appends ", computer offline" to `aria-label`. Body dimming is handled by outer `data-core="lost"` styles. */
+  offline?: boolean;
+  /** Header right: short status hints such as control state; stays on the same line as title without wrapping. */
+  actions?: React.ReactNode;
+  /** Full-width notice bar below header (`TakeoverBanner`). */
+  notice?: React.ReactNode;
+  /** Footer bar, one of: needs-you reply bar, exited bar, or offline bar. In chat view, request card replaces the reply bar so caller omits it. */
+  footer?: React.ReactNode;
+  /** Header far-right pane menu; also contains the `Terminal | Chat` view toggle. */
+  menu?: React.ReactNode;
+  /** Active body view; defaults to terminal. */
+  view?: PaneCardView | undefined;
+  /** Whether chat history is available; when false, body stays on terminal. */
+  chatAvailable?: boolean;
+  /** Switches between Terminal and Chat views; when provided alongside `chatAvailable`, renders the capsule switch in the header (decision 0055). */
+  onView?: ((view: PaneCardView) => void) | undefined;
+  /** Chat view body, typically `<ChatThread bare />`; replaces terminal body when `view="chat"` and `chatAvailable`. */
+  chat?: React.ReactNode;
+  /** Whether the title bar can be dragged to rearrange panes (hidden when single pane, zoomed, or unsupported computer; Decision 0082). */
+  draggable?: boolean | undefined;
+  /** True while this pane is the active drag source (dims on the canvas stage and suppresses the hover grip). */
+  dragging?: boolean | undefined;
+  /** Pointer-down handler on the title bar header for drag-to-rearrange. */
+  onHeaderPointerDown?: React.PointerEventHandler<HTMLElement> | undefined;
+}
+
+/**
+ * Workbench pane card (PaneCard board, decisions 0021-0027): 10px radius, 1px ring (from shadow token without affecting layout),
+ * focus distinguished by surface only (same `elevation-rest` shadow) without reducing unfocused content opacity; amber outline when needs-you.
+ * Single-line 32px header (aligned with Herdr App): agent mark, title, subtitle, status icon, flex spacer, `actions`, menu.
+ * Narrow cards truncate subtitle before title without wrapping, so the terminal body always receives full height.
+ * Exposes `--pane-card-surface` to the body as the default terminal background so the entire card brightens together on focus (decision 0023).
+ * Static header ink carries `data-chrome-paint`: on the workbench single canvas it is painted by the canvas and hidden in the DOM (SIGO-303), so pass header
+ * `actions` and `menu` with the same marks on their static ink (text, icons) and leave interactive fills (hover, focus, open menu) unmarked.
+ */
+function PaneCard({
+  status,
+  focused,
+  title,
+  agent,
+  meta,
+  offline = false,
+  actions,
+  notice,
+  footer,
+  menu,
+  view,
+  chatAvailable = false,
+  onView,
+  chat,
+  draggable = false,
+  dragging = false,
+  onHeaderPointerDown,
+  className,
+  children,
+  ...props
+}: PaneCardProps) {
+  const showChat = view === "chat" && chatAvailable && chat !== undefined;
+  const showViewSwitch = chatAvailable && onView !== undefined;
+  const exited = status === "exited";
+  const muted = exited || offline;
+  const label = `${title} terminal${exited ? ", process exited" : ""}${offline ? ", computer offline" : ""}`;
+  return (
+    // Spread incoming props first so our data-slot is not overwritten when used as a context-menu trigger (asChild).
+    <section
+      {...props}
+      aria-label={label}
+      data-slot="pane-card"
+      data-focused={focused}
+      data-status={status}
+      data-drag-source={dragging || undefined}
+      className={cn(
+        "relative flex min-h-0 min-w-0 flex-col overflow-hidden text-body text-fg",
+        "rounded-panel",
+        "shadow-rest",
+        focused ? "z-1 bg-surface-card" : "bg-surface-card-dim",
+        status === "attention" && "ring-[1.5px] ring-status-attention-ring",
+        className,
+      )}
+    >
+      <header
+        data-slot="pane-card-head"
+        data-draggable={draggable || undefined}
+        onPointerDown={onHeaderPointerDown}
+        className="relative flex h-8 flex-none items-center gap-2 overflow-hidden border-b border-line-hair pr-2 pl-3.5"
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <AgentMark agent={agent} data-chrome-paint="" />
+          <button
+            type="button"
+            data-slot="pane-title-trigger"
+            aria-pressed={focused}
+            className="flex min-w-0 cursor-default items-baseline gap-2 border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+          >
+            <span
+              data-slot="pane-title"
+              data-chrome-paint=""
+              className={cn(
+                "max-w-full flex-none truncate font-semibold",
+                muted ? "text-fg-muted" : "text-fg",
+              )}
+            >
+              {title}
+            </span>
+            {meta && (
+              // Subtitle yields first: narrow cards truncate subtitle before title.
+              <span
+                data-slot="pane-subtitle"
+                data-chrome-paint=""
+                className="min-w-0 truncate text-fg-subtle"
+              >
+                {meta}
+              </span>
+            )}
+          </button>
+          <PaneStatusIcon status={status} offline={offline} />
+        </span>
+        {(showViewSwitch || actions || menu) && (
+          <div className="flex min-w-0 flex-none items-center gap-1.5">
+            {showViewSwitch && (
+              <SlidingThumbGroup>
+                <div
+                  role="tablist"
+                  aria-label="View"
+                  data-slot="pane-view-switch"
+                  className="relative isolate flex flex-none rounded-capsule bg-fill-regular p-0.5"
+                >
+                  {(
+                    [
+                      ["terminal", "Terminal"],
+                      ["chat", "Chat"],
+                    ] as const
+                  ).map(([kind, text]) => {
+                    const selected = kind === "chat" ? showChat : !showChat;
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => onView(kind)}
+                        className={cn(
+                          "relative h-5.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2.5 text-caption leading-5.5 transition-colors focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
+                          selected ? "font-semibold text-fg" : "text-fg-muted hover:text-fg",
+                        )}
+                      >
+                        {selected && <SlidingThumb />}
+                        <span className="relative z-10">{text}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </SlidingThumbGroup>
+            )}
+            {actions}
+            {menu}
+          </div>
+        )}
+        {draggable && (
+          <span
+            data-slot="pane-drag-grip"
+            role="img"
+            aria-label="Drag to move pane"
+            className="pane-drag-grip"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <circle cx="3.5" cy="8" r="1.2" />
+              <circle cx="8" cy="8" r="1.2" />
+              <circle cx="12.5" cy="8" r="1.2" />
+            </svg>
+          </span>
+        )}
+      </header>
+      {notice}
+      {/* Unmount terminal body instead of display:none when switching to chat: a hidden canvas measures 0x0 and shrinks the PTY size. */}
+      {!showChat && (
+        <div data-slot="pane-card-content" className="min-h-0 flex-1 p-3">
+          {children}
+        </div>
+      )}
+      {showChat && (
+        <div
+          data-slot="pane-card-chat"
+          className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]"
+        >
+          {chat}
+        </div>
+      )}
+      {footer}
+    </section>
+  );
+}
+
+function PaneStatusIcon({ status, offline }: { status: PaneCardStatus; offline: boolean }) {
+  if (status === "exited")
+    return (
+      <CircleX
+        data-slot="pane-exited"
+        data-chrome-paint=""
+        aria-hidden="true"
+        className="size-3 flex-none fill-danger text-surface-ground"
+      />
+    );
+  if (offline)
+    return (
+      <span
+        data-slot="pane-lost"
+        data-chrome-paint=""
+        aria-hidden="true"
+        className="size-2 flex-none rounded-capsule border border-fg-subtle"
+      />
+    );
+  return <StatusDot status={status} />;
+}
+
+export { AgentMark, PaneCard };
+export type { PaneCardProps, PaneCardStatus, PaneCardView };

@@ -1,0 +1,153 @@
+import type { ShortcutId } from "./index.ts";
+import { desktopLayoutCharacter } from "./key-character.ts";
+import type { TerminalFocusKey } from "./terminal-focus.ts";
+
+type WebKey = TerminalFocusKey & { readonly code: string };
+
+export function webClipboardChord(id: ShortcutId, apple: boolean): string | undefined {
+  if (id !== "copy" && id !== "paste") return;
+  const code = id === "copy" ? "KeyC" : "KeyV";
+  return `${apple ? "Meta" : "Ctrl+Shift"}+${code}`;
+}
+
+export interface WebKeyboardHost {
+  readonly browser: "chromium" | "firefox" | "safari" | "other";
+  readonly platform: "macos" | "linux" | "windows" | "other";
+}
+
+/** iPad and iPhone use Apple keybindings while keeping device preferences in their own platform partition. */
+export function isAppleKeyboard(userAgent: string): boolean {
+  return /Mac|iPhone|iPad/.test(userAgent);
+}
+
+export function webKeyboardHost(userAgent: string): WebKeyboardHost {
+  const platform = /Android|iPad|iPhone/.test(userAgent)
+    ? "other"
+    : /Windows/.test(userAgent)
+      ? "windows"
+      : /Macintosh/.test(userAgent)
+        ? "macos"
+        : /Linux/.test(userAgent)
+          ? "linux"
+          : "other";
+  const browser = /Firefox\//.test(userAgent)
+    ? "firefox"
+    : /(?:Chrome|Chromium)\//.test(userAgent)
+      ? "chromium"
+      : /Safari\//.test(userAgent)
+        ? "safari"
+        : "other";
+  return { browser, platform };
+}
+
+const webChords = {
+  "split-right": ["Meta+KeyD", "Ctrl+Shift+KeyO"],
+  "split-down": ["Meta+Shift+KeyD", "Ctrl+Shift+KeyE"],
+  "toggle-pane-zoom": ["Meta+Shift+Enter", "Ctrl+Shift+Enter"],
+  "toggle-files": ["Meta+Shift+KeyE", ""],
+  "next-attention": ["Meta+KeyJ", ""],
+  "terminal-search": ["Meta+KeyF", "Ctrl+Shift+KeyF"],
+} as const satisfies Partial<Record<ShortcutId, readonly [string, string]>>;
+
+export function webShortcutChord(id: ShortcutId, apple: boolean): string | undefined {
+  if (
+    id === "split-right" ||
+    id === "split-down" ||
+    id === "toggle-pane-zoom" ||
+    id === "toggle-files" ||
+    id === "next-attention" ||
+    id === "terminal-search"
+  )
+    return webChords[id][apple ? 0 : 1] || undefined;
+}
+
+export function matchWebShortcut(
+  event: WebKey,
+  apple: boolean,
+  mapped?: string,
+): ShortcutId | undefined {
+  if (event.altKey || event.metaKey !== apple || event.ctrlKey === apple) return undefined;
+  if (event.key === "Enter") return event.shiftKey ? "toggle-pane-zoom" : undefined;
+  const character = desktopLayoutCharacter(event.key);
+  if (!character || !/^[a-z]$/.test(character)) return undefined;
+  if (mapped !== undefined && desktopLayoutCharacter(mapped) !== character) return undefined;
+  const chord = [
+    apple ? "Meta" : "Ctrl",
+    ...(event.shiftKey ? ["Shift"] : []),
+    `Key${character.toUpperCase()}`,
+  ].join("+");
+  return (
+    ["split-right", "split-down", "toggle-files", "next-attention", "terminal-search"] as const
+  ).find((id) => webShortcutChord(id, apple) === chord);
+}
+
+/** When the browser receives these chords, the page neither intercepts them nor forwards them to the PTY. */
+export function isWebHostKey(event: WebKey, apple: boolean, host?: WebKeyboardHost): boolean {
+  const { key, code, ctrlKey, altKey, metaKey, shiftKey } = event;
+  const browser = host?.browser;
+  const pc = host?.platform === "windows" || host?.platform === "linux";
+  if (ctrlKey && !altKey && !metaKey) {
+    if (key === "Tab") return true;
+    if (
+      ["PageUp", "PageDown"].includes(key) &&
+      (!apple || (browser === "firefox" && !shiftKey) || (browser === "chromium" && shiftKey))
+    )
+      return true;
+    if (!shiftKey) {
+      if (browser === "chromium" && key === "F5" && (pc || host?.platform === "macos")) return true;
+      if (pc && (browser === "chromium" || browser === "firefox") && key === "F4") return true;
+      if (browser === "chromium" && pc && code === "KeyE") return true;
+      if (
+        browser === "firefox" &&
+        ((host?.platform === "windows" && code === "KeyE") ||
+          (host?.platform === "linux" && code === "KeyJ"))
+      )
+        return true;
+    }
+  }
+  if (!ctrlKey && !altKey && !metaKey && !shiftKey && ["F11", "F12"].includes(key)) return true;
+  if (
+    key === "F6" &&
+    !ctrlKey &&
+    !altKey &&
+    !metaKey &&
+    !shiftKey &&
+    (browser === "firefox" || (browser === "chromium" && pc))
+  )
+    return true;
+  if (!apple && altKey && !ctrlKey && !metaKey && !shiftKey) {
+    if (["F4", "ArrowLeft", "ArrowRight"].includes(key)) return true;
+    if (pc && (browser === "chromium" || browser === "firefox") && code === "KeyD") return true;
+    if (browser === "firefox" && host?.platform === "linux" && /^Digit[1-9]$/.test(code))
+      return true;
+  }
+  if (apple ? !metaKey || ctrlKey : !ctrlKey || metaKey) return false;
+  if (apple && altKey) {
+    if (shiftKey) return false;
+    if (["KeyI", "KeyJ", "KeyC"].includes(code)) return true;
+    if (browser === "firefox" && ["ArrowUp", "ArrowDown"].includes(code)) return true;
+    return (
+      (browser === "firefox" || browser === "chromium") &&
+      ["ArrowLeft", "ArrowRight", "KeyF"].includes(code)
+    );
+  }
+  if (altKey) return false;
+  if (
+    !shiftKey &&
+    (/^Digit[0-9]$/.test(code) ||
+      key === "0" ||
+      key === "Numpad0" ||
+      code === "KeyK" ||
+      code === "KeyL")
+  )
+    return true;
+  if (browser === "safari" && apple && (shiftKey ? code === "Backslash" : code === "Backquote"))
+    return true;
+  if (!apple && shiftKey && ["KeyI", "KeyJ", "KeyK", "KeyC"].includes(code)) return true;
+  return (
+    /^(?:(?:Numpad)?(?:Add|Subtract|Equal|Minus)|Key[NPTW]|Bracket(?:Left|Right))$/.test(code) ||
+    key === "+" ||
+    key === "-" ||
+    key === "="
+  );
+}

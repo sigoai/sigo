@@ -1,0 +1,29 @@
+import {
+  createRelayControl,
+  handleRelayRequest,
+  isRelayPath,
+  type RelayEnv,
+} from "@sigo/relay-worker/relay";
+import { handleApiRequest, sweepApi, type ApiEnv, type RelayControlPort } from "@sigo/server/api";
+
+export { CloudEnvironmentDO } from "@sigo/server/api";
+export { EnvironmentRelay } from "@sigo/relay-worker/relay";
+
+/**
+ * Self-hosted Service (ADR-0040): the API and Relay roles in one Worker behind one URL. Discovery advertises this
+ * Worker's own origin as `relay` because `SIGO_RELAY_ORIGIN` is never configured here. The API reaches Relay state
+ * in process, so the bundle has no service bindings, not even to itself.
+ */
+type Env = ApiEnv & RelayEnv;
+
+export default {
+  fetch(request, env) {
+    if (isRelayPath(new URL(request.url))) return handleRelayRequest(request, env);
+    const relay: RelayControlPort = createRelayControl(env.ENVIRONMENT_RELAY);
+    return handleApiRequest(request, env, relay);
+  },
+
+  scheduled(_controller, env, context) {
+    context.waitUntil(sweepApi(env));
+  },
+} satisfies ExportedHandler<Env>;

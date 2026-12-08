@@ -1,0 +1,338 @@
+name: CI
+# Two tiers (ADR-0041):
+# - Required tier, every PR and every push to main, Ubuntu only: static, types, rust, test, and the Gallery.
+#   Documentation-only changes in the required tier run formatting and docs checks.
+# - Full tier, nightly, manual, and on PRs labeled `ci:full`: fixture E2E, Desktop E2E, renderer-gpu, and real-core E2E.
+# `ci-ok` gates release. A green code push to main releases to staging, then production (ADR-0040).
+on:
+  pull_request:
+    # `labeled` lets maintainers request full CI on an existing PR.
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  schedule:
+    # Nightly full tier at 03:17 Asia/Shanghai.
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+# A new push to a PR cancels its older run. Runs on main and nightly runs are never cancelled: each main run ends
+# in a release.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # Terminal engine wasm (ADR-0028) uses the release artifact pinned in wasm.json and verifies sha256.
+  SIGO_TERMINAL_VT_PREBUILT: "1"
+  # Sigo turbo remote cache (apps/turbo-cache). PRs from forks and Dependabot get no token and build locally.
+  TURBO_API: ${{ secrets.TURBO_TOKEN != '' && 'https://turbo-cache.sigo.sh' || '' }}
+  TURBO_TEAM: sigo
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.scope.outputs.jobs }}
+      force: ${{ steps.scope.outputs.force }}
+      docs-only: ${{ steps.scope.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A PR checks out its merge commit, whose first parent is the base branch.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node tooling/check/ci-scope.mjs
+  static:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'static')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOCS_CHECK: ${{ needs.plan.outputs.docs-only == 'true' && needs.plan.outputs.force != 'true' }}
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: ${{ env.DOCS_CHECK != 'true' }}
+          playwright-cache: "false"
+      - run: pnpm format:check
+      - if: env.DOCS_CHECK == 'true'
+        run: pnpm exec vitest run tooling/tests/docs.test.mjs
+      # Lint builds the workspace before resolving cross-package imports.
+      - if: env.DOCS_CHECK != 'true'
+        run: |
+          pnpm lint
+          pnpm tokens:check
+          pnpm design:check
+          pnpm db:check
+          pnpm --filter @sigo/mobile bundle:check
+  types:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'types')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      # The root tsc checks tooling imports before Turbo starts the package type checks.
+      - run: pnpm build:test
+      - run: pnpm types:check
+  rust:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'rust')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust-components: rustfmt, clippy
+          playwright-cache: "false"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/terminal-renderer
+      - run: pnpm rust:check
+  test:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'test')
+    runs-on: ubuntu-latest
+    # Browser dependency installation can spend over 15 minutes on apt mirrors.
+    timeout-minutes: 30
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # WebKit is required by @sigo/terminal-view Vitest browser mode (covers Safari event order).
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      # Ubuntu runners have no GPU: the renderer per-frame work gate runs in renderer-gpu (SIGO-358).
+      - run: pnpm test:unit:run
+        env:
+          SIGO_RENDERER_NO_GPU: "1"
+  e2e:
+    # Web E2E against protocol fixtures, sharded so each runner stays near five minutes.
+    # e2e-real-core reruns the Web project against an isolated core in the full tier.
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm build:test
+      - run: pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=web --forbid-only --shard=${{ matrix.shard }}/3
+        env:
+          SIGO_TEST_SOFTWARE_WEBGL: "1"
+      # Failed tests keep a trace under test-results/ (playwright.config.ts); upload it for diagnosis.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: ignore
+  gallery-linux:
+    # Component Gallery Linux screenshot baseline. Pinned to the official Playwright container image
+    # so font packages do not drift across ubuntu-latest runner updates; tag must match @playwright/test.
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'gallery-linux')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # A cold renderer WASM build compiles wasm-bindgen-cli and needs a native linker.
+      - name: Install native build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential
+      - uses: ./.github/actions/setup
+        with:
+          # The image ships its browsers in /ms-playwright.
+          playwright-cache: "false"
+      # Gallery bundles apps/web/src/ui from source; the workspace packages it imports must produce dist first.
+      - run: pnpm turbo run build --filter=@sigo/web^... --filter=@sigo/bots...
+      - name: Verify Playwright container image matches package version
+        run: |
+          version=$(node -p "require('@playwright/test/package.json').version")
+          image=$(sed -n 's/.*playwright:v\([0-9.]*\)-noble.*/\1/p' .github/workflows/ci.yml | head -1)
+          if [ "$version" != "$image" ]; then
+            echo "::error::@playwright/test=$version does not match container image v$image: update container.image and regenerate baselines with pnpm gallery:linux --update-snapshots"
+            exit 1
+          fi
+      - run: pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=web tooling/tests/gallery.spec.ts
+        env:
+          SIGO_GALLERY_SCREENSHOTS: linux
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: gallery-linux-diffs
+          path: test-results/
+          if-no-files-found: ignore
+  renderer-gpu:
+    # Full tier. Renderer per-frame work gate (SIGO-307) on a real GPU. On GPU-less Ubuntu runners Chromium composites
+    # WebGL2 through SwiftShader, blocking the main thread for seconds per 240x70 frame (SIGO-358). macOS runners give
+    # Chromium Metal (WebGPU or ANGLE WebGL2), the same backends as local `pnpm check`.
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'renderer-gpu')
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright install chromium webkit
+      - run: pnpm exec turbo run build --filter=@sigo/terminal-renderer...
+      # The suite fails rather than skips in CI when no backend or only a software rasterizer is available.
+      - run: pnpm exec vitest run --project terminal-renderer packages/terminal-renderer/src/frame-budget.test.ts
+  e2e-real-core:
+    # Full tier. Web project with SIGO_TEST_HC: real-core specs run, fixture-only specs skip themselves.
+    # Sharded by spec file; the guard script fails the shard when any test still skips for a missing isolated core
+    # (SIGO-343). macOS on purpose: frame-by-frame and rendering specs need a real GPU (Metal/WebGPU).
+    # One worker per runner: the hosted runner has 3 vCPUs and a paravirtual GPU, and every test already runs a
+    # browser, an isolated core, and a Companion.
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core')
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright install chromium
+      - run: pnpm build:test
+      - uses: ./.github/actions/setup-herdr-core
+      - name: Run Web specs against the isolated core
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/sigo-real-core-web.json
+          SIGO_TEST_WORKERS: "1"
+        run: |
+          pnpm test:e2e --project=web --forbid-only --reporter=line,json --shard=${{ matrix.shard }}/5
+          node tooling/check/real-core-skips.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-real-core-results-${{ matrix.shard }}
+          path: |
+            test-results/
+            ${{ runner.temp }}/sigo-real-core-web.json
+          if-no-files-found: ignore
+  desktop:
+    # Full tier. Desktop packaging runs the same workflow before it builds (desktop-package.yml).
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'desktop')
+    uses: ./.github/workflows/desktop-e2e.yml
+    with:
+      force: ${{ needs.plan.outputs.force == 'true' }}
+    secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  ci-ok:
+    # The planner and every selected job must succeed. A run cancelled by a newer push reports nothing.
+    if: ${{ !cancelled() }}
+    needs:
+      [plan, static, types, rust, test, e2e, gallery-linux, renderer-gpu, e2e-real-core, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every planned job to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          PLANNED_JOBS: ${{ needs.plan.outputs.jobs }}
+        run: |
+          jq -e --argjson jobs "$PLANNED_JOBS" '
+            . as $results
+            | ($jobs + ["plan"]) as $required
+            | ($required + keys | unique)
+            | map(. as $job
+                | ($results[$job].result // "missing") as $actual
+                | (if $required | index($job) then "success" else "skipped" end) as $expected
+                | select($actual != $expected)
+                | "\($job): \($actual), expected \($expected)")
+            | if length == 0 then true else (join("; ") | error) end' <<< "$RESULTS"
+  release:
+    # Continuous deployment: a green push to main releases to staging, then production (ADR-0040, ADR-0041).
+    # Documentation-only pushes do not release. Set the repository variable RELEASE_PAUSED=true to hold releases.
+    # The explicit `!cancelled()` replaces the implicit `success()`, which would also see the skipped full-tier jobs
+    # behind ci-ok and skip every release; ci-ok's own result is what gates.
+    if: >-
+      ${{ !cancelled() && needs.ci-ok.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.plan.outputs.docs-only != 'true' && vars.RELEASE_PAUSED != 'true' }}
+    needs: [plan, ci-ok]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/release.yml
+    with:
+      sha: ${{ github.sha }}
+    secrets: inherit
+  nightly-report:
+    # A failed nightly opens or updates one `ci-nightly` issue; a green nightly closes it. Releases are not blocked.
+    if: always() && github.event_name == 'schedule'
+    needs: ci-ok
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.ci-ok.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          open=$(gh issue list --label ci-nightly --state open --json number --jq '.[0].number // empty')
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Nightly is green again at $SHA: $RUN_URL"; fi
+            exit 0
+          fi
+          body="Nightly full tier failed at $SHA: $RUN_URL"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh label create ci-nightly --color B60205 --description "Nightly full-tier CI failure" 2>/dev/null || true
+            gh issue create --title "Nightly CI is failing" --label ci-nightly --body "$body"
+          fi

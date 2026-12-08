@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo · Command palette</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="{{rootStyle}}">
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <div role="dialog" aria-label="Command palette" style="position: absolute; left: 50%; top: 120px; width: min(680px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+    <div style="height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 20px; border-bottom: .5px solid var(--line-hair)">
+      <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.5" aria-hidden="true" style="flex: none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
+      <label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search terminals, Projects or commands</label>
+      <input id="cmd" type="text" value="herd" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 20px; line-height: 26px; outline: none">
+      <span style="height: 24px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font-size: 12px; flex: none">All computers</span>
+    </div>
+    <div role="listbox" aria-label="Results" style="padding: 6px 8px 8px; display: flex; flex-direction: column">
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+        <div style="padding: 10px 12px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{g.label}}</div>
+        <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
+          <div role="option" aria-selected="{{r.selected}}" style="{{r.rowStyle}}">
+            <span style="{{r.leadStyle}}">{{r.lead}}</span>
+            <span style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px">
+              <span style="white-space: nowrap; font-weight: 500">{{r.pre}}<span style="color: var(--accent)">{{r.hit}}</span>{{r.post}}</span>
+              <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{r.meta}}</span>
+            </span>
+            <span style="{{r.dotStyle}}"></span>
+            <kbd style="{{r.kbdStyle}}">{{r.kbd}}</kbd>
+          </div>
+        </sc-for>
+      </sc-for>
+    </div>
+    <div style="height: 38px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-top: .5px solid var(--line-hair); font-size: 11px; color: var(--fg-subtle)">
+      <span>↑↓ Select</span>
+      <span>↵ Open</span>
+      <span>⌘↵ Open in right pane</span>
+      <span style="flex: 1"></span>
+      <span>esc Close</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const dark = theme !== 'light';
+    const tile = (k, l) => ({ lead: l, leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + '); color: var(--fg-on-tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + ');' });
+    const icon = (g) => ({ lead: g, leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 13px; color: var(--fg-muted); background: var(--fill-regular);' });
+    const dot = (c) => c ? 'width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: ' + c + ';' : 'display: none;';
+    const kbdS = (k) => k ? 'height: 20px; display: inline-flex; align-items: center; font-family: var(--font-sans); font-size: 11px; color: var(--fg-muted); padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); flex: none;' : 'display: none;';
+    // Row height 40; row radius radius-row (Spotlight-style overlay, decision 0055)
+    const row = (lead, pre, hit, post, meta, c, kbd, sel) => Object.assign({}, lead, {
+      pre, hit, post, meta, kbd: kbd || '', kbdStyle: kbdS(kbd), dotStyle: dot(c), selected: sel ? 'true' : 'false',
+      rowStyle: 'height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: var(--radius-row);' + (sel ? ' background: var(--fill-selected);' : '')
+    });
+    const groups = [
+      { label: 'Terminals', rows: [
+        row(tile('h', 'H'), '', 'SIGO', '-13 wrap-up', 'Waiting for reply · sigo / sigo-13', 'var(--status-attention)', '↵', true),
+        row(tile('h', 'H'), 'zsh — ', 'herd', '-13', 'sigo / sigo-13', '', ''),
+        row(tile('e', 'E'), 'pnpm dev — ', 'herd', 'beat-web', 'edgex-web / security hardening', 'var(--status-active)', '')
+      ]},
+      { label: 'Projects and worktrees', rows: [
+        row(tile('h', 'H'), '', 'herd', 'beat', 'MacBook Pro · 2 worktrees', '', ''),
+        row(tile('h', 'H'), '', 'herd', '-13', 'feat/sigo-13-component-library', '', '')
+      ]},
+      { label: 'Commands', rows: [
+        row(icon('+'), 'In ', 'herd', 'beat · new terminal', '', '', '⌘T'),
+        row(icon('→'), 'Next needs you', '', '', 'Computer slowdown check · 12m', 'var(--status-attention)', '⌘J')
+      ]}
+    ];
+    return {
+      theme, themeClass: dark ? 'sd-dark' : 'sd-light', groups,
+      rootStyle: 'position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 18px; -webkit-font-smoothing: antialiased;'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,76 @@
+import type { SealedWebhookDelivery } from "@sigo/cloud-environments/contract";
+import { WorkerEntrypoint } from "cloudflare:workers";
+
+import type { EnvironmentRelay } from "./environment-relay.ts";
+
+/**
+ * Live Relay state the API may read or change (ADR-0040): online status, link disconnects on unlink and
+ * Account deletion, and the sealed webhook mailbox. Mirrors `RelayControlPort` in `apps/server`; the self-host
+ * Worker checks the two stay in sync at compile time.
+ */
+export function createRelayControl(relays: DurableObjectNamespace<EnvironmentRelay>) {
+  return {
+    environmentStatuses: (ids: string[]) =>
+      Promise.all(ids.map((id) => relays.getByName(id).status())),
+    disconnectLink: (environmentId: string, generation: string) =>
+      relays.getByName(environmentId).disconnectLink(environmentId, generation),
+    enqueueWebhook: (
+      environmentId: string,
+      accountId: string,
+      generation: string,
+      delivery: SealedWebhookDelivery,
+    ) =>
+      relays
+        .getByName(environmentId)
+        .enqueueWebhook(environmentId, accountId, generation, delivery),
+    listPendingWebhooks: (environmentId: string, accountId: string, generation: string) =>
+      relays.getByName(environmentId).listPendingWebhooks(environmentId, accountId, generation),
+    ackWebhook: (
+      environmentId: string,
+      accountId: string,
+      generation: string,
+      deliveryId: string,
+    ) =>
+      relays.getByName(environmentId).ackWebhook(environmentId, accountId, generation, deliveryId),
+    queuedWebhookCount: (environmentId: string, accountId: string) =>
+      relays.getByName(environmentId).queuedWebhookCount(environmentId, accountId),
+  };
+}
+
+/** Private entrypoint bound by `sigo-server` as `RELAY_CONTROL`; it has no public route. */
+export class RelayControl extends WorkerEntrypoint<{
+  ENVIRONMENT_RELAY: DurableObjectNamespace<EnvironmentRelay>;
+}> {
+  #control() {
+    return createRelayControl(this.env.ENVIRONMENT_RELAY);
+  }
+
+  environmentStatuses(ids: string[]) {
+    return this.#control().environmentStatuses(ids);
+  }
+
+  disconnectLink(environmentId: string, generation: string) {
+    return this.#control().disconnectLink(environmentId, generation);
+  }
+
+  enqueueWebhook(
+    environmentId: string,
+    accountId: string,
+    generation: string,
+    delivery: SealedWebhookDelivery,
+  ) {
+    return this.#control().enqueueWebhook(environmentId, accountId, generation, delivery);
+  }
+
+  listPendingWebhooks(environmentId: string, accountId: string, generation: string) {
+    return this.#control().listPendingWebhooks(environmentId, accountId, generation);
+  }
+
+  ackWebhook(environmentId: string, accountId: string, generation: string, deliveryId: string) {
+    return this.#control().ackWebhook(environmentId, accountId, generation, deliveryId);
+  }
+
+  queuedWebhookCount(environmentId: string, accountId: string) {
+    return this.#control().queuedWebhookCount(environmentId, accountId);
+  }
+}

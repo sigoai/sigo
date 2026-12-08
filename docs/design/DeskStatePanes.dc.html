@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo · Pane error states</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" focus="claude" panes="{{panes}}" offline-machine="{{offlineMachine}}" offline-for="unreachable for 3 min" hint-size="100%,900px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["web","desktop"],"default":"web"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const platform = this.props.platform ?? 'web';
+    // Unreachable computers only appear on Web; desktop connects only to the local core, and disconnects use the DeskStateCoreLost banner
+    const web = platform === 'web';
+
+    // Another device just typed here: the PTY lays out at the other device’s 46 columns, with margins on both sides locally
+    const claudeLines = [
+      [['About to tick SIGO-13 in the issue tracker']],
+      [['acceptance. Android verified only up to the pairing page, observing']],
+      [['/ take control / input not tested on a real device.']],
+      [],
+      [['?', 'attention'], [' record them as ‘unverified items’ and move on']],
+      [['  done?']],
+      [],
+      [['    1  Record as unverified, move to done', 'dim']],
+      [['  ❯ 2  Wait for me to finish testing on Android', 'fg']],
+      [['    3  Other reply…', 'dim']]
+    ];
+    // Process exited: keep last frame
+    const testLines = [
+      [['Running 24 tests using 4 workers', 'dim']],
+      [['  '], ['✓', 'done'], [' pairing › invite once only']],
+      [['  '], ['✓', 'done'], [' observe › keeps PTY size']],
+      [['  '], ['✘', 'destructive'], [' takeover › generation race']],
+      [['1 failed', 'destructive'], [' · 23 passed (41s)']]
+    ];
+    const metricsLines = [
+      [['●', 'done'], [' go test ./metrics/...']],
+      [['  ok   metrics/collector  0.42s', 'dim']],
+      [['  ok   metrics/export     1.08s', 'dim']],
+      [['●', 'active'], [' Adding pagination params to /v1/metrics…']]
+    ];
+    const panes = [
+      { id: 'claude', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · feat/sigo-13', status: 'attention', chatAvailable: true, span: true,
+        lines: claudeLines, footer: 'Waiting for reply · 4 min',
+        note: 'iPhone just typed', ptySize: '46×31', fitCols: 46,
+        notice: { title: 'iPhone 17 Pro just typed in this terminal', missed: 'y', body: 'The view now lays out at the other device’s size; type here to switch back to this computer’s size.' } },
+      { id: 'test', title: 'pnpm test:e2e', meta: 'sigo-13', status: 'exited', chatAvailable: false, span: false,
+        lines: testLines, exit: 'Process exited · code 1 · 2 min ago' },
+      { id: 'metrics', title: 'Metrics API', meta: 'claude · service-api · vps-tokyo', status: web ? 'idle' : 'active', chatAvailable: true, span: false,
+        lines: metricsLines, offline: web ? 'vps-tokyo unreachable for 3 min · this is the view from before it went offline; the agent keeps running' : '' }
+    ];
+    return {
+      theme: this.props.theme ?? 'dark',
+      platform, panes,
+      offlineMachine: web ? 'vps-tokyo' : ''
+    };
+  }
+}
+</script>
+</body>
+</html>

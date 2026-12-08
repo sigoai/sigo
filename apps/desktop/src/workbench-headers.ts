@@ -1,0 +1,58 @@
+import { relaySocketUrl } from "@sigo/relay/contract";
+
+const BASE_POLICY =
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'";
+
+/**
+ * Security headers included on every desktop workbench protocol (`sigo-local://workbench/`) response:
+ * pages, static files, denials, and local API responses. Matches what the local private listener
+ * previously served (ADR-0011).
+ */
+export const WORKBENCH_HEADERS: Readonly<Record<string, string>> = {
+  "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": BASE_POLICY,
+};
+
+/**
+ * Cross-origin isolation (ADR-0028): the terminal screen is shared via SharedArrayBuffer between
+ * the parser worker and renderer, so the page must be crossOriginIsolated. Same values as the
+ * Companion loopback page and hosted Web (unified require-corp, SIGO-295); CSP only allows
+ * same-origin resources, so require-corp does not block any existing loads.
+ */
+export const CROSS_ORIGIN_ISOLATION_HEADERS: Readonly<Record<string, string>> = {
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Embedder-Policy": "require-corp",
+  "Cross-Origin-Resource-Policy": "same-origin",
+};
+
+/**
+ * Loopback WebSocket source for the data channel (SIGO-289): when Companion is not managed by
+ * Desktop (started from CLI or in dev mode), the page's data channel worker connects directly
+ * to its local listener `ws://127.0.0.1:<port>/api/terminal/records`. The port changes when
+ * Companion restarts, so allow by host; the main process injects the Local owner cookie during
+ * the handshake so the page never sees it (see `terminal-records.ts`).
+ */
+export const RECORDS_CONNECT_SOURCE = "ws://127.0.0.1:*";
+
+/**
+ * Security headers for workbench pages and static files (including worker scripts): cross-origin
+ * isolated; `connect-src` allows the loopback WebSocket for the data channel, and when the Account
+ * Service's Relay origin is known (read from its discovery document, ADR-0040), also allows that
+ * Relay WebSocket source (`wss://` or `ws://` for local dev, SIGO-167: the renderer connects to other
+ * Environments under the Account via Relay directly); Account API calls remain proxied by the main
+ * process, so https fetch is not allowed.
+ */
+export function workbenchHeaders(relay: URL | undefined): Readonly<Record<string, string>> {
+  const source = relay ? ` ${relayConnectSource(relay)}` : "";
+  return {
+    ...WORKBENCH_HEADERS,
+    ...CROSS_ORIGIN_ISOLATION_HEADERS,
+    "Content-Security-Policy": `${BASE_POLICY}; connect-src 'self' ${RECORDS_CONNECT_SOURCE}${source};`,
+  };
+}
+
+/** WebSocket source for a Relay origin (`wss://<host>`, or `ws://` for local dev), used in `connect-src`. */
+export function relayConnectSource(relay: URL): string {
+  const socket = relaySocketUrl(relay, "/");
+  return `${socket.protocol}//${socket.host}`;
+}

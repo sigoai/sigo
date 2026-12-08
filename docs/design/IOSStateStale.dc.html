@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS Stale request</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--surface-glass:rgba(38,38,42,.66);--line-glass:rgba(255,255,255,.16);--line-glass-highlight:rgba(255,255,255,.08);--fill-key:rgba(255,255,255,.1);--accent:#8B93FF;--fg-on-accent:#0B0B0D;--status-done:#30D158;--status-done-dim:rgba(48,209,88,.16)}
+.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFF;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--surface-glass:rgba(250,250,252,.78);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--fill-key:rgba(0,0,0,.06);--accent:#4F57D9;--fg-on-accent:#FFF;--status-done:#248A3D;--status-done-dim:rgba(36,138,61,.12)}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <div style="height: 54px"></div>
+  <div style="height: 52px; display: flex; align-items: center; padding: 0 16px">
+    <a href="IOSInbox.dc.html" aria-label="Back to Inbox" style="width: 44px; height: 44px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg); display: grid; place-items: center">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
+    </a>
+  </div>
+
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 40px 28px 28px; text-align: center">
+    <span style="width: 64px; height: 64px; border-radius: 999px; background: var(--status-done-dim); display: grid; place-items: center; color: var(--status-done)">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>
+    </span>
+    <h1 style="margin: 0; font-size: 24px; line-height: 30px; font-weight: 700">Stale request</h1>
+    <p style="margin: 0; font-size: 15px; line-height: 21px; color: var(--fg-muted)">Someone replied on MacBook Pro after this notification was sent. To avoid running it twice, replies are no longer offered here.</p>
+  </div>
+
+  <section style="margin: 0 16px; border-radius: 22px; background: var(--surface-card); overflow: hidden">
+    <div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 4px">
+      <span style="font-size: 13px; color: var(--fg-subtle)">Request · 18 min ago</span>
+      <span style="font-size: 15px; line-height: 21px">Mark Android observing, take control and input as unverified, and move to done?</span>
+    </div>
+    <div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; border-top: 0.5px solid var(--line-hair)">
+      <span style="font-size: 13px; color: var(--fg-subtle)">Replied · MacBook Pro · 6 min ago</span>
+      <span style="font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 20px">2  Wait for me to finish Android testing</span>
+    </div>
+    <div style="padding: 14px 16px; display: flex; align-items: center; gap: 8px; border-top: 0.5px solid var(--line-hair)">
+      <span style="width: 8px; height: 8px; border-radius: 999px; border: 1.5px solid var(--fg-subtle); box-sizing: border-box"></span>
+      <span style="flex: 1; font-size: 15px">agent is idle now</span>
+      <span style="font-size: 13px; color: var(--fg-subtle)">sigo · sigo-13</span>
+    </div>
+  </section>
+
+  <div style="position: absolute; left: 16px; right: 16px; bottom: 34px; display: flex; flex-direction: column; gap: 8px">
+    <a href="IOSTerminal.dc.html" style="height: 52px; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); display: grid; place-items: center; text-decoration: none; font-size: 17px; font-weight: 600">Open terminal to see latest frame</a>
+    <a href="IOSInbox.dc.html" style="height: 52px; border-radius: 999px; background: var(--fill-key); color: var(--fg); display: grid; place-items: center; text-decoration: none; font-size: 17px; font-weight: 600">Back to Inbox</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 't-light' : 't-dark' };
+  }
+}
+</script>
+</body>
+</html>

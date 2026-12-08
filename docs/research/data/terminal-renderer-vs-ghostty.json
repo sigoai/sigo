@@ -1,0 +1,514 @@
+{
+  "ticket": "SIGO-318",
+  "measuredAt": "2026-12-03",
+  "env": {
+    "machine": "Mac14,6",
+    "chip": "Apple M2 Max",
+    "os": "macOS 27.2.1 (26B131)",
+    "hcVersion": "hc 0.1.23",
+    "ghosttyVersion": "1.4.0",
+    "electronVersion": "45.4.1",
+    "sigoCommit": "7b41546b",
+    "font": "JetBrains Mono 14",
+    "windowPt": {
+      "width": 1200,
+      "height": 800
+    },
+    "displays": {
+      "hz120": "Built-in Retina Display (2x, ProMotion 120Hz)",
+      "hz60": "DELL U2414H (1x, 60Hz)"
+    }
+  },
+  "keyToPixel": {
+    "ghostty-120hz": {
+      "meta": {
+        "terminal": "ghostty",
+        "appVersion": "1.4.0",
+        "refreshHz": 120,
+        "display": "Built-in Retina Display",
+        "window": {
+          "width": 1200,
+          "height": 800
+        },
+        "font": "JetBrains Mono 14",
+        "command": "node tooling/bench/key-to-pixel/cli.ts run --terminal ghostty --pid 54096 --font 'JetBrains Mono 14' --samples 120 --roi 16,30,1168,750 --output .scratch/terminal-compare/key-to-pixel/runs/ghostty-120hz.json",
+        "startedAt": "2026-12-03T15:12:33.149Z"
+      },
+      "hit": 120,
+      "misses": 0,
+      "unstable": 0,
+      "p50": 31.28,
+      "p95": 47.12,
+      "p99": 51.2,
+      "min": 18.49,
+      "max": 51.38,
+      "mean": 33.58
+    },
+    "sigo-120hz": {
+      "meta": {
+        "terminal": "sigo",
+        "appVersion": "git 7b41546b",
+        "refreshHz": 120,
+        "display": "Built-in Retina Display",
+        "window": {
+          "width": 1200,
+          "height": 800
+        },
+        "font": "JetBrains Mono 14",
+        "command": "node tooling/bench/key-to-pixel/cli.ts run --terminal sigo --pid 74522 --font 'JetBrains Mono 14' --samples 120 --roi 274,86,916,676 --output .scratch/terminal-compare/key-to-pixel/runs/sigo-120hz.json",
+        "startedAt": "2026-12-03T15:21:06.119Z"
+      },
+      "hit": 120,
+      "misses": 0,
+      "unstable": 0,
+      "p50": 30.82,
+      "p95": 39.6,
+      "p99": 40.81,
+      "min": 23.21,
+      "max": 43.7,
+      "mean": 31.31
+    },
+    "ghostty-60hz": {
+      "meta": {
+        "terminal": "ghostty",
+        "appVersion": "1.4.0",
+        "refreshHz": 60,
+        "display": "DELL U2414H",
+        "window": {
+          "width": 1200,
+          "height": 800
+        },
+        "font": "JetBrains Mono 14",
+        "command": "node tooling/bench/key-to-pixel/cli.ts run --terminal ghostty --pid 54096 --font 'JetBrains Mono 14' --samples 120 --roi 16,30,1168,750 --output .scratch/terminal-compare/key-to-pixel/runs/ghostty-60hz.json",
+        "startedAt": "2026-12-03T15:14:10.443Z"
+      },
+      "hit": 120,
+      "misses": 0,
+      "unstable": 0,
+      "p50": 40.92,
+      "p95": 47.98,
+      "p99": 56.97,
+      "min": 27.86,
+      "max": 72.74,
+      "mean": 40.1
+    },
+    "sigo-60hz": {
+      "meta": {
+        "terminal": "sigo",
+        "appVersion": "git 7b41546b",
+        "refreshHz": 60,
+        "display": "DELL U2414H",
+        "window": {
+          "width": 1200,
+          "height": 800
+        },
+        "font": "JetBrains Mono 14",
+        "command": "node tooling/bench/key-to-pixel/cli.ts run --terminal sigo --pid 74522 --font 'JetBrains Mono 14' --samples 120 --roi 274,86,916,676 --output .scratch/terminal-compare/key-to-pixel/runs/sigo-60hz.json",
+        "startedAt": "2026-12-03T15:22:43.646Z"
+      },
+      "hit": 120,
+      "misses": 0,
+      "unstable": 0,
+      "p50": 57.23,
+      "p95": 63.69,
+      "p99": 64.92,
+      "min": 41.51,
+      "max": 76.59,
+      "mean": 54.85
+    },
+    "ghostty-multipane-60hz": {
+      "meta": {
+        "terminal": "ghostty-multipane",
+        "appVersion": "1.4.0",
+        "refreshHz": 60,
+        "display": "DELL U2414H",
+        "window": {
+          "width": 1200,
+          "height": 800
+        },
+        "font": "JetBrains Mono 14",
+        "command": "node tooling/bench/key-to-pixel/cli.ts run --terminal ghostty-multipane --pid 62049 --font 'JetBrains Mono 14' --samples 120 --roi 20,450,1160,320 --output .scratch/terminal-compare/key-to-pixel/runs/ghostty-multipane-60hz.json",
+        "startedAt": "2026-12-03T15:19:27.869Z"
+      },
+      "hit": 120,
+      "misses": 0,
+      "unstable": 0,
+      "p50": 256.33,
+      "p95": 278.94,
+      "p99": 294.13,
+      "min": 42.88,
+      "max": 297.62,
+      "mean": 170.04
+    },
+    "sigo-multipane-60hz": {
+      "meta": {
+        "terminal": "sigo-multipane",
+        "appVersion": "git 7b41546b",
+        "refreshHz": 60,
+        "display": "DELL U2414H",
+        "window": {
+          "width": 1200,
+          "height": 800
+        },
+        "font": "JetBrains Mono 14",
+        "command": "node tooling/bench/key-to-pixel/cli.ts run --terminal sigo-multipane --pid 74522 --font 'JetBrains Mono 14' --samples 120 --roi 272,446,920,318 --app-version 'git 7b41546b' --output .scratch/terminal-compare/key-to-pixel/runs/sigo-multipane-60hz.json",
+        "startedAt": "2026-12-03T15:38:46.232Z"
+      },
+      "hit": 120,
+      "misses": 0,
+      "unstable": 0,
+      "p50": 218.26,
+      "p95": 238.21,
+      "p99": 246.38,
+      "min": 192.94,
+      "max": 271.24,
+      "mean": 218.98
+    }
+  },
+  "throughput": {
+    "ghostty-seq": {
+      "meta": {
+        "terminal": "ghostty",
+        "payload": "seq",
+        "payloadBytes": 14888897,
+        "appVersion": "1.4.0",
+        "refreshHz": 120,
+        "display": "Built-in Retina Display",
+        "window": {
+          "width": 1200,
+          "height": 800
+        },
+        "command": "sh /tmp/sigo-cmp-mx7ojmwcm1kv/payloads/run-seq.sh",
+        "startedAt": "2026-12-03T15:16:37.397Z"
+      },
+      "runs": [17868.46, 17893.42, 17951.85, 18310.03, 17849.69],
+      "ptyDoneMs": [17752.78, 17780.99, 17849.09, 18202.25, 17728.57],
+      "screenMedianMs": 17893.42,
+      "screenMinMs": 17849.69,
+      "screenMaxMs": 18310.03,
+      "screenMeanMs": 17974.69,
+      "medianMiBPerSec": 0.79,
+      "ptyMedianMs": 17780.99,
+      "cpu": {
+        "root": {
+          "mean": 130.56,
+          "peak": 185.8
+        },
+        "total": {
+          "mean": 186.72,
+          "peak": 263.6
+        },
+        "renderer": {
+          "mean": 0,
+          "peak": 0
+        },
+        "gpu": {
+          "mean": 0,
+          "peak": 0
+        }
+      }
+    },
+    "ghostty-cjk": {
+      "meta": {
+        "terminal": "ghostty",
+        "payload": "cjk",
+        "payloadBytes": 52428885,
+        "appVersion": "1.4.0",
+        "refreshHz": 120,
+        "display": "Built-in Retina Display",
+        "window": {
+          "width": 1200,
+          "height": 800
+        },
+        "command": "sh /tmp/sigo-cmp-mx7ojmwcm1kv/payloads/run-cjk.sh",
+        "startedAt": "2026-12-03T15:17:22.858Z"
+      },
+      "runs": [1067.35, 1063.66, 1062.8, 1078.85, 1076.26],
+      "ptyDoneMs": [947.39, 942.63, 952.35, 943.11, 960.77],
+      "screenMedianMs": 1067.35,
+      "screenMinMs": 1062.8,
+      "screenMaxMs": 1078.85,
+      "screenMeanMs": 1069.78,
+      "medianMiBPerSec": 46.84,
+      "ptyMedianMs": 947.39,
+      "cpu": {
+        "root": {
+          "mean": 29.18,
+          "peak": 221
+        },
+        "total": {
+          "mean": 38.48,
+          "peak": 294.8
+        },
+        "renderer": {
+          "mean": 0,
+          "peak": 0
+        },
+        "gpu": {
+          "mean": 0,
+          "peak": 0
+        }
+      }
+    },
+    "sigo-seq": {
+      "meta": {
+        "terminal": "sigo",
+        "payload": "seq",
+        "payloadBytes": 14888897,
+        "appVersion": "git 7b41546b",
+        "refreshHz": 120,
+        "display": "Built-in Retina Display",
+        "window": {
+          "width": 1200,
+          "height": 800
+        },
+        "command": "sh /tmp/sigo-cmp-mx7ojmwcm1kv/payloads/run-seq.sh",
+        "startedAt": "2026-12-03T15:24:25.903Z"
+      },
+      "runs": [14996.22, 15306.2, 14879.94, 14814.18, 15047.08],
+      "ptyDoneMs": [14875.02, 15187.8, 14770.89, 14693.47, 14925.92],
+      "screenMedianMs": 14996.22,
+      "screenMinMs": 14814.18,
+      "screenMaxMs": 15306.2,
+      "screenMeanMs": 15008.72,
+      "medianMiBPerSec": 0.95,
+      "ptyMedianMs": 14875.02,
+      "cpu": {
+        "root": {
+          "mean": 1.5,
+          "peak": 11.7
+        },
+        "total": {
+          "mean": 382.76,
+          "peak": 452.8
+        },
+        "renderer": {
+          "mean": 246.85,
+          "peak": 299.4
+        },
+        "gpu": {
+          "mean": 20.67,
+          "peak": 25.1
+        }
+      }
+    },
+    "sigo-cjk": {
+      "meta": {
+        "terminal": "sigo",
+        "payload": "cjk",
+        "payloadBytes": 52428885,
+        "appVersion": "git 7b41546b",
+        "refreshHz": 120,
+        "display": "Built-in Retina Display",
+        "window": {
+          "width": 1200,
+          "height": 800
+        },
+        "command": "sh /tmp/sigo-cmp-mx7ojmwcm1kv/payloads/run-cjk.sh",
+        "startedAt": "2026-12-03T15:24:45.128Z"
+      },
+      "runs": [1312.9, 1352.48, 1340.64, 1311.7, 1335.41],
+      "ptyDoneMs": [1188.15, 1242.08, 1224.03, 1185.31, 1220.66],
+      "screenMedianMs": 1335.41,
+      "screenMinMs": 1311.7,
+      "screenMaxMs": 1352.48,
+      "screenMeanMs": 1330.63,
+      "medianMiBPerSec": 37.44,
+      "ptyMedianMs": 1220.66,
+      "cpu": {
+        "root": {
+          "mean": 3.94,
+          "peak": 11.2
+        },
+        "total": {
+          "mean": 192.62,
+          "peak": 478.8
+        },
+        "renderer": {
+          "mean": 120.71,
+          "peak": 308.1
+        },
+        "gpu": {
+          "mean": 11.43,
+          "peak": 24.8
+        }
+      }
+    }
+  },
+  "cpuDuringKeyToPixel": {
+    "ghostty-k2p-120hz": {
+      "root": {
+        "mean": 0.36,
+        "peak": 8.3
+      },
+      "total": {
+        "mean": 0.36,
+        "peak": 8.3
+      },
+      "renderer": {
+        "mean": 0,
+        "peak": 0
+      },
+      "gpu": {
+        "mean": 0,
+        "peak": 0
+      }
+    },
+    "ghostty-k2p-60hz": {
+      "root": {
+        "mean": 1.16,
+        "peak": 3
+      },
+      "total": {
+        "mean": 1.16,
+        "peak": 3
+      },
+      "renderer": {
+        "mean": 0,
+        "peak": 0
+      },
+      "gpu": {
+        "mean": 0,
+        "peak": 0
+      }
+    },
+    "ghostty-multipane-60hz": {
+      "root": {
+        "mean": 556.28,
+        "peak": 571.5
+      },
+      "total": {
+        "mean": 664.97,
+        "peak": 688.3
+      },
+      "renderer": {
+        "mean": 0,
+        "peak": 0
+      },
+      "gpu": {
+        "mean": 0,
+        "peak": 0
+      }
+    },
+    "sigo-k2p-120hz": {
+      "root": {
+        "mean": 0.72,
+        "peak": 11.7
+      },
+      "total": {
+        "mean": 4.22,
+        "peak": 24.6
+      },
+      "renderer": {
+        "mean": 2.49,
+        "peak": 16.8
+      },
+      "gpu": {
+        "mean": 0.83,
+        "peak": 4
+      }
+    },
+    "sigo-k2p-60hz": {
+      "root": {
+        "mean": 0.58,
+        "peak": 2.1
+      },
+      "total": {
+        "mean": 2.92,
+        "peak": 18.7
+      },
+      "renderer": {
+        "mean": 1.86,
+        "peak": 16
+      },
+      "gpu": {
+        "mean": 0.38,
+        "peak": 1.2
+      }
+    },
+    "sigo-multipane-60hz": {
+      "root": {
+        "mean": 1.08,
+        "peak": 2.8
+      },
+      "total": {
+        "mean": 402.06,
+        "peak": 425.2
+      },
+      "renderer": {
+        "mean": 247.27,
+        "peak": 274.2
+      },
+      "gpu": {
+        "mean": 12.87,
+        "peak": 15.5
+      }
+    }
+  },
+  "stageBreakdown": {
+    "parseWorkerVt": {
+      "seqMs": 115.2,
+      "seqMiBPerSec": 123.25,
+      "seqSliceParseP50Ms": 0.46,
+      "seqSlicePublishP50Ms": 0.03,
+      "cjkMs": 336.18,
+      "cjkMiBPerSec": 148.73,
+      "cjkSliceParseP50Ms": 0.38,
+      "cjkSlicePublishP50Ms": 0.04,
+      "sameWorker4FloodPlus1EchoP50Ms": 1.64,
+      "sameWorker4FloodPlus1EchoP95Ms": 1.71
+    },
+    "herdrCoreIsolated": {
+      "noViewerSeqMs": 15010.4,
+      "noViewerCjkMs": 812,
+      "rawSeqToDevNullMs": 369.7,
+      "rawCatCjkToDevNullMs": 12.2,
+      "attachEchoIdleP50Ms": 0.93,
+      "attachEchoIdleP95Ms": 1.63,
+      "attachEcho4FloodsNoViewerP50Ms": 111.01,
+      "attachEcho4FloodsNoViewerP95Ms": 112.01,
+      "attachEcho4FloodsWith4AttachP50Ms": 109.39,
+      "attachEcho4FloodsWith4AttachP95Ms": 123.26
+    },
+    "sigoElectron120Hz": {
+      "keydownToGpuSubmitP50Ms": 7.47,
+      "keydownToGpuSubmitP95Ms": 12.36,
+      "gpuWorkP50Ms": 2.47,
+      "gpuWorkP95Ms": 3.89,
+      "keydownToGpuDoneP50Ms": 10.32,
+      "keydownToGpuDoneP95Ms": 15.47,
+      "fivePaneRafP50Ms": 8.33,
+      "fivePaneRafP95Ms": 9.1,
+      "fivePaneGpuWorkP50Ms": 2.14,
+      "fivePaneGpuWorkP95Ms": 2.72
+    },
+    "sigoElectron60Hz": {
+      "keydownToGpuSubmitP50Ms": 8.78,
+      "keydownToGpuSubmitP95Ms": 12.72,
+      "gpuWorkP50Ms": 1.79,
+      "gpuWorkP95Ms": 2.2,
+      "keydownToGpuDoneP50Ms": 10.74,
+      "keydownToGpuDoneP95Ms": 14.72,
+      "keydownToNextRafP50Ms": 24.68,
+      "fivePaneRafP50Ms": 16.67,
+      "fivePaneRafP95Ms": 17.19,
+      "fivePaneGpuWorkP50Ms": 1.35,
+      "fivePaneGpuWorkP95Ms": 2.45
+    },
+    "terminalRendererMicrobenchChromium": {
+      "gpuStreamingLarge2xFrameP50Ms": 5.67,
+      "gpuStreamingLarge2xFrameP95Ms": 7.11,
+      "gpuStreamingLarge2xFrameP99Ms": 11.39,
+      "gpuStreamingLarge2xCpuP50Ms": 1.71,
+      "gpuStreamingLarge2xCpuP95Ms": 1.87,
+      "gpuStreamingFourBatchP50Ms": 10.1,
+      "gpuStreamingFourBatchP95Ms": 13.17,
+      "gpuStreamingFourBatchP99Ms": 35.43,
+      "gpuStreamingFourMainThreadCpuP50Ms": 9.48,
+      "gpuStreamingFourMainThreadCpuP95Ms": 12.48,
+      "gpuStreamingFourMainThreadCpuP99Ms": 34.69,
+      "gpuEchoP50Ms": 2.38,
+      "gpuEchoP95Ms": 2.99
+    }
+  }
+}

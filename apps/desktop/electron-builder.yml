@@ -1,0 +1,27 @@
+appId: sh.sigo.desktop
+productName: Sigo
+directories:
+  output: ../../.scratch/desktop-package
+files:
+  - dist/**/*
+  # Include only compiled artifacts and package metadata for workspace dependencies, excluding source, caches, and local config.
+  - "!**/node_modules/@sigo/*/!(dist|package.json|LICENSE*|node_modules){,/**}"
+  # quickjs-wasi ships unused WebAssembly extensions with a .so suffix that trigger electron-builder smartUnpack into app.asar.unpacked.
+  - "!**/node_modules/quickjs-wasi/extensions/**/*.so"
+asarUnpack:
+  # `@parcel/watcher` ships prebuilt N-API binaries via platform optionalDependencies; keep them unpacked for Electron utility process dlopen.
+  - "**/node_modules/@parcel/watcher*/**/*.node"
+npmRebuild: false
+protocols:
+  - name: Sigo
+    schemes: [sh.sigo.desktop]
+mac:
+  # Exported from brand geometry by pnpm brand:generate (SIGO-275); do not edit manually.
+  icon: build/icon.icns
+  target: dmg
+  category: public.app-category.developer-tools
+  hardenedRuntime: true
+  artifactName: "Sigo-${version}-mac-${arch}.${ext}"
+  notarize: true
+dmg:
+  sign: false

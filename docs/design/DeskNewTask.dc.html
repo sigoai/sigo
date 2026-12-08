@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · New Task</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <!-- Overlay board (README: DeskPalette / DeskNewTerminal pattern): the Task list sits underneath, ignores the pointer, with a fill-scrim layer on top -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="100%,900px"></dc-import>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <!-- New Task dialog (decision 0065, ADR-0033), Linear-style capture: Space breadcrumb header, borderless title and description (acceptance checklist lives in the text, decision 0075), property chips, one footer row. Visibility ("Visible to 3 Space members") moves into the Space picker tooltip and menu; Import GitHub Issue is an icon action through your own connection. The Task is created in Planned -->
+  <div role="dialog" aria-label="New Task" style="position: absolute; left: 50%; top: 140px; width: min(600px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
+    <div style="display: flex; align-items: center; gap: 8px; padding: 14px 14px 0 16px">
+      <button type="button" aria-haspopup="menu" aria-label="Space: Payments" title="Visible to 3 Space members" style="{{picker}}">
+        <span aria-hidden="true" style="width: 10px; height: 10px; flex: none; border-radius: var(--radius-tile); background: var(--fg-on-tile-1)"></span>
+        <span style="color: var(--fg); font-weight: 500">Payments</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
+      </button>
+      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M6 3l5 5-5 5"></path></svg>
+      <span style="font-size: 13px; color: var(--fg-muted)">New Task</span>
+      <span style="flex: 1"></span>
+      <button type="button" aria-label="Close" style="width: 28px; height: 28px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle); display: grid; place-items: center">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
+      </button>
+    </div>
+
+    <div style="padding: 14px 20px 14px; display: flex; flex-direction: column; gap: 10px">
+      <input id="task-title" type="text" aria-label="Title" value="{{titleValue}}" placeholder="Task title" style="{{titleInput}}">
+      <!-- Markdown; a `- [ ]` list is the acceptance checklist that the delivery card checks against (decision 0075) -->
+      <div id="task-description" role="textbox" aria-label="Description" aria-multiline="true" style="{{descriptionStyle}}">
+        <sc-for list="{{descriptionLines}}" as="d" hint-placeholder-count="5">
+          <div style="{{d.style}}">
+            <sc-if value="{{d.isItem}}" hint-placeholder-val="{{ false }}">
+              <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; margin-top: 3px; box-sizing: border-box; border-radius: var(--radius-inner); box-shadow: inset 0 0 0 1.5px var(--line-control)"></span>
+            </sc-if>
+            <span>{{d.text}}</span>
+          </div>
+        </sc-for>
+      </div>
+      <!-- Task properties as Linear-style chips (decisions 0071 / 0072): status starts at the Space's default, owner stays Unassigned unless chosen; the overflow holds parent and relations -->
+      <div role="group" aria-label="Properties" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; ">
+        <button type="button" aria-haspopup="menu" aria-label="Status: Planned" style="{{chip}}">
+          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--fg-subtle)"></circle></svg>
+          Planned
+        </button>
+        <button type="button" aria-haspopup="menu" aria-label="Priority: {{priorityText}}" style="{{chip}}">
+          <sc-if value="{{hasPriority}}" hint-placeholder-val="{{ true }}">
+            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="color: var(--fg-muted)"><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"></rect><rect x="6.5" y="5.5" width="3" height="8.5" rx="1" fill="currentColor"></rect><rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor" opacity=".3"></rect></svg>
+          </sc-if>
+          <sc-if value="{{noPriority}}" hint-placeholder-val="{{ false }}">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M2.5 8h2M7 8h2M11.5 8h2"></path></svg>
+          </sc-if>
+          {{priorityText}}
+        </button>
+        <button type="button" aria-haspopup="menu" aria-label="Owner: Unassigned" style="{{chip}}">
+          <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); border: 1px dashed var(--fg-subtle)"></span>
+          Unassigned
+        </button>
+        <button type="button" aria-haspopup="menu" aria-label="Labels: {{labelsText}}" style="{{chip}}">
+          <sc-for list="{{labels}}" as="l" hint-placeholder-count="2">
+            <span aria-hidden="true" style="{{l.dot}}"></span>
+          </sc-for>
+          <sc-if value="{{noLabels}}" hint-placeholder-val="{{ false }}">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M2.5 3.5v4l6 6 5-5-6-6h-4z"></path><circle cx="5.5" cy="5.5" r="1" fill="currentColor"></circle></svg>
+          </sc-if>
+          {{labelsText}}
+        </button>
+        <button type="button" aria-haspopup="dialog" aria-label="Due date" style="{{chip}}">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><rect x="2.5" y="3.5" width="11" height="10" rx="2"></rect><path d="M2.5 7h11M5.5 2v3M10.5 2v3"></path></svg>
+          {{dueText}}
+        </button>
+        <button type="button" aria-haspopup="menu" aria-label="More properties: parent Task, blocked by, related" title="Sub-task of…, Blocked by…, Related to…" style="{{chip}}">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="color: var(--fg-subtle)"><circle cx="3.5" cy="8" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="12.5" cy="8" r="1.3"></circle></svg>
+        </button>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 8px; padding: 10px 14px 14px 16px; box-shadow: inset 0 .5px 0 var(--line-hair)">
+      <button type="button" aria-label="Import GitHub Issue" title="Import GitHub Issue" style="width: 32px; height: 32px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); display: grid; place-items: center">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>
+      </button>
+      <span style="flex: 1"></span>
+      <!-- Create more (Linear): keeps the dialog open with the same Space and properties after creating -->
+      <label style="display: inline-flex; align-items: center; gap: 8px; margin-right: 6px; font-size: 12px; color: var(--fg-muted)">
+        <span role="switch" aria-checked="false" aria-label="Create more" style="width: 26px; height: 16px; box-sizing: border-box; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-switch-off)"><span style="display: block; width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb)"></span></span>
+        Create more
+      </label>
+      <button type="button" disabled="{{createDisabled}}" style="{{createBtn}}">Create Task <kbd style="font-family: var(--font-sans); font-size: 11px; opacity: .7">⌘↵</kbd></button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","filled"],"default":"filled"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const filled = (this.props.state ?? 'filled') === 'filled';
+    const line = (text, o = {}) => ({ text, isItem: !!o.item, style: 'display: flex; align-items: flex-start; gap: 10px; min-height: 20px;' + (o.item ? ' padding-left: 2px;' : '') + (o.placeholder ? ' color: var(--fg-subtle);' : '') });
+    const descriptionLines = filled
+      ? [
+          line('The pay button on the checkout page does not respond to clicks in Safari 17. Customers on Safari cannot complete payment.'),
+          line(''),
+          line('Done when:'),
+          line('Safari 17: the pay window opens within 300 ms of a click', { item: true }),
+          line('Chrome and Firefox behavior unchanged', { item: true }),
+          line('VoiceOver reads the button label and price', { item: true })
+        ]
+      : [line('Add description... use - [ ] for what done looks like', { placeholder: true })];
+    const field = 'border: 0; box-sizing: border-box; background: transparent; font: inherit; outline: none;';
+    // Space-scoped labels with their label-* palette colors (decision 0072); same colors as DeskBoardLabels
+    const dot = (color) => 'width: 8px; height: 8px; flex: none; border-radius: var(--radius-capsule); background: ' + color + ';';
+    const labels = filled ? [{ dot: dot('var(--label-red)') }, { dot: dot('var(--label-teal)') }] : [];
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      descriptionLines, labels, noLabels: !filled,
+      labelsText: filled ? 'Bug, Safari' : 'Labels',
+      hasPriority: filled, noPriority: !filled, priorityText: filled ? 'High' : 'Priority',
+      dueText: filled ? 'Dec 12' : 'Due date',
+      chip: 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; box-shadow: inset 0 0 0 .5px var(--line-control); color: var(--fg); font: inherit; font-size: 12px;',
+      titleValue: filled ? 'Fix Safari pay click' : '',
+      createDisabled: !filled,
+      fieldLabel: 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);',
+      titleInput: field + 'height: 28px; padding: 0; color: var(--fg); font-size: 18px; line-height: 26px; font-weight: 500;',
+      descriptionStyle: field + 'min-height: 96px; padding: 0; font-size: 13px; line-height: 20px; color: ' + (filled ? 'var(--fg)' : 'var(--fg-subtle)') + ';',
+      picker: 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); font: inherit; font-size: 12px;',
+      createBtn: 'height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 600; display: flex; align-items: center; gap: 8px; ' + (filled ? 'background: var(--accent); color: var(--fg-on-accent);' : 'background: var(--fill-regular); color: var(--fg-disabled);')
+    };
+  }
+}
+</script>
+</body>
+</html>

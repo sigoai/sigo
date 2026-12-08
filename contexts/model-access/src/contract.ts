@@ -1,0 +1,521 @@
+import { z } from "zod";
+
+/** Migration namespace for the `@sigo/model-access` bounded context (ADR-0031). */
+export const MODEL_ACCESS_NAMESPACE = "model-access" as const;
+
+/** Required SQLite table/index/trigger prefix for `@sigo/model-access` in `bots.sqlite`. */
+export const MODEL_ACCESS_TABLE_PREFIX = "model_" as const;
+
+/** Companion HTTP API paths for `@sigo/model-access` (POST-only per ADR-0014). */
+export const MODEL_ACCESS_API_PATHS: {
+  readonly overview: "/api/models/overview";
+  readonly detectCli: "/api/models/cli/detect";
+  readonly upsertCredential: "/api/models/credentials/upsert";
+  readonly deleteCredential: "/api/models/credentials/delete";
+  readonly updateSlots: "/api/models/slots/update";
+  readonly getQuota: "/api/models/quota";
+  readonly reportQuota: "/api/models/quota/report";
+  readonly clearQuota: "/api/models/quota/clear";
+} = {
+  overview: "/api/models/overview",
+  detectCli: "/api/models/cli/detect",
+  upsertCredential: "/api/models/credentials/upsert",
+  deleteCredential: "/api/models/credentials/delete",
+  updateSlots: "/api/models/slots/update",
+  getQuota: "/api/models/quota",
+  reportQuota: "/api/models/quota/report",
+  clearQuota: "/api/models/quota/clear",
+};
+
+/** Orthogonal model billing/access modes (ADR-0032); never silently fall back across modes. */
+export const MODEL_ACCESS_MODES = [
+  "subscription_cli",
+  "byok_api",
+  "custom_https",
+  "hosted",
+] as const;
+export type ModelAccessMode = (typeof MODEL_ACCESS_MODES)[number];
+export const modelAccessModeSchema: z.ZodType<ModelAccessMode> = z.enum(MODEL_ACCESS_MODES);
+
+/** Locally installed personal subscription coding CLIs detected by Companion. */
+export const CLI_SUBSCRIPTION_KINDS = ["claude-code", "codex", "antigravity"] as const;
+export type CliSubscriptionKind = (typeof CLI_SUBSCRIPTION_KINDS)[number];
+export const cliSubscriptionKindSchema: z.ZodType<CliSubscriptionKind> =
+  z.enum(CLI_SUBSCRIPTION_KINDS);
+
+/** Brain-path subscription CLI adapter identifiers quarantined inside `@sigo/pi-brain-adapter`. */
+export const CLI_BRAIN_ADAPTER_KINDS = [
+  "claude-agent-sdk",
+  "codex-app-server",
+  "antigravity-acp",
+] as const;
+export type CliBrainAdapterKind = (typeof CLI_BRAIN_ADAPTER_KINDS)[number];
+export const cliBrainAdapterKindSchema: z.ZodType<CliBrainAdapterKind> =
+  z.enum(CLI_BRAIN_ADAPTER_KINDS);
+
+/** Coding CLI choices for default coding-session execution. */
+export const CODING_CLI_CHOICES = ["claude-code", "codex", "antigravity", "opencode"] as const;
+export type CodingCliChoice = (typeof CODING_CLI_CHOICES)[number];
+export const codingCliChoiceSchema: z.ZodType<CodingCliChoice> = z.enum(CODING_CLI_CHOICES);
+
+/** Supported BYOK and custom OpenAI-compatible API provider IDs. */
+export const BYOK_PROVIDER_IDS = ["anthropic", "openai", "google", "openrouter", "custom"] as const;
+export type ByokProviderId = (typeof BYOK_PROVIDER_IDS)[number];
+export const byokProviderIdSchema: z.ZodType<ByokProviderId> = z.enum(BYOK_PROVIDER_IDS);
+
+/** Model slot types consumed by Bot brain turns and Stage 5 Routine cheap condition checks. */
+export const MODEL_SLOT_KINDS = ["brain", "routineCheap"] as const;
+export type ModelSlotKind = (typeof MODEL_SLOT_KINDS)[number];
+export const modelSlotKindSchema: z.ZodType<ModelSlotKind> = z.enum(MODEL_SLOT_KINDS);
+
+/** Stable normalized model error classifications. */
+export const NORMALIZED_MODEL_ERROR_KINDS = [
+  "quota_exhausted",
+  "auth_failed",
+  "billing_disabled",
+  "endpoint_rejected",
+  "endpoint_redirect_rejected",
+  "tool_probe_failed",
+  "circuit_open",
+  "rate_limited",
+  "credential_missing",
+  "cli_unavailable",
+  "transient",
+  "invalid_request",
+] as const;
+export type NormalizedModelErrorKind = (typeof NORMALIZED_MODEL_ERROR_KINDS)[number];
+export const normalizedModelErrorKindSchema: z.ZodType<NormalizedModelErrorKind> = z.enum(
+  NORMALIZED_MODEL_ERROR_KINDS,
+);
+
+export interface NormalizedModelError {
+  readonly kind: NormalizedModelErrorKind;
+  readonly code: string;
+  readonly message: string;
+  readonly retryable: boolean;
+  readonly billingMode: ModelAccessMode;
+  readonly resetsAt?: number | undefined;
+  readonly httpStatus?: number | undefined;
+  readonly detail?: string | undefined;
+}
+
+export const normalizedModelErrorSchema: z.ZodType<NormalizedModelError> = z.object({
+  kind: normalizedModelErrorKindSchema,
+  code: z.string().min(1).max(80),
+  message: z.string().min(1).max(600),
+  retryable: z.boolean(),
+  billingMode: modelAccessModeSchema,
+  resetsAt: z.number().int().positive().optional(),
+  httpStatus: z.number().int().min(100).max(599).optional(),
+  detail: z.string().max(1000).optional(),
+});
+
+/** Non-secret metadata for a stored environment-scoped BYOK or custom HTTPS credential. */
+export interface ModelCredentialSummary {
+  readonly id: string;
+  readonly environmentId: string;
+  readonly label: string;
+  readonly provider: ByokProviderId;
+  readonly mode: "byok_api" | "custom_https";
+  readonly baseUrl?: string | undefined;
+  readonly modelId: string;
+  readonly keyHint: string;
+  readonly verifiedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export const modelCredentialSummarySchema: z.ZodType<ModelCredentialSummary> = z.object({
+  id: z.string().min(1).max(128),
+  environmentId: z.string().min(1).max(128),
+  label: z.string().min(1).max(120),
+  provider: byokProviderIdSchema,
+  mode: z.enum(["byok_api", "custom_https"]),
+  baseUrl: z.string().url().max(2048).optional(),
+  modelId: z.string().min(1).max(200),
+  keyHint: z.string().min(1).max(40),
+  verifiedAt: z.number().int().nullable(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+});
+
+/** Locally detected personal subscription coding CLI agent metadata. */
+export interface DetectedCliAgent {
+  readonly id: CliSubscriptionKind;
+  readonly binary: string;
+  readonly displayName: string;
+  readonly detected: boolean;
+  readonly executablePath?: string | undefined;
+  readonly version?: string | undefined;
+  readonly brainAdapterKind: CliBrainAdapterKind;
+  readonly codingRunCommand: string;
+  readonly updatedAt: number;
+}
+
+export const detectedCliAgentSchema: z.ZodType<DetectedCliAgent> = z.object({
+  id: cliSubscriptionKindSchema,
+  binary: z.string().min(1).max(64),
+  displayName: z.string().min(1).max(80),
+  detected: z.boolean(),
+  executablePath: z.string().max(4096).optional(),
+  version: z.string().max(160).optional(),
+  brainAdapterKind: cliBrainAdapterKindSchema,
+  codingRunCommand: z.string().min(1).max(128),
+  updatedAt: z.number().int(),
+});
+
+/** Resolved target configuration for one model slot (`brain` or `routineCheap`). */
+export interface ModelSlotTarget {
+  readonly mode: ModelAccessMode;
+  readonly provider: string;
+  readonly modelId: string;
+  readonly credentialId?: string | undefined;
+  readonly cliKind?: CliSubscriptionKind | undefined;
+}
+
+export const modelSlotTargetSchema: z.ZodType<ModelSlotTarget> = z.object({
+  mode: modelAccessModeSchema,
+  provider: z.string().min(1).max(120),
+  modelId: z.string().min(1).max(200),
+  credentialId: z.string().min(1).max(128).optional(),
+  cliKind: cliSubscriptionKindSchema.optional(),
+});
+
+/** Per-environment (`"environment"`) or per-Bot (`botId`) model slot assignment. */
+export interface ModelSlotConfig {
+  readonly scopeId: string;
+  readonly brain: ModelSlotTarget;
+  readonly routineCheap: ModelSlotTarget;
+  readonly defaultCodingCli: CodingCliChoice;
+  readonly updatedAt: number;
+}
+
+export const modelSlotConfigSchema: z.ZodType<ModelSlotConfig> = z.object({
+  scopeId: z.string().min(1).max(128),
+  brain: modelSlotTargetSchema,
+  routineCheap: modelSlotTargetSchema,
+  defaultCodingCli: codingCliChoiceSchema,
+  updatedAt: z.number().int(),
+});
+
+/** Environment-scoped rolling quota window status shared across Bots on the same subscription. */
+export const QUOTA_WINDOW_STATUSES = ["ok", "exhausted"] as const;
+export type QuotaWindowStatus = (typeof QUOTA_WINDOW_STATUSES)[number];
+export const quotaWindowStatusSchema: z.ZodType<QuotaWindowStatus> = z.enum(QUOTA_WINDOW_STATUSES);
+
+export interface QuotaWindowState {
+  readonly subscriptionKey: string;
+  readonly environmentId: string;
+  readonly status: QuotaWindowStatus;
+  readonly exhaustedAt: number | null;
+  readonly resetsAt: number | null;
+  readonly probeCount: number;
+  readonly reason: string | null;
+  readonly affectedBotIds: readonly string[];
+  readonly queuedCount: number;
+  readonly updatedAt: number;
+}
+
+export const quotaWindowStateSchema: z.ZodType<QuotaWindowState> = z.object({
+  subscriptionKey: z.string().min(1).max(128),
+  environmentId: z.string().min(1).max(128),
+  status: quotaWindowStatusSchema,
+  exhaustedAt: z.number().int().nullable(),
+  resetsAt: z.number().int().nullable(),
+  probeCount: z.number().int().nonnegative(),
+  reason: z.string().max(600).nullable(),
+  affectedBotIds: z.array(z.string().min(1).max(128)),
+  queuedCount: z.number().int().nonnegative(),
+  updatedAt: z.number().int(),
+});
+
+/** Single coalesced event row keyed by `(subscriptionKey, targetKey, source, entityKey)`. */
+export interface CoalescedQuotaEvent {
+  readonly id: string;
+  readonly subscriptionKey: string;
+  readonly targetKey: string;
+  readonly botId: string;
+  readonly taskId?: string | undefined;
+  readonly routineId?: string | undefined;
+  readonly source: string;
+  readonly entityKey: string;
+  readonly latestPayload: Record<string, unknown>;
+  readonly eventCount: number;
+  readonly firstSeenAt: number;
+  readonly lastSeenAt: number;
+}
+
+export const coalescedQuotaEventSchema: z.ZodType<CoalescedQuotaEvent> = z.object({
+  id: z.string().min(1).max(128),
+  subscriptionKey: z.string().min(1).max(128),
+  targetKey: z.string().min(1).max(256),
+  botId: z.string().min(1).max(128),
+  taskId: z.string().min(1).max(128).optional(),
+  routineId: z.string().min(1).max(128).optional(),
+  source: z.string().min(1).max(120),
+  entityKey: z.string().min(1).max(256),
+  latestPayload: z.record(z.string(), z.unknown()),
+  eventCount: z.number().int().positive(),
+  firstSeenAt: z.number().int(),
+  lastSeenAt: z.number().int(),
+});
+
+/** Consolidated batch delivered to wake at most one `BotTurn` per target when quota resets. */
+export interface ConsolidatedWakeBatch {
+  readonly subscriptionKey: string;
+  readonly targetKey: string;
+  readonly botId: string;
+  readonly taskId?: string | undefined;
+  readonly routineId?: string | undefined;
+  readonly events: readonly CoalescedQuotaEvent[];
+  readonly totalEventCount: number;
+  readonly resumedAt: number;
+}
+
+/** Hosted routing circuit breaker snapshot. */
+export interface HostedCircuitState {
+  readonly state: "closed" | "open" | "half_open";
+  readonly consecutiveFailures: number;
+  readonly openedAt: number | null;
+  readonly nextAttemptAt: number | null;
+}
+
+export const hostedCircuitStateSchema: z.ZodType<HostedCircuitState> = z.object({
+  state: z.enum(["closed", "open", "half_open"]),
+  consecutiveFailures: z.number().int().nonnegative(),
+  openedAt: z.number().int().nullable(),
+  nextAttemptAt: z.number().int().nullable(),
+});
+
+// ---- Request & Response Wire Schemas ----
+
+export interface ModelAccessOverviewRequest {
+  readonly botId?: string | undefined;
+}
+
+export const modelAccessOverviewRequestSchema: z.ZodType<ModelAccessOverviewRequest> = z.object({
+  botId: z.string().min(1).max(128).optional(),
+});
+
+export interface ModelAccessOverviewResponse {
+  readonly environmentId: string;
+  readonly credentials: readonly ModelCredentialSummary[];
+  readonly detectedClis: readonly DetectedCliAgent[];
+  readonly environmentSlots: ModelSlotConfig;
+  readonly botSlots?: ModelSlotConfig | undefined;
+  readonly effectiveSlots: ModelSlotConfig;
+  readonly quotaWindows: readonly QuotaWindowState[];
+  readonly hostedCircuit: HostedCircuitState;
+  readonly hostedConfigured: boolean;
+}
+
+export const modelAccessOverviewResponseSchema: z.ZodType<ModelAccessOverviewResponse> = z.object({
+  environmentId: z.string().min(1).max(128),
+  credentials: z.array(modelCredentialSummarySchema),
+  detectedClis: z.array(detectedCliAgentSchema),
+  environmentSlots: modelSlotConfigSchema,
+  botSlots: modelSlotConfigSchema.optional(),
+  effectiveSlots: modelSlotConfigSchema,
+  quotaWindows: z.array(quotaWindowStateSchema),
+  hostedCircuit: hostedCircuitStateSchema,
+  hostedConfigured: z.boolean(),
+});
+
+export interface DetectCliAgentsResponse {
+  readonly detectedClis: readonly DetectedCliAgent[];
+  readonly recommendedCodingCli: CodingCliChoice;
+}
+
+export const detectCliAgentsResponseSchema: z.ZodType<DetectCliAgentsResponse> = z.object({
+  detectedClis: z.array(detectedCliAgentSchema),
+  recommendedCodingCli: codingCliChoiceSchema,
+});
+
+export interface UpsertModelCredentialRequest {
+  readonly id?: string | undefined;
+  readonly label: string;
+  readonly provider: ByokProviderId;
+  readonly mode: "byok_api" | "custom_https";
+  readonly apiKey: string;
+  readonly baseUrl?: string | undefined;
+  readonly modelId: string;
+}
+
+export const upsertModelCredentialRequestSchema: z.ZodType<UpsertModelCredentialRequest> = z.object(
+  {
+    id: z.string().min(1).max(128).optional(),
+    label: z.string().trim().min(1).max(120),
+    provider: byokProviderIdSchema,
+    mode: z.enum(["byok_api", "custom_https"]),
+    apiKey: z.string().trim().min(1).max(4096),
+    baseUrl: z.string().trim().min(1).max(2048).optional(),
+    modelId: z.string().trim().min(1).max(200),
+  },
+);
+
+export interface UpsertModelCredentialResponse {
+  readonly credential: ModelCredentialSummary;
+}
+
+export const upsertModelCredentialResponseSchema: z.ZodType<UpsertModelCredentialResponse> =
+  z.object({
+    credential: modelCredentialSummarySchema,
+  });
+
+export interface DeleteModelCredentialRequest {
+  readonly credentialId: string;
+}
+
+export const deleteModelCredentialRequestSchema: z.ZodType<DeleteModelCredentialRequest> = z.object(
+  {
+    credentialId: z.string().min(1).max(128),
+  },
+);
+
+export interface DeleteModelCredentialResponse {
+  readonly deleted: true;
+  readonly credentialId: string;
+}
+
+export const deleteModelCredentialResponseSchema: z.ZodType<DeleteModelCredentialResponse> =
+  z.object({
+    deleted: z.literal(true),
+    credentialId: z.string().min(1).max(128),
+  });
+
+export interface UpdateModelSlotsRequest {
+  readonly scopeId?: string | undefined;
+  readonly brain?: ModelSlotTarget | undefined;
+  readonly routineCheap?: ModelSlotTarget | undefined;
+  readonly defaultCodingCli?: CodingCliChoice | undefined;
+}
+
+export const updateModelSlotsRequestSchema: z.ZodType<UpdateModelSlotsRequest> = z.object({
+  scopeId: z.string().min(1).max(128).optional(),
+  brain: modelSlotTargetSchema.optional(),
+  routineCheap: modelSlotTargetSchema.optional(),
+  defaultCodingCli: codingCliChoiceSchema.optional(),
+});
+
+export interface UpdateModelSlotsResponse {
+  readonly slots: ModelSlotConfig;
+}
+
+export const updateModelSlotsResponseSchema: z.ZodType<UpdateModelSlotsResponse> = z.object({
+  slots: modelSlotConfigSchema,
+});
+
+export interface GetQuotaResponse {
+  readonly windows: readonly QuotaWindowState[];
+  readonly queuedEvents: readonly CoalescedQuotaEvent[];
+  readonly nextWakeAt: number | null;
+}
+
+export const getQuotaResponseSchema: z.ZodType<GetQuotaResponse> = z.object({
+  windows: z.array(quotaWindowStateSchema),
+  queuedEvents: z.array(coalescedQuotaEventSchema),
+  nextWakeAt: z.number().int().nullable(),
+});
+
+export interface ReportQuotaRequest {
+  readonly subscriptionKey: string;
+  readonly resetsAt?: number | undefined;
+  readonly reason: string;
+  readonly affectedBotIds?: readonly string[] | undefined;
+}
+
+export const reportQuotaRequestSchema: z.ZodType<ReportQuotaRequest> = z.object({
+  subscriptionKey: z.string().trim().min(1).max(128),
+  resetsAt: z.number().int().positive().optional(),
+  reason: z.string().trim().min(1).max(600),
+  affectedBotIds: z.array(z.string().min(1).max(128)).max(200).optional(),
+});
+
+export interface ReportQuotaResponse {
+  readonly window: QuotaWindowState;
+}
+
+export const reportQuotaResponseSchema: z.ZodType<ReportQuotaResponse> = z.object({
+  window: quotaWindowStateSchema,
+});
+
+export interface ClearQuotaRequest {
+  readonly subscriptionKey: string;
+}
+
+export const clearQuotaRequestSchema: z.ZodType<ClearQuotaRequest> = z.object({
+  subscriptionKey: z.string().trim().min(1).max(128),
+});
+
+export interface ClearQuotaResponse {
+  readonly window: QuotaWindowState;
+  readonly flushedBatches: number;
+}
+
+export const clearQuotaResponseSchema: z.ZodType<ClearQuotaResponse> = z.object({
+  window: quotaWindowStateSchema,
+  flushedBatches: z.number().int().nonnegative(),
+});
+
+// ---- Pure Helpers ----
+
+/** Return a safe non-secret hint for an API key without leaking its middle characters. */
+export function maskApiKey(rawKey: string): string {
+  const trimmed = rawKey.trim();
+  if (trimmed.length <= 8) {
+    return `${trimmed.slice(0, 2)}...${trimmed.slice(-2)}`;
+  }
+  const prefix = trimmed.slice(0, Math.min(4, trimmed.length - 4));
+  const suffix = trimmed.slice(-4);
+  return `${prefix}...${suffix}`;
+}
+
+/** Build the canonical environment-scoped subscription quota key for a personal CLI subscription. */
+export function subscriptionKeyForCli(cliKind: CliSubscriptionKind): string {
+  return `cli:${cliKind}`;
+}
+
+/** Map a personal subscription CLI kind to its quarantined brain adapter identifier. */
+export function brainAdapterForCliKind(cliKind: CliSubscriptionKind): CliBrainAdapterKind {
+  switch (cliKind) {
+    case "claude-code":
+      return "claude-agent-sdk";
+    case "codex":
+      return "codex-app-server";
+    case "antigravity":
+      return "antigravity-acp";
+  }
+}
+
+/** Map a brain adapter identifier back to its canonical CLI subscription kind. */
+export function cliKindForBrainAdapter(adapter: CliBrainAdapterKind): CliSubscriptionKind {
+  switch (adapter) {
+    case "claude-agent-sdk":
+      return "claude-code";
+    case "codex-app-server":
+      return "codex";
+    case "antigravity-acp":
+      return "antigravity";
+  }
+}
+
+/** Build a human-readable relative quota reset label for Bot settings and banners. */
+export function formatQuotaResetSummary(resetsAt: number | null, now: number = Date.now()): string {
+  if (resetsAt === null) return "Resuming automatically when quota resets";
+  const remainingMs = resetsAt - now;
+  if (remainingMs <= 0) return "Resetting now";
+  const minutes = Math.ceil(remainingMs / 60_000);
+  if (minutes < 60) return `Resumes in ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const remMin = minutes % 60;
+  return remMin > 0 ? `Resumes in ${hours} h ${remMin} min` : `Resumes in ${hours} h`;
+}
+
+/** Pick the highest-priority locally detected coding CLI for `DeskBotNew` defaults. */
+export function pickRecommendedCodingCli(
+  detectedClis: readonly DetectedCliAgent[],
+): CodingCliChoice {
+  const detected = detectedClis.find((agent) => agent.detected);
+  if (detected) return detected.id;
+  return "claude-code";
+}

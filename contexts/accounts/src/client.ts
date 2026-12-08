@@ -1,0 +1,334 @@
+import {
+  ACCOUNT_ENVIRONMENTS_PATH,
+  accountEnvironmentsSchema,
+  bootstrapGrantPath,
+  bootstrapGrantResponseSchema,
+  type AccountEnvironments,
+  type DeviceKey,
+} from "@sigo/relay/contract";
+
+import {
+  ACCOUNT_AUTH_PATH,
+  ADD_DEVICE_LOGIN_PATH,
+  addDeviceLoginSchema,
+  accountSessionSchema,
+  accountTokenSchema,
+  APPLE_REVOKE_FAILED_CODE,
+  authErrorSchema,
+  checkServiceMetadata,
+  DEVICE_USER_CODE_PARAM,
+  deviceReviewSchema,
+  SERVICE_METADATA_PATH,
+  STALE_SESSION_CODE,
+  type AccountSession,
+  type AddDeviceLogin,
+  type DeviceReview,
+  type ServiceCheck,
+} from "./contract.ts";
+
+// HTTP client for the Service's API origin: shared by Web, mobile, and desktop main process (React-free, fetch-only).
+// Every HTTP call stays on the Service origin; only the Relay origin read from discovery is used for transport (ADR-0040).
+// Always uses Bearer session tokens; requests requiring a session throw AccountSessionExpired when missing or on 401 so clients can return to sign-in.
+
+/** Missing account session or session invalidated (expired, revoked, or account deleted): return to sign-in. */
+export class AccountSessionExpired extends Error {
+  override name = "AccountSessionExpired";
+}
+
+/** Account service refused to sign a grant for this environment: it is not in the account (or belongs to another account). */
+export class GrantRefused extends Error {
+  override name = "GrantRefused";
+}
+
+/** Session issued over a day ago: the service requires re-authentication before account deletion. */
+export class StaleSessionError extends Error {
+  override name = "StaleSessionError";
+}
+
+/** Service could not revoke Apple sign-in authorization right now: account was not deleted, retry later. */
+export class AppleRevokeError extends Error {
+  override name = "AppleRevokeError";
+}
+
+/**
+ * Maps an account deletion failure response to a typed error: stale session requiring re-auth, temporary Apple revocation failure, or a generic failure.
+ * Mobile deletes accounts via the better-auth client and also uses this to interpret errors.
+ */
+export function accountDeletionError(status: number, body: unknown): Error {
+  const error = authErrorSchema.safeParse(body);
+  if (status === 400 && error.success && error.data.code === STALE_SESSION_CODE)
+    return new StaleSessionError("Sign in again before deleting the account.");
+  if (status === 503 && error.success && error.data.code === APPLE_REVOKE_FAILED_CODE)
+    return new AppleRevokeError("Apple sign-in could not be revoked.");
+  return new Error("Account deletion failed.");
+}
+
+/** Result of probing a service when opening or switching services: extends ServiceCheck with an unreachable state. */
+export type ServiceProbe = ServiceCheck | { ok: false; reason: "unreachable" };
+
+/** The Service's `/.well-known/sigo` could not be read or is no longer usable, so its Relay origin is unknown. */
+export class ServiceDiscoveryUnavailable extends Error {
+  override name = "ServiceDiscoveryUnavailable";
+  readonly reason: Exclude<ServiceProbe, { ok: true }>["reason"];
+
+  constructor(reason: Exclude<ServiceProbe, { ok: true }>["reason"]) {
+    super(`Service discovery unavailable: ${reason}.`);
+    this.reason = reason;
+  }
+}
+
+export interface AccountApiOptions {
+  /** Locally stored account session token, or undefined when signed out. */
+  bearer(): string | undefined | Promise<string | undefined>;
+  /** Browser page origin: requires the service to allow it when probing (omitted on app and desktop, which do not use CORS). */
+  webOrigin?: string;
+  /** Browser and desktop refuse to follow redirects (RN fetch does not support this option, so mobile omits it). */
+  redirect?: "error";
+  timeoutMs?: number;
+}
+
+type RequestOptions = Omit<RequestInit, "signal" | "redirect"> & {
+  signal?: AbortSignal | undefined;
+};
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** Account API for a single service. */
+export class AccountApi {
+  readonly service: URL;
+  readonly #options: AccountApiOptions;
+
+  constructor(service: URL, options: AccountApiOptions) {
+    this.service = service;
+    this.#options = options;
+  }
+
+  /**
+   * Reads `/.well-known/sigo` to check whether the service is usable. Network failures (including CORS, redirects, and timeouts) count as unreachable;
+   * caller aborts still rethrow.
+   */
+  async probe(signal?: AbortSignal): Promise<ServiceProbe> {
+    let response: Response;
+    try {
+      response = await this.#fetch(new URL(SERVICE_METADATA_PATH, this.service), { signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return { ok: false, reason: "unreachable" };
+    }
+    if (!response.ok) return { ok: false, reason: "not_sigo" };
+    const body: unknown = await response.json().catch(() => undefined);
+    return checkServiceMetadata(this.service, body, this.#options.webOrigin);
+  }
+
+  /**
+   * Relay origin advertised by this Service's discovery document (ADR-0040): every WebSocket and Live Preview URL is
+   * built from it, never from the Service origin. Throws ServiceDiscoveryUnavailable when discovery fails.
+   */
+  async readRelay(signal?: AbortSignal): Promise<URL> {
+    const probe = await this.probe(signal);
+    if (!probe.ok) throw new ServiceDiscoveryUnavailable(probe.reason);
+    return new URL(probe.metadata.relay);
+  }
+
+  /** Web sign-in handoff: exchanges a one-time token for a Bearer session token; returns undefined if expired or already used. */
+  async redeemWebHandoff(token: string, signal?: AbortSignal): Promise<string | undefined> {
+    const response = await this.#fetch(this.#auth("/one-time-token/verify"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+      signal,
+    });
+    if (!response.ok) return undefined;
+    return response.headers.get("set-auth-token") ?? undefined;
+  }
+
+  /** Current session's account, or null if there is no session or it has expired. */
+  async readSession(signal?: AbortSignal): Promise<AccountSession> {
+    const token = await this.#options.bearer();
+    if (!token) return null;
+    const response = await this.#fetch(this.#auth("/get-session"), {
+      headers: authorized(token),
+      signal,
+    });
+    if (response.status === 401) return null;
+    if (!response.ok) throw new Error("Account service unavailable.");
+    return accountSessionSchema.parse(await response.json());
+  }
+
+  /** "My computers": account computer quota and linked environments (including online status and environment public key). */
+  async readEnvironments(signal?: AbortSignal): Promise<AccountEnvironments> {
+    const response = await this.#authorized(new URL(ACCOUNT_ENVIRONMENTS_PATH, this.service), {
+      signal,
+    });
+    if (!response.ok) throw new Error("Environments unavailable.");
+    return accountEnvironmentsSchema.parse(await response.json());
+  }
+
+  /** Account JWT (15 minutes): Relay checks it to admit tunnels; proves account identity only and cannot serve as an AccessSession. */
+  async readAccountToken(signal?: AbortSignal): Promise<string> {
+    const response = await this.#authorized(this.#auth("/token"), { signal });
+    if (!response.ok) throw new Error("Account token unavailable.");
+    return accountTokenSchema.parse(await response.json()).token;
+  }
+
+  /** Requests a one-time BootstrapGrant for this device public key (60s, scoped strictly to this environment and device key). */
+  async requestBootstrapGrant(
+    environmentId: string,
+    key: DeviceKey,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const response = await this.#authorized(
+      new URL(bootstrapGrantPath(environmentId), this.service),
+      { method: "POST", body: JSON.stringify({ key }), signal },
+    );
+    if (response.status === 404) throw new GrantRefused("The service refused to sign a grant.");
+    if (!response.ok) throw new Error("Grant unavailable.");
+    return bootstrapGrantResponseSchema.parse(await response.json()).grant;
+  }
+
+  /** Current status of a `sigo login` short code; reading claims the code for the current account. Returns undefined if expired or invalid. */
+  async readDeviceReview(
+    userCode: string,
+    signal?: AbortSignal,
+  ): Promise<DeviceReview | undefined> {
+    const url = this.#auth("/device");
+    url.searchParams.set(DEVICE_USER_CODE_PARAM, userCode);
+    const response = await this.#authorized(url, { signal });
+    if (response.status === 400) return undefined;
+    if (!response.ok) throw new Error("Device code unavailable.");
+    return deviceReviewSchema.parse(await response.json());
+  }
+
+  /** Approves or denies a short code. Does not auto-retry on unknown outcome; the user retries manually. */
+  async decideDevice(userCode: string, decision: "approve" | "deny"): Promise<void> {
+    const response = await this.#authorized(this.#auth(`/device/${decision}`), {
+      method: "POST",
+      body: JSON.stringify({ userCode }),
+    });
+    if (!response.ok) throw new Error("Device decision failed.");
+  }
+
+  /** "Add phone": issues a one-time sign-in handoff token (5 minutes). */
+  async issueAddDeviceLogin(signal?: AbortSignal): Promise<AddDeviceLogin> {
+    const response = await this.#authorized(this.#auth(ADD_DEVICE_LOGIN_PATH + "/issue"), {
+      method: "POST",
+      body: "{}",
+      signal,
+    });
+    const body = addDeviceLoginSchema.safeParse(await response.json().catch(() => undefined));
+    if (!response.ok || !body.success) throw new Error("Add-device login unavailable.");
+    return body.data;
+  }
+
+  /** Cancels an unused sign-in handoff token. */
+  async cancelAddDeviceLogin(token: string, signal?: AbortSignal): Promise<void> {
+    const response = await this.#authorized(this.#auth(ADD_DEVICE_LOGIN_PATH + "/cancel"), {
+      method: "POST",
+      body: JSON.stringify({ token }),
+      signal,
+    });
+    if (!response.ok) throw new Error("Add-device login cancel failed.");
+  }
+
+  /** Signs out the session on the service; missing or already-invalidated sessions also count as signed out. */
+  async signOut(signal?: AbortSignal): Promise<void> {
+    try {
+      const response = await this.#authorized(this.#auth("/sign-out"), {
+        method: "POST",
+        body: "{}",
+        signal,
+      });
+      if (!response.ok) throw new Error("Sign out failed.");
+    } catch (error) {
+      if (!(error instanceof AccountSessionExpired)) throw error;
+    }
+  }
+
+  /**
+   * Deletes the account: the service revokes Apple tokens, unlinks all environments under the account, and deletes sessions and identities.
+   * Does not auto-retry on unknown outcome; the user retries manually.
+   */
+  async deleteAccount(): Promise<void> {
+    const response = await this.#authorized(this.#auth("/delete-user"), {
+      method: "POST",
+      body: "{}",
+    });
+    if (!response.ok)
+      throw accountDeletionError(response.status, await response.json().catch(() => undefined));
+  }
+
+  #auth(path: string) {
+    return new URL(ACCOUNT_AUTH_PATH + path, this.service);
+  }
+
+  /** Authenticated request: throws AccountSessionExpired if there is no session or on 401. */
+  async #authorized(url: URL, init: RequestOptions) {
+    const token = await this.#options.bearer();
+    if (!token) throw new AccountSessionExpired("Account session required.");
+    const response = await this.#fetch(url, {
+      ...init,
+      headers: authorized(token, init.body !== undefined),
+    });
+    if (response.status === 401) throw new AccountSessionExpired("Account session expired.");
+    return response;
+  }
+
+  #fetch(url: URL, init: RequestOptions) {
+    const { signal, ...rest } = init;
+    const timeout = AbortSignal.timeout(this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    return fetch(url.href, {
+      ...rest,
+      credentials: "omit",
+      ...(this.#options.redirect && { redirect: this.#options.redirect }),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+  }
+}
+
+function authorized(bearer: string, json = false): Record<string, string> {
+  return {
+    Authorization: `Bearer ${bearer}`,
+    ...(json && { "Content-Type": "application/json" }),
+  };
+}
+
+/**
+ * Relay origins discovered per Service, shared by every caller in one client. A successful read is kept for the client's
+ * lifetime (the Relay origin is a deployment constant); failures are not kept, so the next caller reads discovery again.
+ * Caller signals only cancel that caller's wait, not the shared read.
+ */
+export class RelayOrigins {
+  readonly #read: (service: URL) => Promise<URL>;
+  readonly #cache = new Map<string, Promise<URL>>();
+
+  constructor(read: (service: URL) => Promise<URL>) {
+    this.#read = read;
+  }
+
+  get(service: URL, signal?: AbortSignal): Promise<URL> {
+    let relay = this.#cache.get(service.origin);
+    if (!relay) {
+      const reading = this.#read(service);
+      relay = reading;
+      this.#cache.set(service.origin, reading);
+      reading.catch(() => {
+        if (this.#cache.get(service.origin) === reading) this.#cache.delete(service.origin);
+      });
+    }
+    return signal ? abortable(relay, signal) : relay;
+  }
+
+  /** Records the Relay origin from a discovery document already read (e.g. while switching Service). */
+  remember(service: URL, relay: URL): void {
+    this.#cache.set(service.origin, Promise.resolve(relay));
+  }
+}
+
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}

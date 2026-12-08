@@ -1,0 +1,64 @@
+name: Release official Service
+description: Build the Relay, API, and Web Workers for one environment, deploy them in order, verify, and roll back on failure (ADR-0040).
+inputs:
+  environment:
+    description: staging or production
+    required: true
+  sha:
+    description: 40-character commit SHA being released (already checked out)
+    required: true
+  release:
+    description: Monotonic release id (the workflow run id)
+    required: true
+  web-origin:
+    description: Public Web origin of this environment
+    required: true
+  api-origin:
+    description: Public API origin of this environment (the Service origin baked into the Web build)
+    required: true
+  relay-origin:
+    description: Public Relay origin the API must advertise
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-unknown-unknown
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/sigo/wasm-bindgen
+        key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('packages/terminal-renderer/Cargo.lock') }}
+    # Build-time values: the Web bundle bakes in its official Service and its version.json reports the sha.
+    - name: Build
+      shell: bash
+      env:
+        SIGO_TERMINAL_VT_PREBUILT: "1"
+        VITE_SIGO_OFFICIAL_SERVICE: ${{ inputs.api-origin }}
+        SIGO_RELEASE_SHA: ${{ inputs.sha }}
+      run: pnpm exec turbo run build --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
+    - name: Deploy
+      shell: bash
+      run: node tooling/release/src/cli.ts deploy --env "${{ inputs.environment }}" --sha "${{ inputs.sha }}" --release "${{ inputs.release }}"
+    # Public contract smoke: discovery points at this environment's Relay and Web, and Relay rejects non-WebSocket requests.
+    - name: Smoke
+      shell: bash
+      env:
+        API: ${{ inputs.api-origin }}
+        RELAY: ${{ inputs.relay-origin }}
+        WEB: ${{ inputs.web-origin }}
+      run: |
+        set -euo pipefail
+        curl -fsS -m 20 "$API/.well-known/sigo" | jq -e --arg relay "$RELAY" --arg web "$WEB" \
+          '.service == "sigo" and .version == 2 and (.relay | rtrimstr("/")) == $relay and (.web | rtrimstr("/")) == $web'
+        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' -X POST "$API/v1/account/environments/00000000-0000-4000-8000-000000000000/grant")" = 401
+        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$RELAY/v1/environments/00000000-0000-4000-8000-000000000000/browser")" = 426
+        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$RELAY/.well-known/sigo")" = 404
+        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$WEB/")" = 200

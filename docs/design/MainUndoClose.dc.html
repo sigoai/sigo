@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo Workbench · Undo close</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" focus="claude" claude-view="terminal" panes="{{panes}}" toast="{{toast}}" hint-size="100%,900px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"undo":{"editor":"enum","options":["offer","fallback","failed"],"default":"offer"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Undo close (SIGO-280): after "Close pane (keep running)" succeeds, a bottom toast shows for 8 seconds with "Undo ⌘⇧T";
+    // only remembers the latest close in the current window; not across devices, no multi-level stack. ⌘⇧T stays usable after the toast disappears, until the next close
+    // offer: zsh pane just closed, layout has only two cells left
+    // fallback: the original position was changed by another client; restored in a new tab in the original Project, with an explanation
+    // failed: the terminal exited in the meantime, undo unavailable, current layout kept
+    const undo = this.props.undo ?? 'offer';
+    const toasts = {
+      offer: { text: 'Closed pane "zsh", terminal still running', detail: '', action: 'Undo', kbd: '⌘⇧T' },
+      fallback: { text: 'Restored "zsh" in a new tab', detail: 'The original tab layout was changed by iPhone, so it did not fit back in place', action: '', kbd: '' },
+      failed: { text: 'Could not restore "zsh"', detail: 'This terminal has exited; the current layout stays as is', action: '', kbd: '' }
+    };
+    const panes = [
+      { id: 'claude', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · feat/sigo-13', status: 'attention', chatAvailable: true, span: false, footer: 'Waiting for reply · 4 min' },
+      { id: 'dev', title: 'pnpm dev:web', meta: 'sigo-13', status: 'active', chatAvailable: false, span: false, lines: [
+        [['VITE', 'active'], [' v7.1.3  ready in 412 ms']], [],
+        [['  ➜  Local:   http://127.0.0.1:5173/']], [],
+        [['10:42:30', 'dim'], [' '], ['hmr update', 'done'], [' /src/terminal-reply.tsx']]
+      ] }
+    ];
+    return {
+      theme: this.props.theme ?? 'dark',
+      // After close, two cells sit side by side; in fallback, the same tab layout was changed to a single cell, so the restored zsh goes in a new tab
+      panes: undo === 'fallback' ? [{ ...panes[1], id: 'zsh', title: 'zsh', meta: 'sigo-13 · new tab', status: 'idle', lines: [
+        [['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(feat/sigo-13) '], ['', 'cursor']]
+      ], span: false }] : panes,
+      toast: toasts[undo]
+    };
+  }
+}
+</script>
+</body>
+</html>

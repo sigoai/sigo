@@ -1,0 +1,39 @@
+{
+  "name": "@sigo/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./api": "./src/api.ts"
+  },
+  "scripts": {
+    "build": "wrangler deploy --env '' --dry-run --outdir dist",
+    "types:check": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "db:generate": "drizzle-kit generate",
+    "db:check": "node scripts/check-migrations.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sigo/accounts": "workspace:*",
+    "@sigo/cloud-environments": "workspace:*",
+    "@sigo/notifications": "workspace:*",
+    "@sigo/relay": "workspace:*",
+    "@sigo/sqlite-store": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20260730.1",
+    "@sigo/relay-tunnel": "workspace:*",
+    "@sigo/terminals": "workspace:*",
+    "@sigo/typescript-config": "workspace:*",
+    "@types/node": "^26.0.0",
+    "better-auth": "1.7.27",
+    "drizzle-kit": "0.31.11",
+    "jose": "6.2.18",
+    "miniflare": "4.20260730.0",
+    "vitest": "5.1.1",
+    "wrangler": "4.116.0"
+  }
+}

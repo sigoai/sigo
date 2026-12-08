@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS Projects</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--surface-glass:rgba(38,38,42,.62);--line-glass:rgba(255,255,255,.16);--line-glass-highlight:rgba(255,255,255,.08);--accent:#8B93FF;--status-attention:#FF9F0A;--status-active:#0A84FF;--status-done:#30D158;--fill-badge:#FF453A;--fill-selected:rgba(255,255,255,.1);--fill-map-cell:rgba(255,255,255,.16);--tile-1:rgba(48,209,88,.18);--fg-on-tile-1:#7EE29A;--tile-2:rgba(10,132,255,.2);--fg-on-tile-2:#8CC2FF;--tile-3:rgba(255,55,95,.18);--fg-on-tile-3:#FF8FA6;--tile-4:rgba(255,159,10,.18);--fg-on-tile-4:#FFC66B}
+.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFFFFF;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--surface-glass:rgba(250,250,252,.72);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--accent:#4F57D9;--status-attention:#C2410C;--status-active:#007AFF;--status-done:#248A3D;--fill-badge:#D70015;--fill-selected:rgba(0,0,0,.06);--fill-map-cell:rgba(0,0,0,.12);--tile-1:rgba(36,138,61,.12);--fg-on-tile-1:#1B6B2F;--tile-2:rgba(0,122,255,.12);--fg-on-tile-2:#0058B8;--tile-3:rgba(215,0,72,.1);--fg-on-tile-3:#A0003A;--tile-4:rgba(194,65,12,.12);--fg-on-tile-4:#9A3412}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <div style="height: 54px"></div>
+  <div style="height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
+    <div style="height: 44px; display: flex; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)">
+      <button type="button" aria-label="Settings" style="width: 48px; height: 44px; border: 0; background: transparent; color: var(--fg); display: grid; place-items: center">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+      </button>
+    </div>
+  </div>
+  <h1 style="margin: 0; padding: 6px 20px 4px; font-size: 34px; line-height: 41px; font-weight: 700">Projects</h1>
+
+  <sc-for list="{{machines}}" as="m" hint-placeholder-count="2">
+    <section style="padding: 0 16px">
+      <div style="display: flex; align-items: center; gap: 8px; padding: 18px 4px 8px; font-size: 13px; color: var(--fg-muted)">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
+        <span style="font-weight: 600">{{m.name}}</span>
+        <span style="{{m.dotStyle}}"></span>
+        <span>{{m.via}}</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <sc-for list="{{m.spaces}}" as="s" hint-placeholder-count="2">
+          <div style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
+            <a href="#" style="min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px; text-decoration: none; color: var(--fg)">
+              <span style="{{s.tileStyle}}">{{s.letter}}</span>
+              <span style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px">
+                <span style="font-size: 17px; font-weight: 600">{{s.name}}</span>
+                <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--fg-subtle)">{{s.branch}}</span>
+              </span>
+              <sc-if value="{{s.hasSync}}" hint-placeholder-val="{{ false }}">
+                <span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--status-attention)">{{s.sync}}</span>
+              </sc-if>
+            </a>
+            <sc-for list="{{s.worktrees}}" as="w" hint-placeholder-count="2">
+              <a href="#" style="min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 24px; text-decoration: none; color: var(--fg); border-top: 0.5px solid var(--line-hair)">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="5.5" r="1.5"></circle><path d="M4.5 5v6M11.5 7c0 2.5-2 3.5-7 4"></path></svg>
+                <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 7px 0">
+                  <span style="font-size: 15px; line-height: 20px">{{w.name}}</span>
+                  <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{w.branch}}</span>
+                </span>
+                <span role="img" aria-label="{{w.tabsLabel}}" style="display: flex; gap: 4px">
+                  <sc-for list="{{w.tabs}}" as="t" hint-placeholder-count="1">
+                    <span style="{{t.mapStyle}}">
+                      <sc-for list="{{t.cells}}" as="c" hint-placeholder-count="2">
+                        <span style="{{c.style}}"></span>
+                      </sc-for>
+                    </span>
+                  </sc-for>
+                </span>
+              </a>
+            </sc-for>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+  </sc-for>
+
+  <nav aria-label="Main navigation" style="position: absolute; left: 0; right: 0; bottom: 30px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 0 16px">
+    <div style="height: 62px; display: flex; align-items: center; padding: 4px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), 0 8px 30px rgba(0,0,0,.25); box-sizing: border-box">
+      <a href="IOSInbox.dc.html" style="position: relative; width: 104px; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--fg); font-size: 10px; font-weight: 500">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"></path><path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5"></path></svg>
+        Inbox
+        <span aria-label="2 needs you" style="position: absolute; top: 4px; left: 60px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: var(--fill-badge); color: #fff; font-size: 12px; line-height: 18px; font-weight: 600; text-align: center">2</span>
+      </a>
+      <a href="#" aria-current="page" style="width: 104px; height: 54px; border-radius: 999px; background: var(--fill-selected); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--accent); font-size: 10px; font-weight: 600">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M12 4.5v15M12 12h8.5"></path></svg>
+        Projects
+      </a>
+    </div>
+    <button type="button" aria-label="Jump to terminal" style="width: 62px; height: 62px; flex: none; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), 0 8px 30px rgba(0,0,0,.25); color: var(--fg); display: grid; place-items: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
+    </button>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const dot = (c) => 'width: 7px; height: 7px; border-radius: 999px; background: ' + c + ';';
+    const tile = (k) => 'width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center; font-size: 14px; font-weight: 600; background: var(--tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + '); color: var(--fg-on-tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + ');';
+    const cell = (c, span) => ({ style: 'border-radius: 2px; background: ' + c + ';' + (span ? ' grid-row: span 2;' : '') });
+    const map = (cols, cells) => ({ mapStyle: 'width: 30px; height: 22px; display: grid; grid-template-columns: ' + cols + '; grid-template-rows: 1fr 1fr; gap: 2px;', cells });
+    const N = 'var(--status-attention)', W = 'var(--status-active)', I = 'var(--fill-map-cell)', D = 'var(--status-done)';
+    const wt = (name, branch, tabs) => ({ name, branch, tabs, tabsLabel: tabs.length + ' tabs' });
+    const space = (k, letter, name, branch, sync, worktrees) => ({ letter, name, branch, sync: sync || '', hasSync: !!sync, tileStyle: tile(k), worktrees });
+    const machines = [
+      { name: 'MacBook Pro', via: 'local direct', dotStyle: dot('var(--status-done)'), spaces: [
+        space('h', 'H', 'sigo', 'main', '', [
+          wt('sigo-13', 'feat/sigo-13-component-library', [map('1.4fr 1fr', [cell(N, true), cell(I), cell(W)]), map('1fr', [cell(W, true)])]),
+          wt('desktop-fix', 'fix/desktop-white-screen', [map('1fr 1fr', [cell(N, true), cell(I, true)])])
+        ]),
+        space('e', 'E', 'edgex-web', 'main', '↓4', [
+          wt('security-hardening', 'feat/15498481-private-key-storage', [map('1fr 1fr', [cell(W, true), cell(D, true)])]),
+          wt('copy-trading', 'feat/15479560-copy-trading', [map('1fr', [cell(I, true)])])
+        ])
+      ]},
+      { name: 'vps-tokyo', via: 'cross-network relay', dotStyle: dot('var(--status-done)'), spaces: [
+        space('s', 'S', 'service-api', 'main', '', [
+          wt('metrics', 'feat/metrics-endpoint', [map('1fr', [cell(W, true)])])
+        ])
+      ]}
+    ];
+    return { themeClass: theme === 'light' ? 't-light' : 't-dark', machines };
+  }
+}
+</script>
+</body>
+</html>

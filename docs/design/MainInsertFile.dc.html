@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo Workbench · Insert file</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" focus="zsh" claude-view="terminal" pane-props="{{paneProps}}" hint-size="100%,900px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"step":{"editor":"enum","options":["menu","drop","uploading","done","failed","unknown"],"default":"menu"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Insert file (SIGO-281): pick a regular file and send it to the machine where the terminal actually runs; after it is fully written to disk, the path is inserted once, and the user keeps editing and committing.
+    // Entry points: pane menu "Insert file…" ⌘⇧O, same-named command in the command palette, drag a file into the pane. Reuses image-paste target binding, authorization, cancel and receipt (ADR-0027)
+    // Feedback shows in the strip at the top of the pane; the terminal stays usable during upload, and the user's later input takes priority
+    const step = this.props.step ?? 'menu';
+    const zsh = {};
+    if (step === 'menu') zsh.menu = 'insertFile';
+    if (step === 'drop') zsh.drop = { title: 'Release to send crash report.log to vps-tokyo', detail: 'Saved to the directory next to the terminal; the path is inserted when done, without auto-Enter' };
+    const t = {
+      uploading: { state: 'uploading', title: 'Sending crash report.log', meta: '1.8 / 4.2 MB · vps-tokyo', progress: 43 },
+      done: { state: 'done', title: 'Path inserted', meta: 'crash report.log · 4.2 MB', detail: "~/.local/state/herdr/files/t7/'crash report.log' written to the command line; you can keep editing before pressing Enter" },
+      failed: { state: 'failed', title: 'Could not send crash report.log', meta: '4.2 MB', detail: 'Connection to vps-tokyo dropped; the file was not saved and no path was written. If it exceeds the target machine’s size limit, the limit is explained here too' },
+      unknown: { state: 'unknown', title: 'Path may have been inserted', meta: 'crash report.log', detail: 'Connection dropped before confirmation. Check the terminal command line first, then decide whether to insert again' }
+    }[step];
+    if (t) zsh.transfer = t;
+    if (step === 'done') zsh.lines = [
+      [['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(feat/sigo-13) gst']],
+      [['nothing to commit, working tree clean']],
+      [['➜', 'done'], [' '], ['sigo', 'accent'], [" git:(feat/sigo-13) tail -n 200 ~/.local/state/herdr/files/t7/'crash report.log'"], ['', 'cursor']]
+    ];
+    return { theme: this.props.theme ?? 'dark', paneProps: { zsh } };
+  }
+}
+</script>
+</body>
+</html>

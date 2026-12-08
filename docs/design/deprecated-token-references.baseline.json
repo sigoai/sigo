@@ -1,0 +1,60 @@
+{
+  "$comment": "Legacy counts of deprecated Web token references (DEPRECATED_WEB_TOKENS in packages/design-tokens/src/catalog.ts) in the Web / Desktop shell. Counts may only decrease: run pnpm tokens:baseline after migrating to replacement tokens; do not add entries by hand.",
+  "files": {
+    "apps/web/src/features/account/brand-icons.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/features/desktop/desktop-core.tsx": {
+      "surface-sidebar": 2
+    },
+    "apps/web/src/styles.css": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/accordion.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/avatar.tsx": {
+      "surface-canvas": 3
+    },
+    "apps/web/src/ui/calendar.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/date-picker/date-picker.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/date-picker/date-range-picker.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/date-picker/datePickerCalendar.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/drawer.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/field.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/menubar.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/navigation-menu.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/sidebar.tsx": {
+      "surface-canvas": 3,
+      "surface-sidebar": 5
+    },
+    "apps/web/src/ui/slider.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/sonner.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/tabs.tsx": {
+      "surface-canvas": 1
+    },
+    "apps/web/src/ui/tooltip.tsx": {
+      "surface-canvas": 1
+    }
+  }
+}

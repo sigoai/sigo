@@ -1,0 +1,227 @@
+import {
+  AccountApi,
+  AccountSessionExpired,
+  RelayOrigins,
+  type ServiceProbe as AccountServiceProbe,
+} from "@sigo/accounts/client";
+import {
+  DESKTOP_SIGN_IN_PATH,
+  isLoopbackOrigin,
+  WEB_SIGN_IN_ORIGIN_PARAM,
+  WEB_SIGN_IN_PATH,
+  type AccountProvider,
+  type AccountSession,
+  type AddDeviceLogin,
+  type DeviceReview,
+  type WebHandoff,
+} from "@sigo/accounts/contract";
+import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
+
+import { clearAllFilesSnapshots } from "../files/files-snapshot-idb.ts";
+import { pageOrigin } from "./page-location.ts";
+
+export {
+  AccountSessionExpired,
+  AppleRevokeError,
+  GrantRefused,
+  ServiceDiscoveryUnavailable,
+  StaleSessionError,
+} from "@sigo/accounts/client";
+
+// Account routes: Web and Service are cross-origin and use Bearer sessions; tokens are stored in browser localStorage keyed by service origin.
+// Requests go through the shared AccountApi; when the service reports an expired session (AccountSessionExpired), drop the local token so the next account read returns to sign-in.
+
+function tokenKey(service: URL) {
+  return "sigo-account:" + service.origin;
+}
+
+function loadToken(service: URL) {
+  try {
+    return localStorage.getItem(tokenKey(service)) ?? undefined;
+  } catch {
+    // Treat disabled storage (e.g. private browsing) as signed out.
+    return undefined;
+  }
+}
+
+/** Read the stored Account Bearer token for the selected Service origin; undefined when signed out. */
+export function readAccountBearerToken(service: URL): string | undefined {
+  return loadToken(service);
+}
+
+function saveToken(service: URL, token: string | undefined) {
+  try {
+    if (token) localStorage.setItem(tokenKey(service), token);
+    else localStorage.removeItem(tokenKey(service));
+  } catch {
+    // When storage cannot be written, this page still works, but a reload will require signing in again.
+  }
+}
+
+function api(service: URL) {
+  return new AccountApi(service, {
+    bearer: () => loadToken(service),
+    webOrigin: pageOrigin(),
+    redirect: "error",
+  });
+}
+
+/** Drop the local token and rethrow when the session has expired; rethrow other errors as-is. */
+async function withSession<T>(service: URL, run: (api: AccountApi) => Promise<T>): Promise<T> {
+  try {
+    return await run(api(service));
+  } catch (error) {
+    if (error instanceof AccountSessionExpired) {
+      saveToken(service, undefined);
+      void clearAllFilesSnapshots();
+    }
+    throw error;
+  }
+}
+
+/**
+ * Top-level URL to start third-party sign-in for Desktop from the browser `/login` page (decision 0080).
+ * Forwards the Desktop PKCE state and challenge straight to the service's electron sign-in endpoint.
+ */
+export function desktopSignInHref(
+  service: URL,
+  provider: AccountProvider,
+  state: string,
+  codeChallenge: string,
+): string {
+  const url = new URL(`${DESKTOP_SIGN_IN_PATH}/${provider}`, service);
+  url.searchParams.set("state", state);
+  url.searchParams.set("code_challenge", codeChallenge);
+  return url.href;
+}
+
+/**
+ * Top-level URL to start third-party sign-in. Local workbench pages (loopback origin) attach their own
+ * origin so the service returns here after sign-in; hosted Web omits it and returns to the service's configured Web.
+ */
+export function signInHref(service: URL, provider: AccountProvider) {
+  const url = new URL(`${WEB_SIGN_IN_PATH}/${provider}`, service);
+  const page = pageOrigin();
+  if (isLoopbackOrigin(page)) url.searchParams.set(WEB_SIGN_IN_ORIGIN_PARAM, page);
+  return url.href;
+}
+
+/** Service check result when switching or opening a service: besides metadata checks, covers malformed addresses and unreachable hosts. */
+export type ServiceProbe = AccountServiceProbe | { ok: false; reason: "invalid_address" };
+
+/** Read `/.well-known/sigo` to check whether the service can be used by this web app; throws normally if aborted by the caller. */
+export async function probeService(service: URL, signal?: AbortSignal): Promise<ServiceProbe> {
+  const probe = await api(service).probe(signal);
+  if (probe.ok) relayOrigins.remember(service, new URL(probe.metadata.relay));
+  return probe;
+}
+
+/** Relay origins read from each Service's discovery document, kept for this page's lifetime (a reload reads again). */
+const relayOrigins = new RelayOrigins((service) => api(service).readRelay());
+
+/**
+ * Relay origin of the Service (ADR-0040): every Relay WebSocket and Live Preview URL is built from it, never from the
+ * Service origin. Throws ServiceDiscoveryUnavailable when discovery cannot be read.
+ */
+export function readServiceRelay(service: URL, signal?: AbortSignal): Promise<URL> {
+  return relayOrigins.get(service, signal);
+}
+
+const handoffResults = new Map<string, Promise<boolean>>();
+
+/**
+ * Redeem the sign-in result from the URL hash at most once: stores the Bearer token on success and returns whether sign-in failed.
+ * Repeated calls for the same token (e.g. route guard re-runs) share the same promise so the one-time token is never redeemed twice.
+ */
+export function redeemHandoff(service: URL, handoff: WebHandoff): Promise<boolean> {
+  if (handoff.kind === "error") return Promise.resolve(true);
+  let result = handoffResults.get(handoff.token);
+  if (!result) {
+    result = (async () => {
+      const token = await api(service).redeemWebHandoff(handoff.token);
+      if (token) saveToken(service, token);
+      return !token;
+    })();
+    handoffResults.set(handoff.token, result);
+  }
+  return result;
+}
+
+/** Read the current account session; drop the local token and return null if signed out, expired, or revoked. */
+export async function readAccountSession(
+  service: URL,
+  signal?: AbortSignal,
+): Promise<AccountSession> {
+  const account: AccountSession = await api(service).readSession(signal);
+  if (!account) saveToken(service, undefined);
+  return account;
+}
+
+export async function signOut(service: URL): Promise<void> {
+  await api(service).signOut();
+  saveToken(service, undefined);
+  await clearAllFilesSnapshots();
+}
+
+/** Account computer quota and linked environments ("My computers"). */
+export function readAccountEnvironments(
+  service: URL,
+  signal?: AbortSignal,
+): Promise<AccountEnvironments> {
+  return withSession(service, (account) => account.readEnvironments(signal));
+}
+
+/** Account JWT (15 min): Relay admits browser tunnels with it; it only proves the account and cannot be used as an AccessSession. */
+export function readAccountToken(service: URL, signal?: AbortSignal): Promise<string> {
+  return withSession(service, (account) => account.readAccountToken(signal));
+}
+
+/** Request a one-time BootstrapGrant (60s, scoped to this computer) for this device's public key. */
+export function requestBootstrapGrant(
+  service: URL,
+  environmentId: string,
+  key: DeviceKey,
+  signal?: AbortSignal,
+): Promise<string> {
+  return withSession(service, (account) =>
+    account.requestBootstrapGrant(environmentId, key, signal),
+  );
+}
+
+/** Current status of the device code; reading claims it under the current account on the service. Returns undefined if expired or invalid. */
+export function readDeviceReview(
+  service: URL,
+  userCode: string,
+  signal?: AbortSignal,
+): Promise<DeviceReview | undefined> {
+  return withSession(service, (account) => account.readDeviceReview(userCode, signal));
+}
+
+/** Approve or deny the device code. Do not auto-retry when the outcome is unknown; let the user act again on the page. */
+export function decideDevice(
+  service: URL,
+  userCode: string,
+  decision: "approve" | "deny",
+): Promise<void> {
+  return withSession(service, (account) => account.decideDevice(userCode, decision));
+}
+
+/**
+ * Delete the account: the service unlinks all computers under the account, removes sessions and sign-in identities, then clears the local token.
+ * Do not auto-retry when the outcome is unknown; let the user act again on the page.
+ */
+export async function deleteAccount(service: URL): Promise<void> {
+  await withSession(service, (account) => account.deleteAccount());
+  saveToken(service, undefined);
+  await clearAllFilesSnapshots();
+}
+
+/** "Add phone": issue a one-time sign-in handoff credential (5 min) using this page's account session for the QR code. */
+export function issueAddDeviceLogin(service: URL, signal?: AbortSignal): Promise<AddDeviceLogin> {
+  return withSession(service, (account) => account.issueAddDeviceLogin(signal));
+}
+
+/** Revoke an unused sign-in handoff credential when closing the QR code or generating a new code. */
+export function cancelAddDeviceLogin(service: URL, token: string): Promise<void> {
+  return withSession(service, (account) => account.cancelAddDeviceLogin(token));
+}

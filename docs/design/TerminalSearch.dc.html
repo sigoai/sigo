@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web · Terminal search</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet><style>
+body{margin:0}
+.search-pane{height:360px;display:flex;flex-direction:column;background:var(--surface-card);color:var(--fg);font:13px/20px var(--font-sans)}
+.search-bar{display:grid;gap:8px;padding:12px;border-bottom:.5px solid var(--line-hair)}
+.search-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.search-controls input,.search-controls button{min-height:28px;box-sizing:border-box;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;font-size:12px}
+.search-controls input{flex:1;min-width:12ch;padding-inline:14px;font-size:13px}
+.search-controls button{padding-inline:12px;font-weight:500}
+.search-controls button[aria-pressed=true]{background:var(--accent-dim);color:var(--fg-on-accent-dim)}
+.search-controls button[aria-disabled=true]{color:var(--fg-subtle)}
+.search-controls [data-focused=true],.search-terminal[data-focused=true]{outline:2px solid var(--accent);outline-offset:-2px}
+.search-status{margin:0;color:var(--fg-muted)}
+.search-terminal{flex:1;padding:12px;color:var(--fg-terminal);font:13px/20px var(--font-mono)}
+.search-terminal p{margin:0}
+.search-terminal mark{background:var(--accent-dim);color:inherit}
+.search-terminal mark[aria-current=true]{background:var(--accent);color:var(--surface-card)}
+</style></helmet>
+<section aria-label="Terminal viewport" class="{{themeClass}} search-pane">
+  <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
+    <section role="search" aria-label="Search current terminal" class="search-bar">
+      <div class="search-controls">
+        <input type="search" aria-label="Find terminal content" aria-describedby="search-status" value="{{query}}" data-focused="{{inputFocused}}" readonly="{{unavailable}}" placeholder="Find terminal content">
+        <button type="button" aria-pressed="{{caseSensitive}}" aria-disabled="{{unavailable}}">Match case</button>
+        <button type="button" aria-disabled="{{navigationDisabled}}">Previous match</button>
+        <button type="button" aria-disabled="{{navigationDisabled}}">Next match</button>
+        <button type="button" data-focused="{{unavailable}}">Close search</button>
+      </div>
+      <p id="search-status" role="status" aria-live="polite" class="search-status">{{status}}</p>
+      <sc-if value="{{retry}}" hint-placeholder-val="{{ true }}">
+        <div class="search-controls"><button type="button">{{retryLabel}}</button></div>
+      </sc-if>
+    </section>
+  </sc-if>
+  <div role="region" aria-label="Terminal screen" tabindex="0" data-focused="{{returned}}" class="search-terminal">
+    <sc-if value="{{highlighted}}" hint-placeholder-val="{{ true }}">
+      <sc-if value="{{showAllCases}}" hint-placeholder-val="{{ true }}">
+        <p><mark>error</mark> loading settings</p>
+      </sc-if>
+      <sc-if value="{{caseSensitive}}" hint-placeholder-val="{{ false }}">
+        <p>error loading settings</p>
+      </sc-if>
+      <p><mark aria-current="true">ERROR</mark> unable to open cache</p>
+    </sc-if>
+    <sc-if value="{{plain}}" hint-placeholder-val="{{ false }}">
+      <p>error loading settings</p>
+      <p>ERROR unable to open cache</p>
+    </sc-if>
+    <p>$</p>
+  </div>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["empty","loading","matches","caseSensitive","noMatch","error","unavailable","truncated","largeResults","pageLoading","pageError","waitingForScreen","refreshed","refreshError","returned"],"default":"matches"},"$preview":{"width":720,"height":360}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const state = this.props.state || 'matches';
+    const statuses = {
+      empty: 'Search the current terminal’s screen and loaded history',
+      loading: 'Searching…',
+      matches: 'Item 1 of 2',
+      caseSensitive: 'Item 1 of 1',
+      noMatch: 'No matches',
+      error: 'Search failed. Try again.',
+      unavailable: 'Search is not supported in the current terminal.',
+      truncated: 'Item 1, can step through 1000 of 1004 items; results truncated.',
+      largeResults: 'Item 1 of 1004; 1000 items loaded on the current page.',
+      pageLoading: 'Loading item 1001… current item 1000 of 1004.',
+      pageError: 'Failed to load item 1001. Current item 1000 of 1004.',
+      waitingForScreen: 'Waiting for the terminal screen to update…',
+      refreshed: 'Terminal output changed; restarted from item 1. Item 1 of 2',
+      refreshError: 'The terminal screen is still changing. Try the search again.'
+    };
+    const highlighted = ['matches', 'caseSensitive', 'truncated', 'largeResults', 'pageLoading', 'pageError', 'refreshed'].includes(state);
+    return {
+      themeClass: this.props.theme === 'light' ? 'sd-light' : 'sd-dark',
+      open: state !== 'returned',
+      returned: state === 'returned',
+      caseSensitive: state === 'caseSensitive',
+      showAllCases: highlighted && state !== 'caseSensitive',
+      unavailable: state === 'unavailable',
+      inputFocused: state !== 'unavailable',
+      query: state === 'noMatch' ? 'missing' : state === 'empty' ? '' : 'ERROR',
+      navigationDisabled: !highlighted || state === 'pageLoading',
+      retry: ['pageError', 'error', 'refreshError'].includes(state),
+      retryLabel: state === 'pageError' ? 'Retry loading matches' : 'Retry search',
+      highlighted,
+      plain: !highlighted,
+      status: statuses[state] || ''
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo Workbench · Files</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; display: flex; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; overflow: hidden; -webkit-font-smoothing: antialiased">
+
+  <!-- Workbench: the shell is unchanged; opening the Files rail narrows the main area (decision 0081) -->
+  <div style="flex: 1; min-width: 0; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" focus="{{focus}}" panes="{{panes}}" grid="{{grid}}" pane-props="{{paneProps}}" files-toggle="{{railClosed}}" hint-size="100%,900px"></dc-import>
+  </div>
+
+  <sc-if value="{{railOpen}}" hint-placeholder-val="{{ true }}">
+  <!-- Files rail: a flat, full-height rail on the window ground, mirroring the sidebar (decision 0058). One tree, no tabs; Changes stays in the pane card (decision 0038). -->
+  <aside aria-label="Files" style="flex: none; width: 288px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 8px 8px 0; background: transparent; overflow: hidden">
+    <header style="height: 52px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 0 0 12px">
+      <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg)">Files</h2>
+      <span style="flex: 1"></span>
+      <button type="button" aria-label="Filter files" aria-pressed="{{filterOn}}" title="Filter files /" style="{{filterBtn}}">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"></circle><path d="M10.2 10.2L13.5 13.5"></path></svg>
+      </button>
+      <button type="button" aria-label="Show changed files only" aria-pressed="{{changedOn}}" title="Changed files only" style="{{changedBtn}}">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M8 4.8v3.4M6.3 6.5h3.4M6.3 11h3.4"></path></svg>
+      </button>
+      <button type="button" aria-label="Hide files" aria-pressed="true" title="Files ⌘⇧E" style="{{iconBtnOn}}">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M10 3v10"></path></svg>
+      </button>
+    </header>
+
+    <!-- Root: the Git root of the focused pane (its working directory outside a repository). The computer name appears only for another computer. -->
+    <div style="height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 12px">
+      <span style="flex: none; max-width: 130px; font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{root.name}}</span>
+      <span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{root.detail}}</span>
+      <button type="button" aria-label="Keep this folder" aria-pressed="false" title="Follows the focused pane. Click to keep this folder." style="{{pinBtn}}">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5h4l-.5 4 2 2.5h-7l2-2.5zM8 9v4.5"></path></svg>
+      </button>
+    </div>
+
+    <sc-if value="{{filterOn}}" hint-placeholder-val="{{ false }}">
+      <div style="flex: none; height: 30px; margin: 4px 0 6px 8px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well-focus)">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="7" cy="7" r="4.2"></circle><path d="M10.2 10.2L13.5 13.5"></path></svg>
+        <label for="files-filter" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Filter files</label>
+        <input id="files-filter" type="text" value="{{filterQuery}}" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 13px; outline: none">
+        <span style="flex: none; font-size: 11.5px; color: var(--fg-subtle)">{{filterCount}}</span>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{hasSummary}}" hint-placeholder-val="{{ false }}">
+      <p style="flex: none; margin: 0; height: 24px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; font-size: 12px; color: var(--fg-muted)">
+        <span>{{summary.text}}</span>
+        <span style="font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-diff-added)">{{summary.added}}</span>
+        <span style="font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-diff-removed)">{{summary.removed}}</span>
+      </p>
+    </sc-if>
+
+    <sc-if value="{{hasNotice}}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="flex: none; margin: 2px 0 6px 8px; padding: 8px 10px; border-radius: var(--radius-row); background: var(--fill-faint); display: flex; flex-direction: column; gap: 2px">
+        <span style="font-size: 12.5px; font-weight: 600; color: var(--fg)">{{notice.title}}</span>
+        <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{notice.detail}}</span>
+      </div>
+    </sc-if>
+
+    <div role="tree" aria-label="{{root.name}} files" style="flex: 1; min-height: 0; overflow: hidden; padding: 2px 0 0 4px; display: flex; flex-direction: column; gap: 1px">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="14">
+        <div role="treeitem" aria-level="{{r.level}}" aria-selected="{{r.selected}}" style="{{r.style}}">
+          <sc-if value="{{r.isDir}}" hint-placeholder-val="{{ false }}">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{r.chev}}"><path d="M6 4l4 4-4 4"></path></svg>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" aria-hidden="true" style="{{r.icon}}"><path d="M2 4.5a1 1 0 011-1h3l1.5 1.5H13a1 1 0 011 1V12a1 1 0 01-1 1H3a1 1 0 01-1-1z"></path></svg>
+          </sc-if>
+          <sc-if value="{{r.isFile}}" hint-placeholder-val="{{ true }}">
+            <span aria-hidden="true" style="flex: none; width: 12px"></span>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" aria-hidden="true" style="{{r.icon}}"><path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z"></path><path d="M9 2.5v3h3"></path></svg>
+          </sc-if>
+          <sc-if value="{{r.isSkeleton}}" hint-placeholder-val="{{ false }}">
+            <span aria-hidden="true" style="flex: none; width: 12px"></span>
+            <span aria-hidden="true" style="{{r.bar}}"></span>
+          </sc-if>
+          <span style="{{r.nameStyle}}">{{r.pre}}<span style="{{r.hitStyle}}">{{r.hit}}</span>{{r.post}}</span>
+          <sc-if value="{{r.live}}" hint-placeholder-val="{{ false }}">
+            <span role="img" aria-label="An agent is writing this file" style="flex: none; width: 6px; height: 6px; margin-right: 3px; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
+          </sc-if>
+          <sc-if value="{{r.hasMark}}" hint-placeholder-val="{{ false }}">
+            <span aria-label="{{r.markLabel}}" style="{{r.markStyle}}">{{r.mark}}</span>
+          </sc-if>
+        </div>
+      </sc-for>
+    </div>
+  </aside>
+  </sc-if>
+
+  <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
+    <!-- Context menu (right-click or the keyboard menu key on a row): the same actions as the peek's More menu, most frequent first. Open in editor and Reveal in Finder appear only for this computer. -->
+    <div role="menu" aria-label="pane-frame.tsx actions" style="position: absolute; z-index: 4; left: 1188px; top: 334px; width: 236px; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+      <sc-for list="{{menu}}" as="m" hint-placeholder-count="8">
+        <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
+          <button type="button" role="menuitem" style="{{m.style}}">
+            <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.label}}</span>
+            <span style="flex: none; font-size: 11px; color: var(--fg-subtle)">{{m.note}}</span>
+          </button>
+        </sc-if>
+        <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}">
+          <div role="separator" style="height: 1px; margin: 5px 8px; background: var(--line-overlay-divider)"></div>
+        </sc-if>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{hasGhost}}" hint-placeholder-val="{{ false }}">
+    <!-- Drag ghost: the file leaves the tree and the target pane shows the insert frame of decision 0045 -->
+    <div aria-hidden="true" style="position: absolute; left: 842px; top: 232px; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 8px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 12.5px; color: var(--fg)">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.25" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z"></path><path d="M9 2.5v3h3"></path></svg>
+      pane-frame.tsx
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"files":{"editor":"enum","options":["ready","changed","filter","loading","drag","menu","offline"],"default":"ready"},"rail":{"editor":null},"selected":{"editor":null},"focus":{"editor":null},"panes":{"editor":null},"grid":{"editor":null},"paneProps":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Files rail (decision 0081). files: ready = tree with Git marks / changed = changed files only / filter = filter field open /
+    // loading = a folder is being read from the computer / drag = a file dragged onto a pane inserts its path / menu = context menu of a file row / offline = last known tree, cannot open files.
+    // Data props for boards that reuse this one: rail (false hides the rail), selected (file name), focus, panes, grid, paneProps (passed to DeskShell).
+    const state = this.props.files ?? 'ready';
+    const theme = this.props.theme ?? 'dark';
+    const railOpen = this.props.rail !== false;
+    const selected = this.props.selected ?? (state === 'drag' || state === 'menu' ? 'pane-frame.tsx' : state === 'offline' ? '' : 'workspace-layout.tsx');
+    const offline = state === 'offline';
+
+    // [depth, name, kind, flags]; flags: open, mark (M modified / A added / D deleted), live (an agent is writing), dim (ignored by Git), dot (folder contains changes)
+    const full = [
+      [0, '.agents', 'dir', {}],
+      [0, 'apps', 'dir', { open: true, dot: true }],
+      [1, 'desktop', 'dir', {}],
+      [1, 'web/src', 'dir', { open: true, dot: true }],
+      [2, 'features/workbench', 'dir', { open: true, dot: true }],
+      [3, 'pane-drop.ts', 'file', { mark: 'A' }],
+      [3, 'workspace-layout.tsx', 'file', { mark: 'M', live: !offline }],
+      [2, 'ui', 'dir', { open: true, dot: true }],
+      [3, 'pane-frame.tsx', 'file', { mark: 'M' }],
+      [3, 'pane-legacy.tsx', 'file', { mark: 'D' }],
+      [3, 'sidebar.tsx', 'file', {}],
+      [0, 'contexts', 'dir', state === 'loading' ? { open: true } : {}],
+      ...(state === 'loading' ? [[1, '', 'skeleton', { w: 96 }], [1, '', 'skeleton', { w: 132 }], [1, '', 'skeleton', { w: 74 }]] : []),
+      [0, 'docs', 'dir', {}],
+      [0, 'node_modules', 'dir', { dim: true }],
+      [0, 'packages', 'dir', {}],
+      [0, 'tooling', 'dir', {}],
+      [0, 'AGENTS.md', 'file', {}],
+      [0, 'GLOSSARY.md', 'file', {}],
+      [0, 'package.json', 'file', { mark: 'M' }],
+      [0, 'pnpm-lock.yaml', 'file', {}],
+      [0, 'README.md', 'file', {}]
+    ];
+    // Changed only: the hierarchy is kept and single-child folder chains are merged, so every row is one click from a file
+    const changed = [
+      [0, 'apps/web/src', 'dir', { open: true }],
+      [1, 'features/workbench', 'dir', { open: true }],
+      [2, 'pane-drop.ts', 'file', { mark: 'A' }],
+      [2, 'workspace-layout.tsx', 'file', { mark: 'M', live: true }],
+      [1, 'ui', 'dir', { open: true }],
+      [2, 'pane-frame.tsx', 'file', { mark: 'M' }],
+      [2, 'pane-legacy.tsx', 'file', { mark: 'D' }],
+      [0, 'package.json', 'file', { mark: 'M' }]
+    ];
+    const filterQuery = 'pane';
+    const filtered = [
+      [0, 'apps/web/src', 'dir', { open: true }],
+      [1, 'features/workbench', 'dir', { open: true }],
+      [2, 'pane-drop.ts', 'file', { mark: 'A' }],
+      [1, 'ui', 'dir', { open: true }],
+      [2, 'pane-frame.tsx', 'file', { mark: 'M' }],
+      [2, 'pane-legacy.tsx', 'file', { mark: 'D' }],
+      [0, 'docs/design', 'dir', { open: true }],
+      [1, 'PaneCard.dc.html', 'file', {}],
+      [0, 'packages/terminal-view/src', 'dir', { open: true }],
+      [1, 'pane-viewport.ts', 'file', {}]
+    ];
+    const defs = state === 'changed' ? changed : state === 'filter' ? filtered : full;
+
+    const markLabels = { M: 'Modified', A: 'Added', D: 'Deleted' };
+    const rows = defs.map(([depth, name, kind, f]) => {
+      const isSel = kind === 'file' && name === selected && state !== 'filter';
+      const isFilterSel = state === 'filter' && name === 'pane-frame.tsx';
+      const on = isSel || isFilterSel;
+      const quiet = f.dim || offline;
+      const nameColor = quiet ? 'var(--fg-subtle)' : f.mark === 'A' ? 'var(--fg-diff-added)' : f.mark === 'D' ? 'var(--fg-diff-removed)' : (kind === 'dir' && !on) ? 'var(--fg-muted)' : 'var(--fg)';
+      let pre = name, hit = '', post = '';
+      if (state === 'filter' && kind === 'file') {
+        const i = name.toLowerCase().indexOf(filterQuery);
+        if (i >= 0) { pre = name.slice(0, i); hit = name.slice(i, i + filterQuery.length); post = name.slice(i + filterQuery.length); }
+      }
+      return {
+        level: depth + 1, selected: on, isDir: kind === 'dir', isFile: kind === 'file', isSkeleton: kind === 'skeleton',
+        live: !!f.live, hasMark: !!f.mark || (!!f.dot && !f.open), mark: f.mark ?? '•', markLabel: f.mark ? markLabels[f.mark] : 'Contains changes',
+        pre, hit, post,
+        style: 'height: 28px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 ' + (8 + depth * 16) + 'px; border-radius: var(--radius-inner);' + (on ? ' background: var(--fill-selected);' : ''),
+        chev: 'flex: none; color: var(--fg-subtle);' + (f.open ? ' transform: rotate(90deg);' : ''),
+        icon: 'flex: none; color: ' + (quiet ? 'var(--fg-subtle)' : 'var(--fg-muted)') + ';',
+        bar: 'flex: none; width: ' + (f.w ?? 80) + 'px; height: 8px; border-radius: var(--radius-capsule); background: var(--fill-regular);',
+        nameStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + nameColor + ';' + (f.mark === 'D' ? ' text-decoration: line-through;' : '') + (on ? ' font-weight: 500;' : ''),
+        hitStyle: 'font-weight: 600; color: var(--fg); background: var(--accent-dim); border-radius: var(--radius-inner);',
+        markStyle: 'flex: none; width: 14px; text-align: center; font-family: var(--font-mono); font-size: 11px; color: ' + (quiet ? 'var(--fg-subtle)' : f.mark === 'A' ? 'var(--fg-diff-added)' : f.mark === 'D' ? 'var(--fg-diff-removed)' : 'var(--fg-muted)') + ';'
+      };
+    });
+
+    const iconBtn = 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);';
+    const iconBtnOn = 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: var(--fill-selected); color: var(--fg);';
+    const drag = state === 'drag';
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      railOpen, railClosed: !railOpen,
+      focus: this.props.focus ?? 'claude',
+      panes: this.props.panes ?? null, grid: this.props.grid ?? null,
+      paneProps: this.props.paneProps ?? (drag ? { zsh: { drop: { title: 'Insert path into zsh', detail: 'apps/web/src/ui/pane-frame.tsx · will not press Enter automatically' } } } : null),
+      root: { name: 'sigo-13', detail: 'feat/sigo-13' },
+      rows,
+      filterOn: state === 'filter', filterQuery, filterCount: '4 files',
+      changedOn: state === 'changed',
+      hasSummary: state === 'changed', summary: { text: '5 changed files', added: '+46', removed: '−12' },
+      hasNotice: offline, notice: { title: 'Computer offline', detail: 'Showing files from 4 min ago. Files open again when the computer is back.' },
+      hasGhost: drag,
+      hasMenu: state === 'menu',
+      menu: [['Peek', 'Space', true], ['Open as pane', '↵'], null, ['Insert path', 'SIGO-13 wrap-up'], ['Copy path', '⌥⌘C'], ['Copy relative path', ''], null, ['Open in editor', ''], ['Reveal in Finder', '']].map((m) => m
+        ? { isItem: true, isSep: false, label: m[0], note: m[1], style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (m[2] ? 'var(--fill-selected)' : 'transparent') + ';' }
+        : { isItem: false, isSep: true, label: '', note: '', style: '' }),
+      filterBtn: state === 'filter' ? iconBtnOn : iconBtn,
+      changedBtn: state === 'changed' ? iconBtnOn : iconBtn,
+      iconBtnOn,
+      pinBtn: 'flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle);'
+    };
+  }
+}
+</script>
+</body>
+</html>

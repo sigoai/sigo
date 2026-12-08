@@ -1,0 +1,1195 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+@import "tailwindcss";
+@import "@sigo/design-tokens/theme.css";
+@import "tw-animate-css";
+@import "./ui/styles/base.css";
+@import "./ui/styles/reduced-motion.css";
+@import "./features/files/file-peek.css";
+@import "./features/files/file-pane.css";
+@import "./features/files/files-actions.css";
+
+/* Element-level global styles live in Tailwind's base layer (after preflight) so component utilities can override them;
+   when unlayered, rules like `p { color }` override component color utilities (SIGO-145). */
+@layer base {
+  :root {
+    font:
+      15px/1.5 system-ui,
+      sans-serif;
+    /* UI font stack comes from design-tokens --font-sans: system font (SF Pro / PingFang), falling back to Inter (decision 0055). */
+    font-family: var(--font-sans);
+    background: var(--surface-canvas);
+    color: var(--fg);
+  }
+
+  body {
+    margin: 0;
+  }
+
+  /* Page top bar; component-library headers with data-slot (such as pane title bars) do not receive these styles. */
+  header:not([data-slot]) {
+    min-height: 56px;
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    border-bottom: 1px solid var(--line);
+    font-weight: 650;
+  }
+  header:not([data-slot]) nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  main {
+    max-width: 760px;
+    padding: 48px 24px;
+    margin: auto;
+  }
+  /* Account page column widths and spacing follow the WebPair and WebEnvironments boards (content width 360 / 880). */
+  main[data-layout="sign-in"] {
+    max-width: 392px;
+    padding: 104px 16px 48px;
+  }
+  main[data-layout="environments"] {
+    max-width: 928px;
+  }
+  header[data-layout="plain"] {
+    border-bottom: 0;
+  }
+  h1 {
+    font-size: 1.5rem;
+    line-height: 1.2;
+    margin: 0 0 16px;
+  }
+  h2 {
+    font-size: 1.125rem;
+    line-height: 1.3;
+    margin: 0 0 12px;
+  }
+  p {
+    color: var(--fg-muted);
+  }
+  a {
+    color: var(--accent);
+    text-underline-offset: 0.18em;
+  }
+  a + h1 {
+    margin-top: 12px;
+  }
+  form {
+    display: grid;
+    gap: 10px;
+    max-width: 360px;
+    margin-top: 24px;
+  }
+  select {
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid var(--line-well);
+    border-radius: var(--radius-capsule);
+    background: var(--fill-regular);
+    color: var(--fg);
+    padding: 8px;
+    font: inherit;
+  }
+  select:focus-visible {
+    outline: 2px solid var(--line-focus);
+    outline-offset: 2px;
+  }
+  table {
+    table-layout: fixed;
+    width: 100%;
+    text-align: left;
+    border-collapse: collapse;
+    margin: 20px 0;
+  }
+  th,
+  td {
+    padding: 10px;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+  thead th {
+    background: var(--fill-regular);
+    color: var(--fg-muted);
+    font-size: 0.85rem;
+  }
+  thead th:first-child {
+    width: 50%;
+  }
+  caption {
+    text-align: left;
+    color: var(--fg-muted);
+    margin-bottom: 8px;
+  }
+}
+
+.terminal-presentation {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.terminal-viewport {
+  position: relative;
+  max-height: min(70vh, 760px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fg-subtle) transparent;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  background: var(--surface-terminal);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.terminal-scroll-content {
+  position: relative;
+  overflow: clip;
+  padding: 8px;
+}
+/* Live-follow and scrollback share a native scroll anchor. Switching reading position moves only the inline offset, preserving the GPU canvas compositor layer. */
+.terminal-scroll-anchor {
+  position: sticky;
+  top: 8px;
+  height: 0;
+}
+.terminal-canvas-host {
+  position: absolute;
+  left: 0;
+  width: max-content;
+  transform-origin: top left;
+}
+.terminal-viewport:not(:has(canvas)) {
+  display: none;
+}
+/* Remote computer disconnected (DeskStatePanes): keep the last frame before disconnect, dim and desaturate, and disable interaction. */
+.terminal-viewport[data-lost] {
+  opacity: 0.4;
+  filter: saturate(0);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Workbench main area (MainCards board): pane area fills the full width with no max-width; notices (connection error, new device) sit above the panes. */
+.workbench {
+  max-width: none;
+  margin: 0;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.workbench:empty {
+  display: none;
+}
+.workspace-empty {
+  margin: 0;
+  padding: 24px;
+}
+/* Pane cards sit on the ground (decision 0022): card gap is 6, tightening to 4 beyond 4 panes; even a single pane keeps an outer margin of 6 as a card.
+   The layout tree fills the pane area. Gap is formed by the outer padding and divider widths; dividers are the spaces between cards. */
+.workspace-tree {
+  --pane-gap: var(--spacing-pane-gap);
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  padding: var(--pane-gap);
+}
+.workspace-tree[data-panes="dense"] {
+  --pane-gap: var(--spacing-pane-gap-dense);
+}
+.workspace-tree[hidden] {
+  display: none;
+}
+/* Pane cards and dividers render flat under the tab panel (SIGO-339), with positions and sizes written onto elements by the layout engine. */
+.layout-leaf {
+  position: absolute;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.layout-leaf[hidden] {
+  display: none;
+}
+/* Dividers match the card gap width with a hit area extending 4px to each side; on hover, drag, or keyboard focus, an accent line appears down the center of the gap.
+   Dividers inside a column are horizontal (on narrow screens rows also stack vertically, see media query below). */
+.layout-divider {
+  position: absolute;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.layout-divider[data-split="column"] {
+  cursor: row-resize;
+}
+.layout-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+}
+.layout-divider[data-split="column"]::before {
+  inset: -4px 0;
+}
+.layout-divider::after,
+.layout-divider-preview {
+  position: absolute;
+  inset: 0 calc(50% - 1px);
+  background: var(--line-focus);
+}
+.layout-divider-preview {
+  pointer-events: none;
+}
+.layout-divider::after {
+  content: "";
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.layout-divider[data-split="column"]::after,
+.layout-divider[data-split="column"] > .layout-divider-preview {
+  inset: calc(50% - 1px) 0;
+}
+.layout-divider:hover::after,
+.layout-divider:active::after,
+.layout-divider:focus-visible::after {
+  opacity: 1;
+}
+.layout-divider[aria-disabled="true"] {
+  cursor: default;
+}
+.layout-divider[aria-disabled="true"]::after {
+  opacity: 0;
+}
+/* Divider accent line on the canvas (SIGO-352): the stage paints the line next to the panes from this pseudo-element's computed box, color, and opacity,
+   so it moves on the same frame as the terminal content while dragging. Once the canvas shows chrome the DOM line stays styled but is not painted. */
+.workspace-stage[data-canvas-chrome] .layout-divider::after {
+  visibility: hidden;
+}
+/* Single canvas (SIGO-286): card and divider positions are computed by the layout engine and written onto elements (including outer margin);
+   pane surfaces render onto one canvas in the main area, layered over cards (transparent outside panes, ignores pointer events). */
+.workspace-stage[data-canvas-stage] {
+  overflow: clip;
+}
+.workspace-tree[data-engine-layout] {
+  padding: 0;
+}
+.workspace-tree[data-engine-layout]:not([hidden]) {
+  display: block;
+}
+/* The canvas (z-index 1, first child of main area) must sit above card backgrounds and below z-indexed overlays inside cards (search bar, history boundary hint,
+   jump-to-bottom): cards cannot create their own stacking context, so z-1 on the focused card does not apply here (cards never overlap, differing only in shadow order). */
+.workspace-tree[data-engine-layout] [data-slot="pane-card"] {
+  z-index: auto;
+}
+/* Pane title bars on the canvas (SIGO-303): once the canvas shows the title bar surface and ink, the DOM title bar keeps layout, semantics, and hit targets;
+   its static ink (`data-chrome-paint`) turns transparent (opacity keeps it in the accessibility tree), and its interactive layers -- buttons with their focus
+   rings, hover and open-menu fills, and the In progress ping -- are lifted above the canvas (which sits at z-index 1). */
+.workspace-stage[data-canvas-chrome] [data-slot="pane-card-head"] [data-chrome-paint] {
+  opacity: 0;
+}
+/* The handover is a switch, never a fade (SIGO-366): under Reduce Motion every property transitions for 0.01ms (reduced-motion.css), so without
+   this the DOM ink would still read and paint at its old opacity until the next frame advances the transition -- a frame showing both copies when
+   the canvas copy arrives late. The canvas repaints this ink from mutations, so it has no DOM transition to keep. */
+.workspace-stage [data-slot="pane-card-head"] [data-chrome-paint] {
+  transition-property: none;
+}
+.workspace-stage[data-canvas-chrome] [data-slot="pane-card-head"] :is(button, a, [tabindex]) {
+  position: relative;
+  z-index: 2;
+}
+.workspace-stage[data-canvas-chrome] [data-slot="pane-card-head"] [data-slot="status-ping"] {
+  z-index: 2;
+}
+/* Pane drag-to-rearrange (Decision 0082, PaneCard board): global grabbing cursor while dragging,
+   drop-zone overlay, and follow-the-pointer ghost capsule (hover grip lives in ui/styles/base.css). */
+:root[data-pane-dragging],
+:root[data-pane-dragging] * {
+  cursor: grabbing !important;
+}
+.pane-drop-zone {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  background: var(--accent-dim);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  border-radius: var(--radius-row);
+}
+.pane-drop-zone[data-outer] {
+  border-radius: 0;
+}
+.pane-drag-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  max-width: 220px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--radius-capsule);
+  background: var(--surface-popover);
+  box-shadow:
+    var(--elevation-overlay),
+    0 0 0 1px var(--line-overlay);
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  font-weight: 500;
+  color: var(--fg);
+  pointer-events: none;
+  user-select: none;
+}
+/* Card appearance (surface, shadow, header, focus state) is provided by PaneCard; the terminal fills the card body with no height cap. */
+.layout-pane {
+  flex: 1 1 0;
+  overflow-wrap: anywhere;
+}
+.layout-pane [data-slot="pane-card-content"] {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.terminal-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.layout-pane .terminal-view > [role="alert"] {
+  margin: 4px 8px;
+}
+.layout-pane .terminal-viewport {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+.layout-pane [role="status"]:only-child {
+  margin: 0;
+  padding: 12px;
+}
+
+@media (max-width: 680px) {
+  /* When vertical split space is tight, the pane area scrolls so headers, toolbars, and wrapped keyboard guides keep their natural height. */
+  .workbench-panes[data-web] .workspace-tree:has(.layout-divider) {
+    &,
+    &
+      :is(
+        .layout-leaf,
+        .layout-pane,
+        [data-slot="pane-card-content"],
+        .terminal-view,
+        .terminal-presentation
+      ) {
+      min-height: min-content;
+    }
+    /* Keep a minimum usable height for the terminal viewport; scrollback history does not count toward a pane's minimum height. */
+    & .layout-pane .terminal-viewport {
+      contain: size;
+      min-height: var(--spacing-row);
+    }
+  }
+  .layout-divider[data-split="row"] {
+    cursor: row-resize;
+  }
+  .layout-divider[data-split="row"]::before {
+    inset: -4px 0;
+  }
+  .layout-divider[data-split="row"]::after,
+  .layout-divider[data-split="row"] > .layout-divider-preview {
+    inset: calc(50% - 1px) 0;
+  }
+}
+/* Settings dialog element rules stay in the base layer: they override the generic element styles above while letting component utilities win. */
+@layer base {
+  [data-layout="settings"] h2 {
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+  }
+  [data-layout="settings"] p {
+    margin: 0;
+  }
+}
+
+/* DeskShell has a 264px sidebar, a 44px title bar (38px tabs row + 6px pane margin), and a resizable Files rail.
+   The shell sits directly on the ground; only panes are cards (decisions 0021, 0055, 0058, 0081, 0084).
+   ShellMotionController updates wide-screen track widths and rail visuals in lockstep with CanvasStage. */
+.workbench-shell {
+  --shell-left: 264px;
+  --shell-right: 0px;
+  --shell-files-width: 288px;
+  --shell-files-visual: 0px;
+  --shell-left-progress: 1;
+  --shell-right-progress: 0;
+  --shell-right-layout-progress: 0;
+  --shell-sidebar-opacity: 1;
+  --shell-sidebar-shift: 0px;
+  --shell-files-opacity: 0;
+  --shell-files-shift: 0px;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--shell-left) minmax(0, 1fr) var(--shell-right);
+  grid-template-rows: 38px minmax(0, 1fr);
+  grid-template-areas:
+    "sidebar tabs files"
+    "sidebar panes files";
+  height: 100dvh;
+  background: var(--surface-ground);
+}
+.workbench-shell[data-shell-dragging="true"] {
+  cursor: col-resize;
+  user-select: none;
+}
+.window-scene-slot {
+  display: contents;
+}
+.workbench-shell > .window-scene-slot {
+  display: grid;
+  grid-column: panes-start / panes-end;
+  grid-row: tabs-start / panes-end;
+  grid-template-rows: subgrid;
+  grid-template-areas: "tabs" "panes";
+  min-height: 0;
+  min-width: 0;
+}
+/* Persistent main-area layers (ADR-0028): other computers, other cores, and the workspace beneath the single-terminal page stay mounted in the same grid cell;
+   the visible one sits on top, while background layers keep laying out normally (pane sizes and reserved dimensions stay intact) and are simply clipped out and ignore pointer events. */
+.workbench-layer {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+  grid-template-areas: "tabs" "panes";
+  min-height: 0;
+  min-width: 0;
+}
+.window-scene-slot[data-scene-role="active"],
+.window-scene-slot[data-scene-role="source"],
+.workbench-layer:not([data-layer-hidden]) {
+  z-index: 1;
+  background: var(--surface-ground);
+}
+/* Bot conversation occupies the full right-hand canvas (both tabs and panes rows) without base <main> padding/max-width. */
+[data-slot="bot-chat-shell"] {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  min-height: 0;
+  min-width: 0;
+}
+[data-slot="bot-chat-shell"] main {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.window-scene-slot[data-scene-role="hidden"],
+.workbench-layer[data-layer-hidden] {
+  clip-path: inset(100%);
+  z-index: 0;
+  pointer-events: none;
+}
+.workbench-sidebar {
+  grid-area: sidebar;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  contain: layout style paint;
+  display: flex;
+  justify-content: flex-end;
+  font-size: 13px;
+  line-height: 18px;
+}
+/* Fixed-width inner track anchored to the sidebar's right edge so collapsing slides cleanly out the left window edge without wrapping content. */
+.workbench-sidebar-inner {
+  width: 264px;
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  opacity: var(--shell-sidebar-opacity);
+  transform: translate3d(var(--shell-sidebar-shift), 0, 0);
+  will-change: transform, opacity;
+}
+/* The sidebar header aligns its new-terminal button with the pinned toggle and desktop traffic lights. */
+.workbench-titlebar {
+  flex: none;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 0 12px 0 18px;
+}
+/* Once settled collapsed, hide from rendering and hit-testing while keeping InboxPanel and live watchers mounted. */
+.workbench-shell[data-sidebar-phase="collapsed"] .workbench-sidebar {
+  visibility: hidden;
+  content-visibility: hidden;
+}
+/* Persistent symmetric top-left and top-right toggle anchors: stay pinned at fixed window coordinates across collapse/expand. */
+.workbench-anchor {
+  position: absolute;
+  top: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  z-index: 5;
+  pointer-events: none;
+}
+.workbench-anchor > * {
+  pointer-events: auto;
+}
+.workbench-anchor-left {
+  left: 12px;
+}
+.workbench-anchor-right {
+  right: 10px;
+}
+/* Title bar (decision 0084): the 38px tabs row plus the pane area's 6px outer margin make the 44px line; 32px tabs sit 6px from the window top
+   and 6px above the cards, centered on the traffic lights. The first tab lines up with the card's left edge. */
+.workbench-tabs {
+  grid-area: tabs;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px calc(6px + (1 - var(--shell-right-layout-progress)) * 38px) 0
+    calc(6px + (1 - var(--shell-left-progress)) * 78px);
+  font-size: 13px;
+}
+.workbench-shell:not([data-files]) .workbench-tabs {
+  padding-right: 6px;
+}
+/* Collapsed-only tab-bar controls reveal in lockstep with the sidebar track so tabs move monotonically without a frame-0 back-jump. */
+.workbench-tabs-reveal {
+  display: grid;
+  grid-template-columns: 1fr;
+  flex: none;
+  opacity: 1;
+  margin-right: 0;
+  transition:
+    grid-template-columns var(--duration-base) var(--ease-emphasized),
+    opacity var(--duration-fast) var(--ease-enter),
+    margin-right var(--duration-base) var(--ease-emphasized);
+}
+.workbench-tabs-reveal-inner {
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 2px;
+  margin: -2px;
+}
+.workbench-shell[data-sidebar-phase="collapsing"] .workbench-tabs-reveal[data-reveal="in"] {
+  @starting-style {
+    grid-template-columns: 0fr;
+    opacity: 0;
+    margin-right: -6px;
+  }
+}
+.workbench-tabs-reveal[data-reveal="out"] {
+  grid-template-columns: 0fr;
+  opacity: 0;
+  margin-right: -6px;
+  pointer-events: none;
+  transition:
+    grid-template-columns var(--duration-moderate) var(--ease-emphasized),
+    opacity var(--duration-fast) var(--ease-exit),
+    margin-right var(--duration-moderate) var(--ease-emphasized);
+}
+/* Selected tab and pane switch in the same commit; inherited colors on child elements must also take effect on that frame. */
+.workbench-tabs [role="tab"],
+.workbench-tabs [role="tab"] *,
+.workbench-sidebar [data-slot="space-row"] {
+  transition-property: none;
+}
+.workbench-tabs-fill {
+  flex: 1;
+  align-self: stretch;
+}
+.workbench-panes {
+  grid-area: panes;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+/* DeskStateCoreLost: when the local core disconnects, a floating card overlays the top of the pane area while the last frame below is dimmed, desaturated, and ignores pointer events.
+   The tab bar is dimmed the same way (except the expand button when the sidebar is collapsed); sidebar remains usable. */
+.workbench-shell[data-core="lost"] {
+  &
+    :is(
+      .workspace-tree,
+      .workspace-stage > canvas,
+      .workbench-tabs > :not(button, [data-slot="sidebar-expand-slot"], [data-reveal="out"])
+    ) {
+    opacity: 0.45;
+    filter: saturate(0);
+    pointer-events: none;
+    user-select: none;
+  }
+}
+/* macOS desktop window has no system title bar (hiddenInset): the sidebar top row, empty tab bar space, Files rail header, and top header drag the window,
+   leaving room on the left of the header for traffic lights; interactive controls inside do not drag. */
+.window-drag {
+  display: none;
+}
+:root[data-titlebar="inset"] {
+  /* Electron still registers clipped background tab bars whose drag regions would cover foreground buttons. */
+  &
+    :is(
+      .workbench-titlebar,
+      .workbench-tabs,
+      .files-rail-header,
+      body > #root > header,
+      .window-drag
+    ):not(
+      [data-sidebar="collapsed"] .workbench-titlebar,
+      [data-files="closed"] .files-rail-header,
+      [data-scene-role="hidden"] *,
+      [data-layer-hidden] *
+    ) {
+    -webkit-app-region: drag;
+
+    & :is(a, button, input, select, textarea, [role="button"]) {
+      -webkit-app-region: no-drag;
+    }
+  }
+  & .workbench-anchor :is(a, button, input, select, textarea, [role="button"]) {
+    -webkit-app-region: no-drag;
+  }
+  /* Pin the left toggle right beside macOS traffic lights, and keep tab bar leading space monotonically clear of traffic lights + toggle. */
+  & .workbench-anchor-left {
+    left: 84px;
+  }
+  & .workbench-tabs {
+    padding-left: calc(6px + (1 - var(--shell-left-progress)) * 114px);
+  }
+  & body > #root > header {
+    padding-left: 84px;
+  }
+  & .window-drag {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto;
+    height: 44px;
+  }
+}
+
+/* Narrow viewports stack regions vertically; placed after :root[data-titlebar="inset"] so narrow rules win on desktop narrow windows too. */
+@media (max-width: 720px) {
+  .workbench-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 38px minmax(0, 1fr);
+    grid-template-areas:
+      "sidebar"
+      "tabs"
+      "panes";
+  }
+  .workbench-sidebar {
+    max-height: 50dvh;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  .workbench-sidebar-inner {
+    width: auto;
+    flex: 1;
+    opacity: 1;
+    transform: none;
+  }
+  /* Keep the 44px top row on narrow viewports so top-left and top-right pinned anchors never overlap Search or New terminal. */
+  .workbench-titlebar {
+    padding: 0 46px 0 48px;
+  }
+  :root[data-titlebar="inset"] .workbench-titlebar {
+    padding-left: 120px;
+  }
+  .workbench-tabs {
+    padding: 6px 6px 0;
+  }
+  .workbench-shell[data-sidebar="collapsed"] .workbench-tabs {
+    padding: 6px 44px 0 48px;
+  }
+  :root[data-titlebar="inset"] .workbench-shell .workbench-tabs {
+    padding-left: 6px;
+  }
+  :root[data-titlebar="inset"] .workbench-shell[data-sidebar="collapsed"] .workbench-tabs {
+    padding-left: 120px;
+  }
+  .workbench-tabs-reveal {
+    transition: none;
+  }
+  .workbench-anchor-left {
+    left: 10px;
+  }
+  :root[data-titlebar="inset"] .workbench-anchor-left {
+    left: 84px;
+  }
+  .workbench-anchor-right {
+    right: 10px;
+  }
+  .workbench-shell[data-sidebar="collapsed"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 38px minmax(0, 1fr);
+    grid-template-areas:
+      "tabs"
+      "panes";
+  }
+  .workbench-shell[data-sidebar="collapsed"] .workbench-sidebar {
+    display: none;
+  }
+}
+
+/* Full-window handoff: background target occupies the same rectangle as foreground, revealed only during commit tasks. */
+.workspace-stage {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+  isolation: isolate;
+}
+
+/* Files rail (Decision 0081, DeskFiles board): flat full-height right rail mirroring the left sidebar.
+   Spring-driven outer track with fixed-width inner container, asymmetric opacity + micro-parallax, and left-edge drag resize. */
+.workbench-files-track {
+  grid-area: files;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  contain: layout style paint;
+  display: flex;
+  justify-content: flex-start;
+}
+.workbench-files-inner {
+  width: var(--shell-files-width);
+  height: 100%;
+  flex: none;
+  opacity: var(--shell-files-opacity);
+  transform: translate3d(var(--shell-files-shift), 0, 0);
+  will-change: transform, opacity;
+}
+.workbench-shell[data-files-overlay="true"] .workbench-files-track {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--shell-files-visual);
+  z-index: 4;
+  background: var(--surface-ground);
+  box-shadow:
+    -1px 0 0 var(--line-hair),
+    var(--shadow-overlay);
+}
+.workbench-shell[data-files-phase="collapsed"] .workbench-files-track {
+  visibility: hidden;
+  content-visibility: hidden;
+}
+.workbench-files-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.workbench-files-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 44px;
+  bottom: 8px;
+  left: 2px;
+  width: 2px;
+  border-radius: var(--radius-capsule);
+  background: var(--line-focus);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.workbench-files-resize-handle:hover::after,
+.workbench-files-resize-handle:focus-visible::after,
+.workbench-shell[data-shell-dragging="true"] .workbench-files-resize-handle::after {
+  opacity: 0.7;
+}
+.workbench-files-rail {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px 8px 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg);
+}
+.files-rail-header {
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 32px 0 12px;
+}
+.files-rail-header[data-inline-toggle="true"] {
+  padding-right: 0;
+}
+.files-rail-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.files-rail-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.files-rail-spacer {
+  flex: 1;
+}
+.files-icon-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.files-icon-btn:hover {
+  background: var(--fill-hover);
+  color: var(--fg);
+}
+.files-icon-btn[data-active="true"] {
+  background: var(--fill-selected);
+  color: var(--fg);
+}
+.files-icon-btn:focus-visible,
+.files-pin-btn:focus-visible,
+.files-tree-row:focus-visible {
+  outline: 2px solid var(--line-focus);
+  outline-offset: -2px;
+}
+.files-root-row {
+  height: 28px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 12px;
+}
+.files-root-name {
+  flex: none;
+  max-width: 130px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.files-root-detail {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--fg-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.files-pin-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--fg-subtle);
+  cursor: pointer;
+}
+.files-pin-btn:hover {
+  background: var(--fill-hover);
+  color: var(--fg);
+}
+.files-pin-btn[data-active="true"] {
+  background: var(--fill-selected);
+  color: var(--fg);
+}
+.files-rail-notice {
+  flex: none;
+  margin: 2px 0 6px 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-row);
+  background: var(--fill-faint);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.files-rail-notice-title {
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.files-rail-notice-detail {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
+}
+.files-changes-summary {
+  flex: none;
+  margin: 0;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 12px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.files-changes-added {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--fg-diff-added);
+}
+.files-changes-removed {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--fg-diff-removed);
+}
+.files-filter-bar {
+  flex: none;
+  height: 30px;
+  margin: 4px 0 6px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: var(--radius-capsule);
+  background: var(--fill-regular);
+  box-shadow: inset 0 0 0 1px var(--line-well-focus);
+}
+.files-filter-icon {
+  flex: none;
+  color: var(--fg-subtle);
+}
+.files-filter-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.files-filter-count {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--fg-subtle);
+}
+.files-tree-hit {
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--accent-dim);
+  border-radius: var(--radius-inner);
+}
+.files-tree-empty {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--fg-subtle);
+}
+.files-tree-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 0 0 4px;
+}
+.files-tree-canvas {
+  position: relative;
+  width: 100%;
+}
+.files-tree-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+  border-radius: var(--radius-inner);
+  cursor: pointer;
+  user-select: none;
+}
+.files-tree-row:hover:not(.files-tree-row-skeleton, .files-tree-row-notice) {
+  background: var(--fill-hover);
+}
+.files-tree-row[data-selected="true"] {
+  background: var(--fill-selected);
+}
+.files-tree-row-skeleton,
+.files-tree-row-notice {
+  cursor: default;
+}
+.files-tree-chevron {
+  flex: none;
+  color: var(--fg-subtle);
+  transition: transform var(--duration-fast) var(--ease-emphasized);
+}
+.files-tree-chevron[data-expanded="true"] {
+  transform: rotate(90deg);
+}
+.files-tree-spacer {
+  flex: none;
+  width: 12px;
+}
+.files-tree-icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+.files-tree-icon[data-quiet="true"] {
+  color: var(--fg-subtle);
+}
+.files-tree-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg);
+}
+.files-tree-name[data-kind="dir"]:not([data-selected="true"], [data-quiet="true"]) {
+  color: var(--fg-muted);
+}
+.files-tree-name[data-change="added"] {
+  color: var(--fg-diff-added);
+}
+.files-tree-name[data-change="deleted"] {
+  color: var(--fg-diff-removed);
+  text-decoration: line-through;
+}
+.files-tree-name[data-quiet="true"] {
+  color: var(--fg-subtle);
+}
+.files-tree-name[data-selected="true"] {
+  font-weight: 500;
+}
+.files-tree-live-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-right: 3px;
+  border-radius: var(--radius-capsule);
+  background: var(--status-active);
+}
+.files-tree-mark {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.files-tree-mark[data-change="added"] {
+  color: var(--fg-diff-added);
+}
+.files-tree-mark[data-change="deleted"] {
+  color: var(--fg-diff-removed);
+}
+.files-tree-mark[data-quiet="true"] {
+  color: var(--fg-subtle);
+}
+.files-tree-symlink-tag {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-subtle);
+}
+.files-skeleton-bar {
+  flex: none;
+  height: 8px;
+  border-radius: var(--radius-capsule);
+  background: var(--fill-regular);
+}
+.files-skeleton-bar[data-size="sm"] {
+  width: 74px;
+}
+.files-skeleton-bar[data-size="md"] {
+  width: 96px;
+}
+.files-skeleton-bar[data-size="lg"] {
+  width: 132px;
+}
+.files-tree-notice-text {
+  font-size: 12px;
+  color: var(--fg-subtle);
+}
+@media (max-width: 720px) {
+  .workbench-shell[data-files="open"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 38px minmax(0, 1fr) 40dvh;
+    grid-template-areas:
+      "sidebar"
+      "tabs"
+      "panes"
+      "files";
+  }
+  .workbench-shell[data-sidebar="collapsed"][data-files="open"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 38px minmax(0, 1fr) 40dvh;
+    grid-template-areas:
+      "tabs"
+      "panes"
+      "files";
+  }
+  .workbench-files-track {
+    display: block;
+    overflow: hidden;
+  }
+  .workbench-shell[data-files="closed"] .workbench-files-track {
+    display: none;
+  }
+  .workbench-files-inner {
+    width: auto;
+    opacity: 1;
+    transform: none;
+  }
+  .workbench-files-resize-handle {
+    display: none;
+  }
+  .workbench-files-rail {
+    width: auto;
+  }
+}

@@ -1,0 +1,38 @@
+{
+  // Self-hosted Service (ADR-0040): API and Relay in one Worker with one URL. pack-self-host copies this config into
+  // the Deploy to Cloudflare bundle, so it carries no routes, domains, or environments.
+  // The name stays `sigo-relay`: earlier bundles deployed under it, and keeping it preserves self-hosters' Worker URL,
+  // Durable Object namespaces, and the tags below.
+  "name": "sigo-relay",
+  "send_metrics": false,
+  "main": "src/index.ts",
+  "compatibility_date": "2026-02-01",
+  // better-auth depends on node:crypto and AsyncLocalStorage.
+  "compatibility_flags": ["nodejs_compat"],
+  // Do not commit database_id: wrangler creates it automatically from database_name on first deploy.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "sigo", "migrations_dir": "../server/migrations" },
+  ],
+  // R2 bucket for Cloud environment DirectoryBackup archives and zero-wake EncryptedBotReadSnapshot blobs (ADR-0030).
+  "r2_buckets": [{ "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" }],
+  // Scheduled cleanup for Lock Screen Live Activities (end when counts hit zero, expire after 8 hours).
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ENVIRONMENT_RELAY", "class_name": "EnvironmentRelay" },
+      { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
+    ],
+  },
+  // Tags already applied by earlier self-host bundles; append new ones, never rewrite these.
+  // v2: Relay switched from one DO per Account to one DO per Environment (SIGO-38); old instances held only connections with no data to migrate.
+  // v3: Added CloudEnvironmentDO for per-Cloud-environment container lifecycle, alarms, and backup orchestration (SIGO-371).
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AccountRelay"] },
+    {
+      "tag": "v2",
+      "deleted_classes": ["AccountRelay"],
+      "new_sqlite_classes": ["EnvironmentRelay"],
+    },
+    { "tag": "v3", "new_sqlite_classes": ["CloudEnvironmentDO"] },
+  ],
+}

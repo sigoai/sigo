@@ -1,0 +1,253 @@
+diff --git a/android/src/main/java/expo/modules/notifications/notifications/categories/ExpoNotificationCategoriesModule.kt b/android/src/main/java/expo/modules/notifications/notifications/categories/ExpoNotificationCategoriesModule.kt
+index d41483672eaedb61adc9dac837dc55ba161fcb64..becc6ad015e423622af55e70bcb1571c387a1c67 100644
+--- a/android/src/main/java/expo/modules/notifications/notifications/categories/ExpoNotificationCategoriesModule.kt
++++ b/android/src/main/java/expo/modules/notifications/notifications/categories/ExpoNotificationCategoriesModule.kt
+@@ -49,6 +49,9 @@ class NotificationActionRecord : Record {
+   class Options : Record {
+     @Field
+     val opensAppToForeground = true
++
++    @Field
++    val isAuthenticationRequired = false
+   }
+ }
+ 
+@@ -99,6 +102,7 @@ open class ExpoNotificationCategoriesModule : Module() {
+             actionMap.identifier,
+             actionMap.buttonTitle,
+             actionMap.options.opensAppToForeground,
++            actionMap.options.isAuthenticationRequired,
+             textInputOptions.placeholder
+           )
+         )
+@@ -107,7 +111,8 @@ open class ExpoNotificationCategoriesModule : Module() {
+           NotificationAction(
+             actionMap.identifier,
+             actionMap.buttonTitle,
+-            actionMap.options.opensAppToForeground
++            actionMap.options.opensAppToForeground,
++            actionMap.options.isAuthenticationRequired
+           )
+         )
+       }
+diff --git a/android/src/main/java/expo/modules/notifications/notifications/categories/serializers/ExpoNotificationsCategoriesSerializer.java b/android/src/main/java/expo/modules/notifications/notifications/categories/serializers/ExpoNotificationsCategoriesSerializer.java
+index 8d723a935f428fa51b5659be8d493a576aaa88ac..24603d6573528117156b5621a0c10ec7d2392baa 100644
+--- a/android/src/main/java/expo/modules/notifications/notifications/categories/serializers/ExpoNotificationsCategoriesSerializer.java
++++ b/android/src/main/java/expo/modules/notifications/notifications/categories/serializers/ExpoNotificationsCategoriesSerializer.java
+@@ -39,6 +39,7 @@ public class ExpoNotificationsCategoriesSerializer implements NotificationsCateg
+     // First we bundle up the options
+     Bundle serializedActionOptions = new Bundle();
+     serializedActionOptions.putBoolean("opensAppToForeground", action.opensAppToForeground());
++    serializedActionOptions.putBoolean("isAuthenticationRequired", action.isAuthenticationRequired());
+ 
+     Bundle serializedAction = new Bundle();
+     serializedAction.putString("identifier", action.getIdentifier());
+diff --git a/android/src/main/java/expo/modules/notifications/notifications/model/NotificationAction.java b/android/src/main/java/expo/modules/notifications/notifications/model/NotificationAction.java
+index 6544d00994fb4e2a48e3ca1ba1566d9e82826a56..fd915b86bdef9d824958c25146485cc5a8eb706c 100644
+--- a/android/src/main/java/expo/modules/notifications/notifications/model/NotificationAction.java
++++ b/android/src/main/java/expo/modules/notifications/notifications/model/NotificationAction.java
+@@ -17,17 +17,25 @@ public class NotificationAction implements Parcelable, Serializable {
+   private final String mIdentifier;
+   private final String mTitle;
+   private final boolean mOpensAppToForeground;
++  // Defaults to false for categories serialized before this field existed.
++  private final boolean mAuthenticationRequired;
+ 
+   public NotificationAction(String identifier, String title, boolean opensAppToForeground) {
++    this(identifier, title, opensAppToForeground, false);
++  }
++
++  public NotificationAction(String identifier, String title, boolean opensAppToForeground, boolean authenticationRequired) {
+     mIdentifier = identifier;
+     mTitle = title;
+     mOpensAppToForeground = opensAppToForeground;
++    mAuthenticationRequired = authenticationRequired;
+   }
+ 
+   protected NotificationAction(Parcel in) {
+     mIdentifier = in.readString();
+     mTitle = in.readString();
+     mOpensAppToForeground = in.readByte() != 0;
++    mAuthenticationRequired = in.readByte() != 0;
+   }
+ 
+   @Override
+@@ -35,6 +43,7 @@ public class NotificationAction implements Parcelable, Serializable {
+     dest.writeString(mIdentifier);
+     dest.writeString(mTitle);
+     dest.writeByte((byte) (mOpensAppToForeground ? 1 : 0));
++    dest.writeByte((byte) (mAuthenticationRequired ? 1 : 0));
+   }
+ 
+   @Override
+@@ -65,4 +74,12 @@ public class NotificationAction implements Parcelable, Serializable {
+   public boolean opensAppToForeground() {
+     return mOpensAppToForeground;
+   }
++
++  /**
++   * Whether the device must be unlocked before the action runs. Honored on Android 12 (API 31) and
++   * above through {@code Notification.Action.Builder#setAuthenticationRequired}.
++   */
++  public boolean isAuthenticationRequired() {
++    return mAuthenticationRequired;
++  }
+ }
+diff --git a/android/src/main/java/expo/modules/notifications/notifications/model/TextInputNotificationAction.java b/android/src/main/java/expo/modules/notifications/notifications/model/TextInputNotificationAction.java
+index ee7ddde7f4227911cf9a9de6f6ad9a1b22fe09b7..ccd78c23a34c36f54dc1b0abf5d54a3e47be480f 100644
+--- a/android/src/main/java/expo/modules/notifications/notifications/model/TextInputNotificationAction.java
++++ b/android/src/main/java/expo/modules/notifications/notifications/model/TextInputNotificationAction.java
+@@ -11,7 +11,11 @@ public class TextInputNotificationAction extends NotificationAction {
+   private final String mPlaceholder;
+ 
+   public TextInputNotificationAction(String identifier, String title, boolean opensAppToForeground, String placeholder) {
+-    super(identifier, title, opensAppToForeground);
++    this(identifier, title, opensAppToForeground, false, placeholder);
++  }
++
++  public TextInputNotificationAction(String identifier, String title, boolean opensAppToForeground, boolean authenticationRequired, String placeholder) {
++    super(identifier, title, opensAppToForeground, authenticationRequired);
+     mPlaceholder = placeholder;
+   }
+ 
+diff --git a/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt b/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt
+index 769b5522b9e20caba4b4bebd50a7817759be1eff..b839534e9de8ab059a42a3131a9e12cef7398365 100644
+--- a/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt
++++ b/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt
+@@ -76,7 +76,9 @@ open class ExpoNotificationBuilder(
+ 
+   protected fun buildButtonAction(action: NotificationAction): NotificationCompat.Action {
+     val intent = createNotificationResponseIntent(context, notification, action)
+-    return NotificationCompat.Action.Builder(icon, action.title, intent).build()
++    return NotificationCompat.Action.Builder(icon, action.title, intent)
++      .setAuthenticationRequired(action.isAuthenticationRequired)
++      .build()
+   }
+ 
+   protected fun buildTextInputAction(action: TextInputNotificationAction): NotificationCompat.Action {
+@@ -86,7 +88,9 @@ open class ExpoNotificationBuilder(
+       .build()
+ 
+     return NotificationCompat.Action.Builder(icon, action.title, intent)
+-      .addRemoteInput(remoteInput).build()
++      .addRemoteInput(remoteInput)
++      .setAuthenticationRequired(action.isAuthenticationRequired)
++      .build()
+   }
+ 
+   override suspend fun build(): Notification {
+diff --git a/build/Notifications.types.d.ts b/build/Notifications.types.d.ts
+index 9f0f1b202f6c3d4c63160b780d9bab64a6c650be..29349c3a1a6ec51af9794f536586799270395795 100644
+--- a/build/Notifications.types.d.ts
++++ b/build/Notifications.types.d.ts
+@@ -708,7 +708,7 @@ export interface NotificationAction {
+         isDestructive?: boolean;
+         /**
+          * Boolean indicating whether triggering the action will require authentication from the user.
+-         * @platform ios
++         * On Android this requires Android 12 (API 31) or later and is ignored on older versions.
+          */
+         isAuthenticationRequired?: boolean;
+         /**
+diff --git a/ios/ExpoNotifications/Notifications/Emitter/EmitterModule.swift b/ios/ExpoNotifications/Notifications/Emitter/EmitterModule.swift
+index 1c7872ba2c318c7e42dc8f1f39d4bf3a06ccce3c..a68e6621f631258eb4802b7cfed8fac5d47845a1 100644
+--- a/ios/ExpoNotifications/Notifications/Emitter/EmitterModule.swift
++++ b/ios/ExpoNotifications/Notifications/Emitter/EmitterModule.swift
+@@ -30,6 +30,12 @@ open class EmitterModule: Module, NotificationDelegate {
+     Function("clearLastNotificationResponse") {
+       lastResponse = nil
+     }
++
++    // JS has finished a background action (opensAppToForeground: false); see
++    // NotificationCenterManager.finishResponse.
++    Function("finishNotificationResponse") { (key: String) in
++      NotificationCenterManager.shared.finishResponse(key)
++    }
+   }
+ 
+   open func didReceive(_ response: UNNotificationResponse, completionHandler: @escaping () -> Void) -> Bool {
+diff --git a/ios/ExpoNotifications/Notifications/NotificationCenterManager.swift b/ios/ExpoNotifications/Notifications/NotificationCenterManager.swift
+index 5e3a9023667ee639a4a612ebb38c28f16a4a5c72..c9a1d7475036b2d9b23d9c0951e7892eb06985b0 100644
+--- a/ios/ExpoNotifications/Notifications/NotificationCenterManager.swift
++++ b/ios/ExpoNotifications/Notifications/NotificationCenterManager.swift
+@@ -2,6 +2,7 @@
+ 
+ import ExpoModulesCore
+ import Foundation
++import UIKit
+ import UserNotifications
+ 
+ /**
+@@ -222,11 +223,58 @@ public class NotificationCenterManager: NSObject,
+     }
+   }
+ 
++  /// How long a background action may keep the app awake while JS handles it.
++  /// iOS grants roughly 30 seconds of background time.
++  static let backgroundResponseTimeout: TimeInterval = 25
++  private var pendingCompletions: [String: () -> Void] = [:]
++
++  /// Key that JS passes to `finishNotificationResponse`: notification identifier and action identifier.
++  public static func responseKey(_ response: UNNotificationResponse) -> String {
++    return response.notification.request.identifier + "\n" + response.actionIdentifier
++  }
++
++  /// Ends a held background action: calls its completion handler and lets iOS suspend the app.
++  public func finishResponse(_ key: String) {
++    DispatchQueue.main.async {
++      self.pendingCompletions.removeValue(forKey: key)?()
++    }
++  }
++
++  /// A background action (opensAppToForeground: false) runs while the app is not active. Calling the
++  /// completion handler right away lets iOS suspend the app before JS can act (or, after a cold
++  /// launch, before JS has even loaded), so hold it until JS finishes or the timeout passes.
++  private func holdCompletion(_ key: String, _ completionHandler: @escaping () -> Void) {
++    pendingCompletions.removeValue(forKey: key)?()
++    var task = UIBackgroundTaskIdentifier.invalid
++    pendingCompletions[key] = {
++      completionHandler()
++      if task != .invalid {
++        UIApplication.shared.endBackgroundTask(task)
++        task = .invalid
++      }
++    }
++    task = UIApplication.shared.beginBackgroundTask(withName: "expo-notifications-response") { [weak self] in
++      self?.pendingCompletions.removeValue(forKey: key)?()
++    }
++    DispatchQueue.main.asyncAfter(deadline: .now() + Self.backgroundResponseTimeout) { [weak self] in
++      self?.pendingCompletions.removeValue(forKey: key)?()
++    }
++  }
++
+   public func userNotificationCenter(
+     _ center: UNUserNotificationCenter,
+     didReceive response: UNNotificationResponse,
+-    withCompletionHandler completionHandler: @escaping () -> Void
++    withCompletionHandler originalCompletionHandler: @escaping () -> Void
+   ) {
++    let isBackgroundAction =
++      response.actionIdentifier != UNNotificationDefaultActionIdentifier
++      && response.actionIdentifier != UNNotificationDismissActionIdentifier
++      && UIApplication.shared.applicationState != .active
++    var completionHandler = originalCompletionHandler
++    if isBackgroundAction {
++      holdCompletion(Self.responseKey(response), originalCompletionHandler)
++      completionHandler = {}
++    }
+     var handled = false
+     for delegate in delegates {
+       handled = delegate.didReceive(response, completionHandler: completionHandler) || handled
+diff --git a/src/Notifications.types.ts b/src/Notifications.types.ts
+index 7a8792d649549d2690f681332c41779071007f03..00a01f957ea078f3d26a64cf4988d6073c1af2d2 100644
+--- a/src/Notifications.types.ts
++++ b/src/Notifications.types.ts
+@@ -772,7 +772,7 @@ export interface NotificationAction {
+     isDestructive?: boolean;
+     /**
+      * Boolean indicating whether triggering the action will require authentication from the user.
+-     * @platform ios
++     * On Android this requires Android 12 (API 31) or later and is ignored on older versions.
+      */
+     isAuthenticationRequired?: boolean;
+     /**

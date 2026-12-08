@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo Workbench · Inbox pins</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" focus="claude" claude-view="terminal" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"pins":{"editor":"enum","options":["pinned","menu"],"default":"pinned"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Inbox pins (SIGO-278): pinned items move to a top "Pinned" section, keeping live status dots and question summaries, not repeated in the groups below;
+    // Pins are environment-side Inbox marks; trusted devices in the same environment see the same result; cleared automatically when the terminal ends
+    // menu: right-click the already-read "Check GitHub Runner" (or hover and click ⋯); shows Pin / Mark as unread / Remind later / Mute
+    const pins = this.props.pins ?? 'pinned';
+    return {
+      theme: this.props.theme ?? 'dark',
+      inbox: { pins: ['SIGO-13 wrap-up', 'Review MR 769'], menu: pins === 'menu' ? 'Check GitHub Runner' : '', menuOn: 'unread' }
+    };
+  }
+}
+</script>
+</body>
+</html>

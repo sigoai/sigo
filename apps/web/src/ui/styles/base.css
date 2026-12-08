@@ -1,0 +1,88 @@
+/**
+ * Hand-written non-token CSS for uikit: `packages/design-tokens/src/theme.css` is generated and holds tokens only.
+ * Selector-level rules and keyframes live here and are imported by apps/web/src/styles.css.
+ */
+
+/* In progress status dot ripple: concentric 6px wave expanding to ~15.6px with held mid-wave opacity so it stays visible within the 16px status slot. */
+@keyframes sigo-status-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  45% {
+    opacity: 0.45;
+  }
+  80%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+.animate-status-ping {
+  animation: sigo-status-ping 1.25s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* Pane card (decision 0023): focus uses surface; the card exposes its current surface to the body.
+   The terminal uses it as its default background so the whole card brightens on focus, not just the header. */
+[data-slot="pane-card"] {
+  --pane-card-surface: var(--surface-card-dim);
+}
+[data-slot="pane-card"][data-focused="true"] {
+  --pane-card-surface: var(--surface-card);
+}
+
+/* Pane drag grip (Decision 0082, PaneCard board): centered 40x18 hover grip rendered inside PaneCard header. */
+.pane-drag-grip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  width: 40px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-capsule);
+  background: linear-gradient(var(--fill-regular), var(--fill-regular)), var(--surface-card);
+  box-shadow: 0 0 0 1px var(--line-hair);
+  color: var(--fg-muted);
+  cursor: grab;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+:root:not([data-pane-dragging])
+  [data-slot="pane-card-head"][data-draggable="true"]:hover
+  .pane-drag-grip {
+  opacity: 1;
+  pointer-events: auto;
+}
+:root[data-pane-dragging] [data-slot="pane-card-head"] .pane-drag-grip {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Autofill: use foreground color for text/caret and transparent background (avoid browser blue fill overriding tokens). */
+[data-slot="input-control"]:-webkit-autofill,
+[data-slot="input-control"]:-webkit-autofill:hover,
+[data-slot="input-control"]:-webkit-autofill:focus,
+[data-slot="input-control"]:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--color-fg) !important;
+  caret-color: var(--color-fg) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--input-autofill-bg, transparent) inset !important;
+  box-shadow: 0 0 0 1000px var(--input-autofill-bg, transparent) inset !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+/* 0.5px hairline ring for elevated cards and panels (decision 0055): Tailwind v4 ring-<n> only accepts integers,
+   and sigo/shell-visual-literal forbids arbitrary px utilities outside ui/. Pair with ring-line-hair. */
+@layer utilities {
+  .ring-hairline {
+    --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(0.5px + var(--tw-ring-offset-width))
+      var(--tw-ring-color, currentcolor);
+    box-shadow:
+      var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
+      var(--tw-ring-shadow), var(--tw-shadow);
+  }
+}

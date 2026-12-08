@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shortcut editor</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+/* Decision 0055: macOS System Settings style. The action list is inset grouped (fill-regular background, card radius 12, no shadow, 0.5px line-hair between rows); buttons, inputs and dropdowns are capsules */
+.keyboard-settings{box-sizing:border-box;display:grid;align-content:start;gap:12px;min-height:680px;padding:24px 32px;background:var(--surface-card);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.keyboard-settings p,.keyboard-settings h2{margin:0}
+.keyboard-settings h2{font-size:14px;line-height:20px;font-weight:600}
+.keyboard-settings p{color:var(--fg-muted)}
+.keyboard-settings > label{margin-left:12px;font-size:12px;line-height:16px;font-weight:600;color:var(--fg-subtle)}
+.keyboard-settings button,.keyboard-settings select,.keyboard-settings input{box-sizing:border-box;min-height:28px;padding:0 12px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit}
+.keyboard-settings input[type=search]{min-height:32px;padding:0 14px}
+.keyboard-settings button.primary{background:var(--accent);color:var(--fg-on-accent);font-weight:600}
+.keyboard-settings button:disabled{background:var(--fill-faint);color:var(--fg-muted)}
+.keyboard-settings input[type=checkbox],.keyboard-settings input[type=radio]{min-height:0;padding:0;accent-color:var(--accent)}
+.binding-list{margin:0;padding:0 0 0 16px;background:var(--fill-regular);border-radius:var(--radius-card)}
+.binding-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;min-height:44px;box-sizing:border-box;padding:10px 16px 10px 0}
+.binding-list li+li{border-top:.5px solid var(--line-hair)}
+.binding-options,.binding-actions,.binding-value{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.binding-value kbd{padding:2px 8px;border-radius:var(--radius-capsule);background:var(--fill-strong);color:var(--fg-muted);font:inherit}
+.binding-editor{flex:1;display:grid;gap:12px;padding:16px;border-radius:var(--radius-card);background:var(--surface-card)}
+.binding-editor fieldset{margin:0;padding:0;border:0}
+.binding-editor legend{margin-bottom:4px;font-weight:500}
+.binding-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.binding-field{display:grid;justify-items:start;gap:4px}
+.binding-editor .capture{min-height:44px;border-radius:var(--radius-card)}
+.capture-focus{outline:2px solid var(--line-focus);outline-offset:2px}
+.binding-editor .detail{padding:10px 12px;border-radius:var(--radius-card);background:var(--fill-regular)}
+.binding-editor .binding-actions{justify-content:flex-end}
+</style>
+</helmet>
+<section class="keyboard-settings {{themeClass}}" aria-label="Shortcuts overview">
+  <label for="keyboard-search">Search actions, keys or scope</label>
+  <input type="search" id="keyboard-search">
+  <ul class="binding-list" aria-label="App actions">
+    <li>
+      <div>
+        <strong>Collapse sidebar</strong>
+        <p>{{scopeLabel}} · current workbench</p>
+        <p>Requires sidebar</p>
+      </div>
+      <div class="binding-value">
+        <sc-if value="{{hasExample}}"><kbd>{{exampleKey}}</kbd></sc-if>
+        <sc-if value="{{isDisabled}}"><span>Disabled · no key</span></sc-if>
+        <sc-if value="{{isTerminal}}"><span>Passed to terminal · no app key</span></sc-if>
+        <sc-if value="{{layoutConflict}}"><span>Overlapping binding in the current layout; disabled.</span></sc-if>
+        <button type="button" aria-label="Edit the Collapse sidebar shortcut" aria-expanded="{{expanded}}">Edit</button>
+      </div>
+    </li>
+    <sc-if value="{{showEditor}}">
+      <li>
+        <section class="binding-editor" aria-label="Edit the Collapse sidebar shortcut">
+          <div class="binding-fields">
+          <sc-if value="{{isDesktop}}">
+            <div class="binding-field">
+              <label for="binding-use">Recording use</label>
+              <select id="binding-use"><option>Replace primary binding</option><option>Add alias</option></select>
+            </div>
+          </sc-if>
+          <fieldset>
+            <legend>Recording mode</legend>
+            <div class="binding-options">
+              <label><input type="radio" name="mode" checked="{{characterChecked}}"> Character</label>
+              <label><input type="radio" name="mode" checked="{{positionChecked}}"> Physical position</label>
+            </div>
+          </fieldset>
+          <div class="binding-field">
+            <label for="binding-scope">Scope</label>
+            <select id="binding-scope">
+              <option>Terminal input</option>
+              <sc-if value="{{isDesktop}}"><option>Workbench</option></sc-if>
+            </select>
+          </div>
+          </div>
+          <p id="capture-help">Record a combination. Tab moves out of the recorder; Escape cancels recording.</p>
+          <button type="button" class="capture {{captureFocus}}" aria-describedby="capture-help">Record combination</button>
+          <p role="status">{{captureStatus}}</p>
+          <sc-if value="{{showConflict}}">
+            <div class="detail">
+              <p>{{conflictDetail}}</p>
+              <label><input type="checkbox"> Unbind the conflicting action</label>
+            </div>
+          </sc-if>
+          <sc-if value="{{showProtected}}">
+            <div class="detail">
+              <p>This key would otherwise go to the terminal program. After saving, app actions available in this scope take priority.</p>
+              <label><input type="checkbox"> I confirm overriding program input</label>
+            </div>
+          </sc-if>
+          <div class="binding-actions">
+            <button type="button">Remove binding</button>
+            <button type="button">Disable shortcut</button>
+            <button type="button">Pass to terminal</button>
+            <button type="button">Cancel</button>
+            <button type="button" class="primary" disabled="{{pending}}">{{saveLabel}}</button>
+          </div>
+        </section>
+      </li>
+    </sc-if>
+    <li>
+      <div>
+        <strong>Back to output area</strong>
+        <p>Terminal input · current terminal</p>
+        <p>The current exit key is replaced only after you test and save a new combination.</p>
+      </div>
+      <div class="binding-value">
+        <sc-if value="{{hasExitKey}}"><kbd>{{exitKey}}</kbd></sc-if>
+        <sc-if value="{{exitUnbound}}"><span>Unbound</span></sc-if>
+        <button type="button" aria-haspopup="dialog">Recalibrate exit key</button>
+      </div>
+    </li>
+    <sc-if value="{{isDesktop}}"><li>
+      <div>
+        <strong>Increase terminal font size</strong>
+        <p>Terminal input · current pane</p>
+      </div>
+      <div class="binding-value">
+        <kbd>{{zoomKey}}</kbd><span>alias</span><kbd>{{zoomAlias}}</kbd>
+      </div>
+    </li></sc-if>
+  </ul>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","recording","position","conflict","terminalConflict","protected","unavailable","disabled","terminal","layoutConflict"],"default":"list"},"exitUnbound":{"editor":null},"$preview":{"width":720,"height":680}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const state = this.props.state ?? 'list';
+    const isDesktop = (this.props.platform ?? 'desktop') === 'desktop';
+    const exitUnbound = !isDesktop && (this.props.exitUnbound === true || this.props.exitUnbound === 'true');
+    const isDisabled = state === 'disabled';
+    const isTerminal = state === 'terminal';
+    const layoutConflict = state === 'layoutConflict';
+    const showEditor = !['list', 'disabled', 'terminal', 'layoutConflict'].includes(state);
+    const status = {
+      recording: 'Waiting for a combination in the recorder.',
+      position: 'Recorded physical position Ctrl+Shift+KeyM.',
+      conflict: 'Recorded character ⌘J; resolve the conflict before saving.',
+      protected: 'Recorded character Ctrl+C; confirm overriding program input.',
+      unavailable: 'This key is reserved by the host. Choose another combination.'
+    };
+    return {
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      isDesktop, isDisabled, isTerminal, layoutConflict, showEditor,
+      expanded: showEditor ? 'true' : 'false',
+      characterChecked: state !== 'position',
+      positionChecked: state === 'position',
+      captureFocus: state === 'recording' ? 'capture-focus' : '',
+      hasExample: isDesktop && !isDisabled && !isTerminal && !layoutConflict,
+      exampleKey: '⌘B',
+      scopeLabel: isDesktop ? 'Workbench' : 'Terminal input',
+      showConflict: state === 'conflict' || state === 'terminalConflict',
+      conflictDetail: state === 'terminalConflict'
+        ? 'Passing to terminal leaves Command palette without a key. Confirm unbinding the conflicting action.'
+        : 'This key overlaps with ‘Next needs you’ in terminal input. After replacing, that action has no key.',
+      showProtected: state === 'protected',
+      captureStatus: status[state] ?? '',
+      pending: state !== 'position',
+      saveLabel: state === 'terminalConflict' ? 'Confirm pass to terminal' : 'Save binding',
+      exitKey: isDesktop ? 'Shift + Escape' : 'Ctrl + Shift + F9',
+      exitUnbound, hasExitKey: !exitUnbound,
+      zoomKey: isDesktop ? '⌘+' : 'Ctrl+Shift++',
+      zoomAlias: isDesktop ? '⌘=' : 'Ctrl+Shift+='
+    };
+  }
+}
+</script>
+</body>
+</html>

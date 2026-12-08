@@ -1,0 +1,71 @@
+import { app, dialog, powerMonitor, type BrowserWindow } from "electron";
+
+// Unified quit gate for the app: tray "Quit Sigo", macOS app menu, Dock Quit, and Cmd+Q all go
+// through before-quit. Prompt for confirmation when online (quitting stops Companion so phones
+// cannot reach this computer), then stop Companion before allowing quit. Skip confirmation on OS
+// shutdown, restart, or logout so we do not block the system; only stop Companion.
+
+/** Confirm before quitting while online. Returns whether to proceed. */
+async function confirmQuit(): Promise<boolean> {
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    message: "Quit Sigo?",
+    detail: "Your phone will not be able to connect to this computer after quitting.",
+    buttons: ["Quit", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  return response === 0;
+}
+
+export interface QuitGuardOptions {
+  /** Whether quitting right now needs confirmation (while Companion is online). */
+  needsConfirmation(): boolean;
+  /** Cleanup before allowing quit: gracefully stop Companion. */
+  beforeExit(): Promise<void>;
+}
+
+export class QuitGuard {
+  readonly #options: QuitGuardOptions;
+  /** Cleanup completed; let the next before-quit proceed. */
+  #ready = false;
+  /** Prompt open or cleanup running: coalesce duplicate quit requests without stacking dialogs. */
+  #pending = false;
+  /** OS is shutting down, restarting, or logging out. */
+  #systemEnding = false;
+
+  constructor(options: QuitGuardOptions) {
+    this.#options = options;
+    app.on("before-quit", (event) => {
+      if (this.#ready) return;
+      event.preventDefault();
+      void this.#quit();
+    });
+    // macOS shutdown maps to NSWorkspaceWillPowerOff (including logout); Linux maps to logind shutdown notification.
+    powerMonitor.on("shutdown", () => {
+      this.#systemEnding = true;
+    });
+  }
+
+  /** Windows notifies shutdown/restart/logout via window session-end; register every new window. */
+  watch(window: BrowserWindow): void {
+    window.on("session-end", () => {
+      this.#systemEnding = true;
+    });
+  }
+
+  async #quit() {
+    if (this.#pending) return;
+    this.#pending = true;
+    try {
+      if (!this.#systemEnding && this.#options.needsConfirmation() && !(await confirmQuit()))
+        return;
+      // Still quit if cleanup fails: CompanionHost already force-kills Companion after its timeout.
+      await this.#options.beforeExit().catch((error: unknown) => console.error(error));
+      this.#ready = true;
+      app.quit();
+    } finally {
+      this.#pending = false;
+    }
+  }
+}

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS changes view</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <div style="padding-top: 54px">
+    <div style="height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px">
+      <a href="{{backHref}}" aria-label="{{backLabel}}" style="{{glassRound}}">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
+      </a>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center">
+        <span style="font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">{{navTitle}}</span>
+        <span style="font-size: 12px; line-height: 15px; color: var(--fg-subtle)">{{navSub}}</span>
+      </div>
+      <span style="width: 44px; flex: none"></span>
+    </div>
+    <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; justify-content: center; padding: 6px 0 12px">
+        <div role="group" aria-label="View" style="{{segTrack}}">
+          <a href="IOSTerminal.dc.html" style="{{segOff}}">Terminal</a>
+          <a href="IOSChat.dc.html" style="{{segOff}}">Chat</a>
+          <span aria-current="page" style="{{segOn}}">Changes</span>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+
+  <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+    <sc-if value="{{hasFiles}}" hint-placeholder-val="{{ true }}">
+    <div style="padding: 0 16px; display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: baseline; gap: 8px; padding: 4px 4px 0">
+        <span style="font-size: 15px; font-weight: 600">{{fileCount}}</span>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 14px"><span style="color: var(--fg-diff-added)">{{totalAdd}}</span> <span style="color: var(--fg-diff-removed)">{{totalDel}}</span></span>
+        <span style="flex: 1"></span>
+        <span style="font-size: 13px; color: var(--fg-subtle)">Uncommitted vs HEAD</span>
+      </div>
+      <nav aria-label="Changed files" style="border-radius: 20px; background: var(--surface-card); overflow: hidden">
+        <sc-for list="{{files}}" as="f" hint-placeholder-count="4">
+          <a href="#" style="{{f.rowStyle}}">
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+              <span style="font-size: 16px; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.name}}</span>
+              <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.dir}}</span>
+            </span>
+            <sc-if value="{{f.badge}}" hint-placeholder-val="{{ false }}">
+              <span style="flex: none; height: 22px; display: flex; align-items: center; padding: 0 8px; border-radius: 999px; background: var(--fill-chip); color: var(--fg-muted); font-size: 12px; font-weight: 500">{{f.badge}}</span>
+            </sc-if>
+            <sc-if value="{{f.hasCounts}}" hint-placeholder-val="{{ true }}">
+              <span style="flex: none; font-family: 'JetBrains Mono', monospace; font-size: 13px"><span style="color: var(--fg-diff-added)">{{f.add}}</span> <span style="color: var(--fg-diff-removed)">{{f.del}}</span></span>
+            </sc-if>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 3l5 5-5 5"></path></svg>
+          </a>
+        </sc-for>
+      </nav>
+      <p style="margin: 4px 4px 0; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">View only. Hand code changes to an agent, or switch to Terminal.</p>
+    </div>
+    </sc-if>
+    <sc-if value="{{showState}}" hint-placeholder-val="{{ false }}">
+      <!-- Empty / not in repo / read failed: one centered status card, read-only, no staging or commits -->
+      <section role="status" aria-label="{{stateTitle}}" style="margin: 8px 16px 0; padding: 32px 20px 28px; border-radius: 20px; background: var(--surface-card); display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center">
+        <span style="width: 44px; height: 44px; margin-bottom: 6px; border-radius: 999px; background: var(--fill-key); color: var(--fg-muted); display: grid; place-items: center">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{stateIcon}}"></path></svg>
+        </span>
+        <h2 style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600">{{stateTitle}}</h2>
+        <span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{stateDetail}}</span>
+        <sc-if value="{{showRetry}}" hint-placeholder-val="{{ false }}">
+          <button type="button" style="margin-top: 12px; height: 44px; padding: 0 24px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--accent); font: inherit; font-size: 17px; font-weight: 600">Retry</button>
+        </sc-if>
+      </section>
+    </sc-if>
+  </sc-if>
+
+  <sc-if value="{{isFile}}" hint-placeholder-val="{{ false }}">
+    <div style="margin: 4px 16px 0; border-radius: 20px; background: var(--surface-card); overflow: hidden">
+      <div style="display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 0.5px solid var(--line-hair)">
+        <span style="flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{filePath}}</span>
+        <span style="flex: none; font-family: 'JetBrains Mono', monospace; font-size: 13px"><span style="color: var(--fg-diff-added)">{{fileAdd}}</span> <span style="color: var(--fg-diff-removed)">{{fileDel}}</span></span>
+      </div>
+      <sc-if value="{{unpreviewable}}" hint-placeholder-val="{{ false }}">
+        <div role="status" style="padding: 36px 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--fg-muted); font-size: 15px; line-height: 20px; text-align: center">
+          <svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>
+          {{unpreviewableText}}
+        </div>
+      </sc-if>
+      <sc-if value="{{showDiff}}" hint-placeholder-val="{{ true }}">
+      <div role="table" aria-label="Unified diff" style="padding: 6px 0 10px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 20px; color: var(--fg-terminal)">
+        <sc-for list="{{diffLines}}" as="d" hint-placeholder-count="14">
+          <div role="row" style="{{d.rowStyle}}">
+            <span style="width: 26px; flex: none; text-align: right; color: var(--fg-subtle)">{{d.no}}</span>
+            <span style="{{d.markStyle}}">{{d.mark}}</span>
+            <span style="{{d.textStyle}}">{{d.text}}</span>
+          </div>
+        </sc-for>
+      </div>
+      </sc-if>
+    </div>
+    <div style="display: flex; justify-content: space-between; padding: 14px 20px 0">
+      <button type="button" style="height: 44px; display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 17px"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>Previous file</button>
+      <button type="button" style="height: 44px; display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 17px">Next file<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 3l5 5-5 5"></path></svg></button>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"screen":{"editor":"enum","options":["files","file"],"default":"files"},"changes":{"editor":"enum","options":["ready","empty","noRepo","unpreviewable","failed"],"default":"ready"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // Phone changes view (decision 0038): list changed files with their +N −M first; tap in to see one file's unified diff, no side-by-side; read-only
+    // changes: ready = original screen; empty / noRepo / failed have no files to view, so regardless of screen they stay on the list page showing the status card;
+    // unpreviewable marks binary and too-large file rows in the list; the file page is the too-large pnpm-lock.yaml
+    const changes = this.props.changes ?? 'ready';
+    const stateOnly = changes === 'empty' || changes === 'noRepo' || changes === 'failed';
+    const odd = changes === 'unpreviewable';
+    const screen = this.props.screen ?? 'files';
+    const list = screen !== 'file' || stateOnly;
+    const STATES = {
+      empty: { title: 'No uncommitted changes', detail: 'Versus HEAD · sigo-13', icon: 'M5 12.5l4.5 4.5L19 7.5' },
+      noRepo: { title: 'This terminal is not in a git repo', detail: 'Current directory ~/Downloads', icon: 'M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z' },
+      failed: { title: 'Timed out reading changes', detail: 'git did not respond in time; view not updated', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2' }
+    };
+    const st = STATES[changes] ?? { title: '', detail: '', icon: '' };
+    const rows = [
+      ['apps/web/src/features/workbench/workspace-layout.tsx', 18, 4],
+      ['apps/web/src/ui/pane-frame.tsx', 21, 6],
+      ['apps/web/src/ui/pane-frame.spec.md', 5, 2],
+      ['docs/design/manifest.json', 2, 0],
+      // Only shown for unpreviewable: too-large keeps +N −M, binary has no line count
+      ...(odd ? [['pnpm-lock.yaml', 412, 198, 'Too large'], ['apps/web/public/og-card.png', null, null, 'Binary']] : [])
+    ];
+    const files = rows.map((f, i) => {
+      const k = f[0].lastIndexOf('/');
+      return { name: f[0].slice(k + 1), dir: k < 0 ? 'repo root' : f[0].slice(0, k), add: '+' + f[1], del: '−' + f[2],
+        badge: f[3] ?? '', hasCounts: f[1] !== null,
+        rowStyle: 'min-height: 60px; display: flex; align-items: center; gap: 12px; padding: 8px 14px; text-decoration: none; color: var(--fg);' + (i ? ' border-top: 0.5px solid var(--line-hair);' : '') };
+    });
+    // Phone width shows only new line numbers; long lines truncate, swipe horizontally to see them all (boards do not draw scrollbars)
+    const raw = [
+      ['@@', '', '@@ -42,9 +42,23 @@'],
+      [' ', 42, 'const panes = useLayoutPanes(layout);'],
+      [' ', 43, 'const focused = useFocusedPane();'],
+      ['-', '', 'const gap = panes.length > 4 ? 4 : 6;'],
+      ['+', 44, 'const gap = paneGap(panes.length);'],
+      ['+', 45, 'const compact = useCompactPanes(panes,'],
+      ['+', 46, '  { cols: 60, rows: 8 });'],
+      [' ', 47, ''],
+      [' ', 48, 'return ('],
+      ['-', '', '  <div className="pane-grid" style={{ gap }}>'],
+      ['+', 49, '  <div className="pane-grid"'],
+      ['+', 50, '    data-overview={overview} style={{ gap }}>'],
+      [' ', 51, '    {panes.map((pane) => ('],
+      ['+', 52, '      compact.has(pane.id)'],
+      ['+', 53, '        ? <PaneSummary pane={pane} />'],
+      ['+', 54, '        : <PaneCard pane={pane} />'],
+      ['-', '', '      <PaneCard pane={pane} />'],
+      [' ', 55, '    ))}']
+    ];
+    const diffLines = raw.map((l) => {
+      const k = l[0];
+      const tint = k === '+' ? 'var(--fill-diff-added)' : k === '-' ? 'var(--fill-diff-removed)' : k === '@@' ? 'var(--fill-faint)' : 'transparent';
+      return { no: l[1], mark: k === '@@' ? '' : (k === '-' ? '−' : k === '+' ? '+' : ''), text: l[2],
+        rowStyle: 'display: flex; gap: 6px; padding: 0 12px 0 4px; white-space: pre; background: ' + tint + ';',
+        markStyle: 'width: 10px; flex: none; color: ' + (k === '+' ? 'var(--fg-diff-added)' : k === '-' ? 'var(--fg-diff-removed)' : 'var(--fg-subtle)') + ';',
+        textStyle: 'min-width: 0; overflow: hidden; text-overflow: ellipsis;' + (k === '@@' ? ' color: var(--fg-subtle);' : '') };
+    });
+    const glass = 'border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)';
+    const seg = 'width: 68px; height: 28px; display: grid; place-items: center; border-radius: 999px; font-size: 13px; text-decoration: none;';
+    return {
+      themeClass: theme === 'light' ? 'si-light' : 'si-dark',
+      isList: list, isFile: !list, files, diffLines,
+      hasFiles: !stateOnly, showState: stateOnly, showRetry: changes === 'failed',
+      stateTitle: st.title, stateDetail: st.detail, stateIcon: st.icon,
+      fileCount: rows.length + ' files', totalAdd: odd ? '+458' : '+46', totalDel: odd ? '−210' : '−12',
+      unpreviewable: odd, showDiff: !odd,
+      unpreviewableText: 'File too large (over 512 KB), no preview',
+      filePath: odd ? 'pnpm-lock.yaml' : 'apps/web/src/features/workbench/workspace-layout.tsx',
+      fileAdd: odd ? '+412' : '+18', fileDel: odd ? '−198' : '−4',
+      navTitle: list ? 'SIGO-13 wrap-up' : (odd ? 'pnpm-lock.yaml' : 'workspace-layout.tsx'),
+      navSub: list ? 'claude · sigo-13' : (odd ? '5 / 6 · repo root' : '1 / 4 · apps/web/…/workbench'),
+      backHref: list ? 'IOSInbox.dc.html' : '#', backLabel: list ? 'Back to Inbox' : 'Back to file list',
+      glassRound: 'width: 44px; height: 44px; flex: none; border-radius: 999px; ' + glass + '; color: var(--fg); display: grid; place-items: center;',
+      segTrack: 'height: 34px; display: flex; padding: 2px; border-radius: 999px; box-sizing: border-box; ' + glass + ';',
+      segOn: seg + ' background: var(--fill-selected); font-weight: 600; color: var(--fg);',
+      segOff: seg + ' font-weight: 500; color: var(--fg-muted);'
+    };
+  }
+}
+</script>
+</body>
+</html>

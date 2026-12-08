@@ -1,0 +1,815 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "DeskAddPhone.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Add phone",
+      "w": 1440,
+      "x": 1520,
+      "y": 5708
+    },
+    "DeskStateEmptyWork.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Empty workbench",
+      "w": 1440,
+      "x": 1520,
+      "y": 4688
+    },
+    "DeskDevices.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Account and devices",
+      "w": 1440,
+      "x": 3040,
+      "y": 3668
+    },
+    "DeskNewTerminal.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · New terminal",
+      "w": 1440,
+      "x": 1520,
+      "y": 3668
+    },
+    "DeskWorktrees.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Worktree dialogs",
+      "w": 1440,
+      "x": 4560,
+      "y": 3668
+    },
+    "DeskPalette.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · ⌘K command palette",
+      "w": 1440,
+      "x": 0,
+      "y": 3668
+    },
+    "DeskStateCoreLost.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Can't reach core",
+      "w": 1440,
+      "x": 0,
+      "y": 5708
+    },
+    "DeskStatePanes.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Pane error states",
+      "w": 1440,
+      "x": 3040,
+      "y": 4688
+    },
+    "IOSCompose.dc.html": {
+      "h": 844,
+      "title": "iOS · Long-text editor",
+      "w": 390,
+      "x": 1410,
+      "y": 1260
+    },
+    "IOSInbox.dc.html": {
+      "h": 844,
+      "title": "iOS · Inbox",
+      "w": 390,
+      "x": 0,
+      "y": 1260
+    },
+    "IOSPair.dc.html": {
+      "h": 844,
+      "title": "iOS · Scan to sign in",
+      "w": 390,
+      "x": 3290,
+      "y": 1260
+    },
+    "IOSPaneMap.dc.html": {
+      "h": 844,
+      "title": "iOS · Pane map",
+      "w": 390,
+      "x": 940,
+      "y": 1260
+    },
+    "IOSSearch.dc.html": {
+      "h": 844,
+      "title": "iOS · Jump search",
+      "w": 390,
+      "x": 2350,
+      "y": 1260
+    },
+    "IOSSettings.dc.html": {
+      "h": 844,
+      "title": "iOS · Settings",
+      "w": 390,
+      "x": 2820,
+      "y": 1260
+    },
+    "IOSSpaces.dc.html": {
+      "h": 844,
+      "title": "iOS · Projects",
+      "w": 390,
+      "x": 1880,
+      "y": 1260
+    },
+    "IOSStateApproval.dc.html": {
+      "h": 844,
+      "title": "State · Waiting for approval",
+      "w": 390,
+      "x": 2820,
+      "y": 2464
+    },
+    "IOSStateEmpty.dc.html": {
+      "h": 844,
+      "title": "State · Welcome and sign-in",
+      "w": 390,
+      "x": 1880,
+      "y": 2464
+    },
+    "IOSStateLostControl.dc.html": {
+      "h": 844,
+      "title": "State · Control taken over",
+      "w": 390,
+      "x": 470,
+      "y": 2464
+    },
+    "IOSStateNoMachine.dc.html": {
+      "h": 844,
+      "title": "State · No computer yet",
+      "w": 390,
+      "x": 2350,
+      "y": 2464
+    },
+    "IOSStateOffline.dc.html": {
+      "h": 844,
+      "title": "State · Computer offline",
+      "w": 390,
+      "x": 1410,
+      "y": 2464
+    },
+    "IOSStateReconnect.dc.html": {
+      "h": 844,
+      "title": "State · Reconnecting",
+      "w": 390,
+      "x": 0,
+      "y": 2464
+    },
+    "IOSStateStale.dc.html": {
+      "h": 844,
+      "title": "State · Stale request",
+      "w": 390,
+      "x": 940,
+      "y": 2464
+    },
+    "IOSTerminal.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "title": "iOS · Terminal",
+      "w": 390,
+      "x": 470,
+      "y": 1260
+    },
+    "WebEnvironments.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Web · My computers",
+      "w": 1440,
+      "x": 0,
+      "y": 4688
+    },
+    "WebPair.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Web · Sign in",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "IOSQuickReply.dc.html": {
+      "x": 3760,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Quick reply"
+    },
+    "IOSLockScreen.dc.html": {
+      "x": 4230,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Lock screen notifications and live activity"
+    },
+    "DeskAppearance.dc.html": {
+      "x": 3040,
+      "y": 5708,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Appearance settings",
+      "expand": "fill"
+    },
+    "IPadSplit.dc.html": {
+      "x": 0,
+      "y": 6951,
+      "w": 1180,
+      "h": 820,
+      "title": "iPad · Split view"
+    },
+    "AndroidInbox.dc.html": {
+      "x": 1260,
+      "y": 6951,
+      "w": 412,
+      "h": 915,
+      "title": "Android · Inbox"
+    },
+    "MainCards.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Cards (dark)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "MainCardsLight.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Cards (light)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "MainChat.dc.html": {
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Chat view",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "IOSChat.dc.html": {
+      "x": 4700,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Chat view",
+      "is_interactive": true
+    },
+    "Foundations.dc.html": {
+      "x": 0,
+      "y": -3600,
+      "w": 1440,
+      "h": 3000,
+      "title": "Foundations",
+      "expand": "fill"
+    },
+    "DeskShell.dc.html": {
+      "x": 1520,
+      "y": -3600,
+      "w": 1440,
+      "h": 900,
+      "title": "Component · DeskShell desktop shell",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PaneCard.dc.html": {
+      "x": 3040,
+      "y": -3600,
+      "w": 720,
+      "h": 240,
+      "title": "Component · PaneCard pane card",
+      "is_interactive": true
+    },
+    "ChatThread.dc.html": {
+      "x": 3840,
+      "y": -3600,
+      "w": 640,
+      "h": 620,
+      "title": "Component · ChatThread desktop chat",
+      "is_interactive": true
+    },
+    "RequestCard.dc.html": {
+      "x": 4560,
+      "y": -3600,
+      "w": 560,
+      "h": 300,
+      "title": "Component · RequestCard request card"
+    },
+    "DeskSettingsNav.dc.html": {
+      "x": 5200,
+      "y": -3600,
+      "w": 208,
+      "h": 300,
+      "title": "Component · DeskSettingsNav settings nav"
+    },
+    "MainOverview.dc.html": {
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Summary cards",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskQueue.dc.html": {
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · One by one",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "IOSQueue.dc.html": {
+      "x": 5170,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · One by one",
+      "is_interactive": true
+    },
+    "MainChanges.dc.html": {
+      "x": 9120,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Changes view",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "IOSChanges.dc.html": {
+      "x": 5640,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Changes view",
+      "is_interactive": true
+    },
+    "TerminalViewport.dc.html": {
+      "expand": "fill",
+      "h": 360,
+      "title": "Component · Terminal viewport",
+      "w": 720,
+      "x": 4560,
+      "y": 12800
+    },
+    "TerminalKeyboardAccess.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Web · Terminal keyboard entry and exit",
+      "w": 1440,
+      "x": 0,
+      "y": 7951
+    },
+    "TerminalSearch.dc.html": {
+      "expand": "fill",
+      "h": 360,
+      "title": "Web · Terminal search",
+      "w": 720,
+      "x": 5320,
+      "y": 12800
+    },
+    "DeskKeyboardSettings.dc.html": {
+      "expand": "fill",
+      "h": 680,
+      "title": "Desktop · Shortcut editor",
+      "w": 720,
+      "x": 1440,
+      "y": 7951
+    },
+    "TerminalOptionSettings.dc.html": {
+      "h": 340,
+      "title": "Desktop · Terminal Option settings",
+      "w": 720,
+      "x": 6080,
+      "y": 12800
+    },
+    "BrandHalftone.dc.html": {
+      "h": 1180,
+      "title": "Brand · Sigo mark (final)",
+      "w": 1440,
+      "x": 5600,
+      "y": -3600
+    },
+    "BrandColor.dc.html": {
+      "h": 1180,
+      "title": "Brand · Sigo mark nebula color version",
+      "w": 1440,
+      "x": 7120,
+      "y": -3600
+    },
+    "MainInboxPins.dc.html": {
+      "x": 10640,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Inbox pins",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "MainUndoClose.dc.html": {
+      "x": 12160,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Undo close",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "MainInsertFile.dc.html": {
+      "x": 13680,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Insert file",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "MainPromptJump.dc.html": {
+      "x": 15200,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Command jump",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "MainInterrupted.dc.html": {
+      "x": 16720,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Interrupted resume",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskAddMachine.dc.html": {
+      "x": 18240,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Add remote machine",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "BotDecisionCard.dc.html": {
+      "x": 8640,
+      "y": -3600,
+      "w": 640,
+      "h": 1000,
+      "title": "Component · BotDecisionCard bot decision card"
+    },
+    "DeskBotChat.dc.html": {
+      "x": 19760,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Bot session",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskBotNew.dc.html": {
+      "x": 21280,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · New Bot",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskPlanUsage.dc.html": {
+      "x": 22800,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Plan and usage",
+      "expand": "fill"
+    },
+    "IOSBotsList.dc.html": {
+      "x": 6110,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Bots"
+    },
+    "IOSBotChat.dc.html": {
+      "x": 6580,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Bot session"
+    },
+    "IOSSpaceDetail.dc.html": {
+      "h": 844,
+      "title": "iOS · Project detail",
+      "w": 390,
+      "x": 7050,
+      "y": 1260
+    },
+    "DeskTaskDetail.dc.html": {
+      "x": 24360,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Task detail",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskSpaceBar.dc.html": {
+      "x": 9360,
+      "y": -3600,
+      "w": 1440,
+      "h": 120,
+      "title": "Component · DeskSpaceBar Space top bar",
+      "expand": "fill"
+    },
+    "DeskTaskList.dc.html": {
+      "x": 25880,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Task list",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskNewTask.dc.html": {
+      "x": 27400,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · New Task",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskBoardStatuses.dc.html": {
+      "x": 28920,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Space settings · Statuses",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskBoardLabels.dc.html": {
+      "x": 30440,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Space settings · Labels",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskBoardGeneral.dc.html": {
+      "x": 31960,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Space settings · General",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskBoardMembers.dc.html": {
+      "x": 33480,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Space settings · Members",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskSpacePages.dc.html": {
+      "x": 35000,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Space · Pages",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskSpaceDesigns.dc.html": {
+      "x": 36600,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Space · Designs",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskFiles.dc.html": {
+      "x": 38120,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Files",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "FilePeek.dc.html": {
+      "x": 39640,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · File peek",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "FilePeekWide.dc.html": {
+      "x": 41160,
+      "y": 0,
+      "w": 1920,
+      "h": 900,
+      "title": "Desktop · Workbench · File peek (wide window)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "TerminalPeek.dc.html": {
+      "x": 43160,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Terminal peek",
+      "expand": "fill",
+      "is_interactive": true
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-11-24T10:00:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "rowDesktop",
+    "rowIOS",
+    "rowIOSStates",
+    "rowDeskMore",
+    "rowTablet",
+    "rowCards",
+    "rowFoundations",
+    "rowComponents",
+    "rowBrand"
+  ],
+  "notes": {
+    "rowFoundations": {
+      "kind": "title1",
+      "maxW": 1440,
+      "text": "Foundations",
+      "w": 240,
+      "x": 0,
+      "y": -3900
+    },
+    "rowCards": {
+      "kind": "title1",
+      "maxW": 18160,
+      "text": "Pane cards · chat, summary cards, one by one and changes",
+      "w": 240,
+      "x": 1520,
+      "y": -300
+    },
+    "rowDeskMore": {
+      "kind": "title1",
+      "maxW": 4480,
+      "text": "Desktop / Web supplement",
+      "w": 240,
+      "x": 0,
+      "y": 3408
+    },
+    "rowDesktop": {
+      "kind": "title1",
+      "maxW": 1440,
+      "text": "Desktop / Web",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "rowIOS": {
+      "kind": "title1",
+      "maxW": 6030,
+      "text": "iOS 27",
+      "w": 240,
+      "x": 0,
+      "y": 1000
+    },
+    "rowIOSStates": {
+      "kind": "title1",
+      "maxW": 3210,
+      "text": "iOS exception states",
+      "w": 240,
+      "x": 0,
+      "y": 2204
+    },
+    "rowTablet": {
+      "kind": "title1",
+      "maxW": 1672,
+      "text": "iPad / Android",
+      "w": 240,
+      "x": 0,
+      "y": 6691
+    },
+    "rowComponents": {
+      "kind": "title1",
+      "maxW": 3920,
+      "text": "Shared components",
+      "w": 240,
+      "x": 1520,
+      "y": -3900
+    },
+    "rowBrand": {
+      "kind": "title1",
+      "maxW": 2960,
+      "text": "Brand",
+      "w": 240,
+      "x": 5600,
+      "y": -3900
+    }
+  },
+  "order": [
+    "Foundations.dc.html",
+    "WebPair.dc.html",
+    "IOSInbox.dc.html",
+    "IOSTerminal.dc.html",
+    "IOSPaneMap.dc.html",
+    "IOSCompose.dc.html",
+    "IOSSpaces.dc.html",
+    "IOSSpaceDetail.dc.html",
+    "IOSSearch.dc.html",
+    "IOSSettings.dc.html",
+    "IOSPair.dc.html",
+    "IOSStateReconnect.dc.html",
+    "IOSStateLostControl.dc.html",
+    "IOSStateStale.dc.html",
+    "IOSStateOffline.dc.html",
+    "IOSStateEmpty.dc.html",
+    "DeskPalette.dc.html",
+    "DeskNewTerminal.dc.html",
+    "DeskWorktrees.dc.html",
+    "DeskDevices.dc.html",
+    "WebEnvironments.dc.html",
+    "DeskStateEmptyWork.dc.html",
+    "DeskStatePanes.dc.html",
+    "DeskStateCoreLost.dc.html",
+    "IOSStateNoMachine.dc.html",
+    "IOSStateApproval.dc.html",
+    "DeskAddPhone.dc.html",
+    "IOSQuickReply.dc.html",
+    "IOSLockScreen.dc.html",
+    "DeskAppearance.dc.html",
+    "IPadSplit.dc.html",
+    "AndroidInbox.dc.html",
+    "MainCards.dc.html",
+    "MainCardsLight.dc.html",
+    "MainChat.dc.html",
+    "MainOverview.dc.html",
+    "DeskQueue.dc.html",
+    "MainChanges.dc.html",
+    "IOSChat.dc.html",
+    "IOSQueue.dc.html",
+    "IOSChanges.dc.html",
+    "DeskShell.dc.html",
+    "PaneCard.dc.html",
+    "ChatThread.dc.html",
+    "RequestCard.dc.html",
+    "DeskSettingsNav.dc.html",
+    "TerminalViewport.dc.html",
+    "TerminalKeyboardAccess.dc.html",
+    "TerminalSearch.dc.html",
+    "DeskKeyboardSettings.dc.html",
+    "TerminalOptionSettings.dc.html",
+    "BrandHalftone.dc.html",
+    "BrandColor.dc.html",
+    "MainInboxPins.dc.html",
+    "MainUndoClose.dc.html",
+    "MainInsertFile.dc.html",
+    "MainPromptJump.dc.html",
+    "MainInterrupted.dc.html",
+    "DeskAddMachine.dc.html",
+    "BotDecisionCard.dc.html",
+    "DeskBotChat.dc.html",
+    "DeskBotNew.dc.html",
+    "DeskPlanUsage.dc.html",
+    "IOSBotsList.dc.html",
+    "IOSBotChat.dc.html",
+    "DeskTaskDetail.dc.html",
+    "DeskTaskList.dc.html",
+    "DeskNewTask.dc.html",
+    "DeskBoardStatuses.dc.html",
+    "DeskBoardLabels.dc.html",
+    "DeskBoardGeneral.dc.html",
+    "DeskBoardMembers.dc.html",
+    "DeskSpaceBar.dc.html",
+    "DeskSpacePages.dc.html",
+    "DeskSpaceDesigns.dc.html",
+    "DeskFiles.dc.html",
+    "FilePeek.dc.html",
+    "FilePeekWide.dc.html",
+    "TerminalPeek.dc.html"
+  ],
+  "pages": [],
+  "title": "Sigo design boards"
+}

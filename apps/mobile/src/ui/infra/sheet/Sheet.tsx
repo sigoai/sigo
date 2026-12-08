@@ -1,0 +1,189 @@
+import {
+  TrueSheet,
+  type PositionChangeEvent,
+  type TrueSheetProps,
+} from "@lodev09/react-native-true-sheet";
+// Feature-owned native bottom sheet (cross-platform TrueSheet 4.0.1).
+//
+// Usage: feature component calls `const sheet = useSheet<T>()`, renders `<Sheet controller={sheet}>...</Sheet>`,
+// and awaits `sheet.present()` at the trigger site. Instance, body, and feature state belong to the feature --
+// the body lives directly in the feature's React subtree.
+// Presentation order: a `<Sheet>` rendered inside a parent sheet's body stacks above it; unrelated sheets
+// ask the currently active sheet to dismiss first and proceed once native dismissal finishes.
+//
+// No grabber: all sheets in this repo are single-detent (auto or full height).
+// TrueSheet imports are allowed only in this file (single base adapter).
+import {
+  Component,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { Platform, View, type ColorValue } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
+import { supportsLiquidGlass } from "../../foundation/liquidGlass.ts";
+import { nativeSheetCoversScreen, SHEET_CONTENT_BOTTOM_PX } from "./nativeSheetMetrics.ts";
+import {
+  SheetHeaderSlot,
+  SheetScopeContext,
+  SheetScrollableClaims,
+  useSheetScope,
+} from "./sheetScope.ts";
+import { sessionOf, type SheetController } from "./sheetSession.ts";
+
+/** Height detent: `content` = fit to content; `large` = full height; `two-detent` = half/full screen with grabber (Bot home sheet). */
+export type SheetSize = "content" | "large" | "two-detent";
+export type SheetSurface = "plain" | "grouped";
+
+export interface SheetProps<T> {
+  readonly controller: SheetController<T>;
+  readonly children: ReactNode;
+  readonly size?: SheetSize;
+  /** Body surface style; Sigo currently has a single dark/light background, kept for Berth API parity. */
+  readonly surface?: SheetSurface;
+  readonly dismissible?: boolean;
+  readonly testID?: string;
+}
+
+const CONTENT_DETENTS = ["auto" as const];
+const LARGE_DETENTS = [1];
+const TWO_DETENTS = [0.55, 1];
+const LARGE_CONTENT_STYLE = { flex: 1 } as const;
+const HEADER_OPTIONS = { position: "absolute" } as const;
+const SCROLLABLE_OPTIONS = { topScrollEdgeEffect: "soft" } as const;
+
+export function Sheet<T>({
+  controller,
+  children,
+  size = "content",
+  dismissible = true,
+  testID,
+}: SheetProps<T>) {
+  const session = sessionOf(controller);
+  const parent = useSheetScope();
+  const parentId = parent?.id ?? null;
+  const id = useId();
+  const sheetRef = useRef<TrueSheet>(null);
+  const [scrollables] = useState(() => new SheetScrollableClaims());
+  const [headerSlot] = useState(() => new SheetHeaderSlot());
+  const scrollableRef = useSyncExternalStore(scrollables.subscribe, scrollables.getRef);
+  const insets = useSafeAreaInsets();
+  const colors = useThemeColors();
+  const presentation = useSyncExternalStore(
+    (listener) => session.subscribe(listener),
+    () => session.presentationCount(),
+  );
+
+  useEffect(
+    () =>
+      session.attach({
+        id,
+        parentId,
+        driver: {
+          present: async () => {
+            const sheet = sheetRef.current;
+            if (sheet === null) throw new Error("Sheet native view is not mounted");
+            await sheet.present();
+          },
+          dismiss: async () => {
+            await sheetRef.current?.dismiss();
+          },
+        },
+      }),
+    [session, id, parentId],
+  );
+
+  const handlePosition = (event: PositionChangeEvent) => {
+    session.nativePosition(nativeSheetCoversScreen(event.nativeEvent.position, insets.top));
+  };
+
+  const handleBoundaryError = () => {
+    controller.cancel();
+  };
+
+  const scope = {
+    id,
+    cancel: controller.cancel,
+    claimScrollable: scrollables.claim,
+    publishHeader: headerSlot.publish,
+  };
+  const headerBackground = supportsLiquidGlass(Platform) ? "transparent" : colors.surfaceCanvas;
+
+  const detents =
+    size === "two-detent" ? TWO_DETENTS : size === "large" ? LARGE_DETENTS : CONTENT_DETENTS;
+  const fullHeight = size === "large" || size === "two-detent";
+
+  return (
+    <TrueSheet
+      ref={sheetRef}
+      testID={testID}
+      dismissible={dismissible}
+      detents={detents}
+      style={fullHeight ? LARGE_CONTENT_STYLE : undefined}
+      scrollableRef={scrollableRef as NonNullable<TrueSheetProps["scrollableRef"]>}
+      scrollableOptions={SCROLLABLE_OPTIONS}
+      header={
+        <SheetScopeContext value={scope}>
+          <SheetHeaderOutlet slot={headerSlot} background={headerBackground} />
+        </SheetScopeContext>
+      }
+      headerOptions={HEADER_OPTIONS}
+      grabber={size === "two-detent"}
+      {...(Platform.OS === "android" && { backgroundColor: colors.surfaceCanvas })}
+      backgroundStyle={{ backgroundColor: colors.surfaceCanvas }}
+      onDidPresent={() => session.nativeDidPresent()}
+      onWillDismiss={() => session.nativeWillDismiss()}
+      onDidDismiss={() => session.nativeDidDismiss()}
+      onPositionChange={handlePosition}
+    >
+      <SheetScopeContext value={scope}>
+        <SheetBodyBoundary key={presentation} onCaught={handleBoundaryError}>
+          <View
+            className={fullHeight ? "flex-1 bg-surface-canvas" : "bg-surface-canvas"}
+            style={fullHeight ? undefined : { paddingBottom: SHEET_CONTENT_BOTTOM_PX }}
+          >
+            {children}
+          </View>
+        </SheetBodyBoundary>
+      </SheetScopeContext>
+    </TrueSheet>
+  );
+}
+
+/** Render-time error boundary: closes this sheet (settled as cancelled) without crashing the host screen. */
+class SheetBodyBoundary extends Component<
+  { readonly children: ReactNode; readonly onCaught: () => void },
+  { readonly failed: boolean }
+> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override componentDidCatch(): void {
+    this.props.onCaught();
+  }
+
+  override render(): ReactNode {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** Top bar outlet inside the native header slot: subscribes only to the header slot. */
+function SheetHeaderOutlet({
+  slot,
+  background,
+}: {
+  readonly slot: SheetHeaderSlot;
+  readonly background: ColorValue;
+}) {
+  const header = useSyncExternalStore(slot.subscribe, slot.get);
+  if (header == null) return null;
+  return <View style={{ backgroundColor: background }}>{header}</View>;
+}

@@ -1,0 +1,76 @@
+<!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
+
+# Component · Terminal viewport (TerminalViewport)
+
+- Source: [TerminalViewport.dc.html](../TerminalViewport.dc.html)
+- Source hash: `sha256:4d419b6b75e8b4fb`
+- Page title: Component · Terminal viewport
+- Group: Shared components
+- Preview size: 720 × 360
+- Theme: dark / light
+
+## State table
+
+Board attributes (`data-props` in the canvas attribute editor):
+
+| Attribute | Type | Values | Default |
+| --- | --- | --- | --- |
+| `theme` | enum | dark / light | "dark" |
+| `state` | enum | latest / history / fit / original / fullscreen | "history" |
+
+Manifest records (`docs/design/manifest.json`):
+
+| State | Platform | Implementation | Deviations |
+| --- | --- | --- | --- |
+| state=latest / history / fit / original / fullscreen | desktop | partial | 8 |
+| state=latest / history / fit / original / fullscreen | web | partial | 8 |
+
+State screenshots (run `pnpm design:render TerminalViewport` into `docs/design/export/TerminalViewport/`, 2×, not committed):
+
+| State | Theme | File |
+| --- | --- | --- |
+| state=latest | dark | `TerminalViewport/state-latest.dark.png` |
+| state=latest | light | `TerminalViewport/state-latest.light.png` |
+| state=history | dark | `TerminalViewport/state-history.dark.png` |
+| state=history | light | `TerminalViewport/state-history.light.png` |
+| state=fit | dark | `TerminalViewport/state-fit.dark.png` |
+| state=fit | light | `TerminalViewport/state-fit.light.png` |
+| state=original | dark | `TerminalViewport/state-original.dark.png` |
+| state=original | light | `TerminalViewport/state-original.light.png` |
+| state=fullscreen | dark | `TerminalViewport/state-fullscreen.dark.png` |
+| state=fullscreen | light | `TerminalViewport/state-fullscreen.light.png` |
+
+## Shared components
+
+Does not reference shared components.
+
+## Token
+
+`--elevation-rest`, `--fg`, `--fg-subtle`, `--fg-terminal`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--surface-card`, `--surface-float`, `--surface-terminal`
+
+## Structure
+
+Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
+
+- section aria-label=“Terminal viewport”
+  - div role=“region” aria-label=“Terminal screen”
+    - pre “{{screen}}”
+  - if `{{reviewing}}`
+    - button type=“button” “Back to latest”
+  - if `{{showMode}}`
+    - button aria-pressed=“{{original}}” type=“button” title=“Adjusts local display only and does not change terminal size; Shift + scroll wheel pans the screen” “{{modeLabel}}”
+
+## Copy
+
+### Template
+
+- “Terminal viewport”
+- “Terminal screen”
+- “Back to latest”
+- “Adjusts local display only and does not change terminal size; Shift + scroll wheel pans the screen”
+
+### Script (default data and state-switched copy)
+
+- “HISTORY-”
+- “Full view”
+- “Original size”

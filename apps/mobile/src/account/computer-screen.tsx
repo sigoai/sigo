@@ -1,0 +1,224 @@
+import type { EnvironmentProjectionState } from "@sigo/environment/contract";
+import { computerSpaces } from "@sigo/layout/client";
+import type { TerminalDirectory, TerminalReference } from "@sigo/terminals/contract";
+import { useEffect, useState, type ReactNode } from "react";
+
+import { cancelApproval } from "../environment-api.ts";
+import {
+  resolveSpaceMachineIssue,
+  type ComputerConnectionBanner,
+} from "../environment/connection-scope.ts";
+import type { EnvironmentConnection } from "../environment/connection.ts";
+import { mobileDeviceLabel } from "../environment/device-label.ts";
+import type { ComputerRefusal } from "../environment/open-computer.ts";
+import { relayConnectionFor } from "../environment/relay.ts";
+import type { TerminalPlace } from "../terminal-link.ts";
+import { Callout, FormScrollView, SkeletonList } from "../ui/index.ts";
+import { ApprovalRequests, WaitingForApproval } from "./approval-views.tsx";
+import { SpaceDetail } from "./space-detail.tsx";
+import { SpaceList } from "./space-list.tsx";
+import { findOpenedSpace } from "./space-views.ts";
+import { useComputerLayouts } from "./use-computer-layouts.ts";
+import { useApprovalRequests, useComputerAccess } from "./use-computer.ts";
+
+// Opens a computer: subscribes to the unified Environment projection stream via Relay (Trusted devices connect
+// directly; first access gets an Account-signed grant) and lists its Terminals.
+// If the computer has "new device requires approval" enabled, stops at the waiting screen first; once trusted, also displays approval requests from other devices.
+
+export const refusalMessages: Record<ComputerRefusal, string> = {
+  not_in_account: "This computer is no longer linked to your account.",
+  grant_rejected:
+    "This computer did not accept this device's access credentials. Go back and try again.",
+  device_revoked:
+    "This phone was revoked on the computer. If that was a mistake, run sigo devices restore on the computer and try again.",
+  approval_denied:
+    "The computer denied this phone's access request. If that was a mistake, run sigo devices restore on the computer and try again.",
+};
+
+export function ComputerScreen({
+  service,
+  environmentId,
+  computerName,
+  active,
+  networkEpoch = 0,
+  onOpenTerminal,
+  onLeave,
+}: {
+  service: URL;
+  environmentId: string;
+  computerName: string;
+  /** Spaces is currently visible and app is foregrounded; pauses directory projection stream, layouts, and approval polling when inactive. */
+  active: boolean;
+  /** Network recovery counter: immediately wakes the Environment projection stream to reconnect and align with the snapshot on recovery. */
+  networkEpoch?: number | undefined;
+  /** `title`: Terminal name shown in the list; `place`: foreground cwd and computer name for the iPad right-pane subtitle. */
+  onOpenTerminal: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
+  /** Returns to "My computers" after cancelling from the waiting screen. */
+  onLeave: () => void;
+}) {
+  const connection = relayConnectionFor(service, environmentId);
+  const [cancelling, setCancelling] = useState(false);
+  const { state, projection, banner, readAt, recoveries, reconnecting, retry } = useComputerAccess(
+    connection,
+    active,
+    networkEpoch,
+  );
+  const requests = useApprovalRequests(
+    connection,
+    active && state.kind === "ready" && !reconnecting,
+  );
+
+  function cancel() {
+    if (cancelling) return;
+    setCancelling(true);
+    // Leave even if cancel fails: the request expires naturally after 10 minutes and issues a new code next time.
+    cancelApproval(connection, AbortSignal.timeout(10_000))
+      .catch(() => undefined)
+      .then(onLeave, onLeave);
+  }
+
+  const retryAction = { label: "Retry", onPress: retry };
+  if (state.kind === "loading")
+    return (
+      <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+        <SkeletonList
+          count={3}
+          accessibilityLabel="Opening this computer"
+          itemClassName="h-[52px] w-full rounded-card"
+          className="gap-2"
+        />
+      </FormScrollView>
+    );
+  if (state.kind === "waiting")
+    return (
+      <WaitingForApproval
+        computerName={computerName}
+        deviceName={mobileDeviceLabel().name}
+        waiting={state.waiting}
+        now={readAt}
+        cancelling={cancelling}
+        onCancel={cancel}
+      />
+    );
+  if (state.kind === "refused")
+    return (
+      <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+        <Callout tone="destructive" alert testID="computer-refused">
+          {refusalMessages[state.reason]}
+        </Callout>
+      </FormScrollView>
+    );
+  if (state.kind === "failed")
+    return (
+      <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+        <Callout tone="destructive" alert action={retryAction} testID="computer-failed">
+          Could not reach this computer. Please try again.
+        </Callout>
+      </FormScrollView>
+    );
+
+  const approvals = (
+    <ApprovalRequests
+      requests={requests.approvals}
+      now={requests.readAt}
+      pending={requests.pending}
+      failed={requests.failed}
+      onDecide={requests.onDecide}
+    />
+  );
+  return (
+    <ComputerSpaces
+      connection={connection}
+      directory={state.directory}
+      projection={projection}
+      banner={banner}
+      recoveries={recoveries}
+      approvals={approvals}
+      active={active}
+      reconnecting={reconnecting}
+      onOpenTerminal={onOpenTerminal}
+    />
+  );
+}
+
+/** Connected Spaces view: lists Spaces and associated Worktrees from the shared layout; opening a Space shows its Tabs and Panes. */
+function ComputerSpaces({
+  connection,
+  directory,
+  projection,
+  banner,
+  recoveries,
+  approvals,
+  active,
+  reconnecting,
+  onOpenTerminal,
+}: {
+  connection: EnvironmentConnection;
+  directory: TerminalDirectory;
+  projection: EnvironmentProjectionState | undefined;
+  banner: ComputerConnectionBanner | undefined;
+  recoveries: number;
+  approvals: ReactNode;
+  active: boolean;
+  reconnecting: boolean;
+  onOpenTerminal: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
+}) {
+  const [opened, setOpened] = useState<{ coreId: string; spaceId: string }>();
+  const [closedNotice, setClosedNotice] = useState(false);
+  // Pause layout polling and keep the cached layout when Environment transport drops or the local core disconnects; recoveries triggers an immediate refetch.
+  const layoutsActive = active && banner?.scope !== "transport" && banner?.scope !== "local_core";
+  const layouts = useComputerLayouts(connection, directory.cores, layoutsActive, recoveries);
+  const rows = computerSpaces(directory.cores, layouts.views);
+  const openedSpace = findOpenedSpace(rows, opened);
+  const openedIndex = openedSpace
+    ? directory.cores.findIndex(({ coreId }) => coreId === openedSpace.coreId)
+    : -1;
+  // When the opened Space is deleted from another device, it disappears from rows: clear selection and show a brief notice instead of silently jumping back (reviewer N1).
+  const openedMissing = Boolean(opened) && !openedSpace && !layouts.failed && !layouts.loading;
+  useEffect(() => {
+    if (!openedMissing) return;
+    // Wait until after this frame renders before clearing selection to avoid a synchronous setState cascade inside the effect.
+    const timer = setTimeout(() => {
+      setOpened(undefined);
+      setClosedNotice(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [openedMissing]);
+  useEffect(() => {
+    if (!closedNotice) return;
+    const timer = setTimeout(() => setClosedNotice(false), 5_000);
+    return () => clearTimeout(timer);
+  }, [closedNotice]);
+  if (openedSpace)
+    return (
+      <SpaceDetail
+        space={openedSpace}
+        directory={directory}
+        layout={openedIndex >= 0 ? layouts.views[openedIndex] : undefined}
+        loading={layouts.loading}
+        failed={layouts.failed}
+        banner={banner}
+        machineIssue={resolveSpaceMachineIssue(projection, openedSpace.coreId)}
+        active={active}
+        onRetry={layouts.retry}
+        onBack={() => setOpened(undefined)}
+        onOpenTerminal={onOpenTerminal}
+      />
+    );
+  return (
+    <SpaceList
+      directory={directory}
+      layouts={layouts.views}
+      loading={layouts.loading}
+      failed={layouts.failed}
+      failedCoreIds={layouts.failedCoreIds}
+      banner={banner}
+      reconnecting={reconnecting}
+      notice={closedNotice ? "This Space was closed on another device." : undefined}
+      onRetry={layouts.retry}
+      approvals={approvals}
+      onOpenSpace={setOpened}
+      onOpenTerminal={onOpenTerminal}
+    />
+  );
+}

@@ -1,0 +1,477 @@
+import type { SqliteStore } from "@sigo/sqlite-store";
+
+import {
+  brainAdapterForCliKind,
+  pickRecommendedCodingCli,
+  subscriptionKeyForCli,
+  type CliSubscriptionKind,
+  type CoalescedQuotaEvent,
+  type CodingCliChoice,
+  type ConsolidatedWakeBatch,
+  type DetectedCliAgent,
+  type GetQuotaResponse,
+  type HostedCircuitState,
+  type ModelAccessOverviewResponse,
+  type ModelCredentialSummary,
+  type ModelSlotConfig,
+  type ModelSlotKind,
+  type NormalizedModelError,
+  type QuotaWindowState,
+  type UpdateModelSlotsRequest,
+  type UpsertModelCredentialRequest,
+} from "../contract.ts";
+import {
+  createHostedCircuitBreaker,
+  type HostedCircuitBreaker,
+} from "../domain/circuit-breaker.ts";
+import type { HostLookupFn } from "../domain/endpoint-guard.ts";
+import {
+  normalizeModelError,
+  resolveEffectiveSlotTarget,
+  type SlotResolutionResult,
+} from "../domain/error-normalization.ts";
+import { detectInstalledCliAgents, type CliProbePort } from "../infrastructure/cli-detector.ts";
+import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
+import { loadOrCreateMasterKey } from "../infrastructure/envelope-crypto.ts";
+import {
+  createModelAccessStore,
+  type ModelAccessStore,
+} from "../infrastructure/model-access-store.ts";
+import {
+  createQuotaManager,
+  type EnqueueQuotaEventInput,
+  type QuotaManager,
+  type QuotaTimerScheduler,
+  type ReportQuotaExhaustedInput,
+} from "./quota-manager.ts";
+
+/** Typed domain error surfaced by `ModelAccessService` with normalized error payload. */
+export class ModelAccessError extends Error {
+  readonly error: NormalizedModelError;
+
+  constructor(error: NormalizedModelError) {
+    super(error.message);
+    this.name = "ModelAccessError";
+    this.error = error;
+  }
+}
+
+export interface ModelAccessServiceOptions {
+  readonly sqlite: SqliteStore;
+  readonly environmentId: string;
+  readonly stateDirectory: string;
+  /** Optional injected 32-byte master key (defaults to `$SIGO_STATE_DIR/model-master.key`). */
+  readonly masterKey?: Uint8Array | undefined;
+  /** Injectable CLI detector probe (defaults to host PATH + `--version`). */
+  readonly cliProbe?: CliProbePort | undefined;
+  /** Injectable fetch function for custom endpoint tool-call probes. */
+  readonly fetchFn?: typeof globalThis.fetch | undefined;
+  /** Injectable DNS lookup for SSRF guard testing. */
+  readonly lookupHost?: HostLookupFn | undefined;
+  /** Strictly for automated loopback HTTPS provider stub tests. */
+  readonly allowLoopbackForTests?: boolean | undefined;
+  /** Whether Sigo Hosted model routing is enabled on this environment. */
+  readonly hostedConfigured?: boolean | undefined;
+  readonly hostedCircuitFailureThreshold?: number | undefined;
+  readonly hostedCircuitResetTimeoutMs?: number | undefined;
+  readonly timerScheduler?: QuotaTimerScheduler | undefined;
+  readonly onQuotaExhausted?: ((window: QuotaWindowState) => void | Promise<void>) | undefined;
+  readonly onQuotaResume?:
+    | ((batches: readonly ConsolidatedWakeBatch[]) => void | Promise<void>)
+    | undefined;
+  readonly onCredentialsChanged?: (() => void) | undefined;
+  readonly now?: (() => number) | undefined;
+}
+
+/** Resolved live credential secret + metadata for adapter registration inside Companion. */
+export interface DecryptedModelCredential {
+  readonly summary: ModelCredentialSummary;
+  readonly apiKey: string;
+}
+
+/** Authoritative `@sigo/model-access` application service hosted inside Companion. */
+export interface ModelAccessService {
+  readonly environmentId: string;
+  readonly store: ModelAccessStore;
+  readonly quota: QuotaManager;
+  readonly hostedCircuit: HostedCircuitBreaker;
+
+  detectCliAgents(): Promise<{
+    readonly detectedClis: readonly DetectedCliAgent[];
+    readonly recommendedCodingCli: CodingCliChoice;
+  }>;
+  getOverview(botId?: string): ModelAccessOverviewResponse;
+  listCredentials(): ModelCredentialSummary[];
+  listDecryptedCredentials(): DecryptedModelCredential[];
+  readDecryptedSecret(credentialId: string): string | undefined;
+  upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary>;
+  deleteCredential(credentialId: string): boolean;
+
+  getEffectiveSlots(botId?: string): ModelSlotConfig;
+  updateSlots(request: UpdateModelSlotsRequest): ModelSlotConfig;
+  resolveSlot(slotKind: ModelSlotKind, botId?: string): SlotResolutionResult;
+
+  getQuotaSnapshot(): GetQuotaResponse;
+  reportQuotaExhausted(input: ReportQuotaExhaustedInput): QuotaWindowState;
+  enqueueQuotaEvent(input: EnqueueQuotaEventInput): CoalescedQuotaEvent;
+  clearQuotaWindow(subscriptionKey: string): Promise<{
+    readonly window: QuotaWindowState;
+    readonly flushedBatches: number;
+  }>;
+  getNextWakeAt(): number | undefined;
+  waitForPendingWake(): Promise<void>;
+
+  recordHostedSuccess(): void;
+  recordHostedFailure(error: unknown): NormalizedModelError;
+  hostedCircuitState(): HostedCircuitState;
+
+  close(): void;
+}
+
+const DEFAULT_CLI_MODEL_IDS: Readonly<Record<CliSubscriptionKind, string>> = {
+  "claude-code": "claude-sonnet-4-5",
+  codex: "gpt-5-codex",
+  antigravity: "antigravity-pro",
+};
+
+function defaultCliAgents(now: number): DetectedCliAgent[] {
+  return [
+    {
+      id: "claude-code",
+      binary: "claude",
+      displayName: "Claude Code",
+      detected: false,
+      brainAdapterKind: "claude-agent-sdk",
+      codingRunCommand: "claude",
+      updatedAt: now,
+    },
+    {
+      id: "codex",
+      binary: "codex",
+      displayName: "Codex",
+      detected: false,
+      brainAdapterKind: "codex-app-server",
+      codingRunCommand: "codex",
+      updatedAt: now,
+    },
+    {
+      id: "antigravity",
+      binary: "agy",
+      displayName: "Antigravity",
+      detected: false,
+      brainAdapterKind: "antigravity-acp",
+      codingRunCommand: "agy",
+      updatedAt: now,
+    },
+  ];
+}
+
+function buildDefaultSlots(
+  detectedClis: readonly DetectedCliAgent[],
+  hostedConfigured: boolean,
+  now: number,
+): ModelSlotConfig {
+  const recommended = pickRecommendedCodingCli(detectedClis);
+  const detectedCli = detectedClis.find((cli) => cli.detected);
+  if (detectedCli) {
+    const adapter = brainAdapterForCliKind(detectedCli.id);
+    const modelId = DEFAULT_CLI_MODEL_IDS[detectedCli.id];
+    return {
+      scopeId: "environment",
+      brain: {
+        mode: "subscription_cli",
+        provider: adapter,
+        modelId,
+        cliKind: detectedCli.id,
+      },
+      routineCheap: {
+        mode: "subscription_cli",
+        provider: adapter,
+        modelId,
+        cliKind: detectedCli.id,
+      },
+      defaultCodingCli: recommended,
+      updatedAt: now,
+    };
+  }
+
+  return {
+    scopeId: "environment",
+    brain: hostedConfigured
+      ? { mode: "hosted", provider: "sigo-hosted", modelId: "sigo-brain-default" }
+      : {
+          mode: "subscription_cli",
+          provider: "claude-agent-sdk",
+          modelId: DEFAULT_CLI_MODEL_IDS["claude-code"],
+          cliKind: "claude-code",
+        },
+    routineCheap: hostedConfigured
+      ? { mode: "hosted", provider: "sigo-hosted", modelId: "sigo-routine-mini" }
+      : {
+          mode: "subscription_cli",
+          provider: "claude-agent-sdk",
+          modelId: DEFAULT_CLI_MODEL_IDS["claude-code"],
+          cliKind: "claude-code",
+        },
+    defaultCodingCli: recommended,
+    updatedAt: now,
+  };
+}
+
+export function createModelAccessService(options: ModelAccessServiceOptions): ModelAccessService {
+  const clock = options.now ?? (() => Date.now());
+  const masterKey = options.masterKey ?? loadOrCreateMasterKey(options.stateDirectory);
+  const store = createModelAccessStore(options.sqlite, options.environmentId, masterKey);
+  const hostedConfigured = options.hostedConfigured === true;
+
+  const hostedCircuit = createHostedCircuitBreaker({
+    ...(options.hostedCircuitFailureThreshold !== undefined && {
+      failureThreshold: options.hostedCircuitFailureThreshold,
+    }),
+    ...(options.hostedCircuitResetTimeoutMs !== undefined && {
+      resetTimeoutMs: options.hostedCircuitResetTimeoutMs,
+    }),
+    now: clock,
+  });
+
+  const quota = createQuotaManager({
+    store,
+    now: clock,
+    ...(options.timerScheduler !== undefined && { timerScheduler: options.timerScheduler }),
+    ...(options.onQuotaExhausted !== undefined && { onQuotaExhausted: options.onQuotaExhausted }),
+    ...(options.onQuotaResume !== undefined && { onQuotaResume: options.onQuotaResume }),
+  });
+
+  function currentDetectedClis(): DetectedCliAgent[] {
+    const stored = store.listCliDetections();
+    return stored.length > 0 ? stored : defaultCliAgents(clock());
+  }
+
+  function currentEnvironmentSlots(): ModelSlotConfig {
+    return (
+      store.getSlots("environment") ??
+      buildDefaultSlots(currentDetectedClis(), hostedConfigured, clock())
+    );
+  }
+
+  function getEffectiveSlots(botId?: string): ModelSlotConfig {
+    const envSlots = currentEnvironmentSlots();
+    if (!botId) return envSlots;
+    const botSlots = store.getSlots(botId);
+    if (!botSlots) return envSlots;
+    return botSlots;
+  }
+
+  return {
+    environmentId: options.environmentId,
+    store,
+    quota,
+    hostedCircuit,
+
+    async detectCliAgents() {
+      const detectedClis = await detectInstalledCliAgents({
+        ...(options.cliProbe !== undefined && { probe: options.cliProbe }),
+        now: clock,
+      });
+      store.saveCliDetections(detectedClis);
+      return {
+        detectedClis,
+        recommendedCodingCli: pickRecommendedCodingCli(detectedClis),
+      };
+    },
+
+    getOverview(botId?: string): ModelAccessOverviewResponse {
+      const detectedClis = currentDetectedClis();
+      const environmentSlots = currentEnvironmentSlots();
+      const botSlots = botId ? store.getSlots(botId) : undefined;
+      const effectiveSlots = botSlots ?? environmentSlots;
+      return {
+        environmentId: options.environmentId,
+        credentials: store.listCredentials(),
+        detectedClis,
+        environmentSlots,
+        ...(botSlots !== undefined && { botSlots }),
+        effectiveSlots,
+        quotaWindows: store.listQuotaWindows(),
+        hostedCircuit: hostedCircuit.snapshot(),
+        hostedConfigured,
+      };
+    },
+
+    listCredentials(): ModelCredentialSummary[] {
+      return store.listCredentials();
+    },
+
+    listDecryptedCredentials(): DecryptedModelCredential[] {
+      const out: DecryptedModelCredential[] = [];
+      for (const summary of store.listCredentials()) {
+        const apiKey = store.readDecryptedSecret(summary.id);
+        if (apiKey !== undefined) {
+          out.push({ summary, apiKey });
+        }
+      }
+      return out;
+    },
+
+    readDecryptedSecret(credentialId: string): string | undefined {
+      return store.readDecryptedSecret(credentialId);
+    },
+
+    async upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary> {
+      const now = clock();
+      let normalizedBaseUrl = request.baseUrl;
+      let verifiedAt: number | null = now;
+
+      if (request.mode === "custom_https") {
+        if (!request.baseUrl) {
+          throw new ModelAccessError({
+            kind: "invalid_request",
+            code: "base_url_required",
+            message: "Custom HTTPS endpoints require a base URL.",
+            retryable: false,
+            billingMode: "custom_https",
+          });
+        }
+        const probe = await probeCustomOpenAiEndpoint({
+          baseUrl: request.baseUrl,
+          apiKey: request.apiKey,
+          modelId: request.modelId,
+          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+          ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
+          ...(options.allowLoopbackForTests !== undefined && {
+            allowLoopbackForTests: options.allowLoopbackForTests,
+          }),
+        });
+        if (!probe.ok) {
+          throw new ModelAccessError(probe.error);
+        }
+        normalizedBaseUrl = probe.normalizedUrl;
+        verifiedAt = clock();
+      } else if (request.baseUrl) {
+        // Optional custom base URL on BYOK still goes through SSRF/HTTPS validation.
+        const probe = await probeCustomOpenAiEndpoint({
+          baseUrl: request.baseUrl,
+          apiKey: request.apiKey,
+          modelId: request.modelId,
+          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+          ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
+          ...(options.allowLoopbackForTests !== undefined && {
+            allowLoopbackForTests: options.allowLoopbackForTests,
+          }),
+        });
+        if (!probe.ok) {
+          throw new ModelAccessError(probe.error);
+        }
+        normalizedBaseUrl = probe.normalizedUrl;
+        verifiedAt = clock();
+      }
+
+      const saved = store.upsertCredential({
+        ...(request.id !== undefined && { id: request.id }),
+        label: request.label,
+        provider: request.provider,
+        mode: request.mode,
+        apiKey: request.apiKey,
+        ...(normalizedBaseUrl !== undefined && { baseUrl: normalizedBaseUrl }),
+        modelId: request.modelId,
+        verifiedAt,
+        now,
+      });
+      options.onCredentialsChanged?.();
+      return saved;
+    },
+
+    deleteCredential(credentialId: string): boolean {
+      const deleted = store.deleteCredential(credentialId);
+      if (deleted) {
+        options.onCredentialsChanged?.();
+      }
+      return deleted;
+    },
+
+    getEffectiveSlots,
+
+    updateSlots(request: UpdateModelSlotsRequest): ModelSlotConfig {
+      const scopeId = request.scopeId ?? "environment";
+      const base = store.getSlots(scopeId) ?? currentEnvironmentSlots();
+      const nextBrain = request.brain ?? base.brain;
+      const nextRoutine = request.routineCheap ?? base.routineCheap;
+      const nextCodingCli = request.defaultCodingCli ?? base.defaultCodingCli;
+      return store.upsertSlots({
+        scopeId,
+        brain: nextBrain,
+        routineCheap: nextRoutine,
+        defaultCodingCli: nextCodingCli,
+        now: clock(),
+      });
+    },
+
+    resolveSlot(slotKind: ModelSlotKind, botId?: string): SlotResolutionResult {
+      const effective = getEffectiveSlots(botId);
+      const target = slotKind === "brain" ? effective.brain : effective.routineCheap;
+      return resolveEffectiveSlotTarget(target, {
+        credentials: store.listCredentials(),
+        detectedClis: currentDetectedClis(),
+        hostedConfigured,
+        hostedCircuitOpen: !hostedCircuit.canAttempt(),
+        exhaustedSubscriptions: quota.exhaustedSubscriptionKeys(),
+      });
+    },
+
+    getQuotaSnapshot(): GetQuotaResponse {
+      return quota.getSnapshot();
+    },
+
+    reportQuotaExhausted(input: ReportQuotaExhaustedInput): QuotaWindowState {
+      return quota.reportExhausted(input);
+    },
+
+    enqueueQuotaEvent(input: EnqueueQuotaEventInput): CoalescedQuotaEvent {
+      return quota.enqueueEvent(input);
+    },
+
+    async clearQuotaWindow(subscriptionKey: string) {
+      const result = await quota.clearWindow(subscriptionKey);
+      return { window: result.window, flushedBatches: result.batches.length };
+    },
+
+    getNextWakeAt(): number | undefined {
+      return quota.getNextWakeAt();
+    },
+
+    waitForPendingWake(): Promise<void> {
+      return quota.waitForPendingWake();
+    },
+
+    recordHostedSuccess(): void {
+      hostedCircuit.recordSuccess();
+    },
+
+    recordHostedFailure(error: unknown): NormalizedModelError {
+      hostedCircuit.recordFailure();
+      const normalized = normalizeModelError(error, "hosted", clock());
+      if (!hostedCircuit.canAttempt()) {
+        return {
+          ...normalized,
+          kind: "circuit_open",
+          code: "hosted_circuit_open",
+        };
+      }
+      return normalized;
+    },
+
+    hostedCircuitState(): HostedCircuitState {
+      return hostedCircuit.snapshot();
+    },
+
+    close(): void {
+      quota.close();
+    },
+  };
+}
+
+/** Convenience helper returning the subscription quota key for a slot if backed by a personal CLI subscription. */
+export function subscriptionKeyForSlot(slots: ModelSlotConfig): string | undefined {
+  if (slots.brain.mode !== "subscription_cli") return undefined;
+  return subscriptionKeyForCli(slots.brain.cliKind ?? "claude-code");
+}

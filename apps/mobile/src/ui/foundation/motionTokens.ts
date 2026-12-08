@@ -1,0 +1,44 @@
+// Animation duration / easing tokens. Use values from here for new animations instead of literals (ADR-0122 decision 3).
+// Values come from the shared scale `platform/theme/motion.generated.ts` (sourced from packages/design-tokens, ADR-0010);
+// this maps "component semantics -> scale tier": distinct names on the same tier are intentional so tuning one component never shifts another.
+// Purely visual, zero-business constants live in src/ui/ (consistent with palette.ts in platform/theme: themes switch at runtime via provider/hook, durations do not).
+import { cubicBezier } from "react-native-reanimated";
+
+import {
+  generatedMotionDurations as D,
+  generatedMotionEasings as E,
+} from "../../platform/theme/motion.generated.ts";
+
+export const motionDurations = {
+  /** Remote logo cross-fade (expo-image transition) */
+  imageFade: D.instant,
+  /** Panel content fade in/out */
+  fade: D.fast,
+  /** Tab indicator translation */
+  indicator: D.base,
+  /** Boxed input floating label two-state transition (ADR-0136 decision 2). */
+  fieldLabel: D.base,
+  /** Toggle thumb slide, press stretch, and track color transition, paired with `motionEasings.toggle`. */
+  toggle: D.moderate,
+  /** Skeleton pulse cycle (aligned with Tailwind `animate-pulse` 2s) */
+  skeletonPulse: D.pulse,
+  /** Sheet exit */
+  sheetExit: D.base,
+  /** Sheet enter */
+  sheetEnter: D.moderate,
+  /** Global drawer fade in/out under "Reduce Motion" (ADR-0286 section 5: fade 200ms without translation). */
+  drawerFade: D.base,
+} as const;
+
+// Easing tokens (Reanimated 4 CSS `transitionTimingFunction`). No overshoot in interactive surfaces (ADR-0010):
+// all scale curve y-values stay within [0, 1], guarded by motion.test.ts in packages/design-tokens.
+export const motionEasings = {
+  /** Floating label two-state transition curve (design `cubic-bezier(.22,.7,.24,1)`, ADR-0136 decision 2). */
+  fieldLabel: cubicBezier(...E.emphasized),
+  /** `Toggle` thumb: fast out, soft settle. */
+  toggle: cubicBezier(...E.emphasized),
+  /** Global drawer fade under "Reduce Motion": element changes state in place. */
+  drawerFade: cubicBezier(...E.standard),
+  /** Skeleton pulse curve (from Tailwind `animate-pulse`). */
+  skeletonPulse: cubicBezier(...E.pulse),
+} as const;

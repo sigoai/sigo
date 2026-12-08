@@ -1,0 +1,47 @@
+{
+  "name": "@sigo/companion",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "sigo": "./dist/main.js"
+  },
+  "type": "module",
+  "exports": {
+    "./daemon": "./dist/daemon.js",
+    "./web-assets": "./dist/web-assets.js"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit",
+    "start": "node dist/main.js start",
+    "login": "node dist/main.js login",
+    "status": "node dist/main.js status",
+    "devices": "node dist/main.js devices"
+  },
+  "dependencies": {
+    "@sigo/access": "workspace:*",
+    "@sigo/accounts": "workspace:*",
+    "@sigo/bot-tooling": "workspace:*",
+    "@sigo/bots": "workspace:*",
+    "@sigo/cloud-environments": "workspace:*",
+    "@sigo/connectors": "workspace:*",
+    "@sigo/environment": "workspace:*",
+    "@sigo/files": "workspace:*",
+    "@sigo/layout": "workspace:*",
+    "@sigo/model-access": "workspace:*",
+    "@sigo/notifications": "workspace:*",
+    "@sigo/pi-brain-adapter": "workspace:*",
+    "@sigo/relay": "workspace:*",
+    "@sigo/routines": "workspace:*",
+    "@sigo/skills": "workspace:*",
+    "@sigo/sqlite-store": "workspace:*",
+    "@sigo/terminals": "workspace:*",
+    "@sigo/web": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/hc-rpc": "workspace:*",
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

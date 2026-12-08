@@ -1,0 +1,5 @@
+/* NativeWind v4 (Tailwind v3) stylesheet entry. packages/design-tokens is the single source of truth
+   for colors, flowing through generated artifacts into palette / tailwind colors; put only directives here, never token values. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

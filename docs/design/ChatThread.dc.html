@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Desk chat view</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="{{rootStyle}}">
+  <div style="flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; font-size: 13px; line-height: 20px">
+    <div role="separator" aria-label="New conversation" style="display: flex; align-items: center; gap: 10px; color: var(--fg-subtle); font-size: 11px; line-height: 16px">
+      <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
+      <span>New conversation · 10:12</span>
+      <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
+    </div>
+    <div style="align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance in the issue tracker.</div>
+    <p style="margin: 0">SIGO-22 merged into the integration branch <code style="font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--accent)">5a993123</code>. Standards and Spec reviews are running in parallel.</p>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <sc-for list="{{tools}}" as="t" hint-placeholder-count="3">
+        <button type="button" aria-expanded="false" style="{{toolRow}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+          <sc-if value="{{t.isCmd}}" hint-placeholder-val="{{ true }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg></sc-if>
+          <sc-if value="{{t.isFile}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg></sc-if>
+          <sc-if value="{{t.isThink}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.5V8l2.5 1.5"></path></svg></sc-if>
+          <span style="{{t.labelStyle}}">{{t.label}}</span>
+          <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{t.summary}}</span>
+          <sc-if value="{{t.ok}}" hint-placeholder-val="{{ false }}"><span style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span></sc-if>
+        </button>
+      </sc-for>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <p style="margin: 0">All four sub-tickets are done:</p>
+      <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 12px">
+        <sc-for list="{{tickets}}" as="k" hint-placeholder-count="4">
+          <li style="display: flex; align-items: center; gap: 8px"><span style="width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-done)"></span><span style="width: 64px; font-family: var(--font-mono); color: var(--fg-muted)">{{k.id}}</span><span style="color: var(--fg-muted)">{{k.name}}</span></li>
+        </sc-for>
+      </ul>
+    </div>
+    <p style="margin: 0">Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.</p>
+  </div>
+
+  <div style="margin: 0 12px">
+    <dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="{{requestMode}}" on-terminal="{{toTerminal}}" hint-size="100%,120px"></dc-import>
+  </div>
+
+  <!-- Message input: MessageComposer floating capsule (decision 0055); no "+" or mic in the pane; send is a solid neutral circle -->
+  <div style="margin: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px">
+    <div style="min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+      <label style="flex: 1; min-width: 0; display: flex">
+        <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message claude</span>
+        <textarea rows="1" placeholder="Message claude; sending takes control" style="flex: 1; height: 20px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 13px; line-height: 20px"></textarea>
+      </label>
+      <button type="button" aria-label="Send" style="width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary)">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
+      </button>
+    </div>
+    <span style="padding: 0 16px; font-size: 11px; color: var(--fg-subtle)">⏎ Send · ⇧⏎ New line · Input goes to the same terminal</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":640,"height":620}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const mono = 'var(--font-mono)';
+    const tool = (kind, label, summary, ok) => ({
+      label, summary, ok: !!ok, isCmd: kind === 'cmd', isFile: kind === 'file', isThink: kind === 'think',
+      labelStyle: 'flex: none; color: var(--fg);' + (kind === 'cmd' ? ' font-family: ' + mono + '; font-size: 12px;' : '')
+    });
+    // Transparent when embedded in PaneCard, following the card surface; uses the card background when previewed alone
+    const bare = this.props.bare ?? false;
+    return {
+      theme,
+      rootStyle: 'height: 100%; min-height: 0; display: flex; flex-direction: column; background: ' + (bare ? 'transparent' : 'var(--surface-card)') + '; color: var(--fg); font-family: var(--font-sans);',
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      requestMode: this.props.requestMode ?? 'options',
+      toTerminal: this.props.onTerminal ?? (() => {}),
+      tools: [
+        tool('cmd', 'pnpm check', 'lint ✓ · types ✓ · boundaries ✓ · 412 passed', true),
+        tool('file', 'Read', 'docs/agents/acceptance.md · 128 lines'),
+        tool('think', 'Thinking · 12 s', '')
+      ],
+      tickets: [
+        { id: 'SIGO-19', name: 'mobile forms' }, { id: 'SIGO-20', name: 'mobile overlays' },
+        { id: 'SIGO-21', name: 'mobile display' }, { id: 'SIGO-22', name: 'completeness' }
+      ],
+      toolRow: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);'
+    };
+  }
+}
+</script>
+</body>
+</html>

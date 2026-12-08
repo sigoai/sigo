@@ -1,0 +1,42 @@
+---
+status: accepted
+---
+
+# CI Tiers and Trunk-Based Promotion
+
+Date: 2026-12-08. This changes when the jobs in `.github/workflows/ci.yml` run and how changes reach `main`. The release order and smoke checks in [ADR-0040](./0040-separate-api-and-relay-origins.md) stay as they are.
+
+## Context
+
+Every push ran the whole suite before release: `check`, fixture E2E, Desktop E2E under xvfb, the Gallery, `renderer-gpu`, and five macOS real-core shards. The hosted macOS runners queued for 1.5 to 13 minutes and sometimes never picked a job up, so `ci-ok` stayed red for reasons unrelated to the change. A green run took more than 40 minutes from push to release. The real-core, GPU, and Desktop suites are the slowest and the least stable jobs. The regressions they find can usually wait until the next day. The post-deploy smoke checks and automatic rollback already catch a release that is unusable.
+
+Moving the macOS jobs and Desktop E2E out of the required tier reduced release time to about 11 minutes. The slowest fixture shard still took about nine minutes, and `check` ran every unit test on every code change.
+
+## Decision
+
+1. **One branch, promoted artifact.** `main` is the only long-lived branch. A code push that passes `ci-ok` deploys the same commit to staging and then to production, with smoke checks and automatic rollback at each step. Production can require approval or a wait timer through the `production` GitHub Environment. The repository variable `RELEASE_PAUSED` pauses releases. Documentation-only pushes skip release.
+2. **Pull requests are optional for maintainers.** Maintainers can push directly to `main` or squash-merge PRs with Conventional Commit titles. The `main` ruleset must block force pushes and branch deletion, with no required PRs or status checks. `ci-ok` gates release. A new push to a PR cancels its older run. Runs on `main` remain independent so each eligible commit can release.
+3. **The required tier runs on Ubuntu only and targets five minutes.** Five jobs run in parallel: `static` runs formatting, lint, and repository checks, `types` runs TypeScript checks, `rust` runs Rust checks, `test` runs unit tests, and `gallery-linux` runs the Gallery. Turbo uses the Sigo-owned R2 remote cache (`apps/turbo-cache`, `turbo-cache.sigo.sh`) through `TURBO_API` and `TURBO_TOKEN`. Per-package task caching lets later runs reuse unchanged results and rerun affected packages. The Rust job caches Cargo dependencies and build artifacts. Browser downloads are cached, and the Gallery uses the official Playwright image. On documentation-only changes, only `static` runs, with formatting and docs tests, unless a PR explicitly requests full CI. Shard jobs when they grow past five minutes.
+4. **The full tier adds E2E and bypasses Turbo task caches.** Nightly runs, manual dispatches, and PRs labeled `ci:full` add three fixture Web E2E shards, Desktop E2E, `renderer-gpu`, and the macOS real-core shards to the required jobs. All planned jobs feed `ci-ok`. The plan requests Turbo `--force` for full checks to catch regressions hidden by incomplete task inputs. When a PR or push diff is unavailable, the planner selects the required tier with normal cache behavior. Agents add `ci:full` when a PR changes the terminal protocol, Companion, Relay transport, or the renderer. A nightly failure opens or updates a single `ci-nightly` issue, and the next green nightly closes it. Nightly results are independent of release eligibility.
+5. **Desktop gates its own release.** Desktop packages are built only from `desktop-v*` tags. The packaging workflow runs Desktop E2E first and builds only when it passes.
+6. **No canary for now.** Production deploys at 100% after the staging smoke check. Gradual rollout waits until production has error monitoring and enough traffic to judge a step.
+
+## Considered Options
+
+- **`develop` for staging and `main` for production**, as in berth. It was rejected because berth uses it to work around a private repository on GitHub Free, which has no branch protection, required checks, or environment approvals. This public repository has all three. Two branches add merge drift and let production run a commit that staging never verified.
+- **Run every suite on every PR.** This was the previous setup. It was rejected because it put the macOS runner queue on every release.
+- **Run fixture Web E2E on every push.** The slowest fixture shard took about nine minutes and would still set the release time after faster required checks.
+- **Shard Vitest across runners.** Every shard would repeat setup on every run. Caching tasks by package reuses results for unchanged packages, including across runs with different commits.
+- **Path filters per job.** This was rejected. The slowest job sets total time when jobs run in parallel, so skipping a fast job saves nothing, and a path list can miss coverage silently.
+
+## Consequences
+
+A regression that only fixture E2E, real-core E2E, the GPU gate, or Desktop E2E catches can reach production before the next nightly run. Use `ci:full` on high-risk PRs and run `pnpm check` and targeted Playwright specs before submitting changes.
+
+## Unit Test Cache
+
+`pnpm check` and CI's test job both call `pnpm test:unit:run`. Before any cache lookup, it compares discovery from the root Vitest config with each Turbo task's Vitest invocation, including each browser instance. It also checks discovery with the opt-in renderer suites enabled. Each unit test file needs exactly one execution owner and must be in that owner's hashed inputs. Browser instances of a project share its owner. Root tooling intentionally hashes the whole repository, so its hash inputs overlap package test files. Direct `vitest run` still loads the root project list, and `pnpm test` still runs the unit gate and Playwright.
+
+Package test keys include the package sources, fixtures and config, the lockfile, shared config and relevant upstream build keys. Tasks that read across package roots declare those inputs explicitly. This covers Worker migrations and configuration, design token checks that inspect app and board sources, and dev tooling that reads workspace manifests. Tasks that load built Workers, browser bundles or generated WASM depend on the builds that produce them. Root tooling also hashes Git-tracked path membership because the docs tests inspect the index. Root tooling uses explicit `#test-fixtures/*` aliases for the test fixtures it consumes. This is a narrow exception to resolving through a package export: each alias mirrors an entry in the private `@sigo/test-fixtures` export map. It keeps a workspace dependency out of Turbo's repository-wide root dependency hash.
+
+The test job uses the existing R2 cache credentials, with local caching available when credentials are absent. A local checkout can reuse ordinary CI test results with the same R2 configuration, OS release, architecture, exact Node version, locale, timezone, and test flags. Ubuntu CI uses `CI=true`, `SIGO_RENDERER_NO_GPU=1` and `SIGO_TERMINAL_VT_PREBUILT=1`. Default macOS runs and local runs exercising the hardware GPU suite use separate keys. The mobile task also keys on the available Swift compiler and SDK overrides. Playwright and workerd versions are pinned by the lockfile. Web builds hash dotenv inputs, including ignored files, before Vite loads them. External Core binaries, custom browser or WASM toolchains, local Web dotenv overrides, and evidence or baseline updates bypass the unit graph cache. For full-tier CI, the planner sets `TURBO_FORCE` for all Turbo invocations, including build prerequisites. Turbo executes the tasks and can publish fresh results. The reusable Desktop workflow defaults to ordinary caching when called from desktop packaging. The unit runner limits task concurrency and defaults to two Vitest workers per task. `VITEST_MAX_WORKERS=1` reduces it further. The dedicated GPU job executes the hardware frame-budget test.

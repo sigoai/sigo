@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo Workbench · Summary cards</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; font-family: var(--font-sans)">
+  <dc-import name="DeskShell" theme="{{theme}}" focus="claude" panes="{{panes}}" grid="{{grid}}" viewer="" hint-size="100%,900px"></dc-import>
+  <sc-if value="{{isOverview}}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="position: absolute; left: 50%; bottom: 44px; transform: translateX(calc(-50% + 144px)); height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 16px; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-lift), 0 0 0 .5px var(--line-hair); color: var(--fg); font-size: 12px; line-height: 16px; white-space: nowrap">
+      <span style="font-weight: 600">Overview</span>
+      <span style="color: var(--fg-muted)">9 terminals · </span>
+      <span style="margin-left: -6px; color: var(--status-attention); font-weight: 500">2 need you</span>
+      <span style="display: flex; align-items: center; gap: 4px; padding-left: 10px; border-left: .5px solid var(--line-hair); color: var(--fg-muted)">
+        <kbd style="height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; color: var(--fg-muted)">⌘−</kbd>
+        <span>or</span>
+        <kbd style="height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; color: var(--fg-muted)">esc</kbd>
+        <span>Back to workbench</span>
+      </span>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"mode":{"editor":"enum","options":["auto","overview"],"default":"auto"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // auto: focused card is wide enough, keeps TUI; right-side small cards under 60 columns automatically switch to summaries (decision 0035)
+    // overview: ⌘− overview, all cards are summaries
+    const mode = this.props.mode ?? 'auto';
+    const overview = mode === 'overview';
+    const s = (id, title, meta, status, text, elapsed, worktree) => ({
+      id, title, meta, status, view: 'summary', summary: { text, elapsed, worktree }
+    });
+    const others = [
+      s('cpu', 'Computer lag investigation', 'claude', 'attention', 'Reading powermetrics needs sudo permission, continue?', 'Needs you · 12 min', 'sigo'),
+      s('mr769', 'Review MR 769', 'codex', 'active', 'Checking expiry logic in src/auth/session.ts, found 2 suspicious spots.', 'In progress · 6 min', 'edgex-web'),
+      s('metrics', 'Metrics API', 'claude', 'active', 'go test ./metrics/... passed, adding pagination params to /v1/metrics.', 'In progress · 23 min', 'service-api'),
+      s('e2e', 'Run e2e regression', 'claude', 'active', '19 of 24 cases done; the takeover group is still waiting for core to start.', 'In progress · 2 min', 'sigo-13'),
+      s('dev', 'pnpm dev:web', 'zsh', 'idle', 'hmr update /src/ui/sidebar.tsx', 'Idle · 1 hr', 'sigo'),
+      s('test', 'pnpm test:e2e', 'zsh', 'exited', '1 failed · 23 passed (41s)', 'Exited · code 1', 'sigo-13')
+    ];
+    const claude = overview
+      ? s('claude', 'SIGO-13 wrap-up', 'claude', 'attention', 'Record them as "unverified" and move to done?', 'Needs you · 4 min', 'sigo-13')
+      : { id: 'claude', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · feat/sigo-13', status: 'attention', chatAvailable: true, span: 3, view: 'terminal', footer: 'Waiting for reply · 4 min' };
+    const extra = [
+      s('docs', 'Compare API docs', 'opencode', 'idle', 'Docs and implementation have 3 mismatched field names, listed in notes/api-diff.md.', 'Done · 5 min', 'edgex-web'),
+      s('mr770', 'Review MR 770', 'codex', 'active', 'Running pnpm typecheck; will check the diff after the result.', 'In progress · 1 min', 'edgex-web')
+    ];
+    const panes = overview ? [claude].concat(others, extra) : [claude].concat(others);
+    const grid = overview
+      ? { cols: 'repeat(3, minmax(0, 1fr))', rows: 'repeat(3, minmax(0, 1fr))' }
+      : { cols: 'minmax(0, 1.3fr) repeat(2, minmax(0, 1fr))', rows: 'repeat(3, minmax(0, 1fr))' };
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', isOverview: overview, panes, grid };
+  }
+}
+</script>
+</body>
+</html>

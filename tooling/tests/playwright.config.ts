@@ -1,0 +1,81 @@
+import { defineConfig } from "@playwright/test";
+import { z } from "zod";
+
+import { galleryServer } from "./gallery-server.ts";
+
+const workerLimit = process.env.SIGO_TEST_WORKERS;
+const workers =
+  workerLimit === undefined ? undefined : z.coerce.number().int().positive().parse(workerLimit);
+const retryLimit = process.env.SIGO_TEST_RETRIES;
+const retries =
+  retryLimit === undefined ? undefined : z.coerce.number().int().nonnegative().parse(retryLimit);
+
+const checkReport = process.env.SIGO_CHECK_PLAYWRIGHT_REPORT;
+
+// CI keeps a Playwright trace for every failed test so hosted-only failures can be classified from the
+// uploaded test-results artifact (SIGO-382). Locally tracing stays off unless SIGO_TEST_TRACE asks for a mode.
+const trace = z
+  .enum(["off", "on", "retain-on-failure", "on-first-retry"])
+  .parse(process.env.SIGO_TEST_TRACE ?? (process.env.CI ? "retain-on-failure" : "off"));
+
+const browserName = (process.env.SIGO_TEST_BROWSER_NAME ?? "chromium") as
+  | "chromium"
+  | "webkit"
+  | "firefox";
+
+// Terminals are drawn by the Rust renderer inside a Worker (ADR-0018). Headless Chromium lacks a GPU adapter by default and falls back to software WebGL2,
+// taking >100 ms per frame and causing intermittent timeouts in parallel real-core tests (SIGO-192); matching the renderer gate, enable WebGPU (Metal on macOS).
+// Applies only to Chromium (headless WebKit already supports WebGPU and rejects these flags).
+const chromiumGpuArgs = [
+  "--enable-unsafe-webgpu",
+  ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
+];
+
+const softwareWebGl =
+  process.env.SIGO_TEST_SOFTWARE_WEBGL === "1" &&
+  process.platform === "linux" &&
+  browserName === "chromium" &&
+  !process.env.SIGO_TEST_HC;
+
+// Electron tests are tagged @desktop and run serially in their own project: a machine has only one system keyboard focus,
+// so parallel desktop windows steal focus and deliver native keypresses to the wrong window. Other tests run in parallel as usual.
+export default defineConfig({
+  // Optional worker limit for local reruns to reduce timing contention with other browsers.
+  ...(workers && { workers }),
+  ...(retries !== undefined && { retries }),
+  ...(checkReport && { reporter: [["list"], ["json"]] }),
+  testDir: ".",
+  testMatch: "*.spec.ts",
+  // Run all tests with reduced motion: suppress CSS and motion animations so assertions do not wait on animations (ADR-0010).
+  // Default motion preferences are covered separately in motion.spec.ts; Electron ignores this and uses a launch switch in desktop-fixture.
+  use: {
+    reducedMotion: "reduce",
+    trace,
+    ...(process.env.SIGO_TEST_BROWSER && { channel: process.env.SIGO_TEST_BROWSER }),
+    // Switch browser engine (e.g. webkit) to rerun the same suite; defaults to chromium.
+    browserName,
+    ...(browserName === "chromium" && { launchOptions: { args: chromiumGpuArgs } }),
+  },
+  projects: [
+    {
+      name: "web",
+      grepInvert: /@desktop/,
+      // The software WebGPU adapter can lose its device on first presentation (SIGO-389).
+      // Opt this lane into Chromium's SwiftShader WebGL fallback without enabling unsafe WebGPU.
+      ...(softwareWebGl && {
+        use: {
+          launchOptions: {
+            args: [
+              "--use-gl=angle",
+              "--use-angle=swiftshader-webgl",
+              "--enable-unsafe-swiftshader",
+            ],
+          },
+        },
+      }),
+    },
+    { name: "desktop", grep: /@desktop/, workers: 1 },
+  ],
+  // Component Gallery static site (SIGO-136): built and started once per run, shared with gallery.spec.ts.
+  webServer: [galleryServer],
+});

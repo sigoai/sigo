@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Pane card</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+@keyframes ping { 0% { transform: scale(1); opacity: .85; } 45% { opacity: .45; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
+body{margin:0}
+</style>
+</helmet>
+<section aria-label="{{ariaLabel}}" class="{{themeClass}}" style="{{cardStyle}}">
+  <!-- Title row (decision 0085): hidden when the card is the only pane in its tab; the tab already names it, and DeskShell's title bar carries the meta, view switch and Pane menu -->
+  <sc-if value="{{head}}" hint-placeholder-val="{{ true }}">
+  <div style="{{headStyle}}">
+    <span role="img" aria-label="{{agentName}}" title="{{agentName}}" style="width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--fg-muted)">
+      <sc-if value="{{isColorAgent}}" hint-placeholder-val="{{ true }}">
+        <img src="{{agentImg}}" alt="" aria-hidden="true" width="16" height="16" style="width: 16px; height: 16px; display: block; flex: none">
+      </sc-if>
+      <sc-if value="{{isShellAgent}}" hint-placeholder-val="{{ false }}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></svg>
+      </sc-if>
+    </span>
+    <button type="button" aria-pressed="{{pressed}}" onClick="{{focus}}" style="min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left">
+      <span style="{{titleStyle}}">{{title}}</span>
+      <span style="color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{meta}}</span>
+      <sc-if value="{{hasDiffStat}}" hint-placeholder-val="{{ false }}">
+        <span title="Uncommitted changes relative to HEAD" style="flex: none; font-family: var(--font-mono); font-size: 11px; white-space: nowrap"><span style="color: var(--fg-diff-added)">+{{diffAdded}}</span> <span style="color: var(--fg-diff-removed)">−{{diffRemoved}}</span></span>
+      </sc-if>
+    </button>
+    <sc-if value="{{isAttention}}" hint-placeholder-val="{{ true }}">
+      <span aria-hidden="true" style="width: 6px; height: 6px; margin: 4px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span>
+    </sc-if>
+    <sc-if value="{{isActive}}" hint-placeholder-val="{{ false }}">
+      <span aria-hidden="true" style="position: relative; display: flex; align-items: center; justify-content: center; flex: none; width: 6px; height: 6px; margin: 4px"><span style="position: absolute; inset: 0; border-radius: var(--radius-capsule); background: var(--status-active); opacity: .85; animation: ping 1.25s cubic-bezier(0, 0, 0.2, 1) infinite"></span><span style="position: relative; width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-active)"></span></span>
+    </sc-if>
+    <sc-if value="{{isExited}}" hint-placeholder-val="{{ false }}">
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.5" fill="var(--danger)"></circle><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round"></path></svg>
+    </sc-if>
+    <span style="flex: 1"></span>
+    <sc-if value="{{hasViewSwitch}}" hint-placeholder-val="{{ false }}">
+      <div role="tablist" aria-label="View" style="flex: none; display: flex; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-regular)">
+        <sc-for list="{{viewTabs}}" as="vt" hint-placeholder-count="2">
+          <button type="button" role="tab" aria-selected="{{vt.selected}}" onClick="{{vt.select}}" style="{{vt.style}}">{{vt.label}}</button>
+        </sc-for>
+      </div>
+    </sc-if>
+    <sc-if value="{{hasNote}}" hint-placeholder-val="{{ false }}">
+      <span style="flex: none; font-size: 11px; color: var(--fg-subtle); white-space: nowrap">{{note}}</span>
+    </sc-if>
+    <sc-if value="{{hasGrip}}" hint-placeholder-val="{{ false }}">
+      <span role="img" aria-label="Drag to move pane" style="position: absolute; left: 50%; top: 50%; width: 40px; height: 18px; transform: translate(-50%, -50%); display: grid; place-items: center; border-radius: var(--radius-capsule); background: linear-gradient(var(--fill-regular), var(--fill-regular)), var(--surface-card); box-shadow: 0 0 0 1px var(--line-hair); color: var(--fg-muted); cursor: grab">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg>
+      </span>
+    </sc-if>
+    <button type="button" aria-label="Pane menu" aria-haspopup="menu" aria-expanded="{{menuExpanded}}" style="{{menuBtnStyle}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
+    <div role="menu" aria-label="Pane menu" style="position: absolute; z-index: 3; top: 30px; right: 8px; width: 248px; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px">
+      <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="6">
+        <sc-if value="{{mi.divider}}" hint-placeholder-val="{{ false }}">
+          <div role="separator" style="height: 1px; margin: 4px 6px; background: var(--line-overlay-divider)"></div>
+        </sc-if>
+        <sc-if value="{{mi.isItem}}" hint-placeholder-val="{{ true }}">
+          <button type="button" role="menuitem" style="{{mi.style}}">
+            <span style="flex: 1">{{mi.label}}</span>
+            <kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{mi.kbd}}</kbd>
+          </button>
+        </sc-if>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{hasTransfer}}" hint-placeholder-val="{{ false }}">
+    <div role="status" aria-live="polite" style="flex: none; display: flex; align-items: center; gap: 10px; margin: 6px; padding: 8px 8px 8px 12px; border-radius: var(--radius-row); background: var(--fill-regular)">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="{{transferIconColor}}" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 1.5h5l3.5 3.5v9.5h-8.5z"></path><path d="M9 1.5V5h3.5"></path></svg>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+        <span style="display: flex; gap: 8px; align-items: baseline; min-width: 0">
+          <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{transfer.title}}</span>
+          <span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{transfer.meta}}</span>
+        </span>
+        <sc-if value="{{hasTransferProgress}}" hint-placeholder-val="{{ false }}">
+          <span role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{transfer.progress}}" style="height: 3px; border-radius: var(--radius-capsule); background: var(--fill-strong); overflow: hidden"><span style="{{transferBarStyle}}"></span></span>
+        </sc-if>
+        <sc-if value="{{hasTransferDetail}}" hint-placeholder-val="{{ false }}">
+          <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{transfer.detail}}</span>
+        </sc-if>
+      </span>
+      <sc-for list="{{transferActions}}" as="ta" hint-placeholder-count="1">
+        <button type="button" style="{{ta.style}}">{{ta.label}}</button>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{hasNotice}}" hint-placeholder-val="{{ false }}">
+    <div role="alert" style="flex: none; display: flex; align-items: flex-start; gap: 10px; margin: 6px; padding: 10px 12px; border-radius: var(--radius-row); background: var(--fill-regular)">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" aria-hidden="true" style="flex: none; margin-top: 1px"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"></rect><path d="M7 12.5h2"></path></svg>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+        <span style="font-weight: 500">{{noticeTitle}}</span>
+        <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)"><sc-for list="{{noticeSegs}}" as="n" hint-placeholder-count="1"><span style="{{n.style}}">{{n.t}}</span></sc-for></span>
+      </span>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isSummary}}" hint-placeholder-val="{{ false }}">
+    <div style="{{sumBodyStyle}}">
+      <p style="{{sumTextStyle}}"><sc-if value="{{isAttention}}" hint-placeholder-val="{{ false }}"><span style="color: var(--status-attention); font-weight: 600">? </span></sc-if>{{sumText}}</p>
+      <div style="display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; line-height: 16px">
+        <span style="{{sumElapsedStyle}}">{{sumElapsed}}</span>
+        <span aria-hidden="true" style="color: var(--fg-subtle)">·</span>
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><circle cx="5" cy="3.5" r="1.5"></circle><circle cx="5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="6" r="1.5"></circle><path d="M5 5v6M11.5 7.5c0 2-2 3-6.5 3.5"></path></svg>
+        <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted)">{{sumWorktree}}</span>
+        <sc-if value="{{hasDiffStat}}" hint-placeholder-val="{{ false }}">
+          <span style="flex: none; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+{{diffAdded}}</span> <span style="color: var(--fg-diff-removed)">−{{diffRemoved}}</span></span>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+  <sc-if value="{{isChangesMessage}}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="{{changesMsg.iconColor}}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2"></circle><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="8" r="2"></circle><path d="M6 7v10M18 10c0 4-4 6-12 7"></path></svg>
+      <span style="font-weight: 500">{{changesMsg.title}}</span>
+      <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{changesMsg.detail}}</span>
+      <sc-if value="{{changesMsg.retry}}" hint-placeholder-val="{{ false }}">
+        <button type="button" style="margin-top: 6px; height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; background: var(--fill-regular); color: var(--fg)">Retry</button>
+      </sc-if>
+    </div>
+  </sc-if>
+  <sc-if value="{{isChangesList}}" hint-placeholder-val="{{ false }}">
+    <div style="flex: 1; min-height: 0; display: flex; background: var(--surface-terminal); overflow: hidden">
+      <nav aria-label="Changed files" style="width: 232px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line-hair)">
+        <div style="height: 30px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 11px; color: var(--fg-subtle)">
+          <span style="flex: 1">{{fileCount}} files · relative to HEAD</span>
+          <span style="font-family: var(--font-mono)"><span style="color: var(--fg-diff-added)">+{{diffAdded}}</span> <span style="color: var(--fg-diff-removed)">−{{diffRemoved}}</span></span>
+        </div>
+        <sc-for list="{{files}}" as="f" hint-placeholder-count="4">
+          <button type="button" aria-current="{{f.current}}" style="{{f.rowStyle}}">
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left">
+              <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.name}}</span>
+              <span style="font-size: 11px; line-height: 14px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.dir}}</span>
+            </span>
+            <sc-if value="{{f.hasTag}}" hint-placeholder-val="{{ false }}">
+              <span style="flex: none; padding: 0 6px; border-radius: var(--radius-capsule); background: var(--fill-chip); color: var(--fg-muted); font-size: 11px; line-height: 16px">{{f.tag}}</span>
+            </sc-if>
+            <span style="flex: none; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">{{f.add}}</span> <span style="color: var(--fg-diff-removed)">{{f.del}}</span></span>
+          </button>
+        </sc-for>
+        <span style="flex: 1"></span>
+        <p style="margin: 0; padding: 10px 12px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">View only. Make code changes with the agent or in the terminal.</p>
+      </nav>
+      <section aria-label="{{diffPath}} changes" style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+        <div style="height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line-hair)">
+          <span style="flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{diffPath}}</span>
+          <button type="button" style="height: 22px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font: inherit; font-size: 11px">Open in editor</button>
+        </div>
+        <sc-if value="{{diffReadable}}" hint-placeholder-val="{{ true }}">
+        <div role="table" aria-label="Unified diff" style="flex: 1; min-height: 0; overflow: hidden; padding: 6px 0; font-family: var(--font-mono); font-size: 12px; line-height: 19px; color: var(--fg-terminal)">
+          <sc-for list="{{diffLines}}" as="d" hint-placeholder-count="12">
+            <div role="row" style="{{d.rowStyle}}">
+              <span style="width: 36px; flex: none; text-align: right; color: var(--fg-subtle)">{{d.old}}</span>
+              <span style="width: 36px; flex: none; text-align: right; color: var(--fg-subtle)">{{d.new}}</span>
+              <span style="{{d.markStyle}}">{{d.mark}}</span>
+              <span style="{{d.textStyle}}">{{d.text}}</span>
+            </div>
+          </sc-for>
+        </div>
+        </sc-if>
+        <sc-if value="{{diffUnreadable}}" hint-placeholder-val="{{ false }}">
+          <div role="status" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px; text-align: center">
+            <span style="font-weight: 500">{{unreadableTitle}}</span>
+            <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{unreadableDetail}}</span>
+          </div>
+        </sc-if>
+      </section>
+    </div>
+  </sc-if>
+  <sc-if value="{{isChat}}" hint-placeholder-val="{{ false }}">
+    <div style="{{chatBodyStyle}}">
+      <dc-import name="ChatThread" bare="{{ true }}" theme="{{theme}}" request-mode="{{requestMode}}" on-terminal="{{toTerminal}}" hint-size="100%,100%"></dc-import>
+    </div>
+  </sc-if>
+  <sc-if value="{{isTerminalView}}" hint-placeholder-val="{{ true }}">
+    <div style="{{termOuterStyle}}">
+      <div style="{{termInnerStyle}}">
+        <sc-for list="{{lines}}" as="l" hint-placeholder-count="8">
+          <div style="{{l.style}}"><sc-for list="{{l.segs}}" as="g" hint-placeholder-count="1"><span style="{{g.style}}">{{g.t}}</span></sc-for></div>
+        </sc-for>
+      </div>
+      <sc-if value="{{hasMarks}}" hint-placeholder-val="{{ false }}">
+        <div aria-label="Command positions" role="group" style="position: absolute; top: 6px; bottom: 6px; right: 2px; width: 8px; border-radius: var(--radius-capsule); background: var(--fill-faint)">
+          <sc-for list="{{markTicks}}" as="mk" hint-placeholder-count="5">
+            <span style="{{mk.style}}"></span>
+          </sc-for>
+        </div>
+      </sc-if>
+      <sc-if value="{{hasMarkHint}}" hint-placeholder-val="{{ false }}">
+        <div role="status" style="position: absolute; right: 16px; bottom: 12px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--radius-capsule); background: var(--surface-tooltip); color: var(--fg-on-tooltip); font-size: 12px; line-height: 16px; box-shadow: var(--elevation-overlay)">
+          <span>{{markHint}}</span>
+          <kbd style="font-family: var(--font-sans); font-size: 11px; opacity: .7">{{markHintKbd}}</kbd>
+        </div>
+      </sc-if>
+      <sc-if value="{{hasDrop}}" hint-placeholder-val="{{ false }}">
+        <div role="region" aria-label="Release to send file" style="position: absolute; inset: 8px; border-radius: var(--radius-row); border: 1.5px dashed var(--accent); background: var(--accent-dim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4h16v-4"></path></svg>
+          <span style="font-weight: 600; color: var(--fg)">{{drop.title}}</span>
+          <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{drop.detail}}</span>
+        </div>
+      </sc-if>
+    </div>
+    <sc-if value="{{hasFooter}}" hint-placeholder-val="{{ false }}">
+      <div style="height: 34px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; box-shadow: inset 0 1px 0 var(--line-hair); color: var(--status-attention); font-size: 12px; font-weight: 500">
+        <span>{{footer}}</span>
+        <span style="flex: 1"></span>
+        <sc-if value="{{hasFooterMore}}" hint-placeholder-val="{{ true }}">
+          <span style="color: var(--fg-muted); font-weight: 400">{{footerMore}}</span>
+          <kbd style="height: 22px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; color: var(--fg-muted)">⌘J Next</kbd>
+        </sc-if>
+      </div>
+    </sc-if>
+  </sc-if>
+
+  <sc-if value="{{hasExit}}" hint-placeholder-val="{{ false }}">
+    <div style="{{barStyle}}">
+      <span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg)">{{exit}}</span>
+      <button type="button" style="{{barBtn}}">Rerun</button>
+      <button type="button" style="{{barBtnQuiet}}">Close pane</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{hasInterrupted}}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="flex: none; display: flex; align-items: flex-start; gap: 12px; margin: 6px; padding: 12px 10px 12px 12px; border-radius: var(--radius-row); background: var(--fill-regular)">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--status-attention)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-top: 1px"><path d="M5 2.5v11M11 2.5v11"></path></svg>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+        <span style="font-weight: 600">{{interrupted.title}}</span>
+        <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{interrupted.detail}}</span>
+        <sc-if value="{{hasInterruptedNote}}" hint-placeholder-val="{{ false }}">
+          <span style="font-size: 12px; line-height: 18px; color: var(--fg-subtle)">{{interrupted.note}}</span>
+        </sc-if>
+      </span>
+      <button type="button" style="{{barBtnPrimary}}">{{interrupted.primary}}</button>
+      <sc-if value="{{hasInterruptedSecondary}}" hint-placeholder-val="{{ false }}">
+        <button type="button" style="{{barBtn}}">{{interrupted.secondary}}</button>
+      </sc-if>
+      <button type="button" style="{{barBtnQuiet}}">Close pane</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{hasOffline}}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="{{barStyle}}">
+      <span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg)">{{offline}}</span>
+      <button type="button" style="{{barBtn}}">Retry</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{hasDragDim}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 4; pointer-events: none; background: color-mix(in oklch, transparent, var(--surface-ground) 55%)"></div>
+  </sc-if>
+  <sc-if value="{{hasDropZone}}" hint-placeholder-val="{{ false }}">
+    <div role="region" aria-label="{{dropZoneLabel}}" style="{{dropZoneStyle}}">
+      <sc-if value="{{isDropSwap}}" hint-placeholder-val="{{ false }}">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13M13.5 4.5 17 8l-3.5 3.5M20 16H7M10.5 12.5 7 16l3.5 3.5"></path></svg>
+      </sc-if>
+    </div>
+  </sc-if>
+  <sc-if value="{{hasGhost}}" hint-placeholder-val="{{ false }}">
+    <div role="img" aria-label="{{ghost.title}}" style="position: absolute; left: 58%; top: 52%; z-index: 6; max-width: 220px; height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); font-size: 12px; font-weight: 500; color: var(--fg); cursor: grabbing; pointer-events: none">
+      <img src="{{ghost.img}}" alt="" aria-hidden="true" width="16" height="16" style="width: 16px; height: 16px; display: block; flex: none">
+      <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ghost.title}}</span>
+    </div>
+  </sc-if>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"head":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"footer":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"footerMore":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"menu":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const status = this.props.status ?? 'attention';
+    const focused = this.props.focused ?? true;
+    const chatAvailable = this.props.chatAvailable ?? true;
+    // view is controlled by the host; standalone preview uses its own state
+    const view = this.props.onView ? (this.props.view ?? 'terminal') : (this.state.view ?? this.props.view ?? 'terminal');
+    // summary: when the card is too small (< 60 columns or < 8 rows) or in the ⌘- overview, the body switches to a summary (decision 0035)
+    const isSummary = view === 'summary';
+    // changes: read-only changes view (decision 0038); when diffStat has a value, the header and summary stay visible with +N −M
+    const isChanges = view === 'changes';
+    // "Back to terminal" in the chat view (ChatThread on-terminal)
+    const setView = (v) => { if (this.props.onView) this.props.onView(v); else this.setState({ view: v }); };
+    const isChat = !isSummary && !isChanges && chatAvailable && view === 'chat';
+    const diffStat = this.props.diffStat ?? null;
+    const ch = this.props.changes ?? {
+      path: 'apps/web/src/features/workbench/workspace-layout.tsx',
+      files: [
+        ['apps/web/src/features/workbench/workspace-layout.tsx', 18, 4, true],
+        ['apps/web/src/ui/pane-frame.tsx', 21, 6],
+        ['apps/web/src/ui/pane-frame.spec.md', 5, 2],
+        ['docs/design/manifest.json', 2, 0]
+      ],
+      lines: [
+        ['@@', '', '', '@@ -42,9 +42,23 @@ export function Workspace({ layout }: WorkspaceProps) {'],
+        [' ', 42, 42, '  const panes = useLayoutPanes(layout);'],
+        [' ', 43, 43, '  const focused = useFocusedPane();'],
+        ['-', 44, '', '  const gap = panes.length > 4 ? 4 : 6;'],
+        ['+', '', 44, '  const gap = paneGap(panes.length);'],
+        ['+', '', 45, '  const compact = useCompactPanes(panes, { cols: 60, rows: 8 });'],
+        [' ', 45, 46, ''],
+        [' ', 46, 47, '  return ('],
+        ['-', 47, '', '    <div className="pane-grid" style={{ gap }}>'],
+        ['+', '', 48, '    <div className="pane-grid" data-overview={overview} style={{ gap }}>'],
+        [' ', 48, 49, '      {panes.map((pane) => ('],
+        ['+', '', 50, '        compact.has(pane.id)'],
+        ['+', '', 51, '          ? <PaneSummary key={pane.id} pane={pane} />'],
+        ['+', '', 52, '          : <PaneCard key={pane.id} pane={pane} focused={pane.id === focused} />'],
+        ['-', 49, '', '        <PaneCard key={pane.id} pane={pane} focused={pane.id === focused} />'],
+        [' ', 50, 53, '      ))}']
+      ]
+    };
+    const sum = this.props.summary ?? { text: 'Mark them as "unverified items" and advance to done?', elapsed: 'Waiting for reply · 4 min', worktree: 'sigo-13' };
+    const attention = status === 'attention';
+    const exited = status === 'exited';
+
+    // Exception-state slots, all off by default to keep today's look
+    const note = this.props.note ?? '';           // Secondary color on the right of the title bar, e.g. "iPhone just typed"
+    const ptySize = this.props.ptySize ?? '';     // PTY columns×rows when following the peer's size, e.g. "46×31"
+    const notice = this.props.notice ?? null;     // Notice bar after input from another device { title, missed, body }
+    const fitCols = this.props.fitCols ?? 0;      // Lay out to the peer's column count, leaving margins on both sides
+    const exit = this.props.exit ?? '';           // Process-exited bar
+    const offline = this.props.offline ?? '';     // Computer offline bar (Web only); body dimmed and desaturated
+    // Slots below are all off by default to keep today's look
+    // changesState: ready / empty / noRepo / unpreviewable / failed (decision 0038 added states, SIGO-277)
+    const changesState = this.props.changesState ?? 'ready';
+    // menu: pane menu expanded; value is the highlighted item key (e.g. 'insertFile'); true means expanded without a highlight
+    const menu = this.props.menu ?? null;
+    // drop: receiving state when a file is dragged into the pane { title, detail } (SIGO-281)
+    const drop = this.props.drop ?? null;
+    // transfer: feedback bar for an inserted file { state: uploading|done|failed|unknown, title, meta, progress, detail } (SIGO-281)
+    const transfer = this.props.transfer ?? null;
+    // marks: command positions { ticks: [0..1], current: line number, hint, hintKbd }; when unavailable only the hint is shown (SIGO-279 prompt jump)
+    const marks = this.props.marks ?? null;
+    // interrupted: interrupted card after machine restart or host loss { title, detail, note, primary, secondary } (SIGO-279 restart resume)
+    const interrupted = this.props.interrupted ?? null;
+    const muted = exited || !!offline || !!interrupted;
+
+    // Focus is shown by surface only (white surface-card vs surface-card-dim); every pane keeps the same elevation-rest shadow, with no lift on focus; the amber stroke only marks items awaiting your action (Foundations section 5)
+    // Decision 0055: pane corner radius 14, thin stroke with soft shadow; awaiting action switches to a 1.5px amber stroke (0024)
+    const shadow = (attention ? '0 0 0 1.5px var(--status-attention-ring)' : '0 0 0 .5px var(--line-hair)') + ', var(--elevation-rest)';
+    const surface = focused ? 'var(--surface-card)' : 'var(--surface-card-dim)';
+    const cardStyle = 'height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; min-height: 0; border-radius: var(--radius-panel); overflow: hidden; background: ' + surface + '; box-shadow: ' + shadow + '; z-index: ' + (focused ? '1' : '0') + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;';
+    // Header order (2026-12-04): agent mark leads, then title and meta, then the status icon; the mark tells which agent runs here, status trails as a badge.
+    // Agent mark (decision 0062, aligned with herdr-app): bare 16px brand SVG matching DeskShell sidebar rows; plain terminals show the shell stroke icon.
+    const AGENT_ICONS = {
+      claude: { name: 'Claude Code', img: "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==" },
+      codex: { name: 'Codex', img: "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIyIDIgMjAgMjAiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNvZGV4PC90aXRsZT48cGF0aCBkPSJNOS4wNjQgMy4zNDRhNC41NzggNC41NzggMCAwMTIuMjg1LS4zMTJjMSAuMTE1IDEuODkxLjU0IDIuNjczIDEuMjc1LjAxLjAxLjAyNC4wMTcuMDM3LjAyMWEuMDkuMDkgMCAwMC4wNDMgMCA0LjU1IDQuNTUgMCAwMTMuMDQ2LjI3NWwuMDQ3LjAyMi4xMTYuMDU3YTQuNTgxIDQuNTgxIDAgMDEyLjE4OCAyLjM5OWMuMjA5LjUxLjMxMyAxLjA0MS4zMTUgMS41OTVhNC4yNCA0LjI0IDAgMDEtLjEzNCAxLjIyMy4xMjMuMTIzIDAgMDAuMDMuMTE1Yy41OTQuNjA3Ljk4OCAxLjMzIDEuMTgzIDIuMTcuMjg5IDEuNDI1LS4wMDcgMi43MS0uODg3IDMuODU0bC0uMTM2LjE2NmE0LjU0OCA0LjU0OCAwIDAxLTIuMjAxIDEuMzg4LjEyMy4xMjMgMCAwMC0uMDgxLjA3NmMtLjE5MS41NTEtLjM4MyAxLjAyMy0uNzQgMS40OTQtLjkgMS4xODctMi4yMjIgMS44NDYtMy43MTEgMS44MzgtMS4xODctLjAwNi0yLjIzOS0uNDQtMy4xNTctMS4zMDJhLjEwNy4xMDcgMCAwMC0uMTA1LS4wMjRjLS4zODguMTI1LS43OC4xNDMtMS4yMDQuMTM4YTQuNDQxIDQuNDQxIDAgMDEtMS45NDUtLjQ2NiA0LjU0NCA0LjU0NCAwIDAxLTEuNjEtMS4zMzVjLS4xNTItLjIwMi0uMzAzLS4zOTItLjQxNC0uNjE3YTUuODEgNS44MSAwIDAxLS4zNy0uOTYxIDQuNTgyIDQuNTgyIDAgMDEtLjAxNC0yLjI5OC4xMjQuMTI0IDAgMDAuMDA2LS4wNTYuMDg1LjA4NSAwIDAwLS4wMjctLjA0OCA0LjQ2NyA0LjQ2NyAwIDAxLTEuMDM0LTEuNjUxIDMuODk2IDMuODk2IDAgMDEtLjI1MS0xLjE5MiA1LjE4OSA1LjE4OSAwIDAxLjE0MS0xLjZjLjMzNy0xLjExMi45ODItMS45ODUgMS45MzMtMi42MTguMjEyLS4xNDEuNDEzLS4yNTEuNjAxLS4zMy4yMTUtLjA4OS40My0uMTY0LjY0Ni0uMjI3YS4wOTguMDk4IDAgMDAuMDY1LS4wNjYgNC41MSA0LjUxIDAgMDEuODI5LTEuNjE1IDQuNTM1IDQuNTM1IDAgMDExLjgzNy0xLjM4OHptMy40ODIgMTAuNTY1YS42MzcuNjM3IDAgMDAwIDEuMjcyaDMuNjM2YS42MzcuNjM3IDAgMTAwLTEuMjcyaC0zLjYzNnpNOC40NjIgOS4yM2EuNjM3LjYzNyAwIDAwLTEuMTA2LjYzMWwxLjI3MiAyLjIyNC0xLjI2NiAyLjEzNmEuNjM2LjYzNiAwIDEwMS4wOTUuNjQ5bDEuNDU0LTIuNDU1YS42MzYuNjM2IDAgMDAuMDA1LS42NEw4LjQ2MiA5LjIzeiIgZmlsbD0idXJsKCNsb2JlLWljb25zLWNvZGV4LV9SXzBfKSI+PC9wYXRoPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgaWQ9ImxvYmUtaWNvbnMtY29kZXgtX1JfMF8iIHgxPSIxMiIgeDI9IjEyIiB5MT0iMyIgeTI9IjIxIj48c3RvcCBzdG9wLWNvbG9yPSIjQjFBN0ZGIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIuNSIgc3RvcC1jb2xvcj0iIzdBOURGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzM5NDFGRiI+PC9zdG9wPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjwvc3ZnPg==" },
+      agy: { name: 'Antigravity', img: "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkFudGlncmF2aXR5PC90aXRsZT48bWFzayBoZWlnaHQ9IjIzIiBpZD0ibG9iZS1pY29ucy1hbnRpZ3Jhdml0eS0wLV9SXzBfIiBtYXNrVW5pdHM9InVzZXJTcGFjZU9uVXNlIiB3aWR0aD0iMjQiIHg9IjAiIHk9IjEiPjxwYXRoIGQ9Ik0yMS43NTEgMjIuNjA3YzEuMzQgMS4wMDUgMy4zNS4zMzUgMS41MDgtMS41MDhDMTcuNzMgMTUuNzQgMTguOTA0IDEgMTIuMDM3IDEgNS4xNyAxIDYuMzQyIDE1Ljc0LjgxNSAyMS4xYy0yLjAxIDIuMDA5LjE2NyAyLjUxMSAxLjUwNyAxLjUwNiA1LjE5Mi0zLjUxNyA0Ljg1Ny05LjcxNCA5LjcxNS05LjcxNCA0Ljg1NyAwIDQuNTIyIDYuMTk3IDkuNzE0IDkuNzE1eiIgZmlsbD0iI2ZmZiI+PC9wYXRoPjwvbWFzaz48ZyBtYXNrPSJ1cmwoI2xvYmUtaWNvbnMtYW50aWdyYXZpdHktMC1fUl8wXykiPjxnIGZpbHRlcj0idXJsKCNsb2JlLWljb25zLWFudGlncmF2aXR5LTEtX1JfMF8pIj48cGF0aCBkPSJNLTEuMDE4LTMuOTkyYy0uNDA4IDMuNTkxIDIuNjg2IDYuODkgNi45MSA3LjM3IDQuMjI1LjQ4IDcuOTgtMi4wNDMgOC4zODctNS42MzMuNDA4LTMuNTktMi42ODYtNi44OS02LjkxLTcuMzctNC4yMjUtLjQ3OS03Ljk4IDIuMDQzLTguMzg3IDUuNjMzeiIgZmlsbD0iI0ZGRTQzMiI+PC9wYXRoPjwvZz48ZyBmaWx0ZXI9InVybCgjbG9iZS1pY29ucy1hbnRpZ3Jhdml0eS0yLV9SXzBfKSI+PHBhdGggZD0iTTE1LjI2OSA3Ljc0N2MxLjA1OCA0LjU1NyA1LjY5MSA3LjM3NCAxMC4zNDggNi4yOTMgNC42NTctMS4wODIgNy41NzUtNS42NTMgNi41MTYtMTAuMjEtMS4wNTgtNC41NTYtNS42OTEtNy4zNzQtMTAuMzQ4LTYuMjkyLTQuNjU3IDEuMDgyLTcuNTc1IDUuNjUzLTYuNTE2IDEwLjIxeiIgZmlsbD0iI0ZDNDEzRCI+PC9wYXRoPjwvZz48ZyBmaWx0ZXI9InVybCgjbG9iZS1pY29ucy1hbnRpZ3Jhdml0eS0zLV9SXzBfKSI+PHBhdGggZD0iTS0xMi40NDMgMTAuODA0YzEuMzM4IDQuNzAzIDcuMzYgNy4xMSAxMy40NTMgNS4zNzggNi4wOTItMS43MzMgOS45NDctNi45NSA4LjYxLTExLjY1MkM4LjI4Mi0uMTczIDIuMjYtMi41OC0zLjgzMy0uODQ4LTkuOTI1Ljg4NC0xMy43OCA2LjEtMTIuNDQzIDEwLjgwNHoiIGZpbGw9IiMwMEI5NUMiPjwvcGF0aD48L2c+PGcgZmlsdGVyPSJ1cmwoI2xvYmUtaWNvbnMtYW50aWdyYXZpdHktNC1fUl8wXykiPjxwYXRoIGQ9Ik0tMTIuNDQzIDEwLjgwNGMxLjMzOCA0LjcwMyA3LjM2IDcuMTEgMTMuNDUzIDUuMzc4IDYuMDkyLTEuNzMzIDkuOTQ3LTYuOTUgOC42MS0xMS42NTJDOC4yODItLjE3MyAyLjI2LTIuNTgtMy44MzMtLjg0OC05LjkyNS44ODQtMTMuNzggNi4xLTEyLjQ0MyAxMC44MDR6IiBmaWxsPSIjMDBCOTVDIj48L3BhdGg+PC9nPjxnIGZpbHRlcj0idXJsKCNsb2JlLWljb25zLWFudGlncmF2aXR5LTUtX1JfMF8pIj48cGF0aCBkPSJNLTcuNjA4IDE0LjcwM2MzLjM1MiAzLjQyNCA5LjEyNiAzLjIwOCAxMi44OTYtLjQ4MyAzLjc3LTMuNjkgNC4xMDgtOS40NTkuNzU2LTEyLjg4M0MyLjY5LTIuMDg3LTMuMDgzLTEuODcxLTYuODUzIDEuODJjLTMuNzcgMy42OS00LjEwOCA5LjQ1OC0uNzU1IDEyLjg4M3oiIGZpbGw9IiMwMEI5NUMiPjwvcGF0aD48L2c+PGcgZmlsdGVyPSJ1cmwoI2xvYmUtaWNvbnMtYW50aWdyYXZpdHktNi1fUl8wXykiPjxwYXRoIGQ9Ik05LjkzMiAyNy42MTdjMS4wNCA0LjQ4MiA1LjM4NCA3LjMwMyA5LjcgNi4zIDQuMzE2LTEuMDAyIDYuOTcxLTUuNDQ4IDUuOTMtOS45My0xLjA0LTQuNDgzLTUuMzg0LTcuMzA0LTkuNy02LjMwMS00LjMxNiAxLjAwMi02Ljk3MSA1LjQ0OC01LjkzIDkuOTN6IiBmaWxsPSIjMzE4NkZGIj48L3BhdGg+PC9nPjxnIGZpbHRlcj0idXJsKCNsb2JlLWljb25zLWFudGlncmF2aXR5LTctX1JfMF8pIj48cGF0aCBkPSJNMi41NzItOC4xODVDLjM5Mi0zLjMyOSAyLjc3OCAyLjQ3MiA3LjkgNC43NzFjNS4xMjIgMi4zIDExLjA0Mi4yMjcgMTMuMjIyLTQuNjMgMi4xOC00Ljg1NS0uMjA1LTEwLjY1Ni01LjMyNy0xMi45NTUtNS4xMjItMi4zLTExLjA0Mi0uMjI3LTEzLjIyMiA0LjYzeiIgZmlsbD0iI0ZCQkMwNCI+PC9wYXRoPjwvZz48ZyBmaWx0ZXI9InVybCgjbG9iZS1pY29ucy1hbnRpZ3Jhdml0eS04LV9SXzBfKSI+PHBhdGggZD0iTS0zLjI2NyAzOC42ODZjLTUuMjc3LTIuMDcyIDMuNzQyLTE5LjExNyA1Ljk4NC0yNC44MyAyLjI0My01LjcxMiA4LjM0LTguNjY0IDEzLjYxNi02LjU5MiA1LjI3OCAyLjA3MSAxMS41MzMgMTMuNDgyIDkuMjkgMTkuMTk1LTIuMjQyIDUuNzEzLTIzLjYxMyAxNC4yOTgtMjguODkgMTIuMjI3eiIgZmlsbD0iIzMxODZGRiI+PC9wYXRoPjwvZz48ZyBmaWx0ZXI9InVybCgjbG9iZS1pY29ucy1hbnRpZ3Jhdml0eS05LV9SXzBfKSI+PHBhdGggZD0iTTI4LjcxIDE3LjQ3MWMtMS40MTMgMS42NDktNS4xLjgwOC04LjIzNi0xLjg3OC0zLjEzNS0yLjY4Ny00LjUzMS02LjIwMS0zLjExOC03Ljg1IDEuNDEyLTEuNjQ5IDUuMS0uODA4IDguMjM1IDEuODc4czQuNTMyIDYuMiAzLjExOSA3Ljg1eiIgZmlsbD0iIzc0OUJGRiI+PC9wYXRoPjwvZz48ZyBmaWx0ZXI9InVybCgjbG9iZS1pY29ucy1hbnRpZ3Jhdml0eS0xMC1fUl8wXykiPjxwYXRoIGQ9Ik0xOC4xNjMgOS4wNzdjNS44MSAzLjkzIDEyLjUwMiA0LjE5IDE0Ljk0Ni41NzcgMi40NDMtMy42MTItLjI4Ny05LjcyNy02LjA5OC0xMy42NTgtNS44MS0zLjkzMS0xMi41MDItNC4xOS0xNC45NDYtLjU3Ny0yLjQ0MyAzLjYxMi4yODcgOS43MjcgNi4wOTggMTMuNjU4eiIgZmlsbD0iI0ZDNDEzRCI+PC9wYXRoPjwvZz48ZyBmaWx0ZXI9InVybCgjbG9iZS1pY29ucy1hbnRpZ3Jhdml0eS0xMS1fUl8wXykiPjxwYXRoIGQ9Ik0tLjkxNSAyLjY4NGMtMS40NCAzLjQ3My0uOTcgNi45NjcgMS4wNSA3LjgwNCAyLjAyLjgzNyA0LjgyNC0xLjMgNi4yNjQtNC43NzIgMS40NC0zLjQ3My45Ny02Ljk2Ny0xLjA1LTcuODA0LTIuMDItLjgzNy00LjgyNCAxLjMtNi4yNjQgNC43NzJ6IiBmaWxsPSIjRkZFRTQ4Ij48L3BhdGg+PC9nPjwvZz48ZGVmcz48ZmlsdGVyIGNvbG9yLWludGVycG9sYXRpb24tZmlsdGVycz0ic1JHQiIgZmlsdGVyVW5pdHM9InVzZXJTcGFjZU9uVXNlIiBoZWlnaHQ9IjE3LjU4NyIgaWQ9ImxvYmUtaWNvbnMtYW50aWdyYXZpdHktMS1fUl8wXyIgd2lkdGg9IjE5LjgzOCIgeD0iLTMuMjg4IiB5PSItMTEuOTE3Ij48ZmVGbG9vZCBmbG9vZC1vcGFjaXR5PSIwIiByZXN1bHQ9IkJhY2tncm91bmRJbWFnZUZpeCI+PC9mZUZsb29kPjxmZUJsZW5kIGluPSJTb3VyY2VHcmFwaGljIiBpbjI9IkJhY2tncm91bmRJbWFnZUZpeCIgcmVzdWx0PSJzaGFwZSI+PC9mZUJsZW5kPjxmZUdhdXNzaWFuQmx1ciByZXN1bHQ9ImVmZmVjdDFfZm9yZWdyb3VuZEJsdXJfOTc3XzExNSIgc3RkRGV2aWF0aW9uPSIxLjExNyI+PC9mZUdhdXNzaWFuQmx1cj48L2ZpbHRlcj48ZmlsdGVyIGNvbG9yLWludGVycG9sYXRpb24tZmlsdGVycz0ic1JHQiIgZmlsdGVyVW5pdHM9InVzZXJTcGFjZU9uVXNlIiBoZWlnaHQ9IjM4LjU2NSIgaWQ9ImxvYmUtaWNvbnMtYW50aWdyYXZpdHktMi1fUl8wXyIgd2lkdGg9IjM4LjkiIHg9IjQuMjUxIiB5PSItMTMuNDkzIj48ZmVGbG9vZCBmbG9vZC1vcGFjaXR5PSIwIiByZXN1bHQ9IkJhY2tncm91bmRJbWFnZUZpeCI+PC9mZUZsb29kPjxmZUJsZW5kIGluPSJTb3VyY2VHcmFwaGljIiBpbjI9IkJhY2tncm91bmRJbWFnZUZpeCIgcmVzdWx0PSJzaGFwZSI+PC9mZUJsZW5kPjxmZUdhdXNzaWFuQmx1ciByZXN1bHQ9ImVmZmVjdDFfZm9yZWdyb3VuZEJsdXJfOTc3XzExNSIgc3RkRGV2aWF0aW9uPSI1LjQiPjwvZmVHYXVzc2lhbkJsdXI+PC9maWx0ZXI+PGZpbHRlciBjb2xvci1pbnRlcnBvbGF0aW9uLWZpbHRlcnM9InNSR0IiIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgaGVpZ2h0PSIzNi41MTciIGlkPSJsb2JlLWljb25zLWFudGlncmF2aXR5LTMtX1JfMF8iIHdpZHRoPSI0MC45NTUiIHg9Ii0yMS44ODkiIHk9Ii0xMC41OTIiPjxmZUZsb29kIGZsb29kLW9wYWNpdHk9IjAiIHJlc3VsdD0iQmFja2dyb3VuZEltYWdlRml4Ij48L2ZlRmxvb2Q+PGZlQmxlbmQgaW49IlNvdXJjZUdyYXBoaWMiIGluMj0iQmFja2dyb3VuZEltYWdlRml4IiByZXN1bHQ9InNoYXBlIj48L2ZlQmxlbmQ+PGZlR2F1c3NpYW5CbHVyIHJlc3VsdD0iZWZmZWN0MV9mb3JlZ3JvdW5kQmx1cl85NzdfMTE1IiBzdGREZXZpYXRpb249IjQuNTkxIj48L2ZlR2F1c3NpYW5CbHVyPjwvZmlsdGVyPjxmaWx0ZXIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIiBmaWx0ZXJVbml0cz0idXNlclNwYWNlT25Vc2UiIGhlaWdodD0iMzYuNTE3IiBpZD0ibG9iZS1pY29ucy1hbnRpZ3Jhdml0eS00LV9SXzBfIiB3aWR0aD0iNDAuOTU1IiB4PSItMjEuODg5IiB5PSItMTAuNTkyIj48ZmVGbG9vZCBmbG9vZC1vcGFjaXR5PSIwIiByZXN1bHQ9IkJhY2tncm91bmRJbWFnZUZpeCI+PC9mZUZsb29kPjxmZUJsZW5kIGluPSJTb3VyY2VHcmFwaGljIiBpbjI9IkJhY2tncm91bmRJbWFnZUZpeCIgcmVzdWx0PSJzaGFwZSI+PC9mZUJsZW5kPjxmZUdhdXNzaWFuQmx1ciByZXN1bHQ9ImVmZmVjdDFfZm9yZWdyb3VuZEJsdXJfOTc3XzExNSIgc3RkRGV2aWF0aW9uPSI0LjU5MSI+PC9mZUdhdXNzaWFuQmx1cj48L2ZpbHRlcj48ZmlsdGVyIGNvbG9yLWludGVycG9sYXRpb24tZmlsdGVycz0ic1JHQiIgZmlsdGVyVW5pdHM9InVzZXJTcGFjZU9uVXNlIiBoZWlnaHQ9IjM2LjU5NSIgaWQ9ImxvYmUtaWNvbnMtYW50aWdyYXZpdHktNS1fUl8wXyIgd2lkdGg9IjM2LjYzMiIgeD0iLTE5LjA5OSIgeT0iLTEwLjI3OCI+PGZlRmxvb2QgZmxvb2Qtb3BhY2l0eT0iMCIgcmVzdWx0PSJCYWNrZ3JvdW5kSW1hZ2VGaXgiPjwvZmVGbG9vZD48ZmVCbGVuZCBpbj0iU291cmNlR3JhcGhpYyIgaW4yPSJCYWNrZ3JvdW5kSW1hZ2VGaXgiIHJlc3VsdD0ic2hhcGUiPjwvZmVCbGVuZD48ZmVHYXVzc2lhbkJsdXIgcmVzdWx0PSJlZmZlY3QxX2ZvcmVncm91bmRCbHVyXzk3N18xMTUiIHN0ZERldmlhdGlvbj0iNC41OTEiPjwvZmVHYXVzc2lhbkJsdXI+PC9maWx0ZXI+PGZpbHRlciBjb2xvci1pbnRlcnBvbGF0aW9uLWZpbHRlcnM9InNSR0IiIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgaGVpZ2h0PSIzNC4wODciIGlkPSJsb2JlLWljb25zLWFudGlncmF2aXR5LTYtX1JfMF8iIHdpZHRoPSIzMy41MzMiIHg9Ii45ODEiIHk9IjguNzU4Ij48ZmVGbG9vZCBmbG9vZC1vcGFjaXR5PSIwIiByZXN1bHQ9IkJhY2tncm91bmRJbWFnZUZpeCI+PC9mZUZsb29kPjxmZUJsZW5kIGluPSJTb3VyY2VHcmFwaGljIiBpbjI9IkJhY2tncm91bmRJbWFnZUZpeCIgcmVzdWx0PSJzaGFwZSI+PC9mZUJsZW5kPjxmZUdhdXNzaWFuQmx1ciByZXN1bHQ9ImVmZmVjdDFfZm9yZWdyb3VuZEJsdXJfOTc3XzExNSIgc3RkRGV2aWF0aW9uPSI0LjM2MyI+PC9mZUdhdXNzaWFuQmx1cj48L2ZpbHRlcj48ZmlsdGVyIGNvbG9yLWludGVycG9sYXRpb24tZmlsdGVycz0ic1JHQiIgZmlsdGVyVW5pdHM9InVzZXJTcGFjZU9uVXNlIiBoZWlnaHQ9IjM1LjI3NiIgaWQ9ImxvYmUtaWNvbnMtYW50aWdyYXZpdHktNy1fUl8wXyIgd2lkdGg9IjM1Ljk3OCIgeD0iLTYuMTQzIiB5PSItMjEuNjU5Ij48ZmVGbG9vZCBmbG9vZC1vcGFjaXR5PSIwIiByZXN1bHQ9IkJhY2tncm91bmRJbWFnZUZpeCI+PC9mZUZsb29kPjxmZUJsZW5kIGluPSJTb3VyY2VHcmFwaGljIiBpbjI9IkJhY2tncm91bmRJbWFnZUZpeCIgcmVzdWx0PSJzaGFwZSI+PC9mZUJsZW5kPjxmZUdhdXNzaWFuQmx1ciByZXN1bHQ9ImVmZmVjdDFfZm9yZWdyb3VuZEJsdXJfOTc3XzExNSIgc3RkRGV2aWF0aW9uPSIzLjk1NCI+PC9mZUdhdXNzaWFuQmx1cj48L2ZpbHRlcj48ZmlsdGVyIGNvbG9yLWludGVycG9sYXRpb24tZmlsdGVycz0ic1JHQiIgZmlsdGVyVW5pdHM9InVzZXJTcGFjZU9uVXNlIiBoZWlnaHQ9IjQ2LjUyMyIgaWQ9ImxvYmUtaWNvbnMtYW50aWdyYXZpdHktOC1fUl8wXyIgd2lkdGg9IjQ1LjExNCIgeD0iLTExLjk2IiB5PSItLjQ2Ij48ZmVGbG9vZCBmbG9vZC1vcGFjaXR5PSIwIiByZXN1bHQ9IkJhY2tncm91bmRJbWFnZUZpeCI+PC9mZUZsb29kPjxmZUJsZW5kIGluPSJTb3VyY2VHcmFwaGljIiBpbjI9IkJhY2tncm91bmRJbWFnZUZpeCIgcmVzdWx0PSJzaGFwZSI+PC9mZUJsZW5kPjxmZUdhdXNzaWFuQmx1ciByZXN1bHQ9ImVmZmVjdDFfZm9yZWdyb3VuZEJsdXJfOTc3XzExNSIgc3RkRGV2aWF0aW9uPSIzLjUzMSI+PC9mZUdhdXNzaWFuQmx1cj48L2ZpbHRlcj48ZmlsdGVyIGNvbG9yLWludGVycG9sYXRpb24tZmlsdGVycz0ic1JHQiIgZmlsdGVyVW5pdHM9InVzZXJTcGFjZU9uVXNlIiBoZWlnaHQ9IjI0LjA1NCIgaWQ9ImxvYmUtaWNvbnMtYW50aWdyYXZpdHktOS1fUl8wXyIgd2lkdGg9IjI1LjA5NCIgeD0iMTAuNDg1IiB5PSIuNTgiPjxmZUZsb29kIGZsb29kLW9wYWNpdHk9IjAiIHJlc3VsdD0iQmFja2dyb3VuZEltYWdlRml4Ij48L2ZlRmxvb2Q+PGZlQmxlbmQgaW49IlNvdXJjZUdyYXBoaWMiIGluMj0iQmFja2dyb3VuZEltYWdlRml4IiByZXN1bHQ9InNoYXBlIj48L2ZlQmxlbmQ+PGZlR2F1c3NpYW5CbHVyIHJlc3VsdD0iZWZmZWN0MV9mb3JlZ3JvdW5kQmx1cl85NzdfMTE1IiBzdGREZXZpYXRpb249IjMuMTU5Ij48L2ZlR2F1c3NpYW5CbHVyPjwvZmlsdGVyPjxmaWx0ZXIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIiBmaWx0ZXJVbml0cz0idXNlclNwYWNlT25Vc2UiIGhlaWdodD0iMzAuMDA3IiBpZD0ibG9iZS1pY29ucy1hbnRpZ3Jhdml0eS0xMC1fUl8wXyIgd2lkdGg9IjMzLjUwOCIgeD0iNS44MzMiIHk9Ii0xMi40NjciPjxmZUZsb29kIGZsb29kLW9wYWNpdHk9IjAiIHJlc3VsdD0iQmFja2dyb3VuZEltYWdlRml4Ij48L2ZlRmxvb2Q+PGZlQmxlbmQgaW49IlNvdXJjZUdyYXBoaWMiIGluMj0iQmFja2dyb3VuZEltYWdlRml4IiByZXN1bHQ9InNoYXBlIj48L2ZlQmxlbmQ+PGZlR2F1c3NpYW5CbHVyIHJlc3VsdD0iZWZmZWN0MV9mb3JlZ3JvdW5kQmx1cl85NzdfMTE1IiBzdGREZXZpYXRpb249IjIuNjY5Ij48L2ZlR2F1c3NpYW5CbHVyPjwvZmlsdGVyPjxmaWx0ZXIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIiBmaWx0ZXJVbml0cz0idXNlclNwYWNlT25Vc2UiIGhlaWdodD0iMjYuMTUxIiBpZD0ibG9iZS1pY29ucy1hbnRpZ3Jhdml0eS0xMS1fUl8wXyIgd2lkdGg9IjIyLjE5NCIgeD0iLTguMzU1IiB5PSItOC44NzYiPjxmZUZsb29kIGZsb29kLW9wYWNpdHk9IjAiIHJlc3VsdD0iQmFja2dyb3VuZEltYWdlRml4Ij48L2ZlRmxvb2Q+PGZlQmxlbmQgaW49IlNvdXJjZUdyYXBoaWMiIGluMj0iQmFja2dyb3VuZEltYWdlRml4IiByZXN1bHQ9InNoYXBlIj48L2ZlQmxlbmQ+PGZlR2F1c3NpYW5CbHVyIHJlc3VsdD0iZWZmZWN0MV9mb3JlZ3JvdW5kQmx1cl85NzdfMTE1IiBzdGREZXZpYXRpb249IjMuMzAzIj48L2ZlR2F1c3NpYW5CbHVyPjwvZmlsdGVyPjwvZGVmcz48L3N2Zz4=" },
+      shell: { name: 'Shell', img: '' }
+    };
+    const metaHead = String(this.props.meta ?? 'claude').split('·')[0].trim();
+    const agentKind = this.props.agent ?? (AGENT_ICONS[metaHead] && metaHead !== 'shell' ? metaHead : 'shell');
+    const agentInfo = AGENT_ICONS[agentKind] ?? AGENT_ICONS.shell;
+    const isShellAgent = agentKind === 'shell' || !agentInfo.img;
+    // The header stays on one line and PTY dimensions are available to screen readers. The workbench keeps the view switch in the menu (SIGO-297). Decision 0055 shows the switch in the header when chat is available.
+
+    const TONE = { fg: 'var(--fg)', dim: 'var(--fg-terminal-dim)', accent: 'var(--accent)', done: 'var(--status-done)', attention: 'var(--status-attention)', active: 'var(--status-active)', destructive: 'var(--danger)' };
+    const segStyle = (tone) => tone === 'cursor'
+      ? 'display: inline-block; width: 7px; height: 14px; vertical-align: -2px; background: var(--fg-terminal);'
+      : (TONE[tone] ? 'color: ' + TONE[tone] + ';' : '');
+    const lines = (this.props.lines ?? [
+      [['SIGO-22 merged into integration branch '], ['5a993123', 'accent'], ['.']],
+      [['Standards and Spec reviews running in parallel.']],
+      [],
+      [['●', 'done'], [' pnpm check']],
+      [['  lint ✓   types ✓   boundaries ✓', 'dim']],
+      [],
+      [['?', 'attention'], [' Mark them as "unverified items" and advance to done?']],
+      [],
+      [['  ❯ 1  Mark as unverified, advance to done', 'fg']],
+      [['    2  Wait for me to finish testing on Android', 'dim']]
+    ]).map((l, i) => ({ segs: l.map((g) => ({ t: g[0], style: segStyle(g[1]) })),
+      // Command line briefly highlighted after jumping to it: weak accent background, 2px accent bar on the left
+      style: 'min-height: 19px; white-space: pre-wrap;' + (marks && marks.current === i ? ' margin: 0 -16px; padding: 0 14px; background: var(--accent-dim); box-shadow: inset 2px 0 0 var(--accent);' : '') }));
+
+    // Offline: screen dimmed and desaturated, no pointer input (README · pane exception states); interrupted keeps the last frame, dimmed
+    const dim = offline ? ' opacity: .4; filter: saturate(0); pointer-events: none;' : (interrupted ? ' opacity: .5;' : '');
+    const termFont = "font-family: var(--font-mono); font-size: 12px; line-height: 19px; color: var(--fg-terminal);";
+    // Terminal area fills the card edge to edge, separated from the title bar by one hairline; no longer embeds a rounded terminal background (decision 0055 revision)
+    const termOuterStyle = 'flex: 1; min-height: 0; position: relative; display: flex; overflow: hidden; background: '
+      + (fitCols ? 'repeating-linear-gradient(135deg, var(--fill-hover) 0 6px, transparent 6px 12px), ' + surface : surface) + ';' + dim;
+    const termInnerStyle = (fitCols
+      ? 'flex: none; width: calc(' + fitCols + 'ch + 24px); margin: 0 auto; background: var(--surface-terminal); box-shadow: inset 1px 0 0 var(--line-hair), inset -1px 0 0 var(--line-hair);'
+      : 'flex: 1; min-width: 0;') + ' box-sizing: border-box; overflow: hidden; padding: 10px 12px; ' + termFont;
+
+    const keySeg = 'font-family: var(--font-mono); color: var(--fg); padding: 0 6px; border-radius: var(--radius-capsule); background: var(--fill-regular);';
+    const noticeSegs = notice
+      ? (notice.missed ? [{ t: 'Your last keypress ', style: '' }, { t: notice.missed, style: keySeg }, { t: ' was not delivered.', style: '' }] : []).concat([{ t: notice.body ?? '', style: '' }])
+      : [];
+
+    const footer = this.props.footer ?? (attention ? 'Waiting for reply · 4 min' : '');
+    const barBase = 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
+    const title = this.props.title ?? 'SIGO-13 wrap-up';
+
+    // Pane menu: Insert file comes after split and before close; close splits into "Keep running" and "End" (ADR-0021)
+    const menuKey = menu === true ? '' : (menu ?? '');
+    const menuItem = (key, label, kbd, tone) => ({ isItem: true, divider: false, label, kbd: kbd || '',
+      style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: ' + (tone === 'danger' ? 'var(--danger)' : 'inherit') + '; background: ' + (menuKey === key ? 'var(--fill-selected)' : 'transparent') + ';' });
+    // Aligned with existing menu items in apps/web/src/features/workbench/pane-menu.tsx; only "Insert file…" is new
+    const menuItems = [
+      // View includes Changes, which is opened from the pane menu.
+      menuItem('view', 'View', 'Terminal · Chat · Changes'),
+      { isItem: false, divider: true, label: '', kbd: '', style: '' },
+      menuItem('zoom', 'Zoom pane'),
+      menuItem('resize', 'Resize pane'),
+      menuItem('font', 'Font size'),
+      { isItem: false, divider: true, label: '', kbd: '', style: '' },
+      menuItem('insertFile', 'Insert file…', '⌘⇧O'),
+      { isItem: false, divider: true, label: '', kbd: '', style: '' },
+      menuItem('close', 'Close pane (keep running)', '⌘W'),
+      menuItem('end', 'End terminal', '', 'danger')
+    ];
+
+    const btnBase = 'height: 24px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
+    const tState = transfer ? transfer.state : '';
+    const transferActions = !transfer ? [] : (
+      tState === 'uploading' ? [{ label: 'Cancel', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]
+      : tState === 'failed' ? [{ label: 'Choose again…', style: btnBase + ' font-weight: 500; background: var(--surface-float); box-shadow: var(--elevation-rest); color: var(--fg);' }, { label: 'Close', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]
+      : tState === 'unknown' ? [{ label: 'View terminal', style: btnBase + ' font-weight: 500; background: var(--surface-float); box-shadow: var(--elevation-rest); color: var(--fg);' }, { label: 'Close', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]
+      : [{ label: 'Close', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]);
+
+    const changesMsgs = {
+      empty: { title: 'No uncommitted changes', detail: 'Relative to HEAD · feat/sigo-13', iconColor: 'var(--fg-subtle)', retry: false },
+      noRepo: { title: 'This terminal is not in a git repository', detail: 'Current directory ~/Downloads; changes will appear here after you enter a repository', iconColor: 'var(--fg-subtle)', retry: false },
+      failed: { title: 'Reading changes timed out', detail: 'git did not respond within 2 seconds; the terminal is unaffected', iconColor: 'var(--danger)', retry: true }
+    };
+    const changesMsg = changesMsgs[changesState] ?? { title: '', detail: '', iconColor: 'var(--fg-subtle)', retry: false };
+    const unpreviewable = changesState === 'unpreviewable';
+    const unreadable = ch.unreadable ?? { title: 'Binary file, no preview', detail: 'docs/design/export/MainCards/default.dark.png · Shows changed line count only' };
+
+    // Pane drag-to-rearrange (decision 0082). Zones draw the area the dragged pane would take after the drop.
+    const dragState = this.props.drag ?? 'none';
+    const dragLabel = this.props.dragLabel ?? { title: 'Codex review', img: (AGENT_ICONS.codex ?? agentInfo).img || agentInfo.img };
+    const ZONE_BASE = 'position: absolute; z-index: 5; box-sizing: border-box; pointer-events: none; display: grid; place-items: center; background: var(--accent-dim); box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: var(--radius-row);';
+    const ZONES = {
+      dropLeft: ['Drop to the left of this pane', 'top: 6px; bottom: 6px; left: 6px; width: calc(50% - 9px);'],
+      dropRight: ['Drop to the right of this pane', 'top: 6px; bottom: 6px; right: 6px; width: calc(50% - 9px);'],
+      dropTop: ['Drop above this pane', 'left: 6px; right: 6px; top: 6px; height: calc(50% - 9px);'],
+      dropBottom: ['Drop below this pane', 'left: 6px; right: 6px; bottom: 6px; height: calc(50% - 9px);'],
+      dropSwap: ['Swap with this pane', 'inset: 6px;'],
+      // Layout outer edge: a full-width band at the layout border (decision 0082)
+      dropOuter: ['Drop as a full-width row above the layout', 'left: 0; right: 0; top: 0; height: 33%; border-radius: 0;']
+    };
+    const zone = ZONES[dragState] ? { label: ZONES[dragState][0], style: ZONE_BASE + ' ' + ZONES[dragState][1] } : null;
+
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      requestMode: this.props.requestMode ?? 'options',
+      head: this.props.head ?? true,
+      title,
+      meta: this.props.meta ?? 'claude · sigo-13 · feat/sigo-13',
+      agentName: agentInfo.name, agentImg: agentInfo.img, isColorAgent: !isShellAgent, isShellAgent,
+      ariaLabel: title + ' terminal' + (ptySize ? ', ' + ptySize : '') + (exited ? ', process exited' : '') + (interrupted ? ', interrupted' : '') + (offline ? ', computer offline' : '') + (note ? ', ' + note : ''),
+      titleStyle: 'font-weight: 600; white-space: nowrap; color: ' + (muted ? 'var(--fg-muted)' : 'var(--fg)') + ';',
+      isAttention: attention, isActive: status === 'active', isIdle: status === 'idle', isExited: exited,
+      focused, pressed: focused ? 'true' : 'false',
+      focus: this.props.onFocus ?? (() => {}),
+      cardStyle,
+      // One hairline between the title bar and content; summary cards have no content area, so none is drawn
+      headStyle: 'position: relative; height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px;' + (isSummary ? '' : ' box-shadow: inset 0 -1px 0 var(--line-hair);'),
+      // Title bar capsule segments "Terminal / Chat" (decision 0055): shown when a chat view exists and the current view is terminal or chat; the changes view is still opened from the pane menu
+      hasViewSwitch: chatAvailable && !isSummary && !isChanges,
+      viewTabs: [['terminal', 'Terminal'], ['chat', 'Chat']].map(([v, label]) => {
+        const sel = v === 'chat' ? isChat : !isChat;
+        return { label, selected: sel ? 'true' : 'false', select: () => setView(v),
+          style: 'height: 22px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 11.5px; line-height: 22px; ' + (sel ? 'font-weight: 600; color: var(--fg); background: var(--fill-segment-on);' : 'color: var(--fg-muted); background: transparent;') };
+      }),
+      toTerminal: () => setView('terminal'),
+      isChat, isSummary, isChanges, isTerminalView: !isChat && !isSummary && !isChanges,
+      isChangesList: isChanges && (changesState === 'ready' || unpreviewable),
+      isChangesMessage: isChanges && !!changesMsgs[changesState], changesMsg,
+      diffReadable: !unpreviewable, diffUnreadable: unpreviewable,
+      unreadableTitle: unreadable.title, unreadableDetail: unreadable.detail,
+      hasMenu: !!menu, menuItems, menuExpanded: menu ? 'true' : 'false',
+      menuBtnStyle: 'width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (menu ? 'var(--fill-selected)' : 'transparent') + ';',
+      hasDrop: !!drop, drop: drop ?? { title: '', detail: '' },
+      // Pane drag-to-rearrange (decision 0082): grip on hover, dimmed source, ghost label and drop zone overlays
+      hasGrip: dragState === 'grip' && !muted,
+      hasDragDim: dragState === 'dragSource' || dragState === 'ghost',
+      hasGhost: dragState === 'ghost',
+      ghost: { title: dragLabel.title, img: dragLabel.img },
+      hasDropZone: !!zone, isDropSwap: dragState === 'dropSwap',
+      dropZoneLabel: zone ? zone.label : '',
+      dropZoneStyle: zone ? zone.style : '',
+      hasTransfer: !!transfer,
+      transfer: transfer ? { title: transfer.title ?? '', meta: transfer.meta ?? '', progress: transfer.progress ?? 0, detail: transfer.detail ?? '' } : { title: '', meta: '', progress: 0, detail: '' },
+      hasTransferProgress: tState === 'uploading', hasTransferDetail: !!(transfer && transfer.detail),
+      transferBarStyle: 'display: block; height: 100%; border-radius: var(--radius-capsule); background: var(--accent); width: ' + (transfer ? (transfer.progress ?? 0) : 0) + '%;',
+      transferIconColor: tState === 'failed' ? 'var(--danger)' : tState === 'unknown' ? 'var(--status-attention)' : tState === 'done' ? 'var(--status-done)' : 'var(--fg-muted)',
+      transferActions,
+      hasMarks: !!(marks && marks.ticks && marks.ticks.length),
+      markTicks: ((marks && marks.ticks) || []).map((t, i) => ({ style: 'position: absolute; left: 1px; right: 1px; height: 2px; border-radius: var(--radius-capsule); top: ' + (t * 100).toFixed(1) + '%; background: ' + (marks.currentTick === i ? 'var(--accent)' : 'var(--fg-subtle)') + ';' })),
+      hasMarkHint: !!(marks && marks.hint), markHint: (marks && marks.hint) || '', markHintKbd: (marks && marks.hintKbd) || '',
+      hasInterrupted: !!interrupted,
+      interrupted: interrupted ?? { title: '', detail: '', note: '', primary: '', secondary: '' },
+      hasInterruptedNote: !!(interrupted && interrupted.note), hasInterruptedSecondary: !!(interrupted && interrupted.secondary),
+      barBtnPrimary: barBase + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);',
+      hasDiffStat: !!diffStat, diffAdded: diffStat ? diffStat.added : 0, diffRemoved: diffStat ? diffStat.removed : 0,
+      fileCount: ch.files.length, diffPath: ch.path,
+      files: ch.files.map((f) => {
+        const i = f[0].lastIndexOf('/');
+        return { name: f[0].slice(i + 1), dir: f[0].slice(0, i), add: f[1] == null ? '' : '+' + f[1], del: f[2] == null ? '' : '−' + f[2], current: f[3] ? 'true' : 'false',
+          tag: f[4] || '', hasTag: !!f[4],
+          rowStyle: 'margin: 0 6px; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: var(--radius-row); font: inherit; font-size: 12px; line-height: 16px; color: var(--fg);' + (f[3] ? ' background: var(--fill-selected);' : ' background: transparent;') };
+      }),
+      diffLines: ch.lines.map((l) => {
+        const k = l[0];
+        const tint = k === '+' ? 'var(--fill-diff-added)' : k === '-' ? 'var(--fill-diff-removed)' : k === '@@' ? 'var(--fill-segment)' : 'transparent';
+        return { old: l[1], new: l[2], mark: k === '@@' ? '' : (k === '-' ? '−' : k === '+' ? '+' : ''), text: l[3],
+          rowStyle: 'display: flex; gap: 8px; padding: 0 14px 0 4px; white-space: pre; background: ' + tint + ';',
+          markStyle: 'width: 10px; flex: none; color: ' + (k === '+' ? 'var(--fg-diff-added)' : k === '-' ? 'var(--fg-diff-removed)' : 'var(--fg-subtle)') + ';',
+          textStyle: 'min-width: 0; overflow: hidden; text-overflow: ellipsis;' + (k === '@@' ? ' color: var(--fg-subtle);' : '') };
+      }),
+      sumText: sum.text, sumElapsed: sum.elapsed, sumWorktree: sum.worktree,
+      sumBodyStyle: 'flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 4px 14px 12px;' + dim,
+      sumTextStyle: 'margin: 0; font-size: 14px; line-height: 21px; color: ' + (muted ? 'var(--fg-muted)' : 'var(--fg)') + '; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;',
+      sumElapsedStyle: 'flex: none; white-space: nowrap; ' + (attention ? 'color: var(--status-attention); font-weight: 500;' : 'color: var(--fg-muted);'),
+      chatBodyStyle: 'flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + dim,
+      termOuterStyle, termInnerStyle,
+      footerMore: this.props.footerMore ?? '1 more needs you', hasFooterMore: (this.props.footerMore ?? '1 more needs you') !== '',
+      lines, footer, hasFooter: !!footer && !exit && !offline && !interrupted,
+      note, hasNote: !!note,
+      hasNotice: !!notice, noticeTitle: notice ? notice.title : '', noticeSegs,
+      exit, hasExit: !!exit, offline, hasOffline: !!offline,
+      barStyle: 'height: 40px; flex: none; display: flex; align-items: center; gap: 8px; margin: 6px; padding: 0 7px 0 12px; border-radius: var(--radius-row); background: var(--fill-regular);',
+      barBtn: barBase + ' font-weight: 500; background: var(--surface-float); box-shadow: var(--elevation-rest); color: var(--fg);',
+      barBtnQuiet: barBase + ' background: transparent; color: var(--fg-muted);',
+    };
+  }
+}
+</script>
+</body>
+</html>

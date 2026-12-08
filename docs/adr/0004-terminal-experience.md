@@ -1,0 +1,13 @@
+---
+status: proposed (Web VT moved to Host in ADR-0017, then back to client worker WASM in ADR-0028)
+---
+
+# Shared Terminal Semantics Across Platforms with Platform-Owned Input and Rendering
+
+Sigo adopts Ghostty VT as its shared terminal emulation core: WASM on Web and native views on mobile (Web and desktop emulation later moved to native `libghostty-vt` inside a Terminal Host pushing screen diffs in [ADR-0017](./0017-terminal-host-owns-terminal-state.md), and then back to client-side worker WASM in [ADR-0028](./0028-local-terminal-presentation.md)). The desktop shell starts by reusing the Web adapter, using the same keyboard, IME, and accessibility acceptance criteria to decide whether a dedicated native view is ever warranted. Core owns terminal lifecycles; views own selection, scroll position, font settings, and active IME composition. Emulation packages are technical infrastructure, while the domain layer expresses only user intents such as observing and taking control.
+
+Taking control is implicit (refined for Web and Desktop in [ADR-0016](./0016-size-follows-attention.md) so gaining attention also takes control): the UI offers no takeover button, no read-only toggle, and no takeover confirmation dialog. On the first keystroke, paste, or reply send, the device acquires input ownership, resizes the PTY to its visible viewport, and then sends the input. Opening, focusing, scrolling, rotating, and toggling the soft keyboard do not acquire control (on mobile); observing devices continue viewing the live screen, scaling or padding locally without resizing the PTY. A device holding control remeasures and resizes the PTY when rotated or when its soft keyboard changes. Because size follows the last controlling device, alternating input between two devices reflows the PTY back and forth—an explicit trade-off for zero-friction multi-device continuation. The product goal remains one interactive device at a time. `hc attach --observe` already provides non-resizing observation; exclusive input arbitration across direct CLI clients would require enforcement by core. On disconnect, unsent local drafts are preserved, and already-sent keystrokes with unknown delivery outcomes are never automatically replayed.
+
+Real full-screen desktop TUI programs and two physical phones verify concurrent takeover, CJK IME candidate confirmation, orientation changes, screen readers, and disconnect recovery by comparing the initial attach frame and incremental stream against actual key counts and PTY sizes. Native binding choices, performance targets, and global takeover semantics remain open until verified empirically.
+
+See [ADR-0013](./0013-web-terminal-view-owns-input.md) for Web terminal view assembly and input-layer ownership.

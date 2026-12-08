@@ -1,0 +1,13 @@
+packages:
+  - apps/*
+  - contexts/*
+  - packages/*
+  - tooling/*
+
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+patchedDependencies:
+  expo-libghostty@0.8.1: patches/expo-libghostty@0.8.1.patch
+  expo-modules-autolinking@58.1.0: patches/expo-modules-autolinking@58.1.0.patch
+  expo-notifications@58.1.9: patches/expo-notifications@58.1.9.patch

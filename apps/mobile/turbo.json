@@ -1,0 +1,9 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "env": ["$TURBO_EXTENDS$", "SIGO_TEST_SWIFT", "DEVELOPER_DIR", "SDKROOT"]
+    }
+  }
+}

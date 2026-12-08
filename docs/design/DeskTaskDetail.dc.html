@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Task detail</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+@keyframes ping { 0% { transform: scale(1); opacity: .85; } 45% { opacity: .45; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
+  <!-- width=narrow draws an 1100-wide window (main area about 836, under the 1100 threshold of decision 0066) on the same canvas -->
+  <div style="{{windowStyle}}">
+  <!-- Sidebar reuses DeskShell with the Spaces Labs entry active; the main area swaps in the Task detail page (decisions 0066 / 0069) -->
+  <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" boards="shared" boards-active="true" hint-size="100%,900px"></dc-import>
+  </div>
+
+  <!-- Window ground over the DeskShell main area, so its pane cards do not show around the Space card (decision 0070) -->
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
+
+  <!-- Top bar from the shared DeskSpaceBar (decision 0076) with Tasks selected; it sits above the window ground and the card -->
+  <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
+    <dc-import name="DeskSpaceBar" theme="{{theme}}" platform="{{platform}}" tab="tasks" menu="closed" hint-size="100%,900px"></dc-import>
+  </div>
+
+  <!-- Main area per decisions 0066 / 0070: an inset card on the window ground; header with breadcrumb and one contextual primary button; left timeline column, right properties column -->
+  <main aria-label="Task PAY-41 Fix Safari pay click" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
+    <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px">
+      <nav aria-label="Breadcrumb" style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg-subtle)">
+        <a href="#" style="color: var(--fg-muted); text-decoration: none">Payments</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" style="color: var(--fg-muted)">PAY-41</span>
+      </nav>
+      <span style="flex: 1"></span>
+      <sc-if value="{{hasPrimary}}" hint-placeholder-val="{{ true }}">
+        <button type="button" style="{{primaryBtn}}">{{primaryLabel}}</button>
+      </sc-if>
+      <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="{{moreBtn}}">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="12.5" cy="8" r="1.3"></circle></svg>
+      </button>
+    </header>
+
+    <div style="flex: 1; min-height: 0; display: flex">
+      <!-- Left column: title, parent line, description (with its checklist), sub-tasks, then one chronological timeline with the comment composer at the bottom -->
+      <section aria-label="Task" style="flex: 1; min-width: 0; overflow: hidden; display: flex; justify-content: center; padding: 8px 40px 0">
+        <!-- Review states show the page scrolled to the current revision so the decision buttons are in view -->
+        <div style="{{columnStyle}}">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <h1 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em">Fix Safari pay click</h1>
+            <!-- Parent line (decision 0072): the parent Task with its status glyph and its sub-task progress -->
+            <a href="#" aria-label="Sub-task of PAY-40 Safari checkout fixes, 2 of 4 sub-tasks done" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 20px; color: var(--fg-subtle); text-decoration: none">
+              Sub-task of
+              <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--status-active)"></circle><circle cx="8" cy="8" r="3.1" fill="none" stroke-width="6.2" transform="rotate(-90 8 8)" style="stroke: var(--status-active); stroke-dasharray: 9.74 19.48"></circle></svg>
+              <span style="color: var(--fg-muted)">PAY-40</span>
+              <span style="color: var(--fg)">Safari checkout fixes</span>
+              <span style="{{progressChip}}">
+                <svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" style="stroke: var(--fill-strong)"></circle><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" stroke-linecap="round" transform="rotate(-90 8 8)" style="stroke: var(--accent); stroke-dasharray: 18.85 37.7"></circle></svg>
+                2/4
+              </span>
+            </a>
+          </div>
+
+          <!-- Narrow windows: the properties column folds into one wrapping row of chips; each chip opens the same inline editor -->
+          <sc-if value="{{narrow}}" hint-placeholder-val="{{ false }}">
+            <ul aria-label="Properties" style="margin: -4px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px">
+              <sc-for list="{{chips}}" as="p" hint-placeholder-count="6">
+                <li>
+                  <button type="button" aria-label="{{p.aria}}" style="height: 26px; max-width: 280px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px">
+                    <sc-if value="{{p.isGlyph}}" hint-placeholder-val="{{ false }}">
+                      <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{p.g.ring}}"></circle><circle cx="8" cy="8" r="3.1" fill="none" stroke-width="6.2" transform="rotate(-90 8 8)" style="{{p.g.pie}}"></circle><path d="M5 8.2 7.1 10.3 11 6" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="{{p.g.check}}"></path></svg>
+                    </sc-if>
+                    <sc-if value="{{p.isPriority}}" hint-placeholder-val="{{ false }}">
+                      <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"></rect><rect x="6.5" y="5.5" width="3" height="8.5" rx="1" fill="currentColor"></rect><rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor" opacity=".3"></rect></svg>
+                    </sc-if>
+                    <sc-if value="{{p.isPerson}}" hint-placeholder-val="{{ false }}">
+                      <span aria-hidden="true" style="{{avatarChip}}">{{p.letter}}</span>
+                    </sc-if>
+                    <sc-if value="{{p.isBot}}" hint-placeholder-val="{{ false }}">
+                      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="{{p.botStyle}}"><path d="{{botDots}}" style="fill: var(--fg-bot-5)"></path></svg>
+                    </sc-if>
+                    <sc-if value="{{p.isLabels}}" hint-placeholder-val="{{ false }}">
+                      <sc-for list="{{p.labels}}" as="l" hint-placeholder-count="2">
+                        <span aria-hidden="true" style="{{l.dot}}"></span>
+                      </sc-for>
+                    </sc-if>
+                    <sc-if value="{{p.isLink}}" hint-placeholder-val="{{ false }}">
+                      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6.5 9.5 9.5 6.5M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1"></path></svg>
+                    </sc-if>
+                    <span style="{{p.valueStyle}}">{{p.chipText}}</span>
+                    <sc-if value="{{p.hasChipNote}}" hint-placeholder-val="{{ false }}">
+                      <span style="flex: none; color: var(--fg-subtle)">{{p.chipNote}}</span>
+                    </sc-if>
+                  </button>
+                </li>
+              </sc-for>
+            </ul>
+          </sc-if>
+
+          <!-- Description (decision 0075): markdown body, no heading. A `- [ ]` list is the acceptance checklist; the Bot ticks an item when it verifies it, and the delivery card shows the evidence -->
+          <section aria-label="Description" style="display: flex; flex-direction: column; gap: 10px">
+            <p style="margin: 0; font-size: 14px; line-height: 22px; color: var(--fg)">The pay button on the checkout page does not respond to clicks in Safari 17. Customers on Safari cannot complete payment.</p>
+            <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px">
+              <sc-for list="{{criteria}}" as="c" hint-placeholder-count="3">
+                <li style="display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 22px">
+                  <span role="img" aria-label="{{c.label}}" style="{{c.boxStyle}}">
+                    <sc-if value="{{c.done}}" hint-placeholder-val="{{ false }}">
+                      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg>
+                    </sc-if>
+                  </span>
+                  <span>{{c.text}}</span>
+                </li>
+              </sc-for>
+            </ul>
+          </section>
+
+          <!-- Sub-tasks (decision 0072): progress counts Completed sub-tasks; the parent's status never rolls up. Without sub-tasks only the add button shows -->
+          <sc-if value="{{hasSubtasks}}" hint-placeholder-val="{{ false }}">
+            <section aria-label="Sub-tasks" style="display: flex; flex-direction: column; gap: 4px">
+              <div style="display: flex; align-items: center; gap: 8px">
+                <h2 style="{{blockTitle}}">Sub-tasks</h2>
+                <span style="{{progressChip}}">
+                  <svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" style="stroke: var(--fill-strong)"></circle><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" stroke-linecap="round" transform="rotate(-90 8 8)" style="stroke: var(--accent); stroke-dasharray: 12.6 37.7"></circle></svg>
+                  1/3
+                </span>
+                <span style="flex: 1"></span>
+                <button type="button" aria-label="Add sub-task" style="{{iconBtnSmall}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button>
+              </div>
+              <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column">
+                <sc-for list="{{subtasks}}" as="t" hint-placeholder-count="3">
+                  <li style="height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px; margin: 0 -8px; border-radius: var(--radius-row); font-size: 13px">
+                    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{t.g.ring}}"></circle><circle cx="8" cy="8" r="3.1" fill="none" stroke-width="6.2" transform="rotate(-90 8 8)" style="{{t.g.pie}}"></circle><path d="M5 8.2 7.1 10.3 11 6" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="{{t.g.check}}"></path></svg>
+                    <span style="flex: none; width: 52px; color: var(--fg-subtle)">{{t.num}}</span>
+                    <span style="{{t.titleStyle}}">{{t.title}}</span>
+                    <svg role="img" aria-label="{{t.priorityLabel}}" width="14" height="14" viewBox="0 0 16 16" style="flex: none; color: var(--fg-muted)"><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"></rect><rect x="6.5" y="5.5" width="3" height="8.5" rx="1" fill="currentColor" style="{{t.bar2}}"></rect><rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor" opacity=".3"></rect></svg>
+                    <sc-if value="{{t.isBot}}" hint-placeholder-val="{{ false }}">
+                      <svg role="img" aria-label="Delegated to Ada" width="18" height="18" viewBox="0 0 24 24" style="flex: none"><path d="{{botDots}}" style="fill: var(--fg-bot-5)"></path></svg>
+                    </sc-if>
+                    <sc-if value="{{t.isPerson}}" hint-placeholder-val="{{ false }}">
+                      <span role="img" aria-label="Owner {{t.owner}}" style="{{avatarSmall}}">{{t.letter}}</span>
+                    </sc-if>
+                  </li>
+                </sc-for>
+              </ul>
+            </section>
+          </sc-if>
+          <sc-if value="{{noSubtasks}}" hint-placeholder-val="{{ true }}">
+            <button type="button" style="align-self: flex-start; height: 26px; margin: -10px 0 0 -8px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle); font: inherit; font-size: 12px">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+              Add sub-tasks
+            </button>
+          </sc-if>
+
+          <section aria-label="Activity" style="display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: .5px solid var(--line-hair)">
+            <!-- Activity header with subscription (decision 0072): subscribers get unread updates on the Task's Inbox row -->
+            <div style="display: flex; align-items: center; gap: 10px">
+              <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg)">Activity</h2>
+              <span style="flex: 1"></span>
+              <button type="button" style="height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle); font: inherit; font-size: 12px">Unsubscribe</button>
+              <span role="img" aria-label="Subscribers: Mei, Leen, you" style="display: inline-flex">
+                <sc-for list="{{subscribers}}" as="m" hint-placeholder-count="3">
+                  <span aria-hidden="true" style="{{m.style}}">{{m.letter}}</span>
+                </sc-for>
+              </span>
+            </div>
+            <ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px">
+              <sc-for list="{{before}}" as="e" hint-placeholder-count="4">
+                <li style="display: flex; flex-direction: column; gap: 8px">
+                  <!-- Comments render as a card with reactions and one level of replies -->
+                  <sc-if value="{{e.isComment}}" hint-placeholder-val="{{ false }}">
+                    <article aria-label="Comment by {{e.actor}}" style="display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
+                      <div style="display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 10px">
+                        <div style="display: flex; align-items: center; gap: 8px">
+                          <span aria-hidden="true" style="{{avatar}}">{{e.letter}}</span>
+                          <strong style="font-weight: 600">{{e.actor}}</strong>
+                          <span style="font-size: 12px; color: var(--fg-subtle)">{{e.time}}</span>
+                        </div>
+                        <p style="margin: 0; font-size: 14px; line-height: 22px">{{e.body}}</p>
+                        <div style="display: flex; align-items: center; gap: 6px">
+                          <sc-for list="{{e.reactions}}" as="r" hint-placeholder-count="1">
+                            <button type="button" aria-label="{{r.aria}}" aria-pressed="{{r.mine}}" style="{{r.style}}">{{r.emoji}} <span>{{r.count}}</span></button>
+                          </sc-for>
+                          <button type="button" aria-label="Add reaction" style="{{iconBtnSmall}}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"></circle><path d="M5.6 9.6a3 3 0 0 0 4.8 0"></path><circle cx="6" cy="6.6" r=".4" fill="currentColor"></circle><circle cx="10" cy="6.6" r=".4" fill="currentColor"></circle></svg></button>
+                        </div>
+                      </div>
+                      <sc-for list="{{e.replies}}" as="y" hint-placeholder-count="1">
+                        <div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border-top: .5px solid var(--line-hair)">
+                          <div style="display: flex; align-items: center; gap: 8px">
+                            <span aria-hidden="true" style="{{avatar}}">{{y.letter}}</span>
+                            <strong style="font-weight: 600">{{y.actor}}</strong>
+                            <span style="font-size: 12px; color: var(--fg-subtle)">{{y.time}}</span>
+                          </div>
+                          <p style="margin: 0 0 0 28px; font-size: 14px; line-height: 22px">{{y.body}}</p>
+                        </div>
+                      </sc-for>
+                      <div role="textbox" aria-label="Leave a reply" style="height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-top: .5px solid var(--line-hair); color: var(--fg-subtle); font-size: 13px">
+                        <span aria-hidden="true" style="{{avatar}}">Z</span>
+                        Leave a reply…
+                      </div>
+                    </article>
+                  </sc-if>
+                  <sc-if value="{{e.isLine}}" hint-placeholder-val="{{ true }}">
+                  <div style="display: flex; align-items: flex-start; gap: 10px">
+                    <sc-if value="{{e.isBot}}" hint-placeholder-val="{{ false }}">
+                      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{botDots}}" style="fill: var(--fg-bot-5)"></path></svg>
+                    </sc-if>
+                    <sc-if value="{{e.isPerson}}" hint-placeholder-val="{{ true }}">
+                      <span aria-hidden="true" style="{{avatar}}">{{e.letter}}</span>
+                    </sc-if>
+                    <sc-if value="{{e.isCollapsed}}" hint-placeholder-val="{{ false }}">
+                      <span aria-hidden="true" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5l6-3 6 3v6l-6 3-6-3z"></path><path d="M2 5l6 3 6-3M8 8v6"></path></svg></span>
+                    </sc-if>
+                    <sc-if value="{{e.isFold}}" hint-placeholder-val="{{ false }}">
+                      <span aria-hidden="true" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg></span>
+                    </sc-if>
+                    <sc-if value="{{e.isBlocked}}" hint-placeholder-val="{{ false }}">
+                      <span aria-hidden="true" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" style="fill: var(--status-attention)"></circle><path d="M5 8h6" stroke-width="1.8" stroke-linecap="round" style="stroke: var(--fg-on-accent)"></path></svg></span>
+                    </sc-if>
+                    <span style="{{e.lineStyle}}">
+                      <strong style="{{e.actorStyle}}">{{e.actor}}</strong> {{e.text}}
+                      <sc-if value="{{e.isRunning}}" hint-placeholder-val="{{ false }}">
+                        <span style="display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; color: var(--status-active)"><span aria-hidden="true" style="position: relative; display: inline-flex; width: 6px; height: 6px"><span style="position: absolute; inset: 0; border-radius: var(--radius-capsule); background: var(--status-active); opacity: .85; animation: ping 1.25s cubic-bezier(0, 0, 0.2, 1) infinite"></span><span style="position: relative; width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-active)"></span></span>Running</span>
+                      </sc-if>
+                      <sc-if value="{{e.hasAction}}" hint-placeholder-val="{{ false }}">
+                        <a href="#" style="margin-left: 6px; color: var(--accent); text-decoration: none; font-weight: 500">{{e.action}}</a>
+                      </sc-if>
+                    </span>
+                    <span style="flex: none; font-size: 12px; line-height: 20px; color: var(--fg-subtle)">{{e.time}}</span>
+                  </div>
+                  </sc-if>
+                  <sc-if value="{{e.hasBody}}" hint-placeholder-val="{{ false }}">
+                    <p style="{{e.bodyStyle}}">{{e.body}}</p>
+                  </sc-if>
+                  <sc-if value="{{e.hasNote}}" hint-placeholder-val="{{ false }}">
+                    <span style="margin-left: 30px; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">{{e.note}}</span>
+                  </sc-if>
+                </li>
+              </sc-for>
+            </ol>
+
+            <!-- The current delivery revision reuses the BotDecisionCard Delivery variant with the viewer axis (decision 0067) -->
+            <sc-if value="{{hasCard}}" hint-placeholder-val="{{ true }}">
+              <div style="margin-left: 30px; display: grid; grid-template-columns: minmax(0, 1fr)">
+                <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="delivery" state="{{cardState}}" preview="ready" viewer="{{cardViewer}}" hint-size="{{cardHint}}"></dc-import>
+              </div>
+            </sc-if>
+
+            <!-- Composer (decision 0072): @ mentions members, PAY-12 links Tasks, attachments; review decisions are never made here -->
+            <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 12px 14px 10px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+              <div role="textbox" aria-label="Leave a comment" style="font-size: 13px; color: var(--fg-subtle)">Leave a comment…</div>
+              <div style="display: flex; align-items: center; justify-content: flex-end; gap: 4px">
+                <button type="button" aria-label="Attach files" style="{{iconBtnSmall}}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.6 11a1 1 0 0 1-1.5-1.5L10 4.6"></path></svg></button>
+                <button type="button" aria-label="Comment" disabled style="width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-disabled)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4"></path></svg></button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- Right column: properties, editable inline when the role allows it (decisions 0066 / 0072); folded into the chip row when narrow -->
+      <sc-if value="{{wide}}" hint-placeholder-val="{{ true }}">
+      <aside aria-label="Properties" style="width: 296px; flex: none; box-sizing: border-box; padding: 12px 24px 0 8px; display: flex; flex-direction: column">
+        <sc-for list="{{props}}" as="p" hint-placeholder-count="12">
+          <div style="{{p.rowStyle}}">
+            <span style="width: 76px; flex: none; font-size: 12px; line-height: 20px; color: var(--fg-subtle)">{{p.label}}</span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+              <sc-if value="{{p.hasMain}}" hint-placeholder-val="{{ true }}">
+              <span style="display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; line-height: 20px">
+                <sc-if value="{{p.isGlyph}}" hint-placeholder-val="{{ false }}">
+                  <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{p.g.ring}}"></circle><circle cx="8" cy="8" r="3.1" fill="none" stroke-width="6.2" transform="rotate(-90 8 8)" style="{{p.g.pie}}"></circle><path d="M5 8.2 7.1 10.3 11 6" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="{{p.g.check}}"></path></svg>
+                </sc-if>
+                <sc-if value="{{p.isPriority}}" hint-placeholder-val="{{ false }}">
+                  <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"></rect><rect x="6.5" y="5.5" width="3" height="8.5" rx="1" fill="currentColor"></rect><rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor" opacity=".3"></rect></svg>
+                </sc-if>
+                <sc-if value="{{p.isPerson}}" hint-placeholder-val="{{ false }}">
+                  <span aria-hidden="true" style="{{avatarSmall}}">{{p.letter}}</span>
+                </sc-if>
+                <sc-if value="{{p.isBot}}" hint-placeholder-val="{{ false }}">
+                  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="{{p.botStyle}}"><path d="{{botDots}}" style="fill: var(--fg-bot-5)"></path></svg>
+                </sc-if>
+                <sc-if value="{{p.isCalendar}}" hint-placeholder-val="{{ false }}">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="2.5" y="3.5" width="11" height="10" rx="2"></rect><path d="M2.5 7h11M5.5 2v3M10.5 2v3"></path></svg>
+                </sc-if>
+                <sc-if value="{{p.isLabels}}" hint-placeholder-val="{{ false }}">
+                  <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px">
+                    <sc-for list="{{p.labels}}" as="l" hint-placeholder-count="2">
+                      <span style="height: 22px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 .5px var(--line-control); font-size: 12px; color: var(--fg)"><span aria-hidden="true" style="{{l.dot}}"></span>{{l.name}}</span>
+                    </sc-for>
+                    <button type="button" aria-label="Add label" style="{{iconBtnSmall}}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button>
+                  </span>
+                </sc-if>
+                <sc-if value="{{p.hasValue}}" hint-placeholder-val="{{ true }}">
+                  <span style="{{p.valueStyle}}">{{p.value}}</span>
+                </sc-if>
+                <sc-if value="{{p.hasNote}}" hint-placeholder-val="{{ false }}">
+                  <span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{p.note}}</span>
+                </sc-if>
+              </span>
+              </sc-if>
+              <sc-for list="{{p.subs}}" as="u" hint-placeholder-count="0">
+                <span style="{{u.rowStyle}}">
+                  <sc-if value="{{u.isDot}}" hint-placeholder-val="{{ false }}">
+                    <span aria-hidden="true" style="{{u.dotStyle}}"></span>
+                  </sc-if>
+                  <sc-if value="{{u.isLock}}" hint-placeholder-val="{{ false }}">
+                    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg>
+                  </sc-if>
+                  <sc-if value="{{u.isLink}}" hint-placeholder-val="{{ false }}">
+                    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6.5 9.5 9.5 6.5M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1"></path></svg>
+                  </sc-if>
+                  <sc-if value="{{u.isTask}}" hint-placeholder-val="{{ false }}">
+                    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{u.g.ring}}"></circle><circle cx="8" cy="8" r="3.1" fill="none" stroke-width="6.2" transform="rotate(-90 8 8)" style="{{u.g.pie}}"></circle><path d="M5 8.2 7.1 10.3 11 6" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="{{u.g.check}}"></path></svg>
+                  </sc-if>
+                  <span style="{{u.textStyle}}">{{u.text}}</span>
+                  <sc-if value="{{u.hasNote}}" hint-placeholder-val="{{ false }}">
+                    <span style="flex: none; color: var(--fg-subtle)">{{u.note}}</span>
+                  </sc-if>
+                </span>
+              </sc-for>
+            </span>
+          </div>
+        </sc-for>
+      </aside>
+      </sc-if>
+    </div>
+  </main>
+
+  <!-- More actions menu (decision 0072), with the Mark as submenu open to the left; items show their shortcuts -->
+  <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+    <div role="menu" aria-label="More actions" style="position: absolute; top: 46px; right: 20px; width: 248px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
+      <sc-for list="{{menu}}" as="m" hint-placeholder-count="12">
+        <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}">
+          <div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay-divider)"></div>
+        </sc-if>
+        <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
+          <button type="button" role="menuitem" aria-haspopup="{{m.sub}}" style="{{m.style}}">
+            <span style="flex: 1; text-align: left">{{m.label}}</span>
+            <sc-if value="{{m.hasKey}}" hint-placeholder-val="{{ false }}">
+              <kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{m.key}}</kbd>
+            </sc-if>
+            <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}">
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+            </sc-if>
+          </button>
+        </sc-if>
+      </sc-for>
+    </div>
+    <div role="menu" aria-label="Mark as" style="position: absolute; top: 152px; right: 272px; width: 220px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
+      <sc-for list="{{markAs}}" as="m" hint-placeholder-count="6">
+        <button type="button" role="menuitem" style="{{m.style}}">
+          <span style="flex: 1; text-align: left">{{m.label}}</span>
+          <sc-if value="{{m.hasKey}}" hint-placeholder-val="{{ false }}">
+            <kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{m.key}}</kbd>
+          </sc-if>
+        </button>
+      </sc-for>
+    </div>
+  </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["planned","blocked","running","parent","failed","reviewer","teammate","changes","accepted","offline","menu"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'reviewer';
+    const narrow = (this.props.width ?? 'wide') === 'narrow';
+    const menuOpen = state === 'menu';
+    const running = state === 'running' || state === 'parent' || menuOpen;
+    const blocked = state === 'blocked';
+    const delegated = state !== 'planned';
+    const inReview = state === 'reviewer' || state === 'teammate' || state === 'offline';
+    const delivered = inReview || state === 'changes' || state === 'accepted';
+    const reviewLike = delivered;
+
+    // Halftone Bot avatar (decision 0052), same generator as DeskShell; Ada is Leen's Bot and uses seed 5, tone 5 (ADR-0033: Bots belong to people)
+    const botDots = (() => {
+      const seed = 5, R = 10, N = 9, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
+      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
+      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
+        if (dc > 10.6) continue;
+        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
+        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
+        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
+        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
+      }
+      return out.join(' ');
+    })();
+
+    // Status glyphs by category (decision 0071): dashed ring Backlog, empty ring Unstarted, growing pie Started, check Completed
+    const PIE = 19.48; // circumference of the r=3.1 pie stroke
+    const glyphOf = (status) => {
+      const c = {
+        'Backlog': ['var(--fg-subtle)', 0, 'backlog'],
+        'Planned': ['var(--fg-subtle)', 0, ''],
+        'In progress': ['var(--status-active)', 0.5, ''],
+        'In review': ['var(--accent)', 0.75, ''],
+        'Changes requested': ['var(--status-attention)', 0.5, ''],
+        'Accepted': ['var(--status-done)', 1, 'done']
+      }[status];
+      const done = c[2] === 'done';
+      return {
+        ring: (done ? 'fill: ' + c[0] + '; stroke: ' + c[0] + ';' : 'stroke: ' + c[0] + ';') + (c[2] === 'backlog' ? ' stroke-dasharray: 2.2 1.9;' : ''),
+        pie: 'stroke: ' + c[0] + '; stroke-dasharray: ' + (c[1] * PIE).toFixed(2) + ' ' + PIE + ';' + (done || !c[1] ? ' display: none;' : ''),
+        check: done ? 'stroke: var(--fg-on-accent);' : 'display: none;'
+      };
+    };
+
+    // Space-scoped labels with their label-* palette colors (decision 0072); same colors as DeskBoardLabels
+    const label = (name, color) => ({ name, dot: 'width: 8px; height: 8px; flex: none; border-radius: var(--radius-capsule); background: ' + color + ';' });
+    const labels = [label('Bug', 'var(--label-red)'), label('Safari', 'var(--label-teal)')];
+
+    // Checklist items from the description; ticks follow the latest accepted or reviewed evidence
+    const crit = (text, done) => ({ text, done, label: done ? 'Met' : 'Not yet met',
+      boxStyle: 'width: 16px; height: 16px; flex: none; margin-top: 3px; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); ' + (done ? 'background: var(--status-done); color: var(--fg-on-accent);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);') });
+    const criteria = [
+      crit('Safari 17: the pay window opens within 300 ms of a click', delivered),
+      crit('Chrome and Firefox behavior unchanged', delivered),
+      crit('VoiceOver reads the button label and price', state === 'accepted')
+    ];
+
+    // Sub-tasks the Bot created while splitting the work (decision 0072)
+    const task = (num, title, status, o) => ({ num, title, g: glyphOf(status), isBot: !!o.bot, isPerson: !o.bot, owner: o.owner || '', letter: (o.owner || '').charAt(0),
+      priorityLabel: o.high ? 'High priority' : 'Medium priority', bar2: o.high ? '' : 'opacity: .3;',
+      titleStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (status === 'Accepted' ? ' color: var(--fg-muted);' : '') });
+    const subtasks = [
+      task('PAY-50', 'Reproduce in Safari 17 with a WebKit trace', 'Accepted', { bot: true, high: true }),
+      task('PAY-51', 'Replace the passive click listener on the pay button', 'In progress', { bot: true, high: true }),
+      task('PAY-52', 'Add a VoiceOver label with the price', 'Planned', { owner: 'Mei' })
+    ];
+
+    // Timeline entries (decisions 0066 / 0072): system lines, execution lines, folded events, comment cards with replies, review blocks, collapsed revisions
+    const ev = (kind, actor, text, time, o) => {
+      o = o || {};
+      const isBot = actor === 'Ada';
+      const symbol = kind === 'collapsed' || kind === 'fold' || kind === 'blocked';
+      return { actor, text, time, isBot: isBot && !symbol, isCollapsed: kind === 'collapsed', isFold: kind === 'fold', isBlocked: kind === 'blocked',
+        isPerson: !isBot && !symbol, letter: actor === 'You' ? 'Z' : actor.charAt(0),
+        isComment: false, isLine: true, reactions: [], replies: [],
+        isRunning: !!o.running, hasAction: !!o.action, action: o.action || '',
+        hasBody: !!o.body, body: o.body || '', hasNote: !!o.note, note: o.note || '',
+        actorStyle: 'font-weight: ' + (kind === 'fold' ? '500' : '600') + '; color: ' + (kind === 'fold' ? 'var(--fg-muted)' : 'var(--fg)') + ';',
+        lineStyle: 'flex: 1; min-width: 0; font-size: 13px; line-height: 20px; color: ' + (kind === 'fold' ? 'var(--fg-subtle)' : 'var(--fg-muted)') + ';' + (kind === 'fold' ? ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' : ''),
+        bodyStyle: 'margin: 0 0 0 30px; font-size: 14px; line-height: 22px; color: var(--fg);' + (kind === 'review' ? ' padding: 8px 12px; border-radius: var(--radius-inner); background: var(--status-attention-dim);' : '') };
+    };
+    const reaction = (emoji, count, mine, who) => ({ emoji, count, mine, aria: emoji + ' ' + count + ', ' + who,
+      style: 'height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; color: var(--fg-muted); ' + (mine ? 'background: var(--accent-dim); box-shadow: inset 0 0 0 .5px var(--accent);' : 'background: var(--fill-regular);') });
+    const comment = (actor, time, body, reactions, replies) => Object.assign(ev('comment', actor, '', time), {
+      isComment: true, isLine: false, body, hasBody: false, reactions,
+      replies: replies.map((r) => ({ actor: r[0], letter: r[0] === 'You' ? 'Z' : r[0].charAt(0), time: r[1], body: r[2] })) });
+
+    const before = [ev('system', 'Mei', 'created the Task', '2d')];
+    // Runs of more than three system lines fold (decision 0072)
+    before.push(ev('fold', 'Show 3 events:', 'imported GitHub Issue #88, set priority to High, added labels Bug and Safari', ''));
+    before.push(comment('Mei', '2d', 'Only Safari 17 is affected. Keep Chrome and Firefox unchanged.',
+      [reaction('👍', 2, true, 'Leen and you')],
+      [['Leen', '1d', 'Confirmed on 17.2 as well. 17.1 is fine.']]));
+    if (blocked || state === 'planned') before.push(ev('blocked', 'Mei', 'marked this as blocked by PAY-38 Upgrade Stripe.js to v4', '1d'));
+    if (delegated) before.push(ev('system', 'Mei', 'delegated to Ada', '3h'), ev('system', 'Leen', 'accepted the delegation', '3h'));
+    // Blocked Tasks hold the Bot back until the last blocker closes (decision 0072)
+    if (blocked) before.push(ev('exec', 'Ada', 'is waiting on PAY-38', '3h', { note: 'Starts by itself when PAY-38 is accepted' }));
+    if (running) {
+      before.push(ev('exec', 'Ada', "started on Leen's MacBook", '12m', { running: true }));
+      if (state === 'parent') before.push(ev('system', 'Ada', 'created 3 sub-tasks', '9m'));
+    }
+    if (state === 'failed') before.push(ev('exec', 'Ada', 'attempt failed: e2e timed out after 10 min', '40m', { action: 'Retry' }));
+    if (delivered) {
+      before.push(ev('collapsed', 'Revision r1', 'superseded by r2', '1h'));
+      before.push(ev('exec', 'Ada', "finished on Leen's MacBook", '20m'));
+      before.push(ev('system', 'Ada', state === 'teammate' ? 'requested review from Mei' : 'requested review from you', '18m'));
+    }
+    if (state === 'changes') {
+      before.push(ev('collapsed', 'Revision r2', 'changes requested', '18m'));
+      before.push(ev('review', 'You', 'requested changes on r2', '2m', { body: "VoiceOver still reads the button as 'button'. Add an accessible label with the price.", note: 'Ada will pick this up' }));
+    }
+
+    const cardViewer = state === 'teammate' ? 'teammate' : 'reviewer';
+    const cardState = state === 'accepted' ? 'resolved' : 'open';
+
+    // Workflow status per state (decision 0071 default statuses)
+    const status = state === 'planned' ? 'Planned' : running || blocked || state === 'failed' ? 'In progress' : inReview ? 'In review' : state === 'changes' ? 'Changes requested' : 'Accepted';
+    const execText = { planned: 'Not started', blocked: 'Waiting on PAY-38', failed: 'Failed', reviewer: 'Finished', teammate: 'Finished', offline: 'Finished', changes: 'Finished', accepted: 'Finished' }[state] || 'Running · 12m';
+    const reviewer = reviewLike ? (state === 'teammate' ? 'Mei' : 'You') : '';
+
+    const sub = (kind, text, o) => { o = o || {};
+      return { isDot: kind === 'dot', isLock: kind === 'lock', isLink: kind === 'link', isTask: kind === 'task', g: glyphOf(o.status || 'Planned'), text, hasNote: !!o.note, note: o.note || '',
+        rowStyle: 'display: flex; align-items: center; gap: ' + (kind === 'task' ? '8px; font-size: 13px; line-height: 20px; color: var(--fg);' : '6px; font-size: 12px; line-height: 18px; color: var(--fg-subtle);'),
+        dotStyle: 'width: 6px; height: 6px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); ' + (o.offline ? 'border: 1.5px solid var(--fg-subtle);' : 'background: var(--status-done);'),
+        textStyle: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (kind === 'link' ? ' color: var(--fg-muted);' : '') };
+    };
+    const prop = (label, value, o) => { o = o || {};
+      return { label, value, hasMain: !o.subOnly, hasValue: !o.labels, isGlyph: !!o.glyph, g: o.glyph || glyphOf('Planned'), isPriority: !!o.priority, isCalendar: !!o.calendar,
+        isLabels: !!o.labels, labels: o.labels || [], isPerson: !!o.person, isBot: !!o.bot, letter: o.letter || '',
+        botStyle: 'flex: none;' + (o.dim ? ' filter: saturate(0); opacity: .55;' : ''),
+        hasNote: !!o.note, note: o.note || '', subs: o.subs || [],
+        chipText: o.chip || value, hasChipNote: !!o.chipNote, chipNote: o.chipNote || '', isLink: !!o.link, aria: label + ': ' + (o.chip || value),
+        rowStyle: 'min-height: 32px; display: flex; align-items: flex-start; gap: 12px; padding: 5px 0;' + (o.gap ? ' margin-top: 8px; padding-top: 13px; border-top: .5px solid var(--line-hair);' : ''),
+        valueStyle: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (o.muted ? 'var(--fg-subtle)' : o.danger ? 'var(--status-attention)' : o.warn ? 'var(--status-active)' : 'var(--fg)') + ';' };
+    };
+    const offline = state === 'offline';
+    const props = [
+      prop('Status', status, { glyph: glyphOf(status) }),
+      prop('Priority', 'High', { priority: true }),
+      prop('Owner', 'Mei', { person: true, letter: 'M' }),
+      delegated
+        ? prop('Bot', 'Ada', { bot: true, dim: offline, note: "Leen's Bot", chip: offline ? "Ada · MacBook offline" : "Ada · Leen's MacBook", subs: [
+            sub('dot', offline ? "Leen's MacBook offline" : "Leen's MacBook", { offline }),
+            sub('lock', "Private to Leen's MacBook")
+          ] })
+        : prop('Bot', 'None', { muted: true }),
+      prop('Execution', execText, { muted: state === 'planned', danger: state === 'failed', warn: blocked }),
+      reviewer ? prop('Reviewer', reviewer, { person: true, letter: reviewer === 'You' ? 'Z' : 'M', chip: 'Reviewer: ' + reviewer }) : prop('Reviewer', 'None', { muted: true }),
+      prop('Labels', 'Bug, Safari', { labels, chip: 'Bug, Safari' }),
+      prop('Due date', 'Dec 12', { calendar: true, chip: 'Due Dec 12' }),
+      // Relations block (decision 0072): one row per kind, the related Task with its status glyph
+      (blocked || state === 'planned')
+        ? prop('Blocked by', 'PAY-38', { gap: true, subOnly: true, chip: 'Blocked by PAY-38', subs: [sub('task', 'PAY-38 Upgrade Stripe.js to v4', { status: 'In review' })] })
+        : prop('Related', 'PAY-37', { gap: true, subOnly: true, chip: 'Related PAY-37', subs: [sub('task', 'PAY-37 Checkout button redesign', { status: 'Accepted' })] }),
+      prop('Links', 'Issue #88', { link: true, chip: delivered ? 'PR #10812' : 'Issue #88', chipNote: delivered ? '5/5 checks' : '', subs: delivered ? [sub('link', 'PR #10812', { note: '5/5 checks' })] : [] }),
+      prop('Created', 'Dec 4 by Mei', { gap: true }),
+      prop('Updated', state === 'changes' ? '2m ago' : state === 'planned' ? '1d ago' : '9m ago')
+    ];
+
+    // Narrow chip row: Created and Updated stay in the overflow; unset values are dropped
+    const chips = props.filter((p) => p.label !== 'Created' && p.label !== 'Updated' && (p.label !== 'Execution' || running || blocked || state === 'failed') && p.chipText !== 'None');
+
+    // Contextual primary button (decision 0066)
+    const primaryLabel = state === 'planned' ? 'Delegate…' : state === 'failed' ? 'Retry' : '';
+
+    // More actions menu (decision 0072)
+    const item = (label, key, o) => { o = o || {};
+      return { isItem: true, isSep: false, label, key: key || '', hasKey: !!key, isSub: !!o.sub, sub: o.sub ? 'menu' : 'false',
+        style: 'width: 100%; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 0; border-radius: var(--radius-row); font: inherit; font-size: 13px; color: ' + (o.danger ? 'var(--danger)' : 'inherit') + '; background: ' + (o.active ? 'var(--fill-hover)' : 'transparent') + ';' };
+    };
+    const sep = { isItem: false, isSep: true, label: '', key: '', hasKey: false, isSub: false, sub: 'false', style: '' };
+    const menu = [
+      item('Copy link', '⌘⇧,'), item('Copy ID', '⌘.'), item('Copy branch name', '⌘⇧.'), sep,
+      item('Mark as', '', { sub: true, active: true }), item('Create related', '', { sub: true }), item('Make a copy…'), item('Move to another Space…', '⌘⇧M'), sep,
+      item('Show description history'), item('Cancel Task'), item('Delete Task', '⌘⌫', { danger: true })
+    ];
+    const markAs = [
+      item('Parent of…'), item('Sub-task of…', '⌘⇧P'), item('Blocked by…', 'M B'), item('Blocking…', 'M X'), item('Related to…', 'M R'), item('Duplicate of…', 'M M')
+    ];
+
+    const subscribers = ['M', 'L', 'Z'].map((letter, i) => ({ letter,
+      style: 'width: 20px; height: 20px; box-sizing: border-box; border-radius: var(--radius-capsule); display: grid; place-items: center; background: var(--fill-strong); color: var(--fg); font-size: 10px; font-weight: 600; box-shadow: 0 0 0 2px var(--surface-card);' + (i ? ' margin-left: -5px;' : '') }));
+
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      criteria, before, botDots, props, chips, narrow, wide: !narrow, subtasks, subscribers,
+      hasSubtasks: state === 'parent', noSubtasks: state !== 'parent',
+      menuOpen, menu, markAs,
+      windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 1100px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
+      hasCard: inReview || state === 'accepted', cardViewer, cardState, cardHint: cardState === 'resolved' ? '100%,44px' : '100%,860px',
+      hasPrimary: !!primaryLabel, primaryLabel,
+      columnStyle: 'width: 100%; max-width: 680px; flex: none; display: flex; flex-direction: column; gap: 20px;' + (inReview && !narrow ? ' margin-top: -720px;' : ''),
+      primaryBtn: 'height: 30px; display: inline-flex; align-items: center; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 13px; font-weight: 600;',
+      moreBtn: 'width: 30px; height: 30px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); color: var(--fg-muted); background: ' + (menuOpen ? 'var(--fill-selected)' : 'transparent') + ';',
+      iconBtnSmall: 'width: 24px; height: 24px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle);',
+      progressChip: 'height: 20px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 .5px var(--line-control); font-size: 11px; color: var(--fg-muted);',
+      blockTitle: 'margin: 0; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--fg-subtle);',
+      avatar: 'width: 20px; height: 20px; flex: none; border-radius: var(--radius-capsule); display: grid; place-items: center; background: var(--fill-strong); color: var(--fg); font-size: 11px; font-weight: 600;',
+      avatarChip: 'width: 16px; height: 16px; flex: none; border-radius: var(--radius-capsule); display: grid; place-items: center; background: var(--fill-strong); color: var(--fg); font-size: 9px; line-height: 16px; font-weight: 600;',
+      avatarSmall: 'width: 18px; height: 18px; flex: none; border-radius: var(--radius-capsule); display: grid; place-items: center; background: var(--fill-strong); color: var(--fg); font-size: 10px; font-weight: 600;'
+    };
+  }
+}
+</script>
+</body>
+</html>

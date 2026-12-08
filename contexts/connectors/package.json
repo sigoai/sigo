@@ -1,0 +1,27 @@
+{
+  "name": "@sigo/connectors",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./dist/client.js",
+    "./contract": "./dist/contract.js",
+    "./headless": "./dist/headless/index.js",
+    "./server": "./dist/server.js"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sigo/bot-tooling": "workspace:*",
+    "@sigo/decision-protocol": "workspace:*",
+    "@sigo/relay": "workspace:*",
+    "@sigo/sqlite-store": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS Project detail</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+@keyframes ping-box { 0% { box-shadow: 0 0 0 0 currentColor; } 75%, 100% { box-shadow: 0 0 0 4px transparent; } }
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+
+  <div style="height: 54px"></div>
+  <div style="height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px">
+    <a href="IOSSpaces.dc.html" aria-label="Back to Projects" style="{{glassRound}}">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
+    </a>
+    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center">
+      <h1 style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap">sigo-13</h1>
+      <span style="max-width: 100%; font-size: 12px; line-height: 15px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">feat/sigo-13-component-library · MacBook Pro</span>
+    </div>
+    <button type="button" aria-label="More" style="{{glassRound}}">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg>
+    </button>
+  </div>
+
+  <!-- Tab chips: one per tab in this Project, status dot = most urgent pane in the tab; scrolls horizontally when long -->
+  <div role="tablist" aria-label="Tabs in sigo-13" style="display: flex; gap: 8px; padding: 12px 16px 14px; overflow: hidden">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2">
+      <button type="button" role="tab" aria-selected="{{t.selected}}" onClick="{{t.pick}}" style="{{t.style}}">
+        <span aria-hidden="true" style="{{t.dotStyle}}"></span>
+        {{t.name}}
+        <span style="color: var(--fg-subtle); font-weight: 400">{{t.count}}</span>
+      </button>
+    </sc-for>
+  </div>
+
+  <!-- Pane map: panes drawn in the tab's real split geometry with live thumbnails (shared with IOSPaneMap); tap a pane to open its terminal -->
+  <div style="padding: 0 16px">
+    <div role="group" aria-label="{{mapLabel}}" style="{{mapStyle}}">
+      <sc-for list="{{panes}}" as="p" hint-placeholder-count="3">
+        <a href="IOSTerminal.dc.html" aria-label="{{p.label}}" style="{{p.style}}">
+          <span style="display: flex; align-items: center; gap: 6px; padding: 9px 10px 5px; font-size: 13px; font-weight: 600; color: var(--fg)">
+            <span aria-hidden="true" style="{{p.dotStyle}}"></span>{{p.name}}
+          </span>
+          <span style="padding: 0 10px; font-family: 'JetBrains Mono', monospace; font-size: 6.5px; line-height: 9.5px; color: var(--fg-terminal); white-space: pre; overflow: hidden">{{p.body}}</span>
+          <sc-if value="{{p.hasFoot}}" hint-placeholder-val="{{ false }}">
+            <span style="{{p.footStyle}}">{{p.foot}}</span>
+          </sc-if>
+        </a>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="padding: 12px 16px 0; display: flex; flex-direction: column; gap: 8px">
+    <!-- New terminal: appends a pane to this tab; desktop sees the new split too (decision 0061) -->
+    <button type="button" style="height: 52px; border-radius: 18px; border: 1px dashed var(--line); background: transparent; color: var(--accent); font: inherit; font-size: 17px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+      Terminal
+    </button>
+    <p style="margin: 0 4px; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">Adds a pane to this tab on every device. Thumbnails update while this page is open.</p>
+  </div>
+
+  <nav aria-label="Main navigation" style="position: absolute; left: 0; right: 0; bottom: 30px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 0 16px">
+    <div style="{{tabBar}}">
+      <a href="IOSInbox.dc.html" style="position: relative; width: 104px; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--fg); font-size: 10px; font-weight: 500">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"></path><path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5"></path></svg>
+        Inbox
+        <span aria-label="2 items need you" style="position: absolute; top: 4px; left: 60px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: var(--fill-badge); color: var(--fg-on-danger); font-size: 12px; line-height: 18px; font-weight: 600; text-align: center">2</span>
+      </a>
+      <a href="IOSSpaces.dc.html" aria-current="page" style="width: 104px; height: 54px; border-radius: 999px; background: var(--fill-selected); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--accent); font-size: 10px; font-weight: 600">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M12 4.5v15M12 12h8.5"></path></svg>
+        Projects
+      </a>
+    </div>
+    <button type="button" aria-label="Go to terminal" style="{{searchBtn}}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
+    </button>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"tab":{"editor":"enum","options":["split","single"],"default":"split"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // tab: split = "SIGO-13 wrap-up" with 3 panes (one needs you); single = "Review MR 769" with 1 pane
+    const tab = this.state.tab ?? this.props.tab ?? 'split';
+    const DOT = { needs: 'var(--status-attention)', work: 'var(--status-active)', done: 'var(--status-done)' };
+    const dot = (kind) => 'width: 7px; height: 7px; flex: none; border-radius: 999px; box-sizing: border-box; ' + (kind === 'idle' ? 'border: 1.5px solid var(--fg-subtle);' : 'background: ' + DOT[kind] + ';') + (kind === 'work' ? ' color: ' + DOT.work + '; animation: ping-box 1s cubic-bezier(0, 0, 0.2, 1) infinite;' : '');
+    const chip = (key, name, count, kind) => {
+      const on = tab === key;
+      return { name, count, selected: on ? 'true' : 'false', dotStyle: dot(kind), pick: () => this.setState({ tab: key }),
+        style: 'height: 36px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 14px; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 600; color: var(--fg); ' + (on ? 'border: 0; background: var(--surface-card); box-shadow: 0 0 0 1px var(--line);' : 'border: 0; background: var(--fill-key);') };
+    };
+    const tabs = [chip('split', 'SIGO-13 wrap-up', '3', 'needs'), chip('single', 'Review MR 769', '1', 'work')];
+    const pane = (o) => ({
+      name: o.name, body: o.body, label: o.label, hasFoot: !!o.foot, foot: o.foot || '',
+      dotStyle: dot(o.kind),
+      footStyle: 'margin-top: auto; padding: 6px 10px 9px; font-size: 12px; font-weight: 500; color: ' + (o.kind === 'needs' ? 'var(--status-attention)' : 'var(--fg-subtle)') + ';',
+      // Needs you = thin amber ring (0024); others sit flat on the terminal surface
+      style: 'position: relative; min-width: 0; min-height: 0; border-radius: 14px; background: var(--surface-terminal); overflow: hidden; text-decoration: none; display: flex; flex-direction: column;' + (o.area ? ' grid-area: ' + o.area + ';' : '') + (o.kind === 'needs' ? ' box-shadow: 0 0 0 1px var(--status-attention-ring);' : ' box-shadow: 0 0 0 0.5px var(--line-hair);')
+    });
+    const split = [
+      pane({ name: 'claude', kind: 'needs', area: '1 / 1 / 3 / 2', label: 'claude, waiting for reply', foot: 'Waiting for reply · 4m',
+        body: '● pnpm check\n  lint ✓ types ✓ boundaries ✓\n  tests 412 passed · 0 failed\n\n● Sub-ticket status\n  SIGO-19 mobile forms     done\n  SIGO-20 mobile overlays  done\n  SIGO-21 mobile display   done\n  SIGO-22 completeness     done\n\nReady to tick SIGO-13 acceptance.\n\n? Mark them as “unverified”\n  and move to done?\n  ❯ 1 Mark as unverified\n    2 Wait for Android testing' }),
+      pane({ name: 'zsh', kind: 'idle', area: '1 / 2 / 2 / 3', label: 'zsh, idle',
+        body: '➜ sigo git:(feat/sigo-13) gst\nnothing to commit,\nworking tree clean\n➜ sigo git:(feat/sigo-13) █' }),
+      pane({ name: 'dev:web', kind: 'work', area: '2 / 2 / 3 / 3', label: 'dev:web, in progress',
+        body: 'VITE v7.1.3 ready in 412 ms\n➜ Local: http://127.0.0.1:5173/\n10:42:30 hmr update\n  /src/terminal-reply' })
+    ];
+    const single = [
+      pane({ name: 'codex', kind: 'work', area: '1 / 1 / 3 / 3', label: 'codex, in progress', foot: 'In progress · 6m',
+        body: '• Reading src/auth/session.ts\n• Reading src/auth/refresh.ts\n\nReviewing expiry checks:\n  1. refreshAt compares with < not <=\n  2. clock skew not applied on resume\n\n• Running pnpm test auth\n  ✓ 38 passed' })
+    ];
+    const glass = 'border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)';
+    return {
+      themeClass: theme === 'light' ? 'si-light' : 'si-dark',
+      tabs,
+      panes: tab === 'single' ? single : split,
+      mapLabel: tab === 'single' ? 'Review MR 769, 1 pane' : 'SIGO-13 wrap-up, 3 panes',
+      mapStyle: 'height: 430px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 6px;',
+      glassRound: 'width: 44px; height: 44px; flex: none; border-radius: 999px; ' + glass + '; color: var(--fg); display: grid; place-items: center; padding: 0;',
+      tabBar: 'height: 62px; display: flex; align-items: center; padding: 4px; border-radius: 999px; box-sizing: border-box; ' + glass + ', var(--elevation-floating);',
+      searchBtn: 'width: 62px; height: 62px; flex: none; border-radius: 999px; ' + glass + ', var(--elevation-floating); color: var(--fg); display: grid; place-items: center;'
+    };
+  }
+}
+</script>
+</body>
+</html>

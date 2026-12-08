@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo · Handle one by one</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim); backdrop-filter: blur(10px) saturate(60%)"></div>
+
+  <section role="dialog" aria-modal="true" aria-label="Handle terminals that need you one by one" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; padding: 20px 24px 24px; box-sizing: border-box; gap: 14px">
+    <header style="width: 100%; max-width: 960px; height: 44px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 18px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+      <span style="font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg)">Handle one by one</span>
+      <div role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="3" aria-valuenow="{{progressNow}}" style="display: flex; gap: 4px">
+        <sc-for list="{{segs}}" as="g" hint-placeholder-count="3"><span style="{{g}}"></span></sc-for>
+      </div>
+      <span style="font-size: 12px; color: var(--fg-muted)">{{progressText}}</span>
+      <span style="flex: 1"></span>
+      <button type="button" style="height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font: inherit; font-size: 12px">Exit <kbd style="height: 18px; display: inline-flex; align-items: center; font-family: var(--font-sans); font-size: 11px; padding: 0 7px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-subtle)">esc</kbd></button>
+    </header>
+
+    <sc-if value="{{isChat}}" hint-placeholder-val="{{ true }}">
+      <div style="width: 100%; max-width: 960px; flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); border-radius: var(--radius-panel); box-shadow: var(--elevation-modal)">
+        <dc-import name="PaneCard" theme="{{theme}}" title="SIGO-13 wrap-up" meta="claude · sigo-13 · feat/sigo-13" status="attention" focused="{{ true }}" view="chat" chat-available="{{ true }}" request-mode="{{requestMode}}" hint-size="100%,100%"></dc-import>
+      </div>
+    </sc-if>
+    <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ false }}">
+      <div style="width: 100%; max-width: 960px; flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); border-radius: var(--radius-panel); box-shadow: var(--elevation-modal)">
+        <dc-import name="PaneCard" theme="{{theme}}" title="Database migration" meta="zsh · service-api · vps-tokyo" status="attention" focused="{{ true }}" view="terminal" chat-available="{{ false }}" lines="{{migrateLines}}" footer="Waiting for reply · 2 min" footer-more="" note="Scaled proportionally to the original PTY size" pty-size="120×36" hint-size="100%,100%"></dc-import>
+      </div>
+    </sc-if>
+    <sc-if value="{{isDone}}" hint-placeholder-val="{{ false }}">
+      <div style="flex: 1; display: grid; place-items: center">
+        <div role="status" style="width: 420px; padding: 28px 28px 24px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+          <span style="width: 44px; height: 44px; border-radius: var(--radius-capsule); background: var(--status-done-dim); color: var(--status-done); display: grid; place-items: center">
+            <svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg>
+          </span>
+          <h2 style="margin: 4px 0 0; font-size: 16px; line-height: 22px; font-weight: 600">All done</h2>
+          <p style="margin: 0; color: var(--fg-muted)">Replied to 3 requests in 2 min. The agents have resumed running.</p>
+          <div style="display: flex; gap: 8px; margin-top: 10px">
+            <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600; display: flex; align-items: center; gap: 8px">Back to workbench <kbd style="font-family: var(--font-sans); font-size: 11px; opacity: .7">esc</kbd></button>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{hasNext}}" hint-placeholder-val="{{ true }}">
+      <footer style="width: 100%; max-width: 960px; height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 18px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+        <span style="font-size: 12px; color: var(--fg-subtle)">Next</span>
+        <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--status-attention)" stroke-width="1.8"></circle><circle cx="8" cy="8" r="2.6" fill="var(--status-attention)"></circle></svg>
+        <span style="font-weight: 500">{{nextTitle}}</span>
+        <span style="min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted)">{{nextAsk}}</span>
+        <span style="font-size: 12px; color: var(--status-attention); white-space: nowrap">{{nextElapsed}}</span>
+        <button type="button" style="height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font: inherit; font-size: 12px">Skip <kbd style="height: 18px; display: inline-flex; align-items: center; font-family: var(--font-sans); font-size: 11px; padding: 0 7px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-subtle)">⌘→</kbd></button>
+      </footer>
+    </sc-if>
+    <sc-if value="{{isLast}}" hint-placeholder-val="{{ false }}">
+      <footer style="height: 40px; flex: none; display: flex; align-items: center; font-size: 12px; color: var(--fg-subtle)">This is the last one; back to the workbench after replying</footer>
+    </sc-if>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"step":{"editor":"enum","options":["chat","terminal","done"],"default":"chat"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // Queue mode (decision 0037): cards waiting on you appear one at a time in the middle, and the next one loads after you reply; PTY size unchanged
+    // chat: has conversation history, uses the chat view; terminal: no conversation history, shows the terminal scaled to the original PTY size; done: cleared
+    const step = this.props.step ?? 'chat';
+    const index = step === 'chat' ? 1 : step === 'terminal' ? 3 : 3;
+    const done = step === 'done';
+    const seg = (i) => 'width: 22px; height: 4px; border-radius: var(--radius-capsule); background: ' + (done || i < index ? 'var(--status-done)' : i === index ? 'var(--status-attention)' : 'var(--fill-strong)') + ';';
+    const migrateLines = [
+      [['$ pnpm db:migrate --env production', 'dim']],
+      [['Pending migrations:']],
+      [['  0042_add_metrics_cursor.sql', 'dim']],
+      [['  0043_backfill_cursor.sql', 'dim']],
+      [['  0044_drop_legacy_offset.sql', 'dim']],
+      [],
+      [['?', 'attention'], [' Apply 3 migrations to production? (y/N) '], ['', 'cursor']]
+    ];
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      requestMode: this.props.requestMode ?? 'options',
+      isChat: step === 'chat', isTerminal: step === 'terminal', isDone: done,
+      segs: [1, 2, 3].map(seg),
+      progressNow: done ? 3 : index - 1,
+      progressText: done ? '3 / 3 handled' : index + ' / 3',
+      hasNext: step === 'chat', isLast: step === 'terminal',
+      nextTitle: 'Computer slowdown check', nextAsk: 'Reading powermetrics needs sudo. Continue?', nextElapsed: '12 min',
+      migrateLines
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "$comment": "Manually maintained: content hash (first 16 hex chars of sha256, matching design:check hashSource) of the last token stylesheet uploaded to the canvas and the /_blob/ URL referenced by boards. Update after re-uploading so design:check clears the pending notice. Current record is the 2026-12-06 re-upload after adding the label-* palette.",
+  "sheets": [
+    {
+      "path": "docs/design/sigo-desk.css",
+      "uploaded": "sha256:a69fb0472b1da77d",
+      "blob": "/_blob/03e07cac6658940b936ac375656e3c51"
+    },
+    {
+      "path": "docs/design/sigo-ios.css",
+      "uploaded": "sha256:e458f511dc65a240",
+      "blob": "/_blob/ac89ee6a7617090e6d77624dbae58c37"
+    },
+    {
+      "path": "docs/design/sigo-android.css",
+      "uploaded": "sha256:80c323f22a74ac1b",
+      "blob": "/_blob/a8cdb692c3806a7b8ee1766d363767c4"
+    }
+  ]
+}

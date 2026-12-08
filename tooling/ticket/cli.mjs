@@ -1,0 +1,257 @@
+#!/usr/bin/env node
+// Maintainer-only Sigo Multica ticket CLI: single-ticket lifecycle + multi-ticket pipeline state.
+// External open-source contributors use GitHub Issues / PRs and do not need this tool.
+//
+//   check                                            Run full quality gate and record by tree hash
+//   show     <ID>                                    Read a ticket (auto-resolves sigo workspace) as JSON
+//   evidence <ID> [--blocked]                        Validate evidence format only (no gate check, no tracker writes)
+//   start    <ID> [--here] [--dry-run] [--board <Board>]...
+//                                                    Verify preconditions → create/reuse worktree → in_progress → evidence template
+//   close    <ID> [--in-review | --blocked <reason>] [--dry-run]
+//                                                    Verify commits/checks/evidence → check boxes → post comment → advance status → audit
+//   audit    <ID>                                    Read-only ticket audit with numbered follow-up actions
+//   land     <ID> [--branch <branch>]                Fast-forward merge ticket branch into main from primary checkout
+//   cleanup  <ID> [--branch <branch>]                Archive evidence and remove merged worktree, branch, and pipeline state
+//   pipeline plan  <PARENT> [--resolved SIGO-N]...   Build or refresh pipeline state from tracker child tickets
+//   pipeline show  <PARENT>
+//   pipeline changes <PARENT>                        List commits referencing tickets outside the parent scope
+//   pipeline next  <PARENT>                          Print next startable tickets per line (or "All done")
+//   pipeline set   <PARENT> <ID> key=value...
+//   pipeline ready <PARENT> <ID>                     Exit 0 if prerequisites are released locally, else 1
+//
+// Exit codes: 0 success; 1 blocked / audit failed; 2 usage or state error.
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+import { runCheck } from "../check/check.mjs";
+import { git } from "./git.mjs";
+import { isTicketId, parentWarnings } from "./issue.mjs";
+import { audit, Blocked, cleanup, close, land, start, validateEvidence } from "./lifecycle.mjs";
+import {
+  applySet,
+  crossTicketCommits,
+  isReleased,
+  pickNext,
+  renderTable,
+} from "./pipeline/pipeline.mjs";
+import { loadState, refreshState, saveState, StateError, stateFile } from "./pipeline/state.mjs";
+import { designPreflight, isBoardName } from "./preflight.mjs";
+import { createTracker } from "./tracker.mjs";
+
+const USAGE = `Usage:
+  ticket check
+  ticket show <ID>
+  ticket evidence <ID> [--blocked]
+  ticket start <ID> [--here] [--dry-run] [--board <Board>]...
+  ticket close <ID> [--in-review | --blocked <reason>] [--dry-run]
+  ticket audit <ID>
+  ticket land|cleanup <ID> [--branch <branch>]
+  ticket pipeline plan <PARENT> [--resolved SIGO-N]...
+  ticket pipeline show|next <PARENT>
+  ticket pipeline changes <PARENT>
+  ticket pipeline preflight <PARENT> <Board>...
+  ticket pipeline set <PARENT> <ID> key=value...
+  ticket pipeline ready <PARENT> <ID>`;
+
+const FLAGS = {
+  check: { bool: [], value: [] },
+  show: { bool: [], value: [] },
+  evidence: { bool: ["--blocked"], value: [] },
+  start: { bool: ["--here", "--dry-run"], value: ["--board"] },
+  close: { bool: ["--in-review", "--dry-run"], value: ["--blocked"] },
+  audit: { bool: [], value: [] },
+  land: { bool: [], value: ["--branch"] },
+  cleanup: { bool: [], value: ["--branch"] },
+};
+const ARITY = { check: 0, show: 1, evidence: 1, start: 1, close: 1, audit: 1, land: 1, cleanup: 1 };
+
+/** Parses CLI argv into `{ command, id, flags, values, boards }` or `{ error }`. */
+export function parseArgs(argv) {
+  const [command, ...rest] = argv;
+  if (command === "pipeline") return { command, rest };
+  const spec = FLAGS[command];
+  if (!spec) return { error: USAGE };
+  const flags = new Set();
+  const values = new Map();
+  const positional = [];
+  const boards = [];
+  for (let index = 0; index < rest.length; index++) {
+    const arg = rest[index];
+    if (spec.value.includes(arg)) {
+      const value = rest[++index];
+      if (value === undefined || value.startsWith("--")) {
+        return { error: `${arg} requires a value\n${USAGE}` };
+      }
+      if (arg === "--board") {
+        if (!isBoardName(value)) return { error: `Invalid board name: ${value}\n${USAGE}` };
+        boards.push(value);
+      } else values.set(arg, value);
+    } else if (spec.bool.includes(arg)) flags.add(arg);
+    else if (arg.startsWith("--"))
+      return { error: `${command} does not recognize ${arg}\n${USAGE}` };
+    else positional.push(arg);
+  }
+  if (positional.length !== ARITY[command] || !positional.every(isTicketId)) {
+    return { error: USAGE };
+  }
+  if (flags.has("--in-review") && values.has("--blocked")) {
+    return { error: `--in-review and --blocked are mutually exclusive\n${USAGE}` };
+  }
+  return { command, id: positional[0], flags, values, boards };
+}
+
+function runPipeline([sub, parent, ...rest], { cwd, tracker, out }) {
+  if (!sub || !isTicketId(parent)) throw new UsageError();
+  if (sub === "preflight") {
+    if (!rest.length || rest.some((board) => !isBoardName(board))) throw new UsageError();
+    out(`Parent ${parent}\n${designPreflight(cwd, rest)}`);
+    return 0;
+  }
+  if (sub === "plan") {
+    const resolved = [];
+    for (let index = 0; index < rest.length; index += 2) {
+      if (rest[index] !== "--resolved" || !isTicketId(rest[index + 1])) throw new UsageError();
+      resolved.push(rest[index + 1]);
+    }
+    out(renderTable(refreshState(cwd, tracker, parent, resolved), stateFile(cwd, parent)));
+    for (const line of parentWarnings(tracker.get(parent))) out(`${line}\n`);
+    return 0;
+  }
+  if (sub === "show") {
+    out(renderTable(loadState(cwd, parent), stateFile(cwd, parent)));
+    return 0;
+  }
+  if (sub === "changes" && rest.length === 0) {
+    const state = loadState(cwd, parent);
+    const log = git(cwd, ["log", "--no-merges", "--format=%h %s", `${state.base}..HEAD`]);
+    const outside = crossTicketCommits(log, state);
+    out(
+      outside.length
+        ? `${outside.join("\n")}\nExplain the reason for each out-of-scope commit during unified review.\n`
+        : "No commits reference external tickets; commits without ticket IDs still require manual review.\n",
+    );
+    return 0;
+  }
+  if (sub === "next") {
+    const { picks, waiting, finished } = pickNext(refreshState(cwd, tracker, parent));
+    if (finished) {
+      out("All done\n");
+      return 0;
+    }
+    for (const ticket of picks) {
+      out(`next ${ticket.id} line=${ticket.line}\n`);
+    }
+    for (const reason of waiting) out(`wait ${reason}\n`);
+    return picks.length > 0 ? 0 : 1;
+  }
+  if (sub === "set") {
+    const [id, ...pairs] = rest;
+    if (!isTicketId(id) || pairs.length === 0) throw new UsageError();
+    const state = loadState(cwd, parent);
+    try {
+      applySet(state, id, pairs);
+    } catch (error) {
+      throw new StateError(error.message);
+    }
+    saveState(cwd, parent, state);
+    out(`${id}: ${pairs.join(" ")}\n`);
+    return 0;
+  }
+  if (sub === "ready") {
+    const [id] = rest;
+    if (!isTicketId(id)) throw new UsageError();
+    const state = loadState(cwd, parent);
+    if (!state.tickets.some((ticket) => ticket.id === id)) {
+      throw new StateError(`Ticket ${id} not found in pipeline state`);
+    }
+    return isReleased(state, id) ? 0 : 1;
+  }
+  throw new UsageError();
+}
+
+class UsageError extends Error {}
+
+/** @returns {number} exit code */
+export function main(argv, { cwd = process.cwd(), tracker, out, err } = {}) {
+  const write = out ?? ((text) => process.stdout.write(text));
+  const warn = err ?? ((text) => process.stderr.write(text));
+  const args = parseArgs(argv);
+  if (args.error) {
+    warn(`${args.error}\n`);
+    return 2;
+  }
+  const dryRun = args.flags?.has("--dry-run") ?? false;
+  const trackerOf = () => tracker ?? createTracker({ dryRun });
+  try {
+    switch (args.command) {
+      case "check":
+        return runCheck(cwd);
+      case "show":
+        write(`${JSON.stringify(trackerOf().get(args.id), null, 2)}\n`);
+        return 0;
+      case "evidence":
+        write(
+          `${validateEvidence(args.id, { cwd, tracker: trackerOf(), blocked: args.flags.has("--blocked") })}\n`,
+        );
+        return 0;
+      case "start":
+        write(
+          `${start(args.id, {
+            cwd,
+            tracker: trackerOf(),
+            here: args.flags.has("--here"),
+            boards: args.boards,
+            log: (line) => warn(`${line}\n`),
+          })}\n`,
+        );
+        warn(
+          "Next: implement, run pnpm check and targeted verification, commit, and fill .scratch/ticket/<ID>/evidence.md; use `close --in-review` for intermediate release, then `pnpm check:full` and `close` when complete.\n",
+        );
+        return 0;
+      case "close": {
+        const report = close(args.id, {
+          cwd,
+          tracker: trackerOf(),
+          inReview: args.flags.has("--in-review"),
+          blocked: args.values.get("--blocked") ?? null,
+        });
+        write(report.text);
+        return report.exitCode;
+      }
+      case "audit": {
+        const report = audit(args.id, { cwd, tracker: trackerOf() });
+        write(report.text);
+        return report.exitCode;
+      }
+      case "land":
+        write(`${land(args.id, { cwd, branch: args.values.get("--branch") })}\n`);
+        warn("Next: ticket cleanup <ID>\n");
+        return 0;
+      case "cleanup":
+        write(`${cleanup(args.id, { cwd, branch: args.values.get("--branch") })}\n`);
+        return 0;
+      case "pipeline":
+        return runPipeline(args.rest, { cwd, tracker: trackerOf(), out: write });
+    }
+  } catch (error) {
+    if (error instanceof UsageError) {
+      warn(`${USAGE}\n`);
+      return 2;
+    }
+    if (error instanceof Blocked) {
+      warn(`✗ ${error.message}\n`);
+      return 1;
+    }
+    if (error instanceof StateError) {
+      warn(`${error.message}\n`);
+      return 2;
+    }
+    throw error;
+  }
+  return 2;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  process.exitCode = main(process.argv.slice(2));
+}

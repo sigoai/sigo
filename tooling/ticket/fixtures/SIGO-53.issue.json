@@ -1,0 +1,5 @@
+{
+  "identifier": "SIGO-53",
+  "status": "done",
+  "description": "## Parent\n\nSIGO-52 工具链统一到 Oxc 与 TypeScript 7（决策见仓库 `docs/adr/0005-oxc-toolchain.md`）\n\n## What to build\n\n开发者跑 `pnpm check` 时，格式不合规就直接失败；另有一条命令能一键修正格式。全仓库统一成 oxfmt 默认风格，开 import 排序和 Tailwind / NativeWind class 排序。prettier 依赖删掉。首次全量格式化单独提交，并登记到 `.git-blame-ignore-revs`，这样 `git blame` 会跳过它。\n\n## Acceptance criteria\n\n- [x] 依赖里没有 prettier，oxfmt 固定到精确版本\n- [x] `pnpm check` 包含格式检查；故意打乱一个文件的格式，`pnpm check` 失败\n- [x] 有一键修格式的命令，README 的命令说明已同步\n- [x] 全量格式化是单独一次提交，提交 sha 已写入 `.git-blame-ignore-revs`\n- [x] 对已格式化的仓库再跑一遍格式化，结果为零 diff（幂等）\n- [x] `pnpm check` 全绿\n\n## Blocked by\n\nNone (can start immediately)"
+}

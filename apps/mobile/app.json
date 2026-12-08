@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "Sigo",
+    "slug": "sigo",
+    "scheme": "sigo",
+    "platforms": ["ios", "android"],
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "experiments": {
+      "reactCompiler": true
+    },
+    "ios": {
+      "bundleIdentifier": "sh.sigo.app",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Connect to Sigo computers on your local network."
+      },
+      "usesAppleSignIn": true
+    },
+    "android": {
+      "package": "sh.sigo.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#000000"
+      }
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-notifications",
+      "./plugins/with-notification-service.js",
+      "./plugins/with-live-activity.js",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "buildArchs": ["arm64-v8a", "x86_64"]
+          }
+        }
+      ],
+      "expo-font",
+      "@react-native-community/datetimepicker",
+      "expo-web-browser",
+      "expo-apple-authentication",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan the Add phone QR code on your computer.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
+    ]
+  }
+}

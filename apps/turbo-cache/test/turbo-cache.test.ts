@@ -1,0 +1,167 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { Miniflare } from "miniflare";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { unstable_getMiniflareWorkerOptions } from "wrangler";
+
+// The cache Worker from its Wrangler bundle, with a local R2 bucket and stand-in tokens: `ci-token` and
+// `ci-token-2` may write, `local-token` may only read. Requests take the turbo client's shape:
+// `?slug=<team>` plus `Authorization: Bearer <token>`.
+
+const ORIGIN = "https://turbo-cache.sigo.sh";
+const HASH = "4f0c2b9a1d3e5f67";
+const script = fileURLToPath(new URL("../dist/index.js", import.meta.url).href);
+const config = fileURLToPath(new URL("../wrangler.jsonc", import.meta.url).href);
+
+let worker: Miniflare;
+beforeAll(() => {
+  const { workerOptions } = unstable_getMiniflareWorkerOptions(config);
+  worker = new Miniflare({
+    ...workerOptions,
+    modules: [{ type: "ESModule", path: script, contents: readFileSync(script) }],
+    r2Buckets: { ARTIFACTS: "sigo-turbo-cache" },
+    bindings: { TURBO_WRITE_TOKENS: "ci-token, ci-token-2", TURBO_READ_TOKENS: "local-token" },
+  });
+});
+afterAll(async () => {
+  await worker.dispose();
+});
+
+async function bucket() {
+  return worker.getR2Bucket("ARTIFACTS");
+}
+
+type CallInit = {
+  method?: string;
+  body?: string | Uint8Array;
+  headers?: Record<string, string>;
+  token?: string | null;
+};
+
+async function call(path: string, { token = "ci-token", headers = {}, ...rest }: CallInit = {}) {
+  return worker.dispatchFetch(`${ORIGIN}${path}`, {
+    ...rest,
+    headers: token === null ? headers : { ...headers, Authorization: `Bearer ${token}` },
+  });
+}
+
+describe("authentication", () => {
+  test("status needs no token and reports enabled", async () => {
+    const response = await call("/v8/artifacts/status", { token: null });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "enabled" });
+  });
+
+  test("a missing or unknown token is rejected", async () => {
+    expect((await call(`/v8/artifacts/${HASH}?slug=sigo`, { token: null })).status).toBe(401);
+    expect((await call(`/v8/artifacts/${HASH}?slug=sigo`, { token: "wrong" })).status).toBe(401);
+  });
+
+  test("every token in the write list is accepted", async () => {
+    const response = await call(`/v8/artifacts/${HASH}?slug=sigo`, {
+      method: "HEAD",
+      token: "ci-token-2",
+    });
+    expect(response.status).toBe(404);
+  });
+
+  test("a read token can HEAD and GET but not PUT", async () => {
+    await (await bucket()).put("sigo/readable0123ab", "x");
+    const head = await call("/v8/artifacts/readable0123ab?slug=sigo", {
+      method: "HEAD",
+      token: "local-token",
+    });
+    expect(head.status).toBe(200);
+    const get = await call("/v8/artifacts/readable0123ab?slug=sigo", { token: "local-token" });
+    expect(get.status).toBe(200);
+    await get.arrayBuffer();
+
+    const put = await call("/v8/artifacts/readonlyput0123?slug=sigo", {
+      method: "PUT",
+      body: "x",
+      headers: { "Content-Length": "1" },
+      token: "local-token",
+    });
+    expect(put.status).toBe(403);
+    expect(await (await bucket()).head("sigo/readonlyput0123")).toBeNull();
+  });
+
+  test("another team is forbidden", async () => {
+    expect((await call(`/v8/artifacts/${HASH}?slug=other-team`)).status).toBe(403);
+  });
+});
+
+describe("artifacts", () => {
+  test("PUT, HEAD, and GET round-trip bytes and turbo metadata", async () => {
+    const bytes = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xff, 0x00, 0x7f, 0x80]);
+    const put = await call(`/v8/artifacts/${HASH}?slug=sigo`, {
+      method: "PUT",
+      body: bytes,
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(bytes.byteLength),
+        "x-artifact-duration": "1234",
+        "x-artifact-tag": "sig-abc",
+      },
+    });
+    expect(put.status).toBe(200);
+    expect(await put.json()).toEqual({ urls: [`sigo/${HASH}`] });
+
+    const head = await call(`/v8/artifacts/${HASH}?slug=sigo`, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("x-artifact-duration")).toBe("1234");
+
+    const get = await call(`/v8/artifacts/${HASH}?slug=sigo`);
+    expect(get.status).toBe(200);
+    expect(get.headers.get("x-artifact-tag")).toBe("sig-abc");
+    expect(new Uint8Array(await get.arrayBuffer())).toEqual(bytes);
+  });
+
+  test("malformed turbo metadata headers are rejected before anything is stored", async () => {
+    for (const headers of [
+      { "x-artifact-duration": "12 seconds" },
+      { "x-artifact-tag": "t".repeat(1025) },
+    ]) {
+      const response = await call("/v8/artifacts/badmetadata0123?slug=sigo", {
+        method: "PUT",
+        body: "x",
+        headers: { "Content-Length": "1", ...headers },
+      });
+      expect(response.status).toBe(400);
+      await response.arrayBuffer();
+    }
+    expect(await (await bucket()).head("sigo/badmetadata0123")).toBeNull();
+  });
+
+  test("a missing artifact is 404", async () => {
+    const response = await call("/v8/artifacts/0000000000000000?slug=sigo");
+    expect(response.status).toBe(404);
+    await response.arrayBuffer();
+  });
+
+  test("the team is also read from teamId", async () => {
+    await (await bucket()).put("sigo/teamid0123abcd", "x");
+    const response = await call("/v8/artifacts/teamid0123abcd?teamId=sigo", { method: "HEAD" });
+    expect(response.status).toBe(200);
+  });
+
+  test("a hash with path characters is rejected before it reaches a key", async () => {
+    const response = await call("/v8/artifacts/..%2Fother?slug=sigo");
+    expect(response.status).toBe(400);
+    await response.arrayBuffer();
+  });
+
+  test("usage events are accepted and dropped", async () => {
+    const response = await call("/v8/artifacts/events?slug=sigo", { method: "POST", body: "[]" });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("");
+  });
+
+  test("status accepts GET only, so nothing is ever written to sigo/status", async () => {
+    const response = await call("/v8/artifacts/status?slug=sigo", { method: "PUT", body: "x" });
+    expect(response.status).toBe(405);
+    await response.arrayBuffer();
+    expect(await (await bucket()).head("sigo/status")).toBeNull();
+  });
+});

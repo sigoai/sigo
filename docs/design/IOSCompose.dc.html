@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS long-text editor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+.t-dark{--surface-terminal:#0A0A0C;--surface-modal:#1C1C1E;--surface-card:#2C2C2E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--fill-grabber:rgba(235,235,245,.3);--accent:#8B93FF;--fg-on-accent:#0B0B0D;--fill-key:rgba(255,255,255,.1);--fill-scrim:rgba(0,0,0,.5);--fill-switch-off:rgba(120,120,128,.36);--status-done:#30D158}
+.t-light{--surface-terminal:#FBFBFC;--surface-modal:#FFFFFF;--surface-card:#F2F2F7;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--fill-grabber:rgba(60,60,67,.3);--accent:#4F57D9;--fg-on-accent:#FFF;--fill-key:rgba(0,0,0,.06);--fill-scrim:rgba(0,0,0,.25);--fill-switch-off:rgba(120,120,128,.16);--status-done:#248A3D}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-terminal); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <section aria-label="Write to SIGO-13 wrap-up" style="position: absolute; left: 0; right: 0; bottom: 0; top: 64px; border-radius: 34px 34px 0 0; background: var(--surface-modal); display: flex; flex-direction: column; padding: 8px 16px 0; box-sizing: border-box">
+    <div aria-hidden="true" style="align-self: center; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-grabber)"></div>
+    <div style="height: 56px; display: flex; align-items: center; gap: 8px">
+      <button type="button" aria-label="Collapse, keep draft" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg); display: grid; place-items: center">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l5 5 5-5"></path></svg>
+      </button>
+      <div style="flex: 1; display: flex; flex-direction: column; align-items: center">
+        <span style="font-size: 17px; line-height: 22px; font-weight: 600">Write to SIGO-13 wrap-up</span>
+        <span style="font-size: 12px; color: var(--fg-subtle)">Draft saved; not lost if disconnected</span>
+      </div>
+      <button type="button" aria-label="Send" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); display: grid; place-items: center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
+      </button>
+    </div>
+
+    <label for="draft" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Reply content</label>
+    <textarea id="draft" style="flex: none; height: 220px; margin-top: 8px; padding: 4px 4px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px; line-height: 25px; resize: none; outline: none">Don't move to done yet.
+
+I'll re-test these three tonight on Pixel:
+1. PTY size stays the same in observing view
+2. After taking control, confirm Chinese input candidates before sending
+3. The system back key does not disconnect the terminal
+
+Once done I'll paste screenshots into SIGO-13, then you tick acceptance based on the results.</textarea>
+
+    <div style="display: flex; gap: 10px; padding: 12px 0 4px">
+      <div style="position: relative; width: 84px; height: 84px; border-radius: 14px; background: var(--surface-card); display: flex; flex-direction: column; justify-content: flex-end; padding: 8px; box-sizing: border-box; overflow: hidden">
+        <span aria-hidden="true" style="position: absolute; left: 10px; right: 10px; top: 10px; height: 38px; border-radius: 6px; background: var(--fill-key)"></span>
+        <span style="font-size: 11px; line-height: 13px; color: var(--fg-muted)">Screenshot 1<br>[pairing page]</span>
+        <button type="button" aria-label="Remove screenshot 1" style="position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border: 0; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center">
+          <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
+        </button>
+      </div>
+      <button type="button" aria-label="Add image" style="width: 84px; height: 84px; border: 1px dashed var(--line-hair); border-radius: 14px; background: transparent; color: var(--fg-subtle); display: grid; place-items: center">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+      </button>
+    </div>
+    <p style="margin: 6px 2px 0; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">Images upload to the computer first, then attach as file paths after the body text.</p>
+
+    <div style="margin-top: 18px; border-radius: 22px; background: var(--surface-card); overflow: hidden">
+      <div style="min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px">
+        <span style="flex: 1; display: flex; flex-direction: column; padding: 8px 0">
+          <span style="font-size: 17px; line-height: 22px">Press Enter after sending</span>
+          <span style="font-size: 13px; color: var(--fg-subtle)">Sent as one paste, then press ⏎</span>
+        </span>
+        <button type="button" role="switch" aria-checked="true" aria-label="Press Enter after sending" style="width: 63px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: var(--status-done); position: relative; flex: none">
+          <span style="position: absolute; right: 2px; top: 2px; width: 37px; height: 24px; border-radius: 999px; background: #fff"></span>
+        </button>
+      </div>
+    </div>
+
+    <div style="margin-top: auto; display: flex; align-items: center; gap: 4px; padding: 10px 0 34px; border-top: 0.5px solid var(--line-hair)">
+      <button type="button" aria-label="Paste" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--fg); display: grid; place-items: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="5" width="12" height="16" rx="2"></rect><path d="M9 5V3.5h6V5"></path></svg>
+      </button>
+      <button type="button" aria-label="Photos" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--fg); display: grid; place-items: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="M21 16l-5-5-8 8"></path></svg>
+      </button>
+      <button type="button" aria-label="Insert snippet" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--fg); display: grid; place-items: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"></path></svg>
+      </button>
+      <span style="flex: 1; text-align: center; font-size: 13px; color: var(--fg-subtle)">108 chars</span>
+      <button type="button" aria-label="Dictate" style="height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 6px">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path></svg>
+        Dictate
+      </button>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 't-light' : 't-dark' };
+  }
+}
+</script>
+</body>
+</html>

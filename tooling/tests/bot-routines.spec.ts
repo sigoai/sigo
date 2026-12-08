@@ -1,0 +1,167 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import { startCore } from "./core-fixture.ts";
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+
+// SIGO-377 Playwright E2E covering:
+// - Conversational SettingsCard (`automation` variant): asking Bot to create a Webhook routine opens
+//   an inline SettingsCard (`AutomationCardBody`), requires explicit confirmation, reveals the
+//   one-time Webhook URL strictly once, and masks it thereafter
+// - Accidental chat paste of a raw Webhook URL is scrubbed before echoing in BotConversation
+// - Bot settings `Triggers and automations`: creating Schedule & Condition routines, toggling
+//   enabled state, editing a routine, muting routine notifications, and deleting a routine
+
+test.describe("Standing Routines: conversational SettingsCard and Triggers and automations (SIGO-377)", () => {
+  test.setTimeout(90_000);
+
+  test("confirms Bot-proposed Webhook SettingsCard, scrubs chat token pastes, and manages Schedule/Condition/Webhook routines in Triggers and automations", async ({
+    page,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-routines-e2e-");
+    const core = await startCore(join(root, "core"), "routines-e2e");
+    let localEnv: LocalEnvironment | undefined;
+
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      await localEnv.signIn(page);
+      await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
+
+      // 1. Create a blank Bot via API and open its conversation.
+      const owner = await localEnv.owner();
+      const createRes = await owner("/api/bots/create", {
+        name: "Orion",
+        preset: "blank",
+        avatar: { seed: 6, tone: 2 },
+      });
+      expect(createRes.status).toBe(200);
+      const bot = ((await createRes.json()) as { bot: { id: string } }).bot;
+
+      const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+      await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${bot.id}"]`).click();
+
+      // 2. Ask the Bot in chat to set up a Webhook routine -> opens conversational SettingsCard.
+      const composer = page.getByRole("textbox", { name: "Message Orion" });
+      await composer.fill("Set up a webhook routine for Sentry alerts");
+      await composer.press("Enter");
+
+      const automationCard = page.locator(
+        '[data-slot="bot-decision-card"][data-kind="setting"][data-state="open"]',
+      );
+      await expect(automationCard).toBeVisible();
+      await expect(automationCard.locator('[data-slot="automation-setting-body"]')).toBeVisible();
+
+      // Routine does not exist until confirmed.
+      const beforeConfirm = await owner("/api/routines", { botId: bot.id });
+      const beforeData = (await beforeConfirm.json()) as { routines: unknown[] };
+      expect(beforeData.routines).toHaveLength(0);
+
+      // 3. Confirm the SettingsCard -> creates routine and displays one-time Webhook URL banner.
+      await automationCard.getByRole("button", { name: "Create routine" }).click();
+
+      const oneTimeBanner = page.locator('[data-slot="chat-one-time-webhook-url"]');
+      await expect(oneTimeBanner).toBeVisible();
+      const fullWebhookUrl = (
+        await oneTimeBanner.locator('[data-slot="chat-one-time-webhook-url-value"]').textContent()
+      )?.trim();
+      expect(fullWebhookUrl).toMatch(/\/wh\/wh_/);
+      const rawToken = fullWebhookUrl!.split("/wh/")[1]!;
+
+      // Dismiss one-time banner -> URL is never shown again.
+      await oneTimeBanner.getByRole("button", { name: "Dismiss one-time webhook URL" }).click();
+      await expect(oneTimeBanner).toBeHidden();
+
+      // 4. Accidentally paste the raw Webhook URL in chat -> scrubbed before echoing!
+      await composer.fill(`Debug hook ${fullWebhookUrl}`);
+      await composer.press("Enter");
+      await expect(
+        page.locator('[data-slot="bot-user-message"]', { hasText: "[redacted webhook URL]" }),
+      ).toBeVisible();
+      await expect(
+        page.locator('[data-slot="bot-user-message"]', { hasText: rawToken }),
+      ).toHaveCount(0);
+
+      // 5. Open Bot Home -> Bot Settings -> Triggers and automations.
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await page.getByRole("button", { name: "Bot settings" }).click();
+
+      const section = page.locator('[data-slot="bot-triggers-and-automations"]');
+      await expect(section).toBeVisible();
+
+      // Existing Webhook routine shows masked URL, never the raw token.
+      const webhookRow = section.locator('[data-slot="routine-row"][data-trigger-kind="webhook"]');
+      await expect(webhookRow).toBeVisible();
+      await expect(webhookRow).toContainText("/wh/••••••••");
+      await expect(webhookRow).not.toContainText(rawToken);
+
+      // 6. Create a Schedule Routine via Triggers and automations form.
+      await section.locator('[data-slot="routine-add-button"]').click();
+      await section.locator('[data-slot="routine-name-input"]').fill("Morning triage");
+      await section.locator('[data-slot="routine-cron-input"]').fill("0 9 * * 1-5");
+      await section
+        .locator('[data-slot="routine-instructions-input"]')
+        .fill("Summarize open issues and PR checks.");
+      await section.locator('[data-slot="routine-save-button"]').click();
+
+      const scheduleRow = section.locator(
+        '[data-slot="routine-row"][data-trigger-kind="schedule"]',
+      );
+      await expect(scheduleRow).toBeVisible();
+      await expect(scheduleRow).toContainText("Morning triage");
+
+      // Toggle off and back on.
+      await scheduleRow.locator('[data-slot="routine-toggle-switch"]').click();
+      await expect(scheduleRow).toHaveAttribute("data-enabled", "false");
+      await scheduleRow.locator('[data-slot="routine-toggle-switch"]').click();
+      await expect(scheduleRow).toHaveAttribute("data-enabled", "true");
+
+      // Edit the Schedule routine name.
+      await scheduleRow.locator('[data-slot="routine-edit-button"]').click();
+      await section.locator('[data-slot="routine-name-input"]').fill("Morning triage updated");
+      await section.locator('[data-slot="routine-save-button"]').click();
+      await expect(scheduleRow).toContainText("Morning triage updated");
+
+      // 7. Create a Condition Routine via Triggers and automations form.
+      await section.locator('[data-slot="routine-add-button"]').click();
+      await section.locator('[data-slot="routine-name-input"]').fill("Branch drift watch");
+      await section
+        .locator('[data-slot="routine-trigger-kind-option"][data-trigger-kind="condition"]')
+        .click();
+      await section.locator('[data-slot="routine-threshold-input"]').fill("3");
+      await section
+        .locator('[data-slot="routine-instructions-input"]')
+        .fill("Notify if local branch falls 3 commits behind main.");
+      await section.locator('[data-slot="routine-save-button"]').click();
+
+      const conditionRow = section.locator(
+        '[data-slot="routine-row"][data-trigger-kind="condition"]',
+      );
+      await expect(conditionRow).toBeVisible();
+      await expect(conditionRow).toContainText("Branch drift watch");
+
+      // 8. Toggle per-Bot routine notification mute switch.
+      const muteSwitch = section.locator('[data-slot="routine-bot-mute-switch"]');
+      await muteSwitch.click();
+      await expect(muteSwitch).toHaveAttribute("aria-checked", "true");
+
+      // 9. Delete the Condition routine and verify API persistence.
+      await conditionRow.locator('[data-slot="routine-delete-button"]').click();
+      await expect(conditionRow).toHaveCount(0);
+
+      const finalRes = await owner("/api/routines", { botId: bot.id });
+      const finalData = (await finalRes.json()) as {
+        routines: Array<{ name: string }>;
+        notificationsMuted: boolean;
+      };
+      expect(finalData.notificationsMuted).toBe(true);
+      expect(finalData.routines.map((r) => r.name)).toContain("Morning triage updated");
+      expect(finalData.routines.map((r) => r.name)).not.toContain("Branch drift watch");
+    } finally {
+      await localEnv?.dispose();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

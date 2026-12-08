@@ -1,0 +1,242 @@
+import { and, count, eq, sql, type SQL } from "drizzle-orm";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
+
+import { environmentLinks } from "./schema.ts";
+
+export const MAX_ENVIRONMENTS = 32;
+
+export type RelayDatabase = DrizzleD1Database<Record<string, unknown>>;
+
+export type LinkResult =
+  | "linked"
+  | "different_key"
+  | "quota_reached"
+  | "unlink_pending"
+  | "account_unavailable";
+
+/**
+ * Registers an environment-to-account link. Quota check and insert happen in a single statement,
+ * combined with rename and read-back in one D1 batch (implicit transaction) so concurrent registrations cannot exceed quota.
+ * Re-registering an environment already linked to this account with the same key only updates the name and does not consume new quota.
+ * The Account eligibility predicate is also checked in the batch so a previously authenticated request cannot register during deletion.
+ */
+export async function linkEnvironment(
+  db: RelayDatabase,
+  input: {
+    accountId: string;
+    environmentId: string;
+    publicKey: string;
+    name?: string;
+    quota?: number;
+    accountCanLink?: SQL<boolean>;
+  },
+  now: Date = new Date(),
+): Promise<LinkResult> {
+  const {
+    accountId,
+    environmentId,
+    publicKey,
+    name = null,
+    quota = MAX_ENVIRONMENTS,
+    accountCanLink = sql<boolean>`true`,
+  } = input;
+  const used = db
+    .select({ value: count() })
+    .from(environmentLinks)
+    .where(eq(environmentLinks.accountId, accountId));
+  const owned = and(
+    eq(environmentLinks.environmentId, environmentId),
+    eq(environmentLinks.accountId, accountId),
+    eq(environmentLinks.publicKey, publicKey),
+    eq(environmentLinks.unlinking, false),
+    accountCanLink,
+  );
+  const [, , rows, [account]] = await db.batch([
+    db.update(environmentLinks).set({ name }).where(owned),
+    db
+      .insert(environmentLinks)
+      .select(
+        db
+          .select({
+            environmentId: sql`${environmentId}`.as("environment_id"),
+            accountId: sql`${accountId}`.as("account_id"),
+            publicKey: sql`${publicKey}`.as("public_key"),
+            name: sql`${name}`.as("name"),
+            linkedAt: sql`${now.getTime()}`.as("linked_at"),
+            generation: sql`${crypto.randomUUID()}`.as("generation"),
+            unlinking: sql`false`.as("unlinking"),
+          })
+          .from(sql`(select 1)`)
+          .where(and(sql`(${used}) < ${quota}`, accountCanLink)),
+      )
+      .onConflictDoNothing({ target: environmentLinks.environmentId }),
+    db
+      .select({
+        accountId: environmentLinks.accountId,
+        publicKey: environmentLinks.publicKey,
+        unlinking: environmentLinks.unlinking,
+      })
+      .from(environmentLinks)
+      .where(eq(environmentLinks.environmentId, environmentId)),
+    db.select({ allowed: accountCanLink }).from(sql`(select 1)`),
+  ]);
+  if (!account?.allowed) return "account_unavailable";
+  const link = rows[0];
+  if (!link) return "quota_reached";
+  // An environment belongs to only one account and cannot be re-linked with a different key.
+  if (link.accountId !== accountId || link.publicKey !== publicKey) return "different_key";
+  return link.unlinking ? "unlink_pending" : "linked";
+}
+
+export async function listEnvironmentLinks(
+  db: RelayDatabase,
+  accountId: string,
+): Promise<string[]> {
+  const rows = await db
+    .select({ environmentId: environmentLinks.environmentId })
+    .from(environmentLinks)
+    .where(eq(environmentLinks.accountId, accountId))
+    .orderBy(environmentLinks.linkedAt);
+  return rows.map((row) => row.environmentId);
+}
+
+export interface AccountEnvironment {
+  environmentId: string;
+  name: string | null;
+  publicKey: string;
+  linkedAt: Date;
+  unlinking: boolean;
+}
+
+/** List environments linked to an account, ordered by link time. */
+export function listAccountEnvironments(
+  db: RelayDatabase,
+  accountId: string,
+): Promise<AccountEnvironment[]> {
+  return db
+    .select({
+      environmentId: environmentLinks.environmentId,
+      name: environmentLinks.name,
+      publicKey: environmentLinks.publicKey,
+      linkedAt: environmentLinks.linkedAt,
+      unlinking: environmentLinks.unlinking,
+    })
+    .from(environmentLinks)
+    .where(eq(environmentLinks.accountId, accountId))
+    .orderBy(environmentLinks.linkedAt);
+}
+
+/** Look up a link by environment ID: owning account and registered environment public key. The Relay uses this to identify Companion's key and the browser's account. */
+export async function findEnvironmentLink(
+  db: RelayDatabase,
+  environmentId: string,
+): Promise<{ accountId: string; publicKey: string } | undefined> {
+  const state = await findEnvironmentLinkState(db, environmentId);
+  if (!state || state.unlinking) return;
+  return { accountId: state.accountId, publicKey: state.publicKey };
+}
+
+// Rows created before generation was introduced use the original persisted link timestamp.
+const linkGeneration = sql<string>`coalesce(${environmentLinks.generation}, 'legacy-' || ${environmentLinks.linkedAt})`;
+
+export async function findEnvironmentLinkState(
+  db: RelayDatabase,
+  environmentId: string,
+): Promise<
+  { accountId: string; publicKey: string; generation: string; unlinking: boolean } | undefined
+> {
+  const [row] = await db
+    .select({
+      accountId: environmentLinks.accountId,
+      publicKey: environmentLinks.publicKey,
+      generation: linkGeneration,
+      unlinking: environmentLinks.unlinking,
+    })
+    .from(environmentLinks)
+    .where(eq(environmentLinks.environmentId, environmentId))
+    .limit(1);
+  return row;
+}
+
+/** Block admissions, close every linked generation, then release the links and their dependent rows. */
+export async function unlinkAccountEnvironments(
+  db: RelayDatabase,
+  accountId: string,
+  disconnectLink: (environmentId: string, generation: string) => Promise<void>,
+): Promise<void> {
+  const owned = eq(environmentLinks.accountId, accountId);
+  const links = await db
+    .update(environmentLinks)
+    .set({ unlinking: true })
+    .where(owned)
+    .returning({ environmentId: environmentLinks.environmentId, generation: linkGeneration });
+  await Promise.all(
+    links.map(({ environmentId, generation }) => disconnectLink(environmentId, generation)),
+  );
+  await db.delete(environmentLinks).where(owned);
+}
+
+/** Block new admissions without releasing the link or its quota slot until Relay confirms closure. */
+export async function beginEnvironmentUnlink(
+  db: RelayDatabase,
+  accountId: string,
+  environmentId: string,
+  generation: string,
+): Promise<"disconnect" | "replaced" | "absent"> {
+  const owned = and(
+    eq(environmentLinks.accountId, accountId),
+    eq(environmentLinks.environmentId, environmentId),
+  );
+  const [updated, rows] = await db.batch([
+    db
+      .update(environmentLinks)
+      .set({ unlinking: true })
+      .where(and(owned, eq(linkGeneration, generation)))
+      .returning({ environmentId: environmentLinks.environmentId }),
+    db
+      .select({ environmentId: environmentLinks.environmentId })
+      .from(environmentLinks)
+      .where(owned),
+  ]);
+  if (updated.length) return "disconnect";
+  return rows.length ? "replaced" : "absent";
+}
+
+/** A delayed completion can only delete the generation that Relay acknowledged. */
+export async function finishEnvironmentUnlink(
+  db: RelayDatabase,
+  accountId: string,
+  environmentId: string,
+  generation: string,
+): Promise<void> {
+  await db
+    .delete(environmentLinks)
+    .where(
+      and(
+        eq(environmentLinks.accountId, accountId),
+        eq(environmentLinks.environmentId, environmentId),
+        eq(linkGeneration, generation),
+        eq(environmentLinks.unlinking, true),
+      ),
+    );
+}
+
+/** Whether this Account can still use the link to authorize access. */
+export async function isEnvironmentLinked(
+  db: RelayDatabase,
+  environmentId: string,
+  accountId: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ environmentId: environmentLinks.environmentId })
+    .from(environmentLinks)
+    .where(
+      and(
+        eq(environmentLinks.environmentId, environmentId),
+        eq(environmentLinks.accountId, accountId),
+        eq(environmentLinks.unlinking, false),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}

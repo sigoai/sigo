@@ -1,0 +1,35 @@
+{
+  "name": "@sigo/terminal-renderer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "终端渲染器：Rust + wgpu 编成 wasm，在主线程里用 WebGPU / WebGL2 把解析 worker 的屏幕 SAB 画到单画布（SIGO-182/286，ADR-0018/0028），与 DOM 同一帧提交。client 与 contract React-free。",
+  "type": "module",
+  "imports": {
+    "#wasm": {
+      "types": "./src/wasm.d.ts",
+      "default": "./wasm/sigo_terminal_renderer.js"
+    }
+  },
+  "exports": {
+    "./client": "./dist/client.js",
+    "./contract": "./dist/contract.js"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown && node scripts/build.ts",
+    "types:check": "tsc --noEmit",
+    "rust:check": "node scripts/rust-check.ts"
+  },
+  "dependencies": {
+    "@sigo/terminal-vt": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/terminal-view": "workspace:*",
+    "@sigo/typescript-config": "workspace:*",
+    "@types/node": "^26.0.0",
+    "@vitest/browser-playwright": "5.1.1",
+    "playwright": "1.65.1",
+    "vitest": "5.1.1"
+  }
+}

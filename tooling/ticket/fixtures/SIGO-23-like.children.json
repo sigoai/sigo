@@ -1,0 +1,36 @@
+{
+  "total": 3,
+  "stages": [],
+  "unstaged": [
+    {
+      "identifier": "SIGO-903",
+      "number": 903,
+      "status": "todo",
+      "status_category": "todo",
+      "stage": null,
+      "labels": [],
+      "title": "夹具：待分诊",
+      "description": "## 阻塞于\n无"
+    },
+    {
+      "identifier": "SIGO-901",
+      "number": 901,
+      "status": "todo",
+      "status_category": "todo",
+      "stage": null,
+      "labels": [{ "name": "ready-for-agent" }],
+      "title": "夹具：立即可开工",
+      "description": "## 阻塞于\n无，可立即开始。"
+    },
+    {
+      "identifier": "SIGO-902",
+      "number": 902,
+      "status": "todo",
+      "status_category": "todo",
+      "stage": null,
+      "labels": [{ "name": "ready-for-agent" }],
+      "title": "夹具：等待同批前置",
+      "description": "## 阻塞于\nSIGO-901 完成后开工。"
+    }
+  ]
+}

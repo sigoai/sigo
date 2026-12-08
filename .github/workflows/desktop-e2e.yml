@@ -1,0 +1,84 @@
+name: Desktop E2E
+# Desktop specs under xvfb plus the real-PTY Desktop regressions (ADR-0041). Not part of the required tier: ci.yml
+# calls this for the nightly run and for PRs labeled `ci:full`, and desktop-package.yml calls it before packaging.
+on:
+  workflow_call:
+    inputs:
+      force:
+        description: Execute Turbo tasks without restoring cached results.
+        type: boolean
+        default: false
+    secrets:
+      TURBO_TOKEN:
+        required: false
+permissions:
+  contents: read
+env:
+  SIGO_TERMINAL_VT_PREBUILT: "1"
+  TURBO_FORCE: ${{ inputs.force }}
+  TURBO_API: ${{ secrets.TURBO_TOKEN != '' && 'https://turbo-cache.sigo.sh' || '' }}
+  TURBO_TEAM: sigo
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright install --with-deps chromium
+      # Ubuntu 24.04 AppArmor restricts unprivileged user namespaces by default, breaking Electron's sandbox.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Pre-install Electron runtime so first path resolution does not interleave download logs.
+      - run: pnpm --filter @sigo/desktop exec install-electron
+      - run: pnpm build:test
+      - run: xvfb-run -a pnpm test:e2e --project=desktop desktop
+        env:
+          SIGO_TEST_DESKTOP: "1"
+      - name: Install isolated herdr-core for real PTY regressions
+        uses: ./.github/actions/setup-herdr-core
+      - name: Verify local and trusted-relay web image paste
+        run: |
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-image-paste-web.json"
+          pnpm test:e2e --project=web --workers=1 --forbid-only --reporter=line,json \
+            terminal-clipboard.spec.ts relay-image-paste.spec.ts \
+            --grep @image-paste-web
+          jq -e '.stats | .skipped == 0 and .expected == 3' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - name: Verify desktop native key and menu image paste
+        env:
+          SIGO_TEST_DESKTOP: "1"
+        run: |
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-image-paste-desktop.json"
+          xvfb-run -a pnpm test:e2e --project=desktop --forbid-only --reporter=line,json \
+            desktop-terminal-paste-key.spec.ts terminal-clipboard.spec.ts \
+            --grep @image-paste-desktop
+          jq -e '.stats | .skipped == 0 and .expected == 3' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - name: Verify full-window switch continuity with real PTY
+        env:
+          SIGO_TEST_DESKTOP: "1"
+          SIGO_EVIDENCE_DIR: test-results/desktop-switch-evidence
+        run: |
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-desktop-switch.json"
+          xvfb-run -a pnpm test:desktop:switch --grep-invert @switch-control --forbid-only --reporter=line,json
+          jq -e '.stats | if .skipped == 0 and .expected > 0 then . else error("Desktop switch tests did not run or had skipped tests") end' \
+            "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - name: Verify real PTY resize composited frames
+        env:
+          SIGO_TEST_DESKTOP: "1"
+        run: |
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-desktop-resize.json"
+          xvfb-run -a pnpm test:e2e --project=desktop desktop-terminal-resize.spec.ts --forbid-only --reporter=line,json
+          jq -e '.stats | .skipped == 0 and .expected == 1' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: desktop-e2e-results
+          path: |
+            test-results/
+            ${{ runner.temp }}/sigo-desktop-switch.json
+            ${{ runner.temp }}/sigo-desktop-resize.json
+            ${{ runner.temp }}/sigo-image-paste-web.json
+            ${{ runner.temp }}/sigo-image-paste-desktop.json
+          if-no-files-found: ignore

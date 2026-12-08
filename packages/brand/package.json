@@ -1,0 +1,18 @@
+{
+  "name": "@sigo/brand",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Sigo 网点圆 S 标识的几何与配色：各端图标、托盘和导出脚本共用的唯一来源。React-free。",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

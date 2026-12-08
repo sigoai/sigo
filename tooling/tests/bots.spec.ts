@@ -1,0 +1,332 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
+
+// SIGO-370 end-to-end verification against an isolated herdr-core and real Companion
+// (bots.sqlite + pi-engine.sqlite + on-disk SOUL.md/MEMORY.md).
+// Covers:
+// - DeskShell sidebar Bots empty state, single-line rows, Paused N folding, Hide from sidebar, and Cmd+K restore
+// - DeskBotNew single-screen dialog via sidebar `+` and Cmd+K -> New Bot, 4 presets, halftone avatar cycling, file imports
+// - DeskBotChat live streaming reply, persistence across reload, untainted MEMORY.md update receipt inside collapsed
+//   "Worked for ..." activity summary, Materials tab viewing/editing SOUL.md & MEMORY.md
+// - Multi-device read/unread bold synchronization across two independent BrowserContexts (zero unread dots)
+// - Bot pause/resume and confirmed deletion removing bots.sqlite rows and on-disk Bot files
+
+const hc = process.env.SIGO_TEST_HC;
+const captureDir = process.env.SIGO_BOTS_CAPTURE_DIR;
+
+const sidebarOf = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
+
+async function openPalette(page: Page) {
+  await sidebarOf(page).getByRole("button", { name: "Jump to terminal or Space" }).click();
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await expect(palette).toBeVisible();
+  return palette;
+}
+
+async function setTheme(page: Page, theme: "dark" | "light") {
+  await page.emulateMedia({ colorScheme: theme });
+  await page.evaluate((next) => {
+    localStorage.setItem("sigo.theme", next);
+    document.documentElement.dataset.theme = next;
+    document.documentElement.style.colorScheme = next;
+  }, theme);
+  await page.waitForTimeout(150);
+}
+
+async function capturePair(page: Page, name: string) {
+  if (!captureDir) return;
+  mkdirSync(captureDir, { recursive: true });
+  await setTheme(page, "dark");
+  await page.screenshot({ path: join(captureDir, `${name}.dark.png`) });
+  await setTheme(page, "light");
+  await page.screenshot({ path: join(captureDir, `${name}.light.png`) });
+  await setTheme(page, "dark");
+}
+
+test.describe("Bots (SIGO-370)", () => {
+  test.skip(!hc, "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary");
+  test.setTimeout(90_000);
+
+  test("Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete", async ({
+    browser,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-bots-e2e-");
+    const socket = join(root, "core.sock");
+    const core = isolatedCore(root, socket);
+    let localEnv: LocalEnvironment | undefined;
+
+    const contextA = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      ...(captureDir && { deviceScaleFactor: 2 }),
+    });
+    const contextB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const pageA = await contextA.newPage();
+    const pageB = await contextB.newPage();
+
+    try {
+      const terminals = core.start();
+      await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
+
+      localEnv = await startLocalEnvironment({ root, coreSocket: socket });
+      await localEnv.signIn(pageA);
+      await localEnv.signIn(pageB);
+
+      await pageA.emulateMedia({ colorScheme: "dark" });
+      await pageA.goto(localEnv.href, { waitUntil: "domcontentloaded" });
+      await setTheme(pageA, "dark");
+
+      // 1. DeskShell empty Bots section: shows "+ New Bot" row.
+      const sidebarA = sidebarOf(pageA);
+      const emptyNewBot = sidebarA.locator('[data-slot="bots-empty-new"]');
+      await expect(emptyNewBot).toBeVisible({ timeout: 20_000 });
+      await expect(emptyNewBot).toContainText("New Bot");
+      await capturePair(pageA, "DeskShell__bots-empty");
+
+      // 2. Open DeskBotNew via command palette -> New Bot, verify dialog opens, then close and reopen via sidebar `+`.
+      let palette = await openPalette(pageA);
+      await palette.getByRole("option", { name: /New Bot/ }).click();
+      const dialog = pageA.locator('[data-slot="new-bot-dialog"]');
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toBeHidden();
+
+      await sidebarA.locator('[data-slot="bots-add-button"]').click();
+      await expect(dialog).toBeVisible();
+      await capturePair(pageA, "DeskBotNew__dialog");
+
+      // Verify all 4 preset chips exist and switch presets.
+      const presetChips = dialog.locator('[data-slot="bot-preset-chip"]');
+      await expect(presetChips).toHaveCount(4);
+      await expect(dialog.locator('[data-preset="issue-to-pr"]')).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await dialog.locator('[data-preset="sentry-hotfix"]').click();
+      await expect(dialog.getByLabel("Name")).toHaveValue("Sentry on-call");
+      await dialog.locator('[data-preset="pr-acceptance"]').click();
+      await expect(dialog.getByLabel("Name")).toHaveValue("PR acceptance");
+      await dialog.locator('[data-preset="blank"]').click();
+      await expect(dialog.getByLabel("Name")).toHaveValue("");
+      await dialog.locator('[data-preset="issue-to-pr"]').click();
+      await expect(dialog.getByLabel("Name")).toHaveValue("Nova");
+
+      // Cycle halftone avatar and verify SVG path/tone updates without emoji.
+      const avatarEl = dialog.locator('[data-slot="bot-avatar"]');
+      const initialTone = await avatarEl.getAttribute("data-tone");
+      const initialPath = await avatarEl.locator("path").getAttribute("d");
+      await dialog.locator('[data-slot="change-avatar-button"]').click();
+      const nextTone = await avatarEl.getAttribute("data-tone");
+      const nextPath = await avatarEl.locator("path").getAttribute("d");
+      expect(nextTone).not.toBe(initialTone);
+      expect(nextPath).not.toBe(initialPath);
+
+      // Import SOUL.md, MEMORY.md, and AGENTS.md from local fixture files.
+      const importDir = join(root, "imports");
+      mkdirSync(importDir, { recursive: true });
+      const soulFile = join(importDir, "SOUL.md");
+      const memoryFile = join(importDir, "MEMORY.md");
+      const agentsFile = join(importDir, "AGENTS.md");
+      writeFileSync(
+        soulFile,
+        "# Imported Soul\nPrefer small, well-tested pull requests.\n",
+        "utf8",
+      );
+      writeFileSync(memoryFile, "# Memory\n- Baseline imported note.\n", "utf8");
+      writeFileSync(agentsFile, "Run pnpm check before opening a PR.\n", "utf8");
+
+      await dialog
+        .locator('[data-slot="bot-import-input"]')
+        .setInputFiles([soulFile, memoryFile, agentsFile]);
+      await expect(dialog.locator('[data-slot="bot-imported-files"]')).toContainText("SOUL.md");
+      await expect(dialog.locator('[data-slot="bot-imported-files"]')).toContainText("MEMORY.md");
+      await expect(dialog.locator('[data-slot="bot-imported-files"]')).toContainText("AGENTS.md");
+
+      // Customize name and submit -> lands directly in the Bot's single continuous conversation.
+      await dialog.getByLabel("Name").fill("PR Shipper");
+      await dialog.getByRole("button", { name: /^Create/ }).click();
+      await expect(dialog).toBeHidden();
+      await expect(pageA).toHaveURL(/\/computers\/[^/]+\/bots\/bot_[a-f0-9]+$/);
+
+      const botIdMatch = /\/bots\/(bot_[a-f0-9]+)$/.exec(pageA.url());
+      expect(botIdMatch).not.toBeNull();
+      const botId = botIdMatch![1]!;
+      const botDir = join(root, "state", "bots", botId);
+      expect(existsSync(join(botDir, "SOUL.md"))).toBe(true);
+      expect(existsSync(join(botDir, "MEMORY.md"))).toBe(true);
+      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain(
+        "Prefer small, well-tested pull requests.",
+      );
+      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain(
+        "Run pnpm check before opening a PR.",
+      );
+
+      // Sidebar now shows single-line Bot row with halftone avatar, name, tooltip preview, and zero unread dots.
+      const botRowA = sidebarA.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
+      await expect(botRowA).toBeVisible();
+      await expect(botRowA).toContainText("PR Shipper");
+      const tooltipPreview = await botRowA.getAttribute("title");
+      expect(tooltipPreview && tooltipPreview.length > 0).toBe(true);
+      expect(await botRowA.locator('[data-slot="bot-avatar"]').count()).toBe(1);
+
+      // 3. Send a regular message and verify live reply + persistence across reload.
+      const composer = pageA.getByLabel("Message PR Shipper");
+      await composer.fill("Check the latest PR status.");
+      await composer.press("Enter");
+      await expect(pageA.locator('[data-slot="bot-user-message"]').last()).toContainText(
+        "Check the latest PR status.",
+      );
+      await expect(pageA.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
+        'Imported Soul received: "Check the latest PR status."',
+        { timeout: 15_000 },
+      );
+
+      // 4. Send a memory-updating user message -> real bot_update_memory tool writes MEMORY.md and records
+      // a memory receipt inside a collapsed "Worked for ..." activity summary.
+      await composer.fill("Remember: Always prefer pnpm over npm in this repo.");
+      await composer.press("Enter");
+      const summary = pageA.locator('[data-slot="bot-activity-summary"]').last();
+      await expect(summary).toBeVisible({ timeout: 15_000 });
+      await expect(summary).toContainText(/^Worked for /);
+      await capturePair(pageA, "DeskBotChat__panel-closed");
+
+      // Expand the collapsed activity summary and confirm memory receipt is displayed.
+      await summary.getByRole("button").click();
+      await expect(summary.locator('[data-slot="activity-memory_receipt"]')).toBeVisible();
+      await expect(summary.locator('[data-slot="activity-memory_receipt"]')).toContainText(
+        "Always prefer pnpm over npm in this repo.",
+      );
+
+      // Reload and confirm conversation history + activity summary persist from bots.sqlite.
+      await pageA.reload({ waitUntil: "domcontentloaded" });
+      await expect(pageA.locator('[data-slot="bot-activity-summary"]').last()).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(pageA.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
+        "saved that to MEMORY.md",
+      );
+
+      // 5. Open right-hand Bot home panel via floating top Bot name capsule -> Materials reflects MEMORY.md & SOUL.md.
+      await pageA.locator('[data-slot="bot-header-capsule"]').click();
+      const homePanel = pageA.locator('[data-slot="bot-home-panel"]');
+      await expect(homePanel).toBeVisible();
+      await expect(homePanel.getByRole("tab", { name: "Materials" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await capturePair(pageA, "DeskBotChat__panel-materials");
+
+      // Inspect MEMORY.md in Materials and confirm it reflects the updated note.
+      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="memory"]').click();
+      await expect(homePanel.locator('[data-slot="bot-document-editor"]')).toHaveValue(
+        /Always prefer pnpm over npm in this repo\./,
+      );
+      await homePanel.getByRole("button", { name: "Back to Materials" }).click();
+
+      // Edit and save SOUL.md in Materials, then verify on disk and after reload.
+      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]').click();
+      const editor = homePanel.locator('[data-slot="bot-document-editor"]');
+      const updatedSoul = `${await editor.inputValue()}\n- Keep PR diffs concise.\n`;
+      await editor.fill(updatedSoul);
+      await homePanel.getByRole("button", { name: "Save" }).click();
+      await expect(
+        homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]'),
+      ).toBeVisible();
+      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain("Keep PR diffs concise.");
+
+      // 6. Multi-device read/unread synchronization (two independent BrowserContexts, bold title only, zero unread dots).
+      // Navigate pageA back to the workbench space so PR Shipper is not currently open on pageA.
+      await sidebarA.locator('[data-slot="space-row"]').filter({ hasText: "sigo" }).click();
+      await expect(pageA).not.toHaveURL(/\/bots\//);
+      await capturePair(pageA, "DeskShell__bots-populated");
+
+      // Open the workbench on device B and send a message via the local owner API to trigger a new unread Bot reply.
+      await pageB.goto(localEnv.href, { waitUntil: "domcontentloaded" });
+      const sidebarB = sidebarOf(pageB);
+      const botRowB = sidebarB.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
+      await expect(botRowB).toBeVisible({ timeout: 20_000 });
+
+      const owner = await localEnv.owner();
+      const sendRes = await owner("/api/bots/message", {
+        botId,
+        text: "Ping from another device",
+        operationId: "op_multi_device_1",
+      });
+      expect(sendRes.status).toBe(200);
+
+      // Both device A and device B mark the Bot row unread (bold title via data-unread="true").
+      await expect(botRowA).toHaveAttribute("data-unread", "true", { timeout: 15_000 });
+      await expect(botRowB).toHaveAttribute("data-unread", "true", { timeout: 15_000 });
+
+      // Opening the Bot on device A syncs read state across both devices.
+      await botRowA.click();
+      await expect(botRowA).toHaveAttribute("data-unread", "false", { timeout: 15_000 });
+      await expect(botRowB).toHaveAttribute("data-unread", "false", { timeout: 15_000 });
+
+      // 7. Pause Bot: currently open paused Bot stays visible; navigating away folds it into "Paused 1".
+      await pageA.locator('[data-slot="bot-header-capsule"]').click();
+      await expect(homePanel).toBeVisible();
+      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await homePanel.locator('[data-slot="bot-pause-button"]').click();
+      await expect(pageA.getByText("PR Shipper is paused")).toBeVisible({ timeout: 10_000 });
+      // Currently open paused Bot is NOT folded into "Paused 1".
+      await expect(botRowA).toBeVisible();
+      await expect(sidebarA.locator('[data-slot="bots-paused-toggle"]')).toHaveCount(0);
+
+      // Navigate away -> paused Bot with nothing pending folds into "Paused 1".
+      await sidebarA.locator('[data-slot="space-row"]').filter({ hasText: "sigo" }).click();
+      const pausedToggle = sidebarA.locator('[data-slot="bots-paused-toggle"]');
+      await expect(pausedToggle).toBeVisible({ timeout: 10_000 });
+      await expect(pausedToggle).toContainText("Paused 1");
+      await expect(botRowA).toBeHidden();
+
+      // Expand "Paused 1" and click Bot to reopen it -> immediately leaves the fold.
+      await pausedToggle.click();
+      await expect(botRowA).toBeVisible();
+      await botRowA.click();
+      await expect(pageA).toHaveURL(new RegExp(`/bots/${botId}$`));
+      await expect(sidebarA.locator('[data-slot="bots-paused-toggle"]')).toHaveCount(0);
+
+      // 8. Hide Bots section from sidebar via context menu, then restore via Cmd+K.
+      await sidebarA.getByText("Bots", { exact: true }).click({ button: "right" });
+      await pageA.getByRole("menuitem", { name: "Hide from sidebar" }).click();
+      await expect(sidebarA.getByText("Bots", { exact: true })).toHaveCount(0);
+
+      palette = await openPalette(pageA);
+      await palette.getByRole("option", { name: /Show Bots in sidebar/ }).click();
+      await expect(sidebarA.getByText("Bots", { exact: true })).toBeVisible();
+
+      // 9. Delete Bot via confirmation dialog -> removes Bot from sidebar, redirects to workbench, and deletes files on disk.
+      await pageA.locator('[data-slot="bot-header-capsule"]').click();
+      await expect(homePanel).toBeVisible();
+      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await homePanel.locator('[data-slot="bot-delete-button"]').click();
+      const confirmDialog = pageA.getByRole("alertdialog");
+      await expect(confirmDialog).toBeVisible();
+      await confirmDialog.getByRole("button", { name: "Delete Bot" }).click();
+
+      await expect(pageA).not.toHaveURL(/\/bots\//, { timeout: 15_000 });
+      await expect(sidebarA.locator('[data-slot="bots-empty-new"]')).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(sidebarB.locator('[data-slot="bots-empty-new"]')).toBeVisible({
+        timeout: 15_000,
+      });
+      expect(existsSync(botDir)).toBe(false);
+    } finally {
+      await contextA.close();
+      await contextB.close();
+      await localEnv?.dispose();
+      try {
+        core.stop();
+      } catch {
+        // Core may already have exited during cleanup.
+      }
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

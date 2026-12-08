@@ -1,0 +1,21 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/apps/web/src/**",
+        "$TURBO_ROOT$/apps/web/index.html",
+        "$TURBO_ROOT$/apps/mobile/src/**",
+        "$TURBO_ROOT$/apps/mobile/tailwind.config.js",
+        "$TURBO_ROOT$/apps/desktop/src/**",
+        "$TURBO_ROOT$/tooling/tests/**",
+        "$TURBO_ROOT$/docs/design/**/*.dc.html",
+        "$TURBO_ROOT$/docs/design/**/*.css",
+        "$TURBO_ROOT$/docs/design/*.baseline.json",
+        "$TURBO_ROOT$/docs/design-system/tokens.*"
+      ]
+    }
+  }
+}

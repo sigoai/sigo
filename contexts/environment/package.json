@@ -1,0 +1,27 @@
+{
+  "name": "@sigo/environment",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contract": "./dist/contract.js",
+    "./client": "./dist/client.js",
+    "./server": "./dist/server.js"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sigo/access": "workspace:*",
+    "@sigo/accounts": "workspace:*",
+    "@sigo/hc-rpc": "workspace:*",
+    "@sigo/relay": "workspace:*",
+    "@sigo/relay-tunnel": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

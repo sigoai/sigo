@@ -1,0 +1,32 @@
+# Initial full oxfmt formatting (SIGO-53)
+8187a5d845c339b178a7c48944dcd2aaa274e524
+
+# Translate public, self-host, domain, ADR, design-system, and prototype docs to English (SIGO-329)
+8bd1a5c343da037e35ef853ebc74d412a8ff28e3
+
+# Align design board terminology and English design harness (SIGO-330)
+439be32c9c840c6a5918b0232abeb2520dc5cb92
+
+# Translate shared domain, companion CLI, relay scripts, and desktop shell to English (SIGO-331)
+1ed5a1d8c4216af3f172035380d14461e0771e98
+
+# Translate agent guide, skills, and bilingual ticket tooling to English (SIGO-328)
+07da47639af0dbb326bd52effc3a878e95707dab
+
+# Translate mobile account, terminal, inbox, and settings UI to English (SIGO-334)
+cba06ee05d7da74d65984c85baba6c2ee5e586d6
+
+# Translate web account, computers, devices, desktop, and settings UI to English (SIGO-332)
+6c69dfbd53edcdad5aaa306122c52e7107d56f79
+
+# Translate web workbench, terminal page, dev HUD, and E2E specs to English (SIGO-333)
+700970a062e33846c0af36b0885a268cc1f5ea09
+
+# Translate mobile shared UI, dev gallery, push notifications, and native extensions to English (SIGO-335)
+b3302460b0a7b9f2ee568e4d71f38d6754f4a31d
+
+# Translate web shared UI, Inbox, terminal-view, Gallery, and manifest fixtures to English (SIGO-336)
+915931a745bdd44e1863a33991bcb2e230c3283e
+
+# Translate legacy code comments to English across JS/TS and non-JS code/config files (ADR-0029)
+8e8e2da0fda2039a8413a681e0f715341c8102c3

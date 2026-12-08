@@ -1,0 +1,24 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
+
+import { accountSessionQuery } from "../account/account-session.ts";
+import { MissingService } from "../account/account-states.tsx";
+import { selectedService } from "../account/service-choice.ts";
+import { MyComputersPage } from "./my-computers-page.tsx";
+
+// Page for the `/` route: browser "My computers" (Desktop redirects to the Local workbench in the route guard).
+
+const route = getRouteApi("/");
+
+export function ComputersHome() {
+  const service = selectedService(route.useSearch());
+  if (!service) return <MissingService />;
+  return <SignedInHome service={service} />;
+}
+
+function SignedInHome({ service }: { service: URL }) {
+  const session = useSuspenseQuery(accountSessionQuery(service)).data;
+  // Brief moment right after sign-out where the session is cleared before navigating to the login page.
+  if (!session) return null;
+  return <MyComputersPage service={service} name={session.user.name} />;
+}

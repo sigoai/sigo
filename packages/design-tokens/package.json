@@ -1,0 +1,22 @@
+{
+  "name": "@sigo/design-tokens",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Sigo 设计 token 单一来源：primitives / semantic × mode / rules / motion。React-free。",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js",
+    "./testing": "./dist/testing.js",
+    "./theme.css": "./src/theme.css"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

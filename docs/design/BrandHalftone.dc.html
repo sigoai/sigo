@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo mark</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+@keyframes sigoDot { 0% { transform: scale(0.12); opacity: 0.25; } 28%, 72% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.12); opacity: 0.25; } }
+</style>
+</helmet>
+<div style="width: 1440px; height: 1180px; box-sizing: border-box; padding: 40px 56px; display: flex; flex-direction: column; gap: 16px; background: #0B0B0E; color: #F2F2F4; font-family: Inter, system-ui, sans-serif">
+  <header style="display: flex; flex-direction: column; gap: 6px">
+    <h1 style="margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.01em">Sigo mark · Halftone-circle S (final)</h1>
+    <p style="margin: 0; font-size: 14px; color: #9A9AA3">13×13 dots, all inside one circle; dot size eases with distance from S (contrast 0.55); both ends of S carry a slight spiral arm (0.12); background dots fade toward the edges. Monochrome. Wordmark JetBrains Mono 600, letter-spacing 0.32em. Use the small-size version at 32px and below.</p>
+  </header>
+
+  <div style="display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px">
+    <!-- Hero lockup -->
+    <section aria-label="Horizontal lockup, dark" style="height: 400px; border-radius: 14px; background: #000000; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; gap: 30px; color: #FFFFFF">
+      <svg width="260" height="260" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{main}}"/></svg>
+      <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 72px; font-weight: 600; letter-spacing: 0.32em; margin-right: -0.32em">SIGO</span>
+    </section>
+    <!-- Loading animation -->
+    <section aria-label="Loading animation" style="height: 400px; border-radius: 14px; background: #131317; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.07); padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px">
+      <h2 style="margin: 0; font-size: 14px; font-weight: 600">Loading / thinking</h2>
+      <span style="font-size: 12px; color: #9A9AA3">Lights up from S, spreading ring by ring along the arms, pauses, then dims, like a breathing galaxy.</span>
+      <div style="flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 34px; color: #FFFFFF">
+        <svg width="220" height="220" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><sc-for list="{{animDots}}" as="a" hint-placeholder-count="40"><path d="{{a.d}}" style="{{a.style}}"/></sc-for></svg>
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><sc-for list="{{animDots}}" as="a" hint-placeholder-count="40"><path d="{{a.d}}" style="{{a.style}}"/></sc-for></svg>
+      </div>
+    </section>
+  </div>
+
+  <div style="display: grid; grid-template-columns: 1fr 1.25fr 1.25fr; gap: 14px; flex: 1 1 0; min-height: 0">
+    <!-- Light lockup + nav -->
+    <section aria-label="Light lockup" style="border-radius: 14px; background: #FFFFFF; color: #000000; padding: 18px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; gap: 12px">
+      <div style="flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 16px">
+        <svg width="76" height="76" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{main}}"/></svg>
+        <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 28px; font-weight: 600; letter-spacing: 0.32em; margin-right: -0.32em">SIGO</span>
+      </div>
+      <div style="height: 46px; box-sizing: border-box; padding: 0 16px; border-radius: 10px; background: #F2F2F4; display: flex; align-items: center; gap: 12px">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{small}}"/></svg>
+        <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; font-weight: 600; letter-spacing: 0.32em">SIGO</span>
+      </div>
+    </section>
+    <!-- App icon -->
+    <section aria-label="App icon" style="border-radius: 14px; background: #131317; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.07); padding: 18px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px">
+      <h2 style="margin: 0; font-size: 14px; font-weight: 600">App icon</h2>
+      <div style="flex: 1 1 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px">
+        <sc-for list="{{icons}}" as="i" hint-placeholder-count="5">
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+            <div style="{{i.style}}"><svg width="{{i.mark}}" height="{{i.mark}}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{i.d}}"/></svg></div>
+            <span style="font-size: 11px; color: #9A9AA3">{{i.label}}</span>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+    <!-- Small sizes -->
+    <section aria-label="Small sizes" style="border-radius: 14px; background: #131317; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.07); padding: 18px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px">
+      <h2 style="margin: 0; font-size: 14px; font-weight: 600">Small-size version (32px and below)</h2>
+      <span style="font-size: 12px; line-height: 1.5; color: #9A9AA3">Background dots removed; only the large dots on S and an outer ring remain. At 16px, S and the circle still read.</span>
+      <div style="display: flex; align-items: flex-end; gap: 16px; color: #FFFFFF">
+        <sc-for list="{{ladder}}" as="l" hint-placeholder-count="6">
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px">
+            <svg width="{{l.px}}" height="{{l.px}}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{l.d}}"/></svg>
+            <span style="font-size: 11px; color: #9A9AA3">{{l.px}}</span>
+          </div>
+        </sc-for>
+      </div>
+      <div style="height: 28px; border-radius: 6px; background: linear-gradient(180deg, #4A78B0 0%, #3E6AA0 100%); color: #FFFFFF; display: flex; align-items: center; gap: 18px; padding: 0 14px">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" opacity="0.85" aria-hidden="true"><path d="M5 5 H19 V19 H5 Z M9 9 V15 H15 V9 Z" fill-rule="evenodd"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{small}}"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" opacity="0.85" aria-hidden="true"><path d="M12 3 L21 12 L12 21 L3 12 Z"/></svg>
+        <span style="margin-left: auto; font-size: 12px">Menu bar</span>
+      </div>
+      <div style="display: flex; gap: 10px">
+        <div style="height: 30px; box-sizing: border-box; padding: 0 12px; border-radius: 8px 8px 0 0; background: #26272D; color: #E4E4E7; display: flex; align-items: center; gap: 8px; font-size: 12px">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{small}}"/></svg><span>Sigo</span>
+        </div>
+        <div style="height: 30px; box-sizing: border-box; padding: 0 12px; border-radius: 8px 8px 0 0; background: #EDEDF0; color: #111113; display: flex; align-items: center; gap: 8px; font-size: 12px">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{small}}"/></svg><span>Sigo</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Final parameters: contrast 0.55, spiral arm 0.12
+    const contrast = 0.55;
+    const arms = 0.12;
+    const clamp = (v) => Math.max(0, Math.min(1, v));
+    const f = (n) => n.toFixed(2);
+    const circ = (x, y, r) => 'M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z';
+    const R = 10;
+
+    // S centerline: top and bottom circles of radius 4.2, each sweeping 270°
+    const sLine = (sr) => {
+      const out = [];
+      for (let i = 0; i <= 80; i++) { const a = (-270 * i / 80) * Math.PI / 180; out.push([12 + sr * Math.cos(a), 12 - sr + sr * Math.sin(a)]); }
+      for (let i = 0; i <= 80; i++) { const a = (-90 + 270 * i / 80) * Math.PI / 180; out.push([12 + sr * Math.cos(a), 12 + sr + sr * Math.sin(a)]); }
+      return out;
+    };
+    // S is slightly smaller than the original, leaving room at both ends from the circle edge
+    const sPts = sLine(3.9);
+    // Spiral arms: both ends of S wind outward in the same direction, like the two arms of a galaxy
+    const armPts = [];
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60, ang = (-45 + 115 * t) * Math.PI / 180, rho = 5.5 + 3.4 * t;
+      armPts.push([12 + rho * Math.cos(ang), 12 + rho * Math.sin(ang)]);
+      armPts.push([12 - rho * Math.cos(ang), 12 - rho * Math.sin(ang)]);
+    }
+    const nearest = (list, x, y) => { let m = 1e9; for (const [px, py] of list) { const d = Math.hypot(x - px, y - py); if (d < m) m = d; } return m; };
+
+    // Soft gradient: dot size changes gently with distance from S, without widening the contrast
+    const soft = (d, fall) => Math.pow(clamp(1 - d / fall), 0.95);
+    const hash = (x, y) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
+    const N = 13, s = (2 * R) / (N - 1);
+    // c: contrast (0 soft → 1 sharp), a: spiral arm strength
+    const build = (c, a, jitter) => {
+      const fall = 3.8 - 1.5 * c, gamma = 0.95 + 1.1 * c, lo = 0.12 - 0.06 * c, hi = 0.46 + 0.05 * c;
+      const out = [];
+      // All dots fall inside the circle of radius ROUT: distance from dot center to circle center + dot radius ≤ ROUT
+      const ROUT = 10.5;
+      const smooth = (t) => { const u = clamp(t); return u * u * (3 - 2 * u); };
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        let x = 12 - R + i * s, y = 12 - R + j * s;
+        if (Math.hypot(x - 12, y - 12) > ROUT - 0.05) continue;
+        if (jitter) { x += (hash(x, y) - 0.5) * s * 0.35; y += (hash(y, x) - 0.5) * s * 0.35; }
+        const dc = Math.hypot(x - 12, y - 12);
+        const dS = nearest(sPts, x, y);
+        let k = Math.pow(clamp(1 - dS / fall), gamma);
+        if (a > 0) k = Math.max(k, a * Math.pow(clamp(1 - nearest(armPts, x, y) / 2.4), gamma));
+        let r = s * (lo + (hi - lo) * k);
+        r *= 0.9 + 0.1 * (1 - Math.min(dc, R) / R);
+        // Background dots shrink gently toward the edges; dots on S are barely affected
+        const e = smooth((ROUT - dc) / 3.2);
+        r *= e + (1 - e) * k * 0.6;
+        r = Math.min(r, ROUT - dc);
+        if (r > 0.05) out.push({ x, y, r, dist: dS });
+      }
+      return out;
+    };
+    const toPath = (dots) => dots.map((p) => circ(p.x, p.y, p.r)).join(' ');
+    const mainDots = build(contrast, arms);
+    const main = toPath(mainDots);
+
+    // Small-size version: only the dots on S (enlarged) + an outer ring
+    const smallDots = [];
+    const hs = 2.6, hh = hs * Math.sqrt(3) / 2;
+    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
+      const x = 12 + i * hs + (j % 2 ? hs / 2 : 0), y = 12 + j * hh;
+      if (Math.hypot(x - 12, y - 12) > 8.6) continue;
+      if (nearest(sPts, x, y) < 1.5) smallDots.push(circ(x, y, 1.05));
+    }
+    for (let m = 0; m < 20; m++) { const a = (2 * Math.PI * m) / 20; smallDots.push(circ(12 + 10.5 * Math.cos(a), 12 + 10.5 * Math.sin(a), 0.75)); }
+    const small = smallDots.join(' ');
+
+    // Loading animation: stagger timing by distance from S, like a galaxy slowly lighting up
+    const animDots = mainDots.map((p) => ({ d: circ(p.x, p.y, p.r), style: 'transform-box: fill-box; transform-origin: center; animation: sigoDot 3.2s ease-in-out infinite; animation-delay: ' + (p.dist * 0.18).toFixed(2) + 's;' }));
+
+    const iconStyle = (px, bg, fg, ring) => 'width: ' + px + 'px; height: ' + px + 'px; border-radius: ' + Math.round(px * 0.225) + 'px; background: ' + bg + '; color: ' + fg + '; display: flex; align-items: center; justify-content: center; box-shadow: ' + ring + ';';
+    const darkRing = 'inset 0 0 0 1px rgba(255,255,255,0.14), 0 6px 18px rgba(0,0,0,0.5)';
+    const lightRing = 'inset 0 0 0 1px rgba(0,0,0,0.06), 0 6px 18px rgba(0,0,0,0.4)';
+    const icons = [
+      { label: '128 dark', style: iconStyle(128, '#000000', '#FFFFFF', darkRing), mark: 96, d: main },
+      { label: '128 light', style: iconStyle(128, '#FFFFFF', '#000000', lightRing), mark: 96, d: main },
+      { label: '64', style: iconStyle(64, '#000000', '#FFFFFF', darkRing), mark: 48, d: main },
+      { label: '32', style: iconStyle(32, '#000000', '#FFFFFF', darkRing), mark: 24, d: small },
+      { label: '32', style: iconStyle(32, '#FFFFFF', '#000000', lightRing), mark: 24, d: small }
+    ];
+    const ladder = [64, 48, 32, 24, 16].map((px) => ({ px, d: px <= 32 ? small : main }));
+    return { main, small, animDots, icons, ladder };
+  }
+}
+</script>
+</body>
+</html>

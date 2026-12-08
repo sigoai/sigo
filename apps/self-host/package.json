@@ -1,0 +1,24 @@
+{
+  "name": "@sigo/self-host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "types:check": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "pack:self-host": "node scripts/pack-self-host.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sigo/relay-worker": "workspace:*",
+    "@sigo/server": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20260730.1",
+    "@sigo/typescript-config": "workspace:*",
+    "@types/node": "^26.0.0",
+    "miniflare": "4.20260730.0",
+    "vitest": "5.1.1",
+    "wrangler": "4.116.0"
+  }
+}

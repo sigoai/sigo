@@ -1,0 +1,291 @@
+// Single public entrypoint for ui: external callers must `import { ... } from "../ui/index.ts"` instead of deep-importing subdirectories.
+// foundation: token consumption surface (hit targets / radius / motion / tone / platform checks).
+export { hitSlopFor, verticalHitSlop, MIN_HIT_TARGET } from "./foundation/hitTarget.ts";
+export { capsule, capsuleShape, concentric, RAD } from "./foundation/radius.ts";
+export { motionDurations, motionEasings } from "./foundation/motionTokens.ts";
+export { surfaceFade } from "./foundation/surfaceFade.ts";
+export { toneClass, type TextTone } from "./foundation/toneClass.ts";
+export { supportsLiquidGlass, type PlatformInfo } from "./foundation/liquidGlass.ts";
+
+// primitives: purely visual, zero business logic.
+export { Button } from "./primitives/button/Button.tsx";
+export { Card, type CardPadding, type CardRadius } from "./primitives/card/Card.tsx";
+export { Icon } from "./primitives/icon/Icon.tsx";
+export type { IconProps } from "./primitives/icon/iconProps.ts";
+export { ICON_SF_SYMBOLS, type IconName } from "./foundation/iconName.ts";
+export { Spinner, type SpinnerTone } from "./primitives/spinner/Spinner.tsx";
+export { Tag, type TagTone } from "./primitives/tag/Tag.tsx";
+export { Divider } from "./primitives/divider/Divider.tsx";
+export { Skeleton, SkeletonBlocks } from "./primitives/skeleton/Skeleton.tsx";
+export { skeletonSlotKeys } from "./primitives/skeleton/skeletonSlotKeys.ts";
+export { Input, type InputProps } from "./primitives/input/Input.tsx";
+export { Checkbox } from "./primitives/checkbox/Checkbox.tsx";
+export { Chip } from "./primitives/chip/Chip.tsx";
+export { DropButton } from "./primitives/drop-button/DropButton.tsx";
+export { FieldError } from "./primitives/field-error/FieldError.tsx";
+export { Segmented } from "./primitives/segmented/Segmented.tsx";
+export { TimePicker } from "./primitives/time-picker/TimePicker.tsx";
+export { Toggle } from "./primitives/toggle/Toggle.tsx";
+export { LineTabs, type LineTabSize } from "./primitives/line-tabs/LineTabs.tsx";
+export { useLineTabsIndicator } from "./primitives/line-tabs/useLineTabsIndicator.ts";
+export {
+  PillTabs,
+  type PillTabsOverflow,
+  type PillTabsRole,
+  type PillTabsSize,
+  type PillTabsVariant,
+} from "./primitives/pill-tabs/PillTabs.tsx";
+export { IconButton, type IconButtonProps } from "./primitives/icon-button/IconButton.tsx";
+export { GlassIconButton } from "./primitives/glass-icon-button/GlassIconButton.tsx";
+export { HeaderCapsuleButton } from "./primitives/header-capsule-button/HeaderCapsuleButton.tsx";
+export {
+  GlassBackdrop,
+  type GlassBackdropShape,
+} from "./primitives/glass-backdrop/GlassBackdrop.tsx";
+
+// Track D (SIGO-87): status badge, unread title, Space tile, terminal key cap.
+export {
+  STATUS_LABEL,
+  StatusDot,
+  StatusLabel,
+  statusColor,
+  type Status,
+} from "./primitives/status-badge/StatusBadge.tsx";
+export {
+  UNREAD_LABEL,
+  UnreadTitle,
+  unreadLabel,
+  unreadTitleClassName,
+} from "./primitives/unread-title/UnreadTitle.tsx";
+export { SpaceTile } from "./primitives/space-tile/SpaceTile.tsx";
+export {
+  BotAvatar,
+  type BotAvatarProps,
+  type BotAvatarSize,
+} from "./primitives/bot-avatar/BotAvatar.tsx";
+export { spaceTileTone, type SpaceTileTone } from "@sigo/design-tokens";
+export { KeyCap } from "./primitives/key-cap/KeyCap.tsx";
+
+// Data display: layout, key-value rows, empty states, sorting.
+export { Inset } from "./primitives/inset/Inset.tsx";
+export { Row, type RowSize, type RowTone } from "./primitives/row/Row.tsx";
+export { SectionTitle } from "./primitives/section-title/SectionTitle.tsx";
+export { GridCell, type GridCellTone } from "./primitives/grid-cell/GridCell.tsx";
+export {
+  IconHero,
+  type IconHeroSize,
+  type IconHeroTone,
+} from "./primitives/icon-hero/IconHero.tsx";
+export { KeyedFadeIn } from "./primitives/keyed-fade-in/KeyedFadeIn.tsx";
+export {
+  CardButton,
+  type CardButtonSize,
+  type CardButtonTone,
+} from "./primitives/card-button/CardButton.tsx";
+export { ListEmpty } from "./primitives/list-empty/ListEmpty.tsx";
+export { SortControl } from "./primitives/sort-control/SortControl.tsx";
+export { SortHeader, type SortHeaderSize } from "./primitives/sort-header/SortHeader.tsx";
+export type { SortDirection } from "./primitives/sort-control/sortDirection.ts";
+
+// QR code.
+export { QrCard, type QrCardSize } from "./primitives/qr-card/QrCard.tsx";
+
+// patterns: composed primitives, still zero business logic.
+export { Field, type FieldProps, type FieldSize } from "./patterns/field/Field.tsx";
+export { SearchField, type SearchFieldProps } from "./patterns/search-field/SearchField.tsx";
+export {
+  TextareaField,
+  type TextareaFieldProps,
+} from "./patterns/textarea-field/TextareaField.tsx";
+export {
+  ActionMenu,
+  type ActionMenuAction,
+  type ActionMenuProps,
+} from "./patterns/action-menu/ActionMenu.tsx";
+export { Menu, type MenuOption, type MenuProps } from "./patterns/menu/Menu.tsx";
+export {
+  ContextMenu,
+  type ContextMenuAction,
+  type ContextMenuProps,
+} from "./patterns/context-menu/ContextMenu.tsx";
+export { ChoiceSheet, type ChoiceOption } from "./patterns/choice-sheet/ChoiceSheet.tsx";
+export { InfoSheet, type InfoSheetProps } from "./patterns/info-sheet/InfoSheet.tsx";
+export {
+  SheetHeader,
+  type SheetHeaderAction,
+  type SheetHeaderIconAction,
+} from "./patterns/sheet-header/SheetHeader.tsx";
+export { BackButton } from "./patterns/back-button/BackButton.tsx";
+export { Header, type HeaderBarIcon, type HeaderProps } from "./patterns/header/Header.tsx";
+export { BottomActionBar } from "./patterns/bottom-action-bar/BottomActionBar.tsx";
+export { HoldButton } from "./patterns/hold-button/HoldButton.tsx";
+export { Callout, type CalloutAction, type CalloutTone } from "./patterns/callout/Callout.tsx";
+export { StatePanel } from "./patterns/state-panel/StatePanel.tsx";
+export { ErrorCard } from "./patterns/error-card/ErrorCard.tsx";
+export { DegradedNotice } from "./patterns/degraded-notice/DegradedNotice.tsx";
+export { RetryRow, type RetryRowProps } from "./patterns/retry-row/RetryRow.tsx";
+export { LoadingPanel } from "./patterns/loading-panel/LoadingPanel.tsx";
+export { EmptyState, type EmptyStateAction } from "./patterns/empty-state/EmptyState.tsx";
+export { SkeletonList, type SkeletonSlot } from "./patterns/skeleton-list/SkeletonList.tsx";
+export { LoadMoreButton } from "./patterns/load-more-button/LoadMoreButton.tsx";
+export { SettingsGroup } from "./patterns/settings-group/SettingsGroup.tsx";
+export {
+  SettingsRow,
+  type SettingsRowMenu,
+  type SettingsRowProps,
+} from "./patterns/settings-row/SettingsRow.tsx";
+export { SwipeTabs, type SwipeTabSpec } from "./patterns/swipe-tabs/SwipeTabs.tsx";
+export { ActionCard } from "./patterns/action-card/ActionCard.tsx";
+export { ListItem, useListItemInsets } from "./patterns/list-item/ListItem.tsx";
+export { ListSectionHeader } from "./patterns/list-section-header/ListSectionHeader.tsx";
+// Inbox summary card (decision 0036) and filterable header.
+export { SummaryCard, type SummaryCardProps } from "./patterns/summary-card/SummaryCard.tsx";
+export { FilterHeader } from "./patterns/filter-header/FilterHeader.tsx";
+export type {
+  FilterHeaderOption,
+  FilterHeaderProps,
+  HeaderAction,
+} from "./patterns/filter-header/filterHeaderProps.ts";
+// Android top app bar (M3 small top app bar); iOS uses large titles and does not import this.
+export { TopAppBar } from "./patterns/top-app-bar/TopAppBar.android.tsx";
+// Home bottom tab bar: iOS / Android share system NativeTabs.
+export { HomeTabBar } from "./patterns/home-tab-bar/HomeTabBar.tsx";
+export { useHomeTabBottomInset } from "./patterns/home-tab-bar/homeTabContext.ts";
+export type { TabBarItem, TabBarProps } from "./patterns/home-tab-bar/tabBarProps.ts";
+
+// Chat components: structural types only, no business context imports; card renderers are registered by the shell.
+export { Bubble } from "./patterns/chat/Bubble.tsx";
+export {
+  CardSlot,
+  ChatCardRegistryProvider,
+  type ChatCardRegistry,
+  type ChatCardRenderer,
+} from "./patterns/chat/CardSlot.tsx";
+export { ChatSurface } from "./patterns/chat/ChatSurface.tsx";
+export {
+  ChatThread,
+  type ChatRequest,
+  type ChatThreadProps,
+} from "./patterns/chat-thread/ChatThread.tsx";
+export type { ChatEntry, ChatSpan, ChatTool } from "./patterns/chat-thread/chatThreadTypes.ts";
+export {
+  RequestCard,
+  type RequestCardProps,
+  type RequestOption,
+} from "./patterns/request-card/RequestCard.tsx";
+export {
+  BotDecisionCard,
+  type BotDecisionCardProps,
+} from "./patterns/bot-decision-card/BotDecisionCard.tsx";
+export { DateDivider } from "./patterns/chat/DateDivider.tsx";
+export { dateDividerLabel } from "./patterns/chat/dateDividerLabel.ts";
+export { CHAT_MENU_ACTIONS, hasMenuActions } from "./patterns/chat/chatActions.ts";
+export { TriggerPicker, type TriggerPickerOption } from "./patterns/chat/TriggerPicker.tsx";
+export {
+  MessageActions,
+  firstEmojiOf,
+  type ChatMessageActionLabels,
+} from "./patterns/chat/MessageActions.tsx";
+export {
+  MessageRow,
+  type MessageRowLabels,
+  type MessageRowProps,
+} from "./patterns/chat/MessageRow.tsx";
+export { ReactionBar } from "./patterns/chat/ReactionBar.tsx";
+export { ReplyPreview, ReplyQuote } from "./patterns/chat/ReplyPreview.tsx";
+export { RichText } from "./patterns/chat/RichText.tsx";
+export type {
+  ChatAction,
+  ChatAttachment,
+  ChatAuthor,
+  ChatAuthorKind,
+  ChatContent,
+  ChatMessageStatus,
+  ChatMessageView,
+  ChatReaction,
+  ChatReplyRef,
+  ChatTimeMark,
+  Entity,
+  RichBlock,
+  RichInline,
+} from "./patterns/chat/chatTypes.ts";
+export {
+  ChatComposer,
+  type ChatComposerAttachment,
+  type ChatComposerAttachmentAction,
+  type ChatComposerProps,
+} from "./patterns/chat-composer/ChatComposer.tsx";
+export { TerminalKeyBar } from "./patterns/terminal-key-bar/TerminalKeyBar.tsx";
+export {
+  createTerminalModeTracker,
+  DEFAULT_TERMINAL_MODES,
+  type TerminalModeTracker,
+  type TerminalModes,
+} from "./patterns/terminal-key-bar/terminalModes.ts";
+export {
+  encodeTerminalArrow,
+  encodeTerminalKey,
+  nextModifiers,
+  TERMINAL_ARROW_DEFAULTS,
+  TERMINAL_ENTER_KEY,
+  TERMINAL_KEY_PAGES,
+  type TerminalArrowDirection,
+  type TerminalKeyDefinition,
+  type TerminalKeyPage,
+  type TerminalModifier,
+  type TerminalModifiers,
+} from "./patterns/terminal-key-bar/terminalKeys.ts";
+
+// infra: foundations and gates (native sheet, pager, platform fallbacks, destructive confirmation).
+export { Sheet, type SheetProps, type SheetSize, type SheetSurface } from "./infra/sheet/Sheet.tsx";
+export { useSheet, useSheetWith, type SubjectSheet } from "./infra/sheet/useSheet.ts";
+export { useSheetBodyAlive } from "./infra/sheet/useSheetBodyAlive.ts";
+export type { SheetController, SheetOutcome } from "./infra/sheet/sheetSession.ts";
+export { SheetScrollView, type SheetScrollViewProps } from "./infra/sheet/SheetScrollView.tsx";
+export { SheetFlashList, type SheetFlashListProps } from "./infra/sheet/SheetFlashList.tsx";
+export {
+  dismissAllSheets,
+  isSheetOpen,
+  subscribeSheetIdle,
+  useIsSheetOpen,
+  useIsSheetOccludingScreen,
+} from "./infra/sheet-presence/sheetPresence.ts";
+export { sheetBodyListMaxHeight } from "./infra/sheet/nativeSheetMetrics.ts";
+export { FormScrollView } from "./infra/form-scroll-view/FormScrollView.tsx";
+export {
+  KEYBOARD_BOTTOM_OFFSET,
+  type FormScrollViewProps,
+  type FormScrollViewRef,
+} from "./infra/form-scroll-view/formScrollViewProps.ts";
+export {
+  useConfirmDestructive,
+  type ConfirmDestructiveRequest,
+} from "./infra/confirm-destructive/useConfirmDestructive.ts";
+export { ContentScrollAnchor } from "./infra/content-scroll-anchor/ContentScrollAnchor.tsx";
+export { DrawerEdgeHost } from "./infra/drawer-edge/DrawerEdgeHost.tsx";
+export type {
+  DrawerEdgeHostProps,
+  DrawerEdgePanEvent,
+  DrawerEdgePanState,
+} from "./infra/drawer-edge/drawerEdgeHostProps.ts";
+export { Screen, type ScreenSurface } from "./infra/screen/Screen.tsx";
+
+// Infrastructure: virtualized list, swipe pager, swipe actions, pull-to-refresh, clipboard.
+export {
+  FlashList,
+  type FlashListRef,
+  type ListRenderItemInfo,
+} from "./infra/flash-list/FlashList.ts";
+export { SwipePager } from "./infra/swipe-pager/SwipePager.tsx";
+export {
+  useSwipeTabsPager,
+  type SwipeTabsPagerBinding,
+} from "./infra/swipe-pager/useSwipeTabsPager.ts";
+export {
+  isPageMounted,
+  pageHeightAtPosition,
+  pagerBoxHeight,
+} from "./infra/swipe-pager/tabPagerMath.ts";
+export { SwipeActions, type SwipeAction } from "./infra/swipe-actions/SwipeActions.tsx";
+export { PullRefreshControl } from "./infra/pull-refresh-control/PullRefreshControl.tsx";
+export { useCopy, type CopyApi } from "./infra/use-copy/useCopy.ts";

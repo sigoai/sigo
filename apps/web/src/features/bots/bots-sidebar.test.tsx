@@ -1,0 +1,100 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRouteWithContext,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
+
+import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { WorkbenchFooter } from "../workbench/workbench-chrome.tsx";
+import { WorkbenchContext, type Workbench } from "../workbench/workbench-context.ts";
+import { BotsSidebarContent } from "./bots-sidebar.tsx";
+
+function renderInWorkbench(ui: React.ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const host = {
+    titleBar: "native" as const,
+    onAccountChange: () => () => undefined,
+    account: async () => ({
+      kind: "signed_out" as const,
+      server: "api.sigo.sh",
+      official: true,
+      providers: ["github", "google"],
+    }),
+  } as unknown as DesktopWorkbench;
+
+  const workbench: Workbench = {
+    client: { target: { via: "local", environmentId: "env-1" } } as unknown as EnvironmentClient,
+    host: true,
+    environmentId: "env-1",
+    local: true,
+    localEnvironmentId: "env-1",
+    service: new URL("https://api.sigo.sh"),
+    relayAccount: undefined,
+  };
+
+  const rootRoute = createRootRouteWithContext<{ host?: DesktopWorkbench }>()({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <WorkbenchContext.Provider value={workbench}>{ui}</WorkbenchContext.Provider>
+      </QueryClientProvider>
+    ),
+  });
+  const router = createRouter({
+    routeTree: rootRoute,
+    history: createMemoryHistory({ initialEntries: ["/computers/env-1"] }),
+    context: { host },
+  });
+
+  render(<RouterProvider router={router} />);
+  return { router };
+}
+
+describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
+  test("signed-out BotsSidebarContent renders no Bots and one Sign in to create Bots link to Settings -> Account", async () => {
+    const { router } = renderInWorkbench(
+      <BotsSidebarContent
+        bots={[]}
+        selectedBotId={undefined}
+        signedOut
+        onNewBot={() => undefined}
+      />,
+    );
+
+    const link = await screen.findByRole("link", { name: "Sign in to create Bots" });
+    expect(link).toBeVisible();
+    expect(screen.queryByText("New Bot")).toBeNull();
+    fireEvent.click(link);
+    expect(router.state.location.search).toEqual({ settings: "account" });
+  });
+
+  test("local-only BotsSidebarContent keeps New Bot button calling onNewBot", async () => {
+    const onNewBot = vi.fn();
+    renderInWorkbench(
+      <BotsSidebarContent bots={[]} selectedBotId={undefined} onNewBot={onNewBot} />,
+    );
+
+    const button = await screen.findByRole("button", { name: "New Bot" });
+    fireEvent.click(button);
+    expect(onNewBot).toHaveBeenCalledTimes(1);
+  });
+
+  test("signed-out WorkbenchFooter routes Add phone and Account and devices to Settings -> Account with no Spaces entry", async () => {
+    const { router } = renderInWorkbench(<WorkbenchFooter noticeCount={0} addPhone />);
+
+    const addPhone = await screen.findByRole("link", { name: "Add phone" });
+    expect(addPhone).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Spaces" })).toBeNull();
+    fireEvent.click(addPhone);
+    expect(router.state.location.search).toEqual({ settings: "account" });
+
+    const accountLink = screen.getByRole("link", { name: "Account and devices" });
+    expect(accountLink).toBeVisible();
+  });
+});

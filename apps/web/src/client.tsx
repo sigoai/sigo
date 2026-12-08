@@ -1,0 +1,29 @@
+import { StartClient } from "@tanstack/react-start/client";
+import { startTransition } from "react";
+import { hydrateRoot } from "react-dom/client";
+
+import { readDesktopBridge } from "./features/desktop/desktop-workbench.ts";
+import { startDevHud } from "./features/dev-hud/dev-hud-runtime.ts";
+import { redeemLocalToken } from "./features/environment/local-session.ts";
+import { startAppearance } from "./features/settings/appearance.ts";
+import { startFontWarmup } from "./features/workbench/font-warmup.ts";
+import { startShortcuts } from "./features/workbench/shortcuts.ts";
+
+const desktop = readDesktopBridge();
+// Apply theme and density to the root element first so the initial paint uses the user's preferences.
+startAppearance();
+// macOS desktop windows have no system title bar: styles use this flag to reserve space for traffic lights and define the drag region.
+if (desktop?.titleBar === "inset") document.documentElement.dataset.titlebar = "inset";
+// Unified shortcut layer: the whole page listens once for keys, and components attach handlers via useShortcut.
+startShortcuts(desktop);
+// Dev HUD overlay (keystroke latency tracking, long frames): enabled only when `localStorage["sigo:dev-hud"] = "1"`, off by default.
+startDevHud();
+
+// Local workbench: exchange the one-time token in the URL for a cookie and strip it from the address bar before starting the router (so guards and the first request already carry the cookie).
+await redeemLocalToken();
+
+startTransition(() => {
+  hydrateRoot(document, <StartClient />);
+});
+// CJK glyph warmup (SIGO-290): pre-populate fallback fonts and shaping caches while idle so switching to a pane with a CJK status bar avoids paying that cost on click.
+startFontWarmup();

@@ -1,0 +1,108 @@
+# Contributing to Sigo
+
+Thank you for your interest in contributing to Sigo! Sigo lets developers view `herdr-core` terminals from a browser, desktop app, or mobile app and seamlessly continue work across devices.
+
+External contributors use standard **GitHub Issues and Pull Requests**. You do **not** need access to or knowledge of any maintainer-only Multica ticket tooling (`tooling/ticket/`).
+
+## Prerequisites
+
+- **Node.js** `>= 26` (see [`.nvmrc`](./.nvmrc))
+- **pnpm** `10.x` (declared in `package.json`'s `packageManager` field)
+- **Rust toolchain** (required when building or checking `packages/terminal-renderer`)
+- **Playwright Chromium** (`pnpm exec playwright install chromium`) when running browser end-to-end tests
+- **`herdr-core` (`hc`)** installed locally when developing against a real core or running real-core acceptance tests
+
+Install workspace dependencies from the repository root:
+
+```sh
+pnpm install --frozen-lockfile
+```
+
+## Repository layout
+
+- `apps/` — runnable applications (`web`, `desktop`, `mobile`, `companion`, `relay`)
+- `contexts/` — domain contexts holding domain rules, contracts, and projections (`access`, `accounts`, `connectivity`, `environment`, `layout`, `notifications`, `relay`, `terminals`)
+- `packages/` — React-free shared libraries (`design-tokens`, `brand`, `terminal-vt`, `terminal-renderer`, `terminal-view`, etc.)
+- `tooling/` — quality gates, custom lint rules, design harness, dev server CLI, benchmarks, and Playwright/Vitest test suites
+- `docs/` — architecture and design documentation ([domain model](./docs/domain-model.md), [ADRs](./docs/adr/0029-english-only-product-and-terminology.md), [design boards](./docs/design/README.md), [design system](./docs/design-system/README.md), [self-hosting](./docs/self-host.md))
+
+Before changing domain state ownership or adding cross-context APIs, read [GLOSSARY.md](./GLOSSARY.md) and [docs/domain-model.md](./docs/domain-model.md). `herdr-core` owns terminal lifecycle; `Access` owns device trust and sessions.
+
+## Local development
+
+Start the everyday development stack (Companion + Vite HMR in your browser):
+
+```sh
+pnpm dev
+```
+
+Useful variants:
+
+- `pnpm dev --dev-core` — connect to a shared development `herdr-core` instead of your daily core (`pnpm dev:core status` / `pnpm dev:core stop` manages it)
+- `pnpm dev --isolated` — start against a temporary isolated `herdr-core`
+- `pnpm dev:desktop` — launch the Electron desktop shell against the local dev Companion and Vite server (needed when changing native menus, titlebar, tray, or preload bridges)
+
+See [README.md](./README.md) for platform-specific setup (iOS/Android simulators, relay worker, and desktop packaging).
+
+## Quality gates
+
+Run the standard fast local gate before opening or updating a pull request:
+
+```sh
+pnpm check
+```
+
+`pnpm check` runs formatting (`pnpm format:check`), linting (`pnpm lint`), type checking (`pnpm types:check`), Rust checks (`pnpm rust:check`), design/token checks (`pnpm tokens:check`, `pnpm design:check`), package builds (`pnpm build:test`), database schema checks (`pnpm db:check`), mobile bundle check, and all Vitest unit tests (`vitest run`).
+
+Additional commands:
+
+```sh
+# Auto-format with oxfmt
+pnpm format
+
+# Run a single Vitest project (e.g. web, mobile, relay, tooling, design-tokens)
+pnpm vitest run --project tooling
+
+# Run a targeted Playwright E2E spec when touching UI or protocol behavior
+pnpm exec playwright test --config tooling/tests/playwright.config.ts tooling/tests/<spec>.spec.ts
+
+# Run real-core acceptance tests against an isolated herdr-core instance
+SIGO_TEST_HC="$(command -v hc)" pnpm test
+
+# Perf lane: per-frame and latency budgets that CI skips (run before landing rendering, switching, or input-latency changes)
+SIGO_TEST_PERF=1 SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=web --grep @perf
+
+# Reproduce the full local gate (fast gate + full Playwright E2E suite)
+pnpm check:full
+```
+
+For day-to-day work, run `pnpm check` plus the Playwright specs relevant to your change. The required tier runs `static`, `types`, `rust`, `test`, and Linux Gallery in parallel on PRs and pushes to `main`. For documentation-only changes, `static` runs formatting and docs tests. Maintainers can add `ci:full` to run fixture Web E2E, Desktop E2E, the renderer GPU gate, and real-core Web E2E on a PR. The full tier also runs nightly and on manual dispatch. Run the perf lane (`@perf`) locally on an idle machine when your change touches rendering, switching, or input latency. Hosted runners cannot hold its per-frame and latency budgets.
+
+## Coding standards
+
+- **Language & terminology**: Product UI, public documentation, and all new or modified code, comments, and tests must be written in English using the canonical vocabulary in [GLOSSARY.md](./GLOSSARY.md) and [ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md). Terminal CJK wide-character rendering, UTF-8 streaming, and IME composition remain first-class capabilities—keep technical CJK/IME test fixtures intact.
+- **Strict TypeScript**: Follow `tooling/typescript-config/base.json` (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `erasableSyntaxOnly`). Use named exports (except framework-required defaults such as `vite.config.ts` or Worker entrypoints) and explicit `.ts`/`.tsx` extensions on relative imports.
+- **Boundary validation**: Treat HTTP bodies, query params, responses, streamed events, environment variables, storage reads, and core wire payloads as `unknown` and validate them with Zod schemas from context `/contract` modules. Fail closed on authentication, signature, proof, and origin checks.
+- **Layering & package boundaries**: Keep `packages/` and context `domain/`, `application/`, and `infrastructure/` layers React-free. Import across packages only through declared `package.json` `exports` (`/contract`, `/client`, `/server`, `/headless`). Custom oxlint rules in [`.oxlintrc.json`](./.oxlintrc.json) enforce these boundaries.
+- **React Compiler**: React Compiler is enabled on Web and Mobile; avoid adding manual `useMemo`, `useCallback`, or `React.memo` unless justified by profiling. Clean up every `useEffect` subscription, timer, or `AbortController`.
+- **Design tokens & UI**: Route all visual values through `packages/design-tokens` and `apps/{web,mobile}/src/ui` instead of hardcoded colors or pixel literals in shell code. Check [docs/design/README.md](./docs/design/README.md) before modifying UI surfaces.
+- **Formatting & lint**: Formatting is handled by `oxfmt` ([`.oxfmtrc.json`](./.oxfmtrc.json)) and linting by type-aware `oxlint` (`--deny-warnings`). Any `oxlint-disable-next-line` comment must include `-- <reason>`.
+
+## Pull request workflow
+
+External contributors submit changes through PRs. Maintainers can also push directly to `main`. A code push to `main` releases after `ci-ok` passes and while releases are enabled. See [ADR-0041](./docs/adr/0041-ci-tiers-and-trunk-promotion.md).
+
+1. **Discuss larger changes first**: For new features or architectural changes, open a GitHub Issue describing the problem and proposed direction before writing code.
+2. **Branch from `main`**: Create a focused branch for one logical change.
+3. **Write tests alongside your change**: Verify behavior through public interfaces and cover both success and failure/conflict paths.
+4. **Use Conventional Commits**: Format commit messages as `<type>(<scope>): <summary>` (for example, `feat(web): support terminal search wrap-around` or `fix(companion): handle empty layout snapshot`).
+5. **Verify locally**: Run `pnpm check` and any affected Playwright specs. Note in your PR description which checks ran and whether any platform-specific checks (such as real iOS/Android hardware or isolated `herdr-core`) were not run.
+6. **Keep PRs focused**: Avoid bundling unrelated refactors or formatting churn with functional changes.
+
+## Maintainer-only tooling
+
+The repository contains `tooling/ticket/` and related Multica workflow documentation for project maintainers. External contributors should ignore those tools and use standard GitHub Issues, Pull Requests, and `pnpm check`.
+
+## Security
+
+Please do not report security vulnerabilities through public GitHub issues. Follow the disclosure process in [SECURITY.md](./SECURITY.md).

@@ -1,0 +1,28 @@
+{
+  "hc": "hc 0.1.22",
+  "complete": true,
+  "cols": 200,
+  "rows": 120,
+  "lines": 42,
+  "sha256": "08219d2c6ee6f6a44a8d65fe694f5934f3fd832e12664dfdda5c2e17e652ac11",
+  "head": [
+    "plain ascii line",
+    "宽字符：终端与输入法 ok",
+    "组合：é ä 👍🏽 👨‍👩‍👧 end",
+    "tab     here    and     there",
+    "overwrite yyyyy tail",
+    "erase thi",
+    "insert: abcZZdef",
+    "delete: abef"
+  ],
+  "tail": [
+    "filler 23 ······",
+    "filler 24 ·······",
+    "filler 25 ········",
+    "filler 26 ·········",
+    "filler 27 ··········",
+    "filler 28 ···········",
+    "filler 29 ············",
+    "last line without newline"
+  ]
+}

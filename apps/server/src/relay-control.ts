@@ -1,0 +1,31 @@
+import type { SealedWebhookDelivery } from "@sigo/cloud-environments/contract";
+import type { EnvironmentStatus } from "@sigo/relay/contract";
+
+/**
+ * What the API needs from live Relay state (ADR-0040). The official deployment reaches it over the private
+ * `RelayControl` entrypoint of `sigo-relay`; the self-host Worker passes an in-process object. Every value crossing
+ * this port is structured-clone safe so it can travel over Workers RPC unchanged.
+ */
+export interface RelayControlPort {
+  environmentStatuses(ids: string[]): Promise<EnvironmentStatus[]>;
+  /** Close the sockets admitted under a link generation that is being unlinked. */
+  disconnectLink(environmentId: string, generation: string): Promise<void>;
+  enqueueWebhook(
+    environmentId: string,
+    accountId: string,
+    generation: string,
+    delivery: SealedWebhookDelivery,
+  ): Promise<{ queuedCount: number; deliveredLive: boolean } | undefined>;
+  listPendingWebhooks(
+    environmentId: string,
+    accountId: string,
+    generation: string,
+  ): Promise<{ queuedCount: number; deliveries: SealedWebhookDelivery[] } | undefined>;
+  ackWebhook(
+    environmentId: string,
+    accountId: string,
+    generation: string,
+    deliveryId: string,
+  ): Promise<{ acknowledged: boolean; queuedCount: number } | undefined>;
+  queuedWebhookCount(environmentId: string, accountId: string): Promise<number>;
+}

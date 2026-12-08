@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Bots</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="{{rootStyle}}">
+  <div style="height: 54px"></div>
+  <div style="height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
+    <button type="button" aria-label="New Bot" style="{{plusBtn}}">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+    </button>
+  </div>
+  <h1 style="{{titleStyle}}">Bots</h1>
+
+  <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+    <div style="padding: 40px 32px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+      <span style="font-size: 15px; line-height: 20px; color: var(--fg-subtle)">No Bots yet</span>
+      <a href="#" style="font-size: 15px; font-weight: 600; color: var(--accent); text-decoration: none">New Bot</a>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{hasList}}" hint-placeholder-val="{{ true }}">
+    <ul aria-label="Bot list" style="{{listStyle}}">
+      <sc-for list="{{bots}}" as="b" hint-placeholder-count="4">
+        <li style="{{b.rowStyle}}">
+          <a href="IOSBotChat.dc.html" aria-label="{{b.label}}" style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--fg)">
+            <svg width="44" height="44" viewBox="0 0 24 24" aria-hidden="true" style="{{b.avatarStyle}}"><path d="{{b.dots}}" style="{{b.dotFill}}"></path></svg>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+              <span style="display: flex; align-items: baseline; gap: 8px">
+                <span style="{{b.nameStyle}}">{{b.name}}</span>
+                <span style="flex: 1"></span>
+                <span style="flex: none; font-size: 13px; color: var(--fg-subtle)">{{b.time}}</span>
+              </span>
+              <span style="display: flex; align-items: center; gap: 8px">
+                <span style="flex: 1; min-width: 0; font-size: 15px; line-height: 20px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{b.last}}</span>
+                <sc-if value="{{b.hasCount}}" hint-placeholder-val="{{ false }}">
+                  <span aria-label="{{b.countLabel}}" style="{{countStyle}}">{{b.count}}</span>
+                </sc-if>
+              </span>
+            </span>
+          </a>
+        </li>
+      </sc-for>
+    </ul>
+  </sc-if>
+
+  <nav aria-label="Main navigation" style="{{navStyle}}">
+    <div style="{{tabBar}}">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+        <a href="{{t.href}}" aria-current="{{t.current}}" style="{{t.style}}">
+          <span style="{{t.iconWrap}}">
+            <sc-if value="{{t.isInbox}}" hint-placeholder-val="{{ true }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"></path><path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5"></path></svg></sc-if>
+            <sc-if value="{{t.isBots}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="1.9"></circle><circle cx="7" cy="12" r="1.3"></circle><circle cx="17" cy="12" r="1.3"></circle><circle cx="12" cy="7" r="1.3"></circle><circle cx="12" cy="17" r="1.3"></circle><circle cx="8.2" cy="8.2" r="0.9"></circle><circle cx="15.8" cy="8.2" r="0.9"></circle><circle cx="8.2" cy="15.8" r="0.9"></circle><circle cx="15.8" cy="15.8" r="0.9"></circle><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"></circle></svg></sc-if>
+            <sc-if value="{{t.isSpaces}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M12 4.5v15M12 12h8.5"></path></svg></sc-if>
+            <sc-if value="{{t.hasBadge}}" hint-placeholder-val="{{ false }}"><span aria-label="{{t.badgeLabel}}" style="{{badgeStyle}}">{{t.badge}}</span></sc-if>
+          </span>
+          {{t.label}}
+        </a>
+      </sc-for>
+    </div>
+    <sc-if value="{{isIos}}" hint-placeholder-val="{{ true }}">
+      <button type="button" aria-label="Go to terminal" style="{{searchBtn}}">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
+      </button>
+    </sc-if>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"bots":{"editor":"enum","options":["empty","populated","localOffline","quotaExhausted"],"default":"populated"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const ios = (this.props.platform ?? 'ios') === 'ios';
+    const mode = this.props.bots ?? 'populated';
+    // Bot avatar: same algorithm and seed as DeskShell, so the same Bot shows the same halftone dot circle on phone and computer
+    const botDots = (seed, n) => {
+      const R = 10, N = n || 7, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
+      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
+      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
+        if (dc > 10.6) continue;
+        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
+        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
+        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
+        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
+      }
+      return out.join(' ');
+    };
+    const row = (seed, tone, name, last, time, o, first) => {
+      o = o || {};
+      return {
+        name, last, time, count: o.count || 0, hasCount: !!o.count, countLabel: (o.count || 0) + ' items need you',
+        label: name + ', ' + last, dots: botDots(seed, 9), dotFill: ['', 'fill: var(--fg-bot-1);', 'fill: var(--fg-bot-2);', 'fill: var(--fg-bot-3);', 'fill: var(--fg-bot-4);', 'fill: var(--fg-bot-5);'][tone],
+        avatarStyle: 'flex: none;' + (o.grey ? ' filter: saturate(0); opacity: .55;' : ''),
+        nameStyle: 'font-size: 17px; line-height: 22px; font-weight: 600; color: ' + (o.grey ? 'var(--fg-subtle)' : 'var(--fg)') + ';',
+        rowStyle: 'padding: 10px 16px;' + (first ? '' : ' border-top: 0.5px solid var(--line-hair);')
+      };
+    };
+    const sets = {
+      empty: [],
+      populated: [
+        ['Iris', '#43 guardrail awaiting your approval', '1 min', { count: 2 }, 1, 1],
+        ['Sentry on-call', 'Checking Sentry #88213', '2 min', {}, 3, 3],
+        ['PR acceptance', 'MacBook offline · 2 queued', '1 hr', { grey: true }, 2, 2],
+        ['Dependency sweep', 'Paused', 'Yesterday', { grey: true }, 4, 4]
+      ],
+      localOffline: [
+        ['Iris', 'MacBook offline · 2 queued', '12 min', { grey: true }, 1, 1],
+        ['Sentry on-call', 'Checking Sentry #88213', '2 min', {}, 3, 3],
+        ['PR acceptance', 'MacBook offline · 1 queued', '1 hr', { grey: true }, 2, 2],
+        ['Dependency sweep', 'Paused', 'Yesterday', { grey: true }, 4, 4]
+      ],
+      quotaExhausted: [
+        ['Iris', 'Paused · cloud time used up', '1 min', { count: 2, grey: true }, 1, 1],
+        ['Sentry on-call', 'Paused · cloud time used up', '3 min', { grey: true }, 3, 3],
+        ['PR acceptance', 'PR #10806 verified, all good', '1 hr', {}, 2, 2],
+        ['Dependency sweep', 'Paused', 'Yesterday', { grey: true }, 4, 4]
+      ]
+    };
+    const bots = sets[mode].map((b, i) => row(b[4], b[5], b[0], b[1], b[2], b[3], i === 0));
+    const glass = 'border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)';
+    const tab = (id, label, href, badge) => {
+      const on = id === 'bots';
+      return { label, href, current: on ? 'page' : 'false', isInbox: id === 'inbox', isBots: id === 'bots', isSpaces: id === 'spaces',
+        hasBadge: !!badge, badge: badge || '', badgeLabel: (badge || '') + ' items need you',
+        iconWrap: 'position: relative; display: grid; place-items: center;' + (ios ? '' : ' width: 64px; height: 32px; border-radius: 999px;' + (on ? ' background: var(--accent-dim);' : '')),
+        style: ios
+          ? 'width: 96px; height: 54px; border-radius: 999px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; font-size: 10px; font-weight: ' + (on ? '600; background: var(--fill-selected); color: var(--accent);' : '500; color: var(--fg);')
+          : 'flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; font-size: 12px; font-weight: ' + (on ? '600; color: var(--fg);' : '500; color: var(--fg-muted);')
+      };
+    };
+    return {
+      themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), isIos: ios,
+      rootStyle: 'position: relative; width: 390px; height: 844px; overflow: hidden; background: ' + (ios ? 'var(--surface-grouped)' : 'var(--surface-canvas)') + '; color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : "Roboto, Inter, system-ui, sans-serif") + '; -webkit-font-smoothing: antialiased;',
+      plusBtn: 'width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; color: var(--fg); ' + (ios ? glass + ';' : 'border: 0; background: transparent;'),
+      titleStyle: 'margin: 0; padding: 6px 20px 12px; font-size: ' + (ios ? 34 : 28) + 'px; line-height: ' + (ios ? 41 : 36) + 'px; font-weight: ' + (ios ? 700 : 400) + ';',
+      isEmpty: mode === 'empty', hasList: mode !== 'empty', bots,
+      listStyle: 'margin: 0 16px; padding: 0; list-style: none; border-radius: ' + (ios ? 20 : 16) + 'px; background: var(--surface-card); overflow: hidden;',
+      countStyle: 'flex: none; min-width: 22px; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 999px; background: var(--status-attention); color: var(--surface-canvas); font-size: 13px; line-height: 22px; font-weight: 600; text-align: center;',
+      badgeStyle: 'position: absolute; top: -4px; left: ' + (ios ? 14 : 36) + 'px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: ' + (ios ? 'var(--fill-badge)' : 'var(--danger)') + '; color: var(--fg-on-danger); font-size: 12px; line-height: 18px; font-weight: 600; text-align: center;',
+      navStyle: ios ? 'position: absolute; left: 0; right: 0; bottom: 30px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 0 16px;'
+        : 'position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 0 24px; background: var(--surface-card);',
+      tabBar: ios ? 'height: 62px; display: flex; align-items: center; padding: 4px; border-radius: 999px; box-sizing: border-box; ' + glass + ', var(--elevation-floating);' : 'display: flex;',
+      searchBtn: 'width: 62px; height: 62px; flex: none; border-radius: 999px; ' + glass + ', var(--elevation-floating); color: var(--fg); display: grid; place-items: center;',
+      tabs: [tab('inbox', 'Inbox', 'IOSInbox.dc.html', mode === 'empty' ? '' : '3'), tab('bots', 'Bots', '#'), tab('spaces', 'Projects', 'IOSSpaces.dc.html')]
+    };
+  }
+}
+</script>
+</body>
+</html>

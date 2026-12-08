@@ -1,0 +1,25 @@
+{
+  // Official Web site: hosts only apps/web/dist static assets, on a separate Worker and origin from the API and Relay (ADR-0040).
+  // The top level is the local configuration with no routes; `env.production` and `env.staging` carry the custom domains.
+  "name": "sigo-web",
+  "send_metrics": false,
+  "compatibility_date": "2026-02-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    // Path routing (ADR-0011): pages like /login and /device have no matching file, so fall back to the SPA shell index.html.
+    // Trade-off: missing .wasm files also return HTML; terminal Wasm loads via fetch + WebAssembly.compile, so compilation fails loudly instead of silently.
+    "not_found_handling": "single-page-application",
+  },
+  "env": {
+    "production": {
+      "name": "sigo-web",
+      "routes": [{ "pattern": "sigo.sh", "custom_domain": true }],
+    },
+    "staging": {
+      "name": "sigo-web-staging",
+      "routes": [{ "pattern": "staging.sigo.sh", "custom_domain": true }],
+    },
+  },
+}

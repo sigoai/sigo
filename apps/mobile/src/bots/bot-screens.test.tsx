@@ -1,0 +1,542 @@
+import type { BotSummary } from "@sigo/bots/contract";
+import { act } from "react";
+import { createRoot } from "test-renderer";
+import { describe, expect, it, vi } from "vitest";
+
+import type { AccountBotEntry } from "./bot-preferences.ts";
+import type { BotConversationActions } from "./use-bot-conversation.ts";
+import type { VoiceDictationBackend } from "./voice-dictation.ts";
+
+vi.mock("react-native", async () => {
+  const { createElement } = await import("react");
+  const host = (name: string) => (props: Record<string, unknown>) => createElement(name, props);
+  return {
+    Platform: { OS: "ios", Version: 18 },
+    View: host("View"),
+    Text: host("Text"),
+    Pressable: host("Pressable"),
+    ScrollView: host("ScrollView"),
+    TextInput: host("TextInput"),
+    Modal: host("Modal"),
+    ActivityIndicator: host("ActivityIndicator"),
+    StyleSheet: {
+      hairlineWidth: 0.5,
+      create: <T,>(styles: T) => styles,
+    },
+  };
+});
+vi.mock("../ui/index.ts", async () => {
+  const { createElement } = await import("react");
+  const { BotAvatar } = await import("../ui/primitives/bot-avatar/BotAvatar.tsx");
+  const { BotDecisionCard } = await import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx");
+  const { Button } = await import("../ui/primitives/button/Button.tsx");
+  const { useSheet } = await import("../ui/infra/sheet/useSheet.ts");
+  const host = (name: string) => (props: Record<string, unknown>) =>
+    createElement(name, props, props.children as never);
+  return {
+    BotAvatar,
+    BotDecisionCard,
+    Button,
+    useSheet,
+    Icon: host("Icon"),
+    Chip: host("Chip"),
+    GlassIconButton: host("GlassIconButton"),
+    SwipeActions: host("SwipeActions"),
+    Callout: host("Callout"),
+    EmptyState: host("EmptyState"),
+    LoadingPanel: host("LoadingPanel"),
+    Segmented: host("Segmented"),
+    Sheet: host("Sheet"),
+    SheetScrollView: host("SheetScrollView"),
+    StatusDot: host("StatusDot"),
+    Toggle: host("Toggle"),
+    useHomeTabBottomInset: () => 0,
+  };
+});
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+vi.mock("react-native-safe-area-context", async () => {
+  const { createElement } = await import("react");
+  return {
+    SafeAreaView: (props: Record<string, unknown>) => createElement("SafeAreaView", props),
+    useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+  };
+});
+vi.mock("react-native-svg", async () => {
+  const { createElement } = await import("react");
+  return {
+    default: (props: Record<string, unknown>) => createElement("Svg", props),
+    Path: (props: Record<string, unknown>) => createElement("Path", props),
+  };
+});
+vi.mock("@expo/dom-webview", async () => {
+  const { createElement } = await import("react");
+  return {
+    DomWebView: (props: Record<string, unknown>) => createElement("DomWebView", props),
+  };
+});
+vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000001" }));
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: vi.fn(async () => null),
+  setItemAsync: vi.fn(async () => undefined),
+}));
+vi.mock("../environment/device-label.ts", () => ({
+  mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
+}));
+vi.mock("../platform/theme/themeState.ts", () => ({
+  useMobilePlatform: () => "ios",
+  useResolvedTheme: () => "dark",
+}));
+vi.mock("../platform/theme/useThemeColors.ts", () => ({
+  useThemeColors: () => ({
+    surfaceCanvas: "#000",
+    surfaceGrouped: "#000",
+    surfaceCard: "#1C1C1E",
+    surfaceCardDim: "#1A1A20",
+    surfaceSidebar: "#111113",
+    surfaceGlass: "#222",
+    lineGlass: "#444",
+    lineHair: "#333",
+    fg: "#FFF",
+    fgMuted: "#AAA",
+    fgSubtle: "#777",
+    fgDisabled: "#555",
+    fgOnPrimary: "#000",
+    fgOnAccent: "#000",
+    accent: "#8B93FF",
+    accentDim: "#8B93FF20",
+    fillKey: "#2C2C2E",
+    fillStrong: "#333",
+    fillRegular: "#222",
+    fillSelected: "#FFFFFF1A",
+    statusAttention: "#FF453A",
+    statusAttentionRing: "#FF453A60",
+    statusDone: "#30D158",
+    danger: "#FF453A",
+    fgBot1: "#B39DFF",
+    fgBot2: "#4FD1C5",
+    fgBot3: "#F472B6",
+    fgBot4: "#B5C46A",
+    fgBot5: "#AEB6C4",
+  }),
+}));
+vi.mock("../ui/primitives/icon/Icon.tsx", async () => {
+  const { createElement } = await import("react");
+  return { Icon: (props: Record<string, unknown>) => createElement("Icon", props) };
+});
+vi.mock("../ui/infra/swipe-actions/SwipeActions.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    SwipeActions: (props: Record<string, unknown>) =>
+      createElement("SwipeActions", props, props.children as never),
+  };
+});
+vi.mock("../ui/primitives/glass-icon-button/GlassIconButton.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    GlassIconButton: (props: Record<string, unknown>) => createElement("GlassIconButton", props),
+  };
+});
+vi.mock("../ui/patterns/home-tab-bar/homeTabContext.ts", () => ({
+  useHomeTabBottomInset: () => 0,
+}));
+
+const mockConvState = vi.hoisted(() => ({
+  current: undefined as unknown as BotConversationActions,
+}));
+vi.mock("./use-bot-conversation.ts", () => ({
+  useBotConversation: () => mockConvState.current,
+}));
+
+const { BotsListScreen, BotsSidebarSection } = await import("./bots-list-screen.tsx");
+const { BotChatScreen } = await import("./bot-chat-screen.tsx");
+const { NewBotModal } = await import("./new-bot-sheet.tsx");
+const { buildLivePreviewRedeemUrl } = await import("./live-preview-sheet.tsx");
+
+function byTestId(root: ReturnType<typeof createRoot>, id: string) {
+  const node = root.container.queryAll((candidate) => candidate.props.testID === id)[0];
+  if (!node) throw new Error(`Missing testID=${id}`);
+  return node;
+}
+
+function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
+  return {
+    id,
+    environmentId: "env-mac",
+    name: id === "iris" ? "Iris" : "PR acceptance",
+    preset: "issue-to-pr",
+    avatar: { seed: 1, tone: 1 },
+    responsibility: "Ship fixes",
+    runtime: "local",
+    agentDriver: "claude-code",
+    status: "active",
+    createdAt: 1000,
+    updatedAt: 2000,
+    lastActivityAt: 2000,
+    lastMessagePreview: "#43 guardrail awaiting your approval",
+    lastMessageSeq: 4,
+    readSeq: 4,
+    unread: false,
+    needsYouCount: 2,
+    inProgressCount: 1,
+    pausedAt: null,
+    soulUpdatedAt: 1000,
+    soulUpdatedBy: "user",
+    memoryUpdatedAt: 1000,
+    memoryUpdatedBy: "user",
+    memoryNoteCount: 2,
+    autonomyLevel: "routine_questions",
+    guardrails: [],
+    ...overrides,
+  };
+}
+
+describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)", () => {
+  it("renders Bot rows with amber pending counts, desaturated offline rows, and swipe-left Mute/Pin ONLY", () => {
+    const entries: AccountBotEntry[] = [
+      {
+        environmentId: "env-cloud",
+        environmentName: "Cloud",
+        online: true,
+        bot: sampleBot("iris", { runtime: "cloud", needsYouCount: 2 }),
+      },
+      {
+        environmentId: "env-mac",
+        environmentName: "MacBook",
+        online: false,
+        queuedEvents: 2,
+        bot: sampleBot("pr", { needsYouCount: 0, lastActivityAt: 1500 }),
+      },
+    ];
+    const onOpenBot = vi.fn();
+    const onNewBot = vi.fn();
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotsListScreen
+          entries={entries}
+          prefs={{ muted: [], pinned: [] }}
+          now={3000}
+          loading={false}
+          onOpenBot={onOpenBot}
+          onNewBot={onNewBot}
+          onToggleMute={vi.fn()}
+          onTogglePin={vi.fn()}
+        />,
+      ),
+    );
+
+    // Swipe actions strictly contain only Pin and Mute (never approve or delete).
+    const swipe = byTestId(root, "bot-row-swipe-iris");
+    const actionKeys = (swipe.props.actions as Array<{ key: string }>).map((a) => a.key);
+    expect(actionKeys).toEqual(["pin", "mute"]);
+
+    // Amber pending count shown on Iris.
+    expect(byTestId(root, "bot-row-count-iris")).toBeDefined();
+
+    // Tapping row opens full-screen BotConversation.
+    act(() => byTestId(root, "bot-row-iris").props.onPress());
+    expect(onOpenBot).toHaveBeenCalledWith({ environmentId: "env-cloud", botId: "iris" });
+
+    // Tapping "+" triggers New Bot flow.
+    act(() => byTestId(root, "bots-new-button").props.onPress());
+    expect(onNewBot).toHaveBeenCalledTimes(1);
+
+    // iPad sidebar section renders single-line rows and selects Bot.
+    const onSelectBot = vi.fn();
+    act(() =>
+      root.render(
+        <BotsSidebarSection
+          entries={entries}
+          prefs={{ muted: [], pinned: [] }}
+          now={3000}
+          selected={{ environmentId: "env-cloud", botId: "iris" }}
+          onSelectBot={onSelectBot}
+          onNewBot={onNewBot}
+        />,
+      ),
+    );
+    act(() => byTestId(root, "sidebar-bot-pr").props.onPress());
+    expect(onSelectBot).toHaveBeenCalledWith({ environmentId: "env-mac", botId: "pr" });
+    act(() => root.unmount());
+  });
+});
+
+describe("BotChatScreen (IOSBotChat)", () => {
+  it("supports collapsed activity expansion with Correct on DelegatedAnswer, hold-to-dictate into draft without auto-sending, and iPad collapsible home column", async () => {
+    const sendMessage = vi.fn(async () => undefined);
+    const correctDelegated = vi.fn(async () => undefined);
+    const bot = sampleBot("iris", { runtime: "cloud" });
+    mockConvState.current = {
+      state: {
+        bot,
+        items: [
+          {
+            kind: "activity_summary",
+            id: "act-1",
+            botId: "iris",
+            turnId: "t0",
+            label: "Worked for 6m",
+            seq: 1,
+            durationMs: 360_000,
+            createdAt: 1000,
+            entries: [
+              {
+                id: "e-1",
+                kind: "delegated_answer",
+                delegatedAnswerId: "del-1",
+                taskId: "task-1",
+                taskNumber: 1,
+                question: "Create index concurrently?",
+                answer: "Use PostgreSQL index concurrently",
+                policyReason: "routine_questions",
+                createdAt: 1000,
+              },
+            ],
+          },
+        ],
+        documents: [],
+        tasks: [],
+        decisionCards: [],
+        delegatedAnswers: [],
+        proofs: [],
+        activeTurn: { turnId: "t1", startedAt: 2000, partialText: "Streaming reply…" },
+        deleted: false,
+      },
+      loading: false,
+      error: null,
+      sending: false,
+      answeringCardId: null,
+      previewBusy: false,
+      sendMessage,
+      answerCard: vi.fn(),
+      replyCard: vi.fn(),
+      correctDelegated,
+      updateBotAction: vi.fn(),
+      updatePolicy: vi.fn(),
+      saveDocument: vi.fn(),
+      removeBot: vi.fn(),
+      openPreview: vi.fn(),
+      fetchDiff: vi.fn(),
+    };
+
+    const voiceBackend: VoiceDictationBackend = {
+      isAvailable: () => true,
+      start: vi.fn(async () => undefined),
+      stop: vi.fn(async () => "Also open a task for Chrome"),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotChatScreen
+          service={new URL("https://relay.example")}
+          environmentId="env-cloud"
+          environmentName="Cloud"
+          online
+          botId="iris"
+          active
+          tablet
+          now={3000}
+          onOpenTerminal={vi.fn()}
+          voiceBackend={voiceBackend}
+        />,
+      ),
+    );
+
+    // Live streaming partial text is rendered.
+    expect(byTestId(root, "bot-chat-streaming")).toBeDefined();
+
+    // Expand collapsed activity and submit a correction on the DelegatedAnswer.
+    act(() => byTestId(root, "bot-activity-toggle-act-1").props.onPress());
+    act(() => byTestId(root, "bot-delegated-correct-del-1").props.onPress());
+    act(() =>
+      byTestId(root, "bot-delegated-input-del-1").props.onChangeText("Use a staged rollout"),
+    );
+    await act(async () => {
+      await byTestId(root, "bot-delegated-submit-del-1").props.onPress();
+    });
+    expect(correctDelegated).toHaveBeenCalledWith("del-1", "Use a staged rollout");
+
+    // Hold-to-dictate populates draft WITHOUT auto-sending.
+    await act(async () => {
+      byTestId(root, "bot-chat-mic").props.onPressIn({ nativeEvent: { pageY: 500 } });
+    });
+    expect(byTestId(root, "bot-voice-waveform")).toBeDefined();
+    await act(async () => {
+      byTestId(root, "bot-chat-mic").props.onPressOut();
+    });
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(byTestId(root, "bot-chat-input").props.value).toBe("Also open a task for Chrome");
+    expect(byTestId(root, "bot-voice-transcribed-hint")).toBeDefined();
+
+    // Explicit Send submits the reviewed draft.
+    await act(async () => {
+      byTestId(root, "bot-chat-send").props.onPress();
+    });
+    expect(sendMessage).toHaveBeenCalledWith("Also open a task for Chrome");
+
+    // On iPad, tapping top Bot name capsule toggles collapsible right-hand Bot home column.
+    expect(root.container.queryAll((n) => n.props.testID === "ipad-bot-home-column")).toHaveLength(
+      0,
+    );
+    act(() => byTestId(root, "bot-chat-name-capsule").props.onPress());
+    expect(byTestId(root, "ipad-bot-home-column")).toBeDefined();
+    act(() => root.unmount());
+  });
+
+  it("builds authenticated in-app Live Preview redeem URLs preserving single-use grant tokens", () => {
+    const grant = {
+      ok: true as const,
+      proofId: "proof-41",
+      title: "Live preview · pay page",
+      state: "ready" as const,
+      grantToken: "tok_secret_once",
+      redeemPath: "/preview/redeem?grant=tok_secret_once",
+      expiresAt: 999999,
+    };
+    expect(buildLivePreviewRedeemUrl(new URL("https://relay.example"), grant)).toBe(
+      "https://relay.example/preview/redeem?grant=tok_secret_once",
+    );
+    expect(
+      buildLivePreviewRedeemUrl(
+        new URL("https://relay.example"),
+        grant,
+        "11111111-1111-4111-8111-111111111111",
+      ),
+    ).toBe(
+      "https://relay.example/v1/environments/11111111-1111-4111-8111-111111111111/preview/redeem?grant=tok_secret_once",
+    );
+  });
+
+  it("renders zero-wake quota lock card and Load earlier messages while keeping history viewable", async () => {
+    const loadEarlierMessages = vi.fn(async () => undefined);
+    const onViewPlans = vi.fn();
+    const onMoveBackToLocal = vi.fn();
+    mockConvState.current = {
+      state: {
+        bot: sampleBot("bot-cloud", {
+          name: "Iris",
+          runtime: "cloud",
+          status: "quota_exhausted",
+        }),
+        items: [
+          {
+            id: "m1",
+            botId: "bot-cloud",
+            turnId: "turn-1",
+            seq: 1,
+            kind: "assistant_message",
+            text: "Historical reply remains viewable while quota-locked.",
+            createdAt: 1_000,
+          },
+        ],
+        documents: [],
+        tasks: [],
+        decisionCards: [],
+        delegatedAnswers: [],
+        proofs: [],
+        activeTurn: null,
+        deleted: false,
+      },
+      loading: false,
+      error: null,
+      sending: false,
+      answeringCardId: null,
+      previewBusy: false,
+      readOnlySource: "snapshot",
+      quotaExhausted: true,
+      hasEarlierMessages: true,
+      loadingEarlier: false,
+      loadEarlierMessages,
+      sendMessage: vi.fn(async () => undefined),
+      answerCard: vi.fn(),
+      replyCard: vi.fn(async () => undefined),
+      correctDelegated: vi.fn(async () => undefined),
+      updateBotAction: vi.fn(async () => undefined),
+      updatePolicy: vi.fn(async () => undefined),
+      saveDocument: vi.fn(async () => undefined),
+      removeBot: vi.fn(async () => undefined),
+      openPreview: vi.fn(),
+      fetchDiff: vi.fn(),
+    };
+
+    const root = createRoot();
+    act(() => {
+      root.render(
+        <BotChatScreen
+          service={new URL("https://relay.example")}
+          environmentId="env-cloud-1"
+          environmentName="cloud-1"
+          online={false}
+          quotaExhausted
+          resetDateLabel="Jan 1"
+          botId="bot-cloud"
+          active
+          now={2_000}
+          onOpenTerminal={vi.fn()}
+          onViewPlans={onViewPlans}
+          onMoveBackToLocal={onMoveBackToLocal}
+        />,
+      );
+    });
+
+    expect(byTestId(root, "bot-msg-assistant-1")).toBeDefined();
+    expect(byTestId(root, "bot-chat-quota-lock-card")).toBeDefined();
+    expect(root.container.queryAll((n) => n.props.testID === "bot-chat-input")).toHaveLength(0);
+
+    await act(async () => {
+      await byTestId(root, "bot-load-earlier").props.onPress();
+    });
+    expect(loadEarlierMessages).toHaveBeenCalledTimes(1);
+
+    act(() => byTestId(root, "bot-chat-view-plans").props.onPress());
+    act(() => byTestId(root, "bot-chat-move-local").props.onPress());
+    expect(onViewPlans).toHaveBeenCalledTimes(1);
+    expect(onMoveBackToLocal).toHaveBeenCalledTimes(1);
+    act(() => root.unmount());
+  });
+
+  it("defaults NewBotModal to Cloud and auto-provisions when all local computers are offline", async () => {
+    const onProvisionCloud = vi.fn(async () => "cloud-auto-1");
+    const onCreate = vi.fn(async () => undefined);
+    const root = createRoot();
+    act(() => {
+      root.render(
+        <NewBotModal
+          visible
+          computers={[{ id: "local-1", name: "MacBook Pro", online: false }]}
+          cloudUsage={{
+            accountId: "acct_1",
+            month: "2026-12",
+            plan: "trial",
+            limitSeconds: 18_000,
+            usedSeconds: 0,
+            remainingSeconds: 18_000,
+            usageRatio: 0,
+            warning80: false,
+            exhausted: false,
+            trialEnded: false,
+            resetsAt: "2027-01-01T00:00:00.000Z",
+            environments: [],
+          }}
+          existingCount={0}
+          onClose={vi.fn()}
+          onProvisionCloud={onProvisionCloud}
+          onCreate={onCreate}
+        />,
+      );
+    });
+
+    expect(byTestId(root, "new-bot-runtime-cloud").props.on).toBe(true);
+    await act(async () => {
+      await byTestId(root, "new-bot-submit").props.onPress();
+    });
+    expect(onProvisionCloud).toHaveBeenCalledTimes(1);
+    expect(onCreate).toHaveBeenCalledWith(
+      "cloud-auto-1",
+      expect.objectContaining({ runtime: "cloud" }),
+    );
+    act(() => root.unmount());
+  });
+});

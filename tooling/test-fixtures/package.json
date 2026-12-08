@@ -1,0 +1,23 @@
+{
+  "name": "@sigo/test-fixtures",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./access-client": "./access-client.ts",
+    "./access-contract": "./access-contract.ts",
+    "./access-server": "./access-server.ts",
+    "./accounts-client": "./accounts-client.ts",
+    "./accounts-contract": "./accounts-contract.ts",
+    "./keymap": "./keymap.ts",
+    "./relay-client": "./relay-client.ts",
+    "./relay-contract": "./relay-contract.ts",
+    "./terminals-contract": "./terminals-contract.ts"
+  },
+  "dependencies": {
+    "@sigo/access": "workspace:*",
+    "@sigo/accounts": "workspace:*",
+    "@sigo/keymap": "workspace:*",
+    "@sigo/relay": "workspace:*",
+    "@sigo/terminals": "workspace:*"
+  }
+}

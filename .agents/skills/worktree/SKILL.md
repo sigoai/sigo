@@ -1,0 +1,134 @@
+---
+name: worktree
+description: Use when creating, listing, identifying, or removing isolated git worktrees for Sigo under `.worktrees/`. `create` fetches by default, branches from the primary checkout's current branch, and copies gitignored `.env*` / `.dev.vars` snapshots; `remove` keeps branches by default and rejects dirty trees; `prune` cleans stale records and `.trash`. Also covers running parallel `pnpm dev` instances across worktrees (`--dev-core` for agents).
+---
+
+# Git Worktree Management
+
+All linked worktrees live under **`<primary-checkout>/.worktrees/<flattened-branch>`**, where `/` in the branch name is flattened to `-` (for example `feat/login` → `.worktrees/feat-login`, while keeping branch name `feat/login`).
+
+```sh
+bash .agents/skills/worktree/worktree-manager.sh <create|list|remove|prune> ...
+```
+
+- `.claude/skills` is a symlink to `.agents/skills`; both paths are equivalent.
+- The script locates the primary checkout via `git rev-parse --git-common-dir`, so worktrees always land under the primary checkout's `.worktrees/`.
+- Output contract: **the last line of stdout is always the absolute path of the created worktree**; all other logs go to stderr.
+
+The script never installs dependencies or starts services.
+
+## When to Use
+
+- Working on parallel branches, verifying changes, or running isolated experiments without switching the primary checkout.
+- Checking whether a directory is the primary checkout or a linked worktree, or cleaning up finished checkouts.
+
+## Creating a Worktree
+
+```sh
+# Fetch origin and branch from the primary checkout's current branch
+bash .agents/skills/worktree/worktree-manager.sh create feat/login
+
+# Specify an explicit base (branch, tag, or commit)
+bash .agents/skills/worktree/worktree-manager.sh create feat/login main
+bash .agents/skills/worktree/worktree-manager.sh create feat/login <commit-sha>
+
+# Offline mode using local refs only
+bash .agents/skills/worktree/worktree-manager.sh create feat/login --no-fetch
+
+# Skip copying gitignored env snapshots
+bash .agents/skills/worktree/worktree-manager.sh create feat/login --no-env
+```
+
+Behavior:
+
+1. Runs `git fetch origin` first by default and aborts on failure (pass `--no-fetch` to use local refs only).
+2. Branch resolution after fetch:
+   - Local branch exists → attach it to the new worktree.
+   - Only `refs/remotes/origin/<branch>` exists → create a tracking branch.
+   - Neither exists → create a new branch from `base` with `--no-track`.
+3. Default `base` is the **primary checkout's current branch** (falling back to `HEAD` when detached). Pass a second argument to override.
+4. Fails immediately without overwriting if the directory already exists, the branch is already checked out, the branch name is invalid, or `.worktrees/` is not gitignored.
+5. Refuses to create a worktree from inside a linked worktree (must run from the primary checkout).
+6. Copies gitignored `.env*` and `.dev.vars` files from the primary checkout (excluding `.env.example`, `node_modules`, `.worktrees`, and `.scratch`) without overwriting existing target files.
+7. Does not run `pnpm install`, start core/Companion, or touch other worktrees.
+
+After creation, install dependencies (`pnpm install --frozen-lockfile`) and verify with `pnpm check`.
+
+## Listing & Inspecting Worktrees
+
+```sh
+bash .agents/skills/worktree/worktree-manager.sh list
+git worktree list --porcelain
+git -C <path> status --short --branch
+git -C <path> rev-parse --show-toplevel
+```
+
+- The first entry of `git worktree list` is the primary checkout; the rest are linked worktrees (whose `.git` is a file, not a directory).
+- Normalize paths with `cd <path> && pwd -P` before comparing (`/var` vs `/private/var` on macOS).
+- Stop and confirm ownership before removing or resetting unfamiliar checkouts.
+
+## Parallel Development Across Worktrees (`pnpm dev`)
+
+After running `pnpm install` inside a worktree, run `pnpm dev` from its root. Each worktree runs its own Companion and Vite HMR server. By default `pnpm dev` connects to the developer's daily `herdr-core` (`default` session); **agents starting dev instances must pass `--dev-core`** to connect to the shared development core (`sigo-dev` under `~/.sigo-dev`) rather than touching the daily core:
+
+```sh
+pnpm dev                    # connects to daily core (errors if not running) and opens browser
+pnpm dev --dev-core         # connects to shared dev core, starting it if needed (use for agents)
+pnpm dev --isolated         # starts a disposable isolated core and tears it down on exit
+pnpm dev --core <socket>    # connects to an explicit core socket without stopping it on exit
+pnpm dev --no-open          # prints the local-owner URL without launching a browser
+pnpm dev:core status        # inspects shared dev core status and active instances
+pnpm dev:core stop          # stops the shared dev core
+```
+
+- Per-worktree state lives in `.scratch/dev/state` (gitignored), giving each worktree independent access state, inbox marks, local credentials, and single-instance locks.
+- Vite picks the first free port starting at `5173`, Companion uses an OS-assigned port, and local-owner cookie names include a hash of the state directory so multiple instances coexist in one browser without logging each other out.
+- Ctrl+C stops only that instance's Companion, Vite, and (if `--isolated`) isolated core.
+- Formal acceptance verification still uses a fresh isolated core per `verify-web` / `verify-desktop`, not `--dev-core`.
+
+## Removing a Worktree
+
+```sh
+# Remove directory only (rejects dirty trees; preserves branch)
+bash .agents/skills/worktree/worktree-manager.sh remove feat/login
+
+# Discard uncommitted changes only when explicitly confirmed
+bash .agents/skills/worktree/worktree-manager.sh remove feat/login --force
+
+# Also delete the branch if already merged (`git branch -d`)
+bash .agents/skills/worktree/worktree-manager.sh remove feat/login --with-branch
+```
+
+Safety rules:
+
+- Accepts only registered linked worktrees under `.worktrees/`; always rejects the primary checkout and paths outside `.worktrees/`.
+- Rejects uncommitted or untracked changes by default (`git status --porcelain`).
+- Moves the directory into `.worktrees/.trash/` first, runs `git worktree prune`, and deletes asynchronously in the background (any interrupted cleanup is cleared by `prune`).
+- Never kills processes automatically; stop only processes you started (verify with `lsof +D <path>` if unsure).
+
+## Pruning Stale Records
+
+```sh
+bash .agents/skills/worktree/worktree-manager.sh prune
+```
+
+Cleans stale git worktree metadata and empties `.worktrees/.trash/` without touching active checkouts.
+
+## Troubleshooting
+
+| Symptom                                | Resolution                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------- |
+| Directory already exists               | Run `list`; clean up via `remove` instead of overwriting                              |
+| Branch already checked out             | Work in the existing checkout or choose another branch name                           |
+| Inside a linked worktree               | Switch to the primary checkout before running `create`                                |
+| `.worktrees/` is not gitignored        | Verify root `.gitignore` includes `.worktrees/`; never force-add worktrees            |
+| Not a registered worktree              | Run `prune` and verify ownership of any leftover directory manually                   |
+| Removal rejected (uncommitted changes) | Commit via the `commit` skill or confirm before passing `--force`                     |
+| Worktree is locked                     | Confirm no active process/session before unlocking (`git worktree unlock`)            |
+| Missing `.env*` files                  | Check whether `--no-env` was passed or whether ignored `.env*` exists in primary root |
+
+## Design Notes
+
+- **No git/tool hooks**: this repository does not intercept raw `git worktree add`; use `list` to inspect all worktrees.
+- **Fail closed on fetch**: `create` fails if `git fetch origin` fails so stale remote refs are never used silently (pass `--no-fetch` intentionally for offline work).
+- **No automatic `.gitignore` mutation**: the script errors if `.worktrees/` is not ignored instead of editing repository files.

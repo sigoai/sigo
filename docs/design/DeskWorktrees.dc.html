@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo - Worktree dialogs</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.worktree-page{position:relative;width:100%;height:900px;overflow:hidden;color:var(--fg);background:var(--surface-ground);font:13px/18px var(--font-sans)}
+.worktree-modal{position:absolute;box-sizing:border-box;left:50%;top:108px;transform:translateX(-50%);width:525px;border-radius:var(--radius-panel);background:var(--surface-card);padding:18.75px;box-shadow:var(--elevation-modal),0 0 0 .5px var(--line-hair);display:flex;flex-direction:column;gap:15px}
+.worktree-meta{color:var(--fg-subtle);display:grid;gap:2px}
+.worktree-close{position:absolute;right:16px;top:18px;width:28px;padding:0;height:28px;display:grid;place-items:center;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg-subtle)}
+.worktree-input{height:40px;padding:0 16px;border:1px solid var(--line-well-focus);border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);box-sizing:border-box;font:inherit;font-size:14px}
+.worktree-list{display:flex;flex-direction:column;gap:4px}
+.worktree-row{border:1px solid var(--line);border-radius:var(--radius-inner);padding:8px 12px;display:flex;flex-direction:column;font-size:13px}
+.worktree-row[aria-selected="true"]{border-color:var(--line-focus);background:var(--fill-hover)}
+.worktree-row-head{display:flex;align-items:center;gap:8px}
+.worktree-code{font:12px/16px var(--font-mono)}
+.worktree-tag{border:1px solid var(--line);border-radius:var(--radius-capsule);padding:0 6px;font-size:11px}
+.worktree-footer{display:flex;gap:8px;align-items:center;justify-content:flex-end}
+.worktree-button{height:37.5px;border:0;border-radius:var(--radius-capsule);padding:0 16px;font:inherit;font-weight:600;color:var(--fg);background:var(--fill-regular)}
+.worktree-confirm{background:var(--accent);color:var(--fg-on-accent)}
+</style>
+</helmet>
+<div class="{{themeClass}} worktree-page">
+  <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;isolation:isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
+    <div style="position:absolute;inset:0;background:var(--fill-scrim)"></div>
+  </div>
+  <section class="worktree-modal" role="dialog" aria-label="{{title}}">
+    <header style="display:grid;gap:8px;margin-bottom:6px">
+      <h2 style="margin:0;font-size:18px;line-height:24.375px;font-weight:500">{{title}}</h2>
+      <div class="worktree-meta">
+        <span>Sigo on Studio Mac</span>
+        <code class="worktree-code">/Users/dev/Code/sigo</code>
+      </div>
+    </header>
+    <button type="button" class="worktree-close" aria-label="Close">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
+    </button>
+    <div style="display:grid;gap:6px">
+      <label for="worktree-field" style="font-weight:500">{{label}}</label>
+      <sc-if value="{{isOpen}}">
+        <input class="worktree-input" id="worktree-field" role="combobox" aria-expanded="true" aria-controls="worktree-results" aria-activedescendant="selected" aria-autocomplete="list" placeholder="Branch, directory or path">
+      </sc-if>
+      <sc-if value="{{isNew}}">
+        <input class="worktree-input" id="worktree-field" type="text" value="feature/worktree-menu">
+      </sc-if>
+    </div>
+    <sc-if value="{{isOpen}}">
+      <div class="worktree-list" id="worktree-results" role="listbox" aria-label="Checkouts">
+        <div class="worktree-row" role="option" aria-selected="false">
+          <div class="worktree-row-head"><strong>main</strong><span>sigo</span><span class="worktree-tag">Current</span><span class="worktree-tag">Main checkout</span><span class="worktree-tag">Project open</span></div>
+          <code class="worktree-code" style="color:var(--fg-subtle)">/Users/dev/Code/sigo</code>
+        </div>
+        <div class="worktree-row" id="selected" role="option" aria-selected="true">
+          <div class="worktree-row-head"><strong>feature/inbox</strong><span>feature+inbox</span><span class="worktree-tag">Project open</span></div>
+          <code class="worktree-code" style="color:var(--fg-subtle)">/Users/dev/Code/sigo.worktrees/feature+inbox</code>
+        </div>
+        <div class="worktree-row" role="option" aria-selected="false">
+          <div class="worktree-row-head"><strong>d4e17c1</strong><span>audit</span></div>
+          <code class="worktree-code" style="color:var(--fg-subtle)">/Users/dev/Code/sigo.worktrees/audit</code>
+        </div>
+      </div>
+    </sc-if>
+    <div role="status" style="color:var(--fg-muted)">
+      {{hint}}
+      <sc-if value="{{isNew}}">
+        <code class="worktree-code" style="display:block">/Users/dev/Code/sigo.worktrees/feature+worktree-menu</code>
+      </sc-if>
+    </div>
+    <div class="worktree-footer">
+      <span style="margin-right:auto;color:var(--fg-subtle);font-size:12px">{{keys}}</span>
+      <button type="button" class="worktree-button">Cancel</button>
+      <button type="button" class="worktree-button worktree-confirm">{{action}}</button>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"mode":{"editor":"enum","options":["new","open"],"default":"new"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const isOpen = this.props.mode === 'open';
+    return {
+      theme,
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      isOpen,
+      isNew: !isOpen,
+      title: isOpen ? 'Open worktree' : 'New worktree',
+      label: isOpen ? 'Filter worktrees' : 'Branch name',
+      hint: isOpen ? 'Enter opens Inbox in its last available Tab.' : "Enter creates the branch from this checkout's HEAD (main) and opens its Project.",
+      keys: isOpen ? 'Up and down to move, Esc to close' : 'Esc Close',
+      action: isOpen ? 'Open worktree' : 'Create worktree'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "@sigo/brand-assets",
+  "version": "0.0.0",
+  "private": true,
+  "description": "从 @sigo/brand 的标识几何导出各端图标：SVG、PNG、macOS .icns、favicon、手机图标。",
+  "type": "module",
+  "scripts": {
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sigo/brand": "workspace:*",
+    "sharp": "0.35.2"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

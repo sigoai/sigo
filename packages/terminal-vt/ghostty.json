@@ -1,0 +1,9 @@
+{
+  "commit": "1e5cdb865807abc990181efb8ebfa9122955cce2",
+  "sha256": "3157b5a1ddc11040763a772a154b709ed7939a9626c3d1cd9207ebbab3fd2811",
+  "searchExtensionSha256": "78d4f4ab9648f93806b75f8a5e740dc914a08012906fdc587b76cb83ed084c16",
+  "kittyExtensionSha256": "3d80bbecc20d23129309de040953a1093771877cc2fccc72e846d772b0b33230",
+  "outputCwdExtensionSha256": "6237178547d9db38f46299fe440f9de78a7490de288bd7dcb449a2db80d4ad23",
+  "pinnedBy": "herdr-core v0.1.22 (6e2984629fcd600b0165f69b2e5b0bda5985ec1c) vendor/ghostty",
+  "zig": "0.16"
+}

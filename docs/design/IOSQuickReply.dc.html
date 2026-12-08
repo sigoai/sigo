@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS Quick reply</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--surface-menu:rgba(44,44,48,.86);--surface-terminal:#0A0A0C;--fg-terminal:#D4D4D9;--fg-terminal-dim:#8A8A93;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--fill-key:rgba(255,255,255,.12);--fill-key-active:rgba(255,255,255,.2);--accent:#8B93FF;--fg-on-accent:#0B0B0D;--status-attention:#FF9F0A;--status-done:#30D158;--line-glass:rgba(255,255,255,.14)}
+.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFFFFF;--surface-menu:rgba(250,250,252,.92);--surface-terminal:#FBFBFC;--fg-terminal:#27272A;--fg-terminal-dim:#6B6B75;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--fill-key:rgba(0,0,0,.06);--fill-key-active:rgba(0,0,0,.1);--accent:#4F57D9;--fg-on-accent:#FFF;--status-attention:#C2410C;--status-done:#248A3D;--line-glass:rgba(0,0,0,.08)}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+
+  <div aria-hidden="true" style="position: absolute; inset: 0; padding: 106px 20px 0; filter: blur(14px); opacity: .55">
+    <div style="font-size: 34px; line-height: 41px; font-weight: 700">Inbox</div>
+    <div style="margin-top: 16px; height: 60px; border-radius: 20px; background: var(--surface-card)"></div>
+    <div style="margin-top: 24px; height: 18px; width: 90px; border-radius: 6px; background: var(--surface-card)"></div>
+    <div style="margin-top: 16px; height: 80px; border-radius: 12px; background: var(--surface-card)"></div>
+    <div style="margin-top: 12px; height: 80px; border-radius: 12px; background: var(--surface-card)"></div>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(0,0,0,.25)"></div>
+
+  <section aria-label="Quick reply SIGO-13 wrap-up" style="position: absolute; left: 12px; right: 12px; top: 92px; border-radius: 24px; background: var(--surface-card); border: 0.5px solid var(--line-glass); box-shadow: 0 24px 60px rgba(0,0,0,.45); overflow: hidden">
+    <header style="display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px">
+      <span style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+        <span style="font-size: 17px; line-height: 22px; font-weight: 600">SIGO-13 wrap-up</span>
+        <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">MacBook Pro · waited 4 min</span>
+      </span>
+      <a href="IOSTerminal.dc.html" style="height: 32px; display: flex; align-items: center; padding: 0 12px; border-radius: 999px; background: var(--fill-key); color: var(--fg); text-decoration: none; font-size: 13px; font-weight: 600">Full terminal</a>
+    </header>
+
+    <pre style="margin: 0 12px; padding: 10px 12px; border-radius: 14px; background: var(--surface-terminal); font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre-wrap">Ready to tick SIGO-13 in the issue tracker for acceptance. Android only verified to the pairing page, observing / take control / input untested on device.
+
+<span style="color: var(--status-attention)">?</span> Mark them as unverified and move to done?
+
+  <span style="color: var(--fg)">❯ 1  Mark as unverified, move to done</span>
+    <span style="color: var(--fg-terminal-dim)">2  Wait for me to finish Android testing</span>
+    <span style="color: var(--fg-terminal-dim)">3  Other reply…</span></pre>
+
+    <div role="toolbar" aria-label="Send keys" style="display: flex; gap: 8px; padding: 12px 12px 0">
+      <sc-for list="{{keys}}" as="k" hint-placeholder-count="5">
+        <button type="button" aria-label="{{k.label}}" style="{{k.style}}">{{k.glyph}}</button>
+      </sc-for>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 4px; margin: 10px 12px 0; min-height: 46px; padding: 0 4px 0 14px; border-radius: 23px; background: var(--fill-key)">
+      <label for="qr" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Reply</label>
+      <input id="qr" type="text" placeholder="Or type a reply…" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 16px; outline: none">
+      <button type="button" aria-label="Send" style="width: 38px; height: 38px; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); display: grid; place-items: center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
+      </button>
+    </div>
+    <p style="margin: 8px 16px 14px; font-size: 12px; line-height: 17px; color: var(--fg-subtle)">Sent from this iPhone on tap. MacBook Pro shows who replied.</p>
+  </section>
+
+  <nav aria-label="More actions" style="position: absolute; left: 12px; width: 250px; top: 572px; border-radius: 16px; background: var(--surface-menu); backdrop-filter: blur(30px) saturate(180%); border: 0.5px solid var(--line-glass); box-shadow: 0 16px 40px rgba(0,0,0,.35); overflow: hidden">
+    <sc-for list="{{menu}}" as="m" hint-placeholder-count="4">
+      <button type="button" style="{{m.style}}">
+        <span style="flex: 1; text-align: left">{{m.label}}</span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg>
+      </button>
+    </sc-for>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const keyStyle = (primary) => 'flex: 1; height: 44px; border: 0; border-radius: 12px; font-family: \'JetBrains Mono\', monospace; font-size: 15px; font-weight: 500; ' + (primary ? 'background: var(--accent); color: var(--fg-on-accent);' : 'background: var(--fill-key); color: var(--fg);');
+    const keys = [
+      { glyph: '1', label: 'Press 1', style: keyStyle(false) },
+      { glyph: '2', label: 'Press 2', style: keyStyle(false) },
+      { glyph: '3', label: 'Press 3', style: keyStyle(false) },
+      { glyph: '⏎', label: 'Enter', style: keyStyle(false) },
+      { glyph: 'esc', label: 'Esc', style: keyStyle(false) }
+    ];
+    const row = (label, icon, last, danger) => ({ label, icon, style: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: 0; background: transparent; font: inherit; font-size: 17px; color: ' + (danger ? 'var(--status-attention)' : 'var(--fg)') + ';' + (last ? '' : ' border-bottom: 0.5px solid var(--line-hair);') });
+    const menu = [
+      row('Mark as read', 'M4 12.5l5 5L20 6.5'),
+      row('Remind in 1 hour', 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'),
+      row('Show in Project', 'M3.5 4.5h17v15h-17zM12 4.5v15M12 12h8.5'),
+      row('Mute this terminal', 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM4 4l16 16', true)
+    ];
+    return { themeClass: theme === 'light' ? 't-light' : 't-dark', keys, menu };
+  }
+}
+</script>
+</body>
+</html>

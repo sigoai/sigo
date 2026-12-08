@@ -1,0 +1,71 @@
+---
+board: RequestCard
+component: apps/mobile/src/ui/patterns/request-card/RequestCard.tsx#RequestCard
+---
+
+# RequestCard (iOS)
+
+Amber card pinned above the mobile Chat composer whenever an agent is blocked waiting for human input. Board [RequestCard](../../../../../../docs/design/RequestCard.dc.html) (`platform=ios`), reused by mobile [ChatThread](../chat-thread/ChatThread.spec.md) (`IOSChat`); desktop uses Web [RequestCard](../../../../../web/src/ui/request-card.spec.md). Design decisions [0031](../../../../../../docs/design/decisions/0031-chat-request-card.md) and [0034](../../../../../../docs/design/decisions/0034-chat-ios.md).
+
+## Structure
+
+- Root: accessibility label `Waiting for reply`, `status-attention-dim` fill, 0.5pt `status-attention-ring` border, radius 22 (`grouped`), padding 12 / 14 / 14, vertical gap 8.
+- Header (13 / 18): `Needs you` icon, wait label (`status-attention`, weight 600, computed from `waitedSince` and `now`), flex spacer, `N more` link back to Inbox (omitted when `others === 0`).
+- Question: 17 / 22, weight 600.
+- Response area: in `options` mode, full-width option buttons (min height 44, radius 12, `fill-key`, `fill-key-active` when pressed) with leading monospace key and truncated 17pt option label; in `terminal` mode, no option buttons—only a hint (`Options are in the terminal — review there before replying`, 15 / 20, `fg-muted`). Both modes end with a 44pt `Handle in terminal` link (`accent`). Neither mode highlights a default option or renders bare `1` `2` `3` `⏎` `esc` buttons (decision [0057](../../../../../../docs/design/decisions/0057-mobile-inbox-cards-match-desktop.md)).
+
+## Variants
+
+- `platform=ios`: this component.
+- `platform=desk`: Web `RequestCard` (not rendered by Mobile).
+
+## States
+
+- `platform`: desk / ios
+- `requestMode`: options / terminal
+
+Derived from whether `options` is passed: `terminal` when option text is unavailable, `options` once structured options arrive (SIGO-320).
+
+## Props mapping
+
+| Board         | Code                  | Notes                                                                               |
+| ------------- | --------------------- | ----------------------------------------------------------------------------------- |
+| `platform`    | —                     | Separate Web and Mobile components; this component is always `ios`                  |
+| `requestMode` | `options`             | Present selects `options`; omitted selects `terminal`                               |
+| `waited`      | `waitedSince` + `now` | Passes start and current timestamps; formats wait duration (`just now` under 1 min) |
+| `question`    | `question`            | Same name                                                                           |
+| `more`        | `others` + `onInbox`  | Remaining count; tapping invokes `onInbox` to return to Inbox                       |
+| `options`     | `options`             | Same name (`{ key, text }`); tapping invokes `onKey(key)`                           |
+| `onTerminal`  | `onTerminal`          | Same name: `Handle in terminal` opens the terminal screen                           |
+
+Code also accepts `onKey` to emit the selected option key in `options` mode (existing keypad mode follow-up in SIGO-319).
+
+## Tokens
+
+- `status-attention-dim`: card background
+- `status-attention-ring`: card border
+- `status-attention`: icon and wait label
+- `fg`: question and option text
+- `fg-muted`: `N more` link
+- `fg-subtle`: option keycap text
+- `fill-key`: option button fill
+- `fill-key-active`: pressed option fill
+- `accent`: `Handle in terminal` link
+- `font-mono`: option keys
+
+## Accessibility
+
+- Root announces `Waiting for reply`; decorative icon is hidden from screen readers.
+- Option buttons announce key plus option text.
+- `N more` and `Handle in terminal` expose `link` role, with 44pt hit targets for options and `Handle in terminal`.
+
+## Do not
+
+- Never infer or highlight any option (decision 0031).
+- Amber is reserved for `Needs you`; never fill action buttons with amber.
+- Never write directly to terminals from this component; emit keys via `onKey`.
+- Do not write literal color values.
+
+## Deviations
+
+None.

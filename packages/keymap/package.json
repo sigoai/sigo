@@ -1,0 +1,22 @@
+{
+  "name": "@sigo/keymap",
+  "version": "0.0.0",
+  "private": true,
+  "description": "工作台快捷键登记表：键位、菜单归属与按键匹配的唯一来源。React-free。",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js",
+    "./desktop-contract": "./dist/desktop-contract.js"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

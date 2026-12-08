@@ -1,0 +1,52 @@
+import tailwindcss from "@tailwindcss/vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig, type Plugin } from "vite";
+
+import { externalizeShellScripts } from "./shell-csp-plugin.ts";
+
+// ADR-0011: TanStack Start runs in SPA mode only. The SPA shell is prerendered in Node at build
+// time and written to `index.html` at the output root; there is no runtime SSR, server functions,
+// or server routes. Client assets go directly to `dist/` (`@sigo/web/assets`), and SSR assets used
+// for prerendering go into node_modules cache rather than the deployable output.
+// React Compiler uses native Oxc (oxc-transform-react), placed after tanstackStart(); fall back to
+// @rolldown/plugin-babel per ADR-0005 if behavior diverges from Babel.
+
+/** `/version.json` in the client output: the commit the release workflow deployed (`SIGO_RELEASE_SHA`, `dev` locally). */
+function releaseVersion(): Plugin {
+  return {
+    name: "sigo-release-version",
+    applyToEnvironment: (environment) => environment.name === "client",
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "version.json",
+        source: `${JSON.stringify({ service: "sigo-web", sha: process.env["SIGO_RELEASE_SHA"] || "dev" })}\n`,
+      });
+    },
+  };
+}
+
+export default defineConfig({
+  resolve: {
+    dedupe: ["react", "react-dom"],
+  },
+  plugins: [
+    tanstackStart({
+      spa: { enabled: true, prerender: { outputPath: "/index" } },
+      router: { quoteStyle: "double", semicolons: true },
+    }),
+    tailwindcss(),
+    react({ compiler: true }),
+    externalizeShellScripts(),
+    releaseVersion(),
+  ],
+  environments: {
+    client: { build: { outDir: "dist" } },
+    ssr: { build: { outDir: "node_modules/.cache/start-ssr", emptyOutDir: true } },
+  },
+  // ESM workers allow Rolldown to code-split lazy per-language Shiki grammars (ADR-0039).
+  worker: { format: "es" },
+  // Manifest lets tooling/tests/web-bundle.test.mjs verify initial chunk composition (e.g., lazy loading of motion feature chunks).
+  build: { manifest: true },
+});

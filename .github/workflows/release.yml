@@ -1,0 +1,137 @@
+name: Release
+# Official Service release (ADR-0040): staging first, then production, from a commit on main whose CI is green.
+#
+# Entry points:
+# - workflow_call from ci.yml after `ci-ok` passes on a push to main (the caller's `needs` guarantees green CI).
+# - workflow_dispatch on main: redeploy a commit (action=release) or move every Worker back one version
+#   (action=rollback). Rolling forward is a release of a fixed commit.
+#
+# Each environment deploys Relay -> API -> Web, waits for every /version probe to report the sha, runs the public
+# contract smoke, and rolls the Workers back automatically if any step fails (tooling/release/src/cli.ts).
+# D1 migrations are forward-only and are never rolled back.
+#
+# Secrets live in GitHub Environments `staging` and `production`: CLOUDFLARE_API_TOKEN (Workers Scripts, Workers
+# Routes / Custom Domains on sigo.sh, D1, and R2 edit; nothing else) and CLOUDFLARE_ACCOUNT_ID. Runtime secrets
+# (BETTER_AUTH_SECRET, OAuth, APNs, Expo) are set on the Workers by the operator with `wrangler secret put` and are
+# never read by CI.
+on:
+  workflow_call:
+    inputs:
+      sha:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [release, rollback]
+        default: release
+      sha:
+        description: Commit on main to release (40 characters). Leave empty for rollback.
+        type: string
+        required: false
+        default: ""
+      environment:
+        description: Rollback target (release always goes staging then production)
+        type: choice
+        options: [production, staging]
+        default: production
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && (inputs.action || 'release') == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: sha
+        env:
+          SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "sha must be a 40-character commit SHA"; exit 1; }
+          git merge-base --is-ancestor "$SHA" origin/main || { echo "$SHA is not on main"; exit 1; }
+          if [ "$MANUAL" = true ]; then
+            conclusion=$(gh run list --workflow ci.yml --commit "$SHA" --json conclusion --jq '.[0].conclusion // ""')
+            [ "$conclusion" = success ] || { echo "CI for $SHA is '$conclusion', not success"; exit 1; }
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+  staging:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: https://staging.sigo.sh
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/release
+        with:
+          environment: staging
+          sha: ${{ needs.verify.outputs.sha }}
+          release: ${{ github.run_id }}
+          web-origin: https://staging.sigo.sh
+          api-origin: https://api.staging.sigo.sh
+          relay-origin: https://relay.staging.sigo.sh
+  production:
+    needs: [verify, staging]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://sigo.sh
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/release
+        with:
+          environment: production
+          sha: ${{ needs.verify.outputs.sha }}
+          release: ${{ github.run_id }}
+          web-origin: https://sigo.sh
+          api-origin: https://api.sigo.sh
+          relay-origin: https://relay.sigo.sh
+  rollback:
+    if: github.ref == 'refs/heads/main' && inputs.action == 'rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node tooling/release/src/cli.ts rollback --env "${{ inputs.environment }}"

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo Workbench · Changes view</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" focus="claude" claude-view="changes" diff-stats="{{diffStats}}" pane-props="{{paneProps}}" hint-size="100%,900px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"changes":{"editor":"enum","options":["ready","empty","noRepo","unpreviewable","failed"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Read-only changes view (decision 0038): the claude card switches to "Changes"; left column lists changed files, right side shows the unified diff of the selected file;
+    // Cards with changes keep +N −M in the header. Data prerequisite: revise ADR-0009 first (compute on demand only for visible cards)
+    // changes: ready = has changes / empty = no changes / noRepo = not in a repo / unpreviewable = selected binary or oversized file / failed = read timed out (SIGO-277)
+    const state = this.props.changes ?? 'ready';
+    const stat = { ready: { added: 46, removed: 12 }, unpreviewable: { added: 46, removed: 12 } }[state] ?? null;
+    const claude = { changesState: state };
+    if (state === 'unpreviewable') claude.changes = {
+      path: 'docs/design/export/MainCards/default.dark.png',
+      files: [
+        ['apps/web/src/features/workbench/workspace-layout.tsx', 18, 4],
+        ['apps/web/src/ui/pane-frame.tsx', 21, 6],
+        ['docs/design/export/MainCards/default.dark.png', null, null, true, 'binary'],
+        ['tooling/fixtures/core-history.log', 7, 2, false, 'oversized']
+      ],
+      lines: [],
+      unreadable: { title: 'Binary file, no preview', detail: 'git gives no line counts for binary files, only lists them as changed; oversized text files (over 512 KB) keep their line counts, no preview' }
+    };
+    return {
+      theme: this.props.theme ?? 'dark',
+      diffStats: { claude: stat, dev: { added: 3, removed: 1 } },
+      paneProps: { claude }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Terminal viewport</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet><style>body{margin:0}</style></helmet>
+<section aria-label="Terminal viewport" class="{{themeClass}}" style="height:360px; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; background:var(--surface-card); color:var(--fg); font-family:var(--font-sans)">
+  <!-- Terminal area fills edge to edge (decision 0055 revision, consistent with PaneCard) -->
+  <div style="position:relative; flex:1; min-height:0; overflow:hidden; background:var(--surface-terminal)">
+    <div role="region" aria-label="Terminal screen" tabindex="0" style="height:100%; overflow:auto; scrollbar-width:thin; scrollbar-gutter:stable; scrollbar-color:var(--fg-subtle) transparent">
+      <pre style="{{screenStyle}}">{{screen}}</pre>
+    </div>
+    <div style="position:absolute; right:16px; bottom:8px; display:flex; gap:8px">
+      <sc-if value="{{reviewing}}" hint-placeholder-val="{{ true }}">
+        <button type="button" style="{{buttonStyle}}">Back to latest</button>
+      </sc-if>
+      <sc-if value="{{showMode}}" hint-placeholder-val="{{ false }}">
+        <button type="button" aria-pressed="{{original}}" title="Adjusts local display only and does not change terminal size; Shift + scroll wheel pans the screen" style="{{buttonStyle}}">{{modeLabel}}</button>
+      </sc-if>
+    </div>
+  </div>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["latest","history","fit","original","fullscreen"],"default":"history"},"$preview":{"width":720,"height":360}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const state = this.props.state || 'history';
+    const original = state === 'original';
+    const fit = state === 'fit';
+    const reviewing = state === 'history';
+    const fullscreen = state === 'fullscreen';
+    const lines = Array.from({length: reviewing ? 30 : 16}, (_, i) =>
+      fullscreen ? '  ' + (i + 1) + '  const terminal = openTerminal();' : 'HISTORY-' + String(i + (reviewing ? 0 : 104)).padStart(3, '0')
+    );
+    return {
+      themeClass: this.props.theme === 'light' ? 'sd-light' : 'sd-dark',
+      original, reviewing, showMode: original || fit,
+      modeLabel: original ? 'Full view' : 'Original size',
+      screen: lines.join('\n'),
+      screenStyle: 'margin:0; padding:10px 12px; white-space:pre; font-family:var(--font-mono); font-size:' + (fit ? 10 : 13) + 'px; line-height:20px; color:var(--fg-terminal);' + (original ? 'width:1100px; height:600px;' : ''),
+      buttonStyle: 'height:28px; padding:0 12px; border:0; border-radius:var(--radius-capsule); background:var(--surface-float); box-shadow:var(--elevation-rest), 0 0 0 .5px var(--line-hair); color:var(--fg); font:500 12px/18px var(--font-sans); cursor:pointer;'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,154 @@
+import {
+  desktopAccountSchema,
+  desktopServiceResultSchema,
+  type DesktopAccountState,
+  type DesktopServiceResult,
+} from "@sigo/accounts/contract";
+import type {
+  DesktopPageZoom,
+  DesktopShortcutResult,
+  DesktopShortcutSnapshot,
+} from "@sigo/keymap/desktop-contract";
+import { accountEnvironmentsSchema, type DeviceKey } from "@sigo/relay/contract";
+import { z } from "zod";
+
+/**
+ * Host interface (ADR-0014): `window.desktopWorkbench` exposed by Desktop preload. Contains only native
+ * shell capabilities (title bar, menu shortcut interception, launch at login, Companion process lifecycle)
+ * and the Desktop Account session kept in the main process (PKCE + deep-link sign-in; the Account bearer
+ * token never leaves the main process and is used to broker Relay credentials, grants, and "Add phone"
+ * login handoffs). Environment capabilities all go through same-origin `/api` served by Companion; the
+ * local Environment ID comes from the page's local-environment meta tag.
+ */
+export interface DesktopWorkbench {
+  /** Configured Account Service origin (unvalidated, undefined when unset); used when opening other computers via Relay (SIGO-167). */
+  service: unknown;
+  /** Name of this computer (unvalidated): device label advertised when connecting to other computers via Relay. */
+  deviceName: unknown;
+  /** `inset`: macOS window has no system title bar; traffic lights overlap the top-left corner, so the page must reserve space and provide a drag region. */
+  titleBar: "inset" | "native";
+  /**
+   * Terminal data channel (ADR-0028, SIGO-289): `connect` requests a link from the main process, which
+   * replies asynchronously via a `{sigo: "terminal-records-link"}` window message (carrying a MessagePort
+   * when Companion is managed). See `terminal-records.ts`.
+   */
+  terminalRecords?: { connect(): void };
+  /**
+   * Files channel (ADR-0038, SIGO-420): `connect` requests a link from the main process, which
+   * replies asynchronously via a `{sigo: "files-channel-link"}` window message.
+   */
+  filesChannel?: { connect(): void };
+  /** Local-only OS file actions for this computer (ADR-0038, Decision 0081, SIGO-431). */
+  files?: {
+    openPath(path: string): Promise<unknown>;
+    revealInFolder(path: string): Promise<unknown>;
+  };
+  shortcuts: {
+    sync(snapshot: DesktopShortcutSnapshot): Promise<void>;
+    result(result: DesktopShortcutResult): Promise<void>;
+    zoom?: (action: DesktopPageZoom) => Promise<void>;
+    onCommand(listener: (command: unknown) => void): () => void;
+  };
+  clipboard: {
+    read(): Promise<unknown>;
+    readText(): Promise<unknown>;
+    writeText(text: string): Promise<void>;
+  };
+  account(): Promise<unknown>;
+  signIn(provider?: string): Promise<void>;
+  openBrowserAgain(): Promise<void>;
+  cancelSignIn(): Promise<void>;
+  signOut(): Promise<void>;
+  /** Switch to a self-hosted Account Service (address) or restore the official server (`null`). */
+  setService?: (address: string | null) => Promise<unknown>;
+  /** "My computers"; undefined when signed out. */
+  environments(): Promise<unknown>;
+  /**
+   * Account material required to open other computers on the Account via Relay (SIGO-167): the Account bearer
+   * never leaves the main process. `origin` returns the Relay origin from the Service's discovery document
+   * (ADR-0040) or null when it cannot be read; `credential` returns an Account JWT or null (signed out); `grant`
+   * returns `{grant}` or `{refused: "not_in_account"}`.
+   */
+  relay: {
+    origin(): Promise<unknown>;
+    credential(): Promise<unknown>;
+    grant(environmentId: string, key: DeviceKey): Promise<unknown>;
+  };
+  /** Account-authenticated Cloud/Snapshot/Webhook request proxy (Account bearer never leaves main process). */
+  cloud?: {
+    request(input: {
+      readonly method: "GET" | "POST" | "PUT" | "DELETE";
+      readonly path: string;
+      readonly body?: string | undefined;
+    }): Promise<unknown>;
+  };
+  /**
+   * One-time login handoff credential for "Add phone" (along with Service and Account display name); undefined
+   * when signed out or when this computer is not linked to the Account. The ticket is requested from
+   * Companion API by the window, and the QR code is assembled in the renderer.
+   */
+  addDeviceLogin: { issue(): Promise<unknown>; cancel(token: string): Promise<void> };
+  /**
+   * Local Companion lifecycle callback (host-managed utility process) invoked when serving state changes;
+   * `serving` is unvalidated. Returns an unsubscribe function. Companion ownership status itself is read
+   * via the local `/api/companion` endpoint.
+   */
+  onCompanionChange(listener: (serving: unknown) => void): () => void;
+  /** Sanitized exit/restart diagnostics for main-process-managed Companion and Terminal Host (fetched via IPC for the connection log dialog). */
+  processLog?: () => Promise<unknown>;
+  /** "Start Sigo in background on login": reads and updates the system login item. */
+  loginItem: { state(): Promise<unknown>; set(openAtLogin: boolean): Promise<unknown> };
+  /** Invoked when the launch-at-login setting changes automatically with the Account; returns an unsubscribe function. */
+  onLoginItemChange(listener: () => void): () => void;
+  /** Authenticated Live Preview window (Decision 0050): opens an isolated separate BrowserWindow with a one-time Companion grant. */
+  livePreview?: {
+    open(input: {
+      readonly title: string;
+      readonly grantToken: string;
+      readonly redeemUrl?: string | undefined;
+    }): Promise<void>;
+  };
+  /** Invoked when the main-process Account state changes; returns an unsubscribe function. */
+  onAccountChange(listener: () => void): () => void;
+}
+
+declare global {
+  interface Window {
+    desktopWorkbench?: DesktopWorkbench;
+  }
+}
+
+/** Reads the Desktop bridge exposed by preload; called only at startup entry points and router context shell detection. No `window` exists during build-time prerendering. */
+export function readDesktopBridge(): DesktopWorkbench | undefined {
+  return typeof window === "undefined" ? undefined : window.desktopWorkbench;
+}
+
+export {
+  desktopAccountSchema,
+  desktopServiceResultSchema,
+  type DesktopAccountState,
+  type DesktopServiceResult,
+};
+
+/** "My computers": computers and quota under the Account, with `self` marking this computer. */
+export const desktopEnvironmentsSchema = accountEnvironmentsSchema
+  .extend({
+    environments: z.array(
+      accountEnvironmentsSchema.shape.environments.element.extend({ self: z.boolean() }),
+    ),
+  })
+  .optional();
+export type DesktopEnvironments = NonNullable<z.infer<typeof desktopEnvironmentsSchema>>;
+
+/** Current value of the launch-at-login toggle (reflecting the system login item). */
+export const desktopLoginItemSchema = z.object({ openAtLogin: z.boolean() });
+
+/** Validated result of a local-only Desktop file action (`Open in editor` / `Reveal in Finder`). */
+export const desktopFileActionResultSchema = z.discriminatedUnion("ok", [
+  z.strictObject({ ok: z.literal(true) }),
+  z.strictObject({
+    ok: z.literal(false),
+    reason: z.enum(["invalid_path", "not_found", "not_file", "failed"]),
+  }),
+]);
+export type DesktopFileActionResult = z.infer<typeof desktopFileActionResultSchema>;

@@ -1,0 +1,37 @@
+{
+  "name": "@sigo/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Sigo desktop workbench",
+  "author": "Sigo",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit",
+    "start": "electron .",
+    "package:mac": "bash scripts/package-mac.sh"
+  },
+  "dependencies": {
+    "@sigo/access": "workspace:*",
+    "@sigo/accounts": "workspace:*",
+    "@sigo/brand": "workspace:*",
+    "@sigo/cloud-environments": "workspace:*",
+    "@sigo/companion": "workspace:*",
+    "@sigo/design-tokens": "workspace:*",
+    "@sigo/environment": "workspace:*",
+    "@sigo/files": "workspace:*",
+    "@sigo/keymap": "workspace:*",
+    "@sigo/relay": "workspace:*",
+    "@sigo/terminals": "workspace:*",
+    "@sigo/web": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
+  },
+  "productName": "Sigo"
+}

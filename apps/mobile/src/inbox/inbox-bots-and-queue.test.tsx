@@ -1,0 +1,320 @@
+import type { BotTaskInboxEntry } from "@sigo/bots/contract";
+import { act } from "react";
+import { createRoot } from "test-renderer";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("react-native", async () => {
+  const { createElement } = await import("react");
+  const host = (name: string) => (props: Record<string, unknown>) => createElement(name, props);
+  return {
+    Platform: { OS: "ios", Version: 18 },
+    View: host("View"),
+    Text: host("Text"),
+    Pressable: host("Pressable"),
+    ScrollView: host("ScrollView"),
+    TextInput: host("TextInput"),
+    Modal: host("Modal"),
+    ActivityIndicator: host("ActivityIndicator"),
+    StyleSheet: {
+      hairlineWidth: 0.5,
+      create: <T,>(styles: T) => styles,
+    },
+  };
+});
+vi.mock("../ui/index.ts", async () => {
+  const { createElement } = await import("react");
+  const { BotAvatar } = await import("../ui/primitives/bot-avatar/BotAvatar.tsx");
+  const { BotDecisionCard } = await import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx");
+  const { Button } = await import("../ui/primitives/button/Button.tsx");
+  const { RequestCard } = await import("../ui/patterns/request-card/RequestCard.tsx");
+  const { spaceTileTone } = await import("@sigo/design-tokens");
+  const host = (name: string) => (props: Record<string, unknown>) =>
+    createElement(name, props, props.children as never);
+  return {
+    BotAvatar,
+    BotDecisionCard,
+    Button,
+    RequestCard,
+    spaceTileTone,
+    Icon: host("Icon"),
+    GlassIconButton: host("GlassIconButton"),
+    SwipeActions: host("SwipeActions"),
+    Callout: host("Callout"),
+    LoadingPanel: host("LoadingPanel"),
+    ListSectionHeader: host("ListSectionHeader"),
+    StatusDot: host("StatusDot"),
+    SpaceTile: host("SpaceTile"),
+    Tag: host("Tag"),
+  };
+});
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+vi.mock("react-native-safe-area-context", async () => {
+  const { createElement } = await import("react");
+  return {
+    SafeAreaView: (props: Record<string, unknown>) => createElement("SafeAreaView", props),
+    useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+  };
+});
+vi.mock("react-native-svg", async () => {
+  const { createElement } = await import("react");
+  return {
+    default: (props: Record<string, unknown>) => createElement("Svg", props),
+    Path: (props: Record<string, unknown>) => createElement("Path", props),
+  };
+});
+vi.mock("@expo/dom-webview", async () => {
+  const { createElement } = await import("react");
+  return {
+    DomWebView: (props: Record<string, unknown>) => createElement("DomWebView", props),
+  };
+});
+vi.mock("../environment/device-label.ts", () => ({
+  mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
+}));
+vi.mock("../platform/theme/themeState.ts", () => ({
+  useMobilePlatform: () => "ios",
+  useResolvedTheme: () => "dark",
+}));
+vi.mock("../platform/theme/useThemeColors.ts", () => ({
+  useThemeColors: () => ({
+    surfaceCanvas: "#000",
+    surfaceGrouped: "#000",
+    surfaceCard: "#1C1C1E",
+    surfaceCardDim: "#1A1A20",
+    lineHair: "#333",
+    fg: "#FFF",
+    fgMuted: "#AAA",
+    fgSubtle: "#777",
+    fgDisabled: "#555",
+    fgOnPrimary: "#000",
+    accent: "#8B93FF",
+    fillKey: "#2C2C2E",
+    fillStrong: "#333",
+    statusAttention: "#FF453A",
+    statusAttentionRing: "#FF453A60",
+    statusDone: "#30D158",
+    danger: "#FF453A",
+    fgBot1: "#B39DFF",
+    fgBot2: "#4FD1C5",
+    fgBot3: "#F472B6",
+    fgBot4: "#B5C46A",
+    fgBot5: "#AEB6C4",
+  }),
+}));
+vi.mock("../ui/primitives/icon/Icon.tsx", async () => {
+  const { createElement } = await import("react");
+  return { Icon: (props: Record<string, unknown>) => createElement("Icon", props) };
+});
+vi.mock("../ui/infra/swipe-actions/SwipeActions.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    SwipeActions: (props: Record<string, unknown>) =>
+      createElement("SwipeActions", props, props.children as never),
+  };
+});
+vi.mock("../ui/primitives/glass-icon-button/GlassIconButton.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    GlassIconButton: (props: Record<string, unknown>) => createElement("GlassIconButton", props),
+  };
+});
+
+const { BotInboxSections } = await import("./inbox-bot-rows.tsx");
+const { MobileQueueScreen } = await import("./mobile-queue-screen.tsx");
+
+function byTestId(root: ReturnType<typeof createRoot>, id: string) {
+  const node = root.container.queryAll((candidate) => candidate.props.testID === id)[0];
+  if (!node) throw new Error(`Missing testID=${id}`);
+  return node;
+}
+
+const questionEntry: BotTaskInboxEntry = {
+  kind: "bot_task",
+  environmentId: "env-1",
+  botId: "bot-iris",
+  botName: "Iris",
+  botAvatar: { seed: 1, tone: 1 },
+  taskId: "task-q",
+  taskNumber: 41,
+  title: "Safari payment button",
+  status: "needs_you",
+  inboxGroup: "attention",
+  unread: true,
+  since: 1000,
+  updatedAt: 1000,
+  pendingCard: {
+    id: "card-q",
+    botId: "bot-iris",
+    taskId: "task-q",
+    taskNumber: 41,
+    kind: "question",
+    status: "pending",
+    version: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    payload: {
+      title: "Safari payment button",
+      prompt: "Also fix Chrome payment failure?",
+      options: [
+        { key: "1", label: "Fix together" },
+        { key: "2", label: "Ignore for now" },
+      ],
+    },
+  },
+};
+
+const guardrailEntry: BotTaskInboxEntry = {
+  kind: "bot_task",
+  environmentId: "env-1",
+  botId: "bot-iris",
+  botName: "Iris",
+  botAvatar: { seed: 1, tone: 1 },
+  taskId: "task-g",
+  taskNumber: 43,
+  title: "Add index to orders table",
+  status: "needs_you",
+  inboxGroup: "attention",
+  unread: true,
+  since: 1000,
+  updatedAt: 1000,
+  pendingCard: {
+    id: "card-g",
+    botId: "bot-iris",
+    taskId: "task-g",
+    taskNumber: 43,
+    kind: "guardrail",
+    status: "pending",
+    version: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    payload: {
+      title: "Add index to orders table",
+      ruleId: "prod_db",
+      ruleLabel: "Production writes need your approval",
+      actionCommand: 'psql "$PROD_DATABASE_URL" -f migration.sql',
+    },
+  },
+};
+
+const deliveryEntry: BotTaskInboxEntry = {
+  kind: "bot_task",
+  environmentId: "env-1",
+  botId: "bot-iris",
+  botName: "Iris",
+  botAvatar: { seed: 1, tone: 1 },
+  taskId: "task-d",
+  taskNumber: 42,
+  title: "Fix Safari payment button",
+  status: "needs_you",
+  inboxGroup: "attention",
+  unread: true,
+  since: 1000,
+  updatedAt: 1000,
+  pendingCard: {
+    id: "card-d",
+    botId: "bot-iris",
+    taskId: "task-d",
+    taskNumber: 42,
+    kind: "delivery",
+    status: "pending",
+    version: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    payload: {
+      title: "Fix Safari payment button",
+      summary: ["Fixed Safari click handler"],
+      criteria: [{ id: "c1", text: "Button responds", status: "verified" }],
+      checks: ["CI passed"],
+    },
+  },
+};
+
+describe("Mobile Inbox Bot task cards (Decision 0053)", () => {
+  it("exposes inline quick option buttons on Question cards and ONLY View (zero approve/swipe-to-approve) on Guardrail & Delivery cards", async () => {
+    const onAnswerQuestion = vi.fn(async () => ({ ok: true }));
+    const onViewCard = vi.fn();
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotInboxSections
+          entries={[questionEntry, guardrailEntry, deliveryEntry]}
+          handlers={{
+            now: 2000,
+            mutedBotKeys: new Set(),
+            onOpenBot: vi.fn(),
+            onViewCard,
+            onAnswerQuestion,
+            onToggleMuteBot: vi.fn(),
+          }}
+        />,
+      ),
+    );
+
+    // Question card has inline quick options and answers directly.
+    await act(async () => {
+      await byTestId(root, "inbox-bot-option-task-q-1").props.onPress();
+    });
+    expect(onAnswerQuestion).toHaveBeenCalledWith(questionEntry, {
+      kind: "option",
+      optionKey: "1",
+      label: "Fix together",
+    });
+
+    // Guardrail and Delivery cards show ONLY "View" (no inline Approve button, and swipe has ONLY harmless mute).
+    expect(byTestId(root, "inbox-bot-view-task-g")).toBeDefined();
+    expect(byTestId(root, "inbox-bot-view-task-d")).toBeDefined();
+    expect(
+      root.container.queryAll((n) => n.props.testID === "inbox-bot-options-task-g"),
+    ).toHaveLength(0);
+    expect(
+      root.container.queryAll((n) => n.props.testID === "inbox-bot-options-task-d"),
+    ).toHaveLength(0);
+
+    const gSwipe = byTestId(root, "inbox-bot-swipe-task-g");
+    expect((gSwipe.props.actions as Array<{ key: string }>).map((a) => a.key)).toEqual(["mute"]);
+
+    act(() => byTestId(root, "inbox-bot-view-task-g").props.onPress());
+    expect(onViewCard).toHaveBeenCalledWith(guardrailEntry);
+    act(() => root.unmount());
+  });
+});
+
+describe("MobileQueueScreen (IOSQueue)", () => {
+  it("steps through Bot tasks sequentially, supports Skip, and finishes with All done", async () => {
+    const onAnswerBotCard = vi.fn(async () => ({ ok: true }));
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <MobileQueueScreen
+          visible
+          service={new URL("https://relay.example")}
+          botTasks={[questionEntry, guardrailEntry]}
+          terminalEntries={[]}
+          now={2000}
+          onClose={vi.fn()}
+          onAnswerBotCard={onAnswerBotCard}
+          onOpenTerminal={vi.fn()}
+        />,
+      ),
+    );
+
+    // Starts on first item (task-q); Skip moves to task-g.
+    expect(byTestId(root, "queue-bot-item-task-q")).toBeDefined();
+    act(() => byTestId(root, "queue-skip-button").props.onPress());
+    expect(byTestId(root, "queue-bot-item-task-g")).toBeDefined();
+
+    // Explicit approval on Guardrail advances back to task-q.
+    await act(async () => {
+      await byTestId(root, "bot-decision-card-card-g-approve").props.onPress();
+    });
+    expect(onAnswerBotCard).toHaveBeenCalledWith(guardrailEntry, { decision: "approve" });
+    expect(byTestId(root, "queue-bot-item-task-q")).toBeDefined();
+
+    // Answering final item transitions to All done.
+    await act(async () => {
+      await byTestId(root, "bot-decision-card-card-q-option-1").props.onPress();
+    });
+    expect(byTestId(root, "queue-done-panel")).toBeDefined();
+    act(() => root.unmount());
+  });
+});

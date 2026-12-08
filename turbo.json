@@ -1,0 +1,58 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"],
+      "env": ["VITE_*", "SIGO_RELEASE_SHA"]
+    },
+    "types:check": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/pnpm-lock.yaml",
+        "$TURBO_ROOT$/pnpm-workspace.yaml",
+        "$TURBO_ROOT$/tsconfig.json",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/tooling/check/run-unit-tests.mjs"
+      ],
+      "outputs": [],
+      "env": [
+        "CI",
+        "SIGO_TEST_RUNTIME",
+        "VITEST_MAX_WORKERS",
+        "TZ",
+        "LANG",
+        "LC_ALL",
+        "SIGO_RENDERER_NO_GPU",
+        "SIGO_PERF",
+        "SIGO_TERMINAL_VT_PREBUILT"
+      ],
+      "passThroughEnv": [
+        "SIGO_TEST_HC",
+        "SIGO_VT_FIXTURE_UPDATE",
+        "SIGO_PERF_UPDATE",
+        "SIGO_EVIDENCE_DIR",
+        "PLAYWRIGHT_BROWSERS_PATH"
+      ]
+    },
+    "//#test:tooling": {
+      "dependsOn": ["@sigo/web#build"],
+      "inputs": ["$TURBO_DEFAULT$", "pnpm-lock.yaml"],
+      "outputs": [],
+      "env": [
+        "CI",
+        "SIGO_TEST_RUNTIME",
+        "VITEST_MAX_WORKERS",
+        "SIGO_TRACKED_TEST_PATHS",
+        "TZ",
+        "LANG",
+        "LC_ALL"
+      ]
+    }
+  }
+}

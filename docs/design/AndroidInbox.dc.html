@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo Android Inbox</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&amp;family=Roboto+Mono:wght@400;500&amp;display=swap">
+<style>
+@keyframes ping-box { 0% { box-shadow: 0 0 0 0 currentColor; } 75%, 100% { box-shadow: 0 0 0 4px transparent; } }
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 412px; height: 915px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <div style="height: 40px"></div>
+  <header style="height: 64px; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 16px">
+    <h1 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: 400">Inbox</h1>
+    <button type="button" aria-label="Search" style="width: 48px; height: 48px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); display: grid; place-items: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
+    </button>
+    <button type="button" aria-label="Account and settings" style="width: 48px; height: 48px; border: 0; border-radius: 999px; background: transparent; display: grid; place-items: center">
+      <span style="width: 32px; height: 32px; border-radius: 999px; background: var(--accent-dim); color: var(--fg-on-accent-dim); display: grid; place-items: center; font-size: 14px; font-weight: 500">A</span>
+    </button>
+  </header>
+
+  <div role="group" aria-label="Filter" style="display: flex; gap: 8px; padding: 4px 16px 8px">
+    <button type="button" aria-pressed="true" style="height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 8px; border: 0; border-radius: 8px; background: var(--accent-dim); color: var(--fg-on-accent-dim); font: inherit; font-size: 14px; font-weight: 500">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>All computers
+    </button>
+    <button type="button" aria-pressed="false" style="height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg-muted); font: inherit; font-size: 14px; font-weight: 500">MacBook Pro</button>
+    <button type="button" aria-pressed="false" style="height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg-muted); font: inherit; font-size: 14px; font-weight: 500">vps-tokyo</button>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 8px; padding: 4px 16px 0">
+    <a href="#" style="min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 8px 0 16px; border-radius: 16px; background: var(--surface-card); text-decoration: none; color: var(--fg)">
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+        <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Just left MacBook Pro</span>
+        <span style="font-size: 16px; line-height: 22px; font-weight: 500">Pick up SIGO-13 wrap-up</span>
+      </span>
+      <span style="height: 40px; display: flex; align-items: center; padding: 0 20px; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); font-size: 14px; font-weight: 500">Open</span>
+    </a>
+
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+      <section aria-label="{{g.label}}" style="display: flex; flex-direction: column; gap: 8px">
+        <button type="button" aria-expanded="{{g.expanded}}" onClick="{{g.toggle}}" style="display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; padding: 12px 4px 4px; color: var(--fg); font: inherit; font-size: 14px; text-align: left">
+          <span>{{g.label}}</span>
+          <span style="flex: 1"></span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.5" aria-hidden="true" style="{{g.chevron}}"><path d="m4 6 4 4 4-4"></path></svg>
+        </button>
+        <sc-if value="{{g.full}}" hint-placeholder-val="{{ true }}">
+          <!-- Needs you keeps the full summary card (decision 0060) -->
+          <sc-for list="{{g.items}}" as="a" hint-placeholder-count="2">
+            <article aria-label="{{a.label}}" style="{{a.cardStyle}}">
+              <a href="#" style="display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: var(--fg)">
+                <span style="display: flex; align-items: center; gap: 12px">
+                  <span style="{{a.tileStyle}}">{{a.letter}}</span>
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                    <span style="{{a.titleStyle}}">{{a.title}}</span>
+                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.meta}}</span>
+                  </span>
+                  <sc-if value="{{a.unread}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Unread</span></sc-if>
+                  <sc-if value="{{a.pinned}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Pinned" style="flex: none; align-self: center"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg></sc-if>
+                  <span style="{{a.elapsedStyle}}">{{a.elapsed}}</span>
+                </span>
+                <span style="{{a.textStyle}}"><span style="color: var(--status-attention); font-weight: 700">? </span>{{a.text}}</span>
+              </a>
+            </article>
+          </sc-for>
+        </sc-if>
+        <sc-if value="{{g.compact}}" hint-placeholder-val="{{ false }}">
+          <!-- Other groups: Material 3 two-line list items in one surface container (decision 0060) -->
+          <div style="border-radius: 16px; background: var(--surface-card); overflow: hidden">
+            <sc-for list="{{g.items}}" as="a" hint-placeholder-count="2">
+              <article aria-label="{{a.label}}" style="{{a.rowStyle}}">
+                <a href="#" style="min-height: 72px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 8px 16px; text-decoration: none; color: var(--fg)">
+                  <span style="{{a.tileStyle}}">{{a.letter}}</span>
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                    <span style="display: flex; align-items: baseline; gap: 8px">
+                      <span style="{{a.rowTitleStyle}}">{{a.title}}</span>
+                      <sc-if value="{{a.unread}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Unread</span></sc-if>
+                      <sc-if value="{{a.pinned}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Pinned" style="flex: none; align-self: center"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg></sc-if>
+                      <span style="flex: none; font-size: 12px; color: var(--fg-subtle); white-space: nowrap">{{a.elapsed}}</span>
+                    </span>
+                    <span style="font-size: 14px; line-height: 20px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><sc-if value="{{a.pinned}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{a.dotStyle}}"></span></sc-if><span style="color: var(--fg-subtle)">{{a.machine}} · </span>{{a.text}}</span>
+                  </span>
+                </a>
+              </article>
+            </sc-for>
+          </div>
+        </sc-if>
+      </section>
+    </sc-for>
+  </div>
+
+  <button type="button" style="position: absolute; right: 16px; bottom: 96px; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 20px 0 16px; border: 0; border-radius: 16px; background: var(--accent-dim); color: var(--fg-on-accent-dim); font: inherit; font-size: 15px; font-weight: 500; box-shadow: var(--elevation-overlay)">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+    New terminal
+  </button>
+
+  <sc-if value="{{showMenu}}" hint-placeholder-val="{{ false }}">
+    <!-- Long-press a row: M3 menu flips above the pressed row when there is no room below; the row gets the selected fill; no scrim -->
+    <div role="menu" aria-label="{{menuLabel}}" style="position: absolute; z-index: 5; right: 28px; top: 428px; width: 216px; padding: 8px 0; border-radius: 12px; background: var(--surface-float); box-shadow: var(--elevation-overlay)">
+      <sc-for list="{{menuItems}}" as="m" hint-placeholder-count="4">
+        <button type="button" role="menuitem" style="width: 100%; height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 14px; text-align: left">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--fg-muted)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg>
+          {{m.label}}
+        </button>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <nav aria-label="Main navigation" style="position: absolute; left: 0; right: 0; bottom: 0; height: 80px; padding-bottom: 12px; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface-card); box-sizing: border-box">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+      <a href="#" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: var(--fg-muted); font-size: 12px; font-weight: 500">
+        <span style="{{t.pillStyle}}">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="{{t.icon}}"></path></svg>
+          <sc-if value="{{t.hasBadge}}" hint-placeholder-val="{{ false }}"><span aria-label="2 need you" style="position: absolute; top: 0; right: 12px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 999px; background: var(--danger); color: var(--fg-on-danger); font-size: 11px; line-height: 16px; text-align: center">2</span></sc-if>
+        </span>
+        <span style="{{t.labelStyle}}">{{t.label}}</span>
+      </a>
+    </sc-for>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"pins":{"editor":"enum","options":["none","pinned","menu"],"default":"none"},"$preview":{"width":412,"height":915}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // Hybrid Inbox (decision 0060), fields match iOS; Material 3: Needs you as surface-container cards (radius 16), other groups as two-line list items; round avatars, Roboto
+    const TILE = { h: 1, e: 2, b: 3, s: 4 };
+    const tile = (k) => 'width: 40px; height: 40px; flex: none; border-radius: 999px; display: grid; place-items: center; font-size: 16px; font-weight: 500; background: var(--tile-' + TILE[k] + '); color: var(--fg-on-tile-' + TILE[k] + ');';
+    // Pins: none = original screen; pinned = 2 items pinned (the one that needs you stays in Needs you with a pin glyph); menu = long-press a row on pinned to open the menu
+    const pins = this.props.pins ?? 'none';
+    const pinOn = pins !== 'none';
+    const DOT = { needs: 'var(--status-attention)', done: 'var(--status-done)', work: 'var(--status-active)', idle: 'var(--status-idle)' };
+    const KIND = { needs: 'Needs you', done: 'Done', idle: 'Idle', work: 'In progress' };
+    const card = (o, i) => {
+      const needs = o.kind === 'needs';
+      return {
+        letter: o.letter, title: o.title, meta: o.meta, machine: o.machine, elapsed: o.elapsed, text: o.text,
+        unread: !!o.unread, pinned: !!o.pinned,
+        label: o.title + ', ' + KIND[o.kind] + (o.pinned ? ', Pinned' : ''),
+        // In the Pinned section the status dot before the last line keeps live status
+        dotStyle: 'display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 999px; vertical-align: 0; background: ' + DOT[o.kind] + ';' + (o.kind === 'work' ? ' color: ' + DOT.work + '; animation: ping-box 1s cubic-bezier(0, 0, 0.2, 1) infinite;' : ''),
+        tileStyle: tile(o.tile),
+        titleStyle: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; line-height: 24px;' + (o.unread ? ' font-weight: 700;' : ' font-weight: 500; color: var(--fg-muted);'),
+        rowTitleStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; line-height: 24px;' + (o.unread ? ' font-weight: 700;' : ' font-weight: 400;'),
+        elapsedStyle: 'flex: none; align-self: flex-start; font-size: 12px; line-height: 24px; white-space: nowrap; color: var(--status-attention); font-weight: 500;',
+        textStyle: 'font-size: 16px; line-height: 24px; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;',
+        // Needs you = thin amber ring (0024)
+        cardStyle: 'padding: 16px; border-radius: 16px; background: var(--surface-card); box-shadow: 0 0 0 1px var(--status-attention-ring);',
+        // Compact row: divider inset to the text column (16 + 40 + 16); pressed row = selected fill
+        rowStyle: 'background: ' + (o.pressed ? 'var(--fill-selected)' : 'var(--surface-card)') + ';' + (i ? ' box-shadow: inset 72px 0 0 ' + (o.pressed ? 'var(--fill-selected)' : 'var(--surface-card)') + ', inset 0 1px 0 var(--line-hair);' : '')
+      };
+    };
+    const sigo13 = { kind: 'needs', tile: 'h', letter: 'H', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · MacBook Pro', elapsed: '4 min', unread: true,
+      text: 'Log Android observing, take control and input as "unverified items", and move to done?' };
+    const metrics = { kind: 'work', tile: 's', letter: 'S', title: 'Metrics API', machine: 'vps-tokyo', elapsed: '23 min',
+      text: 'go test ./metrics/... passes; adding pagination params to /v1/metrics.' };
+    // Viewed done item: "Mark as unread" is available in the menu
+    const relay = { kind: 'done', tile: 'b', letter: 'B', title: 'Publish Relay Worker', machine: 'MacBook Pro', elapsed: '2 h',
+      text: 'Worker published; health check passed.' };
+    const list = (items) => items.map((o, i) => card(o, i));
+    // Order (decision 0060): Needs you, Pinned, then the desktop status order (0010)
+    const groups = [
+      { label: 'Needs you · 2', full: true, items: list([
+        { ...sigo13, pinned: pinOn },
+        { kind: 'needs', tile: 'h', letter: 'H', title: 'Computer slowdown check', meta: 'claude · sigo · MacBook Pro', elapsed: '12 min', unread: true,
+          text: 'Reading powermetrics needs sudo. Continue?' }
+      ])},
+      ...(pinOn ? [{ label: 'Pinned · 2', items: list([{ ...metrics, pinned: true }, { ...relay, pinned: true, pressed: pins === 'menu' }]) }] : []),
+      { label: pinOn ? 'In progress · 1' : 'In progress · 2', items: list([
+        { kind: 'work', tile: 'e', letter: 'E', title: 'Review MR 769', machine: 'MacBook Pro', elapsed: '6 min',
+          text: 'Checking expiry logic in src/auth/session.ts; found 2 suspicious spots.' },
+        ...(pinOn ? [] : [metrics])
+      ])},
+      { label: pinOn ? 'Done · 1' : 'Done · 2', items: list([
+        { kind: 'done', tile: 'h', letter: 'S', title: 'Review terminal shortcuts', machine: 'MacBook Pro', elapsed: '1 h', unread: true, text: 'Common shortcuts organized.' },
+        ...(pinOn ? [] : [relay])
+      ])},
+      { label: 'Idle · 1', items: list([
+        { kind: 'idle', tile: 's', letter: 'S', title: 'Check GitHub Runner', machine: 'MacBook Pro', elapsed: '1 h', text: 'Waiting for next task.' }
+      ])}
+    ].map((group) => {
+      const closed = this.state.closedInboxGroups ?? {};
+      const expanded = !closed[group.label];
+      return { ...group, full: !!group.full, compact: !group.full, expanded: String(expanded), items: expanded ? group.items : [],
+        chevron: expanded ? '' : 'transform: rotate(-90deg)',
+        toggle: () => this.setState({ closedInboxGroups: { ...closed, [group.label]: expanded } }) };
+    });
+    // Long-press "Publish Relay Worker" (pinned, viewed): pin, mute and snooze do not affect each other
+    const menuItems = [
+      { label: 'Unpin', icon: 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1zM3 3l18 18' },
+      { label: 'Mark as unread', icon: 'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10z' },
+      { label: 'Remind in 1 h', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2' },
+      { label: 'Mute', icon: 'M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20' }
+    ];
+    const tab = (label, icon, on, badge) => ({
+      label, icon, hasBadge: !!badge,
+      pillStyle: 'position: relative; width: 64px; height: 32px; border-radius: 999px; display: grid; place-items: center;' + (on ? ' background: var(--accent-dim); color: var(--fg-on-accent-dim);' : ''),
+      labelStyle: on ? 'color: var(--fg); font-weight: 700;' : ''
+    });
+    const tabs = [
+      tab('Inbox', 'M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18zM3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5', true, true),
+      tab('Projects', 'M3.5 4.5h17v15h-17zM12 4.5v15M12 12h8.5', false),
+      tab('Computers', 'M4 5h16v10H4zM2 19h20', false)
+    ];
+    return { themeClass: theme === 'light' ? 'sa-light' : 'sa-dark', groups, tabs,
+      showMenu: pins === 'menu', menuItems, menuLabel: 'Actions for Publish Relay Worker' };
+  }
+}
+</script>
+</body>
+</html>

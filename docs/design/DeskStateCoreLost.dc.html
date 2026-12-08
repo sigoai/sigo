@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo · Can’t reach the local core</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" dim-main="{{ true }}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // The banner is now a card floating above the workspace; the workspace (tab bar + panes) shows the pre-disconnect view, dimmed and desaturated, with no input
+    const notice = {
+      title: 'Can’t reach local core',
+      detail: '~/.local/state/herdr/core.sock is not responding',
+      countdown: 'Retried 3 times, next in 8 s',
+      note: 'Below is the view from before the disconnect; input is disabled.',
+      primary: 'Reconnect now',
+      secondary: 'Use another socket',
+      hint: [['Terminals run inside the core. If the core process itself has stopped, first check in a terminal with '], ['hc ls', 'code'], [' whether the terminal is still running.']],
+      link: 'View connection log'
+    };
+    return { theme: this.props.theme ?? 'dark', notice };
+  }
+}
+</script>
+</body>
+</html>

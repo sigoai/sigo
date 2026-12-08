@@ -1,0 +1,90 @@
+import {
+  ACCOUNT_LINK_PATH,
+  ACCOUNT_LINK_STATUS_PATH,
+  accountLinkStatusSchema,
+  LOCAL_ENVIRONMENT_PATH,
+  localEnvironmentSchema,
+  type AccountLinkStatus,
+  type LocalEnvironment,
+} from "@sigo/environment/contract";
+import type { z } from "zod";
+
+import type { OwnerSession } from "./companion-client.ts";
+
+// Environment info and account linking for the main process go through the Local owner API to Companion (ADR-0014): the main process never reads or writes the environment state directory.
+// Account linking shares the same implementation as the local page and `sigo login`; once linked, Companion reconnects to Relay on its own (without host messages).
+// Independent of Electron; unit tests run directly against a real Companion.
+
+/** Maximum time to wait for account linking (Companion waits at most 10s for the account Service). */
+const LINK_TIMEOUT_MS = 20_000;
+
+export class CompanionRefused extends Error {
+  constructor(path: string, status: number) {
+    super(`Companion ${path} ${status}`);
+    this.name = "CompanionRefused";
+  }
+}
+
+async function post<T>(
+  session: OwnerSession,
+  path: string,
+  json: unknown,
+  schema: z.ZodType<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  const response = await session.fetch({
+    method: "POST",
+    path,
+    contentType: "application/json",
+    body: new TextEncoder().encode(JSON.stringify(json)),
+    signal,
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new CompanionRefused(path, response.status);
+  }
+  const parsed = schema.safeParse(await response.json());
+  if (!parsed.success) throw new CompanionRefused(path, response.status);
+  return parsed.data;
+}
+
+/** This Computer's Environment (accessed via a Local owner session to the Companion serving the state directory). */
+export class CompanionEnvironment {
+  readonly #session: OwnerSession;
+  #local: Promise<LocalEnvironment> | undefined;
+
+  constructor(session: OwnerSession) {
+    this.#session = session;
+  }
+
+  /** Environment ID and name: immutable per state directory, cached once fetched; failures are not cached and will be retried next time. */
+  local(): Promise<LocalEnvironment> {
+    this.#local ??= post(
+      this.#session,
+      LOCAL_ENVIRONMENT_PATH,
+      {},
+      localEnvironmentSchema,
+      AbortSignal.timeout(LINK_TIMEOUT_MS),
+    ).catch((error: unknown) => {
+      this.#local = undefined;
+      throw error;
+    });
+    return this.#local;
+  }
+
+  /** The Account currently linked to this Computer (`linked`) and the result of the latest link attempt. */
+  linkStatus(signal: AbortSignal): Promise<AccountLinkStatus> {
+    return post(this.#session, ACCOUNT_LINK_STATUS_PATH, {}, accountLinkStatusSchema, signal);
+  }
+
+  /** Link this Computer to the Account using the desktop Account session; by the time this responds, the attempt has finished and Companion is already reconnecting to Relay if linked. */
+  link(service: URL, bearer: string): Promise<AccountLinkStatus> {
+    return post(
+      this.#session,
+      ACCOUNT_LINK_PATH,
+      { service: service.origin, bearer },
+      accountLinkStatusSchema,
+      AbortSignal.timeout(LINK_TIMEOUT_MS),
+    );
+  }
+}

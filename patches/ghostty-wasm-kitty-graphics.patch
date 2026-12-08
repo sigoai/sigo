@@ -1,0 +1,24 @@
+--- a/src/terminal/build_options.zig
++++ b/src/terminal/build_options.zig
+@@ -272,7 +272,8 @@
+     /// targets, so it is always disabled there regardless of the
+     /// feature setting.
+     pub fn kittyGraphics(self: Options, target: std.Target) bool {
+-        if (target.os.tag == .freestanding) return false;
++        // Sigo wasm extension (SIGO-304): storage keeps its own generation stamps, so freestanding builds keep the feature.
++        _ = target;
+         return self.features.kitty_graphics;
+     }
+ 
+--- a/src/terminal/kitty/graphics_image.zig
++++ b/src/terminal/kitty/graphics_image.zig
+@@ -347,6 +347,9 @@
+             else => @compileError("readFile only supports file and temporary_file"),
+         }
+ 
++        // Sigo wasm extension (SIGO-304): freestanding targets have no filesystem.
++        if (comptime builtin.os.tag == .freestanding) return error.UnsupportedMedium;
++
+         // Some Windows paths are dangerous to even open, so the raw path
+         // is checked before the open. The canonical path of the opened
+         // file is checked again in validatedFilePath. See kitty_windows

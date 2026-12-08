@@ -1,0 +1,186 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "react", "import", "unicorn", "oxc", "node", "vitest"],
+  "jsPlugins": [
+    "./tooling/oxlint-plugin-sigo.mjs",
+    {
+      "name": "react-hooks-js",
+      "specifier": "eslint-plugin-react-hooks"
+    }
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
+  },
+  "options": {
+    "typeAware": true,
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "env": {
+    "builtin": true,
+    "es2024": true
+  },
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.turbo/**",
+    "**/.scratch/**",
+    "apps/web/src/routeTree.gen.ts",
+    "**/test-results/**",
+    "**/playwright-report/**",
+    "apps/mobile/ios/**",
+    "apps/mobile/android/**",
+    ".claude/**"
+  ],
+  "rules": {
+    // Disabled: external input narrowing is enforced by coding-standards Zod rules; this rule
+    // triggers too many false positives on library interop and tuple narrowing.
+    "typescript/no-unsafe-type-assertion": "off",
+    // Disabled: extra dependencies are intentional reconnect/retry triggers (e.g. `attempt`);
+    // missing dependencies are still caught by react/exhaustive-deps.
+    "react/exhaustive-effect-dependencies": "off",
+    // Disabled: conditionally returning a cleanup function from an effect is idiomatic React;
+    // return paths are checked by TypeScript.
+    "typescript/consistent-return": "off",
+    // Disabled: side-effect imports such as CSS and react-native-gesture-handler are required for setup.
+    "import/no-unassigned-import": "off",
+    // Disabled: false positives on RNGH/Reanimated builder APIs like Gesture.Pan() which are not components.
+    "react/capitalized-calls": "off",
+    // Disabled: Animated.createAnimatedComponent is documented Reanimated usage where default export is a namespace.
+    "import/no-named-as-default-member": "off",
+    // Disabled: React Compiler automatically memoizes Provider value objects on web.
+    "react/jsx-no-constructed-context-values": "off",
+    // Disabled: inline components passed to DayPicker `components` are memoized by React Compiler.
+    "react/no-unstable-nested-components": "off",
+    // Disabled: shadowing occurs mainly on callback params (`current`, `event`); strict TS and noUnusedLocals cover bugs.
+    "eslint/no-shadow": "off",
+    // Disabled: sorted arrays are freshly constructed via map/keys; `toSorted` support on Hermes is unverified.
+    "unicorn/no-array-sort": "off",
+    // Synchronous `act()` callbacks return a thenable and are conventionally not awaited in tests;
+    // other unhandled promises still error.
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          { "from": "package", "name": "act", "package": "react" },
+          { "from": "package", "name": "act", "package": "@testing-library/react" }
+        ]
+      }
+    ],
+    "sigo/boundaries": "error",
+    "sigo/disable-reason": "error",
+    // Forbid CJK characters and CJK/full-width punctuation in code comments (ADR-0029).
+    "sigo/english-comments": "error",
+    // Forbid literal colors and hardcoded font sizes in shell code (plus px on web); see plugin scope table.
+    // Legacy px values in styles.css are cleaned up with Main workbench board rebuild and are outside this rule.
+    "sigo/shell-visual-literal": "error",
+    // Motion must enter through apps/web/src/ui/motion and avoid literal timing values in transitions (ADR-0010).
+    "sigo/motion": "error",
+    // Contract phase (ADR-0029 / SIGO-337): forbid CJK characters in non-test Web/Mobile UI copy (font-warmup exempted in plugin).
+    "sigo/ui-copy": "error",
+    // Machine-checkable design decisions (docs/design/decisions 0008, 0009, 0023, 0019); see tooling/design-decision-rules.mjs.
+    "sigo/blue-in-progress-only": "error",
+    "sigo/no-unread-dot": "error",
+    "sigo/no-dim-unfocused-pane": "error",
+    "sigo/no-emoji-icon": "error",
+    "react/exhaustive-deps": "error",
+    // Disabled: web and mobile use the automatic react-jsx runtime without React in scope.
+    "react/react-in-jsx-scope": "off",
+    // Disabled: `vi.fn()` types are inferred from mocked signatures; explicit generics add noise.
+    "vitest/require-mock-type-parameters": "off",
+    // Disabled: terminal byte streams, migrations, and retries require sequential awaits (see docs/agents/react-diagnostics.md).
+    "eslint/no-await-in-loop": "off",
+    // Disabled: runtime convention names like `__dirname`, `__DEV__`, and `__BUNDLE_START_TIME__` are valid.
+    "eslint/no-underscore-dangle": "off"
+  },
+  "overrides": [
+    {
+      // Server runtimes handle untrusted network, storage, and core replies directly; narrow with schemas instead of assertions.
+      "files": [
+        "apps/relay/src/**",
+        "apps/server/src/**",
+        "apps/self-host/src/**",
+        "apps/companion/src/**",
+        "contexts/*/src/**",
+        "packages/hc-rpc/src/**",
+        "packages/relay-tunnel/src/**",
+        "packages/sqlite-store/src/**",
+        "packages/decision-protocol/src/**",
+        "packages/bot-tooling/src/**",
+        "packages/code-view/src/**",
+        "packages/pi-brain-adapter/src/**"
+      ],
+      "rules": { "typescript/no-unsafe-type-assertion": "error" }
+    },
+    {
+      // Tests build partial doubles and fixtures; production external inputs still require Zod narrowing.
+      "files": ["**/*.test.{ts,tsx,mjs}", "**/test/**", "tooling/tests/**", "**/testing/**"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off",
+        "unicorn/consistent-function-scoping": "off",
+        // Tests read props from rendered element trees; missing elements fail the test directly.
+        "eslint/no-unsafe-optional-chaining": "off",
+        // Tests concatenate string children from rendered trees.
+        "typescript/no-base-to-string": "off",
+        // Test setup patches missing methods onto jsdom prototypes.
+        "typescript/unbound-method": "off"
+      }
+    },
+    {
+      "files": ["apps/web/src/**/*.{ts,tsx}", "apps/mobile/src/**/*.{ts,tsx}"],
+      "rules": {
+        "react-hooks-js/static-components": "error",
+        "react-hooks-js/use-memo": "error",
+        "react-hooks-js/void-use-memo": "error",
+        "react-hooks-js/preserve-manual-memoization": "error",
+        "react-hooks-js/incompatible-library": "error",
+        "react-hooks-js/immutability": "error",
+        "react-hooks-js/globals": "error",
+        "react-hooks-js/refs": "error",
+        "react-hooks-js/set-state-in-effect": "error",
+        "react-hooks-js/error-boundaries": "error",
+        "react-hooks-js/purity": "error",
+        "react-hooks-js/set-state-in-render": "error",
+        "react-hooks-js/unsupported-syntax": "error",
+        "react-hooks-js/config": "error",
+        "react-hooks-js/gating": "error"
+      }
+    },
+    {
+      "files": ["apps/web/**/*.{ts,tsx}"],
+      "plugins": [
+        "eslint",
+        "typescript",
+        "react",
+        "import",
+        "unicorn",
+        "oxc",
+        "node",
+        "vitest",
+        "jsx-a11y"
+      ],
+      "env": {
+        "browser": true
+      }
+    },
+    {
+      "files": [
+        "apps/mobile/*.config.js",
+        "apps/mobile/src/**/*.generated.js",
+        "**/*.cjs",
+        "**/*.cts"
+      ],
+      "env": {
+        "commonjs": true,
+        "node": true
+      }
+    },
+    {
+      "files": ["tooling/**", "apps/*/scripts/**", "**/*.config.{ts,mjs,js}"],
+      "env": {
+        "node": true
+      }
+    }
+  ]
+}

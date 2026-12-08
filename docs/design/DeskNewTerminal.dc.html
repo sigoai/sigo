@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo · New terminal</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="{{rootStyle}}">
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <div role="dialog" aria-label="New terminal" style="position: absolute; left: 50%; top: 140px; width: min(560px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 4px 22px">
+      <h2 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">New terminal</h2>
+      <button type="button" aria-label="Close" style="width: 28px; height: 28px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-subtle); display: grid; place-items: center">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
+      </button>
+    </div>
+
+    <div style="padding: 12px 22px 20px; display: flex; flex-direction: column; gap: 18px">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">Where</span>
+        <button type="button" style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; text-align: left">
+          <span style="font-size: 12px; color: var(--fg-subtle)">MacBook Pro</span>
+          <span style="color: var(--fg-subtle)">/</span>
+          <span style="width: 18px; height: 18px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--tile-1); color: var(--fg-on-tile-1)">H</span>
+          <span style="font-weight: 500">sigo</span>
+          <span style="color: var(--fg-subtle)">/</span>
+          <span style="font-weight: 500">sigo-13</span>
+          <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">feat/sigo-13-component-library</span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.6" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg>
+        </button>
+        <span style="font-size: 12px; line-height: 18px; color: var(--fg-subtle)">or <a href="#" style="color: var(--accent)">New worktree</a>, giving this task its own branch</span>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">Program</span>
+        <div role="radiogroup" aria-label="Program" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px">
+          <sc-for list="{{runs}}" as="r" hint-placeholder-count="4">
+            <button type="button" role="radio" aria-checked="{{r.checked}}" style="{{r.style}}">
+              <span style="font-weight: 500">{{r.name}}</span>
+              <span style="font-size: 11px; line-height: 16px; color: var(--fg-subtle)">{{r.sub}}</span>
+            </button>
+          </sc-for>
+        </div>
+        <label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Command</label>
+        <input id="cmd" type="text" value="claude --model opus" style="height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font-family: var(--font-mono); font-size: 12px; box-sizing: border-box">
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <label for="name" style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">Task name <span style="font-weight: 400; color: var(--fg-subtle)">optional; the agent updates it itself</span></label>
+        <input id="name" type="text" placeholder="e.g. SIGO-23 implementation" style="height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; box-sizing: border-box">
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">Place</span>
+        <div role="radiogroup" aria-label="Placement" style="height: 34px; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-regular); box-sizing: border-box">
+          <button type="button" role="radio" aria-checked="true" style="flex: 1; border: 0; border-radius: var(--radius-capsule); background: var(--fill-segment-on); color: var(--fg); font: inherit; font-weight: 600">New tab</button>
+          <button type="button" role="radio" aria-checked="false" style="flex: 1; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit">Split right</button>
+          <button type="button" role="radio" aria-checked="false" style="flex: 1; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit">Split below</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 8px; padding: 14px 22px 18px">
+      <span style="flex: 1; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Terminals run in the core and keep running when the window is closed</span>
+      <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Cancel</button>
+      <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600; display: flex; align-items: center; gap: 8px">Create <kbd style="font-family: var(--font-sans); font-size: 11px; opacity: .7">⌘↵</kbd></button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const dark = theme !== 'light';
+    const run = (name, sub, on) => ({
+      name, sub, checked: on ? 'true' : 'false',
+      style: 'height: 52px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 0 12px; border-radius: var(--radius-card); font: inherit; color: var(--fg); text-align: left; border: 0; box-shadow: ' + (on ? '0 0 0 2px var(--accent)' : 'none') + '; background: ' + (on ? 'var(--fill-selected)' : 'var(--fill-regular)') + ';'
+    });
+    const runs = [run('claude', 'Last used', true), run('codex', ''), run('opencode', ''), run('shell', 'zsh')];
+    return {
+      theme, themeClass: dark ? 'sd-dark' : 'sd-light', runs,
+      rootStyle: 'position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "hc": "hc 0.1.22",
+  "complete": false,
+  "cols": 200,
+  "rows": 120,
+  "lines": 2341,
+  "sha256": "5b93c38f1060a3f2e524aa967f9cdc9aed71a2fa3a5bdccf86e0127c974a76f2",
+  "head": [
+    "{} 输入法 frame ✓ 错误： => ✓ => render value src/host.rs:118 await 错误： await => ✓ 输入法 await ✓",
+    "diff 错误： 输入法 42 await 42 const diff src/host.rs:118 warning await render ✓ 42 await frame 42 frame 42 value diff 42 =>",
+    "render diff ✓ diff render",
+    "输入法 输入法 终端 {} 终端 value {} diff => 42",
+    "42 {} const const frame 错误： => warning ✓ await const await 输入法 错误： src/host.rs:118 const 42",
+    "=> => 终端 await 输入法 错误： ✓ ✓ await render ✓ {} 终端 warning => warning ✓ 错误： await value 42 render await 终端 错误： =>",
+    "render frame await {} ✓ 错误： 输入法 错误： 终端 frame {} 终端 const const src/host.rs:118 frame const const render frame await {} 错误： 错误： src/host.rs:118 => {}",
+    "await 终端 错误： 42 终端 src/host.rs:118 warning 终端 const"
+  ],
+  "tail": [
+    "││=> render await 错误： value render 42 => frame value ✓ await diff => await ✓ 42 await const warning await diff value warning render",
+    "value await value 错误： await await {} const render const const src/host.rs:118 render",
+    "输入法 输入法 ✓ ✓ value 错误： warning diff ✓ ✓ {}",
+    "warning 错误： await diff",
+    "错误： const {} render 输入法 warning 输入法 frame 输入法 frame => frame src/host.rs:118 const const 终端",
+    "diff const await await 错误： src/host.rs:118 diff 终端",
+    "[#######################################                     ] 399",
+    " {} · 批 399 · 89717 tokens"
+  ]
+}

@@ -1,0 +1,150 @@
+import type { PendingApproval, TrustedDevice, TrustedDevices } from "@sigo/access/contract";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test, vi } from "vitest";
+
+import { ApprovalBanner, ApprovalPolicySwitch } from "./approval-views.tsx";
+import { DeviceList, NewDeviceBanner } from "./device-views.tsx";
+import { RevokedDevices } from "./revoked-devices.tsx";
+
+const NOW = Date.UTC(2026, 11, 7, 12, 0, 0);
+
+const phone: TrustedDevice = {
+  id: "dev-phone-1",
+  name: "Pixel 8",
+  kind: "phone",
+  addedVia: "account",
+  addedAt: NOW - 60_000,
+  lastActiveAt: NOW - 30_000,
+  online: true,
+  confirmed: false,
+};
+
+const browserDevice: TrustedDevice = {
+  id: "dev-browser-1",
+  name: "Chrome",
+  kind: "browser",
+  addedVia: "account",
+  addedAt: NOW - 86_400_000,
+  lastActiveAt: NOW - 3 * 86_400_000,
+  online: false,
+  confirmed: true,
+};
+
+const approvalRequest: PendingApproval = {
+  deviceId: "dev-tablet-1",
+  name: "iPad Air",
+  kind: "tablet",
+  code: "K7QM-2XFD",
+  expiresAt: NOW + 9 * 60_000,
+};
+
+describe("DeskDevices views", () => {
+  test("NewDeviceBanner triggers confirm and revoke with capsule controls", async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const onRevoke = vi.fn();
+    render(
+      <NewDeviceBanner device={phone} pending={false} onConfirm={onConfirm} onRevoke={onRevoke} />,
+    );
+
+    const banner = screen.getByRole("status");
+    expect(banner).toHaveTextContent(
+      "Pixel 8 just connected to this computer through your account.",
+    );
+    const confirm = screen.getByRole("button", { name: "That's me" });
+    const revoke = screen.getByRole("button", { name: "Not me, revoke" });
+    expect(confirm).toHaveAttribute("data-variant", "ghost");
+    expect(revoke).toHaveAttribute("data-variant", "secondary");
+
+    await user.click(confirm);
+    await user.click(revoke);
+    expect(onConfirm).toHaveBeenCalledWith(phone.id);
+    expect(onRevoke).toHaveBeenCalledWith(phone.id);
+  });
+
+  test("ApprovalBanner shows verification code and uses accent primary action", async () => {
+    const user = userEvent.setup();
+    const onApprove = vi.fn();
+    const onDeny = vi.fn();
+    render(
+      <ApprovalBanner
+        request={approvalRequest}
+        now={NOW}
+        pending={false}
+        onApprove={onApprove}
+        onDeny={onDeny}
+      />,
+    );
+
+    const banner = screen.getByRole("status");
+    expect(banner).toHaveTextContent("iPad Air requests access");
+    expect(banner).toHaveTextContent("K7QM-2XFD");
+    expect(banner).toHaveTextContent("expires in 9 min");
+    const deny = screen.getByRole("button", { name: "Deny" });
+    const approve = screen.getByRole("button", { name: "Approve" });
+    expect(deny).toHaveAttribute("data-variant", "secondary");
+    expect(approve).toHaveAttribute("data-variant", "accent");
+
+    await user.click(deny);
+    await user.click(approve);
+    expect(onDeny).toHaveBeenCalledWith(approvalRequest.deviceId);
+    expect(onApprove).toHaveBeenCalledWith(approvalRequest.deviceId);
+  });
+
+  test("DeviceList renders devices and keeps current browser non-revocable", async () => {
+    const user = userEvent.setup();
+    const onRevoke = vi.fn();
+    const devices: TrustedDevices = {
+      currentDeviceId: browserDevice.id,
+      policy: "trust",
+      devices: [phone, browserDevice],
+      approvals: [],
+    };
+    render(
+      <DeviceList devices={devices} now={NOW} pending={false} failed={false} onRevoke={onRevoke} />,
+    );
+
+    const region = screen.getByRole("region", { name: "Devices that can access this computer" });
+    const phoneRow = screen.getByRole("listitem", { name: "Pixel 8" });
+    const revoke = phoneRow.querySelector("button");
+    expect(region.contains(phoneRow)).toBe(true);
+    expect(revoke).toHaveAttribute("data-variant", "secondary");
+    await user.click(screen.getByRole("button", { name: "Revoke" }));
+    expect(onRevoke).toHaveBeenCalledWith(phone.id);
+
+    const selfRow = screen.getByRole("listitem", { name: "Chrome" });
+    expect(selfRow).toHaveTextContent("This browser");
+    expect(selfRow.querySelector("button")).toBeNull();
+  });
+
+  test("ApprovalPolicySwitch toggles between trust and approve", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <ApprovalPolicySwitch policy="trust" pending={false} failed={false} onChange={onChange} />,
+    );
+
+    const toggle = screen.getByRole("switch", { name: "New-device approval" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    await user.click(toggle);
+    expect(onChange).toHaveBeenCalledWith("approve");
+  });
+
+  test("RevokedDevices renders restore action as secondary capsule", async () => {
+    const user = userEvent.setup();
+    const onRestore = vi.fn();
+    render(
+      <RevokedDevices
+        devices={[{ id: "abcdef1234567890", revokedAt: NOW }]}
+        pending={false}
+        onRestore={onRestore}
+      />,
+    );
+
+    const restore = screen.getByRole("button", { name: "Restore" });
+    expect(restore).toHaveAttribute("data-variant", "secondary");
+    await user.click(restore);
+    expect(onRestore).toHaveBeenCalledWith("abcdef1234567890");
+  });
+});

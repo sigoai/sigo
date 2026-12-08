@@ -1,0 +1,90 @@
+import { expect, test } from "vitest";
+
+import { isRelaySocket, recordsHandshakeHeaders } from "../src/records-handshake.ts";
+
+// When Companion is not managed by Desktop, the page's data channel worker connects directly to its
+// loopback WebSocket (SIGO-289). The Local owner cookie stays in the main process: the main process
+// injects the cookie and the Origin recognized by Companion during the handshake, only for handshakes
+// from the workbench to the current Companion data channel.
+
+const owner = { cookie: "sigo_local=abc", origin: new URL("http://127.0.0.1:4100") };
+const page = {
+  Origin: "sigo-local://workbench",
+  "Sec-WebSocket-Protocol": "sigo.terminal-records.v1",
+};
+
+test("工作台发往当前 Companion 数据通道的握手：补上本机主人 cookie 与 Companion 的 Origin，其余头原样", () => {
+  expect(
+    recordsHandshakeHeaders(
+      {
+        url: "ws://127.0.0.1:4100/api/terminal/records",
+        requestHeaders: { ...page, Cookie: "x=1" },
+      },
+      owner,
+    ),
+  ).toEqual({
+    Origin: "http://127.0.0.1:4100",
+    Cookie: "sigo_local=abc",
+    "Sec-WebSocket-Protocol": "sigo.terminal-records.v1",
+  });
+});
+
+test("别的端口、别的路径、带查询或账号、不是工作台发起的：不补，交给调用方拒绝", () => {
+  for (const [url, headers] of [
+    ["ws://127.0.0.1:4101/api/terminal/records", page],
+    ["ws://127.0.0.1:4100/api/terminal/other", page],
+    ["ws://127.0.0.1:4100/api/terminal/records?proof=x", page],
+    ["ws://user@127.0.0.1:4100/api/terminal/records", page],
+    ["ws://localhost:4100/api/terminal/records", page],
+    ["ws://127.0.0.1:4100/api/terminal/records", { Origin: "http://evil.example" }],
+    ["ws://127.0.0.1:4100/api/terminal/records", {}],
+  ] as const)
+    expect(recordsHandshakeHeaders({ url, requestHeaders: headers }, owner)).toBeUndefined();
+});
+
+test("workbench handshake to the Files channel injects local owner cookie and Companion Origin", () => {
+  expect(
+    recordsHandshakeHeaders(
+      {
+        url: "ws://127.0.0.1:4100/api/files/channel",
+        requestHeaders: {
+          Origin: "sigo-local://workbench",
+          "Sec-WebSocket-Protocol": "sigo.files.v1",
+          Cookie: "stale=1",
+        },
+      },
+      owner,
+    ),
+  ).toEqual({
+    Origin: "http://127.0.0.1:4100",
+    Cookie: "sigo_local=abc",
+    "Sec-WebSocket-Protocol": "sigo.files.v1",
+  });
+});
+
+const relay = new URL("http://127.0.0.1:4200");
+const environment = "0b5c1f2e-6a4d-4c8b-9e2f-1a2b3c4d5e6f";
+
+test("a browser socket to the discovered loopback Relay passes the guard", () => {
+  expect(isRelaySocket(`ws://127.0.0.1:4200/v1/environments/${environment}/browser`, relay)).toBe(
+    true,
+  );
+});
+
+test("other loopback sockets stay blocked even on the Relay origin", () => {
+  for (const url of [
+    `ws://127.0.0.1:4100/v1/environments/${environment}/browser`,
+    `ws://127.0.0.1:4200/v1/environments/${environment}/companion`,
+    `ws://127.0.0.1:4200/v1/environments/${environment}/tunnel/${environment}`,
+    `ws://127.0.0.1:4200/v1/environments/not-an-id/browser`,
+    `ws://127.0.0.1:4200/v1/environments/${environment}/browser?x=1`,
+    "ws://127.0.0.1:4200/api/terminal/records",
+  ])
+    expect(isRelaySocket(url, relay)).toBe(false);
+});
+
+test("nothing passes without a discovered loopback Relay", () => {
+  const url = `ws://127.0.0.1:4200/v1/environments/${environment}/browser`;
+  expect(isRelaySocket(url, undefined)).toBe(false);
+  expect(isRelaySocket(url, new URL("https://relay.sigo.sh"))).toBe(false);
+});

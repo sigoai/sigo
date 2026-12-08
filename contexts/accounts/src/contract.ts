@@ -1,0 +1,461 @@
+import { readRelayOrigin } from "@sigo/relay/contract";
+import { z } from "zod";
+
+/** Mount path for better-auth; OAuth callbacks live at `${ACCOUNT_AUTH_PATH}/callback/<provider>`. */
+export const ACCOUNT_AUTH_PATH = "/api/auth";
+export const SERVICE_METADATA_PATH = "/.well-known/sigo";
+/** Web starts sign-in via top-level navigation so cross-origin fetch does not lose the OAuth state cookie. */
+export const WEB_SIGN_IN_PATH = "/v1/web/sign-in";
+/** After sign-in completes, the service returns a one-time handoff token in the Web URL fragment (`#handoff=`). */
+export const WEB_HANDOFF_PATH = "/v1/web/handoff";
+/** Version 2 adds the required `relay` origin (ADR-0040); version 1 documents are not supported. */
+export const SERVICE_METADATA_VERSION = 2;
+/** Query parameter at Web sign-in start: page origin to return to after sign-in (used by local workbench pages; defaults to SIGO_WEB_ORIGIN). */
+export const WEB_SIGN_IN_ORIGIN_PARAM = "origin";
+
+/**
+ * Loopback origin (RFC 8252 §7.3): `http://127.0.0.1` or `http://localhost` on any port. Local workbench pages are hosted
+ * by Companion on a loopback port (ADR-0014) that may vary per run, so validate by host without pinning a port. Accepts only canonical origin strings.
+ */
+export function isLoopbackOrigin(origin: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  return (
+    url.protocol === "http:" &&
+    (url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
+    url.origin === origin
+  );
+}
+
+/** Browser origins accepted by the service: the configured Web origin (SIGO_WEB_ORIGIN) or loopback origins (local workbench pages). */
+export function isAllowedWebOrigin(webOrigin: string, origin: string | null | undefined): boolean {
+  return typeof origin === "string" && (origin === webOrigin || isLoopbackOrigin(origin));
+}
+
+export const accountProviderSchema: z.ZodEnum<{
+  github: "github";
+  google: "google";
+  apple: "apple";
+}> = z.enum(["github", "google", "apple"]);
+export type AccountProvider = z.infer<typeof accountProviderSchema>;
+
+/** `/.well-known/sigo`: clients use this to confirm a service URL is usable, list sign-in providers, and locate JWKS. */
+export const serviceMetadataSchema: z.ZodObject<{
+  service: z.ZodLiteral<"sigo">;
+  version: z.ZodNumber;
+  providers: z.ZodArray<typeof accountProviderSchema>;
+  jwks: z.ZodURL;
+  web: z.ZodURL;
+  relay: z.ZodURL;
+}> = z.object({
+  service: z.literal("sigo"),
+  version: z.number().int().positive(),
+  providers: z.array(accountProviderSchema),
+  jwks: z.url(),
+  /** Web origin allowed to sign in to the service (SIGO_WEB_ORIGIN): used exclusively for CORS and the device code verification page. */
+  web: z.url(),
+  /**
+   * Relay origin for Environment WebSockets and the Live Preview proxy (ADR-0040). The official Service uses a separate
+   * origin; a self-hosted Service sets it to its own origin. Clients build every transport URL from this value, so it
+   * must be a bare origin accepted by `readRelayOrigin` (https, or http://127.0.0.1 for local development).
+   */
+  relay: z.url().refine((value) => readRelayOrigin(value)?.origin === value),
+});
+export type ServiceMetadata = z.infer<typeof serviceMetadataSchema>;
+
+/** Evaluation result for `/.well-known/sigo` when switching services; clients translate failure reasons into UI copy. */
+export type ServiceCheck =
+  | { ok: true; metadata: ServiceMetadata }
+  /** Not a Sigo service (404, webpage, or unrelated JSON). */
+  | { ok: false; reason: "not_sigo" }
+  /** Service is newer than the client and metadata version is unrecognized. */
+  | { ok: false; reason: "unsupported_version" }
+  /** Service-declared origin (SIGO_SERVICE_ORIGIN) differs from the entered URL: token verification and sign-in callbacks would fail. */
+  | { ok: false; reason: "origin_mismatch"; declared: string }
+  /** Service only allows sign-in from a different Web origin (SIGO_WEB_ORIGIN). */
+  | { ok: false; reason: "web_not_allowed"; web: string }
+  /** Service has no sign-in providers configured (missing OAuth credentials). */
+  | { ok: false; reason: "no_providers" };
+
+/**
+ * Checks whether `service` metadata allows switching to it. `webOrigin` is the current page's origin; mobile and desktop do not use CORS and omit it.
+ * Metadata is external input, so this also validates it against the schema.
+ */
+export function checkServiceMetadata(
+  service: URL,
+  body: unknown,
+  webOrigin?: string,
+): ServiceCheck {
+  const version = z.object({ service: z.literal("sigo"), version: z.number() }).safeParse(body);
+  if (!version.success) return { ok: false, reason: "not_sigo" };
+  if (version.data.version !== SERVICE_METADATA_VERSION)
+    return { ok: false, reason: "unsupported_version" };
+  const parsed = serviceMetadataSchema.safeParse(body);
+  if (!parsed.success) return { ok: false, reason: "not_sigo" };
+  const metadata = parsed.data;
+  const declared = new URL(metadata.jwks).origin;
+  if (declared !== service.origin) return { ok: false, reason: "origin_mismatch", declared };
+  // Local workbench pages run on a loopback origin: the service always accepts loopback origins regardless of its registered Web origin.
+  if (webOrigin !== undefined && !isAllowedWebOrigin(new URL(metadata.web).origin, webOrigin))
+    return { ok: false, reason: "web_not_allowed", web: new URL(metadata.web).origin };
+  if (metadata.providers.length === 0) return { ok: false, reason: "no_providers" };
+  return { ok: true, metadata };
+}
+
+/** Subset of `GET /api/auth/get-session` used by clients; returns null when signed out or expired. */
+export const accountSessionSchema: z.ZodNullable<
+  z.ZodObject<{
+    user: z.ZodObject<{ id: z.ZodString; name: z.ZodString; email: z.ZodString }>;
+    session: z.ZodObject<{ expiresAt: z.ZodCoercedDate }>;
+  }>
+> = z
+  .object({
+    user: z.object({ id: z.string(), name: z.string(), email: z.string() }),
+    session: z.object({ expiresAt: z.coerce.date() }),
+  })
+  .nullable();
+export type AccountSession = z.infer<typeof accountSessionSchema>;
+
+/** Sign-in result carried in the URL fragment when Web returns to the home page. */
+export type WebHandoff = { kind: "token"; token: string } | { kind: "error" };
+
+export function readWebHandoff(hash: string): WebHandoff | undefined {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const token = params.get("handoff");
+  if (token && /^[A-Za-z0-9_-]{16,128}$/.test(token)) return { kind: "token", token };
+  if (params.has("handoff") || params.has("error")) return { kind: "error" };
+}
+
+// ---- Mobile sign-in (@better-auth/expo): signs in via system browser, and the service hands the session back to the app via `sigo://` deep link. ----
+
+/** Deep-link scheme of the mobile app (`scheme` in apps/mobile/app.json). */
+export const MOBILE_SCHEME = "sigo";
+/**
+ * App origin: expoClient sends this in the `expo-origin` header to the account service (trusted origin; sign-in landing must stay under it),
+ * and also sends it as the WebSocket Origin when opening Relay tunnels. Web pages cannot spoof this origin.
+ */
+export const MOBILE_APP_ORIGIN: string = `${MOBILE_SCHEME}://`;
+
+// ---- "Add phone": one-time account sign-in handoff token embedded in a QR code. ----
+
+/**
+ * Paths under better-auth (prefixed with ACCOUNT_AUTH_PATH): desktop uses its Bearer session to `issue` a 5-minute one-time token,
+ * phone `redeem`s it for a new session on the same account (Set-Cookie + set-auth-token), and desktop `cancel`s it when closing the QR code.
+ */
+export const ADD_DEVICE_LOGIN_PATH = "/add-device-login";
+export const ADD_DEVICE_LOGIN_LIFETIME_MS: number = 5 * 60 * 1000;
+
+/** Sign-in handoff token: base64url of 32 random bytes. */
+export const addDeviceLoginTokenSchema: z.ZodString = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
+/** Response from `issue`: token and expiration timestamp in milliseconds. */
+export const addDeviceLoginSchema: z.ZodObject<{
+  token: z.ZodString;
+  expiresAt: z.ZodNumber;
+}> = z.object({ token: addDeviceLoginTokenSchema, expiresAt: z.number().int() });
+export type AddDeviceLogin = z.infer<typeof addDeviceLoginSchema>;
+
+// ---- Device code sign-in (RFC 8628): `sigo login` displays a short code in the terminal and the user approves it on the Web confirmation page. ----
+
+/** client_id used by `sigo login` when requesting a device code; the service accepts only this value. */
+export const DEVICE_CLIENT_ID = "sigo-cli";
+export const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
+/** Query parameter for the Web confirmation page: the service issues verification_uri_complete as `${Web}/device?service=...&user_code=...`. */
+export const DEVICE_USER_CODE_PARAM = "user_code";
+
+/** Response from `POST /api/auth/device/code` (RFC 8628 §3.2). */
+export const deviceCodeSchema: z.ZodObject<{
+  device_code: z.ZodString;
+  user_code: z.ZodString;
+  verification_uri: z.ZodURL;
+  verification_uri_complete: z.ZodURL;
+  expires_in: z.ZodNumber;
+  interval: z.ZodNumber;
+}> = z.object({
+  device_code: z.string().min(1),
+  user_code: z.string().min(1),
+  verification_uri: z.url(),
+  verification_uri_complete: z.url(),
+  expires_in: z.number().int().positive(),
+  interval: z.number().int().positive(),
+});
+export type DeviceCode = z.infer<typeof deviceCodeSchema>;
+
+/** Success response from `POST /api/auth/device/token`: in standalone mode access_token is a Bearer session token. */
+export const deviceTokenSchema: z.ZodObject<{
+  access_token: z.ZodString;
+  token_type: z.ZodLiteral<"Bearer">;
+}> = z.object({ access_token: z.string().min(1), token_type: z.literal("Bearer") });
+
+/** Error response from `POST /api/auth/device/token` (RFC 8628 §3.5); unknown error codes are treated as failures. */
+export const deviceTokenErrorSchema: z.ZodObject<{ error: z.ZodString }> = z.object({
+  error: z.string(),
+});
+
+/** Response from `GET /api/auth/device?user_code=`: current status of the short code, showing client_id to the claiming account. */
+export const deviceReviewSchema: z.ZodObject<{
+  status: z.ZodEnum<{ pending: "pending"; approved: "approved"; denied: "denied" }>;
+  client_id: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  status: z.enum(["pending", "approved", "denied"]),
+  client_id: z.string().optional(),
+});
+export type DeviceReview = z.infer<typeof deviceReviewSchema>;
+
+/** Short code is displayed as `XXXX-XXXX` in terminals; Web input accepts spaces, hyphens, and lowercase. */
+export function formatUserCode(code: string): string {
+  return code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+}
+
+export function normalizeUserCode(input: string): string | undefined {
+  const code = input.replace(/[\s-]/g, "").toUpperCase();
+  return /^[A-Z0-9]{8}$/.test(code) ? code : undefined;
+}
+
+/** Failure response body from better-auth endpoints: stable error `code` (`message` copy is not used for branching). */
+export const authErrorSchema: z.ZodObject<{ code: z.ZodString }> = z.object({ code: z.string() });
+
+/**
+ * Account deletion (`POST ${ACCOUNT_AUTH_PATH}/delete-user`) requires a session issued within one day;
+ * returns 400 with this code when stale so the client prompts the user to sign in again before deleting.
+ */
+export const STALE_SESSION_CODE = "SESSION_EXPIRED";
+
+// ---- Sign in with Apple: Web uses form_post callback; iOS native sends identityToken and authorization code to the service. ----
+
+/**
+ * iOS native Apple sign-in: `POST ${ACCOUNT_AUTH_PATH}${APPLE_NATIVE_SIGN_IN_PATH}`. The service exchanges the authorization code for a refresh token
+ * (revoked on account deletion), then creates a session via better-auth's idToken sign-in; response matches the idToken branch of `/sign-in/social`.
+ */
+export const APPLE_NATIVE_SIGN_IN_PATH = "/apple/native-sign-in";
+
+export const appleNativeSignInSchema: z.ZodObject<{
+  identityToken: z.ZodString;
+  nonce: z.ZodString;
+  authorizationCode: z.ZodString;
+  givenName: z.ZodOptional<z.ZodString>;
+  familyName: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  identityToken: z.string().min(1).max(8192),
+  /** Raw nonce generated by the app; Apple receives its SHA-256 digest. */
+  nonce: z.string().min(16).max(128),
+  authorizationCode: z.string().min(1).max(1024),
+  // Apple provides the user's name only on first authorization and omits it from identityToken.
+  givenName: z.string().max(128).optional(),
+  familyName: z.string().max(128).optional(),
+});
+export type AppleNativeSignIn = z.infer<typeof appleNativeSignInSchema>;
+
+/**
+ * Revoking Apple tokens failed before account deletion (e.g. Apple temporarily unavailable): 503 with this code; account remains intact and client prompts to retry later.
+ */
+export const APPLE_REVOKE_FAILED_CODE = "APPLE_REVOKE_FAILED";
+
+/** `GET /api/auth/token` (Bearer session): signs an account JWT (15 min) that Relay checks to admit browser tunnels. */
+export const accountTokenSchema: z.ZodObject<{ token: z.ZodString }> = z.object({
+  token: z.string().max(4096),
+});
+
+// ---- Desktop sign-in (@better-auth/electron): signs in via system browser, returns authorization code via deep link, and desktop main process swaps PKCE verifier for a session. ----
+
+/** Desktop app client_id in the electron plugin. */
+export const DESKTOP_CLIENT_ID = "sigo-desktop";
+/** Deep-link protocol registered by desktop (reverse-domain format required by the electron plugin). */
+export const DESKTOP_PROTOCOL = "sh.sigo.desktop";
+/** Address the system browser redirects back to after sign-in; authorization code is placed in fragment `#token=` so it stays out of server logs. */
+export const DESKTOP_CALLBACK_URL: string = `${DESKTOP_PROTOCOL}:/auth/callback`;
+/** Desktop workbench protocol: renderer pages are served under `sigo-local://workbench/` (standard secure scheme registered by Electron). */
+export const DESKTOP_WORKBENCH_SCHEME = "sigo-local";
+export const DESKTOP_WORKBENCH_HOST = "workbench";
+/**
+ * WebSocket Origin when the desktop workbench renderer opens another environment under the account through Relay (SIGO-167, symmetric with `sigo://` on mobile):
+ * webpages cannot produce this origin. Relay accepts only this exact canonical string rather than matching by scheme prefix.
+ */
+export const DESKTOP_WORKBENCH_ORIGIN: string = `${DESKTOP_WORKBENCH_SCHEME}://${DESKTOP_WORKBENCH_HOST}`;
+/** Desktop opens `${DESKTOP_SIGN_IN_PATH}?state=&code_challenge=` (redirecting to Web `/login` to choose a provider) or `${DESKTOP_SIGN_IN_PATH}/<provider>?state=&code_challenge=` in the system browser to begin sign-in. */
+export const DESKTOP_SIGN_IN_PATH = "/v1/desktop/sign-in";
+/** Query parameters passed to Web `/login` when choosing a provider for Desktop sign-in. */
+export const DESKTOP_SIGN_IN_STATE_PARAM = "desktop_state";
+export const DESKTOP_SIGN_IN_CHALLENGE_PARAM = "code_challenge";
+/** Handoff page after OAuth callback: reads the authorization code written by the electron plugin on the service origin and deep-links to desktop. */
+export const DESKTOP_HANDOFF_PATH = "/v1/desktop/handoff";
+/** Desktop swaps authorization code + verifier for a session: `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_TOKEN_PATH}`. */
+export const DESKTOP_TOKEN_PATH = "/electron/token";
+
+/** state and code_challenge: base64url, sized to cover PKCE's 43-char challenge. */
+export const desktopSignInParamSchema: z.ZodString = z.string().regex(/^[A-Za-z0-9_-]{8,128}$/);
+
+/** Success response from `POST /api/auth/electron/token`: token is a Bearer session token. */
+export const desktopTokenSchema: z.ZodObject<{
+  token: z.ZodString;
+  user: z.ZodObject<{ id: z.ZodString; name: z.ZodString; email: z.ZodString }>;
+}> = z.object({
+  token: z.string().min(1),
+  user: z.object({ id: z.string(), name: z.string(), email: z.string() }),
+});
+
+/** Result returned via deep link: authorization code with initial state (and chosen provider when available), or sign-in failure. */
+export type DesktopHandoff =
+  | { kind: "code"; code: string; state: string; provider?: AccountProvider }
+  | { kind: "error" };
+
+const desktopHandoffTokenSchema = z.object({
+  identifier: z.string().regex(/^[A-Za-z0-9]{16,128}$/),
+  state: desktopSignInParamSchema,
+});
+
+/**
+ * Parses deep link `sh.sigo.desktop:/auth/callback#token=<base64url(JSON{identifier,state})>`;
+ * returns undefined if the link is not a desktop callback URL, and treats any malformed format as a failure.
+ */
+export function readDesktopHandoff(link: string): DesktopHandoff | undefined {
+  const hashAt = link.indexOf("#");
+  const base = hashAt < 0 ? link : link.slice(0, hashAt);
+  if (base !== DESKTOP_CALLBACK_URL) return;
+  const params = new URLSearchParams(hashAt < 0 ? "" : link.slice(hashAt + 1));
+  const token = params.get("token");
+  if (!token) return { kind: "error" };
+  let decoded: unknown;
+  try {
+    const base64 = token.replace(/-/g, "+").replace(/_/g, "/");
+    decoded = JSON.parse(
+      new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))),
+    );
+  } catch {
+    return { kind: "error" };
+  }
+  const parsed = desktopHandoffTokenSchema.safeParse(decoded);
+  if (!parsed.success) return { kind: "error" };
+  const provider = accountProviderSchema.safeParse(params.get("provider"));
+  return {
+    kind: "code",
+    code: parsed.data.identifier,
+    state: parsed.data.state,
+    ...(provider.success && { provider: provider.data }),
+  };
+}
+
+/** Sign-in failure reason returned to the Desktop renderer over IPC. */
+export const desktopSignInFailureSchema: z.ZodEnum<{
+  sign_in_failed: "sign_in_failed";
+  service_unreachable: "service_unreachable";
+}> = z.enum(["sign_in_failed", "service_unreachable"]);
+export type DesktopSignInFailure = z.infer<typeof desktopSignInFailureSchema>;
+
+/** Desktop account state exposed by the main process over IPC; contains no credentials. */
+export type DesktopAccountState =
+  | { kind: "unavailable" }
+  | {
+      kind: "signed_out";
+      /** Hostname of the Account Service ("Server"). */
+      server: string;
+      /** Whether this service is the default/official server. */
+      official: boolean;
+      providers: AccountProvider[];
+      failed?: DesktopSignInFailure | undefined;
+      /** Account on this Service already linked to this Computer (`sigo login` or prior desktop sign-in), even without a desktop Account session. */
+      linked?: { server: string; accountName?: string | undefined } | undefined;
+    }
+  | {
+      kind: "signing_in";
+      /** Hostname of the Account Service ("Server"). */
+      server: string;
+      /** Whether this service is the default/official server. */
+      official: boolean;
+      /** Provider chosen upfront, if any; omitted when chosen on the login page in the system browser (decision 0080). */
+      provider?: AccountProvider | undefined;
+    }
+  | {
+      kind: "signed_in";
+      account: { name: string; email: string };
+      /** Sign-in provider; absent for sessions saved before upgrade or chosen in the system browser. */
+      provider?: AccountProvider | undefined;
+      /** Hostname of the Account Service ("Server"). */
+      server: string;
+      /** Whether this service is the default/official server. */
+      official: boolean;
+      link: "linked" | "quota_reached" | "environment_taken" | "failed";
+      quota?: number | undefined;
+    };
+
+/** Schema for Desktop account state exposed over IPC (validated as external input in the renderer). */
+export const desktopAccountSchema: z.ZodType<DesktopAccountState> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("unavailable") }),
+  z.object({
+    kind: z.literal("signed_out"),
+    server: z.string(),
+    official: z.boolean(),
+    providers: z.array(accountProviderSchema),
+    failed: desktopSignInFailureSchema.optional(),
+    linked: z
+      .object({
+        server: z.string(),
+        accountName: z.string().optional(),
+      })
+      .optional(),
+  }),
+  z.object({
+    kind: z.literal("signing_in"),
+    server: z.string(),
+    official: z.boolean(),
+    provider: accountProviderSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal("signed_in"),
+    account: z.object({ name: z.string(), email: z.string() }),
+    provider: accountProviderSchema.optional(),
+    server: z.string(),
+    official: z.boolean(),
+    link: z.enum(["linked", "quota_reached", "environment_taken", "failed"]),
+    quota: z.number().int().positive().optional(),
+  }),
+]);
+
+/** Structured result returned over IPC when validating and switching the Desktop Account Service. */
+export type DesktopServiceResult =
+  | { ok: true; server: string; official: boolean; changed: boolean }
+  | { ok: false; reason: "signed_in" }
+  | { ok: false; reason: "no_official" }
+  | { ok: false; reason: "invalid_address" }
+  | { ok: false; reason: "unreachable" }
+  | { ok: false; reason: "not_sigo" }
+  | { ok: false; reason: "unsupported_version" }
+  | { ok: false; reason: "origin_mismatch"; declared: string }
+  | { ok: false; reason: "web_not_allowed"; web: string }
+  | { ok: false; reason: "no_providers" };
+
+/** Schema for main-process `account-set-service` IPC results (validated as external input in the renderer). */
+export const desktopServiceResultSchema: z.ZodType<DesktopServiceResult> = z.discriminatedUnion(
+  "ok",
+  [
+    z.object({
+      ok: z.literal(true),
+      server: z.string(),
+      official: z.boolean(),
+      changed: z.boolean(),
+    }),
+    z.discriminatedUnion("reason", [
+      z.object({ ok: z.literal(false), reason: z.literal("signed_in") }),
+      z.object({ ok: z.literal(false), reason: z.literal("no_official") }),
+      z.object({ ok: z.literal(false), reason: z.literal("invalid_address") }),
+      z.object({ ok: z.literal(false), reason: z.literal("unreachable") }),
+      z.object({ ok: z.literal(false), reason: z.literal("not_sigo") }),
+      z.object({ ok: z.literal(false), reason: z.literal("unsupported_version") }),
+      z.object({
+        ok: z.literal(false),
+        reason: z.literal("origin_mismatch"),
+        declared: z.string(),
+      }),
+      z.object({
+        ok: z.literal(false),
+        reason: z.literal("web_not_allowed"),
+        web: z.string(),
+      }),
+      z.object({ ok: z.literal(false), reason: z.literal("no_providers") }),
+    ]),
+  ],
+);

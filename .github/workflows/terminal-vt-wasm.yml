@@ -1,0 +1,92 @@
+name: Terminal VT wasm
+# Wasm build of libghostty-vt (ADR-0028): builds on both Linux and macOS from the pinned Ghostty commit,
+# search and kitty graphics patches, and packages/terminal-vt/zig/sigo_vt.zig, verifying sha256 against wasm.json in CI
+# (mismatches fail fast as non-reproducible). Manual dispatch with a release tag (e.g. terminal-vt-v0.1.0)
+# publishes the artifact to a matching GitHub Release for local builds without Zig.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release tag (leave empty to verify reproducibility and upload artifacts only)"
+        required: false
+  pull_request:
+    paths:
+      - "packages/terminal-vt/zig/**"
+      - "packages/terminal-vt/scripts/**"
+      - "packages/terminal-vt/ghostty.json"
+      - "packages/terminal-vt/wasm.json"
+      - "patches/ghostty-search-case-sensitive.patch"
+      - "patches/ghostty-wasm-kitty-graphics.patch"
+      - "patches/ghostty-wasm-output-cwd.patch"
+      - ".github/workflows/terminal-vt-wasm.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/terminal-vt/zig/**"
+      - "packages/terminal-vt/scripts/**"
+      - "packages/terminal-vt/ghostty.json"
+      - "packages/terminal-vt/wasm.json"
+      - "patches/ghostty-search-case-sensitive.patch"
+      - "patches/ghostty-wasm-kitty-graphics.patch"
+      - "patches/ghostty-wasm-output-cwd.patch"
+      - ".github/workflows/terminal-vt-wasm.yml"
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+      - run: pnpm install --frozen-lockfile --filter @sigo/terminal-vt...
+      - name: Build wasm, verify sha256, and stage release asset
+        working-directory: packages/terminal-vt
+        shell: bash
+        env:
+          CI: "true"
+        run: |
+          pnpm exec tsdown
+          node scripts/build.ts --asset "$GITHUB_WORKSPACE/wasm-assets" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Run VT engine unit tests (Node loading the built wasm)
+        working-directory: packages/terminal-vt
+        run: pnpm exec vitest run
+        env:
+          CI: "true"
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: terminal-vt-wasm
+          path: wasm-assets/
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release != ''
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: terminal-vt-wasm
+          path: assets
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          (cd assets && sha256sum ghostty-vt.wasm | tee SHA256SUMS)
+          gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$RELEASE" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$RELEASE" --notes "Wasm build of libghostty-vt (ADR-0028). See SHA256SUMS for checksums matching packages/terminal-vt/wasm.json."
+          gh release upload "$RELEASE" assets/* --repo "$GITHUB_REPOSITORY" --clobber

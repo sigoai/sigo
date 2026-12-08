@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo · Empty workbench</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" bots="signedOut" panes="{{panes}}" work-empty="{{workEmpty}}" hint-size="100%,900px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["noTerminals","noCore"],"default":"noTerminals"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Decision 0080: there is no welcome page. The first launch opens the workbench like every later launch, signed out, and an empty work area explains what is missing in place.
+    const kind = this.props.kind ?? 'noTerminals';
+    const workEmpty = kind === 'noCore'
+      ? {
+          title: 'herdr-core not found',
+          detail: 'Sigo looks for the default core at ~/.local/state/herdr/core.sock. Start herdr-core, or choose another core in Settings.',
+          primary: 'Find again',
+          secondary: 'Choose core in Settings'
+        }
+      : {
+          title: 'No terminals yet',
+          detail: 'Terminals run on this computer and keep running when you close Sigo.',
+          primary: 'New terminal'
+        };
+    return { theme: this.props.theme ?? 'dark', panes: [], workEmpty };
+  }
+}
+</script>
+</body>
+</html>

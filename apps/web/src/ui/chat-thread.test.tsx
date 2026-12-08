@@ -1,0 +1,128 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
+
+import { ChatThread, type ChatEntry } from "./chat-thread.tsx";
+
+const ENTRIES: readonly ChatEntry[] = [
+  { kind: "separator", id: "s", label: "New conversation", time: "10:12" },
+  { kind: "user", id: "u", text: "Wrap up SIGO-13" },
+  { kind: "agent", id: "a", spans: ["Merged ", { code: "5a993123" }, "."] },
+  {
+    kind: "tools",
+    id: "t",
+    tools: [
+      {
+        id: "c",
+        kind: "command",
+        label: "pnpm check",
+        summary: "412 passed",
+        done: true,
+        detail: "lint ✓",
+      },
+      { id: "k", kind: "thinking", label: "Thinking · 12 s" },
+    ],
+  },
+  {
+    kind: "checklist",
+    id: "l",
+    title: "Sub-tickets:",
+    items: [{ id: "SIGO-19", label: "mobile forms" }],
+  },
+];
+
+function renderThread(overrides: Partial<Parameters<typeof ChatThread>[0]> = {}) {
+  const handlers = { onSend: vi.fn(), onKey: vi.fn(), onTerminal: vi.fn() };
+  render(<ChatThread entries={ENTRIES} {...handlers} {...overrides} />);
+  return handlers;
+}
+
+describe("ChatThread", () => {
+  test("renders messages, separator, inline code, tool rows, and checklist; uses surface-card when not bare", () => {
+    renderThread();
+    const root = document.querySelector('[data-slot="chat-thread"]');
+    expect(root).toHaveClass("bg-surface-card");
+    expect(screen.getByRole("separator", { name: "New conversation" })).toHaveTextContent(
+      "New conversation · 10:12",
+    );
+    expect(screen.getByText("Wrap up SIGO-13")).toHaveClass("rounded-bubble", "bg-fill-regular");
+    const inlineCode = screen.getByText("5a993123");
+    expect(inlineCode.tagName).toBe("CODE");
+    expect(inlineCode).toHaveClass("rounded-inner", "bg-fill-regular", "text-accent");
+    expect(screen.getByRole("listitem")).toHaveTextContent("SIGO-19mobile forms");
+    expect(screen.queryByRole("region", { name: "Waiting for reply" })).toBeNull();
+  });
+
+  test("renders floating single-line capsule composer with circular primary send button and no attach or mic controls", () => {
+    renderThread();
+    const input = screen.getByRole("textbox", { name: "Message claude" });
+    expect(input).toHaveAttribute("rows", "1");
+    const capsule = input.closest('[data-slot="chat-composer-capsule"]');
+    expect(capsule).toHaveClass("min-h-11", "rounded-capsule", "bg-surface-popover", "shadow-rest");
+    const sendButton = screen.getByRole("button", { name: "Send" });
+    expect(sendButton).toHaveClass(
+      "size-9",
+      "rounded-capsule",
+      "bg-fill-primary",
+      "text-fg-on-primary",
+    );
+    expect(screen.queryByRole("button", { name: /attach/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /speak|mic|voice/i })).toBeNull();
+  });
+
+  test("omits surface-card when bare", () => {
+    renderThread({ bare: true });
+    expect(document.querySelector('[data-slot="chat-thread"]')).not.toHaveClass("bg-surface-card");
+  });
+
+  test("tool row starts collapsed and reveals details when clicked", () => {
+    renderThread();
+    const row = screen.getByRole("button", { name: /pnpm check/ });
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(row).toHaveAccessibleName(/done/i);
+    expect(screen.queryByText("lint ✓")).toBeNull();
+    fireEvent.click(row);
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("lint ✓")).toBeInTheDocument();
+  });
+
+  test("pins request card above composer and wires keys and Handle in terminal", () => {
+    const { onKey, onTerminal } = renderThread({
+      request: { waitedSince: 0, now: 4 * 60_000, question: "Advance to done?", others: 0 },
+    });
+    const card = screen.getByRole("region", { name: "Waiting for reply" });
+    const input = screen.getByRole("textbox", { name: "Message claude" });
+    expect(card.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send Esc" }));
+    expect(onKey).toHaveBeenCalledWith("escape");
+    fireEvent.click(screen.getByRole("button", { name: "Handle in terminal" }));
+    expect(onTerminal).toHaveBeenCalledOnce();
+  });
+
+  test("Enter sends trimmed text and clears; Shift+Enter, IME composition, and blank input do not send", () => {
+    const { onSend } = renderThread();
+    const input = screen.getByRole("textbox", { name: "Message claude" });
+    expect(input).toHaveAttribute("placeholder", "Message claude; sending takes control");
+
+    // Empty draft does not send on click or Enter.
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "  run check  " } });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(onSend).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("run check");
+    expect(input).toHaveValue("");
+
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSend).toHaveBeenCalledOnce();
+
+    fireEvent.change(input, { target: { value: "again" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSend).toHaveBeenLastCalledWith("again");
+  });
+});

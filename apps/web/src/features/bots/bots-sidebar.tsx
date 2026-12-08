@@ -1,0 +1,273 @@
+import { formatBotRelativeTime, partitionSidebarBots, type BotSummary } from "@sigo/bots/contract";
+import { Link } from "@tanstack/react-router";
+import { Pause, Plus } from "lucide-react";
+import { useState } from "react";
+
+import {
+  BotAvatar,
+  cn,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+  UnreadTitle,
+  type SplitSidebarSection,
+} from "../../ui/index.ts";
+import { useSettingsLink } from "../settings/use-settings-link.ts";
+import { useNow } from "../workbench/use-now.ts";
+import { botLink } from "./bot-links.ts";
+import type { EnvironmentBotPresenceMeta } from "./bots-api.ts";
+
+function BotRow({
+  bot,
+  selected,
+  now,
+  presence,
+}: {
+  bot: BotSummary;
+  selected: boolean;
+  now: number;
+  presence?: EnvironmentBotPresenceMeta | undefined;
+}) {
+  const isQuotaExhausted =
+    bot.status === "quota_exhausted" ||
+    Boolean(bot.runtime === "cloud" && presence?.quotaExhausted);
+  const isLocalOffline = bot.runtime === "local" && Boolean(presence?.offline) && !isQuotaExhausted;
+  const isPaused = bot.status === "paused" || isQuotaExhausted;
+  const isMuted = isPaused || isLocalOffline;
+  const unread = bot.unread && !selected;
+  const computerName = presence?.computerName || "Computer";
+  const queuedCount = presence?.queuedCount ?? 0;
+  const tooltip = isQuotaExhausted
+    ? "Paused · cloud time used up"
+    : isLocalOffline
+      ? queuedCount > 0
+        ? `${computerName} offline · ${queuedCount} queued`
+        : `${computerName} offline`
+      : bot.lastMessagePreview || (isPaused ? "Paused" : "Ready");
+  const timeLabel = formatBotRelativeTime(bot.lastActivityAt, now);
+
+  return (
+    <Link
+      {...botLink(bot.environmentId, bot.id)}
+      data-slot="bot-row"
+      data-bot-id={bot.id}
+      data-status={isQuotaExhausted ? "quota_exhausted" : isLocalOffline ? "offline" : bot.status}
+      data-unread={unread ? "true" : "false"}
+      aria-current={selected ? "page" : undefined}
+      aria-label={`${bot.name}${isQuotaExhausted ? ", paused, cloud time used up" : isLocalOffline ? `, ${computerName} offline` : isPaused ? ", paused" : ""}${unread ? ", unread" : ""}`}
+      aria-description={tooltip}
+      title={tooltip}
+      className={cn(
+        "flex h-8.5 items-center gap-2.5 rounded-row px-2 text-body-lg no-underline! transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+        selected
+          ? "bg-fill-selected text-fg!"
+          : isMuted
+            ? "text-fg-muted! hover:bg-fill-hover"
+            : "text-fg! hover:bg-fill-hover",
+      )}
+    >
+      <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" muted={isMuted} />
+      <UnreadTitle
+        unread={unread}
+        className={cn("min-w-0 flex-1 truncate", selected && "font-semibold")}
+      >
+        {bot.name}
+      </UnreadTitle>
+      {isLocalOffline && (
+        <span
+          aria-hidden="true"
+          data-slot="bot-offline-dot"
+          className="size-1.5 flex-none rounded-capsule border border-fg-subtle"
+        />
+      )}
+      {isPaused && (
+        <Pause
+          aria-label="Paused"
+          role="img"
+          className="size-3 flex-none fill-current text-fg-subtle"
+        />
+      )}
+      {bot.needsYouCount > 0 ? (
+        <span
+          aria-label={`${bot.needsYouCount} ${bot.needsYouCount === 1 ? "item needs you" : "items need you"}`}
+          className="grid h-4.5 min-w-4.5 flex-none place-items-center rounded-capsule bg-status-attention px-1.25 text-caption font-semibold text-fg-on-accent"
+        >
+          {bot.needsYouCount}
+        </span>
+      ) : (
+        <span className="flex-none text-label text-fg-subtle">{timeLabel}</span>
+      )}
+    </Link>
+  );
+}
+
+function DashedNewBotIcon() {
+  return (
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 32 32"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeDasharray="3 2.4"
+      aria-hidden="true"
+      className="flex-none"
+    >
+      <circle cx="16" cy="16" r="14" />
+      <path d="M16 10v12M10 16h12" strokeDasharray="none" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Content inside the sidebar `Bots` section (DeskShell `bots` axis, Decisions 0051 / 0080). */
+export function BotsSidebarContent({
+  bots,
+  presenceByEnv,
+  selectedBotId,
+  signedOut = false,
+  onNewBot,
+}: {
+  bots: readonly BotSummary[];
+  presenceByEnv?: ReadonlyMap<string, EnvironmentBotPresenceMeta> | undefined;
+  selectedBotId: string | undefined;
+  /** Signed-out account state (decision 0080): hide Bots and render one quiet link to Settings -> Account. */
+  signedOut?: boolean;
+  onNewBot: () => void;
+}) {
+  const [pausedExpanded, setPausedExpanded] = useState(false);
+  const now = useNow(!signedOut && bots.length > 0);
+  const accountSettings = useSettingsLink("account");
+
+  if (signedOut) {
+    return (
+      <Link
+        {...accountSettings}
+        data-slot="bots-signed-out-signin"
+        className="flex h-8.5 w-full items-center gap-2.5 rounded-row px-2 text-body text-fg-subtle! no-underline transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted! focus-visible:ring-2 focus-visible:ring-line-focus"
+      >
+        <DashedNewBotIcon />
+        <span>Sign in to create Bots</span>
+      </Link>
+    );
+  }
+
+  if (bots.length === 0) {
+    return (
+      <button
+        type="button"
+        data-slot="bots-empty-new"
+        onClick={onNewBot}
+        className="flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-body-lg text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus"
+      >
+        <DashedNewBotIcon />
+        <span>New Bot</span>
+      </button>
+    );
+  }
+
+  const { visible, pausedFolded } = partitionSidebarBots(bots, selectedBotId);
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      {visible.map((bot) => (
+        <BotRow
+          key={bot.id}
+          bot={bot}
+          selected={bot.id === selectedBotId}
+          now={now}
+          presence={presenceByEnv?.get(bot.environmentId)}
+        />
+      ))}
+      {pausedFolded.length > 0 && (
+        <>
+          <button
+            type="button"
+            data-slot="bots-paused-toggle"
+            aria-expanded={pausedExpanded}
+            onClick={() => setPausedExpanded((open) => !open)}
+            className="flex h-6.5 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-label text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus"
+          >
+            <span className="grid w-5.5 flex-none place-items-center">
+              <Pause aria-hidden="true" className="size-3 fill-current" />
+            </span>
+            <span>{pausedExpanded ? "Collapse paused" : `Paused ${pausedFolded.length}`}</span>
+          </button>
+          {pausedExpanded &&
+            pausedFolded.map((bot) => (
+              <BotRow
+                key={bot.id}
+                bot={bot}
+                selected={bot.id === selectedBotId}
+                now={now}
+                presence={presenceByEnv?.get(bot.environmentId)}
+              />
+            ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Build the collapsible `SplitSidebarSection` descriptor for the sidebar `Bots` section. */
+export function buildBotsSidebarSection({
+  bots,
+  presenceByEnv,
+  selectedBotId,
+  signedOut = false,
+  open,
+  onOpenChange,
+  onNewBot,
+  onHide,
+}: {
+  bots: readonly BotSummary[];
+  presenceByEnv?: ReadonlyMap<string, EnvironmentBotPresenceMeta> | undefined;
+  selectedBotId: string | undefined;
+  signedOut?: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onNewBot: () => void;
+  onHide: () => void;
+}): SplitSidebarSection {
+  return {
+    slot: "sidebar-bots",
+    title: "Bots",
+    open,
+    onOpenChange,
+    ...(signedOut
+      ? {}
+      : {
+          wrapHeader: (header: React.ReactNode) => (
+            <ContextMenu>
+              <ContextMenuTrigger asChild>{header}</ContextMenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem onSelect={onNewBot}>New Bot</ContextMenuItem>
+                <ContextMenuItem onSelect={onHide}>Hide from sidebar</ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          ),
+        }),
+    action: (
+      <button
+        type="button"
+        data-slot="bots-add-button"
+        aria-label="New Bot"
+        title="New Bot"
+        onClick={onNewBot}
+        className="grid size-5.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+      >
+        <Plus aria-hidden="true" className="size-3.5" />
+      </button>
+    ),
+    content: (
+      <BotsSidebarContent
+        bots={signedOut ? [] : bots}
+        presenceByEnv={presenceByEnv}
+        selectedBotId={selectedBotId}
+        signedOut={signedOut}
+        onNewBot={onNewBot}
+      />
+    ),
+  };
+}

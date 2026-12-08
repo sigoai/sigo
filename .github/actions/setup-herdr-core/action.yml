@@ -1,0 +1,36 @@
+name: Set up isolated herdr-core
+description: >-
+  Installs the pinned herdr-core release used by real-core Playwright specs on Linux x86_64 or
+  macOS arm64 runners, verifies its sha256, and exports SIGO_TEST_HC for later steps. Specs start
+  their own isolated cores from this binary.
+outputs:
+  path:
+    description: Absolute path of the installed herdr-core binary.
+    value: ${{ steps.install.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        # Single pin for every CI job that runs real-core regressions.
+        HC_VERSION: "0.1.22"
+        HC_SHA256_LINUX_X64: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
+        HC_SHA256_MACOS_ARM64: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) asset=linux-x86_64 sha256="$HC_SHA256_LINUX_X64" ;;
+          macOS-ARM64) asset=macos-aarch64 sha256="$HC_SHA256_MACOS_ARM64" ;;
+          *) echo "::error::No pinned herdr-core for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+        esac
+        core_dir="$RUNNER_TEMP/sigo-test-core"
+        mkdir -p "$core_dir"
+        archive="$core_dir/herdr-core.tar.gz"
+        curl --fail --silent --show-error --location --retry 3 \
+          "https://releases.herdr.dev/core/$HC_VERSION/herdr-core-$asset.tar.gz" -o "$archive"
+        printf '%s  %s\n' "$sha256" "$archive" | shasum -a 256 --check
+        tar -xzf "$archive" -C "$core_dir" herdr-core
+        test "$("$core_dir/herdr-core" --version)" = "hc $HC_VERSION"
+        printf 'SIGO_TEST_HC=%s/herdr-core\n' "$core_dir" >> "$GITHUB_ENV"
+        printf 'path=%s/herdr-core\n' "$core_dir" >> "$GITHUB_OUTPUT"

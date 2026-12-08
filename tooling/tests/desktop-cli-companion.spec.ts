@@ -1,0 +1,227 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+
+import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
+import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { runCompanion, runCompanionToExit, runLogin, runStatus } from "./companion-fixture.ts";
+import { seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { launchDesktop, trayStatus } from "./desktop-fixture.ts";
+
+// SIGO-164: One Environment service per computer (ADR-0014), supporting both CLI and desktop launches.
+// - CLI launched first: desktop does not spawn a second Companion; it connects to the CLI one via local credentials,
+//   and the workbench observes and sends input as usual; the tray and Settings -> General show
+//   "Companion running via CLI"; Web "My computers" stays online (single relay connection, no mutual kick).
+//   After CLI stops, desktop takes over hosting, panes reconnect to the same terminal, input reaches the probe, and Web stays online.
+// - Desktop launched first: CLI exits with an error, and `sigo status` reports Desktop app as the holder.
+
+let site: AccountSite | undefined;
+let root: string | undefined;
+let app: ElectronApplication | undefined;
+let cli: ReturnType<typeof runCompanion> | undefined;
+let login: ReturnType<typeof runLogin> | undefined;
+let core: Awaited<ReturnType<typeof startCore>> | undefined;
+
+test.afterEach(async () => {
+  login?.stop();
+  await cli?.stop();
+  await app?.close();
+  await core?.stop();
+  await site?.dispose();
+  if (root) rmSync(root, { recursive: true, force: true });
+  login = undefined;
+  cli = undefined;
+  app = undefined;
+  core = undefined;
+  site = undefined;
+  root = undefined;
+});
+
+/** Companion utility process hosted by the main process. */
+function companionPids(electron: ElectronApplication) {
+  return electron.evaluate(({ app: electronApp }) =>
+    electronApp
+      .getAppMetrics()
+      .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Companion")
+      .map((metric) => metric.pid),
+  );
+}
+
+/** Number of utility process forks made by the main process so far (recorded by the tray probe). */
+function utilityForks(electron: ElectronApplication) {
+  return electron.evaluate(() => Reflect.get(globalThis, "sigoUtilityForks") as number);
+}
+
+/** Same isolated directories as the desktop fixture: CLI Companion and desktop share one state directory and core scan directory. */
+function cliEnv(root: string, service?: URL): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH,
+    HOME: root,
+    XDG_RUNTIME_DIR: root,
+    XDG_CONFIG_HOME: root,
+    XDG_STATE_HOME: root,
+    XDG_DATA_HOME: root,
+    XDG_CACHE_HOME: root,
+    SIGO_STATE_DIR: join(root, "state"),
+    SIGO_PORT: "0",
+    ...(service && { SIGO_SERVICE_ORIGIN: service.origin }),
+  };
+}
+
+async function expectOnline(page: Page) {
+  const row = page.getByRole("list", { name: "Computers" }).getByRole("listitem");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText(hostname());
+  await expect(row).toContainText(/Online · \d+ ms/, { timeout: 20_000 });
+}
+
+function hex(text: string) {
+  return Buffer.from(text).toString("hex");
+}
+
+/** Read directory from the desktop window via protocol and build the probe terminal path (local environment id + core id). */
+async function probePath(window: Page) {
+  let path: string | undefined;
+  await expect(async () => {
+    const directory = (await window.evaluate(async () => {
+      const response = await fetch("/api/terminals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      return response.json();
+    })) as { environmentId: string; cores: { coreId: string; terminals: { address: string }[] }[] };
+    const found = directory.cores.find(({ terminals }) =>
+      terminals.some(({ address }) => address === "t7"),
+    );
+    expect(found).toBeDefined();
+    path = `/computers/${directory.environmentId}/terminals/${found!.coreId}/t7`;
+  }).toPass({ timeout: 20_000 });
+  return path!;
+}
+
+/** Focus the current terminal page and type until the probe receives these bytes (first input takes control; retries during reconnect). */
+async function typeUntilProbed(window: Page, text: string) {
+  await expect
+    .poll(
+      async () => {
+        await window.getByRole("region", { name: "Terminal screen" }).press("Enter");
+        await window.keyboard.type(text);
+        return (await core!.probe()).keys;
+      },
+      { timeout: 30_000, intervals: [1_000] },
+    )
+    .toContain(hex(text));
+}
+
+test("CLI Companion running first: desktop connects to it, then takes over hosting after CLI exits @desktop", async ({
+  page,
+}) => {
+  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "需要可运行 Electron 的图形会话。");
+  test.setTimeout(180_000);
+  root = mkdtempSync("/tmp/hbdb-");
+  // Place the probe terminal under `$XDG_RUNTIME_DIR/herdr-core/`, which both desktop and CLI scan.
+  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+  core = await startCore(join(root, "core"), "cli-probe", join(root, "herdr-core", "default.sock"));
+  await seedSinglePaneSpace(core.socketPath);
+  const github = fakeGitHub();
+  site = await startAccountSite({ github });
+  const env = cliEnv(root, site.service.origin);
+
+  // Link the CLI to the account and start the daemon; this computer appears online in Web "My computers".
+  await routeGitHub(page, github);
+  login = runLogin(env);
+  await page.goto((await login.verification).href);
+  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await page.getByRole("button", { name: "Confirm sign-in" }).click();
+  const linked = await login.exit;
+  expect(linked.code, linked.output).toBe(0);
+  cli = runCompanion(env);
+  await cli.origin;
+  await page.getByRole("link", { name: "View my computers" }).click();
+  await expectOnline(page);
+
+  // Launch desktop (same state directory): verify via local credentials that CLI Companion is serving, do not fork to compete for the lock;
+  // workbench opens the probe terminal through it and input reaches the probe.
+  app = await launchDesktop(root, site.service.origin);
+  const window = await app.firstWindow({ timeout: 10_000 });
+  const path = await probePath(window);
+  expect(await utilityForks(app)).toBe(0);
+  await window.evaluate((target) => {
+    history.pushState(null, "", target);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, path);
+  await expect(window.getByRole("region", { name: "Terminal screen" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await typeUntilProbed(window, "A");
+
+  // Tray and Settings -> General show Companion running via CLI with its PID.
+  await expect.poll(() => trayStatus(app!)).toBe("Companion running via CLI");
+  await window.evaluate(() => Reflect.set(globalThis, "sigoCliMarker", true));
+  await window.getByRole("link", { name: "Settings" }).click();
+  const hosting = window.getByRole("region", { name: "Companion" });
+  await expect(hosting).toContainText("Companion is running from the CLI");
+  await expect(hosting).toContainText(`PID ${cli.pid}`);
+
+  // Single Companion throughout: desktop never forks a host, lock stays with CLI.
+  for (let sample = 0; sample < 3; sample++) {
+    expect(await companionPids(app)).toEqual([]);
+    expect(await utilityForks(app)).toBe(0);
+    expect(runStatus(env).output).toContain(`Companion is running: CLI (PID ${cli.pid},`);
+    await page.reload();
+    await expectOnline(page);
+    await page.waitForTimeout(1_000);
+  }
+
+  // Return to terminal, stop CLI: desktop takes over hosting and reconnects without reload.
+  await window.goBack();
+  await expect(window.getByRole("region", { name: "Terminal screen" })).toBeVisible();
+  await cli.stop();
+  cli = undefined;
+  await expect.poll(() => companionPids(app!), { timeout: 15_000 }).toHaveLength(1);
+  const [desktopCompanion] = await companionPids(app);
+  await expect
+    .poll(() => runStatus(env).output, { timeout: 15_000 })
+    .toContain(`Companion is running: Desktop app (PID ${desktopCompanion},`);
+  await typeUntilProbed(window, "B");
+  expect(await window.evaluate(() => Reflect.get(globalThis, "sigoCliMarker"))).toBe(true);
+  expect(new URL(window.url()).pathname).toBe(path.split("/terminals/")[0]);
+  await expect(window.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);
+  await expect
+    .poll(() => trayStatus(app!), { timeout: 15_000 })
+    .not.toBe("Companion running via CLI");
+  await expect(async () => {
+    await page.reload();
+    await expectOnline(page);
+  }).toPass({ timeout: 30_000 });
+});
+
+test("Desktop hosts Companion first: CLI exits with error and sigo status reports Desktop app holder @desktop", async () => {
+  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "需要可运行 Electron 的图形会话。");
+  test.setTimeout(60_000);
+  root = mkdtempSync("/tmp/hbdb-");
+  // No account service needed: pass an unreachable origin so desktop still hosts Companion.
+  app = await launchDesktop(root, new URL("http://127.0.0.1:9"));
+  const window = await app.firstWindow({ timeout: 10_000 });
+  await window.getByRole("link", { name: "Settings" }).click();
+  await expect(window.getByRole("region", { name: "Companion" })).toContainText(
+    "Companion is running",
+  );
+  const [desktopCompanion] = await companionPids(app);
+  expect(desktopCompanion).toBeDefined();
+
+  const env = cliEnv(root);
+  const second = runCompanionToExit(env);
+  expect(second.code).not.toBe(0);
+  expect(second.output).toContain(
+    `Companion is already running on this computer: Desktop app (PID ${desktopCompanion},`,
+  );
+  expect(runStatus(env).output).toContain(
+    `Companion is running: Desktop app (PID ${desktopCompanion},`,
+  );
+  // After CLI is blocked, desktop hosting remains unaffected.
+  expect(await companionPids(app)).toEqual([desktopCompanion]);
+});

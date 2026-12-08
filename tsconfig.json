@@ -1,0 +1,5 @@
+{
+  "extends": "./tooling/typescript-config/base.json",
+  "compilerOptions": { "types": ["node"], "lib": ["ES2023", "DOM"] },
+  "include": ["tooling/tests/**/*.ts", "tooling/bench/**/*.ts", "vitest.config.ts"]
+}

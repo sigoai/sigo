@@ -1,0 +1,17 @@
+{
+  "name": "@sigo/release",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Production and staging release for the official Service: D1 migrations, Worker deploys, version probes, and automatic rollback (ADR-0040).",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

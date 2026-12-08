@@ -1,0 +1,42 @@
+name: Setup workspace
+description: >-
+  pnpm, Node, dependencies, and the Rust toolchain the terminal renderer build needs (ADR-0018). Run after checkout.
+  Builds read and write the Sigo turbo remote cache (ADR-0041) through the TURBO_* variables set at workflow level.
+inputs:
+  rust:
+    description: Install Rust with the wasm32 target and the cached wasm-bindgen CLI.
+    default: "true"
+  rust-components:
+    description: Extra rustup components (for example "rustfmt, clippy").
+    default: ""
+  playwright-cache:
+    description: Cache Playwright browser downloads (off inside the Playwright image, which ships them).
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    - if: inputs.rust == 'true'
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: ${{ inputs.rust-components }}
+        targets: wasm32-unknown-unknown
+    # wasm-bindgen-cli matching packages/terminal-renderer/Cargo.lock, so it is not recompiled on every run.
+    - if: inputs.rust == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/sigo/wasm-bindgen
+        key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('packages/terminal-renderer/Cargo.lock') }}
+    # Playwright browser downloads, keyed by the lockfile that pins Playwright.
+    - if: inputs.playwright-cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.os == 'macOS' && '~/Library/Caches/ms-playwright' || '~/.cache/ms-playwright' }}
+        key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: playwright-${{ runner.os }}-

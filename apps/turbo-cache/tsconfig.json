@@ -1,0 +1,5 @@
+{
+  "extends": "@sigo/typescript-config/base.json",
+  "compilerOptions": { "types": ["@cloudflare/workers-types"] },
+  "include": ["src"]
+}

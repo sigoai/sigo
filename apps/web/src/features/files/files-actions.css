@@ -1,0 +1,199 @@
+/* Files selection toolbar, context menu, drag overlay, and send target frame (Decision 0045, Decision 0081, SIGO-431). */
+
+/* Floating line-selection toolbar inside File Peek (FilePeek `selection` board). */
+.file-peek-selection-toolbar {
+  position: absolute;
+  right: 16px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-capsule);
+  background: var(--surface-float);
+  box-shadow:
+    var(--elevation-overlay),
+    0 0 0 0.5px var(--line-overlay);
+}
+
+.file-peek-send-btn {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-capsule);
+  background: var(--fill-primary);
+  color: var(--fg-on-primary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.file-peek-send-btn:disabled {
+  background: var(--fill-regular);
+  color: var(--fg-subtle);
+  cursor: default;
+}
+
+.file-peek-send-kbd {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.file-peek-copy-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-capsule);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.file-peek-copy-btn:hover {
+  background: var(--fill-hover);
+}
+
+.file-peek-send-btn:focus-visible,
+.file-peek-copy-btn:focus-visible {
+  outline: 2px solid var(--line-focus);
+  outline-offset: -2px;
+}
+
+/* Interactive selectable code lines inside Peek. */
+.file-peek-code-line[data-selectable="true"] {
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Shared Files row context menu & Peek More actions menu (DeskFiles `menu` board). */
+.files-action-menu {
+  width: 236px;
+  padding: 6px;
+  border-radius: var(--radius-card);
+  background: var(--surface-popover);
+  box-shadow:
+    var(--elevation-overlay),
+    0 0 0 1px var(--line-overlay);
+  color: var(--fg-on-popover);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  outline: none;
+}
+
+.files-action-menu[data-positioned="fixed"] {
+  position: fixed;
+  z-index: 50;
+}
+
+.files-action-menu-item {
+  width: 100%;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.files-action-menu-item:hover:not(:disabled),
+.files-action-menu-item:focus-visible:not(:disabled),
+.files-action-menu-item[data-highlighted]:not([data-disabled]) {
+  background: var(--fill-selected);
+}
+
+.files-action-menu-item:disabled,
+.files-action-menu-item[data-disabled] {
+  color: var(--fg-subtle);
+  cursor: default;
+}
+
+.files-action-menu-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.files-action-menu-note {
+  flex: none;
+  max-width: 108px;
+  font-size: 11px;
+  color: var(--fg-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.files-action-menu-sep {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--line-overlay-divider);
+}
+
+/* Decision 0045 drag-to-pane overlay (DeskFiles `drag` & PaneCard `drop` boards). */
+.pane-file-drop-overlay {
+  position: absolute;
+  top: 40px;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  z-index: 15;
+  border-radius: var(--radius-row);
+  border: 1.5px dashed var(--accent);
+  background: var(--accent-dim);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.pane-file-drop-icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.pane-file-drop-title {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.pane-file-drop-detail {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-muted);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Decision 0045 target highlight frame while Peek selection targets a visible pane (FilePeekWide `selection`). */
+.pane-send-target-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  border: 1.5px dashed var(--accent);
+  border-radius: var(--radius-card);
+  background: var(--accent-dim);
+  pointer-events: none;
+}

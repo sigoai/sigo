@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo Workbench · Interrupted resume</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" focus="claude" claude-view="terminal" pane-props="{{paneProps}}" hint-size="100%,900px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"resume":{"editor":"enum","options":["agent","shellOnly"],"default":"agent"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Resume after restart (SIGO-279 candidate, depends on SIGO-255): when a terminal stops because the machine restarted or its host process was lost, the pane stays,
+    // keeps the last frame dimmed, and the bottom switches to an "Interrupted" card. Resume opens a new terminal in the original directory and pane position, running that agent's resume.
+    // The first version supports Claude Code and Codex; if the agent is unrecognized or the session is unavailable, only offer "Open shell in original directory". Inbox "Needs you" lists it too
+    const resume = this.props.resume ?? 'agent';
+    const interrupted = resume === 'agent'
+      ? { title: 'Interrupted · computer restarted', detail: 'Today 09:12 · ~/repos/sigo/.worktrees/sigo-13', note: 'Conversation history is intact; resume makes Claude pick up the last turn', primary: 'Resume Claude conversation', secondary: 'Open shell in original directory' }
+      : { title: 'Interrupted · host process lost', detail: 'Today 09:12 · ~/repos/sigo/.worktrees/sigo-13', note: 'No resumable conversation found', primary: 'Open shell in original directory', secondary: '' };
+    return {
+      theme: this.props.theme ?? 'dark',
+      paneProps: { claude: { status: 'idle', footer: '', interrupted } }
+    };
+  }
+}
+</script>
+</body>
+</html>

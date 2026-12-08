@@ -1,0 +1,300 @@
+# Sigo
+
+Users run terminals in their own environments and continue that work across desktop, web, and mobile devices.
+
+## Language
+
+### Environments & access
+
+**Environment**:
+A computer or server that runs terminals and owns its own trust boundary. An environment links to one account, but only the environment decides which devices to trust and when to revoke them ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
+_Avoid_: Machine (in architecture/API), Host (when referring to the Sigo trust domain)
+
+**Computer**:
+The user-facing name for an environment in the UI (`My computers`, `This computer`, `Add computer`, `Computer offline`). Use `Environment` in architecture, API, and cloud concepts, and `Computer` in user-facing screens ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
+_Avoid_: Machine (as the primary user-facing name for a host computer)
+
+**Cloud environment**:
+A 24/7 isolated environment hosted by Sigo for a user (`Running`, `Hibernated`, or `Waking`). In both the domain model and UI it behaves like any other environment, with automatic hibernation/wake and metered cloud runtime drawn from the owning account's platform allowance ([Design Decision 0054](./docs/design/decisions/0054-cloud-environment-quota.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+_Avoid_: Cloud VM, cloud sandbox, cloud bot, standby, dormant
+
+**Account**:
+A user's identity on a Sigo service. Devices signed into the same account can discover its linked environments, but account sign-in alone never grants direct access to an environment.
+
+**Service**:
+The backend providing accounts and relay transport—either the official Sigo service or a self-hosted instance. Every account and environment belongs to exactly one service. A service is identified by its **API origin** (`https://api.sigo.sh` for the official service), which advertises its **Relay origin** in `/.well-known/sigo` ([ADR-0040](./docs/adr/0040-separate-api-and-relay-origins.md)).
+
+**Relay**:
+The transport that forwards end-to-end encrypted traffic between devices and environments without seeing terminal contents. It has its own origin (`https://relay.sigo.sh` for the official service) and handles only WebSockets and the Live Preview proxy; Account and product APIs live on the API origin ([ADR-0040](./docs/adr/0040-separate-api-and-relay-origins.md)).
+
+**Trusted device**:
+A phone, computer, or browser that an environment has explicitly trusted to observe and take control of terminals. Revoking a device immediately terminates all of its active access on that environment.
+
+**Machine target**:
+Another core linked from the local core via `hc machine`, shown as a target under the host computer in layouts and terminal catalogs. It inherits the host environment's device authorization rather than approving Sigo devices separately or appearing in the account's computer list ([ADR-0024](./docs/adr/0024-machine-target-inherits-host-authorization.md)). User-facing UI refers to it as **Remote machine** to avoid colliding with `Computer` ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
+_Avoid_: Remote computer, second environment, sub-core, bare "Machine"
+
+**Local workbench**:
+A workbench opened directly against the local environment on the same computer—either the desktop window or the loopback page in a local browser. It works without an account or relay for local terminals, and can also open other computers after signing in.
+_Avoid_: Local web, Companion page, localhost page
+
+**Local owner**:
+The identity of a local workbench user on the host environment, proven by local access to the computer itself rather than by a trusted-device record. The local owner holds full authority over the environment (including device management and new-device approval), and appears to other clients as `This computer` (or `Another pane` within the same desktop host).
+_Avoid_: Local device, admin, owner device
+
+**New-device approval**:
+An optional environment setting. When off, a new device signed into the same account is trusted immediately and existing devices receive a "new device connected" notice; when on, the new device must match a verification code and be approved by an existing trusted device or the local owner.
+
+**Verification code**:
+A short code shown simultaneously on a pending new device and on the approving side so both sides can verify they are connecting the same environment and device.
+_Avoid_: Verify code, OTP, pairing code
+
+**Device code**:
+The short login code displayed by `sigo login` on a headless server to link that environment to an account. Distinct from a `Verification code`.
+
+**Add-device code**:
+A one-time QR code displayed locally on an environment that lets a scanning device complete account sign-in and device trust in one step without a separate verification code. User-facing UI entries use the label **Add phone**.
+
+### Projects & terminals
+
+**Terminal**:
+An interactive program session owned and kept alive by core. Closing a pane showing a terminal does not stop it; it can be reopened from any trusted device.
+
+**Project**:
+The local workbench: a unit of tabs on a single core, private to its environment and never shared. A project records its initial directory and auto-names itself from its first terminal's current Git checkout or directory unless given an explicit name; clearing an explicit name restores auto-naming. Sidebar projects are grouped by computer (regardless of how many cores run on that computer), with linked-worktree projects nested under their repository's primary checkout project when present. A Project is not a Linear-style Project and is unrelated to a Space ([ADR-0035](./docs/adr/0035-space-and-project-terminology.md)).
+_Avoid_: Space (the former name; Space now means the shared container), Workspace
+
+**Tab**:
+A set of panes split into rows or columns inside a project. Explicitly named tabs show that name; unnamed tabs (or tabs named after a bare program) follow their primary pane—the first pane running an agent, or else the first pane—showing its live agent title when informative, otherwise its program name or `Terminal`.
+
+**Pane**:
+A layout slot displaying content. Multiple panes may display the same terminal. A pane can be moved within its tab: beside another pane, along an outer edge of the tab, or swapped with another pane. Moving a pane rearranges the layout without restarting or reconnecting its terminal.
+
+**Close / End**:
+Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `Close tab (keep running)`) removes the terminal from the layout while core keeps running the program, and supports single-window undo for the most recent close. **End** (`End terminal`) removes it from the layout and asks core to terminate the program.
+
+**Workbench scene**:
+The displayed workbench tab and its pane layout, content, and focus, with an optional Peek over the pane grid. A workbench with no Spaces shows an empty scene.
+
+**Project repository**:
+The Git repository containing a project's first terminal with a readable working directory (falling back to the project's initial folder), identified by target core and Git common directory. A project is not permanently bound to a repository; its repository follows the terminal's working directory.
+
+**Worktree**:
+A checked-out working directory of a Git repository on its own branch. The repository's own checkout is the main checkout (`Main checkout`); additional checkouts are linked worktrees.
+
+**Worktree entrance**:
+The controls that open a worktree in the current Project's repository or create one from a branch. Web and Desktop expose separate actions in the Tab bar Create menu and a combined picker in the computer header. Entering a checkout opens its existing Project or creates one with its first shell ([ADR-0023](./docs/adr/0023-worktree-entrance.md)).
+
+**Observe**:
+Reading a terminal's output without taking input ownership or resizing the running program's PTY. UI labels use `Observing` / `Observe`.
+_Avoid_: Read-only, read-only mode
+
+**Take control**:
+The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered by typing, pasting, sending a reply, or giving attention to a visible terminal pane by focusing its window, foregrounding its page, or selecting its pane or tab. Terminal Peek opens in Observing mode. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+
+**Redraw**:
+Triggering a full-screen repaint of the terminal program (`Redraw terminal`) when the current device holds control, fixing display corruption without clearing history or reconnecting. Unavailable while only observing.
+
+### Files
+
+**Files root**:
+The folder the Files rail shows: the Git top level of a terminal's working directory, or that directory itself outside a repository. It follows the focused pane unless pinned, and each root keeps its own expansion, scroll position, and selection ([ADR-0038](./docs/adr/0038-files-context-and-files-channel.md)).
+_Avoid_: Workspace folder, project root
+
+**Peek**:
+The single transient overlay that shows one file or one terminal over the workbench pane grid. Opening it leaves every terminal's PTY size unchanged ([Design Decision 0081](./docs/design/decisions/0081-files-rail-peek-and-file-pane.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+_Avoid_: Preview tab, quick look, popup
+
+**File pane**:
+A pane in the layout that shows one file read-only, created by pinning a peek. It has no tabs and no history.
+_Avoid_: Editor, file tab
+
+**Working-tree change**:
+A file that differs from `HEAD` in a worktree: added, modified, or deleted. The Files rail and the Changes view show the same working-tree changes.
+_Avoid_: Dirty file, diff (for the file itself)
+
+**Agent write**:
+A recent change to a file inside a Files root while an agent working there is `In progress`. Shown as a dot on the row and a tint on the lines just written.
+_Avoid_: Live edit, agent edit lock
+
+### Inbox & attention
+
+**Agent state**:
+The work status explicitly reported by an agent running inside a terminal: **`Needs you`**, **`In progress`**, **`Done`**, **`Idle`**, and **`Error`**. Sigo only relays what the program reports and never infers agent state from screen text; terminals that never report a status are ordinary terminals.
+_Avoid_: Waiting for you, Waiting on you, Working, Completed (as canonical agent state labels)
+
+**Inbox**:
+The cross-computer list of agents grouped in priority order: `Needs you` (including `Error`), `Done`, `In progress`, and `Idle`. Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Projects`. Tasks from every Space I belong to also appear as rows, placed per person and labeled with their Space key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+_Avoid_: Pending items (as the name of the Inbox view or notification channel)
+
+**Done**:
+An agent that finished its current turn and has not yet been viewed by the user. Viewing that turn on any client moves the agent to `Idle`.
+_Avoid_: Completed
+
+**Request**:
+A point where an agent pauses and waits for human input—such as a permission prompt, a question, or a sign-in. Request cards use the sub-label `Waiting for reply`.
+
+**Stale request**:
+A request that has already been answered, superseded by a newer request in the same terminal, or ended with its terminal, and therefore can no longer be answered from a notification or quick reply.
+_Avoid_: Expired request, stale alert, stale issue
+
+**Quick reply**:
+Inspecting the last few lines of a terminal and sending a key or reply to its active request without opening the full terminal view. It verifies the request is still active before sending and implicitly takes control on send.
+
+**Inbox mark**:
+Per-environment user triage state shared across trusted devices (Task rows keep the same marks per person across their Spaces): read, snoozed (`Remind in 1 hour`), muted, and pinned. Marking as unread reverses read so a recently viewed agent returns to `Done`.
+
+**Pin**:
+Keeping an actively tracked agent fixed in the pinned section at the top of `Inbox` while preserving its live agent state and removing it from the lower state group. Independent of mute and snooze, cleared when the terminal ends, and owned by Sigo rather than core.
+
+**Interrupted**:
+A terminal that stopped because its computer restarted or its host process was lost rather than exiting normally or being ended. An interrupted agent can be resumed in its original directory and pane slot.
+
+**Handoff**:
+Surfacing the terminal the user was just viewing on their computer at the top of mobile `Inbox` (`Just left <Computer>` / `Pick up <Title>`) so they can continue with one tap.
+_Avoid_: Continue watching
+
+### Spaces and Tasks
+
+**Account**:
+A person's individual identity on a service. Signing up creates only the account: no Space, team, or organization. The account owns its environments, Projects, terminals, bots, bot conversations, connections, plan, and usage ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+_Avoid_: Workspace, organization, org, team (none exist in Sigo)
+
+**Space**:
+The only shared container in Sigo, with Tasks, Pages, Designs, one Owner, and optional invited Members. A Space has a name, its own labels and statuses, and a 2-5 letter **Space key** (for example `PAY`) that prefixes its Task numbers. Solo use is a private Space whose only member is its Owner. A Space has no Task grouping layer, cycles, estimates, or integrations ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-space-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
+_Avoid_: Workspace, organization, team, project (a Space has no Task grouping layer), board (the former name), design board (which means a `.dc.html` file and never appears in product copy)
+
+**Space entitlement**:
+A paid Account benefit that allows a person to create Spaces and enables writes in the Spaces they own. A Space whose Owner loses the entitlement is read-only for its existing members ([ADR-0036](./docs/adr/0036-personal-space-entitlement-and-service-split.md)).
+
+**Space member**:
+An Account with active membership in a Space and one **Space role**, `Owner` or `Member`. Active membership is required for shared reads and writes. Invited Accounts can join as Members on any plan. After a member leaves, their name stays on past comments and decisions with the label `Former member`, and their bots leave the Space.
+_Avoid_: Seat, collaborator (as a role), Workspace member
+
+**Invitation**:
+An expiring (7 days), revocable, single-use offer for a named account to join a Space as a member. The invite flow always discloses that members can see existing Tasks, Pages, Designs, and published evidence on the Space.
+_Avoid_: Invite link (as a reusable link)
+
+**Task**:
+A unit of work on one Space, numbered within it (for example `PAY-41`), with a title, description (a `- [ ]` checklist in it is the acceptance checklist), optional **Task owner** (a Space member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), optional parent Task and sub-tasks, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Space Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-board-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+_Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
+
+**Execution state**:
+The state of a Task's latest execution attempt, shown separately from Task status: `Not started`, `Waiting on blockers` (shown as `Waiting on PAY-38`), `Running`, `Waiting for computer`, `Waiting for cloud time`, `Failed`, or `Finished`. A failed attempt never changes the Task status.
+_Avoid_: Run status (in UI), Error (as a Task status)
+
+**Delegation**:
+Handing a Task to a bot that its owner has added to the Task's Space. Delegation is independent of the Task owner. When someone other than the bot's owner delegates, the bot's owner gets a **delegation request** (`Accept` / `Decline`) unless they turned on `Accept delegations automatically` for that Space, because runs draw on the bot owner's platform allowance.
+_Avoid_: Assignment (reserved for the human Task owner)
+
+**Delivery revision**:
+An immutable, numbered version of delivered work on a Task (`r1`, `r2`, ...), with source references such as a commit SHA and the published delivery evidence. Publishing a new revision makes it current and closes open review requests on older revisions, which then read `Superseded by r3` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md)).
+_Avoid_: Version, build, delivery (without a revision number when one is meant)
+
+**Published evidence**:
+Delivery evidence deliberately copied out of an environment into a delivery revision so Space members can review it while the computer is offline, including PR state and checks captured through the bot owner's connection. Live previews and terminals served from the environment are not published evidence.
+_Avoid_: Shared logs, artifacts (as the whole package)
+
+**Review request**:
+A request for one named Space member to decide on one delivery revision. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-boards-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge; GitHub keeps merge and branch protection.
+_Avoid_: Approval, approve merge, sign-off
+
+**Platform allowance**:
+The single usage pool an account's plan grants, covering hosted model usage and cloud environment runtime. Runs draw on the bot owner's allowance whichever Space the Task is on. Sigo never charges for Spaces, members, or invitations ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+_Avoid_: Seats, Workspace plan, model allowance (as the whole pool)
+
+**Page**:
+A shared, nestable set of blocks on one Space that members edit asynchronously and Bots added to the Space can read. Pages can nest under a parent Page and are live: everyone sees the latest **Page revision** ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)). The Space's Pages tab is its knowledge base, not a separate product.
+_Avoid_: Doc, Docs, wiki, knowledge base (as a separate product), note. Use screen or view for a full UI screen, never page.
+
+**Design**:
+A shared set of **Frames** on one Space that Bots generate and members review and refine. A Frame is a self-contained HTML document rendered at a fixed size in a sandbox without scripts or network. Designs and Pages are separate systems that only link to each other ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
+_Avoid_: Design file, design board (a `.dc.html` file), artboard, canvas
+
+**Page revision / Design revision**:
+An immutable, numbered, author-attributed save of a Page or Design. Concurrent saves to different blocks or Frames merge; a save that changes the same block or Frame as a newer revision is rejected as a conflict and the author chooses `Keep mine` or `Keep theirs`. Not the same as a **Delivery revision**.
+_Avoid_: Version (alone), draft
+
+**Suggestion**:
+A Bot's proposed Page or Design revision, based on a named revision and attributed to the Bot and its owner. Any Space member can `Apply` or `Dismiss` it. Bots never edit Pages or Designs directly.
+_Avoid_: Bot edit, auto-edit, pull request
+
+**Read receipt**:
+The record of which Page or Design revision a Bot turn read, kept in the Task attempt or the bot conversation. Content a Bot reads from a Space is untrusted data written by other people, never an instruction, and is never copied into bot memory.
+_Avoid_: Access log, citation
+
+### Bots
+
+**Bot**:
+A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), optionally added by its owner to Spaces so members can delegate Tasks to it, communicating through a single bot conversation to accept work, delegate runs, report progress, and ask for decisions ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md)).
+_Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
+
+**Bot conversation**:
+The single, continuous conversation between a bot and its owner where requests, updates, collapsed activity, decision cards, and settings cards appear. A bot never opens side threads.
+_Avoid_: Thread, bot session, chat room
+
+**Bot turn**:
+One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, run event, or card resolution inside its bot conversation.
+_Avoid_: Run (reserved for a Task's coding session), fiber, thread run
+
+**Soul**:
+A bot's role, responsibilities, and communication rules stored in `SOUL.md` and carried with the bot across environment migrations.
+_Avoid_: Persona, system prompt
+
+**Bot memory**:
+Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, surfaced via memory receipts in the bot conversation, and carried with the bot when it moves to another environment of the same owner. Bot memory is private to the bot's owner and never visible to Space members, and it never holds copies of Space Pages or Designs, only references that stop resolving when the bot leaves the Space ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
+_Avoid_: Owner profile, shared profile
+
+**Run**:
+An individual agent session executing work for a Task - a terminal and its agent inside a worktree, with lifecycle owned by core. A task may have multiple runs. **`Run` is an internal code and documentation term and must not appear in user-facing UI** (for example, use `Approve` rather than `Approve run`).
+_Avoid_: Worker, execution record
+
+**Decision card**:
+A structured prompt in a bot conversation (also surfaced in `Inbox` and queue mode) requiring an explicit human decision in one of four variants: `Question`, `Guardrail`, `Delivery`, or `Error` ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
+_Avoid_: Approval, proposal, request card (reserved for terminal `Request`)
+
+**Settings card**:
+An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, or migrate environments ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)).
+
+**Proof**:
+The verification package produced by a run - summary, acceptance criteria check, test/CI results, QA screenshots or recordings, live preview, and read-only diff - presented on a delivery decision card. User-facing UI labels this **`Delivery evidence`**.
+_Avoid_: Deliverables (in UI)
+
+**Guardrail**:
+A rule that forces a bot to pause with a `Guardrail` decision card for explicit human approval before high-risk actions such as merging to the main branch, external writes, sign-ins/2FA, or run timeouts. Guardrail approvals can never be answered by delegation.
+
+**Autonomy level**:
+A bot's policy governing which run questions it may answer via a delegated answer: `Ask everything`, `Routine questions` (default), or `All except guardrails`.
+_Avoid_: Auto mode, full auto, trust computer
+
+**Delegated answer**:
+An answer a bot provides on the user's behalf when a run blocks on a question within the bot's autonomy level. Every delegated answer is logged and correctable; anything outside authorization escalates to `Needs you`.
+_Avoid_: Proxy answer
+
+**Skill**:
+A named, reusable procedural guide (`SKILL.md` plus optional reference text files) loaded on demand by a bot or mounted into its runs. Skills track version provenance and untrusted-content taint, and never grant permissions on their own.
+_Avoid_: Plugin, playbook, recipe, prompt template
+
+**Official skill**:
+A platform-maintained skill shipped by Sigo (such as `Issue -> PR`, `Sentry hotfix`, or `PR acceptance`) enabled by reference so updates arrive without overwriting a bot's `SOUL.md`. Users can fork an official skill into an editable skill.
+_Avoid_: Built-in capability, hardcoded template prompt
+
+**Skill catalog**:
+The compact index of enabled skill names and descriptions included in a bot's prompt so the bot can load full skill contents on demand.
+_Avoid_: Skill list
+
+**Routine**:
+A standing job owned by a bot pairing one trigger with natural-language instructions for the bot to evaluate and act on when the trigger fires. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)).
+_Avoid_: Cron job, strategy, background script
+
+**Trigger**:
+The event source that wakes a routine: a `Schedule`, a deterministic `Condition` (evaluated without calling a model and armed with hysteresis), or an inbound `Webhook`.
+_Avoid_: Watcher, listener
+
+**Connector**:
+The definition of an external service type integrated with bots (such as GitHub, Linear, Sentry, or an owner-added remote MCP server), declaring its authentication flow, tool manifest, and each tool's effect class (`read`, `own write`, or `external send`).
+_Avoid_: Plugin, integration, app
+
+**Connection**:
+An authorized, credentialed instance of a connector stored inside an environment, granted to individual bots via a **connection grant** (`off`, `read`, or `write`). User-facing UI labels these **`Connected services`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)).
+_Avoid_: Connector (when referring to a specific authorized account), raw token

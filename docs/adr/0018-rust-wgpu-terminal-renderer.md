@@ -1,0 +1,44 @@
+---
+status: accepted (input source switched to local VT, single canvas / single context, and WebGL2 fallback revised by ADR-0028)
+---
+
+# One Rust + wgpu Terminal Renderer Compiled to wasm + WebGPU and Native Metal
+
+After terminal state left the main thread ([ADR-0017](./0017-terminal-host-owns-terminal-state.md)), the rendering side still relied on `ghostty-web`'s main-thread `CanvasRenderer`, invoking Canvas 2D `fillRect`/`fillText` per cell. Scrolling a 240×70 pane drew over 16,000 cells per frame, taking 8–24 ms on the main thread alongside React and IME (SIGO-154 baseline), leaving no headroom for 4K, HiDPI, or multi-pane output (SIGO-175). We therefore built a dedicated Rust + wgpu renderer in `packages/terminal-renderer`: compiled to wasm + WebGPU for Web and Desktop, while keeping the core crate platform-neutral so a macOS native Metal prototype (SIGO-190) could reuse it. This supersedes `CanvasRenderer` reuse in [ADR-0013](./0013-web-terminal-view-owns-input.md) while keeping ADR-0013's Sigo-owned input layer.
+
+## Decision
+
+- **One crate, two targets**: `crates/renderer` separates five platform-neutral modules—`grid` (screen mirror + dirty rows), `color` (theme color resolution matching `mirror.ts`), `atlas` (on-demand shelf-packed glyph atlas behind a `Rasterizer` trait), `scene` (dirty rows → GPU instances), and `gpu` (wgpu device, queue, and target texture). Platform glue lives solely in `web.rs` (wasm-bindgen exports, WebGPU canvas, OffscreenCanvas 2D fallback rasterizer).
+- **Instanced draw model**: one GPU instance per cell drawing background, underline, and strikethrough, followed by a glyph instance pass (since SIGO-184) and four solid-color cursor instances (block, bar, underline, or 1 px hollow box when unfocused). The instance buffer stays resident on the GPU, uploading only dirty row ranges and cursor instances per frame. Blending runs in gamma space (`mix(bg, fg, coverage)` on a non-sRGB target) to match Canvas 2D compositing cell-for-cell.
+- **Worker-based rendering (revised to main-thread single-canvas submission in ADR-0028)**: originally `@sigo/terminal-renderer/client` transferred a canvas via `transferControlToOffscreen` to a module Worker, painting immediately on a macrotask when >1/120 s had elapsed since the last paint (reducing Chromium Worker paint median from 18.5 ms to ~1.2 ms) and falling back to `requestAnimationFrame` coalescing under continuous output.
+- **Direct `GPUCanvasContext` management**: instead of wgpu's `Surface` (which reconfigured canvas dimensions and broke WebKit OffscreenCanvas presentation), `web.rs` configures `GPUCanvasContext` directly and wraps `getCurrentTexture()` as a wgpu texture each frame.
+- **Rust font stack (SIGO-184)**: replaced the initial SIGO-182 browser-only rasterizer with `font/`: bundles JetBrains Mono Regular/Bold/Italic/BoldItalic static weights (OFL, ~460 KB in wasm) and optionally reads user-selected local fonts plus a Nerd Font via `queryLocalFonts` when permission is already granted (never prompting unprompted; ≤32 MB per file). Grapheme clusters resolve in order: procedural geometric glyphs (box drawing, block elements, Powerline, Braille) → primary font → local fallback → bundled JetBrains Mono → OffscreenCanvas 2D browser fallback (for CJK, color emoji, and unreadable local fonts, avoiding loading tens/hundreds of MB of CJK/emoji fonts into wasm memory). Runs of same-font/same-style cells shape via `rustybuzz` (anchored by cell cluster index so ligatures and combining marks stay cell-aligned) and rasterize via `swash` into separate coverage and premultiplied RGBA atlas pages that double on demand and rebuild on cap. DPR changes are tracked via `(resolution: Ndppx)` media queries.
+- **Build and quality gate**: `packages/terminal-renderer` is its own Cargo workspace (no Zig dependency). `pnpm build` compiles `wasm32-unknown-unknown` release and runs `wasm-bindgen` matching `Cargo.lock` (cached in `~/.cache/sigo/wasm-bindgen/<version>`) into `wasm/`, imported via `#wasm`. `pnpm rust:check` runs `fmt`, native + wasm32 `clippy -D warnings`, and native `cargo test`. Missing toolchains fail CI and fall back to a clear "Terminal renderer unavailable" state locally.
+- **Performance benchmark (`packages/terminal-renderer/src/perf.test.ts`)**: measures 240×70 streaming frame time, Worker CPU, echo latency, 4K single-pane (2x DPR), and 4× quarter-4K multi-pane batches in Chromium and WebKit against `perf/<browser>-<platform>.json` (2.5× threshold + 1 ms margin). Revised 2026-12-03 (SIGO-282): moved wall-clock benchmarks out of `pnpm check` to `pnpm perf` (`SIGO_PERF=1`) on quiet machines so quality gates assert pixels and frame counts without load-induced flake.
+- **Sole renderer (SIGO-187)**: removed `ghostty-web`, `CanvasRenderer`, local fallback flags, and legacy view benchmarks. Views require both `model` and `renderer`, reporting "Terminal renderer unavailable" when neither WebGPU nor WebGL2 is available.
+- **Shared device across panes (SIGO-187, revised 2026-12 in ADR-0028)**: one renderer host (`createTerminalRendererHost`) owns one `GPUDevice` and pipeline (`GpuShared`) across all panes, sharing cached font bytes. Under ADR-0028, all panes draw on a single canvas and single GPU context (including WebGL2 fallback), retiring per-pane canvases and per-pane WebGL2 devices.
+- **Cell metrics owned by view (SIGO-187)**: `metrics.ts` measures cell metrics identically to `CanvasRenderer.measureFont` and supplies them via `PointerPaint`, pushing selection and hovered links through `ExternalRendererOverlay`.
+
+## Bitmap compositing for grid handoff (SIGO-274)
+
+During grid changes, the page briefly copies one screen of rendered pixels to protect the old frame while replacing the backing buffer. The renderer draws the new grid and returns a generation-tagged `ImageBitmap`; the page lets the live canvas run three animation frames behind the old screen, places the new bitmap behind the live canvas, commits hit-test geometry, releases queued diffs, and waits at least five frames before checking whether the protection layer can be reclaimed (checking at most 1 pixel's alpha over up to 8 frames, or immediately on subsequent output). At most one in-flight handoff bitmap exists per pane, budgeted in RGBA8 bytes across the window alongside old/new backings and protection layers.
+
+## Main-thread decode vs. Worker passthrough evaluation (SIGO-183)
+
+Benchmarked on Desktop Host at 47 MB/s PTY flood (100 keys): echo p50 was 2 frames (p95 3 frames), tracker total p50 24.6 ms (input 2.7 ms, paint 5.4 ms, uplink 0.38 ms, core hop 15.1 ms vs. 6.4 ms idle). Keeping the main-thread mirror for synchronous input/IME/selection decisions cost only ~8 ms total without growing under load, whereas moving decode into a Worker would not shrink core queueing. Re-evaluation triggers: main-thread decode approaching one 120 Hz frame (8.33 ms) or input no longer needing synchronous mirror reads (later addressed cleanly by SharedArrayBuffer in [ADR-0028](./0028-local-terminal-presentation.md)).
+
+## Considered options
+
+- **Keep optimizing Canvas 2D**: still O(cells) main-thread 2D API calls with no headroom at 4K/multi-pane and inconsistent browser glyph paths.
+- **TypeScript + raw WebGPU**: skips wasm tooling, but cannot share code with a native Metal prototype and lacks `rustybuzz`/`swash`.
+- **Start on WebGL2 only**: Chromium and Safari ship WebGPU by default; WebGL2 is cleaner as a wgpu backend fallback.
+- **Use wgpu `Surface` on WebGPU**: breaks WebKit OffscreenCanvas presentation on resize.
+
+## Consequences
+
+- Local builds and `pnpm check` require Cargo and `rustup target add wasm32-unknown-unknown`.
+- CJK and color emoji continue rasterizing through the browser font stack (retaining CoreText stroke dilation on WebKit, while Latin glyphs rasterized by `swash` match pixel-for-pixel across browsers). Missing local Nerd Fonts render replacement boxes while procedural Powerline glyphs always render.
+- **Overlay layer (SIGO-185)**: selection, hovered link, scrollbar, IME preedit, and visible scrollback rows travel via `ExternalRendererOverlay`, while the renderer handles 530 ms cursor blink independently.
+- **Predictive echo overlay (SIGO-191)**: renders predicted cells with a 1 px underline above cells and below preedit, placing the cursor after the last predicted cell and including predicted text in `readText`.
+- **Sub-line smooth scroll, rectangular selection, and search highlights (SIGO-192)**: tracks fractional scroll offset without rebuilding cell instances when only `scroll` changes (`Overlay::same_cells`), supports rectangular selections, and highlights search matches with Ghostty defaults (`#FFE082` / `#F2A57E`).
+- **Native Metal target (SIGO-190)**: prototyped and rejected after key-to-pixel benchmarks ([ADR-0019](./0019-macos-native-canvas-prototype.md)); the platform-neutral crate layering remains unchanged.

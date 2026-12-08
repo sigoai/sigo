@@ -1,0 +1,359 @@
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { afterEach, describe, expect, test } from "vitest";
+
+import {
+  type DurableObjectSqliteStorage,
+  type DurableObjectSqlValue,
+  type NamespaceMigrationSet,
+  openDurableObjectSqliteStore,
+  openNodeSqliteStore,
+  runNamespaceMigrations,
+  SqliteMigrationError,
+  SqlitePrefixViolationError,
+} from "./index.ts";
+
+const tempDirs: string[] = [];
+
+function createTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "sigo-sqlite-store-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+/** Structural Cloudflare Durable Object SQLite shim backed by real SQLite for conformance tests. */
+function createFakeDurableObjectStorage(): {
+  storage: DurableObjectSqliteStorage;
+  close: () => void;
+} {
+  const db = new DatabaseSync(":memory:");
+  let inTx = false;
+  const storage: DurableObjectSqliteStorage = {
+    sql: {
+      exec(query: string, ...bindings: DurableObjectSqlValue[]) {
+        const trimmed = query.trim();
+        const stmt = db.prepare(trimmed);
+        const normalized = bindings.map((value) =>
+          value instanceof ArrayBuffer ? new Uint8Array(value) : value,
+        );
+        const returnsRows = /^(?:SELECT|PRAGMA|WITH|EXPLAIN)\b/i.test(trimmed);
+        let rows: Record<string, DurableObjectSqlValue>[] = [];
+        let rowsWritten = 0;
+        if (returnsRows) {
+          rows = stmt.all(...normalized) as Record<string, DurableObjectSqlValue>[];
+        } else {
+          const result = stmt.run(...normalized);
+          rowsWritten = Number(result.changes);
+        }
+        let cursor = 0;
+        return {
+          rowsWritten,
+          next() {
+            if (cursor >= rows.length) return { done: true };
+            const value = rows[cursor++];
+            if (!value) return { done: true };
+            return { done: false, value };
+          },
+          toArray() {
+            return rows.slice();
+          },
+        };
+      },
+    },
+    transactionSync<T>(closure: () => T): T {
+      if (inTx) return closure();
+      db.exec("BEGIN IMMEDIATE");
+      inTx = true;
+      try {
+        const value = closure();
+        db.exec("COMMIT");
+        return value;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      } finally {
+        inTx = false;
+      }
+    },
+  };
+  return { storage, close: () => db.close() };
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("@sigo/sqlite-store", () => {
+  test("runs independent per-namespace migrations idempotently on Node SQLite and coordinates multi-repository transactions", () => {
+    const dir = createTempDir();
+    const dbPath = join(dir, "state", "bots.sqlite");
+    const store = openNodeSqliteStore(dbPath, { privateDir: true });
+
+    try {
+      expect(statSync(join(dir, "state")).mode & 0o077).toBe(0);
+
+      const botsMigrations: NamespaceMigrationSet = {
+        namespace: "bots",
+        prefix: "bot_",
+        migrations: [
+          {
+            version: 1,
+            name: "create_bots",
+            sql: `
+              CREATE TABLE bot_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+              CREATE INDEX bot_profiles_name_idx ON bot_profiles (name);
+            `,
+          },
+          {
+            version: 2,
+            name: "add_bot_notes",
+            sql: `
+              CREATE TABLE bot_notes (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, body TEXT NOT NULL);
+              CREATE TRIGGER bot_notes_touch AFTER INSERT ON bot_notes BEGIN
+                SELECT 1;
+              END;
+            `,
+          },
+        ],
+      };
+
+      const skillsMigrations: NamespaceMigrationSet = {
+        namespace: "skills",
+        prefix: "skill_",
+        migrations: [
+          {
+            version: 1,
+            name: "create_skills",
+            sql: `CREATE TABLE skill_catalog (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, title TEXT NOT NULL);`,
+          },
+        ],
+      };
+
+      const firstRun = runNamespaceMigrations(store, [botsMigrations, skillsMigrations]);
+      expect(firstRun.applied).toEqual([
+        { namespace: "bots", version: 1, name: "create_bots" },
+        { namespace: "bots", version: 2, name: "add_bot_notes" },
+        { namespace: "skills", version: 1, name: "create_skills" },
+      ]);
+
+      // Re-running is idempotent.
+      const secondRun = runNamespaceMigrations(store, [botsMigrations, skillsMigrations]);
+      expect(secondRun.applied).toEqual([]);
+
+      // Multi-repository atomic commit across bot_ and skill_ tables in one transaction.
+      store.transaction((tx) => {
+        tx.run("INSERT INTO bot_profiles (id, name) VALUES (?, ?)", "b1", "Repo Bot");
+        tx.run(
+          "INSERT INTO skill_catalog (id, bot_id, title) VALUES (?, ?, ?)",
+          "s1",
+          "b1",
+          "PR Review",
+        );
+      });
+
+      expect(store.get("SELECT id, name FROM bot_profiles WHERE id = ?", "b1")).toEqual({
+        id: "b1",
+        name: "Repo Bot",
+      });
+      expect(store.get("SELECT id, title FROM skill_catalog WHERE id = ?", "s1")).toEqual({
+        id: "s1",
+        title: "PR Review",
+      });
+
+      // Rolling back a multi-repository transaction undoes writes across every table.
+      expect(() =>
+        store.transaction((tx) => {
+          tx.run("INSERT INTO bot_profiles (id, name) VALUES (?, ?)", "b2", "Temp Bot");
+          tx.run(
+            "INSERT INTO skill_catalog (id, bot_id, title) VALUES (?, ?, ?)",
+            "s2",
+            "b2",
+            "Should Roll Back",
+          );
+          throw new Error("simulated cross-context failure");
+        }),
+      ).toThrow("simulated cross-context failure");
+
+      expect(store.get("SELECT id FROM bot_profiles WHERE id = ?", "b2")).toBeUndefined();
+      expect(store.get("SELECT id FROM skill_catalog WHERE id = ?", "s2")).toBeUndefined();
+
+      // Nested savepoint rollback leaves outer transaction intact.
+      store.transaction((tx) => {
+        tx.run("INSERT INTO bot_profiles (id, name) VALUES (?, ?)", "b3", "Outer Bot");
+        expect(() =>
+          store.transaction((nested) => {
+            nested.run("INSERT INTO bot_profiles (id, name) VALUES (?, ?)", "b4", "Inner Bot");
+            throw new Error("inner abort");
+          }),
+        ).toThrow("inner abort");
+      });
+
+      expect(store.get("SELECT id FROM bot_profiles WHERE id = ?", "b3")).toEqual({ id: "b3" });
+      expect(store.get("SELECT id FROM bot_profiles WHERE id = ?", "b4")).toBeUndefined();
+    } finally {
+      store.close();
+    }
+  });
+
+  test("rejects table, index, and trigger prefix violations and rolls back the offending migration", () => {
+    const store = openNodeSqliteStore(":memory:");
+    try {
+      const badTable: NamespaceMigrationSet = {
+        namespace: "bots",
+        prefix: "bot_",
+        migrations: [
+          {
+            version: 1,
+            name: "rogue_table",
+            sql: "CREATE TABLE rogue_items (id TEXT PRIMARY KEY);",
+          },
+        ],
+      };
+
+      expect(() => runNamespaceMigrations(store, [badTable])).toThrow(SqlitePrefixViolationError);
+      // Rolled back cleanly: neither the rogue table nor the migration row remains.
+      expect(
+        store.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'rogue_items'"),
+      ).toBeUndefined();
+      expect(store.all("SELECT namespace, version FROM schema_migrations")).toEqual([]);
+
+      const badIndex: NamespaceMigrationSet = {
+        namespace: "skills",
+        prefix: "skill_",
+        migrations: [
+          {
+            version: 1,
+            name: "bad_index",
+            sql: `
+              CREATE TABLE skill_items (id TEXT PRIMARY KEY, slug TEXT NOT NULL);
+              CREATE INDEX wrong_slug_idx ON skill_items (slug);
+            `,
+          },
+        ],
+      };
+      expect(() => runNamespaceMigrations(store, [badIndex])).toThrow(SqlitePrefixViolationError);
+      expect(
+        store.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'skill_items'"),
+      ).toBeUndefined();
+
+      const badTrigger: NamespaceMigrationSet = {
+        namespace: "routines",
+        prefix: "routine_",
+        migrations: [
+          {
+            version: 1,
+            name: "bad_trigger",
+            sql: `
+              CREATE TABLE routine_jobs (id TEXT PRIMARY KEY);
+              CREATE TRIGGER wrong_trigger AFTER INSERT ON routine_jobs BEGIN SELECT 1; END;
+            `,
+          },
+        ],
+      };
+      expect(() => runNamespaceMigrations(store, [badTrigger])).toThrow(SqlitePrefixViolationError);
+      expect(
+        store.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'routine_jobs'"),
+      ).toBeUndefined();
+    } finally {
+      store.close();
+    }
+  });
+
+  test("rejects overlapping prefixes and stray unowned tables at startup", () => {
+    const store = openNodeSqliteStore(":memory:");
+    try {
+      expect(() =>
+        runNamespaceMigrations(store, [
+          { namespace: "bots", prefix: "bot_", migrations: [] },
+          { namespace: "bot-extra", prefix: "bot_extra_", migrations: [] },
+        ]),
+      ).toThrow(SqliteMigrationError);
+
+      // Simulate a pre-existing rogue table left outside registered namespaces.
+      store.exec("CREATE TABLE stray_table (id TEXT PRIMARY KEY)");
+      expect(() =>
+        runNamespaceMigrations(store, [
+          {
+            namespace: "bots",
+            prefix: "bot_",
+            migrations: [
+              { version: 1, name: "init", sql: "CREATE TABLE bot_state (id TEXT PRIMARY KEY);" },
+            ],
+          },
+        ]),
+      ).toThrow(SqlitePrefixViolationError);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("runs identical namespaced migrations, prefix enforcement, and atomic transactions over Durable Object SQLite", () => {
+    const { storage, close } = createFakeDurableObjectStorage();
+    const store = openDurableObjectSqliteStore(storage);
+    try {
+      expect(store.driver).toBe("durable-object");
+
+      const cloudSet: NamespaceMigrationSet = {
+        namespace: "cloud-environments",
+        prefix: "cloud_env_",
+        migrations: [
+          {
+            version: 1,
+            name: "create_host_state",
+            sql: `
+              CREATE TABLE cloud_env_hosts (id TEXT PRIMARY KEY, status TEXT NOT NULL);
+              CREATE INDEX cloud_env_hosts_status_idx ON cloud_env_hosts (status);
+            `,
+          },
+        ],
+      };
+
+      const result = runNamespaceMigrations(store, [cloudSet]);
+      expect(result.applied).toEqual([
+        { namespace: "cloud-environments", version: 1, name: "create_host_state" },
+      ]);
+
+      store.transaction((tx) => {
+        tx.run("INSERT INTO cloud_env_hosts (id, status) VALUES (?, ?)", "env-1", "Running");
+      });
+      expect(store.get("SELECT id, status FROM cloud_env_hosts WHERE id = ?", "env-1")).toEqual({
+        id: "env-1",
+        status: "Running",
+      });
+
+      expect(() =>
+        store.transaction((tx) => {
+          tx.run("INSERT INTO cloud_env_hosts (id, status) VALUES (?, ?)", "env-2", "Waking");
+          throw new Error("do rollback");
+        }),
+      ).toThrow("do rollback");
+      expect(store.get("SELECT id FROM cloud_env_hosts WHERE id = ?", "env-2")).toBeUndefined();
+
+      expect(() =>
+        runNamespaceMigrations(store, [
+          cloudSet,
+          {
+            namespace: "bad-do",
+            prefix: "bad_do_",
+            migrations: [
+              {
+                version: 1,
+                name: "bad",
+                sql: "CREATE TABLE unprefixed_do (id TEXT PRIMARY KEY);",
+              },
+            ],
+          },
+        ]),
+      ).toThrow(SqlitePrefixViolationError);
+    } finally {
+      store.close();
+      close();
+    }
+  });
+});

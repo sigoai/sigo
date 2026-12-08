@@ -1,0 +1,153 @@
+// Shared types and pure calculations for terminal observation Panes: connection status, Pane connection object, takeover checks, and grid sizing.
+// Lifecycle lives in terminal-session.ts; data channel, input, and Take control live in local-vt/local-vt-link.ts (ADR-0028).
+import type { TerminalView } from "@sigo/terminal-view";
+import type { ControlHolder, TerminalGrid } from "@sigo/terminals/contract";
+import type { ReactNode } from "react";
+
+import type { EnvironmentClient } from "../environment/environment-api.ts";
+import type { terminalLook } from "../settings/terminal-appearance.ts";
+import type { PaneConnection } from "./pane-chrome.tsx";
+
+/** Peek stays passive until intentional input and retains the live frame on terminal exit. */
+export interface PeekSessionPolicy {
+  readonly onOwnership: (owned: boolean) => void;
+  readonly onEnd: (retained: boolean) => void;
+  readonly onReady: () => void;
+}
+
+export type ViewStatus = PaneConnection;
+
+/** Snapshot of a terminal's control ownership and epoch for guarded paste conflict detection (SIGO-431). */
+export interface TerminalControlSnapshot {
+  readonly owner: "none" | "self" | "other";
+  readonly epoch: number;
+  readonly holder?: ControlHolder | undefined;
+}
+
+export interface GuardedPasteOptions {
+  /** Control snapshot captured when the user initiated selection/drag/menu; aborts if another device took control since. */
+  readonly expectedControl?: TerminalControlSnapshot | undefined;
+}
+
+export type GuardedPasteResult =
+  | { readonly status: "sent" }
+  | {
+      readonly status: "aborted";
+      readonly reason: "taken_over" | "unavailable";
+      readonly holder?: ControlHolder | undefined;
+    }
+  | { readonly status: "unknown" };
+
+/** Notice that another device just typed: who holds control and whether to show the takeover banner (only when this device previously held control). */
+export interface TakeoverNotice {
+  holder: ControlHolder | undefined;
+  banner: boolean;
+}
+
+export interface ViewerConnection {
+  /** Environment API for the terminal's Computer. */
+  client: EnvironmentClient;
+  signal: AbortSignal;
+  visible: boolean;
+  /** Incremented on each visibility change: async operations (paste) use this to tell whether the Pane was hidden after starting. */
+  visibilityRevision: number;
+  /** In the target slot during window handoff: mount and draw only, not foreground-visible. */
+  preparing?: boolean;
+  /** Incremented whenever uncommitted input is invalidated (hiding the Pane, suspending input). */
+  inputRevision?: number;
+  cancelClipboard?: () => void;
+  /** Stream ended while hidden: reconnect when shown again. */
+  reconnectOnShow?: boolean;
+  disconnect: () => void;
+  terminal?: TerminalView;
+  /** Palette when the terminal was created; reconnect and repaint with new colors when palette changes while idle. */
+  look?: ReturnType<typeof terminalLook>;
+  /** View is mounted and the first screen has arrived. */
+  painted?: boolean;
+  /** Terminal over the data channel (sole display path since SIGO-285): set once attached to the screen. */
+  localVt?: {
+    /**
+     * Image paste over the data channel (SIGO-288): returns whether the path was written; upload, format, or path failures throw ImagePasteFailure.
+     * `bracketed` is DEC 2004 at initiation; aborting `signal` cancels an uncommitted paste.
+     */
+    pasteImage(image: Blob, bracketed: boolean, signal: AbortSignal): Promise<"written" | "unsent">;
+    /** Current control ownership snapshot for guarded paste conflict checks (SIGO-431). */
+    controlSnapshot(): TerminalControlSnapshot;
+    /**
+     * Guarded single-line text paste over the terminal data channel (ADR-0028, Decision 0012, SIGO-431):
+     * strips CR/LF so Enter is never pressed, implicitly takes control when Observing, and aborts without
+     * retrying or mis-sending if another device takes control right before send.
+     */
+    guardedPaste(text: string, options?: GuardedPasteOptions): Promise<GuardedPasteResult>;
+    /**
+     * Entry point for "Pane became visible" (SIGO-291, ADR-0016 revision): `true` means attention gained, so send Take control + RESIZE
+     * with this Pane's dimensions without waiting for a receipt; background mounts (`false`) do not take control or alter another holder's PTY size.
+     * Persistent mount and Tab switching (SIGO-290) call this when the Pane actually enters the screen.
+     */
+    visibilityChanged(visible: boolean): void;
+    /** Font size or family changed: cell size changed while Pane size did not; reflow cols/rows to the new cell size (and resize PTY if holding control). */
+    cellChanged(): void;
+    /** Can Redraw when holding control and visible. */
+    canRedraw(): boolean;
+    /** Trigger a full-screen program Redraw (temporarily decrement PTY rows by one then restore); returns false if not sent. */
+    redraw(): boolean;
+  };
+}
+
+/**
+ * Chrome elements handed to the Pane frame: core's actual grid (omitted until dimensions arrive), control pill,
+ * and the lost-connection bar when the remote Computer is unreachable (DeskStatePanes, placed at the Pane footer).
+ */
+export interface TerminalChrome {
+  grid: ReactNode;
+  control: ReactNode;
+  /** "<Device> just typed" notice placed in the pane subtitle slot (DeskShell board). */
+  otherInput?: ReactNode;
+  /** Takeover notice when another client took control, placed below the header bar. */
+  banner: ReactNode;
+  footer: ReactNode;
+}
+
+/** Environment supports neither WebGPU nor WebGL2: terminal cannot be rendered. */
+export class TerminalRendererUnavailable extends Error {
+  constructor() {
+    super("Terminal renderer unavailable: this browser supports neither WebGPU nor WebGL2");
+    this.name = "TerminalRendererUnavailable";
+  }
+}
+
+/** Page is not cross-origin isolated (no SharedArrayBuffer): local terminal engine cannot run (ADR-0028). */
+export class TerminalPresentationUnavailable extends Error {
+  constructor() {
+    super(
+      "Cannot display terminal: this page is not cross-origin isolated and does not provide SharedArrayBuffer",
+    );
+    this.name = "TerminalPresentationUnavailable";
+  }
+}
+
+/** Current surface of the outer Pane card (decision 0023); returns empty string outside a card (standalone terminal page). */
+export function cardSurface(container: HTMLElement | null) {
+  const card = container?.closest<HTMLElement>('[data-slot="pane-card"]');
+  return card ? getComputedStyle(card).getPropertyValue("--pane-card-surface").trim() : "";
+}
+
+/**
+ * This client currently has attention: page is in the foreground and window is focused. When gaining attention, Take control using this client's dimensions
+ * (GLOSSARY "Take control", ADR-0016), matching tmux `window-size latest`: size follows the most recently viewed client so the active viewer has no dead space.
+ * Caller separately checks whether the Pane itself is visible (background-mounted Tabs do not count).
+ */
+export function hasAttention() {
+  return document.visibilityState === "visible" && document.hasFocus();
+}
+
+/** After Take control, the terminal fills the viewport: viewport expands with the Pane area (no height cap), and cols/rows are derived from inner viewport size and cell metrics. */
+export function preferredGrid(viewport: HTMLElement, terminal: TerminalView): TerminalGrid {
+  const { width, height } = terminal.cellSize;
+  if (!width || !height) return { cols: terminal.cols, rows: terminal.rows };
+  // Subtract surrounding padding (host p-2).
+  return {
+    cols: Math.max(2, Math.floor((viewport.clientWidth - 16) / width)),
+    rows: Math.max(2, Math.floor((viewport.clientHeight - 16) / height)),
+  };
+}

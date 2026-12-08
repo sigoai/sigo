@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--surface-glass:rgba(38,38,42,.66);--line-glass:rgba(255,255,255,.16);--line-glass-highlight:rgba(255,255,255,.08);--accent:#8B93FF;--status-done:#30D158;--fill-switch-off:rgba(120,120,128,.36);--danger:#FF453A;--accent-dim:rgba(139,147,255,.22)}
+.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFFFFF;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--surface-glass:rgba(250,250,252,.78);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--accent:#4F57D9;--status-done:#248A3D;--fill-switch-off:rgba(120,120,128,.16);--danger:#D70015;--accent-dim:rgba(139,147,255,.22)}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <div style="height: 54px"></div>
+  <div style="height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
+    <button type="button" style="height: 44px; padding: 0 18px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--accent); font: inherit; font-size: 17px; font-weight: 600">Done</button>
+  </div>
+  <h1 style="margin: 0; padding: 6px 20px 2px; font-size: 34px; line-height: 41px; font-weight: 700">Settings</h1>
+
+  <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+    <section style="padding: 0 16px">
+      <div style="padding: 16px 4px 7px; font-size: 13px; font-weight: 600; color: var(--fg-muted)">{{g.label}}</div>
+      <div style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
+        <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
+          <sc-if value="{{r.isLink}}" hint-placeholder-val="{{ true }}">
+            <a href="{{r.href}}" style="min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px; text-decoration: none; color: var(--fg)">
+              <span style="{{r.leadStyle}}">
+                <sc-if value="{{r.isDot}}" hint-placeholder-val="{{ false }}"><span style="{{r.dotStyle}}"></span></sc-if>
+                <sc-if value="{{r.isIcon}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.path}}"></path></svg></sc-if>
+              </span>
+              <span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: {{r.sep}}">
+                <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0">
+                  <span style="{{r.labelStyle}}">{{r.label}}</span>
+                  <sc-if value="{{r.hasSub}}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">{{r.sub}}</span></sc-if>
+                </span>
+                <span style="font-size: 17px; color: var(--fg-subtle); white-space: nowrap">{{r.value}}</span>
+                <sc-if value="{{r.isNav}}" hint-placeholder-val="{{ true }}">
+                  <svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"></path></svg>
+                </sc-if>
+              </span>
+            </a>
+          </sc-if>
+          <sc-if value="{{r.isSwitch}}" hint-placeholder-val="{{ false }}">
+            <div style="min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px">
+              <span style="{{r.leadStyle}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.path}}"></path></svg></span>
+              <span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: {{r.sep}}">
+                <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0">
+                  <span style="font-size: 17px; line-height: 22px">{{r.label}}</span>
+                  <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">{{r.sub}}</span>
+                </span>
+                <button type="button" role="switch" aria-checked="{{r.on}}" aria-label="{{r.label}}" style="{{r.trackStyle}}"><span style="{{r.thumbStyle}}"></span></button>
+              </span>
+            </div>
+          </sc-if>
+        </sc-for>
+      </div>
+      <sc-if value="{{g.hasFoot}}" hint-placeholder-val="{{ false }}">
+        <p style="margin: 6px 4px 0; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">{{g.foot}}</p>
+      </sc-if>
+    </section>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const P = {
+      plus: 'M12 5v14M5 12h14',
+      finger: 'M5 11a7 7 0 0 1 14 0v1M8.5 20c1-2 1.5-4.5 1.5-7a2 2 0 0 1 4 0c0 3-.5 5.5-1.5 8M16 19c.4-1.5.6-3.5.6-6',
+      shield: 'M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6zM9 12l2 2 4-4',
+      bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4',
+      check: 'M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M8.5 12l2.5 2.5 4.5-5',
+      keys: 'M3 7h18v10H3zM6.5 10.5h1M10 10.5h1M13.5 10.5h1M17 10.5h.5M8 14h8',
+      mic: 'M9 4a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
+      swap: 'M7 8h12l-3-3M17 16H5l3 3',
+      look: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 3v18M12 8h5M12 12h6M12 16h5',
+      term: 'M3 5h18v14H3zM7 10l3 2-3 2M12 15h4',
+      font: 'M3 19l5-14 5 14M5 14h6M14 19l3.5-9 3.5 9M15.2 16h4.6',
+      out: 'M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l4-4-4-4M14 12H4'
+    };
+    const box = (bg) => 'width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; background: ' + bg + ';';
+    const base = { isLink: true, isSwitch: false, href: '#', isDot: false, isIcon: false, dotStyle: '', path: '', sub: '', hasSub: false, value: '', isNav: true, labelStyle: 'font-size: 17px; line-height: 22px;' };
+    const row = (o) => Object.assign({}, base, o, { hasSub: !!o.sub });
+    const machine = (label, sub, c) => row({ label, sub, isDot: true, leadStyle: 'width: 30px; height: 30px; flex: none; display: grid; place-items: center;', dotStyle: 'width: 9px; height: 9px; border-radius: 999px; background: ' + c + ';' });
+    const icon = (p, bg, label, value, o) => row(Object.assign({ label, value, isIcon: true, path: P[p], leadStyle: box(bg) }, o || {}));
+    const sw = (p, bg, label, sub, on) => Object.assign({}, base, {
+      isLink: false, isSwitch: true, label, sub, path: P[p], leadStyle: box(bg), on: on ? 'true' : 'false',
+      trackStyle: 'position: relative; flex: none; width: 63px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: ' + (on ? 'var(--status-done)' : 'var(--fill-switch-off)') + ';',
+      thumbStyle: 'position: absolute; top: 2px; ' + (on ? 'right' : 'left') + ': 2px; width: 37px; height: 24px; border-radius: 999px; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.2);'
+    });
+    const seps = (rows) => rows.map((r, i) => Object.assign(r, { sep: i === rows.length - 1 ? '0' : '0.5px solid var(--line-hair)' }));
+    const groups = [
+      { label: 'Account', hasFoot: false, foot: '', rows: seps([
+        row({ label: 'alex-chen', sub: 'GitHub sign-in · official server', isDot: true, leadStyle: 'width: 30px; height: 30px; flex: none; border-radius: 999px; display: grid; place-items: center; background: var(--accent-dim);', dotStyle: 'width: 12px; height: 12px; border-radius: 999px; background: var(--accent);' })
+      ])},
+      { label: 'Computers', hasFoot: true, foot: 'Install Sigo on a computer and sign in with the same account to add it. Connects directly when on the same network, which is faster.', rows: seps([
+        machine('MacBook Pro', 'Online · LAN direct · 14 terminals', 'var(--status-done)'),
+        machine('vps-tokyo', 'Online · Relay · end-to-end encrypted', 'var(--status-done)'),
+        machine('home-mini', 'Offline 3 days', 'var(--fg-subtle)')
+      ])},
+      // Look (decision 0061): display settings live on this phone only; pinching the terminal writes back to Font
+      { label: 'Look', hasFoot: true, foot: 'Pinch the terminal to change the font size. Only this phone changes; the computer keeps its own size.', rows: seps([
+        icon('look', 'var(--accent)', 'Appearance', 'System'),
+        icon('term', 'var(--fg-subtle)', 'Terminal theme', 'Follow appearance'),
+        icon('font', 'var(--fg-subtle)', 'Font', 'SF Mono · 13 pt')
+      ])},
+      { label: 'Notifications', hasFoot: false, foot: '', rows: seps([
+        sw('bell', '#FF9500', 'Needs you', 'Show issue summary on lock screen', true),
+        sw('check', '#34C759', 'Done', 'Notify only when away from computer', true)
+      ])},
+      { label: 'Input', hasFoot: false, foot: '', rows: seps([
+        icon('keys', '#5E5CE6', 'Key bar', '3 pages · 18 keys'),
+        icon('mic', '#FF3B30', 'Dictation', 'Apple on-device')
+      ])}
+    ];
+    return { themeClass: theme === 'light' ? 't-light' : 't-dark', groups };
+  }
+}
+</script>
+</body>
+</html>

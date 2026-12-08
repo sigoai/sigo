@@ -1,0 +1,105 @@
+import { ChatThread, MessageComposer, RequestCard } from "../../ui/index.ts";
+import type { GalleryGroup } from "../entry.ts";
+import { GALLERY_CHAT_ENTRIES, GALLERY_REQUEST, GALLERY_REQUEST_OPTIONS } from "../fixtures.ts";
+import { GalleryState } from "../gallery-frame.tsx";
+
+// Chat view (SIGO-142): ChatThread and RequestCard requestMode=keys / options, sized to board preview.
+
+const noop = () => undefined;
+
+const REQUEST_MODES = [
+  { mode: "keys", options: undefined },
+  { mode: "options", options: GALLERY_REQUEST_OPTIONS },
+] as const;
+
+function ChatThreadGallery() {
+  return (
+    <>
+      {REQUEST_MODES.map(({ mode, options }) => (
+        <GalleryState key={mode} title="Desk chat view" code={`requestMode=${mode}`}>
+          <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
+            <ChatThread
+              entries={GALLERY_CHAT_ENTRIES}
+              request={{ ...GALLERY_REQUEST, options }}
+              onSend={noop}
+              onKey={noop}
+              onTerminal={noop}
+            />
+          </div>
+        </GalleryState>
+      ))}
+      <GalleryState title="Messages and composer without request" code="request=undefined">
+        <div className="h-100 w-160 overflow-hidden rounded-card border border-line">
+          <ChatThread entries={GALLERY_CHAT_ENTRIES} onSend={noop} onKey={noop} onTerminal={noop} />
+        </div>
+      </GalleryState>
+    </>
+  );
+}
+
+function RequestCardGallery() {
+  return (
+    <>
+      {REQUEST_MODES.map(({ mode, options }) => (
+        <GalleryState key={mode} title="Desk request card" code={`requestMode=${mode}`}>
+          <div className="w-140 bg-surface-card p-3">
+            <RequestCard {...GALLERY_REQUEST} options={options} onKey={noop} onTerminal={noop} />
+          </div>
+        </GalleryState>
+      ))}
+      <GalleryState title="Only request waiting, just started" code="others=0">
+        <div className="w-140 bg-surface-card p-3">
+          <RequestCard
+            {...GALLERY_REQUEST}
+            waitedSince={GALLERY_REQUEST.now}
+            others={0}
+            onKey={noop}
+            onTerminal={noop}
+          />
+        </div>
+      </GalleryState>
+    </>
+  );
+}
+
+// Capsule message composer (decision 0055): bottom of Bot chat, width matches DeskBotChat 680px column.
+function MessageComposerGallery() {
+  return (
+    <>
+      <GalleryState title="Full: attach, voice, send" code="onAttach onVoice">
+        <div className="w-170 bg-surface-ground p-4">
+          <MessageComposer
+            label="Message Iris"
+            placeholder="Message Iris"
+            onSend={noop}
+            onAttach={noop}
+            onVoice={noop}
+          />
+        </div>
+      </GalleryState>
+      <GalleryState title="Send only" code="onSend">
+        <div className="w-170 bg-surface-ground p-4">
+          <MessageComposer label="Message Iris" placeholder="Message Iris" onSend={noop} />
+        </div>
+      </GalleryState>
+      <GalleryState title="Disabled" code="disabled">
+        <div className="w-170 bg-surface-ground p-4">
+          <MessageComposer
+            label="Message Iris"
+            placeholder="Iris is paused"
+            onSend={noop}
+            onAttach={noop}
+            onVoice={noop}
+            disabled
+          />
+        </div>
+      </GalleryState>
+    </>
+  );
+}
+
+export const chatEntries = {
+  "chat-thread": { covers: [ChatThread], render: ChatThreadGallery },
+  "message-composer": { covers: [MessageComposer], render: MessageComposerGallery },
+  "request-card": { covers: [RequestCard], render: RequestCardGallery },
+} satisfies GalleryGroup;

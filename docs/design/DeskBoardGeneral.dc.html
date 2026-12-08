@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Space settings · General</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <!-- Space settings overlays the Spaces view (decision 0074): DeskShell with the footer Spaces entry active, window ground over its main area, plus fill-scrim -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" boards="shared" boards-active="true" hint-size="100%,900px"></dc-import>
+  </div>
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
+    <section role="dialog" aria-modal="true" aria-label="Space settings: Payments" style="position: relative; width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+      <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
+        <div style="display: flex; align-items: center; gap: 10px; padding: 0 18px">
+          <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-tile); background: var(--fg-on-tile-1)"></span>
+          <span style="display: flex; flex-direction: column">
+            <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">Payments</h2>
+            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Space settings</span>
+          </span>
+        </div>
+        <nav aria-label="Space settings" style="display: flex; flex-direction: column; gap: 1px; padding: 0 8px">
+          <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
+            <a href="#" aria-current="{{n.current}}" style="{{n.style}}">{{n.name}}</a>
+          </sc-for>
+        </nav>
+      </aside>
+
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
+          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">General</h3>
+          <button type="button" aria-label="Close Space settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+          </button>
+        </header>
+        <main style="flex: 1; min-height: 0; overflow: hidden">
+          <div style="max-width: 720px; margin: 0 auto; padding: 4px 32px 24px; display: flex; flex-direction: column; gap: 18px">
+            <!-- Members read every page without edit controls (decision 0074) -->
+            <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
+              <p style="margin: 0 0 -6px 12px; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>
+                Only Space Owners can change the name, key, and color, or delete the Space.
+              </p>
+            </sc-if>
+
+            <!-- Identity: name, key, color -->
+            <section aria-label="Space" style="display: flex; flex-direction: column; gap: 8px">
+              <h2 style="{{sectionTitle}}">Space</h2>
+              <div style="{{group}}">
+                <div style="{{row}}">
+                  <span style="flex: 1; font-weight: 500">Name</span>
+                  <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
+                    <span role="textbox" aria-label="Space name" style="{{input}} width: 240px;">Payments</span>
+                  </sc-if>
+                  <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
+                    <span style="color: var(--fg-muted)">Payments</span>
+                  </sc-if>
+                </div>
+                <!-- Space key (ADR-0033): 2-5 uppercase letters; changing it renumbers every Task, old numbers redirect -->
+                <div style="{{row}} {{sep}} min-height: 66px; align-items: flex-start; padding-top: 12px; padding-bottom: 12px;">
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <span style="font-weight: 500">Space key</span>
+                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">2–5 letters, A–Z. Changing it renumbers every Task, for example PAY-41 becomes PMT-41. Links and mentions with old numbers keep working.</span>
+                  </span>
+                  <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
+                    <span role="textbox" aria-label="Space key" style="{{input}} width: 96px; font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em;">PAY</span>
+                  </sc-if>
+                  <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
+                    <span style="font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted)">PAY</span>
+                  </sc-if>
+                </div>
+                <!-- Color: the four Space tile tones, shown in the switcher and the settings nav -->
+                <div style="{{row}} {{sep}}">
+                  <span style="flex: 1; font-weight: 500">Color</span>
+                  <div role="radiogroup" aria-label="Space color" style="display: flex; gap: 4px">
+                    <sc-for list="{{tiles}}" as="t" hint-placeholder-count="4">
+                      <button type="button" role="radio" aria-checked="{{t.checked}}" aria-label="{{t.name}}" aria-disabled="{{t.disabled}}" style="{{t.style}}">
+                        <span aria-hidden="true" style="{{t.swatch}}"></span>
+                      </button>
+                    </sc-for>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Visibility is derived from membership, not a switch: a Space whose only member is you is private (ADR-0033) -->
+            <section aria-label="Visibility" style="display: flex; flex-direction: column; gap: 8px">
+              <h2 style="{{sectionTitle}}">Visibility</h2>
+              <div style="{{group}}">
+                <div style="{{row}} min-height: 58px;">
+                  <span aria-hidden="true" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg-muted)">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.25"></circle><path d="M2 13c.4-2.2 2-3.5 4-3.5s3.6 1.3 4 3.5"></path><path d="M10.5 3.6a2.2 2.2 0 0 1 0 4M12 9.8c1.1.5 1.8 1.6 2 3.2"></path></svg>
+                  </span>
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <span style="font-weight: 500">Shared with 3 members</span>
+                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Every member sees every Task and its published evidence. A Space whose only member is you is private.</span>
+                  </span>
+                  <button type="button" style="{{ghostBtn}}">{{membersLink}}</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- Leave: any member; the last Owner cannot leave (a Space keeps at least one Owner) -->
+            <section aria-label="Membership" style="display: flex; flex-direction: column; gap: 8px">
+              <h2 style="{{sectionTitle}}">Membership</h2>
+              <div style="{{group}}">
+                <div style="{{row}} min-height: 58px;">
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <span style="font-weight: 500">Leave Space</span>
+                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{leaveHint}}</span>
+                  </span>
+                  <button type="button" aria-disabled="{{leaveDisabled}}" style="{{leaveBtn}}">Leave Space…</button>
+                </div>
+              </div>
+              <sc-if value="{{lastOwner}}" hint-placeholder-val="{{ false }}">
+                <p role="note" style="margin: 0 0 0 12px; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"></circle><path d="M8 7.25v4M8 5v.01"></path></svg>
+                  You’re the only Owner. Make another member an Owner in Members, or delete the Space.
+                </p>
+              </sc-if>
+            </section>
+
+            <!-- Danger zone: Owners only; deletion has a 7-day restore window (ADR-0033) -->
+            <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
+              <section aria-label="Danger zone" style="display: flex; flex-direction: column; gap: 8px">
+                <h2 style="{{sectionTitle}}">Danger zone</h2>
+                <div style="{{group}} box-shadow: inset 0 0 0 .5px var(--danger);">
+                  <div style="{{row}} min-height: 58px;">
+                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                      <span style="font-weight: 500">Delete Space</span>
+                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Hides Payments from every member at once. Owners can restore it for 7 days.</span>
+                    </span>
+                    <button type="button" style="{{dangerBtn}}">Delete Space…</button>
+                  </div>
+                </div>
+              </section>
+            </sc-if>
+          </div>
+        </main>
+      </div>
+
+      <!-- Delete confirmation: names the Task count, the 7-day restore window, and what is lost afterwards -->
+      <sc-if value="{{deleting}}" hint-placeholder-val="{{ false }}">
+        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+        <div role="alertdialog" aria-modal="true" aria-labelledby="delete-title" style="{{dialog}}">
+          <h2 id="delete-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Delete Payments?</h2>
+          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">Payments and its 49 Tasks disappear for all 3 members right away. Bots on the Space stop their in-progress work.</p>
+          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">Owners can restore it from Recently deleted in the Space switcher until Dec 13. After that, its Tasks, comments, and published evidence are permanently deleted.</p>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
+            <button type="button" style="{{ghostBtn}}">Cancel</button>
+            <button type="button" style="{{dangerBtn}}">Delete Space</button>
+          </div>
+        </div>
+      </sc-if>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","member","delete","lastOwner"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'owner';
+    const canEdit = state !== 'member';
+    const lastOwner = state === 'lastOwner';
+
+    const group = 'background: var(--fill-regular); border-radius: var(--radius-card); overflow: hidden;';
+    const sep = 'margin-left: 16px; padding-left: 0; border-top: .5px solid var(--line-hair);';
+    const row = 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px;';
+
+    const nav = ['General', 'Members', 'Statuses', 'Labels'].map((name) => { const on = name === 'General';
+      return { name, current: on ? 'page' : 'false',
+        style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; font-size: 13px; color: var(--fg); ' + (on ? 'background: var(--fill-selected); font-weight: 600;' : 'background: transparent;') }; });
+
+    // Space tile tones 1-4 (same tokens as the switcher; accessible names are numbered because color words trip literal-colors); Payments uses tone 1. Members see the swatches without the unselected ones
+    const tiles = [['Color 1', 1], ['Color 2', 2], ['Color 3', 3], ['Color 4', 4]].filter(([, n]) => canEdit || n === 1).map(([name, n]) => { const on = n === 1;
+      return { name, checked: String(on), disabled: String(!canEdit),
+        swatch: 'display: block; width: 14px; height: 14px; border-radius: var(--radius-tile); background: var(--fg-on-tile-' + n + ');',
+        style: 'width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (on && canEdit ? 'var(--fill-selected)' : 'transparent') + ';' + (on && canEdit ? ' box-shadow: inset 0 0 0 1.5px var(--line-control);' : '') }; });
+
+    const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
+    const ghostBtn = capsule + ' background: var(--fill-strong); color: var(--fg); font-weight: 500;';
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      nav, tiles, canEdit, isMember: !canEdit, lastOwner, deleting: state === 'delete', membersLink: canEdit ? 'Manage members' : 'View members',
+      leaveHint: lastOwner
+        ? 'A Space always keeps at least one Owner.'
+        : 'You lose access to its Tasks. Your Bots leave with you, and their in-progress work on this Space stops.',
+      leaveDisabled: String(lastOwner),
+      leaveBtn: lastOwner
+        ? capsule + ' background: var(--fill-regular); color: var(--fg-subtle); font-weight: 500; cursor: not-allowed;'
+        : capsule + ' background: var(--fill-strong); color: var(--danger); font-weight: 500;',
+      group, row, sep,
+      sectionTitle: 'margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle);',
+      input: 'height: 28px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px;',
+      ghostBtn,
+      dangerBtn: capsule + ' background: var(--danger); color: var(--fg-on-danger); font-weight: 600;',
+      dialog: 'position: absolute; left: 50%; top: 220px; width: 420px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 12px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);'
+    };
+  }
+}
+</script>
+</body>
+</html>

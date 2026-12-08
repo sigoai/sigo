@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS scan to sign in</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+.t-dark{--surface-modal:#1C1C1E;--surface-card:#2C2C2E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--fill-grabber:rgba(235,235,245,.3);--accent:#8B93FF;--fg-on-accent:#0B0B0D;--status-done:#30D158;--fill-avatar:rgba(139,147,255,.22)}
+.t-light{--surface-modal:#FFFFFF;--surface-card:#F2F2F7;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--fill-grabber:rgba(60,60,67,.3);--accent:#4F57D9;--fg-on-accent:#FFF;--status-done:#248A3D;--fill-avatar:rgba(79,87,217,.12)}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #0E0F12; color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+
+  <div role="img" aria-label="Camera view: QR code in the computer's “Add phone” window" style="position: absolute; left: 0; right: 0; top: 0; height: 520px; background: radial-gradient(120% 80% at 50% 40%, #2A2D34, #0E0F12); display: grid; place-items: center">
+    <div style="position: relative; width: 220px; height: 220px">
+      <span style="position: absolute; left: 0; top: 0; width: 44px; height: 44px; border-left: 4px solid #fff; border-top: 4px solid #fff; border-radius: 18px 0 0 0"></span>
+      <span style="position: absolute; right: 0; top: 0; width: 44px; height: 44px; border-right: 4px solid #fff; border-top: 4px solid #fff; border-radius: 0 18px 0 0"></span>
+      <span style="position: absolute; left: 0; bottom: 0; width: 44px; height: 44px; border-left: 4px solid #fff; border-bottom: 4px solid #fff; border-radius: 0 0 0 18px"></span>
+      <span style="position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; border-right: 4px solid #fff; border-bottom: 4px solid #fff; border-radius: 0 0 18px 0"></span>
+      <span style="position: absolute; inset: 40px; border-radius: 10px; background: rgba(255,255,255,.9); display: grid; place-items: center; color: #3A3A3C; font-size: 12px; text-align: center">[QR code on computer]</span>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; top: 54px; height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
+    <button type="button" aria-label="Close" style="width: 44px; height: 44px; border-radius: 999px; border: 0.5px solid rgba(255,255,255,.2); background: rgba(40,40,44,.55); backdrop-filter: blur(24px); color: #fff; display: grid; place-items: center">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
+    </button>
+    <span style="font-size: 17px; font-weight: 600; color: #fff">Scan to sign in</span>
+    <button type="button" aria-label="Turn on flashlight" style="width: 44px; height: 44px; border-radius: 999px; border: 0.5px solid rgba(255,255,255,.2); background: rgba(40,40,44,.55); backdrop-filter: blur(24px); color: #fff; display: grid; place-items: center">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1 6H9zM9 9h6v11a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1zM12 13v3"></path></svg>
+    </button>
+  </div>
+  <p style="position: absolute; left: 24px; right: 24px; top: 424px; margin: 0; text-align: center; font-size: 15px; line-height: 21px; color: rgba(255,255,255,.82)">Open “Add phone” in Sigo on your computer</p>
+
+  <section aria-label="Account found by scan" style="position: absolute; left: 0; right: 0; bottom: 0; top: 496px; border-radius: 34px 34px 0 0; background: var(--surface-modal); display: flex; flex-direction: column; padding: 8px 20px 34px; box-sizing: border-box">
+    <div aria-hidden="true" style="align-self: center; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-grabber)"></div>
+    <div style="display: flex; align-items: center; gap: 14px; padding: 18px 0 16px">
+      <span style="width: 48px; height: 48px; border-radius: 999px; background: var(--fill-avatar); color: var(--accent); display: grid; place-items: center; font-size: 20px; font-weight: 700">A</span>
+      <span style="flex: 1; display: flex; flex-direction: column">
+        <span style="font-size: 20px; line-height: 25px; font-weight: 700">alex-chen</span>
+        <span style="font-size: 15px; color: var(--fg-muted)">GitHub account · from MacBook Pro</span>
+      </span>
+    </div>
+    <div style="border-radius: 18px; background: var(--surface-card); padding: 12px 16px; display: flex; align-items: center; gap: 12px">
+      <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.3" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
+      <span style="flex: 1; font-size: 15px; line-height: 20px">After signing in you'll see the 3 computers on this account</span>
+    </div>
+    <button type="button" style="margin-top: auto; height: 52px; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 17px; font-weight: 600">Sign in and connect</button>
+    <p style="margin: 10px 0 0; text-align: center; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">The QR code works once. If it is not your computer, close this.</p>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 't-light' : 't-dark' };
+  }
+}
+</script>
+</body>
+</html>

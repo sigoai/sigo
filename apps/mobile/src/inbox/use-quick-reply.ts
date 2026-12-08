@@ -1,0 +1,96 @@
+import type {
+  InboxRequest,
+  QuickReplyInput,
+  StaleRequest,
+  TerminalReference,
+} from "@sigo/terminals/contract";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { previewInboxRequest, replyInboxRequest } from "../environment-api.ts";
+import { InboxConnectionChanged } from "../environment/connection.ts";
+import { relayConnectionFor } from "../environment/relay.ts";
+
+/** Quick reply over Relay takes three round trips (verify, send, re-read); after paste, core waits ~5s to see if this turn starts. */
+const REPLY_TIMEOUT_MS = 25_000;
+
+export type QuickReplyView =
+  | { kind: "loading" }
+  | { kind: "current"; tail: string[] }
+  | { kind: "stale"; stale: StaleRequest }
+  | { kind: "failed" };
+
+/**
+ * Quick reply for a request: preview to verify and read the tail lines first; after sending, re-read
+ * if the agent is still waiting, or call `onAnswered` once done. Redirects to the stale view if any
+ * step finds a stale request, and does not auto-retry when the send outcome is unknown.
+ */
+export function useQuickReply(
+  service: URL,
+  reference: TerminalReference,
+  request: InboxRequest,
+  onAnswered: () => void,
+  online: boolean,
+  connectionToken: () => symbol | undefined,
+) {
+  const connection = relayConnectionFor(service, reference.environmentId);
+  const preview = useQuery({
+    queryKey: ["inbox-preview", connection.id, request],
+    queryFn: ({ signal }) => previewInboxRequest(connection, request, signal),
+    enabled: online,
+    retry: false,
+    gcTime: 0,
+  });
+  const [stale, setStale] = useState<StaleRequest>();
+  const send = useMutation({
+    networkMode: "always",
+    retry: false,
+    mutationFn: async ({ input, token }: { input: QuickReplyInput; token: symbol }) => {
+      try {
+        return await replyInboxRequest(
+          connection,
+          request,
+          input,
+          AbortSignal.timeout(REPLY_TIMEOUT_MS),
+          () => connectionToken() === token,
+        );
+      } catch (error) {
+        if (error instanceof InboxConnectionChanged) return;
+        throw error;
+      }
+    },
+    onSuccess: (result, { token }) => {
+      if (!result) return;
+      if (result.status !== "sent") setStale(result);
+      else if (result.agent?.state === "blocked") {
+        if (connectionToken() === token) void preview.refetch();
+      } else onAnswered();
+    },
+  });
+
+  let view: QuickReplyView = { kind: "loading" };
+  if (stale) view = { kind: "stale", stale };
+  else if (preview.data?.status === "current") view = { kind: "current", tail: preview.data.tail };
+  else if (preview.data) view = { kind: "stale", stale: preview.data };
+  else if (preview.isError) view = { kind: "failed" };
+  return {
+    view,
+    sending: send.isPending,
+    /** Last send did not get a receipt: delivery is uncertain. */
+    unconfirmed: send.isError,
+    reload: () => void preview.refetch(),
+    /** Replying takes control implicitly on this device without a confirmation prompt. */
+    reply: (input: QuickReplyInput, onSent?: () => void) => {
+      const token = connectionToken();
+      if (!token || send.isPending) return;
+      send.mutate(
+        { input, token },
+        {
+          onSuccess: (result) => {
+            if (result) onSent?.();
+          },
+        },
+      );
+    },
+  };
+}

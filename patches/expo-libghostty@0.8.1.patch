@@ -1,0 +1,886 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index c5c700bbda611a29be103f11ff8417ef5beac542..80433d3c85ff995afa8cf3070b6f6a11fdcdc6ab 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -8,6 +8,7 @@ version = '0.8.1'
+ 
+ android {
+   namespace "expo.modules.libghostty"
++  ndkVersion rootProject.ext.ndkVersion
+   defaultConfig {
+     versionCode 7
+     versionName "0.8.1"
+diff --git a/android/src/main/cpp/ghostty_jni.cpp b/android/src/main/cpp/ghostty_jni.cpp
+index b9c118ee074ba100136c20cc6fd5896b15c4bb33..df3a11e188031bb5eace2cb6b455a1adf76bd78b 100644
+--- a/android/src/main/cpp/ghostty_jni.cpp
++++ b/android/src/main/cpp/ghostty_jni.cpp
+@@ -688,19 +688,14 @@ Java_expo_modules_libghostty_GhosttyVt_nativeClearSelection(JNIEnv*, jobject, jl
+   markRenderDirtyFull(session);
+ }
+ 
+-// Returns the active selection as UTF-8 bytes (plain, unwrapped, trimmed —
+-// Ghostty's copy semantics), or null when there is no selection.
+-JNIEXPORT jbyteArray JNICALL
+-Java_expo_modules_libghostty_GhosttyVt_nativeSelectionText(
+-    JNIEnv* env, jobject, jlong handle) {
+-  auto* session = fromHandle(handle);
+-  if (session == nullptr) return nullptr;
++static jbyteArray formatSelection(
++    JNIEnv* env, Session* session, const GhosttySelection* selection) {
+   GhosttyTerminalSelectionFormatOptions options{};
+   options.size = sizeof(options);
+   options.emit = GHOSTTY_FORMATTER_FORMAT_PLAIN;
+   options.unwrap = true;
+   options.trim = true;
+-  options.selection = nullptr;
++  options.selection = selection;
+ 
+   size_t needed = 0;
+   GhosttyResult result =
+@@ -721,6 +716,33 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSelectionText(
+   return out;
+ }
+ 
++JNIEXPORT jbyteArray JNICALL
++Java_expo_modules_libghostty_GhosttyVt_nativeSelectionText(
++    JNIEnv* env, jobject, jlong handle) {
++  auto* session = fromHandle(handle);
++  return session == nullptr ? nullptr : formatSelection(env, session, nullptr);
++}
++
++JNIEXPORT jbyteArray JNICALL
++Java_expo_modules_libghostty_GhosttyVt_nativeViewportText(
++    JNIEnv* env, jobject, jlong handle, jint cols, jint rows) {
++  auto* session = fromHandle(handle);
++  if (session == nullptr) return nullptr;
++
++  GhosttyGridRef start{};
++  start.size = sizeof(start);
++  GhosttyGridRef end{};
++  end.size = sizeof(end);
++  if (!viewportGridRef(session, 0, 0, &start) ||
++      !viewportGridRef(session, cols - 1, rows - 1, &end)) return nullptr;
++
++  GhosttySelection selection{};
++  selection.size = sizeof(selection);
++  selection.start = start;
++  selection.end = end;
++  return formatSelection(env, session, &selection);
++}
++
+ JNIEXPORT jboolean JNICALL
+ Java_expo_modules_libghostty_GhosttyVt_nativeIsPasteSafe(
+     JNIEnv* env, jobject, jbyteArray data) {
+diff --git a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt
+index 1516400296a26128222f73aa35b79104d5a12fb0..8c2f49b0cfc67e9add36af78fcac84c50ab965f9 100644
+--- a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt
++++ b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt
+@@ -12,7 +12,15 @@ class ExpoLibghosttyModule : Module() {
+     Name("ExpoLibghostty")
+ 
+     View(ExpoLibghosttyView::class) {
+-      Events("onInput", "onResize")
++      Events("onInput", "onResize", "onTextSelection")
++
++      Prop("readOnly") { view: ExpoLibghosttyView, value: Boolean? ->
++        view.setReadOnly(value ?: false)
++      }
++
++      AsyncFunction("viewportText") { view: ExpoLibghosttyView ->
++        view.viewportText()
++      }
+ 
+       // Base font size in dp (default 14); applied live, the grid reflows.
+       Prop("fontSize") { view: ExpoLibghosttyView, size: Float ->
+diff --git a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt
+index 2d3ed62314e39fd1ade0fa5d3d007d414c948600..f4f6d58ae60e63c205746af4d561865595166483 100644
+--- a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt
++++ b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt
+@@ -29,8 +29,10 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
+         )
+       )
+     }
+-    view.onGridResize = { cols, rows ->
+-      onResize(mapOf("cols" to cols, "rows" to rows))
++    view.onGridResize = { cols, rows, cellWidth, cellHeight ->
++      val density = resources.displayMetrics.density
++      onResize(mapOf("cols" to cols, "rows" to rows, "cellWidth" to cellWidth / density,
++        "cellHeight" to cellHeight / density, "pixel" to 1f / density))
+     }
+   }
+ 
+@@ -55,8 +57,15 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
+     }
+   }
+ 
++  fun setReadOnly(value: Boolean) {
++    terminal.readOnly = value
++    terminal.isFocusable = !value
++  }
++
++  fun viewportText(): String = terminal.viewportText()
++
+   private fun syncAccessoryBar(insets: WindowInsetsCompat) {
+-    val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
++    val imeVisible = !terminal.readOnly && insets.isVisible(WindowInsetsCompat.Type.ime())
+     accessoryBar.visibility = if (imeVisible) VISIBLE else GONE
+     // Edge-to-edge windows don't resize for the keyboard — it just covers us.
+     // Pad our bottom by the covered amount so the bar sits above the IME and
+diff --git a/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt b/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt
+index 9d6ad1671c843b7cd75e08639906a9065b984210..dcabfc24900d5d7a791765049de3b2fe283e1383 100644
+--- a/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt
++++ b/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt
+@@ -47,7 +47,8 @@ import kotlin.math.roundToInt
+  */
+ internal class GhosttyTerminalView(context: Context) : View(context) {
+   var onInputBytes: ((ByteArray) -> Unit)? = null
+-  var onGridResize: ((cols: Int, rows: Int) -> Unit)? = null
++  var onGridResize: ((cols: Int, rows: Int, cellWidth: Float, cellHeight: Int) -> Unit)? = null
++  var readOnly = false
+ 
+   /** Sticky-modifier source for accessory-bar keys and IME text (optional). */
+   var accessoryBar: TerminalAccessoryBar? = null
+@@ -193,6 +194,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+           clearSelection()
+           return true
+         }
++        if (readOnly) return true
+         requestFocus()
+         context.getSystemService(InputMethodManager::class.java)
+           ?.showSoftInput(this@GhosttyTerminalView, 0)
+@@ -260,6 +262,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+     context,
+     object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+       override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
++        if (readOnly) return false
+         pinchScale = 1f
+         pinchLastScale = 1f
+         return true
+@@ -339,7 +342,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+   fun write(data: ByteArray) {
+     if (handle == 0L) return
+     val response = GhosttyVt.nativeWrite(handle, data)
+-    if (response != null && response.isNotEmpty() && !finished) {
++    if (response != null && response.isNotEmpty() && !finished && !readOnly) {
+       onInputBytes?.invoke(response)
+     }
+     holdBlinkSolid()
+@@ -368,7 +371,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+   }
+ 
+   private fun sendBytes(bytes: ByteArray) {
+-    if (!finished && bytes.isNotEmpty()) {
++    if (!finished && !readOnly && bytes.isNotEmpty()) {
+       if (selectionMode) clearSelection()
+       // Typing while scrolled into history jumps back to the live view.
+       if (handle != 0L && scrollbarOffset + scrollbarLen < scrollbarTotal) {
+@@ -449,15 +452,15 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+ 
+   private fun updateGridGeometry(force: Boolean) {
+     if (width <= 0 || height <= 0 || handle == 0L) return
+-    val newCols = max(2, floor(width / cellWidth).toInt())
+-    val newRows = max(2, height / cellHeight)
++    val newCols = max(1, floor(width / cellWidth).toInt())
++    val newRows = max(1, height / cellHeight)
+     val changed = newCols != cols || newRows != rows
+     cols = newCols
+     rows = newRows
+     if (changed || force || bitmap == null) {
+       GhosttyVt.nativeResize(handle, cols, rows, cellWidth.roundToInt(), cellHeight)
+       allocateGridBuffers()
+-      onGridResize?.invoke(cols, rows)
++      onGridResize?.invoke(cols, rows, cellWidth, cellHeight)
+     }
+     scheduleFrame()
+   }
+@@ -585,7 +588,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+   }
+ 
+   private fun pasteFromClipboard() {
+-    if (handle == 0L || finished) return
++    if (handle == 0L || finished || readOnly) return
+     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+     val clip = clipboard.primaryClip?.takeIf { it.itemCount > 0 } ?: return
+     val text = clip.getItemAt(0).coerceToText(context)?.toString()
+@@ -620,7 +623,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+       object : ActionMode.Callback2() {
+         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+           menu.add(Menu.NONE, MENU_COPY, 0, android.R.string.copy)
+-          menu.add(Menu.NONE, MENU_PASTE, 1, android.R.string.paste)
++          if (!readOnly) menu.add(Menu.NONE, MENU_PASTE, 1, android.R.string.paste)
+           menu.add(Menu.NONE, MENU_SELECT_ALL, 2, android.R.string.selectAll)
+           return true
+         }
+@@ -1011,9 +1014,13 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+     return gestureDetector.onTouchEvent(event) || super.onTouchEvent(event)
+   }
+ 
+-  override fun onCheckIsTextEditor(): Boolean = true
++  fun viewportText(): String =
++    GhosttyVt.nativeViewportText(handle, cols, rows)?.toString(Charsets.UTF_8).orEmpty()
++
++  override fun onCheckIsTextEditor(): Boolean = !readOnly
+ 
+-  override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
++  override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
++    if (readOnly) return null
+     // Visible-password + no-suggestions keeps IMEs in send-as-you-type mode
+     // (no autocorrect batching) while still allowing CJK composition.
+     outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
+@@ -1034,7 +1041,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+   }
+ 
+   internal fun handleKeyEvent(event: KeyEvent): Boolean {
+-    if (handle == 0L || finished) return false
++    if (handle == 0L || finished || readOnly) return false
+     @Suppress("DEPRECATION")
+     if (event.action == KeyEvent.ACTION_MULTIPLE && event.characters != null) {
+       sendText(event.characters)
+diff --git a/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt b/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt
+index 8cfe86e9277f7a773b1749be2dbd9f9921354ae7..964ae77056d87e1b2ad8b243a0324558272a6edf 100644
+--- a/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt
++++ b/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt
+@@ -90,6 +90,7 @@ internal object GhosttyVt {
+ 
+   /** Active selection as UTF-8 (plain, unwrapped, trimmed), or null if none. */
+   external fun nativeSelectionText(handle: Long): ByteArray?
++  external fun nativeViewportText(handle: Long, cols: Int, rows: Int): ByteArray?
+ 
+   /** Conservative check: newlines / bracketed-paste escapes are unsafe. */
+   external fun nativeIsPasteSafe(data: ByteArray): Boolean
+diff --git a/ios/ExpoLibghosttyModule.swift b/ios/ExpoLibghosttyModule.swift
+index 2f32970ab6b560820b12b8e17842ed05471ba8ec..bcede73759a320a0c9cae8ba987abcd668920559 100644
+--- a/ios/ExpoLibghosttyModule.swift
++++ b/ios/ExpoLibghosttyModule.swift
+@@ -5,7 +5,15 @@ public class ExpoLibghosttyModule: Module {
+     Name("ExpoLibghostty")
+ 
+     View(ExpoLibghosttyView.self) {
+-      Events("onInput", "onResize")
++      Events("onInput", "onResize", "onTextSelection")
++
++      Prop("readOnly") { (view: ExpoLibghosttyView, value: Bool?) in
++        view.readOnly = value ?? false
++      }
++
++      AsyncFunction("viewportText") { (view: ExpoLibghosttyView) in
++        view.viewportText()
++      }.runOnQueue(.main)
+ 
+       // Base font size in points (default 14). Changing it after mount
+       // rebuilds the surface and resets the grid.
+@@ -20,11 +28,12 @@ public class ExpoLibghosttyModule: Module {
+       }
+ 
+       // PTY output bytes (base64) → terminal grid.
+-      AsyncFunction("write") { (view: ExpoLibghosttyView, base64: String) in
++      AsyncFunction("write") { (view: ExpoLibghosttyView, base64: String, promise: Promise) in
+         guard let data = Data(base64Encoded: base64) else {
+-          throw InvalidBase64Exception()
++          promise.reject(InvalidBase64Exception())
++          return
+         }
+-        view.write(data)
++        view.write(data) { promise.resolve() }
+       }.runOnQueue(.main)
+ 
+       // PTY output as UTF-8 text → terminal grid.
+diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
+index 12925b541f7d4ebb98b5a9976486a561c69d6fe2..72941ad2c9479b9bd21bae96f3789169437c647c 100644
+--- a/ios/ExpoLibghosttyView.swift
++++ b/ios/ExpoLibghosttyView.swift
+@@ -1,11 +1,33 @@
+ import ExpoModulesCore
+ import GhosttyTerminal
++import UIKit
+ 
+ // Ghostty-backed terminal view. The JS side owns transport and session
+ // lifecycle; this view only renders bytes pushed via `write` and reports
+ // user input / grid resizes back through events.
+-class ExpoLibghosttyView: ExpoView {
+-  private let terminalView = TerminalView(frame: .zero)
++private final class ObserveTerminalView: TerminalView {
++  var readOnly = false {
++    didSet {
++      if readOnly { resignFirstResponder() }
++      gestureRecognizers?.filter { $0 is UIPinchGestureRecognizer }
++        .forEach { $0.isEnabled = !readOnly }
++    }
++  }
++
++  override var canBecomeFirstResponder: Bool {
++    !readOnly && super.canBecomeFirstResponder
++  }
++}
++
++class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate {
++  private let terminalView = ObserveTerminalView(frame: .zero)
++  var readOnly: Bool {
++    get { terminalView.readOnly }
++    set {
++      terminalView.readOnly = newValue
++      terminalView.delegate = newValue ? self : nil
++    }
++  }
+   private var session: InMemoryTerminalSession?
+ 
+   /// Base font size in points (nil → ghostty's default, 14). Changing it on a
+@@ -26,7 +48,7 @@ class ExpoLibghosttyView: ExpoView {
+   /// unlike Android's per-view application. Colors accept ghostty config
+   /// syntax; nil clears back to the defaults.
+   func applyTheme(_ theme: TerminalThemeRecord?) {
+-    var config = TerminalConfiguration()
++    var config = TerminalConfiguration().windowPaddingX(0).windowPaddingY(0)
+     if let theme {
+       if let value = theme.background { config = config.background(value) }
+       if let value = theme.foreground { config = config.foreground(value) }
+@@ -44,20 +66,51 @@ class ExpoLibghosttyView: ExpoView {
+ 
+   let onInput = EventDispatcher()
+   let onResize = EventDispatcher()
++  let onTextSelection = EventDispatcher()
++
++  func terminalDidRequestTextSelection(_ request: TerminalTextSelectionRequest) {
++    onTextSelection(["text": request.text])
++  }
++
++  func viewportText() -> String {
++    session?.readViewportText() ?? ""
++  }
++
++  // 启动参数 `-SigoTerminalDebugLog YES` 打开库自带的 IME / 输入调试日志，
++  // 经 NSLog 进系统日志，用 `log stream --predicate 'eventMessage CONTAINS "[GhosttyTerminal]"'` 查看。
++  private static let debugLogSetup: Void = {
++    guard UserDefaults.standard.bool(forKey: "SigoTerminalDebugLog") else { return }
++    TerminalDebugLog.categories = [.ime, .input]
++    TerminalDebugLog.sink = { message in NSLog("%@", message) }
++    TerminalDebugLog.isEnabled = true
++  }()
+ 
+   required init(appContext: AppContext? = nil) {
++    _ = Self.debugLogSetup
+     super.init(appContext: appContext)
+     clipsToBounds = true
+ 
+     let session = InMemoryTerminalSession(
+       write: { [weak self] data in
+-        self?.onInput([
+-          "data": data.base64EncodedString(),
+-          "text": String(decoding: data, as: UTF8.self),
+-        ])
++        DispatchQueue.main.async { [weak self] in
++          guard let self, !self.readOnly else { return }
++          self.onInput([
++            "data": data.base64EncodedString(),
++            "text": String(decoding: data, as: UTF8.self),
++          ])
++        }
+       },
+       resize: { [weak self] viewport in
+-        self?.onResize(["cols": viewport.columns, "rows": viewport.rows])
++        DispatchQueue.main.async { [weak self] in
++          guard let self else { return }
++          let scale = self.terminalView.contentScaleFactor
++          self.onResize([
++            "cols": viewport.columns, "rows": viewport.rows,
++            "cellWidth": CGFloat(viewport.cellWidthPixels) / scale,
++            "cellHeight": CGFloat(viewport.cellHeightPixels) / scale,
++            "pixel": 1 / scale,
++          ])
++        }
+       }
+     )
+     self.session = session
+@@ -70,8 +123,13 @@ class ExpoLibghosttyView: ExpoView {
+   }
+ 
+   /// Feed PTY output (terminal.output on the wire) into the grid.
+-  func write(_ data: Data) {
+-    session?.receive(data)
++  func write(_ data: Data, completion: @escaping @Sendable () -> Void) {
++    guard let session else {
++      completion()
++      return
++    }
++    session.receive(data)
++    session.afterPendingOutput(completion)
+   }
+ 
+   /// Feed PTY output as UTF-8 text, for string-based wires.
+diff --git a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift b/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift
+index 3dd574c4592cebb5f501e7e3be6fd6cb82451938..42a3825d63c2ee66d1649d8fb8f2b7b4c456fc76 100644
+--- a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift
++++ b/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift
+@@ -152,6 +152,10 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
+         )
+     }
+ 
++    public func afterPendingOutput(_ completion: @escaping @Sendable () -> Void) {
++        surfaceAccess.afterPendingOutput(completion)
++    }
++
+     /// Feed a UTF-8 string into the terminal from the host backend.
+     public func receive(_ string: String) {
+         guard let data = string.data(using: .utf8) else { return }
+diff --git a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSurfaceAccess.swift b/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSurfaceAccess.swift
+index 721087bf2aa7f986b289543b010471e83d19657e..4751dce039d573534586d9c7c1b56e59d0d5faa4 100644
+--- a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSurfaceAccess.swift
++++ b/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSurfaceAccess.swift
+@@ -98,6 +98,10 @@ final class InMemoryTerminalSurfaceAccess: @unchecked Sendable {
+         return operation(surface)
+     }
+ 
++    func afterPendingOutput(_ completion: @escaping @Sendable () -> Void) {
++        outputQueue.async(execute: completion)
++    }
++
+     func waitForPendingOutput() {
+         outputQueue.sync {}
+     }
+diff --git a/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEGeometry.swift b/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEGeometry.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..8dd7fa7116e3897c83cb20e2712e1007f59cc828
+--- /dev/null
++++ b/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEGeometry.swift
+@@ -0,0 +1,106 @@
++#if canImport(CoreGraphics)
++    import CoreGraphics
++#endif
++import Foundation
++
++/// 把 Ghostty 的 ime point 换算成 UITextInput 需要的光标 / 预编辑矩形（view 坐标，pt）。
++///
++/// `ghostty_surface_ime_point` 的约定（Ghostty Surface.zig `imePoint`）：
++/// - x 是光标格的水平中点（列 * 格宽 + 左内边距 + 半格）；
++/// - y 是光标格的底边（(行 + 1) * 格高 + 上内边距）；
++/// - height 是一格高；
++/// - width 是预编辑串的总宽度，且没有除以缩放（像素值），不能当作格宽。
++///
++/// 预编辑串由 Ghostty 从光标格起逐字画出，宽字符占 2 格，所以 UTF-16 下标要先换算成
++/// 显示格数再乘格宽。
++struct TerminalIMEGeometry {
++    /// 光标格（预编辑串起点）的左上角与格子尺寸。
++    let cursorCell: CGRect
++    private let markedText: String
++
++    init(imePoint: CGRect, cellWidth: CGFloat, markedText: String) {
++        let width = max(cellWidth, 1)
++        cursorCell = CGRect(
++            x: imePoint.minX - width / 2,
++            y: imePoint.minY - imePoint.height,
++            width: width,
++            height: imePoint.height
++        )
++        self.markedText = markedText
++    }
++
++    /// UTF-16 下标处的光标矩形，宽一格。
++    func caretRect(at utf16Index: Int) -> CGRect {
++        CGRect(
++            x: cursorCell.minX + CGFloat(cells(before: utf16Index)) * cursorCell.width,
++            y: cursorCell.minY,
++            width: cursorCell.width,
++            height: cursorCell.height
++        )
++    }
++
++    /// UTF-16 范围覆盖的矩形；空范围用 `minimumWidth`。
++    func rect(for utf16Range: NSRange, minimumWidth: CGFloat) -> CGRect {
++        let start = cells(before: utf16Range.location)
++        let end = cells(before: utf16Range.location + max(utf16Range.length, 0))
++        return CGRect(
++            x: cursorCell.minX + CGFloat(start) * cursorCell.width,
++            y: cursorCell.minY,
++            width: max(CGFloat(end - start) * cursorCell.width, minimumWidth),
++            height: cursorCell.height
++        )
++    }
++
++    /// view 横坐标落在哪个字符上，返回该字符起点的 UTF-16 下标；越过末尾时返回串长。
++    func utf16Index(atX x: CGFloat) -> Int {
++        let column = (x - cursorCell.minX) / cursorCell.width
++        var cellsSoFar = 0
++        var utf16SoFar = 0
++        for character in markedText {
++            let width = Self.displayWidth(of: character)
++            if column < CGFloat(cellsSoFar + width) { return utf16SoFar }
++            cellsSoFar += width
++            utf16SoFar += character.utf16.count
++        }
++        return utf16SoFar
++    }
++
++    /// 预编辑串从开头到 UTF-16 下标（夹到串内、落在字符中间时向前取整）占的格数。
++    private func cells(before utf16Index: Int) -> Int {
++        var cellsSoFar = 0
++        var utf16SoFar = 0
++        for character in markedText {
++            let next = utf16SoFar + character.utf16.count
++            if next > utf16Index { break }
++            cellsSoFar += Self.displayWidth(of: character)
++            utf16SoFar = next
++        }
++        return cellsSoFar
++    }
++
++    /// 终端显示宽度：东亚宽字符与 emoji 2 格，其余 1 格（组合字符随所在字形簇）。
++    static func displayWidth(of character: Character) -> Int {
++        character.unicodeScalars.contains(where: isWide) ? 2 : 1
++    }
++
++    private static func isWide(_ scalar: Unicode.Scalar) -> Bool {
++        if scalar.properties.isEmojiPresentation { return true }
++        switch scalar.value {
++        case 0x1100 ... 0x115F, // 谚文字母
++             0x2E80 ... 0x303E, // CJK 部首、符号与标点
++             0x3041 ... 0x33FF, // 假名、注音、CJK 兼容
++             0x3400 ... 0x4DBF, // CJK 扩展 A
++             0x4E00 ... 0x9FFF, // CJK 统一表意文字
++             0xA000 ... 0xA4CF, // 彝文
++             0xAC00 ... 0xD7A3, // 谚文音节
++             0xF900 ... 0xFAFF, // CJK 兼容表意文字
++             0xFE30 ... 0xFE4F, // CJK 兼容形式
++             0xFF00 ... 0xFF60, // 全角 ASCII
++             0xFFE0 ... 0xFFE6, // 全角符号
++             0x20000 ... 0x3FFFD: // CJK 扩展 B 之后
++            return true
++        default:
++            return false
++        }
++    }
++}
+diff --git a/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEKeyRouting.swift b/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEKeyRouting.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..46c6c52d3366a35446b0e2cd96a92669772c0767
+--- /dev/null
++++ b/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEKeyRouting.swift
+@@ -0,0 +1,30 @@
++import Foundation
++
++/// 硬件键盘按键要不要交给系统输入法（SIGO-150）。
++///
++/// UITerminalView 的 pressesBegan 自己处理每个按键、从不交给 UIKit 文本系统，
++/// 所以 iPad 外接键盘在拼音等组字输入法下根本进不了组字：字母直接作为 ASCII 送进终端。
++/// 这里决定哪些键先借给输入法：组字中的所有键（空格选词、退格、回车、方向键都归输入法），
++/// 以及未组字时的字母（开始组字）；Control / Command 组合键与非组字输入法保持原样直送终端。
++enum TerminalIMEKeyRouting {
++    static func shouldDeferToInputMethod(
++        language: String?,
++        hasMarkedText: Bool,
++        characters: String,
++        control: Bool,
++        command: Bool
++    ) -> Bool {
++        guard languageUsesComposition(language), !control, !command else { return false }
++        if hasMarkedText { return true }
++        guard characters.unicodeScalars.count == 1,
++              let scalar = characters.unicodeScalars.first
++        else { return false }
++        return scalar.isASCII && scalar.properties.isAlphabetic
++    }
++
++    /// 中文（拼音、注音、粤拼等）、日文、韩文输入法靠组字产出文字。
++    static func languageUsesComposition(_ language: String?) -> Bool {
++        guard let language else { return false }
++        return ["zh", "yue", "ja", "ko"].contains { language == $0 || language.hasPrefix($0 + "-") }
++    }
++}
+diff --git a/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalTextInputHandler@UIKit.swift b/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalTextInputHandler@UIKit.swift
+index 62a3ec9fb3355358f15ed8e3e81c7e1248260af8..57cf8a2250c09e3b19e7b1f8d3f6f55a31d40a06 100644
+--- a/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalTextInputHandler@UIKit.swift
++++ b/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalTextInputHandler@UIKit.swift
+@@ -20,6 +20,10 @@
+             markedTextState.documentLength
+         }
+ 
++        var markedText: String? {
++            markedTextState.text
++        }
++
+         init(view: UITerminalView) {
+             self.view = view
+         }
+diff --git a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+Keyboard.swift b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+Keyboard.swift
+index 427aa9c21db8f930bd9e3246f5900b9d31377b02..24a1d07d442f53d753b492a38f46f9a0f70e64c2 100644
+--- a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+Keyboard.swift
++++ b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+Keyboard.swift
+@@ -12,22 +12,30 @@
+     extension UITerminalView {
+         override open func pressesBegan(
+             _ presses: Set<UIPress>,
+-            with _: UIPressesEvent?
++            with event: UIPressesEvent?
+         ) {
++            var loaned = Set<UIPress>()
+             for press in presses {
+                 guard let key = press.key else { continue }
++                if shouldDeferKeyToInputMethod(key) {
++                    loaned.insert(press)
++                    continue
++                }
+                 handleKeyPress(key, action: GHOSTTY_ACTION_PRESS)
+             }
++            loanToInputMethod(loaned, phase: .began, event: event)
+         }
+ 
+         override open func pressesEnded(
+             _ presses: Set<UIPress>,
+-            with _: UIPressesEvent?
++            with event: UIPressesEvent?
+         ) {
+-            for press in presses {
++            let loaned = presses.filter { pressesLoanedToInputMethod.contains(ObjectIdentifier($0)) }
++            for press in presses.subtracting(loaned) {
+                 guard let key = press.key else { continue }
+                 handleKeyPress(key, action: GHOSTTY_ACTION_RELEASE)
+             }
++            loanToInputMethod(loaned, phase: .ended, event: event)
+             hardwareKeyHandled = false
+         }
+ 
+@@ -35,8 +43,51 @@
+             _ presses: Set<UIPress>,
+             with event: UIPressesEvent?
+         ) {
++            let loaned = presses.filter { pressesLoanedToInputMethod.contains(ObjectIdentifier($0)) }
++            loanToInputMethod(loaned, phase: .cancelled, event: event)
+             hardwareKeyHandled = false
+-            super.pressesCancelled(presses, with: event)
++            super.pressesCancelled(presses.subtracting(loaned), with: event)
++        }
++
++        // 拼音等组字输入法下，把按键借给系统文本系统，由它回调 setMarkedText / insertText；
++        // 直接交给 UIApplication 而不走 super，避免沿 responder 链被宿主视图吞掉（SIGO-150）。
++        private func shouldDeferKeyToInputMethod(_ key: UIKey) -> Bool {
++            let flags = key.modifierFlags
++            let loan = TerminalIMEKeyRouting.shouldDeferToInputMethod(
++                language: textInputMode?.primaryLanguage,
++                hasMarkedText: inputHandler.hasMarkedText,
++                characters: key.charactersIgnoringModifiers,
++                control: flags.contains(.control),
++                command: flags.contains(.command)
++            )
++            if loan {
++                TerminalDebugLog.log(
++                    .input,
++                    "uikit key loaned to input method code=\(key.keyCode.rawValue) chars=\(TerminalDebugLog.describe(key.characters)) language=\(TerminalDebugLog.describe(textInputMode?.primaryLanguage)) marked=\(inputHandler.hasMarkedText)"
++                )
++            }
++            return loan
++        }
++
++        private enum LoanPhase { case began, ended, cancelled }
++
++        private func loanToInputMethod(
++            _ presses: Set<UIPress>,
++            phase: LoanPhase,
++            event: UIPressesEvent?
++        ) {
++            guard !presses.isEmpty else { return }
++            switch phase {
++            case .began:
++                presses.forEach { pressesLoanedToInputMethod.insert(ObjectIdentifier($0)) }
++                UIApplication.shared.pressesBegan(presses, with: event)
++            case .ended:
++                presses.forEach { pressesLoanedToInputMethod.remove(ObjectIdentifier($0)) }
++                UIApplication.shared.pressesEnded(presses, with: event)
++            case .cancelled:
++                presses.forEach { pressesLoanedToInputMethod.remove(ObjectIdentifier($0)) }
++                UIApplication.shared.pressesCancelled(presses, with: event)
++            }
+         }
+ 
+         func handleKeyPress(
+diff --git a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+UITextInput.swift b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+UITextInput.swift
+index f2fc42e015abe04eb3c9f5c2ced4b2f9771ee820..bab25bda6a0f4413f7ce6651a683870f9685751f 100644
+--- a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+UITextInput.swift
++++ b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+UITextInput.swift
+@@ -257,10 +257,16 @@
+         // MARK: - UITextInput Geometry
+ 
+         open func firstRect(for range: UITextRange) -> CGRect {
+-            if let range = range as? TerminalTextRange {
+-                return rectForRange(range)
++            let rect = if let range = range as? TerminalTextRange {
++                rectForRange(range)
++            } else {
++                markedTextRect()
+             }
+-            return markedTextRect()
++            TerminalDebugLog.log(
++                .ime,
++                "firstRect range=\((range as? TerminalTextRange).map { "\($0.location)+\($0.length)" } ?? "other") rect=\(NSCoder.string(for: rect))"
++            )
++            return rect
+         }
+ 
+         open func caretRect(for position: UITextPosition) -> CGRect {
+@@ -326,103 +332,55 @@
+             for _: UITextRange
+         ) {}
+ 
+-        private func imeRect() -> CGRect {
+-            guard let surface else { return .zero }
+-            let point = surface.imePoint()
+-            return CGRect(
+-                x: point.x,
+-                y: point.y,
+-                width: point.width,
+-                height: point.height
++        // 光标与预编辑矩形统一由 TerminalIMEGeometry 换算：ime point 的 y 是格子底边、
++        // x 是格子中点、width 是未缩放的预编辑总宽，不能直接当格子用（SIGO-150）。
++        private func imeGeometry() -> TerminalIMEGeometry {
++            var imePoint = CGRect.zero
++            if let surface {
++                let point = surface.imePoint()
++                imePoint = CGRect(x: point.x, y: point.y, width: point.width, height: point.height)
++            }
++            return TerminalIMEGeometry(
++                imePoint: imePoint,
++                cellWidth: cellWidthPoints(),
++                markedText: inputHandler.markedText ?? ""
+             )
+         }
+ 
+         private func markedTextRect() -> CGRect {
+-            let baseRect = imeRect()
+-            guard
+-                inputHandler.documentLength > 0,
+-                let range = markedTextRange as? TerminalTextRange
+-            else {
+-                return baseRect
++            let geometry = imeGeometry()
++            guard let range = markedTextRange as? TerminalTextRange else {
++                return geometry.cursorCell
+             }
+-
+-            return rect(for: range, in: baseRect, fallbackWidth: baseRect.width)
++            return geometry.rect(
++                for: NSRange(location: range.location, length: range.length),
++                minimumWidth: geometry.cursorCell.width
++            )
+         }
+ 
+         private func rectForRange(_ range: TerminalTextRange) -> CGRect {
+-            rect(for: range, in: imeRect(), fallbackWidth: 2)
++            imeGeometry().rect(
++                for: NSRange(location: range.location, length: range.length),
++                minimumWidth: 2
++            )
+         }
+ 
+         private func caretRectForPosition(_ position: UITextPosition) -> CGRect {
+-            let baseRect = imeRect()
+-            let cellWidth = compositionCellWidth(in: baseRect)
+-            guard inputHandler.documentLength > 0 else {
+-                let rect = CGRect(
+-                    x: baseRect.minX,
+-                    y: baseRect.minY,
+-                    width: cellWidth,
+-                    height: baseRect.height
+-                )
+-                TerminalDebugLog.log(
+-                    .ime,
+-                    "caretRect empty position base=\(NSCoder.string(for: baseRect)) rect=\(NSCoder.string(for: rect))"
+-                )
+-                return rect
++            let geometry = imeGeometry()
++            let index = if let position = position as? TerminalTextPosition {
++                min(max(position.index, 0), inputHandler.documentLength)
++            } else {
++                inputHandler.documentLength
+             }
+-
+-            guard let position = position as? TerminalTextPosition else {
+-                let rect = CGRect(
+-                    x: baseRect.maxX,
+-                    y: baseRect.minY,
+-                    width: cellWidth,
+-                    height: baseRect.height
+-                )
+-                TerminalDebugLog.log(
+-                    .ime,
+-                    "caretRect fallback base=\(NSCoder.string(for: baseRect)) rect=\(NSCoder.string(for: rect))"
+-                )
+-                return rect
+-            }
+-
+-            let clampedIndex = min(max(position.index, 0), inputHandler.documentLength)
+-            let x = baseRect.minX + CGFloat(clampedIndex) * cellWidth
+-            let rect = CGRect(
+-                x: x,
+-                y: baseRect.minY,
+-                width: cellWidth,
+-                height: baseRect.height
+-            )
++            let rect = geometry.caretRect(at: index)
+             TerminalDebugLog.log(
+                 .ime,
+-                "caretRect index=\(clampedIndex) base=\(NSCoder.string(for: baseRect)) cellWidth=\(String(format: "%.2f", cellWidth)) rect=\(NSCoder.string(for: rect))"
++                "caretRect index=\(index) cell=\(NSCoder.string(for: geometry.cursorCell)) rect=\(NSCoder.string(for: rect))"
+             )
+             return rect
+         }
+ 
+-        private func rect(
+-            for range: TerminalTextRange,
+-            in baseRect: CGRect,
+-            fallbackWidth: CGFloat
+-        ) -> CGRect {
+-            let documentLength = max(inputHandler.documentLength, 1)
+-            let cellWidth = compositionCellWidth(in: baseRect)
+-            let location = min(max(range.location, 0), documentLength)
+-            let length = max(range.length, 0)
+-            let x = baseRect.minX + CGFloat(location) * cellWidth
+-            let width = max(CGFloat(length) * cellWidth, fallbackWidth)
+-            return CGRect(
+-                x: x,
+-                y: baseRect.minY,
+-                width: width,
+-                height: baseRect.height
+-            )
+-        }
+-
+-        private func compositionCellWidth(in baseRect: CGRect) -> CGFloat {
+-            if baseRect.width > 0 {
+-                return max(baseRect.width, 2)
+-            }
+-
++        private func cellWidthPoints() -> CGFloat {
+             guard let size = surface?.size() else { return 2 }
+             let scale = resolvedDisplayScale()
+             guard scale > 0 else { return CGFloat(max(size.cellWidthPixels, 2)) }
+@@ -430,18 +388,10 @@
+         }
+ 
+         private func textIndex(for point: CGPoint) -> Int {
+-            let baseRect = imeRect()
+-            guard inputHandler.documentLength > 0 else { return 0 }
+-
+-            let cellWidth = compositionCellWidth(in: baseRect)
+-            guard cellWidth > 0 else { return 0 }
+-
+-            let relativeX = point.x - baseRect.minX
+-            let rawIndex = Int((relativeX / cellWidth).rounded(.down))
+-            let index = min(max(rawIndex, 0), inputHandler.documentLength)
++            let index = imeGeometry().utf16Index(atX: point.x)
+             TerminalDebugLog.log(
+                 .ime,
+-                "textIndex point=\(NSCoder.string(for: point)) base=\(NSCoder.string(for: baseRect)) cellWidth=\(String(format: "%.2f", cellWidth)) index=\(index)"
++                "textIndex point=\(NSCoder.string(for: point)) index=\(index)"
+             )
+             return index
+         }
+diff --git a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView.swift b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView.swift
+index 7bb1e9861c9640c197321a9eff2cd7f9e087c0a1..b2feb73da4e747fc13991d7bdc31249a46a6c94a 100644
+--- a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView.swift
++++ b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView.swift
+@@ -28,6 +28,8 @@
+         #endif
+         lazy var selectionContextMenuInteraction = UIContextMenuInteraction(delegate: self)
+         var hardwareKeyHandled = false
++        /// 借给系统输入法的按键（SIGO-150），按下与抬起要成对交给同一处。
++        var pressesLoanedToInputMethod = Set<ObjectIdentifier>()
+         let touchScrollMultiplier: CGFloat = 3.0
+         #if !targetEnvironment(macCatalyst)
+             var currentFontSize: Float = 14

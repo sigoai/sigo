@@ -1,0 +1,10 @@
+{
+  "extends": "@sigo/typescript-config/base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "isolatedDeclarations": true,
+    "noEmit": true,
+    "declaration": true
+  },
+  "include": ["src", "tsdown.config.ts"]
+}

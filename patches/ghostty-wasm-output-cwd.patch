@@ -1,0 +1,95 @@
+--- a/src/terminal/stream_terminal.zig
++++ b/src/terminal/stream_terminal.zig
+@@ -42,6 +42,9 @@
+ pub const Handler = struct {
+     /// The terminal state to modify.
+     terminal: *Terminal,
++
++    /// Sigo opt-in for local file links.
++    sigo_track_output_cwd: bool = false,
+ 
+     /// True after an error prevented a terminal-owned semantic update.
+     ///
+@@ -617,9 +620,18 @@
+         value: Action.Value(action),
+     ) !void {
+         switch (action) {
+-            .print => try self.terminal.print(value.cp),
+-            .print_slice => try self.terminal.printSlice(value.cps),
+-            .print_repeat => try self.terminal.printRepeat(value),
++            .print => {
++                self.syncSigoOutputCwd();
++                try self.terminal.print(value.cp);
++            },
++            .print_slice => {
++                self.syncSigoOutputCwd();
++                try self.terminal.printSlice(value.cps);
++            },
++            .print_repeat => {
++                self.syncSigoOutputCwd();
++                try self.terminal.printRepeat(value);
++            },
+             .backspace => self.terminal.backspace(),
+             .carriage_return => self.terminal.carriageReturn(),
+             .linefeed => try self.terminal.linefeed(),
+@@ -721,7 +733,12 @@
+             },
+             .active_status_display => self.terminal.status_display = value,
+             .decaln => try self.terminal.decaln(),
+-            .soft_reset => self.terminal.softReset(),
++            .soft_reset => {
++                // A core replacement paint starts with DECSTR. Its reconstructed
++                // cells have no output directory until a new report arrives.
++                if (self.sigo_track_output_cwd) try self.terminal.setPwd("");
++                self.terminal.softReset();
++            },
+             .full_reset => {
+                 // A reset turns off synchronized output, ending its hold.
+                 const sync = self.terminal.modes.get(.synchronized_output);
+@@ -738,7 +755,14 @@
+ 
+                 if (self.effects.reset) |func| func(self);
+             },
+-            .start_hyperlink => try self.terminal.screens.active.startHyperlink(value.uri, value.id),
++            .start_hyperlink => {
++                // Keep OSC 8 out of the private cwd representation.
++                if (self.sigo_track_output_cwd and std.mem.startsWith(u8, value.uri, "\x00")) {
++                    self.terminal.screens.active.endHyperlink();
++                } else {
++                    try self.terminal.screens.active.startHyperlink(value.uri, value.id);
++                }
++            },
+             .end_hyperlink => self.terminal.screens.active.endHyperlink(),
+             .semantic_prompt => try self.semanticPrompt(value),
+             .mouse_shape => self.terminal.mouse_shape = value,
+@@ -1867,6 +1891,30 @@
+ 
+         const func = self.effects.title_changed orelse return;
+         func(self);
++    }
++
++    /// Attach the current directory at print time. Hyperlink storage already
++    /// follows cells through erase, insertion, scrolling and reflow. An OSC 8
++    /// link takes precedence over directory metadata on the same cells.
++    fn syncSigoOutputCwd(self: *Handler) void {
++        if (!self.sigo_track_output_cwd) return;
++        const screen = self.terminal.screens.active;
++        const active = screen.cursor.hyperlink;
++        if (active) |link| if (!std.mem.startsWith(u8, link.uri, "\x00")) return;
++        // Core's generated OSC 7 can append a NUL before its terminator.
++        const pwd = std.mem.trimEnd(u8, self.terminal.getPwd() orelse "", "\x00");
++        var tagged: [1001]u8 = undefined;
++        if (pwd.len == 0 or pwd.len >= tagged.len or std.mem.indexOfScalar(u8, pwd, 0) != null) {
++            if (active != null) screen.endHyperlink();
++            return;
++        }
++        if (active) |link| {
++            if (std.mem.eql(u8, link.uri[1..], pwd)) return;
++            screen.endHyperlink();
++        }
++        tagged[0] = 0;
++        @memcpy(tagged[1..][0..pwd.len], pwd);
++        screen.startHyperlink(tagged[0 .. 1 + pwd.len], "sigo-output-cwd") catch {};
+     }
+ 
+     fn reportPwd(self: *Handler, url_raw: []const u8) !void {

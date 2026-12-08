@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Space settings · Statuses</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <!-- Space settings overlays the Spaces view (decision 0074): DeskShell with the footer Spaces entry active, plus fill-scrim, same frame as account Settings -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" boards="shared" boards-active="true" hint-size="100%,900px"></dc-import>
+  </div>
+  <!-- Window ground over the DeskShell main area, as in DeskTaskList: Space settings opens from the Spaces view -->
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
+    <section role="dialog" aria-modal="true" aria-label="Space settings: Payments" style="position: relative; width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+      <!-- Nav (decision 0074): the Space's tile and name head the column; pages General, Members, Statuses, Labels -->
+      <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
+        <div style="display: flex; align-items: center; gap: 10px; padding: 0 18px">
+          <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-tile); background: var(--fg-on-tile-1)"></span>
+          <span style="display: flex; flex-direction: column">
+            <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">Payments</h2>
+            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Space settings</span>
+          </span>
+        </div>
+        <nav aria-label="Space settings" style="display: flex; flex-direction: column; gap: 1px; padding: 0 8px">
+          <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
+            <a href="#" aria-current="{{n.current}}" style="{{n.style}}">{{n.name}}</a>
+          </sc-for>
+        </nav>
+      </aside>
+
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
+          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">Statuses</h3>
+          <button type="button" aria-label="Close Space settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+          </button>
+        </header>
+        <main style="flex: 1; min-height: 0; overflow: hidden">
+          <div style="max-width: 720px; margin: 0 auto; padding: 4px 32px 24px; display: flex; flex-direction: column; gap: 14px">
+            <p style="margin: 0 0 0 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Every status belongs to a category. The category sets the icon, the order in lists, and whether a Task counts as done.</p>
+
+            <!-- Members see the page without edit controls (decision 0074) -->
+            <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
+              <p style="margin: -8px 0 0 0; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>
+                Only Space Owners can change statuses.
+              </p>
+            </sc-if>
+
+            <!-- Default status for new Tasks (decision 0071): Planned or Backlog -->
+            <section style="display: flex; flex-direction: column; gap: 8px">
+              <h2 style="{{sectionTitle}}">Defaults</h2>
+              <div style="{{group}}">
+                <div style="{{row}} min-height: 50px;">
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <span style="font-weight: 500">New Tasks start in</span>
+                    <span style="font-size: 12px; color: var(--fg-subtle)">Applies to New Task and C. A column’s + uses its own status.</span>
+                  </span>
+                  <button type="button" aria-haspopup="listbox" aria-label="New Tasks start in: Planned" style="{{selectBtn}}">
+                    <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--fg-subtle)"></circle></svg>
+                    Planned
+                    <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <!-- One section per fixed category, in category order (decision 0071); rows drag to reorder inside their category only -->
+            <sc-for list="{{cats}}" as="c" hint-placeholder-count="5">
+              <section aria-label="{{c.name}}" style="display: flex; flex-direction: column; gap: 6px">
+                <div style="height: 22px; display: flex; align-items: center; gap: 8px; margin-left: 0">
+                  <h2 style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{c.name}}</h2>
+                  <span style="font-size: 12px; color: var(--fg-subtle)">{{c.hint}}</span>
+                  <span style="flex: 1"></span>
+                  <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
+                    <button type="button" aria-label="Add status to {{c.name}}" style="width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle)">
+                      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+                    </button>
+                  </sc-if>
+                </div>
+                <ul style="{{group}} margin: 0; padding: 0; list-style: none">
+                  <sc-for list="{{c.rows}}" as="r" hint-placeholder-count="2">
+                    <li aria-label="{{r.aria}}" style="{{r.style}}">
+                      <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
+                        <svg role="img" aria-label="Drag to reorder" width="10" height="14" viewBox="0 0 10 14" style="flex: none; color: var(--fg-subtle)"><g fill="currentColor"><circle cx="3" cy="3" r="1.1"></circle><circle cx="7" cy="3" r="1.1"></circle><circle cx="3" cy="7" r="1.1"></circle><circle cx="7" cy="7" r="1.1"></circle><circle cx="3" cy="11" r="1.1"></circle><circle cx="7" cy="11" r="1.1"></circle></g></svg>
+                      </sc-if>
+                      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{r.s.ring}}" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}"></circle><path d="{{r.s.pie}}" style="{{r.s.pieStyle}}"></path><path d="{{r.s.mark}}" fill="none" style="{{r.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+                      <span style="width: 148px; flex: none; display: flex; align-items: center; gap: 6px; min-width: 0">
+                        <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span>
+                        <!-- Anchored statuses: Sigo moves Tasks into them, so Owners can rename but not delete them or change their category -->
+                        <sc-if value="{{r.anchored}}" hint-placeholder-val="{{ false }}">
+                          <svg role="img" aria-label="Used by Sigo: rename only" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex: none; color: var(--fg-subtle)"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>
+                        </sc-if>
+                      </span>
+                      <span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.desc}}</span>
+                      <sc-if value="{{r.isDefault}}" hint-placeholder-val="{{ false }}">
+                        <span style="height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); font-size: 11px; font-weight: 600; background: var(--fill-strong); color: var(--fg-muted)">Default</span>
+                      </sc-if>
+                      <span style="width: 56px; flex: none; text-align: right; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.count}}</span>
+                      <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
+                        <button type="button" aria-haspopup="menu" aria-expanded="{{r.menuOpen}}" aria-label="Actions for {{r.name}}" style="{{r.moreStyle}}">
+                          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg>
+                        </button>
+                      </sc-if>
+                    </li>
+                  </sc-for>
+                  <!-- Adding a status: an inline row at the end of the category, name focused, description optional -->
+                  <sc-if value="{{c.adding}}" hint-placeholder-val="{{ false }}">
+                    <li style="{{rowSep}} gap: 10px;">
+                      <span aria-hidden="true" style="width: 10px; flex: none"></span>
+                      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{newGlyph.ring}}" stroke-width="1.5"></circle><path d="{{newGlyph.pie}}" style="{{newGlyph.pieStyle}}"></path></svg>
+                      <span role="textbox" aria-label="Status name" style="{{input}} width: 148px; box-shadow: inset 0 0 0 1px var(--line-well-focus), 0 0 0 3px var(--line-focus);">QA on device<span aria-hidden="true" style="width: 1px; height: 14px; margin-left: 1px; background: var(--fg)"></span></span>
+                      <span role="textbox" aria-label="Description" style="{{input}} flex: 1; color: var(--fg-subtle);">Description (optional)</span>
+                      <button type="button" style="{{ghostBtn}}">Cancel</button>
+                      <button type="button" style="{{primaryBtn}}">Add</button>
+                    </li>
+                  </sc-if>
+                </ul>
+              </section>
+            </sc-for>
+          </div>
+        </main>
+      </div>
+
+      <!-- Row menu for a custom status: rename, description, delete (anchored statuses show Delete disabled with the reason) -->
+      <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+        <div role="menu" aria-label="Actions for Staging" style="position: absolute; top: 546px; right: 40px; width: 208px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
+          <button type="button" role="menuitem" style="{{menuItem}}">Rename</button>
+          <button type="button" role="menuitem" style="{{menuItem}}">Edit description</button>
+          <div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div>
+          <button type="button" role="menuitem" style="{{menuItem}} color: var(--danger);">Delete status…</button>
+        </div>
+      </sc-if>
+
+      <!-- Delete dialog (decision 0071): the Owner picks which status receives the Tasks; any status on the Space except the one being deleted -->
+      <sc-if value="{{deleting}}" hint-placeholder-val="{{ false }}">
+        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+        <div role="alertdialog" aria-modal="true" aria-labelledby="delete-title" style="position: absolute; left: 50%; top: 220px; width: 400px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
+          <h2 id="delete-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Delete Staging?</h2>
+          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">2 Tasks are in Staging. Choose the status they move to. Their timelines record the move.</p>
+          <div style="display: flex; align-items: center; gap: 12px">
+            <span style="flex: 1; font-size: 12px; font-weight: 500; color: var(--fg-muted)">Move Tasks to</span>
+            <button type="button" aria-haspopup="listbox" aria-label="Move Tasks to: In review" style="{{selectBtn}}">
+              <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--accent)"></circle><path d="{{reviewPie}}" style="fill: var(--accent)"></path></svg>
+              In review
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
+            </button>
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
+            <button type="button" style="{{ghostBtn}}">Cancel</button>
+            <button type="button" style="{{dangerBtn}}">Delete status</button>
+          </div>
+        </div>
+      </sc-if>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","adding","menu","delete","member"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'owner';
+    const canEdit = state !== 'member';
+
+    // Same glyph builder as DeskTaskList (decision 0071)
+    const pie = (frac, r) => {
+      if (frac <= 0) return '';
+      if (frac >= 1) return 'M' + (8 - r) + ' 8a' + r + ' ' + r + ' 0 1 0 ' + (2 * r) + ' 0a' + r + ' ' + r + ' 0 1 0 ' + (-2 * r) + ' 0Z';
+      const a = 2 * Math.PI * frac, x = (8 + r * Math.sin(a)).toFixed(2), y = (8 - r * Math.cos(a)).toFixed(2);
+      return 'M8 8L8 ' + (8 - r) + 'A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x + ' ' + y + 'Z';
+    };
+    const glyph = (cat, color, frac) => ({
+      ring: 'stroke: ' + color + ';', dash: cat === 'backlog' ? '1.6 1.7' : 'none',
+      pie: cat === 'started' ? pie(frac, 3.5) : cat === 'completed' || cat === 'canceled' ? pie(1, 7) : '',
+      pieStyle: 'fill: ' + color + ';',
+      mark: cat === 'completed' ? 'M5.2 8.3l1.9 1.9 3.7-4.1' : cat === 'canceled' ? 'M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2' : '',
+      markStyle: 'stroke: var(--surface-card);'
+    });
+
+    // Inset grouped rows, same spec as account Settings (decision 0055)
+    // Flat list: no fill, no radius; hairlines between rows (hover shows the row fill in the product)
+    const group = 'background: transparent; border-top: .5px solid var(--line-hair);';
+    const sep = ' border-top: .5px solid var(--line-hair);';
+    const row = 'min-height: 38px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0;';
+    const rowSep = row + sep;
+
+    // Payments Space statuses: the default set plus two custom ones, Next up (Unstarted) and Staging (Started)
+    const st = (name, s, desc, count, o) => ({ name, s, desc, count: count === 1 ? '1 Task' : count + ' Tasks', anchored: !!(o && o.anchored), isDefault: !!(o && o.isDefault), custom: !!(o && o.custom) });
+    const cats = [
+      { name: 'Backlog', hint: 'open', rows: [st('Backlog', glyph('backlog', 'var(--fg-subtle)'), 'Captured, not planned yet', 9)] },
+      { name: 'Unstarted', hint: 'open', rows: [
+        st('Planned', glyph('unstarted', 'var(--fg-subtle)'), 'Planned to do', 4, { isDefault: true }),
+        st('Next up', glyph('unstarted', 'var(--fg-subtle)'), 'Picked for this week', 3, { custom: true })] },
+      { name: 'Started', hint: 'open', rows: [
+        st('In progress', glyph('started', 'var(--status-active)', 0.5), 'Someone or a Bot is working on it', 3, { anchored: true }),
+        st('In review', glyph('started', 'var(--accent)', 0.75), 'A delivery revision waits for review', 2, { anchored: true }),
+        st('Changes requested', glyph('started', 'var(--status-attention)', 0.75), 'A reviewer asked for changes', 1, { anchored: true }),
+        st('Staging', glyph('started', 'var(--status-active)', 0.9), 'Merged, checking on staging', 2, { custom: true })] },
+      { name: 'Completed', hint: 'closed', rows: [st('Accepted', glyph('completed', 'var(--status-done)'), 'Review accepted the delivery', 12, { anchored: true })] },
+      { name: 'Canceled', hint: 'closed', rows: [
+        st('Canceled', glyph('canceled', 'var(--fg-subtle)'), 'Will not be done', 3, { anchored: true }),
+        st('Duplicate', glyph('canceled', 'var(--fg-subtle)'), 'Same work as another Task', 1, { anchored: true })] }
+    ].map((c) => ({ ...c, adding: state === 'adding' && c.name === 'Started',
+      rows: c.rows.map((r, i) => { const open = state === 'menu' && r.name === 'Staging';
+        return { ...r, aria: r.name + (r.anchored ? ', used by Sigo' : '') + (r.isDefault ? ', default for new Tasks' : '') + ', ' + r.count,
+          style: (i ? rowSep : row) + ' gap: 10px;',
+          menuOpen: String(open),
+          moreStyle: 'width: 26px; height: 26px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (open ? 'var(--fill-selected)' : 'transparent') + ';' }; }) }));
+
+    const nav = ['General', 'Members', 'Statuses', 'Labels'].map((name) => { const on = name === 'Statuses';
+      return { name, current: on ? 'page' : 'false',
+        style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; font-size: 13px; color: var(--fg); ' + (on ? 'background: var(--fill-selected); font-weight: 600;' : 'background: transparent;') }; });
+
+    const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px;';
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      nav, cats, canEdit, isMember: !canEdit, menuOpen: state === 'menu', deleting: state === 'delete',
+      group, row, rowSep,
+      sectionTitle: 'margin: 0 0 0 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle);',
+      newGlyph: glyph('started', 'var(--status-active)', 0.9), reviewPie: pie(0.75, 3.5),
+      selectBtn: capsule + ' flex: none; padding: 0 10px; background: var(--fill-regular); color: var(--fg); font-weight: 500;' + (canEdit ? '' : ' opacity: .6;'),
+      input: 'height: 28px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px;',
+      ghostBtn: capsule + ' background: var(--fill-regular); color: var(--fg); font-weight: 500;',
+      primaryBtn: capsule + ' background: var(--accent); color: var(--fg-on-accent); font-weight: 600;',
+      dangerBtn: capsule + ' background: var(--danger); color: var(--fg-on-danger); font-weight: 600;',
+      menuItem: 'width: 100%; height: 30px; display: flex; align-items: center; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; text-align: left;'
+    };
+  }
+}
+</script>
+</body>
+</html>

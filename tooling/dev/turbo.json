@@ -1,0 +1,17 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/apps/*/package.json",
+        "$TURBO_ROOT$/contexts/*/package.json",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/contexts/access/src/server.ts",
+        "$TURBO_ROOT$/apps/companion/src/daemon.ts",
+        "$TURBO_ROOT$/packages/design-tokens/src/index.ts"
+      ]
+    }
+  }
+}

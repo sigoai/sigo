@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["TerminalPasteModule"] },
+  "android": { "modules": ["sh.sigo.terminalpaste.TerminalPasteModule"] }
+}

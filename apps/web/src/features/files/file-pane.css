@@ -1,0 +1,154 @@
+/* File pane card in shared layout (Decision 0021, 0025, 0081; FilePeek `pane` board; SIGO-432). */
+
+.file-pane-card {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--surface-card-dim);
+  box-shadow: var(--elevation-rest);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg);
+  outline: none;
+}
+
+.file-pane-card[data-focused="true"] {
+  background: var(--surface-card);
+}
+
+.file-pane-head {
+  height: 32px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 14px;
+  box-shadow: inset 0 -1px 0 var(--line-hair);
+}
+
+.file-pane-icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+
+.file-pane-name {
+  margin: 0;
+  flex: none;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 60%;
+}
+
+.file-pane-name[data-gone="true"] {
+  color: var(--fg-muted);
+  text-decoration: line-through;
+}
+
+.file-pane-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-pane-diff-stats {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.file-pane-diff-added {
+  color: var(--fg-diff-added);
+}
+
+.file-pane-diff-removed {
+  color: var(--fg-diff-removed);
+}
+
+.file-pane-actions-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.file-pane-actions-btn:hover,
+.file-pane-actions-btn[data-state="open"] {
+  background: var(--fill-hover);
+  color: var(--fg);
+}
+
+.file-pane-actions-btn:focus-visible {
+  outline: 2px solid var(--line-focus);
+  outline-offset: -2px;
+}
+
+.file-pane-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-pane-placeholder {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 24px;
+  text-align: center;
+}
+
+.file-pane-placeholder-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.file-pane-placeholder-detail {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-muted);
+  max-width: 340px;
+}
+
+/* Peek header drag-to-pin visual cue (Decision 0081, SIGO-432). */
+.file-peek-header[data-draggable-pin="true"] {
+  cursor: grab;
+}
+
+.file-peek-header[data-dragging-pin="true"] {
+  cursor: grabbing;
+}

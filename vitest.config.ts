@@ -1,0 +1,55 @@
+import { defineConfig } from "vitest/config";
+
+// Single unit-test entry point: web (jsdom), mobile (RN stubs), server (API and Relay Workers in Miniflare + real D1 migrations), relay (Relay Worker alone), self-host (combined bundle), turbo-cache (remote cache Worker), companion (in-process startCompanion), desktop (pure main-process logic), terminals (terminal wire contract), brand (logo geometry), design-tokens (token gates), keymap (shortcut registry), terminal-renderer (wgpu renderer, real browser WebGPU), terminal-vt (wasm libghostty-vt local terminal engine), terminal-view (real browser), design-harness (design:check), dev (pnpm dev entry), tooling.
+export default defineConfig({
+  test: {
+    projects: [
+      "apps/web/vitest.config.ts",
+      "apps/mobile/vitest.config.ts",
+      "apps/relay/vitest.config.ts",
+      "apps/server/vitest.config.ts",
+      "apps/self-host/vitest.config.ts",
+      "apps/turbo-cache/vitest.config.ts",
+      "apps/companion/vitest.config.ts",
+      "apps/desktop/vitest.config.ts",
+      "contexts/terminals/vitest.config.ts",
+      "contexts/environment/vitest.config.ts",
+      "contexts/files/vitest.config.ts",
+      "contexts/notifications/vitest.config.ts",
+      "contexts/bots/vitest.config.ts",
+      "contexts/skills/vitest.config.ts",
+      "contexts/routines/vitest.config.ts",
+      "contexts/connectors/vitest.config.ts",
+      "contexts/model-access/vitest.config.ts",
+      "contexts/cloud-environments/vitest.config.ts",
+      "packages/brand/vitest.config.ts",
+      "packages/code-view/vitest.config.ts",
+      "packages/design-tokens/vitest.config.ts",
+      "packages/hc-rpc/vitest.config.ts",
+      "packages/keymap/vitest.config.ts",
+      "packages/sqlite-store/vitest.config.ts",
+      "packages/decision-protocol/vitest.config.ts",
+      "packages/bot-tooling/vitest.config.ts",
+      "packages/pi-brain-adapter/vitest.config.ts",
+      "packages/terminal-renderer/vitest.config.ts",
+      "packages/terminal-vt/vitest.config.ts",
+      "packages/terminal-view/vitest.config.ts",
+      "tooling/design/vitest.config.ts",
+      "tooling/dev/vitest.config.ts",
+      "tooling/release/vitest.config.ts",
+      {
+        test: {
+          name: "tooling",
+          environment: "node",
+          include: [
+            "tooling/check/**/*.test.mjs",
+            "tooling/tests/**/*.test.mjs",
+            "tooling/ticket/**/*.test.mjs",
+            "tooling/bench/**/*.test.ts",
+            ".agents/skills/**/*.test.mjs",
+          ],
+        },
+      },
+    ],
+  },
+});

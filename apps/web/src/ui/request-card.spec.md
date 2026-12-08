@@ -1,0 +1,78 @@
+---
+board: RequestCard
+component: apps/web/src/ui/request-card.tsx#RequestCard
+---
+
+# RequestCard (Desktop)
+
+Amber card pinned above the Chat view composer whenever an agent is blocked waiting for human input, showing elapsed wait time, the question, and response controls. Board [RequestCard](../../../../docs/design/RequestCard.dc.html) (`platform=desk`), reused by [ChatThread](./chat-thread.spec.md); iOS uses mobile [RequestCard](../../../mobile/src/ui/patterns/request-card/RequestCard.spec.md). Design decision [0031](../../../../docs/design/decisions/0031-chat-request-card.md).
+
+## Structure
+
+- Root: `section aria-label="Waiting for reply"`, `status-attention-dim` background, `status-attention-ring` border, radius 12 (`radius-card`), padding 10 / 12 / 12, vertical gap 8.
+- Header (12 / 16): `Needs you` icon, wait label (`status-attention`, `Waiting for reply · 4 min`, computed from `waitedSince` and `now`), flex spacer, `N more waiting` plus `⌘J` capsule keycap (`fill-regular`, omitted when `others === 0`).
+- Question: paragraph text (13 / 20, weight 500).
+- Response area: in `options` mode, full-width capsule option buttons (height 32, full radius, `surface-float` + `elevation-rest` + 0.5px `line-hair`) with a leading monospace key and truncated option text; in `terminal` mode, no option buttons—only a hint (`Options are in the terminal — review there before replying`, 12 / 16, `fg-subtle`). Both modes end with a right-aligned capsule text button `Handle in terminal` (`accent`). Neither mode highlights a default option or renders bare `1` `2` `3` `⏎` `esc` buttons (decision [0057](../../../../docs/design/decisions/0057-mobile-inbox-cards-match-desktop.md)).
+
+## Variants
+
+- `platform=desk`: this component.
+- `platform=ios`: mobile `RequestCard` (not rendered by Web).
+
+## States
+
+- `platform`: desk / ios
+- `requestMode`: options / terminal
+
+`requestMode=terminal` is used when option text is unavailable; `options` is used once structured options are available (SIGO-320). Code derives the mode from whether `options` is passed and sets `data-request-mode` on the root.
+
+## Props mapping
+
+| Board         | Code                  | Notes                                                                                 |
+| ------------- | --------------------- | ------------------------------------------------------------------------------------- |
+| `platform`    | —                     | Separate Web and Mobile components; this component is always `desk`                   |
+| `requestMode` | `options`             | Present selects `options`; omitted selects `terminal`                                 |
+| `waited`      | `waitedSince` + `now` | Passes start and current timestamps; formats `Waiting for reply · N min` (`just now`) |
+| `question`    | `question`            | Same name                                                                             |
+| `more`        | `others`              | Passes remaining count; hidden when 0                                                 |
+| `options`     | `options`             | Same name (`{ key, text }`); clicking invokes `onKey(key)`                            |
+| `onTerminal`  | `onTerminal`          | Same name: `Handle in terminal` switches back to Terminal view                        |
+
+Code also accepts `onKey` to emit the selected option key in `options` mode (existing keypad mode follow-up in SIGO-319).
+
+## Tokens
+
+- `status-attention-dim`: card background
+- `status-attention-ring`: card border
+- `status-attention`: icon and wait label
+- `fg`: question and option text
+- `fg-muted`: `N more waiting` and keycap text
+- `fg-subtle`: hint text and option keys
+- `surface-float`: option button fill
+- `elevation-rest`: option button shadow
+- `fill-regular`: `⌘J` keycap fill
+- `fill-hover`: option and `Handle in terminal` hover fill
+- `line-hair`: option button hairline border
+- `line-focus`: keyboard focus ring
+- `accent`: `Handle in terminal` text
+- `radius-card`: card corner radius
+- `font-mono`: option keys
+
+## Accessibility
+
+- Root `section` has `aria-label="Waiting for reply"`; decorative status icon is `aria-hidden`.
+- Option buttons expose key plus text as their accessible name.
+- `Handle in terminal` is a `button`; `⌘J` uses `kbd`.
+
+## Do not
+
+- Never infer or highlight a recommended option (decision 0031).
+- Amber is reserved for `Needs you`; never fill action buttons with amber.
+- Never write directly to the terminal from this component; emit keys via `onKey`.
+- Do not write literal color values.
+
+## Deviations
+
+- Implementation still supports bare `keys` mode (`1`-`3`, `⏎`, `esc` + `Handle in terminal`) when `options` are absent; replacing `keys` mode with the `terminal`-only hint per decision [0057](../../../../docs/design/decisions/0057-mobile-inbox-cards-match-desktop.md) is tracked in SIGO-319.
+
+`⌘J` uses a `fill-regular` capsule keycap matching the board and pane attention bar.

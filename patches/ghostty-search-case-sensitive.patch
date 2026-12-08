@@ -1,0 +1,392 @@
+--- a/include/ghostty/vt/search.h
++++ b/include/ghostty/vt/search.h
+@@ -408,6 +408,11 @@
+  */
+ GHOSTTY_API GhosttyResult ghostty_search_run(GhosttySearch search);
+ 
++/* Sigo 查找扩展：needle 按字节区分大小写，空值清除搜索。 */
++GHOSTTY_API GhosttyResult sigo_ghostty_search_set_case_sensitive_needle_v1(
++                                    GhosttySearch search,
++                                    const GhosttyString* needle);
++
+ /**
+  * Write an option to a search.
+  *
+--- a/src/lib_vt.zig
++++ b/src/lib_vt.zig
+@@ -361,6 +361,7 @@
+             @export(&c.search_feed, .{ .name = "ghostty_search_feed" });
+             @export(&c.search_run, .{ .name = "ghostty_search_run" });
+             @export(&c.search_set, .{ .name = "ghostty_search_set" });
++            @export(&c.search_set_case_sensitive_needle_v1, .{ .name = "sigo_ghostty_search_set_case_sensitive_needle_v1" });
+             @export(&c.search_get, .{ .name = "ghostty_search_get" });
+             @export(&c.search_get_multi, .{ .name = "ghostty_search_get_multi" });
+         }
+--- a/src/terminal/c/main.zig
++++ b/src/terminal/c/main.zig
+@@ -223,6 +223,7 @@
+ pub const search_feed = search.feed;
+ pub const search_run = search.run;
+ pub const search_set = search.set;
++pub const search_set_case_sensitive_needle_v1 = search.setCaseSensitiveNeedleV1;
+ pub const search_get = search.get;
+ pub const search_get_multi = search.get_multi;
+ pub const terminal_grid_ref = terminal.grid_ref;
+--- a/src/terminal/c/search.zig
++++ b/src/terminal/c/search.zig
+@@ -238,38 +238,7 @@
+ ) Result {
+     const wrapper = search_ orelse return .invalid_value;
+     switch (option) {
+-        .needle => {
+-            // The needle touches the terminal (replacing or clearing
+-            // an active search releases tracked pins through it), so
+-            // it requires the terminal to still be alive.
+-            const t = wrapper.zigTerminal() orelse return .invalid_value;
+-
+-            // NULL and empty both clear the needle, returning the
+-            // search to idle. This matches the internal engine, where
+-            // an empty needle stops the search.
+-            const v = value orelse return clearNeedle(wrapper, t);
+-            if (v.len == 0) return clearNeedle(wrapper, t);
+-            if (@intFromPtr(v.ptr) == 0) return .invalid_value;
+-            const bytes = v.ptr[0..v.len];
+-
+-            // Setting the current needle again keeps existing results,
+-            // using the same ASCII case-insensitive comparison as
+-            // matching. This is what a find bar wants on resubmit.
+-            if (wrapper.search) |*s| {
+-                if (std.ascii.eqlIgnoreCase(s.needle(), bytes)) {
+-                    return .success;
+-                }
+-            }
+-
+-            // Create the replacement before dropping the current
+-            // search so an allocation failure keeps existing state.
+-            const replacement = TerminalSearch.init(
+-                wrapper.alloc,
+-                bytes,
+-            ) catch return .out_of_memory;
+-            if (wrapper.search) |*s| s.deinit(t);
+-            wrapper.search = replacement;
+-        },
++        .needle => return setNeedle(wrapper, value, false),
+ 
+         .select_next, .select_prev => {
+             // The value is reserved for future use and must be NULL.
+@@ -300,6 +269,43 @@
+         },
+     }
+ 
++    return .success;
++}
++
++// Sigo 的只读搜索 ABI。旧入口始终按 ASCII 不区分大小写。
++pub fn setCaseSensitiveNeedleV1(
++    search_: Search,
++    value: ?*const lib.String,
++) callconv(lib.calling_conv) Result {
++    const wrapper = search_ orelse return .invalid_value;
++    return setNeedle(wrapper, value, true);
++}
++
++fn setNeedle(wrapper: *SearchWrapper, value: ?*const lib.String, case_sensitive: bool) Result {
++    const t = wrapper.zigTerminal() orelse return .invalid_value;
++    const v = value orelse return clearNeedle(wrapper, t);
++    if (v.len == 0) return clearNeedle(wrapper, t);
++    if (@intFromPtr(v.ptr) == 0) return .invalid_value;
++    const bytes = v.ptr[0..v.len];
++
++    if (wrapper.search) |*s| {
++        if (s.caseSensitive() == case_sensitive) {
++            const equal = if (case_sensitive)
++                std.mem.eql(u8, s.needle(), bytes)
++            else
++                std.ascii.eqlIgnoreCase(s.needle(), bytes);
++            if (equal) return .success;
++        }
++    }
++
++    // 先分配新搜索，失败时保留已有状态。
++    const replacement = TerminalSearch.initWithCaseSensitivity(
++        wrapper.alloc,
++        bytes,
++        case_sensitive,
++    ) catch return .out_of_memory;
++    if (wrapper.search) |*s| s.deinit(t);
++    wrapper.search = replacement;
+     return .success;
+ }
+ 
+--- a/src/terminal/search/active.zig
++++ b/src/terminal/search/active.zig
+@@ -24,10 +24,23 @@
+         alloc: Allocator,
+         needle: []const u8,
+     ) Allocator.Error!ActiveSearch {
++        return initWithCaseSensitivity(alloc, needle, false);
++    }
++
++    pub fn initWithCaseSensitivity(
++        alloc: Allocator,
++        needle: []const u8,
++        case_sensitive: bool,
++    ) Allocator.Error!ActiveSearch {
+         // We just do a forward search since the active area is usually
+         // pretty small so search results are instant anyways. This avoids
+         // a small amount of work to reverse things.
+-        var window: SlidingWindow = try .init(alloc, .forward, needle);
++        var window = try SlidingWindow.initWithCaseSensitivity(
++            alloc,
++            .forward,
++            needle,
++            case_sensitive,
++        );
+         errdefer window.deinit();
+         return .{ .window = window };
+     }
+--- a/src/terminal/search/pagelist.zig
++++ b/src/terminal/search/pagelist.zig
+@@ -51,6 +51,16 @@
+         list: *PageList,
+         start: *PageList.List.Node,
+     ) Allocator.Error!PageListSearch {
++        return initWithCaseSensitivity(alloc, needle, list, start, false);
++    }
++
++    pub fn initWithCaseSensitivity(
++        alloc: Allocator,
++        needle: []const u8,
++        list: *PageList,
++        start: *PageList.List.Node,
++        case_sensitive: bool,
++    ) Allocator.Error!PageListSearch {
+         // We put a tracked pin into the node that we're starting from.
+         // By using a tracked pin, we can keep our pagelist references safe
+         // because if the pagelist prunes pages, the tracked pin will
+@@ -63,7 +73,12 @@
+         errdefer list.untrackPin(pin);
+ 
+         // Create our sliding window we'll use for searching.
+-        var window: SlidingWindow = try .init(alloc, .reverse, needle);
++        var window = try SlidingWindow.initWithCaseSensitivity(
++            alloc,
++            .reverse,
++            needle,
++            case_sensitive,
++        );
+         errdefer window.deinit();
+ 
+         // We always feed our initial page data into the window, because
+--- a/src/terminal/search/screen.zig
++++ b/src/terminal/search/screen.zig
+@@ -140,11 +140,20 @@
+         screen: *Screen,
+         needle_unowned: []const u8,
+     ) Allocator.Error!ScreenSearch {
++        return initWithCaseSensitivity(alloc, screen, needle_unowned, false);
++    }
++
++    pub fn initWithCaseSensitivity(
++        alloc: Allocator,
++        screen: *Screen,
++        needle_unowned: []const u8,
++        case_sensitive: bool,
++    ) Allocator.Error!ScreenSearch {
+         var result: ScreenSearch = .{
+             .screen = screen,
+             .rows = screen.pages.rows,
+             .cols = screen.pages.cols,
+-            .active = try .init(alloc, needle_unowned),
++            .active = try ActiveSearch.initWithCaseSensitivity(alloc, needle_unowned, case_sensitive),
+             .history = null,
+             .state = .active,
+             .active_results = .empty,
+@@ -216,10 +225,11 @@
+             return false;
+         }
+ 
+-        const new: ScreenSearch = try .init(
++        const new = try initWithCaseSensitivity(
+             self.allocator(),
+             self.screen,
+             self.needle(),
++            self.active.window.case_sensitive,
+         );
+ 
+         self.deinit();
+@@ -557,11 +567,12 @@
+                 // No history search yet, but we now have history. So let's
+                 // initialize.
+ 
+-                var search: PageListSearch = try .init(
++                var search = try PageListSearch.initWithCaseSensitivity(
+                     alloc,
+                     self.needle(),
+                     list,
+                     history_node,
++                    self.active.window.case_sensitive,
+                 );
+                 errdefer search.deinit();
+ 
+@@ -587,10 +598,11 @@
+             // collect all the results into a new list. We ASSUME that
+             // reloadActive is being called frequently enough that there isn't
+             // a massive amount of history to search here.
+-            var window: SlidingWindow = try .init(
++            var window = try SlidingWindow.initWithCaseSensitivity(
+                 alloc,
+                 .forward,
+                 self.needle(),
++                self.active.window.case_sensitive,
+             );
+             defer window.deinit();
+             while (true) {
+--- a/src/terminal/search/sliding_window.zig
++++ b/src/terminal/search/sliding_window.zig
+@@ -65,6 +65,7 @@
+ 
+     /// The needle we're searching for. Does own the memory.
+     needle: []const u8,
++    case_sensitive: bool,
+ 
+     /// The search direction. If the direction is forward then pages should
+     /// be appended in forward linked list order from the PageList. If the
+@@ -113,6 +114,15 @@
+         direction: Direction,
+         needle_unowned: []const u8,
+     ) Allocator.Error!SlidingWindow {
++        return initWithCaseSensitivity(alloc, direction, needle_unowned, false);
++    }
++
++    pub fn initWithCaseSensitivity(
++        alloc: Allocator,
++        direction: Direction,
++        needle_unowned: []const u8,
++        case_sensitive: bool,
++    ) Allocator.Error!SlidingWindow {
+         var data = try DataBuf.init(alloc, 0);
+         errdefer data.deinit(alloc);
+ 
+@@ -135,6 +145,7 @@
+             .meta = meta,
+             .chunk_buf = .empty,
+             .needle = needle,
++            .case_sensitive = case_sensitive,
+             .direction = direction,
+             .overlap_buf = overlap_buf,
+         };
+@@ -158,6 +169,13 @@
+         self.meta.clear();
+         self.data.clear();
+         self.data_offset = 0;
++    }
++
++    fn findNeedle(self: *const SlidingWindow, haystack: []const u8) ?usize {
++        return if (self.case_sensitive)
++            std.mem.indexOf(u8, haystack, self.needle)
++        else
++            std.ascii.indexOfIgnoreCase(haystack, self.needle);
+     }
+ 
+     /// Search the window for the next occurrence of the needle. As
+@@ -193,7 +211,7 @@
+         };
+ 
+         // Search the first slice for the needle.
+-        if (std.ascii.indexOfIgnoreCase(slices[0], self.needle)) |idx| {
++        if (self.findNeedle(slices[0])) |idx| {
+             return self.highlight(
+                 idx,
+                 self.needle.len,
+@@ -219,10 +237,7 @@
+             @memcpy(self.overlap_buf[prefix.len..overlap_len], suffix);
+ 
+             // Search the overlap
+-            const idx = std.ascii.indexOfIgnoreCase(
+-                self.overlap_buf[0..overlap_len],
+-                self.needle,
+-            ) orelse break :overlap;
++            const idx = self.findNeedle(self.overlap_buf[0..overlap_len]) orelse break :overlap;
+ 
+             // We found a match in the overlap buffer. We need to map the
+             // index back to the data buffer in order to get our selection.
+@@ -233,7 +248,7 @@
+         }
+ 
+         // Search the last slice for the needle.
+-        if (std.ascii.indexOfIgnoreCase(slices[1], self.needle)) |idx| {
++        if (self.findNeedle(slices[1])) |idx| {
+             return self.highlight(
+                 slices[0].len + idx,
+                 self.needle.len,
+--- a/src/terminal/search/terminal.zig
++++ b/src/terminal/search/terminal.zig
+@@ -83,7 +83,15 @@
+         alloc: Allocator,
+         needle_unowned: []const u8,
+     ) Allocator.Error!TerminalSearch {
+-        var vp: ViewportSearch = try .init(alloc, needle_unowned);
++        return initWithCaseSensitivity(alloc, needle_unowned, false);
++    }
++
++    pub fn initWithCaseSensitivity(
++        alloc: Allocator,
++        needle_unowned: []const u8,
++        case_sensitive: bool,
++    ) Allocator.Error!TerminalSearch {
++        var vp = try ViewportSearch.initWithCaseSensitivity(alloc, needle_unowned, case_sensitive);
+         errdefer vp.deinit();
+ 
+         // We use dirty tracking for active area changes. Start with it
+@@ -138,6 +146,10 @@
+     }
+ 
+     /// The needle that this search is using, borrowed.
++    pub fn caseSensitive(self: *const TerminalSearch) bool {
++        return self.viewport.window.case_sensitive;
++    }
++
+     pub fn needle(self: *const TerminalSearch) []const u8 {
+         return self.viewport.needle();
+     }
+@@ -291,10 +303,11 @@
+             var it = t.screens.all.iterator();
+             while (it.next()) |entry| {
+                 if (self.screens.contains(entry.key)) continue;
+-                const screen_search = ScreenSearch.init(
++                const screen_search = ScreenSearch.initWithCaseSensitivity(
+                     alloc,
+                     entry.value.*,
+                     self.viewport.needle(),
++                    self.caseSensitive(),
+                 ) catch |err| switch (err) {
+                     error.OutOfMemory => {
+                         // OOM is probably going to sink the entire ship but
+--- a/src/terminal/search/viewport.zig
++++ b/src/terminal/search/viewport.zig
+@@ -36,10 +36,23 @@
+         alloc: Allocator,
+         needle_unowned: []const u8,
+     ) Allocator.Error!ViewportSearch {
++        return initWithCaseSensitivity(alloc, needle_unowned, false);
++    }
++
++    pub fn initWithCaseSensitivity(
++        alloc: Allocator,
++        needle_unowned: []const u8,
++        case_sensitive: bool,
++    ) Allocator.Error!ViewportSearch {
+         // We just do a forward search since the viewport is usually
+         // pretty small so search results are instant anyways. This avoids
+         // a small amount of work to reverse things.
+-        var window: SlidingWindow = try .init(alloc, .forward, needle_unowned);
++        var window = try SlidingWindow.initWithCaseSensitivity(
++            alloc,
++            .forward,
++            needle_unowned,
++            case_sensitive,
++        );
+         errdefer window.deinit();
+         return .{
+             .window = window,

@@ -1,0 +1,353 @@
+import type { ComputerSpace, LayoutView } from "@sigo/layout/client";
+import type { TerminalDirectory } from "@sigo/terminals/contract";
+import { describe, expect, test } from "vitest";
+
+import {
+  emptyMachineCores,
+  findOpenedSpace,
+  layoutFailureState,
+  spaceCards,
+  spaceCounts,
+  spaceTabs,
+  unplacedTerminals,
+} from "./space-views.ts";
+
+const directory: TerminalDirectory = {
+  environmentId: "env-a",
+  name: "MacBook Pro",
+  cores: [
+    {
+      coreId: "core-a",
+      name: "default",
+      terminals: [
+        { address: "t1", name: "编辑器", title: "", state: "live", cwd: "/Users/z/repos/sigo" },
+        { address: "t2", name: null, title: "日志", state: "finished" },
+      ],
+    },
+  ],
+};
+
+const layout: LayoutView = {
+  version: 7,
+  value: {
+    spaces: [
+      {
+        id: "sp-main",
+        name: "sigo",
+        folder: "/repos/sigo",
+        tabs: [
+          {
+            id: "tab-a",
+            name: "开发",
+            root: {
+              id: "row-a",
+              type: "row",
+              children: [
+                { id: "pane-a", type: "block", content: { terminal: "t1" } },
+                { id: "pane-b", type: "block", content: { terminal: "t2" } },
+              ],
+            },
+          },
+          {
+            id: "tab-b",
+            name: null,
+            root: { id: "pane-c", type: "block", content: { terminal: "t9" } },
+          },
+        ],
+      },
+    ],
+  },
+};
+
+function space(spaceId: string, nested: boolean): ComputerSpace {
+  return {
+    coreId: "core-a",
+    spaceId,
+    name: spaceId,
+    core: undefined,
+    nested,
+  };
+}
+
+describe("spaceTabs", () => {
+  test("按布局顺序给出标签和窗格，终端目录里的名字与运行状态对齐", () => {
+    expect(spaceTabs(layout, "sp-main", directory, "core-a")).toEqual([
+      {
+        id: "tab-a",
+        name: "开发",
+        panes: [
+          {
+            address: "t1",
+            label: "编辑器",
+            live: true,
+            place: { folder: "sigo", computer: "MacBook Pro" },
+          },
+          { address: "t2", label: "日志", live: false, place: { computer: "MacBook Pro" } },
+        ],
+      },
+      {
+        id: "tab-b",
+        name: "Terminal",
+        panes: [{ address: "t9", label: "t9", live: false }],
+      },
+    ]);
+  });
+
+  test("布局里没有这个 Space 时返回空，不把目录终端当成 Space", () => {
+    expect(spaceTabs(layout, "sp-gone", directory, "core-a")).toEqual([]);
+    expect(spaceTabs(undefined, "sp-main", directory, "core-a")).toEqual([]);
+  });
+
+  test("机器目标的布局地址原样透传，并用该机器 core 的目录取名字和运行状态", () => {
+    const machineDirectory: TerminalDirectory = {
+      environmentId: "env-a",
+      name: "MacBook Pro",
+      cores: [
+        {
+          coreId: "machine-id",
+          name: "tx",
+          machine: {
+            id: "m-tx",
+            name: "tx",
+            state: "connected",
+            since: null,
+            why: null,
+            host: null,
+            version: "0.1.16",
+          },
+          terminals: [{ address: "t1", name: "远端 shell", title: "", state: "live" }],
+        },
+      ],
+    };
+    const machineLayout: LayoutView = {
+      version: 1,
+      value: {
+        spaces: [
+          {
+            id: "sp-tx",
+            name: "tx 远端",
+            folder: "/home/ubuntu",
+            tabs: [
+              {
+                id: "tab-tx",
+                name: "远端标签",
+                root: { id: "pane-tx", type: "block", content: { terminal: "t1" } },
+              },
+            ],
+          },
+        ],
+      },
+    };
+    expect(spaceTabs(machineLayout, "sp-tx", machineDirectory, "machine-id")).toEqual([
+      {
+        id: "tab-tx",
+        name: "远端标签",
+        panes: [
+          { address: "t1", label: "远端 shell", live: true, place: { computer: "MacBook Pro" } },
+        ],
+      },
+    ]);
+  });
+
+  test("projects File panes and unknown blocks as non-destructive placeholders without mutating the layout", () => {
+    const fileAndUnknownLayout: LayoutView = {
+      version: 9,
+      value: {
+        spaces: [
+          {
+            id: "sp-files",
+            name: "sigo",
+            folder: "/repos/sigo",
+            tabs: [
+              {
+                id: "tab-mixed",
+                name: "Mixed",
+                root: {
+                  id: "row-mixed",
+                  type: "row",
+                  children: [
+                    { id: "p-t1", type: "block", content: { terminal: "t1" } },
+                    {
+                      id: "p-file",
+                      type: "block",
+                      content: { file: { path: "/repos/sigo/src/workspace-layout.tsx" } },
+                    },
+                    {
+                      id: "p-custom",
+                      type: "block",
+                      content: { widget: { id: "w1" } },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const snapshotBefore = JSON.stringify(fileAndUnknownLayout);
+    expect(spaceTabs(fileAndUnknownLayout, "sp-files", directory, "core-a")).toEqual([
+      {
+        id: "tab-mixed",
+        name: "Mixed",
+        panes: [
+          {
+            address: "t1",
+            label: "编辑器",
+            live: true,
+            place: { folder: "sigo", computer: "MacBook Pro" },
+          },
+        ],
+        placeholders: [
+          {
+            id: "p-file",
+            kind: "file",
+            label: "workspace-layout.tsx",
+            sub: "File pane · View on computer",
+          },
+          {
+            id: "p-custom",
+            kind: "unknown",
+            label: "Unsupported pane",
+            sub: "Preserved in shared layout",
+          },
+        ],
+      },
+    ]);
+    expect(JSON.stringify(fileAndUnknownLayout)).toBe(snapshotBefore);
+  });
+});
+
+describe("spaceCards", () => {
+  test("关联工作树跟在主检出 Space 后，作为同一张卡片的子行", () => {
+    expect(
+      spaceCards([space("sp-main", false), space("sp-wt", true), space("sp-note", false)]),
+    ).toEqual([
+      { space: space("sp-main", false), worktrees: [space("sp-wt", true)] },
+      { space: space("sp-note", false), worktrees: [] },
+    ]);
+  });
+
+  test("没有主检出 Space 时关联工作树自己是一张卡片", () => {
+    expect(spaceCards([space("sp-wt", true)])).toEqual([
+      { space: space("sp-wt", true), worktrees: [] },
+    ]);
+  });
+});
+
+describe("findOpenedSpace", () => {
+  test("打开着的 Space 还在 rows 里时返回它，另一端关掉后返回 undefined", () => {
+    const rows = [space("sp-main", false), space("sp-wt", true)];
+    expect(findOpenedSpace(rows, { coreId: "core-a", spaceId: "sp-wt" })).toEqual(
+      space("sp-wt", true),
+    );
+    expect(findOpenedSpace(rows, { coreId: "core-a", spaceId: "sp-gone" })).toBeUndefined();
+    expect(findOpenedSpace(rows, undefined)).toBeUndefined();
+  });
+});
+
+describe("layoutFailureState", () => {
+  test("机器断开只归到机器，不让整台电脑显示全局布局失败", () => {
+    const cores = [{ coreId: "local" }, { coreId: "machine", machine: { name: "tx" } }];
+    expect(layoutFailureState(cores, new Set(["machine"]))).toEqual({
+      failed: false,
+      failedCoreIds: new Set(["machine"]),
+    });
+    expect(layoutFailureState(cores, new Set(["local"]))).toEqual({
+      failed: true,
+      failedCoreIds: new Set(["local"]),
+    });
+  });
+
+  test("没有本机 core 时沿用整台电脑的失败提示", () => {
+    const cores = [{ coreId: "machine", machine: { name: "tx" } }];
+    expect(layoutFailureState(cores, new Set(["machine"])).failed).toBe(true);
+  });
+});
+
+describe("emptyMachineCores", () => {
+  test("布局读不到的机器不再显示「在线 · 还没有 Space」（SIGO-195 review A8）", () => {
+    const directory = {
+      environmentId: "env-a",
+      name: "MacBook Pro",
+      cores: [
+        { coreId: "local", name: "default", terminals: [] },
+        {
+          coreId: "machine-1",
+          name: "tx",
+          machine: { id: "machine-1", name: "tx", state: "connected" },
+          terminals: [],
+        },
+        {
+          coreId: "machine-2",
+          name: "vps",
+          machine: { id: "machine-2", name: "vps", state: "connected" },
+          terminals: [],
+        },
+      ],
+    } as unknown as TerminalDirectory;
+    const layouts = [
+      { version: 1, value: { spaces: [{ id: "sp-a", name: "a", tabs: [] }] } } as LayoutView,
+      undefined,
+      { version: 1, value: { spaces: [] } } as LayoutView,
+    ];
+    const spaces = [
+      { coreId: "local", spaceId: "sp-a", name: "a", core: undefined, nested: false },
+    ];
+    expect(
+      emptyMachineCores(directory, layouts, spaces, new Set(["machine-1"])).map(
+        ({ coreId }) => coreId,
+      ),
+    ).toEqual(["machine-2"]);
+  });
+});
+
+describe("unplacedTerminals", () => {
+  test("只列布局没有引用且仍在运行的终端", () => {
+    const directory: TerminalDirectory = {
+      environmentId: "env-a",
+      name: "MacBook Pro",
+      cores: [
+        {
+          coreId: "core-a",
+          name: "default",
+          terminals: [
+            { address: "t1", name: "已放入 Space", title: "", state: "live" },
+            { address: "t2", name: "临时", title: "", state: "live" },
+            { address: "t3", name: "已结束", title: "", state: "finished" },
+          ],
+        },
+      ],
+    };
+    const onePaneLayout: LayoutView = {
+      version: 1,
+      value: {
+        spaces: [
+          {
+            id: "sp-one",
+            name: "one",
+            folder: "/",
+            tabs: [
+              {
+                id: "tab-one",
+                name: "one",
+                root: { id: "pane-one", type: "block", content: { terminal: "t1" } },
+              },
+            ],
+          },
+        ],
+      },
+    };
+    expect(
+      unplacedTerminals(directory, [onePaneLayout]).map(({ terminal }) => terminal.address),
+    ).toEqual(["t2"]);
+    expect(unplacedTerminals(directory, [undefined])).toEqual([]);
+  });
+});
+
+describe("spaceCounts", () => {
+  test("统计标签和窗格，一个窗格一个终端", () => {
+    expect(spaceCounts(layout, "sp-main")).toEqual({ tabs: 2, panes: 3 });
+    expect(spaceCounts(layout, "sp-gone")).toEqual({ tabs: 0, panes: 0 });
+  });
+});

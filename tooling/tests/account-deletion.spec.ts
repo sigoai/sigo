@@ -1,0 +1,167 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test, type WebSocket } from "@playwright/test";
+
+import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { runCompanion, runDevices, runLogin, runStatus } from "./companion-fixture.ts";
+import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
+import { createDevice, environmentRequest, proveGrant } from "./environment-client.ts";
+
+// Account deletion: deleting an account in Web unlinks all EnvironmentLinks in the cloud; local `sigo status`
+// shows "Account unlinked", and the Environment retains its TrustedDevices.
+// Service is a local Worker (Miniflare + applied migrations) with accounts seeded directly; Companion and CLI are real processes.
+
+let site: AccountSite | undefined;
+let root: string | undefined;
+let core: Awaited<ReturnType<typeof startCore>> | undefined;
+let companion: ReturnType<typeof runCompanion> | undefined;
+let login: ReturnType<typeof runLogin> | undefined;
+
+test.afterEach(async () => {
+  login?.stop();
+  await companion?.stop();
+  await core?.stop();
+  await site?.dispose();
+  if (root) rmSync(root, { recursive: true, force: true });
+  site = undefined;
+  root = undefined;
+  core = undefined;
+  companion = undefined;
+  login = undefined;
+});
+
+test.setTimeout(60_000);
+
+test("deleting account in Web unlinks environment while keeping trusted devices local", async ({
+  page,
+}) => {
+  site = await startAccountSite();
+  const account = await createTestAccount(await site.service.d1(), { name: "Ada Lovelace" });
+  root = mkdtempSync("/tmp/hb-delete-");
+  core = await startCore(join(root, "core"), "account-deletion-probe");
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH,
+    HOME: root,
+    HC_SOCKET: core.socketPath,
+    SIGO_PORT: "0",
+    SIGO_STATE_DIR: join(root, "state"),
+    SIGO_SERVICE_ORIGIN: site.service.origin.origin,
+  };
+
+  expect(runStatus(env)).toEqual({
+    code: 0,
+    output: expect.stringContaining("This computer is not linked to an account"),
+  });
+
+  // `sigo login` links the environment to the account.
+  await signInAs(page, site.service, account.sessionToken);
+  login = runLogin(env);
+  await page.goto((await login.verification).href);
+  await page.getByRole("button", { name: "Confirm sign-in" }).click();
+  expect((await login.exit).code).toBe(0);
+  expect(runStatus(env)).toEqual({
+    code: 0,
+    output: expect.stringContaining("This computer is linked to an account"),
+  });
+
+  // A device joins via account grant and becomes a local TrustedDevice on the environment.
+  companion = runCompanion(env);
+  await companion.origin;
+  const listed = async () => {
+    const response = await site!.service.fetch("/v1/account/environments", {
+      headers: { Authorization: `Bearer ${account.sessionToken}` },
+    });
+    return (
+      (await response.json()) as {
+        environments: { id: string; publicKey: string; online: boolean }[];
+      }
+    ).environments[0];
+  };
+  await expect.poll(async () => (await listed())?.online, { timeout: 20_000 }).toBe(true);
+  const environment = await listed();
+  if (!environment) throw new Error("Missing environment.");
+  const tokenResponse = await site.service.fetch("/api/auth/token", {
+    headers: { Authorization: `Bearer ${account.sessionToken}` },
+  });
+  const target = {
+    relay: site.service.relayOrigin,
+    webOrigin: site.service.webOrigin,
+    environmentId: environment.id,
+    pin: environment.publicKey,
+    accountToken: ((await tokenResponse.json()) as { token: string }).token,
+  };
+  const device = await createDevice();
+  const grant = await site.service.fetch(`/v1/account/environments/${environment.id}/grant`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${account.sessionToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ key: device.key }),
+  });
+  expect(grant.status).toBe(200);
+  const proof = await proveGrant(target, device);
+  const redeemed = await environmentRequest(target, "/api/grant", {
+    ...proof,
+    grant: ((await grant.json()) as { grant: string }).grant,
+  });
+  expect(redeemed.status).toBe(200);
+
+  const viewer = await page.context().newPage();
+  const screen = await captureScreen(viewer);
+  const relaySockets: WebSocket[] = [];
+  viewer.on("websocket", (socket) => {
+    if (new URL(socket.url()).pathname.endsWith("/browser")) relaySockets.push(socket);
+  });
+  await viewer.goto(site.entry);
+  await viewer.getByRole("list", { name: "Computers" }).getByRole("link").click();
+  await viewer.getByRole("link", { name: "account-deletion-probe" }).click();
+  await expect.poll(screen).toContain("KEYS[]");
+  const activeSockets = relaySockets.filter((socket) => !socket.isClosed());
+  expect(activeSockets.length).toBeGreaterThan(0);
+  const monitor = core.monitor;
+  if (process.env.SIGO_TEST_HC) expect(monitor).toBeDefined();
+  const before = monitor && (await readProbe(monitor));
+
+  // Delete account from Web "My computers".
+  await page.goto(site.entry);
+  await expect(page.getByRole("list", { name: "Computers" }).getByRole("listitem")).toHaveCount(1);
+  await page.getByRole("button", { name: "Delete account…" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Delete account Ada Lovelace?" });
+  await expect(dialog).toContainText("1 computer will be unlinked");
+  await dialog.getByRole("button", { name: "Delete account" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Account deleted");
+  await expect.poll(() => activeSockets.every((socket) => socket.isClosed())).toBe(true);
+  const refused = await site.service.fetch(`/v1/account/environments/${environment.id}/grant`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${account.sessionToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ key: device.key }),
+  });
+  expect(refused.status).toBe(401);
+  expect(await refused.json()).toEqual({ error: "session_required" });
+  if (monitor && before) {
+    const after = await readProbe(monitor);
+    expect(after).toMatchObject({ pid: before.pid, keys: "" });
+    await test.info().attach("account-deletion-pty", {
+      body: JSON.stringify({ before, after }),
+      contentType: "application/json",
+    });
+  }
+
+  const status = runStatus(env);
+  expect(status.code, status.output).toBe(0);
+  expect(status.output).toContain("Account unlinked");
+  expect(status.output).toContain("2 trusted devices can still access this computer");
+
+  // Cloud never touches the environment's TrustedDevice list; it remains local and unrevoked.
+  const devices = runDevices(env);
+  expect(devices.code, devices.output).toBe(0);
+  expect(devices.output).toContain("Devices that can access this computer (2):");
+  expect(devices.output).not.toContain("Revoked or denied");
+});

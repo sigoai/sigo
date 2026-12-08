@@ -1,0 +1,380 @@
+import { request, type IncomingMessage } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { accessSessionCookie } from "@sigo/access/server";
+import {
+  joinBytes,
+  MAX_RESPONSE_CHUNK,
+  openCompanionChannel,
+  TunnelSocket,
+  waitForTunnel,
+} from "@sigo/relay-tunnel";
+import {
+  companionChallengeMessage,
+  isRelayId,
+  MAX_RELAY_LATENCY_MS,
+  MAX_RELAY_REQUEST_BODY,
+  MAX_TUNNELS,
+  relayEnvironmentPath,
+  relaySocketUrl,
+  RELAY_CHALLENGE,
+  RELAY_LATENCY,
+  RELAY_PROOF,
+  RELAY_PROTOCOL,
+  RELAY_READY,
+  responseFrame,
+  type StreamTunnelRoute,
+  type TunnelRequest,
+  type TunnelResponseHead,
+  TUNNEL_HEARTBEAT_MS,
+  TUNNEL_TIMEOUT_MS,
+} from "@sigo/relay/contract";
+
+import { bridgeStreamTunnel } from "./relay-stream-bridge.ts";
+
+export interface RelayConnectorOptions {
+  /**
+   * Relay origin, resolved before every (re)connect from the linked Service's discovery document (ADR-0040) so a moved
+   * Relay is picked up after a disconnect. A rejection counts as a failed attempt and retries with backoff.
+   */
+  relay: (signal: AbortSignal) => Promise<URL>;
+  environmentId: string;
+  identity: { publicKey: string; signingKey: CryptoKey };
+  /**
+   * Companion's local listener. `tunnelKey` is attached in `X-Sigo-Tunnel` on every forwarded request so Companion
+   * recognizes it as the Trusted device path (sessions and proofs are verified by Access); direct local connections
+   * only trust the Local owner (ADR-0014).
+   */
+  local: { port: number; origin: URL; tunnelKey: string };
+  /** Registered streaming tunnel routes bridged to local WebSocket channels (e.g. terminal data channel, Files channel). */
+  streamRoutes?: readonly StreamTunnelRoute[] | undefined;
+  /** Interval for tunnel keepalive heartbeats in ms (defaults to `TUNNEL_HEARTBEAT_MS`). */
+  heartbeatMs?: number | undefined;
+  /** Max concurrent tunnels served by this connector (defaults to `MAX_TUNNELS`). */
+  maxTunnels?: number | undefined;
+  /** Optional hook invoked once the Relay companion socket finishes challenge/proof handshake (`ready`). */
+  onReady?: ((send: (frame: string) => void) => void) | undefined;
+  /** Optional hook for non-tunnel control frames (such as `webhook:deliver ` sealed mailbox frames). Return true if handled. */
+  onControlFrame?: ((frame: string, send: (frame: string) => void) => boolean) | undefined;
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder("utf-8", { fatal: true });
+
+/**
+ * Parse a tunnel request. Returns `too_large` if the body exceeds the limit so the tunnel responds with 413
+ * (matching the local listener and desktop protocol); throws on any other malformed request to close the tunnel.
+ */
+function readRequest(plaintext: Uint8Array<ArrayBuffer>): TunnelRequest | "too_large" {
+  const raw: unknown = JSON.parse(decoder.decode(plaintext));
+  if (
+    typeof raw !== "object" ||
+    !raw ||
+    !("path" in raw) ||
+    typeof raw.path !== "string" ||
+    // Up to three lowercase path segments (e.g. `/api/account/link/status`, `/api/access/devices/revoke`):
+    // Local owner-only endpoints must still reach Companion so it returns 403 `owner_only` by identity rather than dropping in the tunnel.
+    !/^\/api\/[a-z]+(?:\/[a-z]+){0,2}$/.test(raw.path) ||
+    !("body" in raw) ||
+    typeof raw.body !== "string" ||
+    !("session" in raw) ||
+    (raw.session !== null && typeof raw.session !== "string")
+  )
+    throw new Error("Invalid environment API request.");
+  if (Buffer.byteLength(raw.body) > MAX_RELAY_REQUEST_BODY) return "too_large";
+  return { path: raw.path, body: raw.body, session: raw.session };
+}
+
+function requestLocalApi(
+  local: RelayConnectorOptions["local"],
+  { path, body }: Pick<TunnelRequest, "path" | "body">,
+  cookie: string | undefined,
+  signal: AbortSignal,
+) {
+  return new Promise<IncomingMessage>((resolve, reject) => {
+    const call = request(
+      {
+        hostname: "127.0.0.1",
+        port: local.port,
+        method: "POST",
+        path,
+        signal,
+        headers: {
+          Host: local.origin.host,
+          Origin: local.origin.origin,
+          "X-Sigo-Tunnel": local.tunnelKey,
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+          ...(cookie && { Cookie: cookie }),
+        },
+      },
+      resolve,
+    );
+    call.on("error", reject);
+    call.end(body);
+  });
+}
+
+function encodeBase64Url(bytes: ArrayBuffer) {
+  return Buffer.from(bytes).toString("base64url");
+}
+
+/** Answer Relay's challenge with the Environment private key (ECDSA P-256, SHA-256; WebCrypto outputs P1363). */
+async function answerChallenge(
+  environmentId: string,
+  nonce: string,
+  signingKey: CryptoKey,
+): Promise<string> {
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    signingKey,
+    encoder.encode(companionChallengeMessage(environmentId, nonce)),
+  );
+  return RELAY_PROOF + encodeBase64Url(signature);
+}
+
+const HEARTBEAT_MS = 10_000;
+
+function ignore() {
+  // Placeholder: overwritten synchronously by the Promise executor.
+}
+
+/** Wait for Relay to confirm the challenge: resolves on `ready`, rejects on connection close. */
+function deferred() {
+  let resolve: () => void = ignore;
+  let reject: (reason: Error) => void = ignore;
+  const promise = new Promise<void>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+/**
+ * Companion outbound connector to Relay: answers the challenge with the Environment private key (replacing shared
+ * connector secrets), reports round-trip latency on heartbeats, and opens an end-to-end encrypted tunnel per Relay
+ * tunnel ID. Automatically reconnects with backoff after Relay disconnects or restarts, or when discovery fails.
+ */
+export async function runRelayConnector(
+  options: RelayConnectorOptions,
+  signal: AbortSignal,
+): Promise<void> {
+  const { environmentId, identity, local } = options;
+  const heartbeatMs = options.heartbeatMs ?? TUNNEL_HEARTBEAT_MS;
+  const maxTunnels = options.maxTunnels ?? MAX_TUNNELS;
+  const streamRoutes = new Map<string, StreamTunnelRoute>();
+  for (const route of options.streamRoutes ?? []) {
+    if (streamRoutes.has(route.path))
+      throw new Error(`Duplicate stream tunnel route path: ${route.path}`);
+    streamRoutes.set(route.path, route);
+  }
+  const path = relayEnvironmentPath(environmentId);
+  const accessCookie = accessSessionCookie(local.origin);
+  const protocols = [RELAY_PROTOCOL];
+  let backoff = 500;
+
+  async function serveTunnel(relay: URL, id: string, owner: AbortSignal) {
+    const socket = new WebSocket(relaySocketUrl(relay, path + "/tunnel/" + id), protocols);
+    const disconnected = new AbortController();
+    socket.addEventListener("close", () => disconnected.abort(), {
+      once: true,
+    });
+    const connected = AbortSignal.any([disconnected.signal, owner]);
+    const tunnel = new TunnelSocket(socket, connected);
+    const handshake = AbortSignal.any([connected, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
+    try {
+      await waitForTunnel(socket, handshake);
+      const channel = await openCompanionChannel(environmentId, identity.signingKey);
+      await tunnel.send(channel.greeting, handshake);
+      const {
+        request: plaintext,
+        encrypt,
+        open: openFollowUp,
+      } = await channel.accept(await tunnel.read(handshake));
+
+      let sending = Promise.resolve();
+      function send(kind: number, content: Uint8Array<ArrayBuffer> = new Uint8Array()) {
+        sending = sending.then(async () => {
+          await tunnel.send(await encrypt(joinBytes(Uint8Array.of(kind), content)), connected);
+        });
+        return sending;
+      }
+
+      const apiRequest = readRequest(plaintext);
+      if (apiRequest === "too_large") {
+        const header: TunnelResponseHead = { status: 413, contentType: "application/json" };
+        await send(responseFrame.headers, encoder.encode(JSON.stringify(header)));
+        await send(
+          responseFrame.data,
+          encoder.encode(JSON.stringify({ error: "payload_too_large" })),
+        );
+        await send(responseFrame.end);
+        return;
+      }
+      const cookie = accessCookie.forRequest(apiRequest.session);
+      const streamRoute = streamRoutes.get(apiRequest.path);
+      if (streamRoute) {
+        // Registered streaming channel (ADR-0028, ADR-0038): bridge to the local WebSocket channel until either side closes.
+        const heartbeat = setInterval(() => {
+          void send(responseFrame.heartbeat).catch(() => disconnected.abort());
+        }, heartbeatMs);
+        try {
+          await bridgeStreamTunnel({
+            route: streamRoute,
+            local,
+            proof: apiRequest.body,
+            cookie,
+            signal: connected,
+            send,
+            followUps: (async function* () {
+              while (!connected.aborted) yield await openFollowUp(await tunnel.read(connected));
+            })(),
+          });
+        } finally {
+          clearInterval(heartbeat);
+        }
+        return;
+      }
+      const reply = await requestLocalApi(local, apiRequest, cookie, connected);
+      if (!reply.statusCode) throw new Error("Missing local response status.");
+      const session = accessCookie.update(reply.headers["set-cookie"]?.[0]);
+      const header: TunnelResponseHead = {
+        status: reply.statusCode,
+        contentType: reply.headers["content-type"] ?? "application/json",
+        ...(session !== undefined && { session }),
+      };
+      await send(responseFrame.headers, encoder.encode(JSON.stringify(header)));
+
+      // Regular endpoints have no follow-up requests (only registered stream routes use them, above); any extra client message closes the tunnel as a protocol error.
+      void tunnel
+        .read(connected)
+        .then(() => disconnected.abort())
+        .catch(() => disconnected.abort());
+
+      // Keep proving the data path is reachable while idle. All frames share the sequence counter.
+      const heartbeat = setInterval(() => {
+        void send(responseFrame.heartbeat).catch(() => disconnected.abort());
+      }, heartbeatMs);
+      try {
+        for await (const chunk of reply) {
+          if (!Buffer.isBuffer(chunk)) throw new Error("Invalid local response.");
+          for (let offset = 0; offset < chunk.length; offset += MAX_RESPONSE_CHUNK) {
+            const bytes = Uint8Array.from(chunk.subarray(offset, offset + MAX_RESPONSE_CHUNK));
+            await send(responseFrame.data, bytes);
+          }
+        }
+      } finally {
+        clearInterval(heartbeat);
+      }
+      await send(responseFrame.end);
+    } finally {
+      tunnel.close();
+      disconnected.abort();
+    }
+  }
+
+  while (!signal.aborted) {
+    let relay: URL;
+    try {
+      relay = await options.relay(signal);
+    } catch {
+      // Discovery failed (Service unreachable or invalid metadata): retry with the same backoff as a dropped connection.
+      await delay(backoff, undefined, { signal }).catch(() => undefined);
+      backoff = Math.min(backoff * 2, 8000);
+      continue;
+    }
+    const registration = relaySocketUrl(relay, path + "/companion");
+    registration.searchParams.set("key", identity.publicKey);
+    const socket = new WebSocket(registration, protocols);
+    const disconnected = new AbortController();
+    const connected = AbortSignal.any([disconnected.signal, signal]);
+    const tunnels = new Set<string>();
+    let ready = false;
+    const accepted = deferred();
+    let pingSentAt: number | undefined;
+    let lastPong = Date.now();
+    socket.addEventListener(
+      "close",
+      () => {
+        disconnected.abort();
+        accepted.reject(new Error("Relay closed the connection."));
+      },
+      { once: true },
+    );
+    socket.addEventListener("error", () => disconnected.abort(), {
+      once: true,
+    });
+    socket.addEventListener("message", ({ data }) => {
+      if (typeof data !== "string" || connected.aborted) return;
+      if (!ready) {
+        if (data.startsWith(RELAY_CHALLENGE))
+          void answerChallenge(
+            environmentId,
+            data.slice(RELAY_CHALLENGE.length),
+            identity.signingKey,
+          )
+            .then((proof) => socket.send(proof))
+            .catch(() => disconnected.abort());
+        else if (data === RELAY_READY) {
+          ready = true;
+          accepted.resolve();
+          options.onReady?.((frame) => {
+            if (socket.readyState === WebSocket.OPEN) socket.send(frame);
+          });
+        }
+        return;
+      }
+      if (data === "pong") {
+        lastPong = Date.now();
+        if (pingSentAt !== undefined) {
+          const latency = Math.min(
+            Math.round(performance.now() - pingSentAt),
+            MAX_RELAY_LATENCY_MS,
+          );
+          pingSentAt = undefined;
+          socket.send(RELAY_LATENCY + latency);
+        }
+        return;
+      }
+      if (
+        options.onControlFrame?.(data, (frame) => {
+          if (socket.readyState === WebSocket.OPEN) socket.send(frame);
+        })
+      ) {
+        return;
+      }
+      if (!isRelayId(data) || tunnels.has(data) || tunnels.size >= maxTunnels) return;
+      tunnels.add(data);
+      void serveTunnel(relay, data, connected)
+        .catch(() => undefined)
+        .finally(() => tunnels.delete(data));
+    });
+    // `accepted` rejects if the connection drops before `ready`; attach a handler early to avoid unhandled rejections.
+    accepted.promise.catch(() => undefined);
+    try {
+      const handshake = AbortSignal.any([connected, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
+      await waitForTunnel(socket, handshake);
+      await Promise.race([
+        accepted.promise,
+        new Promise<never>((_, reject) => {
+          handshake.addEventListener("abort", () => reject(handshake.reason), { once: true });
+        }),
+      ]);
+      backoff = 500;
+      lastPong = Date.now();
+      while (!connected.aborted) {
+        if (Date.now() - lastPong > 3 * HEARTBEAT_MS || socket.readyState !== WebSocket.OPEN) break;
+        pingSentAt = performance.now();
+        socket.send("ping");
+        await delay(HEARTBEAT_MS, undefined, { signal: connected });
+      }
+    } catch {
+      // Relay reconnection is independent of Companion's local listener.
+    } finally {
+      disconnected.abort();
+      socket.close();
+    }
+    await delay(backoff, undefined, { signal }).catch(() => undefined);
+    backoff = Math.min(backoff * 2, 8000);
+  }
+}

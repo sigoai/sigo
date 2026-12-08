@@ -1,0 +1,926 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename, join } from "node:path";
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { installApiProbe } from "./api-probe.ts";
+import { layoutRpc } from "./core-fixture.ts";
+import { launchDesktop } from "./desktop-fixture.ts";
+import { nativeKey, type Modifier } from "./desktop-keyboard.ts";
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+
+// F3 (SIGO-106): workbench toolbar and Desktop Shift+Cmd+P open the command palette; searches plain live terminals,
+// agent-reported terminals, and Spaces; actions (new terminal, new Space, settings, add phone) work. On Web, Cmd+T stays with the browser so new terminals use the command palette.
+// Expected values come from independent sources: terminal names/addresses are passed to hc at launch, and Spaces are written directly to core's herdr-app layout doc.
+// Browser runs against Local workbench (Local owner identity, ADR-0014); Desktop tests only native shell capabilities: Shift+Cmd+P dispatched via Electron WebContents while terminal is focused,
+// plus Desktop-only Cmd+T hint. Local page shares "Add phone" with Desktop (available whenever local environment is connected, SIGO-166).
+
+const hc = process.env.SIGO_TEST_HC;
+
+const PROBE = String.raw`
+import sys
+def report(fields): print('\x1b]7501;' + fields + '\x1b\\', end='', flush=True)
+for line in sys.stdin:
+    command = line.strip()
+    if command == 'b': report('state=blocked:kind=question')
+    elif command == 'w': report('state=working')
+    elif command == 'q': sys.exit(0)
+`;
+
+function isolatedCore(root: string, socket: string) {
+  const env = {
+    PATH: process.env.PATH ?? "",
+    HOME: root,
+    HC_SOCKET: socket,
+    XDG_RUNTIME_DIR: root,
+    XDG_CONFIG_HOME: root,
+    XDG_STATE_HOME: root,
+    XDG_DATA_HOME: root,
+    XDG_CACHE_HOME: root,
+  };
+  const core = (...args: string[]) =>
+    execFileSync(hc!, args, { env, cwd: root, encoding: "utf8", timeout: 15_000 });
+  writeFileSync(join(root, "probe.py"), PROBE);
+  return {
+    core,
+    start() {
+      core("server", "start");
+      const probe = JSON.parse(
+        core(
+          "run",
+          "--bg",
+          "--no-parent",
+          "--no-notify",
+          "--name",
+          "palette-agent",
+          "python3",
+          "-u",
+          join(root, "probe.py"),
+        ),
+      ) as { address: string };
+      const shell = JSON.parse(
+        core(
+          "run",
+          "--bg",
+          "--no-parent",
+          "--no-notify",
+          "--name",
+          "palette-shell",
+          "/bin/sleep",
+          "120",
+        ),
+      ) as { address: string };
+      return { agent: probe.address, shell: shell.address };
+    },
+    report(address: string, command: string) {
+      core("keys", address, command, "enter");
+    },
+    stop() {
+      core("server", "stop");
+    },
+  };
+}
+
+function space(id: string, name: string, terminal: string, tabName = "Main") {
+  return {
+    id,
+    name,
+    folder: "",
+    tabs: [
+      {
+        id: `tb-${id}`,
+        name: tabName,
+        root: {
+          type: "row",
+          id: `tb-${id}`,
+          children: [{ id: `p-${id}`, type: "block", content: { terminal } }],
+        },
+      },
+    ],
+  };
+}
+
+async function writeSpaces(socketPath: string, spaces: object[]) {
+  const read = await layoutRpc(socketPath, "doc.get");
+  const version = (read.result as { version: number }).version;
+  const reply = await layoutRpc(socketPath, "doc.set", { version, value: { spaces } });
+  expect(reply.result).toEqual({ version: version + 1 });
+}
+
+const paletteOf = (page: Page) => page.getByRole("dialog", { name: "Command palette" });
+
+async function openPalette(page: Page) {
+  await page
+    .getByRole("complementary", { name: "Sidebar" })
+    .getByRole("button", { name: "Jump to terminal or Space" })
+    .click();
+  const palette = paletteOf(page);
+  await expect(palette).toBeVisible();
+  return palette;
+}
+
+async function searchPalette(page: Page, query: string) {
+  const palette = await openPalette(page);
+  await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill(query);
+  return palette;
+}
+
+test("browser: opens command palette from toolbar, searches terminals and Spaces, and runs actions", async ({
+  page,
+}) => {
+  test.skip(!hc, "需要隔离的真实 hc");
+  test.setTimeout(180_000);
+  const root = mkdtempSync("/tmp/sigo-palette-web-");
+  const socket = join(root, "hc.sock");
+  const { core, start, report, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  try {
+    const { agent, shell } = start();
+    started = true;
+    report(agent, "b");
+    await writeSpaces(socket, [
+      space("sp-palette", "Palette Space", shell),
+      space("sp-probe", "Probe Space", agent),
+    ]);
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    const layoutProbe = await installApiProbe(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(local.href);
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    await expect(sidebar.getByRole("button", { name: "Jump to terminal or Space" })).toBeVisible({
+      timeout: 20_000,
+    });
+    // Both Inbox reported terminals and layout plain terminals are visible in the sidebar.
+    await expect(sidebar.locator(`[data-inbox-entry*='"${agent}"']`)).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // Click search box to open; New terminal appears without Cmd+T (reserved by browser on Web); local page has local environment connection so "Add phone" is listed.
+    let palette = await openPalette(page);
+    await expect(palette.getByRole("option", { name: /^New terminal/ })).toContainText("Unbound");
+    await expect(palette.getByRole("option", { name: /^Add phone/ })).toBeVisible();
+    await expect(palette.getByRole("option", { name: /^Settings/ })).toBeVisible();
+
+    // Plain live terminal: search by name and select to open. Present in layout -> focus in-place (SIGO-298) inside workbench,
+    // without navigating to a single-terminal page. Already in the visible Space so URL stays unchanged.
+    const focusedCard = page.locator('[data-slot="pane-card"][data-focused="true"]:visible');
+    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("palette-shell");
+    await palette.getByRole("option", { name: /^palette-shell/ }).click();
+    await expect(paletteOf(page)).toBeHidden();
+    await expect(focusedCard).toContainText("palette-shell", { timeout: 20_000 });
+    await page.screenshot({
+      path: join(process.env.SIGO_EVIDENCE_DIR ?? root, "web-palette-terminal.png"),
+    });
+    expect(page.url()).not.toContain("/terminals/");
+
+    // On Web, Cmd+K stays reserved for the browser; command palette remains reachable from the toolbar.
+    await page.getByRole("region", { name: "Terminal screen" }).first().focus();
+    await page.keyboard.press("Meta+k");
+    await expect(paletteOf(page)).toHaveCount(0);
+    await sidebar.getByRole("button", { name: "Jump to terminal or Space" }).press("Enter");
+    palette = paletteOf(page);
+    await expect(palette).toBeVisible();
+    // Agent-reported terminal (Inbox entry) is also searchable; in another Space -> switches in-place.
+    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("palette-agent");
+    await palette.getByRole("option", { name: /^palette-agent/ }).click();
+    await expect(page).toHaveURL(/space=sp-probe/, { timeout: 20_000 });
+    await expect(focusedCard).toContainText("palette-agent");
+    expect(page.url()).not.toContain("/terminals/");
+    await page.goBack();
+    await expect(page.getByRole("tablist", { name: "Palette Space tabs" })).toBeVisible();
+
+    // Space: selecting it switches the main area to that Space.
+    palette = await searchPalette(page, "Palette Space");
+    await palette.getByRole("option", { name: /^Palette Space / }).click();
+    await expect(page.getByRole("tablist", { name: "Palette Space tabs" })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // On Web, Cmd+T is kept by the browser: page does not preventDefault and does not open the New terminal dialog.
+    const browserKept = await page.evaluate((apple) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "t",
+        code: "KeyT",
+        metaKey: apple,
+        ctrlKey: !apple,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.body.dispatchEvent(event);
+      return !event.defaultPrevented;
+    }, process.platform === "darwin");
+    expect(browserKept).toBe(true);
+    const newTerminal = page.getByRole("dialog", { name: "New terminal" });
+    await expect(newTerminal).toHaveCount(0);
+    // The Web menu also leaves the browser's new-tab shortcut unassigned.
+    const create = page.getByRole("region", { name: "Tab bar" }).getByRole("button", {
+      name: "Create",
+      exact: true,
+    });
+    await create.click();
+    const createMenu = page.getByRole("menu", { name: "Create" });
+    await expect(createMenu.getByRole("menuitem", { name: "Terminal", exact: true })).toHaveText(
+      "Terminal",
+    );
+    await page.keyboard.press("Escape");
+    await expect(create).toBeFocused();
+
+    // Action: New terminal opens dialog, starts a login shell in a new tab, and labels/process are verified in core.
+    palette = await searchPalette(page, "New terminal");
+    await palette.getByRole("option", { name: /^New terminal/ }).click();
+    await expect(newTerminal).toBeVisible();
+    await expect(newTerminal.getByRole("button", { name: "Where" })).toContainText("Palette Space");
+    await newTerminal.getByRole("radio", { name: /shell/ }).click();
+    const title = newTerminal.getByLabel("Task name");
+    await title.fill("网页任务");
+    await title.dispatchEvent("keydown", { key: "Escape", code: "Escape", isComposing: true });
+    await expect(newTerminal).toBeVisible();
+    await newTerminal.getByRole("button", { name: /Create/ }).click();
+    await expect(newTerminal).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("tablist", { name: "Palette Space tabs" })
+        .getByRole("tab", { name: "网页任务" }),
+    ).toHaveAttribute("aria-selected", "true", { timeout: 20_000 });
+    // Read the new terminal's address from the layout (first pane of the new tab), then verify in core.
+    const layout = (await layoutRpc(socket, "doc.get")).result.value;
+    const madeTab = layout.spaces[0].tabs.find(({ name }: { name: string }) => name === "网页任务");
+    const made = { address: madeTab?.root.children[0].content.terminal as string };
+    expect(made.address).toMatch(/^t\d+$/);
+    const facts = JSON.parse(core("get", made.address, "--json"));
+    expect(facts).toMatchObject({
+      state: "live",
+      labels: {
+        "herdr.space": "sp-palette",
+        "herdr.tab": madeTab?.id as string,
+        "sigo.name": "网页任务",
+      },
+    });
+    expect(facts.argv.slice(1)).toEqual(["-l"]);
+    expect(facts.pid).toBeGreaterThan(0);
+    await page.screenshot({
+      path: join(process.env.SIGO_EVIDENCE_DIR ?? root, "web-new-terminal.png"),
+    });
+
+    palette = await searchPalette(page, "Rename tab");
+    await palette.getByRole("option", { name: /^Rename tab/ }).click();
+    const tabName = page.getByLabel("Tab name");
+    await expect(tabName).toBeFocused();
+    await tabName.fill("未提交的名称");
+    await tabName.press("Escape");
+    const createdTab = page.getByRole("tab", { name: "网页任务" });
+    await expect(createdTab).toBeVisible();
+
+    await layoutProbe.holdReply("/api/layout/edit", '"close-tab"');
+    try {
+      palette = await searchPalette(page, "Close tab");
+      await palette.getByRole("option", { name: /^Close tab/ }).click();
+      await expect.poll(layoutProbe.held).toBe(1);
+      await expect(create).toBeDisabled();
+      palette = await searchPalette(page, "New terminal");
+      const pending = palette.getByRole("option", { name: /^New terminal/ });
+      await expect(pending).toHaveAttribute("aria-disabled", "true");
+      await expect(pending).toContainText("Saving layout changes");
+      await palette.getByRole("combobox").press("Escape");
+    } finally {
+      await layoutProbe.release();
+    }
+    await expect(createdTab).toHaveCount(0);
+    const retained = JSON.parse(core("get", made.address, "--json"));
+    expect(retained).toMatchObject({ state: "live", pid: facts.pid });
+
+    // Action (SIGO-197): New Space opens no dialog; immediately creates a Space, initial tab, and shell and enters it, auto-naming from directory.
+    palette = await searchPalette(page, "New Space");
+    await palette.getByRole("option", { name: /^New Space/ }).click();
+    const createdSpace = sidebar.getByRole("button", { name: basename(root) });
+    await expect(createdSpace).toHaveAttribute("aria-pressed", "true", {
+      timeout: 20_000,
+    });
+    await createdSpace.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename Space" }).click();
+    const name = page.getByLabel("Space name");
+    await name.fill("Palette Made");
+    await name.dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true });
+    await expect(name).toBeVisible();
+    await name.press("Enter");
+    await expect(sidebar.getByRole("button", { name: "Palette Made" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.screenshot({
+      path: join(process.env.SIGO_EVIDENCE_DIR ?? root, "web-palette-space.png"),
+    });
+
+    // Action: Settings opens the Web settings shell.
+    palette = await searchPalette(page, "Settings");
+    await palette.getByRole("option", { name: /^Settings/ }).click();
+    await expect(page.getByRole("navigation", { name: "Settings" })).toBeVisible({
+      timeout: 20_000,
+    });
+    console.log("浏览器命令面板", { agent, shell, url: page.url() });
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+// SIGO-231: deep links, keyboard round-trips, disabled reason when Space is missing, and Web printing fallback.
+test("本机页面键盘访问快捷键设置和命令面板", async ({ page }) => {
+  test.skip(!hc, "需要隔离的真实 hc");
+  const root = mkdtempSync("/tmp/sigo-keyboard-settings-");
+  const socket = join(root, "hc.sock");
+  const { start, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  try {
+    start();
+    started = true;
+    await writeSpaces(socket, []);
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    const url = new URL(local.href);
+    url.searchParams.set("settings", "keyboard");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript({
+      path: createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
+    });
+    await page.goto(url.href);
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    const heading = settings.getByRole("heading", { name: "Shortcuts", exact: true });
+    await expect
+      .poll(async () => ({
+        route: new URL(page.url()).searchParams.get("settings"),
+        heading: await heading.isVisible(),
+      }))
+      .toEqual({ route: "keyboard", heading: true });
+    const search = settings.getByRole("searchbox", { name: "Search actions, keys or scope" });
+    await search.fill(
+      process.platform === "darwin" ? "⌘D Terminal input" : "Ctrl+Shift+O Terminal input",
+    );
+    await expect(settings.getByRole("list", { name: "App actions" })).toContainText("Split right");
+    await search.fill("Keyboard shortcuts");
+    const row = settings.getByRole("listitem").filter({ hasText: "Keyboard shortcuts" });
+    await expect(row).toContainText("Unbound");
+    await expect(row).not.toContainText("Unavailable");
+    await search.press("Enter");
+    await expect(settings).toBeVisible();
+    await search.press("Escape");
+    await expect(settings).toBeHidden();
+    expect(new URL(page.url()).searchParams.has("settings")).toBe(false);
+
+    const trigger = page.getByRole("toolbar", { name: "Workbench commands" }).getByRole("button");
+    await expect(trigger).toBeFocused();
+    const printing = await trigger.evaluate((element) =>
+      [false, true].flatMap((metaKey) =>
+        [false, true].map((shiftKey) =>
+          element.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: shiftKey ? "P" : "p",
+              code: "KeyP",
+              metaKey,
+              ctrlKey: !metaKey,
+              shiftKey,
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(printing).toEqual([true, true, true, true]);
+    await expect(paletteOf(page)).toBeHidden();
+
+    await trigger.press("Enter");
+    const palette = paletteOf(page);
+    const query = palette.getByRole("combobox");
+    await expect(query).toBeFocused();
+    await expect(palette.getByRole("button", { name: "Keyboard shortcuts" })).toBeVisible();
+    await query.fill("New terminal");
+    const unavailable = palette.getByRole("option", { name: /^New terminal/ });
+    await expect(unavailable).toHaveAttribute("aria-disabled", "true");
+    await expect(unavailable).toContainText("No active Space");
+    await query.fill("Keyboard shortcuts");
+    await query.dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true });
+    await expect(palette).toBeVisible();
+    await query.press("Enter");
+    await expect(heading).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("settings")).toBe("keyboard");
+
+    const evidence = process.env.SIGO_EVIDENCE_DIR;
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveClass(
+        colorScheme === "dark" ? /dark/ : /^(?!.*dark)/,
+      );
+      await expectModalAxe(page, '[role="dialog"][data-state="open"]');
+      if (evidence)
+        await page.screenshot({ path: join(evidence, `keyboard-settings-${colorScheme}.png`) });
+      await settings.getByRole("button", { name: "Open command palette" }).press("Enter");
+      await expect(query).toBeFocused();
+      await expect(settings).toBeHidden();
+      await expectModalAxe(page, "[data-command-palette]");
+      if (evidence)
+        await page.screenshot({ path: join(evidence, `keyboard-palette-${colorScheme}.png`) });
+      await query.fill("Keyboard shortcuts");
+      await expect(palette.getByRole("option", { name: /^Keyboard shortcuts/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await query.press("Enter");
+      await expect(heading).toBeVisible();
+    }
+    await settings.getByRole("button", { name: "Close settings" }).press("Enter");
+    await expect(trigger).toBeFocused();
+
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    const collapsedTrigger = page.getByRole("button", { name: "Open command palette" });
+    await collapsedTrigger.press("Enter");
+    await expect(query).toBeFocused();
+    await query.press("Escape");
+    await expect(collapsedTrigger).toBeFocused();
+
+    // The local page reads its directory from the shared environment stream (SIGO-262), not `/api/terminals`.
+    await page.route("**/api/environment/stream", (route) =>
+      route.fulfill({ status: 403, json: { error: "local_unauthorized" } }),
+    );
+    await page.goto(url.href);
+    await expect(page.getByText("Reopen local workbench")).toBeAttached();
+    await expect(settings.getByRole("button", { name: "Open command palette" })).toBeDisabled();
+    await expect(settings).toContainText("This computer's terminal directory is not available yet");
+    expect(new URL(page.url()).searchParams.get("settings")).toBe("keyboard");
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+// SIGO-231: when the other peer removes a tab during exit animation, delayed actions must not target the replacement tab.
+test("退场期间共享布局切换标签会取消重命名并归还焦点", async ({ page }) => {
+  test.skip(!hc, "需要隔离的真实 hc");
+  const root = mkdtempSync("/tmp/sigo-palette-target-");
+  const socket = join(root, "hc.sock");
+  const { start, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  try {
+    const { agent, shell } = start();
+    started = true;
+    const initial = space("sp-target", "Target Space", shell, "原标签");
+    const next = space("sp-replacement", "Replacement", agent, "替补标签");
+    await writeSpaces(socket, [{ ...initial, tabs: [...initial.tabs, ...next.tabs] }]);
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(local.href);
+    await expect(page.getByRole("tab", { name: "原标签" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const trigger = page.getByRole("button", { name: "Jump to terminal or Space" });
+    await trigger.press("Enter");
+
+    const dialog = paletteOf(page);
+    await dialog.getByRole("combobox").fill("Rename tab");
+    const departing = page.locator("[data-command-palette]");
+    // Extend exit window only to give the peer request a deterministic window while keeping the app's own exit animation.
+    await departing.evaluate((element) => {
+      element.style.animationDuration = "1200ms";
+    });
+    await dialog.getByRole("option", { name: /^Rename tab/ }).click();
+    await expect(departing).toHaveAttribute("data-state", "closed");
+
+    // Simulate another client on the same isolated core updating the shared layout directly.
+    await writeSpaces(socket, [{ ...initial, tabs: next.tabs }]);
+    await expect(page.getByRole("tab", { name: "替补标签", includeHidden: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(departing).toHaveAttribute("data-state", "closed");
+    await expect(departing).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(page.getByLabel("Tab name")).toHaveCount(0);
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+async function expectModalAxe(page: Page, selector: string) {
+  const violations = await page.evaluate(async (target) => {
+    const { axe } = window as typeof window & {
+      axe: { run(context: string, options: unknown): Promise<{ violations: unknown[] }> };
+    };
+    const { violations } = await axe.run(target, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+    });
+    return violations;
+  }, selector);
+  expect(violations).toEqual([]);
+}
+
+test("desktop: opens command palette with platform shortcut and restores focus to terminal @desktop", async () => {
+  test.skip(
+    process.env.SIGO_TEST_DESKTOP !== "1" || !hc,
+    "需要可运行 Electron 的图形会话及隔离测试用的 hc。",
+  );
+  test.setTimeout(120_000);
+  const apple = process.platform === "darwin";
+  const primary: Modifier = apple ? "meta" : "control";
+  const paletteModifiers: Modifier[] = [primary, "shift"];
+  const root = mkdtempSync("/tmp/sigo-palette-desk-");
+  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+  const socket = join(root, "herdr-core", "default.sock");
+  const { start, report, stop } = isolatedCore(root, socket);
+  let started = false;
+  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
+  try {
+    const { agent, shell } = start();
+    started = true;
+    report(agent, "b");
+    await writeSpaces(socket, [
+      space("sp-palette", "Palette Space", shell),
+      space("sp-probe", "Probe Space", agent),
+    ]);
+    app = await launchDesktop(root);
+    const page = await app.firstWindow({ timeout: 10_000 });
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    await expect(sidebar.getByRole("button", { name: "Jump to terminal or Space" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(sidebar.locator(`[data-inbox-entry*='"${agent}"']`)).toBeVisible({
+      timeout: 20_000,
+    });
+
+    const searchButton = sidebar.getByRole("button", { name: "Jump to terminal or Space" });
+    await searchButton.focus();
+    await nativeKey(app, "F8");
+    await expect(searchButton).toBeFocused();
+    await expect
+      .poll(() =>
+        app!.evaluate(({ BrowserWindow, Menu }) => ({
+          focused: BrowserWindow.getFocusedWindow() !== null,
+          enabled: Menu.getApplicationMenu()?.getMenuItemById("keyboard-settings")?.enabled,
+        })),
+      )
+      .toEqual({ focused: true, enabled: true });
+    await page.evaluate(() => {
+      const host: unknown = Reflect.get(window, "desktopWorkbench");
+      if (!host || typeof host !== "object" || !("shortcuts" in host))
+        throw new Error("缺少桌面快捷键桥");
+      const { shortcuts } = host;
+      if (
+        !shortcuts ||
+        typeof shortcuts !== "object" ||
+        !("onCommand" in shortcuts) ||
+        typeof shortcuts.onCommand !== "function"
+      )
+        throw new Error("缺少原生菜单命令订阅");
+      shortcuts.onCommand((command: unknown) => {
+        if (typeof command !== "object" || command === null || !("action" in command)) return;
+        if (command.action !== "keyboard-settings") return;
+        const data = document.documentElement.dataset;
+        data.keyboardMenuDispatches = String(Number(data.keyboardMenuDispatches ?? 0) + 1);
+      });
+    });
+    await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()?.getMenuItemById("keyboard-settings")?.click(),
+    );
+    await expect(page.locator("html")).toHaveAttribute("data-keyboard-menu-dispatches", "1");
+    const keyboardSettings = page.getByRole("dialog", { name: "Settings" });
+    await expect(keyboardSettings.getByRole("heading", { name: "Shortcuts" })).toBeVisible();
+    await expect(keyboardSettings).toContainText("Managed by system");
+    await keyboardSettings.getByRole("button", { name: "Close settings" }).click();
+    await expect(keyboardSettings).toBeHidden();
+
+    // Same shortcut opens and dismisses the palette, returning focus to the terminal on dismiss.
+    const terminalOutput = page.getByRole("region", { name: "Terminal screen" }).first();
+    await terminalOutput.focus();
+    await nativeKey(app, "K", [primary]);
+    await expect(paletteOf(page)).toBeHidden();
+    await nativeKey(app, "P", paletteModifiers);
+    let palette = paletteOf(page);
+    await expect(palette).toBeVisible();
+    await nativeKey(app, "P", paletteModifiers, 1);
+    await expect(palette).toBeHidden();
+    await expect(terminalOutput).toBeFocused();
+
+    // Reopen during real exit animation: a late close callback must not clear the newly opened palette's focus-restore target.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await nativeKey(app, "P", paletteModifiers);
+    await expect(palette.getByRole("combobox")).toBeFocused();
+    await nativeKey(app, "P", paletteModifiers);
+    await expect(page.locator("[data-command-palette]")).toHaveAttribute("data-state", "closed");
+    await nativeKey(app, "P", paletteModifiers);
+    await expect(palette.getByRole("combobox")).toBeFocused();
+    await nativeKey(app, "P", paletteModifiers);
+    await expect(terminalOutput).toBeFocused();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
+    await nativeKey(app, "P", paletteModifiers);
+    await expect(palette).toBeVisible();
+    await expect(palette.getByRole("option", { name: /^New tab/ })).toContainText(
+      apple ? "⌘T" : "Ctrl+Shift+T",
+    );
+    await expect(palette.getByRole("option", { name: /^New terminal/ })).toContainText("Unbound");
+    await expect(palette.getByRole("option", { name: /^Add phone/ })).toBeVisible();
+    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("palette-agent");
+    await palette.getByRole("option", { name: /^palette-agent/ }).click();
+    // Present in layout: switches in-place to its Space and pane (SIGO-298) without entering the single-terminal page.
+    const focusedCard = page.locator('[data-slot="pane-card"][data-focused="true"]:visible');
+    await expect(page).toHaveURL(/space=sp-probe/, { timeout: 20_000 });
+    await expect(focusedCard).toContainText("palette-agent");
+    await page.screenshot({
+      path: join(process.env.SIGO_EVIDENCE_DIR ?? root, "desktop-palette-terminal.png"),
+    });
+    expect(page.url()).not.toContain("/terminals/");
+    await page.goBack();
+    await expect(page.getByRole("tablist", { name: "Palette Space tabs" })).toBeVisible();
+
+    // Click search box to open; both plain terminals and Spaces are searchable. palette-shell is in the current Space so focus moves to its pane.
+    palette = await searchPalette(page, "palette-shell");
+    await palette.getByRole("option", { name: /^palette-shell/ }).click();
+    await expect(focusedCard).toContainText("palette-shell", { timeout: 20_000 });
+    expect(page.url()).not.toContain("/terminals/");
+    await expect(page.getByRole("tablist", { name: "Palette Space tabs" })).toBeVisible();
+
+    palette = await searchPalette(page, "Palette Space");
+    await palette.getByRole("option", { name: /^Palette Space / }).click();
+    await expect(page.getByRole("tablist", { name: "Palette Space tabs" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.screenshot({
+      path: join(process.env.SIGO_EVIDENCE_DIR ?? root, "desktop-palette-space.png"),
+    });
+
+    // Actions: Add phone (prompts to sign in when signed out) and Settings.
+    palette = await searchPalette(page, "Add phone");
+    await palette.getByRole("option", { name: /^Add phone/ }).click();
+    const addPhone = page.getByRole("dialog", { name: "Add phone" });
+    await expect(addPhone).toContainText("Sign in to your account");
+    await addPhone.getByRole("button", { name: "Close" }).click();
+    await expect(addPhone).toHaveCount(0);
+
+    palette = await searchPalette(page, "Settings");
+    await palette.getByRole("option", { name: /^Settings/ }).click();
+    await expect(page.getByRole("region", { name: "Local core" })).toContainText(
+      "Connected to local herdr-core",
+      { timeout: 20_000 },
+    );
+    console.log("桌面命令面板", { agent, shell, url: page.url() });
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("真实 core：新建 Space 的同源回复丢失后显示错误且不自动重发", async ({ page }) => {
+  test.skip(!hc, "需要隔离的真实 hc");
+  test.setTimeout(90_000);
+  const root = mkdtempSync("/tmp/sigo-space-lost-reply-");
+  const socket = join(root, "hc.sock");
+  const { core, start, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  const output = process.env.SIGO_EVIDENCE_DIR ?? root;
+  mkdirSync(output, { recursive: true });
+  const records: {
+    path: string;
+    body: unknown;
+    status?: number;
+    receipt?: unknown;
+    injected: boolean;
+  }[] = [];
+  const list = () =>
+    (JSON.parse(core("ls", "--all", "--json")) as { terminals: { address: string }[] }).terminals
+      .map(({ address }) => address)
+      .sort();
+  const get = (address: string) =>
+    JSON.parse(core("get", address, "--json")) as { pid: number; state: string };
+  try {
+    const { shell } = start();
+    started = true;
+    await writeSpaces(socket, [space("sp-lost-reply", "原 Space", shell)]);
+    const before = {
+      addresses: list(),
+      shell: get(shell),
+      document: (await layoutRpc(socket, "doc.get")).result,
+    };
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    await page.goto(local.href);
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    const create = sidebar.getByRole("button", { name: "New Space on this computer" });
+    await expect(create).toBeVisible();
+    let injected = false;
+    await page.route("**/api/layout/edit", async (route) => {
+      const raw = route.request().postData() ?? "";
+      const parsed = JSON.parse(raw) as { coreId?: unknown; version?: unknown; intent?: unknown };
+      const intent = parsed.intent;
+      const match =
+        !!intent &&
+        typeof intent === "object" &&
+        "kind" in intent &&
+        intent.kind === "create-terminal";
+      if (!match) return route.continue();
+      const record: (typeof records)[number] = {
+        path: "/api/layout/edit",
+        body: { coreId: parsed.coreId, version: parsed.version, intent },
+        injected: false,
+      };
+      records.push(record);
+      writeFileSync(join(output, "web-route-events.json"), JSON.stringify(records, null, 2));
+      if (injected) return route.fulfill({ status: 403, json: { error: "control_denied" } });
+      injected = true;
+      const response = await route.fetch();
+      record.status = response.status();
+      record.receipt = await response.json();
+      record.injected = true;
+      writeFileSync(join(output, "web-route-events.json"), JSON.stringify(records, null, 2));
+      // Drop only the reply delivered to the page after the server actually completes the request.
+      await route.abort("failed");
+    });
+    await create.click();
+    await expect.poll(() => records.filter((record) => record.injected).length).toBe(1);
+    // Write evidence before product assertions so request, server receipt, and real core state are preserved even if the toast is missing.
+    const afterAddresses = list();
+    const added = afterAddresses.filter((address) => !before.addresses.includes(address));
+    const after = {
+      addresses: afterAddresses,
+      added: added.map((address) => ({ address, ...get(address) })),
+      shell: get(shell),
+      document: (await layoutRpc(socket, "doc.get")).result,
+    };
+    writeFileSync(
+      join(output, "web-lost-reply-snapshot.json"),
+      JSON.stringify({ before, after, records }, null, 2),
+    );
+    expect(records[0]).toMatchObject({ status: 200, injected: true });
+    expect(added).toHaveLength(1);
+    expect(after.shell.pid).toBe(before.shell.pid);
+    await expect(
+      page.getByText("Could not confirm whether the Space was created. Check the sidebar first."),
+    ).toBeVisible();
+    await page.waitForTimeout(2_000);
+    expect(records).toHaveLength(1);
+    expect(list()).toEqual(afterAddresses);
+    if (!added[0]) throw new Error("新终端地址缺失");
+    expect(get(added[0]).pid).toBe(after.added[0]?.pid);
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Close toast" }).click();
+    // A closed toast stays in the DOM while its exit animation runs; let it leave so the next one is the only match.
+    await expect(
+      page.getByText("Could not confirm whether the Space was created. Check the sidebar first."),
+    ).toHaveCount(0);
+    await create.click();
+    await expect.poll(() => records.length).toBe(2);
+    await expect(
+      page.getByText("Could not confirm whether the Space was created. Check the sidebar first."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Space was not created: this computer does not allow creating terminals."),
+    ).toHaveCount(0);
+    const firstIntent = (records[0]?.body as { intent: { id: string } }).intent;
+    const secondIntent = (records[1]?.body as { intent: { id: string } }).intent;
+    expect(secondIntent.id).toBe(firstIntent.id);
+    expect(list()).toEqual(afterAddresses);
+    expect(get(added[0]).pid).toBe(after.added[0]?.pid);
+    console.log("真实 core 丢回复样本", JSON.stringify({ before, after, records }));
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终端", async ({ page }) => {
+  test.skip(!hc, "需要隔离的真实 hc");
+  const root = mkdtempSync("/tmp/sigo-space-denied-");
+  const socket = join(root, "hc.sock");
+  const { core, start, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  let release: (() => void) | undefined;
+  try {
+    const { shell } = start();
+    started = true;
+    await writeSpaces(socket, [space("sp-denied", "原 Space", shell)]);
+    const list = () =>
+      (JSON.parse(core("ls", "--all", "--json")) as { terminals: { address: string }[] }).terminals
+        .map(({ address }) => address)
+        .sort();
+    const before = list();
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    await page.goto(local.href);
+    let requests = 0;
+    await page.route("**/api/layout/edit", async (route) => {
+      const body = route.request().postData() ?? "";
+      if (!body.includes('"create-terminal"')) return route.continue();
+      requests += 1;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await route.fulfill({ status: 403, json: { error: "control_denied" } });
+    });
+    await page
+      .getByRole("complementary", { name: "Sidebar" })
+      .getByRole("button", { name: "New Space on this computer" })
+      .click();
+    await expect.poll(() => requests).toBe(1);
+    await page.evaluate(() => {
+      const original = Response.prototype.clone;
+      Response.prototype.clone = function () {
+        const copy = original.call(this);
+        if (this.status === 403) {
+          const read = copy.json.bind(copy);
+          copy.json = async () => {
+            Reflect.set(window, "spaceFailureWaiting", true);
+            await new Promise<void>((resolve) =>
+              Reflect.set(window, "releaseSpaceFailure", resolve),
+            );
+            return read();
+          };
+        }
+        return copy;
+      };
+    });
+    release?.();
+    await expect
+      .poll(() => page.evaluate(() => Reflect.get(window, "spaceFailureWaiting")))
+      .toBe(true);
+    await page
+      .getByRole("complementary", { name: "Sidebar" })
+      .getByRole("button", { name: "New Space on this computer" })
+      .evaluate((button) => {
+        if (button instanceof HTMLButtonElement) button.click();
+      });
+    expect(requests).toBe(1);
+    await page.getByRole("button", { name: "New terminal" }).click();
+    const dialog = page.getByRole("dialog", { name: "New terminal" });
+    await expect(dialog).toBeVisible();
+    await page.evaluate(() => {
+      const done: unknown = Reflect.get(window, "releaseSpaceFailure");
+      if (typeof done === "function") done();
+    });
+    await expect(
+      page.getByText("Space was not created: this computer does not allow creating terminals."),
+    ).toBeVisible();
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Close toast" }).click();
+    await expect(dialog).toBeVisible();
+    expect(requests).toBe(1);
+    expect(list()).toEqual(before);
+  } finally {
+    release?.();
+    await page
+      .evaluate(() => {
+        const done: unknown = Reflect.get(window, "releaseSpaceFailure");
+        if (typeof done === "function") done();
+      })
+      .catch(() => undefined);
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
