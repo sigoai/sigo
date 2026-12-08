@@ -1,5 +1,5 @@
 import type { LayoutSnapshot } from "@sigo/layout/contract";
-import { QueryClient } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
 import { HTTPError } from "ky";
 import { describe, expect, test } from "vitest";
 
@@ -172,7 +172,7 @@ describe("一次手势的 id（SIGO-197 review H4）", () => {
         },
       },
     } as unknown as EnvironmentClient;
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const request = {
       client,
       environmentId: "env-1",

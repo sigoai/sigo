@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ky from "ky";
 import { describe, expect, test, vi } from "vitest";
@@ -82,9 +83,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       relayAccount: undefined,
     };
 
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const queryClient = createTestQueryClient();
     const onCreated = vi.fn();
     const onClose = vi.fn();
 
@@ -216,7 +215,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       service: undefined,
       relayAccount: undefined,
     };
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const onCreated = vi.fn();
 
     const makeComputers = (generation: number): DialogComputer[] => [
@@ -316,7 +315,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       service: undefined,
       relayAccount: undefined,
     };
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
 
     const makeComputers = (
       generation: number,
@@ -409,7 +408,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       service: undefined,
       relayAccount: undefined,
     };
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const onClose = vi.fn();
 
     render(

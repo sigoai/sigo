@@ -22,7 +22,7 @@ export default defineConfig({
     // and parallel quality gates contend for CPU; match the 15s timeout used by web and browser projects, with UNTIL caps inside it.
     testTimeout: 15_000,
     environment: "node",
-    setupFiles: ["./src/test/setup.ts"],
+    setupFiles: ["../../tooling/state-test-setup.ts", "./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"],
     passWithNoTests: false,
   },

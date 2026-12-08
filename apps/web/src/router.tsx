@@ -1,5 +1,6 @@
 import { isRelayId } from "@sigo/relay/contract";
-import { QueryClient } from "@tanstack/react-query";
+import { createSigoQueryClient } from "@sigo/state/react";
+import type { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 
 import type { AccountNotice } from "./features/account/account-session.ts";
@@ -58,7 +59,7 @@ export function detectRouterContext(queryClient: QueryClient): RouterContext {
 
 /** TanStack Start router entrypoint: creates `QueryClient` on startup, detects both dimensions, and invokes the router factory. */
 export function getRouter() {
-  return createAppRouter(detectRouterContext(new QueryClient()));
+  return createAppRouter(detectRouterContext(createSigoQueryClient()));
 }
 
 declare module "@tanstack/react-router" {

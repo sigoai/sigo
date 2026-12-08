@@ -69,6 +69,7 @@
       }
     ],
     "sigo/boundaries": "error",
+    "sigo/state": "error",
     "sigo/disable-reason": "error",
     // Forbid CJK characters and CJK/full-width punctuation in code comments (ADR-0029).
     "sigo/english-comments": "error",

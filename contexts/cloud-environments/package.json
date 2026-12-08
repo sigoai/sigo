@@ -19,6 +19,7 @@
     "@sigo/accounts": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
+    "@sigo/state": "workspace:*",
     "drizzle-orm": "0.45.4",
     "zod": "^4.6.7"
   },

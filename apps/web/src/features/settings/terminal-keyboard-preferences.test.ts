@@ -49,7 +49,7 @@ test("整份导入只改当前范围并保留校准，拒写保留字节完全�
     bindings: [{ action: "toggle-sidebar", scope: "terminal", kind: "unbound" }],
   } satisfies { autoCopy: boolean; bindings: ShortcutOverride[] };
 
-  const fail = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+  const fail = vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
     throw new DOMException("存储已满", "QuotaExceededError");
   });
   expect(await applyKeyboardPreferencesBackup(expected, importFields)).toBe("unavailable");

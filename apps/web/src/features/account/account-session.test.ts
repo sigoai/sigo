@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
 import type { ParsedLocation } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 test("会话缓存闲置很久也不回收，导航时不再重取会话", async () => {
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const location = locationAt("/computers/env");
   await requireAccount({ queryClient, service: SERVICE, location });
   expect(sessionReads.count).toBe(1);
@@ -62,7 +62,7 @@ test("会话缓存闲置很久也不回收，导航时不再重取会话", async
 });
 
 test("退出后缓存置空，守卫去登录页且带上原地址", async () => {
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const location = locationAt("/computers/env");
   await requireAccount({ queryClient, service: SERVICE, location });
   queryClient.setQueryData(accountSessionQuery(SERVICE).queryKey, null);

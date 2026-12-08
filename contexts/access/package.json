@@ -6,7 +6,8 @@
   "exports": {
     "./client": "./dist/client.js",
     "./contract": "./dist/contract.js",
-    "./server": "./dist/server.js"
+    "./server": "./dist/server.js",
+    "./headless": "./dist/headless/index.js"
   },
   "scripts": {
     "build": "tsdown",
@@ -15,6 +16,7 @@
   "dependencies": {
     "@sigo/accounts": "workspace:*",
     "@sigo/relay": "workspace:*",
+    "@sigo/state": "workspace:*",
     "zod": "^4.3.6"
   },
   "devDependencies": {

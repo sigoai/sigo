@@ -1,5 +1,6 @@
 import type { EnvironmentStreamEvent, LocalCoreStatus } from "@sigo/environment/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -174,7 +175,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
       devices: [],
       approvals: [],
     });
-    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient = createTestQueryClient();
   });
 
   afterEach(() => {

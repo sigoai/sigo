@@ -75,7 +75,7 @@ test("save failure explains why and preserves switch state and focus", async () 
   const raw = '{"version":1,"host":"web","platform":"linux","terminalExit":"F12"}';
   localStorage.setItem(key, raw);
   render(<ClipboardSettings desktop={false} />);
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+  vi.spyOn(localStorage, "setItem").mockImplementation(() => {
     throw new DOMException("Blocked", "SecurityError");
   });
 

@@ -1,6 +1,6 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
-import { QueryClient } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -21,13 +21,13 @@ const ADA: AccountSession = {
 
 /** Pre-seed Account session (null = unauthenticated) and page data so route guards and loaders read directly from cache without making network requests. */
 function seededClient(account: AccountSession | null) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   client.setQueryData(["account", SERVICE], account);
   client.setQueryData(["account-environments", SERVICE], { quota: 3, environments: [] });
   return client;
 }
 
-function renderAt(path: string, queryClient = new QueryClient()) {
+function renderAt(path: string, queryClient = createTestQueryClient()) {
   const history = createMemoryHistory({ initialEntries: [path] });
   const router = createAppRouter({ queryClient }, history);
   render(<RouterProvider router={router} />);
@@ -226,7 +226,7 @@ function desktopContext(localEnvironmentId: string | undefined = LOCAL): RouterC
   return {
     host: desktop,
     local: { environmentId: localEnvironmentId },
-    queryClient: new QueryClient(),
+    queryClient: createTestQueryClient(),
   };
 }
 
@@ -511,12 +511,12 @@ describe("识别两个维度（ADR-0014）", () => {
 
   test("本机环境连接只看页面上的本机环境标记，与 Host 无关", () => {
     mark(LOCAL);
-    expect(detectRouterContext(new QueryClient()).local).toEqual({ environmentId: LOCAL });
-    expect(detectRouterContext(new QueryClient()).host).toBeUndefined();
+    expect(detectRouterContext(createTestQueryClient()).local).toEqual({ environmentId: LOCAL });
+    expect(detectRouterContext(createTestQueryClient()).host).toBeUndefined();
 
     const host = { titleBar: "native" } as unknown as DesktopWorkbench;
     window.desktopWorkbench = host;
-    const desktop = detectRouterContext(new QueryClient());
+    const desktop = detectRouterContext(createTestQueryClient());
     expect(desktop.local).toEqual({ environmentId: LOCAL });
     expect(desktop.host).toBe(host);
   });
@@ -526,11 +526,13 @@ describe("识别两个维度（ADR-0014）", () => {
       titleBar: "native",
       environmentId: LOCAL,
     } as unknown as DesktopWorkbench;
-    expect(detectRouterContext(new QueryClient()).local).toEqual({ environmentId: undefined });
+    expect(detectRouterContext(createTestQueryClient()).local).toEqual({
+      environmentId: undefined,
+    });
   });
 
   test("托管 Web：两个维度都没有", () => {
-    const context = detectRouterContext(new QueryClient());
+    const context = detectRouterContext(createTestQueryClient());
     expect(context.local).toBeUndefined();
     expect(context.host).toBeUndefined();
   });

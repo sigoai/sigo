@@ -14,6 +14,7 @@ import { relative, sep } from "node:path";
 import { boundaryRule } from "./boundaries.mjs";
 import { designDecisionRules } from "./design-decision-rules.mjs";
 import { motionRule } from "./motion-rule.mjs";
+import { stateRule } from "./state-rule.mjs";
 
 const directive = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?=\s|$)/;
 
@@ -239,6 +240,7 @@ export default {
   meta: { name: "sigo" },
   rules: {
     boundaries: boundaryRule,
+    state: stateRule,
     "disable-reason": disableReasonRule,
     "english-comments": englishCommentsRule,
     "shell-visual-literal": shellVisualLiteralRule,

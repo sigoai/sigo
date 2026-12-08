@@ -1,5 +1,6 @@
 import { OWNER_ACCESS_PATHS } from "@sigo/access/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRouteWithContext,
@@ -21,9 +22,7 @@ function renderAddPhone({
   status: "waiting" | "connected";
   view?: "dialog" | "button";
 }) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const queryClient = createTestQueryClient();
   const expiresAt = Date.now() + 292_000;
   const environmentId = "01234567-89ab-4def-8123-456789abcdef";
   const host = {

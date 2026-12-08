@@ -4,7 +4,8 @@ import {
   type FilesFileReadReply,
 } from "@sigo/files/client";
 import type { FilesFileReadMeta, FilesRootInfo, FilesWatchEvent } from "@sigo/files/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -126,7 +127,7 @@ describe("FilePeekOverlay fallback watch and unmount cleanup", () => {
       origin: "rail",
     };
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const rendered = render(
       <QueryClientProvider client={queryClient}>
         <WorkbenchContext value={makeWorkbench()}>
@@ -211,7 +212,7 @@ describe("FilePeekOverlay fallback watch and unmount cleanup", () => {
       origin: "rail",
     };
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const rendered = render(
       <QueryClientProvider client={queryClient}>
         <WorkbenchContext value={makeWorkbench()}>

@@ -1,5 +1,6 @@
 import type { LayoutIntent, LayoutNode, MovePaneIntent } from "@sigo/layout/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { HTTPError } from "ky";
 import ky from "ky";
@@ -55,7 +56,7 @@ afterEach(() => {
 });
 
 function wrapper({ children }: { children: ReactNode }) {
-  const client = new QueryClient();
+  const client = createTestQueryClient();
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
@@ -499,7 +500,7 @@ test("useLayoutLiveBatch 多 core 复用单条 /api/layout/watch 流并按 coreI
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -635,7 +636,7 @@ test("move-pane updates layout cache immediately with predicted tree and overwri
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -718,7 +719,7 @@ test("watch event overwrites predicted move-pane layout and subsequent error rol
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -851,7 +852,7 @@ test("move-pane rolls back to authoritative snapshot and signals obsolete when s
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -1092,7 +1093,7 @@ test("non-move-pane intents do not apply speculative predictions while in flight
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -1151,7 +1152,7 @@ test("move-pane drop and rollback trigger CanvasStage.transitionPanes with pre-c
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -1255,7 +1256,7 @@ test("obsolete move-pane rollback passes server authoritative root to transition
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -1321,7 +1322,7 @@ test("fallback poll at base version during in-flight move-pane prediction does n
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -1392,7 +1393,7 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -1492,7 +1493,7 @@ test("watch event matching our own in-flight prediction settles without triggeri
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );

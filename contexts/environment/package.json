@@ -6,7 +6,8 @@
   "exports": {
     "./contract": "./dist/contract.js",
     "./client": "./dist/client.js",
-    "./server": "./dist/server.js"
+    "./server": "./dist/server.js",
+    "./headless": "./dist/headless/index.js"
   },
   "scripts": {
     "test": "vitest run",
@@ -19,6 +20,7 @@
     "@sigo/hc-rpc": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/relay-tunnel": "workspace:*",
+    "@sigo/state": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

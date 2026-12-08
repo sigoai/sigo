@@ -4,7 +4,8 @@ import {
   type CoreLogEntry,
   type CoreState,
 } from "@sigo/environment/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRouteWithContext,
@@ -56,9 +57,7 @@ function renderCoreLost({
   retrying?: boolean;
   onRetry?: () => void;
 } = {}) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const queryClient = createTestQueryClient();
   const environmentId = "01234567-89ab-4def-8123-456789abcdef";
   const client = {
     target: { via: "local", environmentId },

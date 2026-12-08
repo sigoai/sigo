@@ -1,6 +1,6 @@
 import type { FilesChannelClient } from "@sigo/files/client";
 import type { FilesChangeEntry, FilesFileReadMeta } from "@sigo/files/contract";
-import { QueryClient } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -184,7 +184,7 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
     }
     render(<Provider />);
 
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const channelClient = {
       readFile: vi.fn(async (_root: string, path: string) => ({
         meta: makeMeta({

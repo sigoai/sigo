@@ -17,6 +17,7 @@
   "dependencies": {
     "@parcel/watcher": "2.6.0",
     "@sigo/environment": "workspace:*",
+    "@sigo/state": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "file-type": "22.3.0",
     "isbinaryfile": "6.0.0",

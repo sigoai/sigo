@@ -18,7 +18,8 @@
         "$TURBO_ROOT$/pnpm-workspace.yaml",
         "$TURBO_ROOT$/tsconfig.json",
         "$TURBO_ROOT$/vitest.config.ts",
-        "$TURBO_ROOT$/tooling/check/run-unit-tests.mjs"
+        "$TURBO_ROOT$/tooling/check/run-unit-tests.mjs",
+        "$TURBO_ROOT$/tooling/state-test-setup.ts"
       ],
       "outputs": [],
       "env": [
@@ -41,7 +42,15 @@
       ]
     },
     "//#test:tooling": {
-      "dependsOn": ["@sigo/web#build"],
+      "dependsOn": [
+        "@sigo/web#build",
+        "@sigo/server#build",
+        "@sigo/relay-worker#build",
+        "@sigo/self-host#build",
+        "@sigo/turbo-cache#build",
+        "@sigo/companion#build",
+        "@sigo/desktop#build"
+      ],
       "inputs": ["$TURBO_DEFAULT$", "pnpm-lock.yaml"],
       "outputs": [],
       "env": [

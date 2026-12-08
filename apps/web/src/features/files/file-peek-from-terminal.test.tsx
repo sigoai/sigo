@@ -1,6 +1,7 @@
 import { createFilesTreeModel, type FilesChannelClient } from "@sigo/files/client";
 import type { FilesRootInfo } from "@sigo/files/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -127,9 +128,7 @@ describe("FilePeekOverlay fromTerminal state (FilePeek `fromTerminal`, SIGO-429)
     mockGetFilesChannelClient.mockReturnValue(fakeChannel);
 
     const model = createFilesTreeModel();
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const queryClient = createTestQueryClient();
     const target: FilePeekTarget = {
       environmentId: "env-1",
       rootHandle: "r-1",
@@ -184,7 +183,7 @@ describe("FilePeekOverlay fromTerminal state (FilePeek `fromTerminal`, SIGO-429)
     mockGetFilesChannelClient.mockReturnValue(fakeChannel);
 
     const model = createFilesTreeModel();
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const target: FilePeekTarget = {
       environmentId: "env-remote",
       rootHandle: "r-remote",
@@ -281,7 +280,7 @@ describe("FilePeekOverlay fromTerminal state (FilePeek `fromTerminal`, SIGO-429)
     );
     model.focus("a.ts");
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const transitions: FilePeekTarget[] = [];
 
     function Harness() {

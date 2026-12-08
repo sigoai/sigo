@@ -5,7 +5,8 @@ import {
   type FilesFileReadReply,
 } from "@sigo/files/client";
 import type { FilesFileReadMeta } from "@sigo/files/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
@@ -91,7 +92,7 @@ function withQueryClient(queryClient: QueryClient, node: ReactNode) {
 
 describe("useFileRead and prefetchFilePreview", () => {
   test("surfaces first metadata frame immediately before chunks finish and caches in memory only", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     let finishRead!: (reply: FilesFileReadReply) => void;
 
     const meta = makeMeta({ path: "src/demo.ts", lineCount: 2, totalLineCount: 2 });
@@ -126,7 +127,7 @@ describe("useFileRead and prefetchFilePreview", () => {
   });
 
   test("never prefetches or caches sensitive files in TanStack Query", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const meta = makeMeta({ path: ".env", sensitive: true });
     const client = createStubClient(async () => ({
       meta,
@@ -154,7 +155,7 @@ describe("useFileRead and prefetchFilePreview", () => {
   });
 
   test("retains last read version in memory and transitions to gone when deleted on subsequent revision", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const meta = makeMeta({ path: "src/legacy.ts" });
     let deleted = false;
     const client = createStubClient(async () => {
@@ -189,7 +190,7 @@ describe("useFileRead and prefetchFilePreview", () => {
   });
 
   test("live-refreshes open sensitive files on watch update and transitions to gone on delete with zero cache", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const meta = makeMeta({ path: ".env", sensitive: true });
     let content = "SECRET=v1\n";
     const client = createStubClient(async () => ({

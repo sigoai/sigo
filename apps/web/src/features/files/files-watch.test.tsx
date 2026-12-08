@@ -8,7 +8,7 @@ import {
 } from "@sigo/files/client";
 import type { FilesRootInfo, FilesWatchEvent } from "@sigo/files/contract";
 import { useFilesWatch } from "@sigo/files/headless";
-import { QueryClient } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
 import { act, render } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
@@ -167,7 +167,7 @@ describe("useFilesWatch and Web live-refresh integration", () => {
   });
 
   test("invalidates only affected open-file queries and notifies subscribed open Peek paths", () => {
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     const openFileChanges: string[] = [];
     const otherFileChanges: string[] = [];

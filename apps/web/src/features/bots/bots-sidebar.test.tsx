@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRouteWithContext,
@@ -15,9 +16,7 @@ import { WorkbenchContext, type Workbench } from "../workbench/workbench-context
 import { BotsSidebarContent } from "./bots-sidebar.tsx";
 
 function renderInWorkbench(ui: React.ReactNode) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const queryClient = createTestQueryClient();
   const host = {
     titleBar: "native" as const,
     onAccountChange: () => () => undefined,

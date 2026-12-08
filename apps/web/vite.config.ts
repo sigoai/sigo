@@ -29,7 +29,7 @@ function releaseVersion(): Plugin {
 
 export default defineConfig({
   resolve: {
-    dedupe: ["react", "react-dom"],
+    dedupe: ["react", "react-dom", "@tanstack/react-query"],
   },
   plugins: [
     tanstackStart({

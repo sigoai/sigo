@@ -1,6 +1,7 @@
 import { readAddDeviceLink, type AddDeviceCode } from "@sigo/access/contract";
+import { createSigoQueryClient } from "@sigo/state/react";
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
-import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { getLastNotificationResponse } from "expo-notifications";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -219,10 +220,11 @@ function MobileScreen() {
   const keyboardVisible = useKeyboardVisible();
   const foreground = useForeground();
   const network = useNetworkReconnect();
-  // RN lacks browser visibilitychange; forward foreground/background state to React Query so focus-triggered refetches pause in background (reviewer N7).
+  // Feed the app lifecycle and network signals to Query so it can pause and resume reads.
   useEffect(() => {
     focusManager.setFocused(foreground.active);
-  }, [foreground.active]);
+    onlineManager.setOnline(network.online);
+  }, [foreground.active, network.online]);
   const [link, setLink] = useState<TerminalLink>();
   /** Active Bot conversation (full-screen on phone, right pane on iPad). */
   const [activeBot, setActiveBot] = useState<{
@@ -592,7 +594,7 @@ function MobileScreen() {
 }
 
 /** Server state cache (My computers, open computer, approve request), using React Query like Web. */
-const queryClient = new QueryClient();
+const queryClient = createSigoQueryClient();
 
 export function Sigo() {
   const fontsReady = useAppFonts();

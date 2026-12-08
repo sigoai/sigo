@@ -1,7 +1,8 @@
 import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
 import type { LayoutNode } from "@sigo/layout/contract";
+import { createTestQueryClient } from "@sigo/state/testing";
 import type { TerminalRenderer, TerminalRendererSurface } from "@sigo/terminal-renderer/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -230,7 +231,7 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
       );
     }
 
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const rootRoute = createRootRoute({
       component: () => (
         <QueryClientProvider client={queryClient}>
@@ -447,7 +448,7 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
       );
     }
 
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const rootRoute = createRootRoute({
       component: () => (
         <QueryClientProvider client={queryClient}>

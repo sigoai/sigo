@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRouteWithContext,
@@ -29,9 +30,7 @@ function renderInDesktop(
     setService?: (address: string | null) => Promise<DesktopServiceResult>;
   } = {},
 ) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const queryClient = createTestQueryClient();
   const signIn = options.signIn ?? vi.fn(async () => undefined);
   const openBrowserAgain = options.openBrowserAgain ?? vi.fn(async () => undefined);
   const cancelSignIn = options.cancelSignIn ?? vi.fn(async () => undefined);
