@@ -248,17 +248,15 @@ Local-owner credential ([ADR-0014](../adr/0014-one-environment-service-per-compu
 
 ### `localStorage` (persisted across sessions)
 
+See the [Client Persisted Store Registry](#client-persisted-store-registry) for validated preference Stores.
+
 - `sigo-account:<serviceOrigin>` → account Bearer session token (`account-api.ts`); cleared on sign-out or session expiry.
 - `sigo:viewport:<JSON [environmentId, coreId, tabId, paneId, address]>` (+ `:font`, `:history`) → per-pane font size and scrollback offset.
 - `sigo:sidebar-collapsed` → `true` / `false` (`workbench-chrome.tsx`), device-local.
 - `sigo:files-rail-open` → `true` / `false` (`files-rail-state.ts`), device-local Files rail visibility toggle.
 - `sigo:files-rail-width` → integer pixel width in `[220, 480]` validated with Zod (`shell-motion.ts`), device-local remembered Files rail width.
 - `sigo:files-peek-width` → integer pixel width in `[420, 4000]` validated with Zod (`file-peek-state.ts`), device-local remembered File Peek width. File contents are strictly memory-only in TanStack Query (never persisted to `localStorage`, `sessionStorage`, or IndexedDB; sensitive files are never prefetched or cached).
-- `sigo:worktree-visits` → up to 64 recently visited checkout paths and 64 remembered Project Tabs ordered newest first. Entries are scoped to Environment and core IDs and validated on read. This client-local history survives reload, is evicted as new entries arrive, and can be cleared by removing the key or the origin's site data.
 - `sigo:bots-sidebar-hidden` → `true` / `false` (`bots-api.ts`), device-local preference for `"Hide from sidebar"` on the sidebar `Bots` section.
-- `sigo:appearance` → JSON `{theme, density, doneFolded, terminalFont, terminalFontSize, terminalScheme}` validated per-field with Zod (`appearance.ts`); preserved across sign-out.
-- `sigo:keyboard:<host>:<platform>` → device keyboard preferences (`terminal-keyboard-preferences.ts`, up to 32,768 chars, validated by `terminalKeyboardPreferencesSchema`): v1/v2/v3 schema covering `terminalExit`, `autoCopy`, up to 64 action-unique v3 `bindings`, and macOS `optionMode`. Multi-writer updates coordinate via Web Locks on the storage key; v3 JSON backup export/import excludes local exit calibration, program-override consent, credentials, and terminal content.
-- `sigo:computer-filter` → sidebar computer filter (`all` or environment ID, `computers.ts`), device-local.
 - `sigo:debug:tab-retention` / `sigo:debug:space-switch` → deprecated and no longer read ([ADR-0028](../adr/0028-local-terminal-presentation.md)).
 - `sigo:dev-hud` → `"1"` enables the developer HUD (`dev-hud-runtime.ts`, read once on load; off by default in production).
 - `sigo:new-terminal:last-run` → `claude` | `codex` | `opencode` | `shell` (`new-terminal.tsx`), device-local.
@@ -278,6 +276,25 @@ Local-owner credential ([ADR-0014](../adr/0014-one-environment-service-per-compu
 - `sigo_preview_<sessionId>` → ephemeral authenticated Live Preview session (`HttpOnly; SameSite=Lax; Path=/preview/app/<sessionId>/; Max-Age=900` on Companion's dedicated isolated loopback preview origin, or `Path=/v1/environments/<environmentId>/preview/app/<sessionId>/; Secure` when proxied through Relay HTTPS). Exchanged from a single-use 256-bit grant token by `live-preview.ts` and validated with constant-time SHA-256 digest comparison.
 - `sidebar_state` → `true` / `false` (`path=/; max-age=604800`), non-secret UI preference written by `SidebarProvider`.
 
+## Client Persisted Store Registry
+
+Each `createPersistedStore` key or prefix must appear in this table. `device` entries survive sign-out and individual Computer revocation. Removing site data or uninstalling the native app clears the corresponding device-local entries.
+
+| Key or prefix                   | Storage medium         | Retention | Value and cleanup                                                                                                                                                                                                |
+| ------------------------------- | ---------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sigo:appearance`               | `localStorage`         | `device`  | Theme, density, terminal font, size, and color scheme. The Web/Desktop renderer and its first-paint script share this key.                                                                                       |
+| `sigo:keyboard:*`               | `localStorage`         | `device`  | `sigo:keyboard:<host>:<platform>` (up to 32,768 chars) holds v1/v2/v3 exit calibration, auto copy, action-unique v3 bindings, and macOS Option mode. Writers coordinate via Web Locks on the actual storage key. |
+| `sigo:worktree-visits`          | `localStorage`         | `device`  | Up to 64 recent checkout paths and 64 Project Tab visits, scoped by Environment and core and evicted oldest first.                                                                                               |
+| `sigo:computer-filter`          | `localStorage`         | `device`  | `all` or an Environment ID. An unavailable Computer falls back to showing all Computers.                                                                                                                         |
+| `sigo.last-terminal-link`       | `expo-sqlite/kv-store` | `device`  | Canonical `sigo://remote?...` link for the selected Service, or `null` when the selection is cleared.                                                                                                            |
+| `sigo.service`                  | `expo-sqlite/kv-store` | `device`  | Custom Service origin, or `null` to track the build-time official Service.                                                                                                                                       |
+| `sigo.push-done-only-when-away` | `expo-sqlite/kv-store` | `device`  | `"1"` or `"0"` (default on). Each Computer filters delivery using its own copy in `notifications.sqlite`.                                                                                                        |
+| `sigo.push-preference-pending`  | `expo-sqlite/kv-store` | `device`  | Service origins mapped to IDs of offline Computers; each ID is removed once preference re-registration succeeds.                                                                                                 |
+| `sigo.bots-prefs`               | `expo-sqlite/kv-store` | `device`  | JSON `{"muted": ["<environmentId>:<botId>", ...], "pinned": ["<environmentId>:<botId>", ...]}`.                                                                                                                  |
+| `sigo.preferences-migrated`     | `expo-sqlite/kv-store` | `device`  | `true` after the five legacy preferences have been checked and their SecureStore copies removed.                                                                                                                 |
+
+Mobile uses the Expo KV store in the app's sandbox. On startup, the migration reads the five non-secret legacy preferences listed above. It validates each value, preserves existing SQLite entries, and deletes the corresponding SecureStore value only after a successful write, or if the old value is invalid or superseded. Failed reads, writes, or deletions are retried on the next launch. An explicit `null` for the last terminal or Service keeps a failed legacy deletion from restoring a choice the user has since cleared.
+
 ## Mobile SecureStore
 
 All stored via `expo-secure-store`:
@@ -292,11 +309,6 @@ All stored via `expo-secure-store`:
   - `sigo.push-installation` / `sigo.push-installation-secret.<installation>` → official gateway installation ID & 32-byte secret for self-hosted services.
   - `sigo.live-activity.installation` / `sigo.live-activity.display-key` → Live Activity installation ID and dedicated AES-256 display key (also mirrored to App Group file below).
   - `sigo.push-pending-marks` → up to 50 queued lock-screen actions `[{"envelope": ..., "action": "read"|"snooze"}]` (`notification-actions.ts`); cleared once flushed in foreground.
-  - `sigo.last-terminal-link` → last opened `sigo://remote?...` link (non-secret).
-  - `sigo.service` → custom self-hosted service origin (`service-choice.ts`); deleted when switching back to official.
-  - `sigo.push-done-only-when-away` → `"1"` / `"0"` (default on); authoritative value lives in each computer's `notifications.sqlite`.
-  - `sigo.push-preference-pending` → JSON `{<serviceOrigin>: [environmentId...]}` tracking offline computers awaiting preference re-registration.
-  - `sigo.bots-prefs` → JSON `{"muted": ["<environmentId>:<botId>", ...], "pinned": ["<environmentId>:<botId>", ...]}` (`bots/bot-preferences.ts`, non-secret); device-local harmless mute and pin list for mobile Bots rows.
   - `sigo.snapshot-key.<environmentId>` → 256-bit AES-GCM E2E snapshot key (43-char base64url, synced from an online trusted Companion via `/api/bots/snapshot-key` in `apps/mobile/src/bots/cloud-snapshots.ts`); enables zero-wake decryption of `BotPresenceSnapshot`, `EncryptedBotReadSnapshot`, and R2 cold-archive pages on mobile.
   - `<prefix>_cookie`, `<prefix>_session_data` → expoClient account session cookies & cache (credential; prefixed per service origin; cleared on sign-out).
 
@@ -350,7 +362,7 @@ Verify Cloud D1 via `pnpm --filter @sigo/server test` and `wrangler d1 migration
 Update this document in the same commit and re-run the verification steps whenever any of the following changes:
 
 1. Any `CREATE TABLE`, column, unique constraint, foreign key, or `PRAGMA`.
-2. Any added or removed storage file, Durable Object, IndexedDB store, cookie, or Web/SecureStore key prefix.
+2. Any added or removed storage file, Durable Object, IndexedDB store, cookie, persisted Store key or prefix, or other Web/SecureStore key prefix.
 3. Any change to TTL, pruning, revocation, cascade, or retention rules.
 4. Any change to encrypted fields, key storage locations, or secret boundaries.
 5. Any change to persisted contract shapes (`InboxRequest`, `PushRegistration`, etc.).

@@ -144,7 +144,7 @@ export async function enablePush(service: URL, environmentId: string, signal: Ab
     { registration, token, platform },
     signal,
   );
-  const { doneOnlyWhenAway } = await loadPreferences();
+  const { doneOnlyWhenAway } = loadPreferences();
   await registerPush(
     relayConnectionFor(service, environmentId),
     {

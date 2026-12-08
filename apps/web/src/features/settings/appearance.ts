@@ -1,6 +1,9 @@
 import { TERMINAL_SCHEME_NAMES } from "@sigo/design-tokens";
-import { useSyncExternalStore } from "react";
+import { createPersistedStore, createStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import { z } from "zod";
+
+import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 // Appearance preferences (DeskAppearance board): theme, density, and terminal font, size, and color scheme.
 // Stored in local localStorage and written to the root element: theme resolves to the `.dark` class (the token
@@ -8,8 +11,6 @@ import { z } from "zod";
 // follow system and comfortable; terminal defaults to JetBrains Mono, 14px, follow theme. The three terminal
 // settings are read only by the terminal view, not written to the root element.
 // `public/appearance-boot.js` pre-applies the same rules before the bundle loads; update it together with keys or rules here.
-
-const STORAGE_KEY = "sigo:appearance";
 
 export const themePreferenceSchema = z.enum(["system", "dark", "light"]);
 export const densitySchema = z.enum(["comfortable", "compact"]);
@@ -48,38 +49,17 @@ const DEFAULT_APPEARANCE: Appearance = {
   terminalScheme: "theme",
 };
 
-function parseStored(stored: string | null): Appearance {
-  if (stored === null) return DEFAULT_APPEARANCE;
-  try {
-    const parsed = appearanceSchema.safeParse(JSON.parse(stored));
-    return parsed.success ? parsed.data : DEFAULT_APPEARANCE;
-  } catch {
-    // Stored value is not valid JSON: fall back to defaults and overwrite on next save.
-    return DEFAULT_APPEARANCE;
-  }
-}
+const appearanceStore = createPersistedStore({
+  key: { name: "sigo:appearance", medium: "localStorage", retention: "device" },
+  schema: appearanceSchema,
+  storage: localPreferenceStorage,
+  defaultValue: DEFAULT_APPEARANCE,
+  register: true,
+});
 
-function readStored(): string | null {
-  try {
-    return localStorage.getItem(STORAGE_KEY);
-  } catch {
-    // Storage unavailable (e.g. private browsing): apply within this page only.
-    return null;
-  }
-}
-
-let snapshot: { stored: string | null; value: Appearance } | undefined;
-let memory: Appearance | undefined;
-
-/** Current appearance preferences; returns the same object reference for unchanged storage (required by useSyncExternalStore). */
 export function readAppearance(): Appearance {
-  if (memory) return memory;
-  const stored = readStored();
-  if (snapshot?.stored !== stored) snapshot = { stored, value: parseStored(stored) };
-  return snapshot.value;
+  return appearanceStore.getState();
 }
-
-const listeners = new Set<() => void>();
 
 /** System color-scheme media query; read lazily so importing this module does not require a DOM environment. */
 function darkQuery(): MediaQueryList | undefined {
@@ -93,6 +73,8 @@ export function resolvedTheme(theme: ThemePreference = readAppearance().theme): 
   return darkQuery()?.matches === false ? "light" : "dark";
 }
 
+const systemThemeStore = createStore(() => resolvedTheme("system"), { register: true });
+
 /** Writes appearance attributes onto the root element: `.dark` and `data-density`. */
 export function applyAppearance(root: HTMLElement = document.documentElement) {
   const { density } = readAppearance();
@@ -101,49 +83,31 @@ export function applyAppearance(root: HTMLElement = document.documentElement) {
   else delete root.dataset.density;
 }
 
-function notify() {
-  applyAppearance();
-  for (const listener of listeners) listener();
-}
-
 export function saveAppearance(change: Partial<Appearance>) {
-  const next = { ...readAppearance(), ...change };
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    memory = undefined;
+    appearanceStore.update((current) => ({ ...current, ...change }));
   } catch {
-    // Storage unavailable: apply within this page session and revert to defaults on reopen.
-    memory = next;
+    // Keep the previously saved appearance when storage rejects the update.
   }
-  notify();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }
 
 let stopAppearance: (() => void) | undefined;
 
-function onStorage(event: StorageEvent) {
-  if (event.key === STORAGE_KEY) notify();
-}
-
-/**
- * Call at startup: applies appearance to the root element immediately, then follows system scheme changes and
- * updates from other windows (desktop settings and workbench share the same origin). Idempotent: returns the same cleanup function.
- */
+/** Apply the stored appearance during startup and track system and cross-window changes. */
 export function startAppearance(): () => void {
-  applyAppearance();
   if (stopAppearance) return stopAppearance;
+  appearanceStore.rehydrate();
   const query = darkQuery();
-  window.addEventListener("storage", onStorage);
-  query?.addEventListener("change", notify);
+  const changeSystemTheme = () => {
+    systemThemeStore.setState(query?.matches === false ? "light" : "dark");
+    applyAppearance();
+  };
+  changeSystemTheme();
+  const unsubscribe = appearanceStore.subscribe(() => applyAppearance());
+  query?.addEventListener("change", changeSystemTheme);
   const stop = () => {
-    window.removeEventListener("storage", onStorage);
-    query?.removeEventListener("change", notify);
+    unsubscribe();
+    query?.removeEventListener("change", changeSystemTheme);
     if (stopAppearance === stop) stopAppearance = undefined;
   };
   stopAppearance = stop;
@@ -151,10 +115,11 @@ export function startAppearance(): () => void {
 }
 
 export function useAppearance(): Appearance {
-  return useSyncExternalStore(subscribe, readAppearance);
+  return useStore(appearanceStore, (appearance) => appearance);
 }
 
 /** Effective color scheme currently active (tracks system changes when set to follow system). */
 export function useResolvedTheme(): ResolvedTheme {
-  return useSyncExternalStore(subscribe, () => resolvedTheme(readAppearance().theme));
+  const theme = useStore(appearanceStore, (appearance) => appearance.theme);
+  return useStore(systemThemeStore, (system) => (theme === "system" ? system : theme));
 }

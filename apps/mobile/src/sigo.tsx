@@ -1,9 +1,8 @@
-import { readAddDeviceLink, type AddDeviceCode } from "@sigo/access/contract";
+import type { AddDeviceCode } from "@sigo/access/contract";
 import { createSigoQueryClient } from "@sigo/state/react";
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 import { focusManager, onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { getLastNotificationResponse } from "expo-notifications";
-import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -37,19 +36,19 @@ import { useEnvironmentProjection } from "./environment/environment-projection.t
 import type { AccessRefusal } from "./environment/join.ts";
 import { relayConnectionFor } from "./environment/relay.ts";
 import type { HomeTab } from "./home-tabs.tsx";
-import { parseInboxLink } from "./inbox/inbox-link.ts";
 import { useNow, type InboxVerification, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { terminalPlace } from "./inbox/inbox-view.ts";
 import { QuickReply } from "./inbox/quick-reply.tsx";
 import { useMobileBack } from "./mobile-back.ts";
+import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
 import { useAppFonts } from "./platform/theme/fonts.ts";
 import { ThemeProvider } from "./platform/theme/ThemeProvider.tsx";
 import { SplitShell } from "./split/split-shell.tsx";
 import { NoTerminalSelected, TerminalDetailHeader } from "./split/terminal-detail-header.tsx";
 import { useSplitLayout } from "./split/use-split-layout.ts";
+import { lastTerminalStore, migrateMobilePreferences } from "./storage/preferences-storage.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import {
-  openTerminalLink,
   reuseTerminalLink,
   terminalLink,
   terminalPlaceSubtitle,
@@ -175,7 +174,13 @@ function TerminalScreen({
   );
 }
 
-const LAST_TERMINAL_LINK = "sigo.last-terminal-link";
+function saveLastTerminal(link: TerminalLink | undefined) {
+  try {
+    lastTerminalStore.setState(link?.href ?? null);
+  } catch {
+    // Keep the live terminal open when the app cannot save a restore point.
+  }
+}
 
 /** Inline quick reply inside the iPad split right pane (long-pressing Inbox in wide windows does not open a modal sheet). */
 function InlineReplyPanel({
@@ -211,7 +216,9 @@ function InlineReplyPanel({
   );
 }
 
-function MobileScreen() {
+function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunch> }) {
+  const { destination } = launch;
+  const initialLink = destination?.kind === "terminal" ? destination.link : undefined;
   const { width, height } = useWindowDimensions();
   const windowLayout = useSplitLayout();
   /** Enable split layout only after sign-in: welcome, sign-in, and unreachable service screens render full-screen. */
@@ -225,7 +232,7 @@ function MobileScreen() {
     focusManager.setFocused(foreground.active);
     onlineManager.setOnline(network.online);
   }, [foreground.active, network.online]);
-  const [link, setLink] = useState<TerminalLink>();
+  const [link, setLink] = useState(initialLink);
   /** Active Bot conversation (full-screen on phone, right pane on iPad). */
   const [activeBot, setActiveBot] = useState<{
     readonly ref: SelectedBotRef;
@@ -242,25 +249,27 @@ function MobileScreen() {
   const [fromInbox, setFromInbox] = useState(false);
   const [viewed, setViewed] = useState<TerminalReference>();
   /** When a terminal is open, home (Inbox / Spaces) overlays it; the terminal stays mounted so drafts are preserved. */
-  const [overlay, setOverlay] = useState(false);
+  const [overlay, setOverlay] = useState(destination?.kind === "inbox");
   const [tab, setTab] = useState<HomeTab>("inbox");
   /** Expanded state of the Spaces section on wide windows (iPad); collapsing stops layout polling (SIGO-195 review A9). */
   const [spacesOpen, setSpacesOpen] = useState(true);
   const [verification, setVerification] = useState<InboxVerification>();
   const push = usePushResponses(foreground.active, openPush);
-  const selected = useRef(false);
-  const savingLink = useRef(Promise.resolve());
   const serviceChoice = useServiceChoice();
   const service = serviceChoice.service;
   /** Pairing screen: undefined when closed; code is the QR payload opened from the system camera via deep link. */
-  const [pairing, setPairing] = useState<{ code?: AddDeviceCode }>();
+  const [pairing, setPairing] = useState<{ code?: AddDeviceCode } | undefined>(
+    destination?.kind === "pair" ? { code: destination.code } : undefined,
+  );
   /** Computer to open directly after QR pairing; nonce remounts "My computers" to open it. */
   const [paired, setPaired] = useState<{ computer: OpenedComputer; nonce: number }>();
 
   /** Sign in and connect: switch first if the QR belongs to another service, then sign in, verify public key, and redeem the ticket. */
   async function confirmPairing(code: AddDeviceCode) {
     const target = new URL(code.service);
-    if (service?.origin !== target.origin) serviceChoice.choose(target);
+    if (service?.origin !== target.origin && !serviceChoice.choose(target)) {
+      throw new Error("Could not save the Service selection.");
+    }
     await addThisPhone(code, AbortSignal.timeout(60_000));
     selectLink(undefined);
     setTab("spaces");
@@ -277,7 +286,6 @@ function MobileScreen() {
     title?: string,
     place?: TerminalPlace,
   ) {
-    selected.current = true;
     // Reuse the existing link object when href matches so observation streams and take-control receipts are not recreated on reopening the same terminal (SIGO-202 A3).
     setLink((current) => reuseTerminalLink(current, next));
     setActiveBot(undefined);
@@ -288,16 +296,10 @@ function MobileScreen() {
     setOverlay(false);
     setVerification(undefined);
     push.dismiss();
-    // Write sequentially to avoid restoring a stale reference when opening another link quickly.
-    savingLink.current = savingLink.current
-      .then(() =>
-        next ? setItemAsync(LAST_TERMINAL_LINK, next.href) : deleteItemAsync(LAST_TERMINAL_LINK),
-      )
-      .catch(() => undefined);
+    saveLastTerminal(next);
   }
 
   function selectBot(ref: SelectedBotRef, environmentName: string, online: boolean) {
-    selected.current = true;
     setActiveBot({ ref, environmentName, online });
     setInlineReply(undefined);
     setOverlay(false);
@@ -307,7 +309,7 @@ function MobileScreen() {
 
   /** Tap notification: switch to the push's service, open Bot conversation or Inbox verification. */
   function openPush({ service: pushService, environmentId, target, reply, bot }: PushInbox) {
-    if (service?.origin !== pushService.origin) serviceChoice.choose(pushService);
+    if (service?.origin !== pushService.origin && !serviceChoice.choose(pushService)) return;
     if (bot) {
       setTab("bots");
       selectBot({ environmentId: bot.environmentId, botId: bot.botId }, bot.botName, true);
@@ -319,50 +321,26 @@ function MobileScreen() {
     setVerification(target && { environmentId, target, ...(reply && { reply }) });
   }
 
-  function open(input: string, current: URL | undefined = service) {
-    // Tapped from lock-screen Live Activity (`sigo://inbox` or `sigo://inbox?group=attention`): open Inbox.
-    if (parseInboxLink(input) !== null) {
-      selected.current = true;
+  const openIncoming = useEffectEvent((input: string) => {
+    const next = readMobileLink(input, service);
+    if (next?.kind === "inbox") {
       setActiveBot(undefined);
       setTab("inbox");
       setOverlay(true);
-      return;
+    } else if (next?.kind === "pair") {
+      setPairing({ code: next.code });
+    } else if (next?.kind === "terminal") {
+      selectLink(next.link);
     }
-    // System camera scanned desktop "Add phone" QR code: open pairing confirmation (service follows the QR code and switches on confirm).
-    const code = readAddDeviceLink(input);
-    if (code) {
-      selected.current = true;
-      setPairing({ code });
-      return;
-    }
-    // Do not open deep links belonging to another service or incomplete ones; stay on the current screen.
-    const parsed = openTerminalLink(input, current);
-    if (parsed) selectLink(parsed);
-  }
+  });
 
-  const openIncoming = useEffectEvent(open);
-
-  // Deep links: open incoming links directly while running; on cold start open initial URL, otherwise restore the last terminal (yielding to initial push if launched from a notification).
   useEffect(() => {
-    let current = true;
+    if (launch.fromLink && initialLink) saveLastTerminal(initialLink);
+  }, [launch.fromLink, initialLink]);
+
+  useEffect(() => {
     const urls = Linking.addEventListener("url", ({ url }) => openIncoming(url));
-    const initialPush = getLastNotificationResponse();
-    async function restoreLink() {
-      // Relay links only accept the current service; service choice may still be loading at startup, so read it once here.
-      const [url, chosen] = await Promise.all([Linking.getInitialURL(), loadServiceChoice()]);
-      if (!current || selected.current) return;
-      if (url && !initialPush) {
-        openIncoming(url, chosen);
-        return;
-      }
-      const stored = await getItemAsync(LAST_TERMINAL_LINK);
-      if (current && !selected.current && stored) setLink(openTerminalLink(stored, chosen));
-    }
-    void restoreLink().catch(() => undefined);
-    return () => {
-      current = false;
-      urls.remove();
-    };
+    return () => urls.remove();
   }, []);
 
   // Hardware back on phones is handled by the home shell: pairing -> close overlay to terminal -> terminal back to Inbox -> OS.
@@ -411,55 +389,53 @@ function MobileScreen() {
     showHome,
   });
 
-  const home =
-    serviceChoice.ready &&
-    (service ? (
-      <AccountHome
-        key={`${service.origin}:${paired?.nonce ?? 0}`}
-        service={service}
-        split={layout.split}
-        selected={layout.split && !activeBot ? link?.reference : undefined}
-        selectedBot={layout.split ? activeBot?.ref : undefined}
-        viewed={
-          terminalVisible && link && viewed && sameTerminalReference(link.reference, viewed)
-            ? viewed
-            : undefined
-        }
-        onInlineReply={layout.split ? setInlineReply : undefined}
-        active={foreground.active}
-        spacesActive={spacesActive}
-        networkEpoch={network.reconnectEpoch}
-        spacesOpen={spacesOpen}
-        onSpacesOpen={setSpacesOpen}
-        tab={tab}
-        onTab={setTab}
-        verification={verification}
-        initialComputer={paired?.computer}
-        onScan={() => setPairing({})}
-        onChangeService={serviceChoice.choose}
-        onSignedIn={setSignedIn}
-        onOpenBot={selectBot}
-        onOpenTerminal={(reference, viaInbox, title, place) =>
-          selectLink(
-            terminalLink(service, reference.environmentId, reference),
-            viaInbox,
-            title,
-            place,
-          )
-        }
-      />
-    ) : (
-      <View style={styles.screen}>
-        <View style={styles.form}>
-          <Card className="gap-3">
-            <Text accessibilityRole="header" className="text-title-lg font-semibold text-fg">
-              Connect to a Sigo service
-            </Text>
-            <ServiceForm onChoose={serviceChoice.choose} />
-          </Card>
-        </View>
+  const home = service ? (
+    <AccountHome
+      key={`${service.origin}:${paired?.nonce ?? 0}`}
+      service={service}
+      split={layout.split}
+      selected={layout.split && !activeBot ? link?.reference : undefined}
+      selectedBot={layout.split ? activeBot?.ref : undefined}
+      viewed={
+        terminalVisible && link && viewed && sameTerminalReference(link.reference, viewed)
+          ? viewed
+          : undefined
+      }
+      onInlineReply={layout.split ? setInlineReply : undefined}
+      active={foreground.active}
+      spacesActive={spacesActive}
+      networkEpoch={network.reconnectEpoch}
+      spacesOpen={spacesOpen}
+      onSpacesOpen={setSpacesOpen}
+      tab={tab}
+      onTab={setTab}
+      verification={verification}
+      initialComputer={paired?.computer}
+      onScan={() => setPairing({})}
+      onChangeService={serviceChoice.choose}
+      onSignedIn={setSignedIn}
+      onOpenBot={selectBot}
+      onOpenTerminal={(reference, viaInbox, title, place) =>
+        selectLink(
+          terminalLink(service, reference.environmentId, reference),
+          viaInbox,
+          title,
+          place,
+        )
+      }
+    />
+  ) : (
+    <View style={styles.screen}>
+      <View style={styles.form}>
+        <Card className="gap-3">
+          <Text accessibilityRole="header" className="text-title-lg font-semibold text-fg">
+            Connect to a Sigo service
+          </Text>
+          <ServiceForm onChoose={serviceChoice.choose} />
+        </Card>
       </View>
-    ));
+    </View>
+  );
 
   return (
     <SafeAreaView
@@ -598,13 +574,57 @@ const queryClient = createSigoQueryClient();
 
 export function Sigo() {
   const fontsReady = useAppFonts();
-  if (!fontsReady) return null;
+  const [launch, setLaunch] = useState<ReturnType<typeof resolveMobileLaunch>>();
+  const stopStartupLinks = useRef<() => void>(undefined);
+  const ready = fontsReady && launch !== undefined;
+
+  useEffect(() => {
+    let active = true;
+    let migrated = false;
+    let incoming: string | undefined;
+
+    function settle(url: string | null, notification: boolean) {
+      setLaunch(
+        resolveMobileLaunch(url, notification, loadServiceChoice(), lastTerminalStore.getState()),
+      );
+    }
+
+    const urls = Linking.addEventListener("url", ({ url }) => {
+      incoming = url;
+      if (migrated) settle(url, false);
+    });
+    const stop = () => urls.remove();
+    stopStartupLinks.current = stop;
+    void Promise.all([migrateMobilePreferences(), Linking.getInitialURL().catch(() => null)]).then(
+      ([, initial]) => {
+        if (!active) return;
+        migrated = true;
+        settle(
+          incoming ?? initial ?? null,
+          incoming === undefined && getLastNotificationResponse() != null,
+        );
+      },
+    );
+    return () => {
+      active = false;
+      stopStartupLinks.current?.();
+      stopStartupLinks.current = undefined;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    stopStartupLinks.current?.();
+    stopStartupLinks.current = undefined;
+  }, [ready]);
+
+  if (!ready) return null;
   return (
     <GestureHandlerRootView style={styles.root}>
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <SafeAreaProvider>
-            <MobileScreen />
+            <MobileScreen launch={launch} />
           </SafeAreaProvider>
         </ThemeProvider>
       </QueryClientProvider>

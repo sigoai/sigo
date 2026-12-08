@@ -75,6 +75,7 @@ test("恢复全部丢弃旧坏记录，Web 必须重新校准有效的退出路�
   const key = "sigo:keyboard:web:linux";
   const raw = '{"version":91,"host":"web","platform":"linux","terminalExit":"F12","autoCopy":true}';
   localStorage.setItem(key, raw);
+  window.dispatchEvent(new StorageEvent("storage", { key, newValue: raw }));
   const { result } = renderHook(() => ({
     status: useShortcutPreferenceStatus("web"),
     calibration: useTerminalKeyboardCalibration(),
@@ -151,6 +152,7 @@ test("遇到未知版本时关闭自动复制并保留原始配置", async () =>
   const key = "sigo:keyboard:web:linux";
   const raw = '{"version":3,"host":"web","platform":"linux","terminalExit":"F12","autoCopy":true}';
   localStorage.setItem(key, raw);
+  window.dispatchEvent(new StorageEvent("storage", { key, newValue: raw }));
 
   const { result } = renderHook(() => useTerminalAutoCopy("web"));
   expect(result.current).toBe(false);
@@ -273,4 +275,29 @@ test("桌面旧偏好、导入和全部恢复共用本机退出组合及同一�
   );
   expect(readTerminalExit("desktop")).toBe("F12");
   expect(lock.mock.calls.map(([name]) => name)).toEqual([key, key, key, key]);
+});
+
+test("syncs keyboard preferences across windows and keeps the mounted snapshot on failed writes", async () => {
+  const key = "sigo:keyboard:web:linux";
+  const initial = '{"version":2,"host":"web","platform":"linux","autoCopy":false}';
+  const changed = '{"version":2,"host":"web","platform":"linux","autoCopy":true}';
+  localStorage.setItem(key, initial);
+  window.dispatchEvent(new StorageEvent("storage", { key, newValue: initial }));
+  const { result } = renderHook(() => useTerminalAutoCopy("web"));
+  expect(result.current).toBe(false);
+
+  act(() => {
+    localStorage.setItem(key, changed);
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: changed }));
+  });
+  expect(result.current).toBe(true);
+
+  vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
+    throw new Error("Storage is unavailable");
+  });
+  await act(async () => {
+    expect(await saveTerminalAutoCopy("web", false)).toBe("unavailable");
+  });
+  expect(result.current).toBe(true);
+  expect(localStorage.getItem(key)).toBe(changed);
 });
