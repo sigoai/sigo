@@ -9,7 +9,10 @@ import {
   useRefreshAccountSession,
 } from "@sigo/accounts/headless";
 import { CloudRequestError } from "@sigo/cloud-environments/client";
-import { createCloudEnvironmentRequestSchema } from "@sigo/cloud-environments/contract";
+import {
+  createCloudEnvironmentRequestSchema,
+  type CreateCloudEnvironmentRequest,
+} from "@sigo/cloud-environments/contract";
 import {
   cloudEnvironmentStatusQueryOptions,
   cloudUsageQueryOptions,
@@ -302,12 +305,12 @@ describe("Account, Access, and Cloud query policy", () => {
       resetsAt: "2027-01-01",
       environments: [],
     };
+    const provisions: CreateCloudEnvironmentRequest[] = [];
     const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (!(input instanceof URL)) throw new Error("Expected a Cloud Service URL.");
       if (init?.method === "POST") {
         if (typeof init.body !== "string") throw new Error("Expected a Cloud provision request.");
-        const request = createCloudEnvironmentRequestSchema.parse(JSON.parse(init.body));
-        expect(request).toEqual({ environmentId: cloudId, name: "Cloud environment" });
+        provisions.push(createCloudEnvironmentRequestSchema.parse(JSON.parse(init.body)));
       }
       return Response.json(input.pathname === "/v1/cloud/usage" ? stubUsage : stubStatus);
     });
@@ -334,6 +337,7 @@ describe("Account, Access, and Cloud query policy", () => {
       { wrapper: queryWrapper(client) },
     );
     await act(() => result.current.mutateAsync({}));
+    expect(provisions).toEqual([{ environmentId: cloudId, name: "Cloud environment" }]);
     await client.fetchQuery(first);
     await client.fetchQuery(second);
     await client.fetchQuery(status);
