@@ -47,7 +47,7 @@ export function createWebRoutineTransport(client: EnvironmentClient): RoutineApi
 }
 
 /** Query and mutations for a Bot's standing Routines (`Triggers and automations`). */
-export function useBotRoutines(environmentId: string, botId: string) {
+export function useBotRoutines(environmentId: string, botId: string, enabled = true) {
   const workbench = useWorkbench();
   const queryClient = useQueryClient();
   const client = computerClient(workbench, environmentId);
@@ -56,6 +56,7 @@ export function useBotRoutines(environmentId: string, botId: string) {
 
   const query = useQuery({
     queryKey,
+    enabled,
     queryFn: ({ signal }) => listRoutines(transport, { botId }, signal),
   });
 
