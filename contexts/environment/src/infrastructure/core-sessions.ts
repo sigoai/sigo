@@ -106,6 +106,18 @@ export interface CoreObservationRoute extends CoreAttachedInstance {
   machine?: { hostCoreId: string; name: string };
 }
 
+/** Attach options shared by Observing and active channels: replayed history and the route the attached instance reports. */
+function attachOptions(
+  options: { history?: number } | undefined,
+  onRoute: ((route: CoreObservationRoute) => void) | undefined,
+  route: Omit<CoreObservationRoute, keyof CoreAttachedInstance>,
+): { history?: number; onInstance?: (instance: CoreAttachedInstance) => void } {
+  return {
+    ...(options?.history && { history: options.history }),
+    ...(onRoute && { onInstance: (instance) => onRoute({ ...instance, ...route }) }),
+  };
+}
+
 /** Session entrypoint for a reachable core: directory snapshot, documents, Observing attach, and Take control. */
 export interface CoreSession {
   readonly coreId: string;
@@ -855,10 +867,7 @@ function localSession(
     ) =>
       observeWithStreamPool(path, coreId, address, signal, acquireStreamSession, {
         ...(rpcSession && { session: rpcSession }),
-        ...(options?.history && { history: options.history }),
-        ...(onRoute && {
-          onInstance: (instance) => onRoute({ ...instance, socket: path, coreId, address }),
-        }),
+        ...attachOptions(options, onRoute, { socket: path, coreId, address }),
       }),
     terminal(address: string, signal: AbortSignal) {
       return withCoreSession(path, coreId, rpcSession, signal, (session) =>
@@ -891,12 +900,15 @@ function localSession(
       );
     },
     openActive: (address, grid, signal, onRoute, options) =>
-      openActiveWithStreamPool(path, coreId, address, grid, signal, acquireStreamSession, {
-        ...(options?.history && { history: options.history }),
-        ...(onRoute && {
-          onInstance: (instance) => onRoute({ ...instance, socket: path, coreId, address }),
-        }),
-      }),
+      openActiveWithStreamPool(
+        path,
+        coreId,
+        address,
+        grid,
+        signal,
+        acquireStreamSession,
+        attachOptions(options, onRoute, { socket: path, coreId, address }),
+      ),
     input(address, input, signal) {
       return withCoreSession(path, coreId, rpcSession, signal, (session) =>
         sendSessionInput(session, address, input, signal),
@@ -922,6 +934,12 @@ function machineSession(
 ): CoreSession {
   const prefix = `${machine.name}/`;
   const address = (terminal: string) => `${prefix}${terminal}`;
+  const machineRoute = (terminal: string) => ({
+    socket: path,
+    coreId: machine.id,
+    address: terminal,
+    machine: { hostCoreId: localCoreId, name: machine.name },
+  });
   const identityMismatch =
     machineStatus?.state === "identity_mismatch" || machine.state === "identity_mismatch";
   const assertIdentity = () => {
@@ -1009,17 +1027,7 @@ function machineSession(
         acquireStreamSession,
         {
           ...(rpcSession && { session: rpcSession }),
-          ...(options?.history && { history: options.history }),
-          ...(onRoute && {
-            onInstance: (instance) =>
-              onRoute({
-                ...instance,
-                socket: path,
-                coreId: machine.id,
-                address: terminal,
-                machine: { hostCoreId: localCoreId, name: machine.name },
-              }),
-          }),
+          ...attachOptions(options, onRoute, machineRoute(terminal)),
         },
       );
     },
@@ -1065,19 +1073,7 @@ function machineSession(
         grid,
         signal,
         acquireStreamSession,
-        {
-          ...(options?.history && { history: options.history }),
-          ...(onRoute && {
-            onInstance: (instance) =>
-              onRoute({
-                ...instance,
-                socket: path,
-                coreId: machine.id,
-                address: terminal,
-                machine: { hostCoreId: localCoreId, name: machine.name },
-              }),
-          }),
-        },
+        attachOptions(options, onRoute, machineRoute(terminal)),
       );
     },
     async input(terminal, input, signal) {

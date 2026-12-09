@@ -1,5 +1,5 @@
 import { DeviceTrustRevoked } from "@sigo/access/server";
-import type { CoreObservationRoute, CoreSessions } from "@sigo/environment/server";
+import type { CoreObservationRoute } from "@sigo/environment/server";
 import {
   decodeTerminalRecords,
   encodeTerminalRecord,
@@ -55,8 +55,6 @@ export interface RecordTransport {
 }
 
 export interface TerminalDataChannelOptions {
-  coreSessions: CoreSessions;
-  environmentId: string;
   terminalControl: TerminalControl;
   /** Companion is stopping: channels ending now report `shutdown` instead of core change. */
   shuttingDown?: () => boolean;

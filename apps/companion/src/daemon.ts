@@ -901,8 +901,6 @@ async function runCompanion(
   const reruns = new TerminalReruns(coreSessions, environmentId);
   // Terminal data channels (SIGO-284, ADR-0028): binary WebSocket on local listener multiplexing multiple Terminals.
   const dataChannels = new TerminalDataChannels({
-    coreSessions,
-    environmentId,
     terminalControl,
     shuttingDown: () => shutdown.signal.aborted,
   });

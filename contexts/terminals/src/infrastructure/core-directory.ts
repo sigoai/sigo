@@ -257,11 +257,17 @@ export async function* observeTerminal(
     yield event;
   }
   if (!attached) throw new TerminalUnavailable();
+  await throwIfStillLive(core, reference.address, signal);
+}
+
+/**
+ * A channel ended without the terminal finishing (closed on the core side, SIGO-262): if still live, report stream loss so the pane shows
+ * disconnect/reconnect rather than "terminal link invalid".
+ */
+async function throwIfStillLive(core: CoreSession, address: string, signal: AbortSignal) {
   if (signal.aborted) return;
-  // Stream ended without the terminal finishing (observation channel closed on the core side, SIGO-262): if still live, report stream loss
-  // so the pane shows disconnect/reconnect rather than "terminal link invalid".
   const facts = liveTerminalStateSchema.safeParse(
-    await core.terminal(reference.address, signal).catch(() => undefined),
+    await core.terminal(address, signal).catch(() => undefined),
   );
   if (facts.success && facts.data.state === "live") throw new TerminalStreamLost();
 }
@@ -290,11 +296,7 @@ export async function openActiveTerminal(
   );
   async function* events(): ReturnType<CoreSession["observe"]> {
     yield* opened.events;
-    if (signal.aborted) return;
-    const facts = liveTerminalStateSchema.safeParse(
-      await core.terminal(reference.address, signal).catch(() => undefined),
-    );
-    if (facts.success && facts.data.state === "live") throw new TerminalStreamLost();
+    await throwIfStillLive(core, reference.address, signal);
   }
   return { send: opened.send, events: events() };
 }

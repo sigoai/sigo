@@ -193,8 +193,6 @@ function fakeCore(
     },
     release: (address: string) => releases.get(address)?.(),
     channels: new TerminalDataChannels({
-      coreSessions,
-      environmentId: ENVIRONMENT,
       terminalControl,
       ...(openImageLanding && { openImageLanding }),
     }),
@@ -1307,8 +1305,6 @@ function pushCore(addresses: readonly string[]) {
       for (const sub of subscribers.get(address) ?? []) sub.wake?.();
     },
     channels: new TerminalDataChannels({
-      coreSessions,
-      environmentId: ENVIRONMENT,
       terminalControl,
     }),
   };
@@ -1838,8 +1834,6 @@ test("skips background presize attach and terminal.get RPC when terminal is alre
   });
   const terminalControl = new TerminalControl(coreSessions, ENVIRONMENT);
   const channels = new TerminalDataChannels({
-    coreSessions,
-    environmentId: ENVIRONMENT,
     terminalControl,
   });
   const client = peer();

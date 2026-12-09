@@ -24,8 +24,6 @@ import {
   type TerminalStreamsOptions,
 } from "./terminal-streams.ts";
 
-type ActiveViewer = TerminalStreamLease;
-
 interface Observer {
   reference: TerminalReference;
   session: string;
@@ -42,7 +40,7 @@ interface ControlLease {
   holder: ControlHolder;
   receipt: string;
   controller: AbortController;
-  active?: ActiveViewer;
+  active?: TerminalStreamLease;
   suspended?: boolean;
 }
 
@@ -439,7 +437,7 @@ export class TerminalControl {
   #send(
     session: string,
     reference: ControlVersion & ControlReceipt,
-    command: Parameters<ActiveViewer["send"]>[0],
+    command: Parameters<TerminalStreamLease["send"]>[0],
   ): "accepted" | "conflict" | "unavailable" | "unknown" {
     const held = this.#heldLease(session, reference);
     if (!held) return "conflict";
