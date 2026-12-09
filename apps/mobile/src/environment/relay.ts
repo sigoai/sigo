@@ -11,7 +11,7 @@ import {
 
 import { accountApi } from "../account/account-api.ts";
 import { readServiceRelay } from "../account/service-relay.ts";
-import { mobileAccess } from "../security/access-scopes.ts";
+import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import type { EnvironmentConnection } from "./connection.ts";
 import { loadOrCreateDevice } from "./device-key.ts";
 import { mobileDeviceLabel } from "./device-label.ts";
@@ -165,6 +165,21 @@ export function relayConnectionFor(service: URL, environmentId: string): Environ
     connections.set(key, connection);
   }
   return connection;
+}
+
+/** A user-requested reconnect verifies the restored device before reopening cached access. */
+export async function reconnectMobileEnvironment(service: URL, environmentId: string) {
+  const current = relayConnectionFor(service, environmentId);
+  const signal = AbortSignal.timeout(10_000);
+  if (!current.access?.signal.aborted) {
+    await current.join(signal);
+    return;
+  }
+  const verification = relayConnection(service, environmentId, undefined, true);
+  await verification.join(signal);
+  verification.access?.signal.throwIfAborted();
+  await authorizeMobileEnvironment({ origin: service.origin, environmentId });
+  verification.access?.signal.throwIfAborted();
 }
 
 /**

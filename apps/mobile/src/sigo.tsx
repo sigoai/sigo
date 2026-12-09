@@ -46,7 +46,7 @@ import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
-import { relayConnectionFor } from "./environment/relay.ts";
+import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
 import type { HomeTab } from "./home-tabs.tsx";
 import { useNow, type InboxVerification, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { folderName, terminalPlace } from "./inbox/inbox-view.ts";
@@ -126,6 +126,27 @@ function TerminalScreen({
   const latestPaste = useRef<TerminalClipboardOperation | undefined>(undefined);
   const folder = folderName(projection.terminal?.cwd ?? null);
   const [pasteNotice, setPasteNotice] = useState("");
+  const accessSignal = environment.access?.signal;
+  useEffect(() => {
+    const forgetDraft = () => {
+      setDraft("");
+      setReplyUnconfirmed(false);
+      setPasteNotice("");
+      latestPaste.current = undefined;
+    };
+    accessSignal?.addEventListener("abort", forgetDraft, { once: true });
+    return () => accessSignal?.removeEventListener("abort", forgetDraft);
+  }, [accessSignal]);
+
+  async function reconnectRefused() {
+    try {
+      await reconnectMobileEnvironment(link.service, link.environmentId);
+      setRefusal(undefined);
+      setAttempt((current) => current + 1);
+    } catch (error) {
+      if (error instanceof AccessRefused) setRefusal(error.reason);
+    }
+  }
 
   const accessRefusal = refusal ?? projection.state.refusal;
   if (accessRefusal)
@@ -146,14 +167,7 @@ function TerminalScreen({
               {pasteNotice}
             </Callout>
           )}
-          <Button
-            variant="ghost"
-            onPress={() => {
-              setRefusal(undefined);
-              projection.retry();
-              setAttempt((current) => current + 1);
-            }}
-          >
+          <Button variant="ghost" onPress={() => void reconnectRefused()}>
             Reconnect
           </Button>
         </FormScrollView>

@@ -77,19 +77,27 @@ export function getRouter() {
   }
   if (desktop) {
     let revision = 0;
+    const hostAccountKey = hostAccountQueryOptions().queryKey;
     desktop.onAccountChange((endedOrigin) => {
       const version = ++revision;
       const erased = endedOrigin ? clearWebService(endedOrigin) : Promise.resolve();
+      if (endedOrigin) {
+        void queryClient.cancelQueries({ queryKey: hostAccountKey, exact: true });
+        queryClient.setQueryData(hostAccountKey, { kind: "unavailable" });
+      }
       void desktop
         .account()
         .then(async (raw) => {
-          await erased;
           if (version !== revision) return;
           const account = desktopAccountSchema.parse(raw);
           const service = readDesktopService(desktop);
-          if (account.kind === "signed_in" && service) await authorizeWebService(service.origin);
+          if (account.kind === "signed_in" && service) {
+            await erased;
+            if (version !== revision) return;
+            await authorizeWebService(service.origin);
+          }
           if (version !== revision) return;
-          queryClient.setQueryData(hostAccountQueryOptions().queryKey, account);
+          queryClient.setQueryData(hostAccountKey, account);
           if (service)
             void queryClient.invalidateQueries({
               queryKey: accountQueryKeys.scope(service.origin),

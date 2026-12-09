@@ -1,3 +1,4 @@
+import { AccessRefused } from "@sigo/access/client";
 import { resetBotClientState } from "@sigo/bots/headless";
 import {
   clearAccessQueries,
@@ -98,7 +99,7 @@ export function restoreMobileAccessFences(): void {
       const cleanup =
         scope.data.kind === "service"
           ? mobileAccess.clearService(scope.data.origin)
-          : mobileAccess.clearEnvironment(scope.data);
+          : mobileAccess.clearEnvironment(scope.data, new AccessRefused("grant_rejected"));
       void cleanup.catch(() => undefined);
     }
   } catch {

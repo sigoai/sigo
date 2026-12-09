@@ -109,7 +109,8 @@ export function sessionConnection(options: SessionConnectionOptions): Environmen
       try {
         await keeper.join(signalFor(signal), stale);
       } catch (error) {
-        if (access && error instanceof AccessRefused) void clearMobileEnvironment(access, error);
+        if (access?.scope.environmentId && error instanceof AccessRefused)
+          void clearMobileEnvironment(access, error);
         throw error;
       }
     },

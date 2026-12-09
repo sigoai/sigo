@@ -30,6 +30,7 @@ interface ScopeGeneration {
 interface ClosedScope {
   readonly scope: AccessScopeCleanup;
   readonly drained: Promise<unknown>;
+  readonly reason: unknown;
   pending: Promise<void> | undefined;
   erased: boolean;
 }
@@ -53,7 +54,8 @@ export function createAccessScopeCoordinator(erase: (scope: AccessScopeCleanup) 
     const current = generations.get(key);
     if (current) return current;
     const controller = new AbortController();
-    if (closed(scope)) controller.abort();
+    const retired = closedServices.get(scope.origin) ?? closedEnvironments.get(key);
+    if (retired) controller.abort(retired.reason);
     const created: ScopeGeneration = {
       lease: { scope, signal: controller.signal },
       controller,
@@ -102,7 +104,7 @@ export function createAccessScopeCoordinator(erase: (scope: AccessScopeCleanup) 
       ...affected.flatMap((current) => [...current.writes]),
       ...overlapping.map((entry) => entry?.drained),
     ]);
-    const entry: ClosedScope = { scope, drained, pending: undefined, erased: false };
+    const entry: ClosedScope = { scope, drained, reason, pending: undefined, erased: false };
     entries.set(key, entry);
     for (const { controller } of affected) controller.abort(reason);
     const failures: unknown[] = [];
