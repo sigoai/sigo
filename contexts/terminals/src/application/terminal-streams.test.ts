@@ -360,3 +360,164 @@ describe("TerminalStreams single underlying stream", () => {
     expect(sizeListeners.size).toBe(0);
   });
 });
+
+// A fake PTY that fans the same numbered ticker out to every attached channel, each channel with its own latency, the way
+// core and Companion deliver one PTY's output over several `terminal.attach` channels. Snapshots describe the ticker
+// position at attach, so an observer's stream is byte-exact exactly when it reads `SNAP@n;` followed by every line after n.
+const RIS = "\x1bc";
+
+function tickerCore(
+  latencyOf: (id: number, mode: "observe" | "active") => number,
+  snapshotDelayMs = 0,
+) {
+  let count = 0;
+  let nextId = 0;
+  const channels = new Set<{
+    latency: number;
+    push: (event: TerminalStreamEvent, delay: number) => void;
+  }>();
+  const open = (mode: "observe" | "active", signal: AbortSignal) => {
+    nextId += 1;
+    const latency = latencyOf(nextId, mode);
+    const queue: TerminalStreamEvent[] = [];
+    let wake: (() => void) | undefined;
+    const channel = {
+      latency,
+      push(event: TerminalStreamEvent, delay: number) {
+        setTimeout(() => {
+          queue.push(event);
+          wake?.();
+        }, delay);
+      },
+    };
+    if (mode === "observe") channel.push({ kind: "resize", cols: 200, rows: 120 }, latency);
+    channel.push(text(`\x18SNAP@${count};`), latency + (mode === "active" ? snapshotDelayMs : 0));
+    channels.add(channel);
+    signal.addEventListener("abort", () => {
+      channels.delete(channel);
+      wake?.();
+    });
+    return (async function* events() {
+      while (!signal.aborted) {
+        const next = queue.shift();
+        if (next) yield next;
+        else await new Promise<void>((resolve) => (wake = resolve));
+      }
+    })();
+  };
+  const opener: TerminalChannelOpener = {
+    observe: (_reference, signal) => open("observe", signal),
+    active: async (_reference, _grid, signal) => ({
+      send: () => true,
+      events: open("active", signal),
+    }),
+  };
+  const tick = () => {
+    count += 1;
+    const line = text(`#${String(count).padStart(6, "0")}\n`);
+    for (const channel of channels) channel.push(line, channel.latency);
+  };
+  return { opener, tick, count: () => count, channels };
+}
+
+/** Assert an observer saw one snapshot followed by every ticker line after it, in order, once. */
+function expectExactTicker(received: string[], last: number) {
+  const all = received.join("");
+  const prefix = "\x18SNAP@";
+  expect(all.startsWith(prefix)).toBe(true);
+  const header = all.slice(prefix.length, all.indexOf(";"));
+  const from = Number(header);
+  expect(Number.isInteger(from)).toBe(true);
+  const rest = all.slice(prefix.length + header.length + 1);
+  expect(rest.includes("SNAP")).toBe(false);
+  expect(rest.includes(RIS)).toBe(false);
+  const expected = Array.from(
+    { length: last - from },
+    (_, index) => `#${String(from + index + 1).padStart(6, "0")}\n`,
+  );
+  expect(rest).toBe(expected.join(""));
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+describe("TerminalStreams byte-exact cutover", () => {
+  test("a numbered ticker streams through lease changes under continuous output with nothing lost or repeated", async () => {
+    // Channel latencies differ so the channel being left is sometimes ahead of and sometimes behind its successor.
+    const latencies = [0, 6, 1, 9, 3, 7, 2];
+    const core = tickerCore((id) => latencies[id % latencies.length] ?? 0, 12);
+    const streams = new TerminalStreams(core.opener);
+    const timer = setInterval(() => {
+      for (let line = 0; line < 4; line += 1) core.tick();
+    }, 1);
+    try {
+      const desktop = observe(streams, 2_000);
+      const phone = observe(streams);
+      await sleep(80);
+      const late = observe(streams, 10_000);
+      await sleep(80);
+      const presize = new AbortController();
+      await streams.acquire(REFERENCE, { cols: 100, rows: 30 }, presize.signal);
+      await sleep(150);
+      const take = new AbortController();
+      await streams.acquire(REFERENCE, { cols: 60, rows: 20 }, take.signal);
+      presize.abort();
+      await sleep(150);
+      take.abort();
+      await sleep(150);
+      clearInterval(timer);
+      await expect.poll(() => streams.channelCount(REFERENCE), { timeout: 3_000 }).toBe(1);
+      await sleep(60);
+      for (const watcher of [desktop, phone, late])
+        expectExactTicker(watcher.received, core.count());
+      expect(streams.resyncs).toBe(0);
+      for (const watcher of [desktop, phone, late]) watcher.controller.abort();
+    } finally {
+      clearInterval(timer);
+    }
+  });
+
+  test("a lease taken on a long-lived observe channel never leaks the active channel's late snapshot", async () => {
+    const core = tickerCore(() => 0, 40);
+    const streams = new TerminalStreams(core.opener, { maxHandoffMs: 50 });
+    const watcher = observe(streams);
+    core.tick();
+    await sleep(120);
+    const lease = new AbortController();
+    await streams.acquire(REFERENCE, GRID_80, lease.signal);
+    await expect.poll(() => streams.channelCount(REFERENCE), { timeout: 2_000 }).toBe(1);
+    core.tick();
+    await sleep(40);
+    expectExactTicker(watcher.received, core.count());
+    lease.abort();
+    watcher.controller.abort();
+  });
+
+  test("a lagging observer is resynced through its own snapshot without stalling the others", async () => {
+    const core = tickerCore(() => 0);
+    const streams = new TerminalStreams(core.opener, { observerHighWaterBytes: 1_024 });
+    const fast = observe(streams);
+    const slowController = new AbortController();
+    const slow = streams.observe(REFERENCE, slowController.signal);
+    const first = await slow.next();
+    expect(first.value).toEqual({ kind: "resize", cols: 200, rows: 120 });
+    for (let line = 0; line < 400; line += 1) core.tick();
+    // The fast observer keeps up although the slow one stopped reading.
+    await expect.poll(() => fast.received.join("").endsWith("#000400\n")).toBe(true);
+    let slowText = "";
+    const reading = (async () => {
+      for (;;) {
+        const { value, done } = await slow.next();
+        if (done) return;
+        if (value.kind === "data") slowText += new TextDecoder().decode(value.data);
+      }
+    })();
+    await expect.poll(() => slowText.includes(`${RIS}\x18SNAP@400;`)).toBe(true);
+    core.tick();
+    await expect.poll(() => slowText.endsWith("#000401\n")).toBe(true);
+    expect(streams.resyncs).toBe(1);
+    expectExactTicker(fast.received, core.count());
+    slowController.abort();
+    fast.controller.abort();
+    await reading;
+  });
+});

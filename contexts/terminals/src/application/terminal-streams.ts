@@ -6,6 +6,7 @@ import {
   openActiveTerminal,
   TerminalUnavailable,
 } from "../infrastructure/core-directory.ts";
+import { align, ByteLog, sameBytes, type Alignment } from "./stream-splice.ts";
 
 // Single underlying `herdr-core` stream per terminal (ADR-0047 decision 8). Every observer of a terminal reads one
 // `terminal.attach` channel: `observe: true` while no lease is held, one `observe: false` channel sized to the lease
@@ -13,10 +14,17 @@ import {
 // resizes, automatic answers, and facts go up the same channel.
 //
 // Cutover is make-before-break: the next channel attaches before the previous one closes, so the PTY never falls back
-// to core's unheld 200x120 grid in between. Observers already reading the previous channel keep reading it until both
-// channels have been quiet (all frames pulled, credit returned, nothing new for `quietMs`); at that point both have
-// delivered the same PTY output, so moving them over loses and repeats nothing. Observers joining an already started
-// channel need their own snapshot (and history), so they get a fresh channel that the others then cut over to.
+// to core's unheld 200x120 grid in between. Observers already reading the previous channel keep reading it until the
+// two channels are spliced byte-exactly: a channel's attach snapshot is never delivered to observers that already have
+// a screen, and the splice point is either the end of both channels once both went quiet (`quietMs` with nothing new,
+// so core fanned the same output to both) or, under continuous output, a content alignment of their recent bytes (see
+// `stream-splice.ts`). When no alignment is found within `maxHandoffMs`, observers are resynced explicitly: a terminal
+// reset followed by the new channel's snapshot and everything after it. Observers joining an already started channel
+// need their own snapshot (and history), so they get a fresh channel that is then spliced onto the shared one.
+//
+// Backpressure is per observer: a channel is always pulled, so a slow observer never holds credit for the others. An
+// observer that queues more than the high-water mark stops receiving, and once it has drained it is resynced through
+// its own snapshot channel like a late joiner.
 
 /** Screen output or a PTY grid change seen by an observer. */
 export type TerminalStreamEvent =
@@ -97,8 +105,10 @@ export interface TerminalStreamLease {
 export interface TerminalStreamsOptions {
   /** Quiet window after which two channels are known to have delivered the same output. */
   quietMs?: number;
-  /** Upper bound on a cutover during continuous output; observers are then moved over regardless. */
+  /** Upper bound on a cutover that cannot be aligned; observers are then resynced (reset plus snapshot). */
   maxHandoffMs?: number;
+  /** Bytes an observer may have queued before it stops receiving and is later resynced. */
+  observerHighWaterBytes?: number;
 }
 
 /** Quiet window: covers core's fan-out to sibling channels and one event-loop turn of credit return. */
@@ -106,8 +116,12 @@ const QUIET_MS = 30;
 const MAX_HANDOFF_MS = 2_000;
 /** Core `size` events for grids a lease sent this recently are echoes of its own resizes. */
 const OWN_SIZE_ECHO_MS = 2_000;
-/** Pause pulling from a channel (and so returning credit to core) while any observer has this much queued. */
+/** An observer with this much queued stops receiving and is resynced once drained. */
 const OBSERVER_HIGH_WATER_BYTES = 256 * 1024;
+/** Recent bytes kept per channel while a cutover is pending, to align channels by content. */
+const SPLICE_LOG_BYTES = 256 * 1024;
+/** Full terminal reset (RIS) sent ahead of a resync snapshot. */
+const RESET: TerminalStreamEvent = { kind: "data", data: new Uint8Array([0x1b, 0x63]) };
 
 interface Lease {
   grid: TerminalGrid;
@@ -129,14 +143,19 @@ interface Channel {
   grid?: TerminalGrid;
   route?: CoreObservationRoute;
   attached: boolean;
+  /** Set on the first event (the attach snapshot), never on attach alone. */
   started: boolean;
-  blocked: boolean;
+  startedAt: number;
   lastEventAt: number;
-  drained?: () => void;
+  /** Data bytes received so far; positions in `log` count from the channel's first byte. */
+  received: number;
+  /** Recent bytes, kept only while the stream has more than one channel. */
+  log?: ByteLog;
   readonly waiters: { resolve: () => void; reject: (error: unknown) => void }[];
 }
 
 interface Subscriber {
+  readonly stream: Stream | undefined;
   readonly history: number | undefined;
   readonly onRoute: ((route: CoreObservationRoute) => void) | undefined;
   readonly queue: TerminalStreamEvent[];
@@ -145,6 +164,10 @@ interface Subscriber {
   grid?: TerminalGrid;
   route?: CoreObservationRoute;
   received: boolean;
+  /** Queued past the high-water mark: receives nothing until drained, then resyncs. */
+  lagging: boolean;
+  /** Bytes this observer already has that its channel has yet to deliver (it was spliced on ahead). */
+  skip?: Uint8Array;
   ended: boolean;
   error?: unknown;
   wake?: () => void;
@@ -176,6 +199,8 @@ export class TerminalStreams {
   readonly #opener: TerminalChannelOpener;
   readonly #quietMs: number;
   readonly #maxHandoffMs: number;
+  readonly #highWaterBytes: number;
+  #resyncs = 0;
   readonly #streams = new Map<string, Stream>();
   #unwatchSizes: (() => void) | undefined;
 
@@ -183,6 +208,12 @@ export class TerminalStreams {
     this.#opener = opener;
     this.#quietMs = options.quietMs ?? QUIET_MS;
     this.#maxHandoffMs = options.maxHandoffMs ?? MAX_HANDOFF_MS;
+    this.#highWaterBytes = options.observerHighWaterBytes ?? OBSERVER_HIGH_WATER_BYTES;
+  }
+
+  /** Observers resynced (reset plus snapshot) because they lagged or a cutover could not be aligned. */
+  get resyncs(): number {
+    return this.#resyncs;
   }
 
   /** Underlying core channels currently open for this terminal (diagnostics and tests). */
@@ -201,17 +232,18 @@ export class TerminalStreams {
     onRoute?: (route: CoreObservationRoute) => void,
     options: { history?: number } = {},
   ): AsyncGenerator<TerminalStreamEvent> {
+    const stream = signal.aborted ? undefined : this.#stream(reference);
     const subscriber: Subscriber = {
+      stream,
       history: options.history,
       onRoute,
       queue: [],
       queuedBytes: 0,
       received: false,
-      ended: false,
+      lagging: false,
+      ended: !stream,
     };
-    if (signal.aborted) subscriber.ended = true;
-    else {
-      const stream = this.#stream(reference);
+    if (stream) {
       stream.subscribers.add(subscriber);
       signal.addEventListener("abort", () => this.#unsubscribe(stream, subscriber), {
         once: true,
@@ -316,7 +348,6 @@ export class TerminalStreams {
     if (!stream.subscribers.delete(subscriber)) return;
     subscriber.channel?.subscribers.delete(subscriber);
     this.#end(subscriber);
-    subscriber.channel?.drained?.();
     this.#reconcile(stream);
   }
 
@@ -353,13 +384,15 @@ export class TerminalStreams {
       openedAt: performance.now(),
       attached: false,
       started: false,
-      blocked: false,
+      startedAt: 0,
       lastEventAt: performance.now(),
+      received: 0,
       waiters: [],
     };
     if (beforeTarget && stream.channels.length)
       stream.channels.splice(stream.channels.length - 1, 0, channel);
     else stream.channels.push(channel);
+    this.#syncLogs(stream);
     void this.#pump(stream, channel);
     return channel;
   }
@@ -399,14 +432,25 @@ export class TerminalStreams {
       for await (const event of events) {
         if (signal.aborted) break;
         if (!channel.attached) this.#markAttached(stream, channel);
-        channel.started = true;
-        channel.lastEventAt = performance.now();
-        if (event.kind === "resize") channel.grid = { cols: event.cols, rows: event.rows };
-        for (const subscriber of channel.subscribers) this.#deliver(subscriber, event);
+        const now = performance.now();
+        if (!channel.started) {
+          channel.started = true;
+          channel.startedAt = now;
+        }
+        channel.lastEventAt = now;
+        if (event.kind === "resize") {
+          channel.grid = { cols: event.cols, rows: event.rows };
+          for (const subscriber of channel.subscribers) this.#deliver(subscriber, event);
+        } else {
+          channel.received += event.data.byteLength;
+          channel.log?.append(event.data);
+          for (const subscriber of Array.from(channel.subscribers))
+            this.#deliverData(stream, subscriber, event.data);
+        }
         this.#scheduleCutover(stream);
-        await this.#gate(channel);
       }
-      if (!channel.started && !signal.aborted) failure = new TerminalUnavailable();
+      if (channel.mode === "observe" && !channel.started && !signal.aborted)
+        failure = new TerminalUnavailable();
     } catch (error) {
       failure = error;
     }
@@ -416,8 +460,6 @@ export class TerminalStreams {
   #markAttached(stream: Stream, channel: Channel) {
     channel.attached = true;
     if (channel.mode === "active") {
-      channel.started = true;
-      channel.lastEventAt = performance.now();
       const owner = channel.owner;
       if (owner && !sameGrid(owner.grid, channel.grid)) {
         if (channel.send?.({ kind: "resize", ...owner.grid })) channel.grid = owner.grid;
@@ -428,21 +470,6 @@ export class TerminalStreams {
     }
     for (const { resolve } of channel.waiters.splice(0)) resolve();
     this.#scheduleCutover(stream);
-  }
-
-  /** Wait while any observer of this channel is backed up; pulling the next frame returns credit to core. */
-  async #gate(channel: Channel) {
-    while (
-      !channel.controller.signal.aborted &&
-      [...channel.subscribers].some(
-        (subscriber) => subscriber.queuedBytes > OBSERVER_HIGH_WATER_BYTES,
-      )
-    ) {
-      channel.blocked = true;
-      await new Promise<void>((resolve) => (channel.drained = resolve));
-      delete channel.drained;
-    }
-    channel.blocked = false;
   }
 
   #channelEnded(stream: Stream, channel: Channel, failure: unknown) {
@@ -474,8 +501,9 @@ export class TerminalStreams {
       return;
     }
     if (target && index < stream.channels.length) {
-      // A channel being cut over ended on its own: its observers move to the target now.
-      for (const subscriber of channel.subscribers) this.#assign(subscriber, target);
+      // A channel being cut over ended on its own: its observers cannot be aligned any more, so they resync.
+      for (const subscriber of Array.from(channel.subscribers)) this.#resync(stream, subscriber);
+      this.#syncLogs(stream);
       return;
     }
     // The target ended: the terminal finished or its stream is gone for every observer.
@@ -501,40 +529,105 @@ export class TerminalStreams {
     }
   }
 
-  /** Move observers from older channels to the target once both have gone quiet, then close the older ones. */
+  /** Check pending cutovers periodically while the stream has more than one channel. */
   #scheduleCutover(stream: Stream) {
-    if (stream.timer) clearTimeout(stream.timer);
-    delete stream.timer;
+    // Channels nobody reads any more close as soon as the target is attached (make-before-break).
+    if (stream.channels.at(-1)?.attached)
+      for (const channel of stream.channels.slice(0, -1))
+        if (!channel.subscribers.size) this.#retire(stream, channel);
+    if (stream.timer || stream.channels.length < 2) return;
+    stream.timer = setTimeout(() => {
+      delete stream.timer;
+      this.#cutover(stream);
+    }, this.#quietMs + 1);
+  }
+
+  /** Splice observers of older channels onto the target, then close the older channels. */
+  #cutover(stream: Stream) {
     const target = stream.channels.at(-1);
     if (!target?.attached || stream.channels.length < 2) return;
     const now = performance.now();
-    let wait = Infinity;
     for (const channel of stream.channels.slice(0, -1)) {
       if (!channel.subscribers.size) {
         this.#retire(stream, channel);
         continue;
       }
-      const quietAt = Math.max(channel.lastEventAt, target.lastEventAt) + this.#quietMs;
-      const forcedAt = channel.openedAt + this.#maxHandoffMs;
-      const ready = target.started && channel.started;
-      const quiet = ready && !target.blocked && !channel.blocked && now >= quietAt;
-      if (quiet || (ready && now >= forcedAt)) {
-        for (const subscriber of channel.subscribers) this.#assign(subscriber, target);
-        this.#retire(stream, channel);
+      // Both snapshots must have arrived: a target's snapshot is never delivered to observers moved onto it.
+      if (!target.started || !channel.started) continue;
+      const skipping = [...channel.subscribers].some((subscriber) => subscriber.skip);
+      const alignment = skipping ? undefined : this.#alignment(channel, target, now);
+      if (alignment) {
+        this.#splice(stream, channel, target, alignment);
         continue;
       }
-      wait = Math.min(wait, Math.max(0, Math.min(quietAt, forcedAt) - now));
+      if (now >= Math.max(channel.startedAt, target.startedAt) + this.#maxHandoffMs) {
+        for (const subscriber of Array.from(channel.subscribers)) this.#resync(stream, subscriber);
+        this.#retire(stream, channel);
+      }
     }
-    if (wait !== Infinity) {
-      stream.timer = setTimeout(() => this.#scheduleCutover(stream), Math.ceil(wait) + 1);
+    this.#scheduleCutover(stream);
+  }
+
+  /** Where `channel` and `target` carry the same PTY byte boundary, if known yet. */
+  #alignment(channel: Channel, target: Channel, now: number): Alignment | undefined {
+    // Both quiet: core fanned the same output to both and everything has been pulled, so their ends coincide.
+    if (now >= Math.max(channel.lastEventAt, target.lastEventAt) + this.#quietMs)
+      return { olderAt: channel.received, newerAt: target.received };
+    if (!channel.log || !target.log) return undefined;
+    const found = align(channel.log, target.log);
+    return found === "ambiguous" ? undefined : found;
+  }
+
+  /** Move `channel`'s observers onto `target` so they continue exactly where `channel` left them. */
+  #splice(stream: Stream, channel: Channel, target: Channel, { olderAt, newerAt }: Alignment) {
+    // `channel.received` (everything its observers have) is the same PTY position as `resumeAt` on the target.
+    const resumeAt = newerAt + (channel.received - olderAt);
+    const ahead =
+      resumeAt > target.received
+        ? channel.log?.bytes(olderAt + (target.received - newerAt), channel.received)
+        : undefined;
+    const behind =
+      resumeAt < target.received ? target.log?.bytes(resumeAt, target.received) : undefined;
+    for (const subscriber of Array.from(channel.subscribers)) {
+      this.#assign(subscriber, target);
+      if (subscriber.lagging) continue;
+      if (ahead) subscriber.skip = ahead;
+      if (behind) this.#deliver(subscriber, { kind: "data", data: behind });
     }
+    this.#retire(stream, channel);
+  }
+
+  /** Reset an observer's screen and give it a fresh snapshot: the target's own, or a channel of its own. */
+  #resync(stream: Stream, subscriber: Subscriber) {
+    if (subscriber.ended) return;
+    this.#resyncs += 1;
+    delete subscriber.skip;
+    this.#deliver(subscriber, RESET);
+    const target = stream.channels.at(-1);
+    if (target?.started && target.log?.start === 0 && target !== subscriber.channel) {
+      this.#assign(subscriber, target);
+      this.#deliver(subscriber, { kind: "data", data: target.log.bytes() });
+      return;
+    }
+    subscriber.channel?.subscribers.delete(subscriber);
+    delete subscriber.channel;
+    this.#join(stream, subscriber);
   }
 
   #retire(stream: Stream, channel: Channel) {
     const index = stream.channels.indexOf(channel);
     if (index >= 0) stream.channels.splice(index, 1);
     channel.controller.abort();
-    channel.drained?.();
+    this.#syncLogs(stream);
+  }
+
+  /** Keep recent bytes of every channel while a cutover is pending, and none otherwise. */
+  #syncLogs(stream: Stream) {
+    const pending = stream.channels.length > 1;
+    for (const channel of stream.channels) {
+      if (!pending) delete channel.log;
+      else channel.log ??= new ByteLog(channel.received, SPLICE_LOG_BYTES);
+    }
   }
 
   #send(stream: Stream, lease: Lease, command: TerminalStreamCommand): boolean {
@@ -591,6 +684,31 @@ export class TerminalStreams {
     subscriber.onRoute?.(route);
   }
 
+  /** Data from the subscriber's channel: drop bytes it already has, stop feeding it while it lags. */
+  #deliverData(stream: Stream, subscriber: Subscriber, data: Uint8Array) {
+    if (subscriber.lagging || subscriber.ended) return;
+    let rest = data;
+    if (subscriber.skip) {
+      const length = Math.min(subscriber.skip.byteLength, rest.byteLength);
+      if (!sameBytes(subscriber.skip.subarray(0, length), rest.subarray(0, length))) {
+        // The channels diverged after the splice: the observer's screen can no longer be trusted.
+        this.#resync(stream, subscriber);
+        return;
+      }
+      const skip = subscriber.skip.subarray(length);
+      if (skip.byteLength) subscriber.skip = skip;
+      else delete subscriber.skip;
+      rest = rest.subarray(length);
+      if (!rest.byteLength) return;
+    }
+    if (subscriber.queuedBytes + rest.byteLength > this.#highWaterBytes) {
+      subscriber.lagging = true;
+      delete subscriber.skip;
+      return;
+    }
+    this.#deliver(subscriber, { kind: "data", data: rest });
+  }
+
   #deliver(subscriber: Subscriber, event: TerminalStreamEvent) {
     if (subscriber.ended) return;
     if (event.kind === "resize") subscriber.grid = { cols: event.cols, rows: event.rows };
@@ -611,11 +729,14 @@ export class TerminalStreams {
     for (;;) {
       const next = subscriber.queue.shift();
       if (next) {
-        if (next.kind === "data") {
-          subscriber.queuedBytes -= next.data.byteLength;
-          subscriber.channel?.drained?.();
-        }
+        if (next.kind === "data") subscriber.queuedBytes -= next.data.byteLength;
         yield next;
+        continue;
+      }
+      if (subscriber.lagging && !subscriber.ended && subscriber.stream) {
+        // Drained after lagging: catch up through a fresh snapshot instead of the bytes it missed.
+        subscriber.lagging = false;
+        this.#resync(subscriber.stream, subscriber);
         continue;
       }
       if (subscriber.ended) {
