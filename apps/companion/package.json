@@ -7,14 +7,8 @@
   },
   "type": "module",
   "exports": {
-    "./daemon": {
-      "types": "./.static-exports/daemon.d.ts",
-      "default": "./dist/daemon.js"
-    },
-    "./web-assets": {
-      "types": "./.static-exports/web-assets.d.ts",
-      "default": "./dist/web-assets.js"
-    }
+    "./daemon": "./dist/daemon.js",
+    "./web-assets": "./dist/web-assets.js"
   },
   "scripts": {
     "test": "vitest run",

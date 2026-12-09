@@ -9,8 +9,9 @@
       "env": ["VITE_*", "SIGO_RELEASE_SHA"]
     },
     "build:static": {
+      "cache": false,
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tooling/check/build-static-exports.mjs"],
-      "outputs": [".static-exports/**"]
+      "outputs": ["dist/**/*.d.ts"]
     },
     "types:check": {
       "dependsOn": ["^types:check"],

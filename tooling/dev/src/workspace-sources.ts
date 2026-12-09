@@ -10,7 +10,7 @@ const TIERS = ["apps", "contexts", "packages"] as const;
 /** Repository root: this file lives under `tooling/dev/src/`. */
 export const repositoryRoot: string = resolve(import.meta.dirname, "../../..");
 
-/** Package name -> package directory and runtime export targets. */
+/** Package name -> package directory and exports (string entries only). */
 export type WorkspacePackages = ReadonlyMap<
   string,
   { directory: string; exports: Readonly<Record<string, string>> }
@@ -36,21 +36,9 @@ export function readWorkspacePackages(root: string = repositoryRoot): WorkspaceP
       const { name: packageName, exports } = manifest as { name?: unknown; exports?: unknown };
       if (typeof packageName !== "string" || !packageName.startsWith("@sigo/")) continue;
       const entries: Record<string, string> = {};
-      if (typeof exports === "object" && exports !== null) {
-        for (const [key, value] of Object.entries(exports)) {
-          if (typeof value === "string") {
-            entries[key] = value;
-          } else if (
-            value &&
-            typeof value === "object" &&
-            Object.keys(value).every(
-              (condition) => condition === "types" || condition === "default",
-            )
-          ) {
-            if (typeof value.default === "string") entries[key] = value.default;
-          }
-        }
-      }
+      if (typeof exports === "object" && exports !== null)
+        for (const [key, value] of Object.entries(exports))
+          if (typeof value === "string") entries[key] = value;
       packages.set(packageName, { directory, exports: entries });
     }
   }

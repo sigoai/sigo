@@ -11,14 +11,8 @@
     }
   },
   "exports": {
-    "./client": {
-      "types": "./.static-exports/client.d.ts",
-      "default": "./dist/client.js"
-    },
-    "./contract": {
-      "types": "./.static-exports/contract.d.ts",
-      "default": "./dist/contract.js"
-    }
+    "./client": "./dist/client.js",
+    "./contract": "./dist/contract.js"
   },
   "scripts": {
     "test": "vitest run",

@@ -1,6 +1,5 @@
 node_modules/
 dist/
-.static-exports/
 .turbo/
 playwright-report/
 test-results/

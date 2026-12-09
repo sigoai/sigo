@@ -5,42 +5,15 @@
   "description": "本地终端引擎（SIGO-283，ADR-0028）：wasm 版 libghostty-vt 跑在解析 worker 池里，按终端经 SharedArrayBuffer 暴露屏幕。React-free；engine 与 screen 只用 Web 标准 API，node 只在 Node 里用。",
   "type": "module",
   "exports": {
-    "./engine": {
-      "types": "./.static-exports/engine.d.ts",
-      "default": "./dist/engine.js"
-    },
-    "./screen": {
-      "types": "./.static-exports/screen.d.ts",
-      "default": "./dist/screen.js"
-    },
-    "./input": {
-      "types": "./.static-exports/input.d.ts",
-      "default": "./dist/input.js"
-    },
-    "./layout": {
-      "types": "./.static-exports/layout.d.ts",
-      "default": "./dist/layout.js"
-    },
-    "./modes": {
-      "types": "./.static-exports/modes.d.ts",
-      "default": "./dist/modes.js"
-    },
-    "./vt": {
-      "types": "./.static-exports/vt.d.ts",
-      "default": "./dist/vt.js"
-    },
-    "./worker": {
-      "types": "./.static-exports/worker.d.ts",
-      "default": "./dist/worker.js"
-    },
-    "./worker-entry": {
-      "types": "./.static-exports/worker-entry.d.ts",
-      "default": "./dist/worker-entry.js"
-    },
-    "./node": {
-      "types": "./.static-exports/node.d.ts",
-      "default": "./dist/node.js"
-    },
+    "./engine": "./dist/engine.js",
+    "./screen": "./dist/screen.js",
+    "./input": "./dist/input.js",
+    "./layout": "./dist/layout.js",
+    "./modes": "./dist/modes.js",
+    "./vt": "./dist/vt.js",
+    "./worker": "./dist/worker.js",
+    "./worker-entry": "./dist/worker-entry.js",
+    "./node": "./dist/node.js",
     "./ghostty-vt.wasm": "./dist/ghostty-vt.wasm"
   },
   "scripts": {
