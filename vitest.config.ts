@@ -22,6 +22,7 @@ export default defineConfig({
       "contexts/connectors/vitest.config.ts",
       "contexts/model-access/vitest.config.ts",
       "contexts/cloud-environments/vitest.config.ts",
+      "contexts/spaces/vitest.config.ts",
       "packages/brand/vitest.config.ts",
       "packages/code-view/vitest.config.ts",
       "packages/design-tokens/vitest.config.ts",

@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:2b29ddc855608001`
+- Source hash: `sha256:b0a4407b6f16ed07`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -18,14 +18,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
 | `tab` | enum | tasks / pages / designs | "tasks" |
-| `state` | enum | mine / all / empty / members / switcher / board / display / bulk | "all" |
+| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk | "all" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| tab=tasks / pages / designs, state=mine / all / empty / members / switcher / board / display / bulk, platform=desktop | desktop | not-started | 0 |
-| tab=tasks / pages / designs, state=mine / all / empty / members / switcher / board / display / bulk, platform=web | web | not-started | 0 |
+| tab=tasks / pages / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
+| tab=tasks / pages / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -41,6 +41,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=members | light | `DeskTaskList/platform-desktop__tab-tasks__state-members.light.png` |
 | platform=desktop, tab=tasks, state=switcher | dark | `DeskTaskList/platform-desktop__tab-tasks__state-switcher.dark.png` |
 | platform=desktop, tab=tasks, state=switcher | light | `DeskTaskList/platform-desktop__tab-tasks__state-switcher.light.png` |
+| platform=desktop, tab=tasks, state=switcherDeleted | dark | `DeskTaskList/platform-desktop__tab-tasks__state-switcherDeleted.dark.png` |
+| platform=desktop, tab=tasks, state=switcherDeleted | light | `DeskTaskList/platform-desktop__tab-tasks__state-switcherDeleted.light.png` |
 | platform=desktop, tab=tasks, state=board | dark | `DeskTaskList/platform-desktop__tab-tasks__state-board.dark.png` |
 | platform=desktop, tab=tasks, state=board | light | `DeskTaskList/platform-desktop__tab-tasks__state-board.light.png` |
 | platform=desktop, tab=tasks, state=display | dark | `DeskTaskList/platform-desktop__tab-tasks__state-display.dark.png` |
@@ -57,6 +59,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=pages, state=members | light | `DeskTaskList/platform-desktop__tab-pages__state-members.light.png` |
 | platform=desktop, tab=pages, state=switcher | dark | `DeskTaskList/platform-desktop__tab-pages__state-switcher.dark.png` |
 | platform=desktop, tab=pages, state=switcher | light | `DeskTaskList/platform-desktop__tab-pages__state-switcher.light.png` |
+| platform=desktop, tab=pages, state=switcherDeleted | dark | `DeskTaskList/platform-desktop__tab-pages__state-switcherDeleted.dark.png` |
+| platform=desktop, tab=pages, state=switcherDeleted | light | `DeskTaskList/platform-desktop__tab-pages__state-switcherDeleted.light.png` |
 | platform=desktop, tab=pages, state=board | dark | `DeskTaskList/platform-desktop__tab-pages__state-board.dark.png` |
 | platform=desktop, tab=pages, state=board | light | `DeskTaskList/platform-desktop__tab-pages__state-board.light.png` |
 | platform=desktop, tab=pages, state=display | dark | `DeskTaskList/platform-desktop__tab-pages__state-display.dark.png` |
@@ -73,6 +77,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=designs, state=members | light | `DeskTaskList/platform-desktop__tab-designs__state-members.light.png` |
 | platform=desktop, tab=designs, state=switcher | dark | `DeskTaskList/platform-desktop__tab-designs__state-switcher.dark.png` |
 | platform=desktop, tab=designs, state=switcher | light | `DeskTaskList/platform-desktop__tab-designs__state-switcher.light.png` |
+| platform=desktop, tab=designs, state=switcherDeleted | dark | `DeskTaskList/platform-desktop__tab-designs__state-switcherDeleted.dark.png` |
+| platform=desktop, tab=designs, state=switcherDeleted | light | `DeskTaskList/platform-desktop__tab-designs__state-switcherDeleted.light.png` |
 | platform=desktop, tab=designs, state=board | dark | `DeskTaskList/platform-desktop__tab-designs__state-board.dark.png` |
 | platform=desktop, tab=designs, state=board | light | `DeskTaskList/platform-desktop__tab-designs__state-board.light.png` |
 | platform=desktop, tab=designs, state=display | dark | `DeskTaskList/platform-desktop__tab-designs__state-display.dark.png` |
@@ -89,6 +95,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=tasks, state=members | light | `DeskTaskList/platform-web__tab-tasks__state-members.light.png` |
 | platform=web, tab=tasks, state=switcher | dark | `DeskTaskList/platform-web__tab-tasks__state-switcher.dark.png` |
 | platform=web, tab=tasks, state=switcher | light | `DeskTaskList/platform-web__tab-tasks__state-switcher.light.png` |
+| platform=web, tab=tasks, state=switcherDeleted | dark | `DeskTaskList/platform-web__tab-tasks__state-switcherDeleted.dark.png` |
+| platform=web, tab=tasks, state=switcherDeleted | light | `DeskTaskList/platform-web__tab-tasks__state-switcherDeleted.light.png` |
 | platform=web, tab=tasks, state=board | dark | `DeskTaskList/platform-web__tab-tasks__state-board.dark.png` |
 | platform=web, tab=tasks, state=board | light | `DeskTaskList/platform-web__tab-tasks__state-board.light.png` |
 | platform=web, tab=tasks, state=display | dark | `DeskTaskList/platform-web__tab-tasks__state-display.dark.png` |
@@ -105,6 +113,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=pages, state=members | light | `DeskTaskList/platform-web__tab-pages__state-members.light.png` |
 | platform=web, tab=pages, state=switcher | dark | `DeskTaskList/platform-web__tab-pages__state-switcher.dark.png` |
 | platform=web, tab=pages, state=switcher | light | `DeskTaskList/platform-web__tab-pages__state-switcher.light.png` |
+| platform=web, tab=pages, state=switcherDeleted | dark | `DeskTaskList/platform-web__tab-pages__state-switcherDeleted.dark.png` |
+| platform=web, tab=pages, state=switcherDeleted | light | `DeskTaskList/platform-web__tab-pages__state-switcherDeleted.light.png` |
 | platform=web, tab=pages, state=board | dark | `DeskTaskList/platform-web__tab-pages__state-board.dark.png` |
 | platform=web, tab=pages, state=board | light | `DeskTaskList/platform-web__tab-pages__state-board.light.png` |
 | platform=web, tab=pages, state=display | dark | `DeskTaskList/platform-web__tab-pages__state-display.dark.png` |
@@ -121,6 +131,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=designs, state=members | light | `DeskTaskList/platform-web__tab-designs__state-members.light.png` |
 | platform=web, tab=designs, state=switcher | dark | `DeskTaskList/platform-web__tab-designs__state-switcher.dark.png` |
 | platform=web, tab=designs, state=switcher | light | `DeskTaskList/platform-web__tab-designs__state-switcher.light.png` |
+| platform=web, tab=designs, state=switcherDeleted | dark | `DeskTaskList/platform-web__tab-designs__state-switcherDeleted.dark.png` |
+| platform=web, tab=designs, state=switcherDeleted | light | `DeskTaskList/platform-web__tab-designs__state-switcherDeleted.light.png` |
 | platform=web, tab=designs, state=board | dark | `DeskTaskList/platform-web__tab-designs__state-board.dark.png` |
 | platform=web, tab=designs, state=board | light | `DeskTaskList/platform-web__tab-designs__state-board.light.png` |
 | platform=web, tab=designs, state=display | dark | `DeskTaskList/platform-web__tab-designs__state-display.dark.png` |

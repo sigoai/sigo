@@ -67,6 +67,8 @@ export interface ServiceOptions extends ServiceFaults {
   bindings?: Record<string, string>;
   /** Persist D1, R2, and DO state here; required to support `restart()` with data preserved. */
   persistRoot?: string;
+  /** `deny` runs the test-only API build (`test/workers/space-entitlement-denied.ts`) that refuses every Space write. */
+  spaceEntitlement?: "deny";
 }
 
 export interface ServiceRequest {
@@ -129,9 +131,9 @@ export async function waitForWorkerOrigin(worker: Miniflare, signal: AbortSignal
  * List a single-file module explicitly to avoid Miniflare statically scanning dynamic variable imports inside better-auth
  * (only executed on the node:sqlite branch; Workers deployment is unaffected).
  */
-function builtWorkerOptions(app: "server" | "relay", name: string) {
+function builtWorkerOptions(app: "server" | "relay", name: string, bundle = "index.js") {
   const config = fileURLToPath(new URL(`../../${app}/wrangler.jsonc`, import.meta.url).href);
-  const script = fileURLToPath(new URL(`../../${app}/dist/index.js`, import.meta.url).href);
+  const script = fileURLToPath(new URL(`../../${app}/dist/${bundle}`, import.meta.url).href);
   const { workerOptions } = unstable_getMiniflareWorkerOptions(config);
   return {
     ...workerOptions,
@@ -168,7 +170,11 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
   };
   function config(faults: ServiceFaults): MiniflareOptions {
     const server = {
-      ...builtWorkerOptions("server", SERVER),
+      ...builtWorkerOptions(
+        "server",
+        SERVER,
+        options.spaceEntitlement === "deny" ? "test/space-entitlement-denied.js" : undefined,
+      ),
       d1Databases,
       r2Buckets: faults.cloudStorageUnavailable ? {} : r2Buckets,
       bindings: {

@@ -481,6 +481,18 @@
   z-index: 1;
   background: var(--surface-ground);
 }
+/* Shared Spaces view (decisions 0069 / 0076): covers the main area, both tabs and panes rows, above the open computer, which stays mounted underneath. */
+.spaces-view {
+  position: relative;
+  z-index: 2;
+  grid-column: panes-start / panes-end;
+  grid-row: tabs-start / panes-end;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--surface-ground);
+}
 /* Bot conversation occupies the full right-hand canvas (both tabs and panes rows) without base <main> padding/max-width. */
 [data-slot="bot-chat-shell"] {
   grid-column: 1 / -1;
