@@ -3,7 +3,7 @@
 # Component · DeskSpaceBar Space top bar (DeskSpaceBar)
 
 - Source: [DeskSpaceBar.dc.html](../DeskSpaceBar.dc.html)
-- Source hash: `sha256:a914722409b622d1`
+- Source hash: `sha256:a3bc1b706fc7a666`
 - Page title: Component · Space top bar
 - Group: Shared components
 - Preview size: 1440 × 120
@@ -18,7 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
 | `tab` | enum | tasks / pages / designs | "tasks" |
-| `menu` | enum | closed / spaces / members | "closed" |
+| `menu` | enum | closed / spaces / recentlyDeleted / members | "closed" |
 | `space` | enum | payments / personal | "payments" |
 | `primary` | boolean | true / false | true |
 
@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| tab=tasks / pages / designs, menu=closed / spaces / members, space=payments / personal, primary=true / false, platform=desktop | desktop | not-started | 0 |
-| tab=tasks / pages / designs, menu=closed / spaces / members, space=payments / personal, primary=true / false, platform=web | web | not-started | 0 |
+| tab=tasks / pages / designs, menu=closed / spaces / recentlyDeleted / members, space=payments / personal, primary=true / false, platform=desktop | desktop | not-started | 0 |
+| tab=tasks / pages / designs, menu=closed / spaces / recentlyDeleted / members, space=payments / personal, primary=true / false, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskSpaceBar` into `docs/design/export/DeskSpaceBar/`, 2×, not committed):
 
@@ -49,6 +49,14 @@ State screenshots (run `pnpm design:render DeskSpaceBar` into `docs/design/expor
 | platform=desktop, tab=tasks, menu=spaces, space=personal, primary=true | light | `DeskSpaceBar/platform-desktop__tab-tasks__menu-spaces__space-personal__primary-true.light.png` |
 | platform=desktop, tab=tasks, menu=spaces, space=personal, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-tasks__menu-spaces__space-personal__primary-false.dark.png` |
 | platform=desktop, tab=tasks, menu=spaces, space=personal, primary=false | light | `DeskSpaceBar/platform-desktop__tab-tasks__menu-spaces__space-personal__primary-false.light.png` |
+| platform=desktop, tab=tasks, menu=recentlyDeleted, space=payments, primary=true | dark | `DeskSpaceBar/platform-desktop__tab-tasks__menu-recentlyDeleted__space-payments__primary-true.dark.png` |
+| platform=desktop, tab=tasks, menu=recentlyDeleted, space=payments, primary=true | light | `DeskSpaceBar/platform-desktop__tab-tasks__menu-recentlyDeleted__space-payments__primary-true.light.png` |
+| platform=desktop, tab=tasks, menu=recentlyDeleted, space=payments, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-tasks__menu-recentlyDeleted__space-payments__primary-false.dark.png` |
+| platform=desktop, tab=tasks, menu=recentlyDeleted, space=payments, primary=false | light | `DeskSpaceBar/platform-desktop__tab-tasks__menu-recentlyDeleted__space-payments__primary-false.light.png` |
+| platform=desktop, tab=tasks, menu=recentlyDeleted, space=personal, primary=true | dark | `DeskSpaceBar/platform-desktop__tab-tasks__menu-recentlyDeleted__space-personal__primary-true.dark.png` |
+| platform=desktop, tab=tasks, menu=recentlyDeleted, space=personal, primary=true | light | `DeskSpaceBar/platform-desktop__tab-tasks__menu-recentlyDeleted__space-personal__primary-true.light.png` |
+| platform=desktop, tab=tasks, menu=recentlyDeleted, space=personal, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-tasks__menu-recentlyDeleted__space-personal__primary-false.dark.png` |
+| platform=desktop, tab=tasks, menu=recentlyDeleted, space=personal, primary=false | light | `DeskSpaceBar/platform-desktop__tab-tasks__menu-recentlyDeleted__space-personal__primary-false.light.png` |
 | platform=desktop, tab=tasks, menu=members, space=payments, primary=true | dark | `DeskSpaceBar/platform-desktop__tab-tasks__menu-members__space-payments__primary-true.dark.png` |
 | platform=desktop, tab=tasks, menu=members, space=payments, primary=true | light | `DeskSpaceBar/platform-desktop__tab-tasks__menu-members__space-payments__primary-true.light.png` |
 | platform=desktop, tab=tasks, menu=members, space=payments, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-tasks__menu-members__space-payments__primary-false.dark.png` |
@@ -73,6 +81,14 @@ State screenshots (run `pnpm design:render DeskSpaceBar` into `docs/design/expor
 | platform=desktop, tab=pages, menu=spaces, space=personal, primary=true | light | `DeskSpaceBar/platform-desktop__tab-pages__menu-spaces__space-personal__primary-true.light.png` |
 | platform=desktop, tab=pages, menu=spaces, space=personal, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-pages__menu-spaces__space-personal__primary-false.dark.png` |
 | platform=desktop, tab=pages, menu=spaces, space=personal, primary=false | light | `DeskSpaceBar/platform-desktop__tab-pages__menu-spaces__space-personal__primary-false.light.png` |
+| platform=desktop, tab=pages, menu=recentlyDeleted, space=payments, primary=true | dark | `DeskSpaceBar/platform-desktop__tab-pages__menu-recentlyDeleted__space-payments__primary-true.dark.png` |
+| platform=desktop, tab=pages, menu=recentlyDeleted, space=payments, primary=true | light | `DeskSpaceBar/platform-desktop__tab-pages__menu-recentlyDeleted__space-payments__primary-true.light.png` |
+| platform=desktop, tab=pages, menu=recentlyDeleted, space=payments, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-pages__menu-recentlyDeleted__space-payments__primary-false.dark.png` |
+| platform=desktop, tab=pages, menu=recentlyDeleted, space=payments, primary=false | light | `DeskSpaceBar/platform-desktop__tab-pages__menu-recentlyDeleted__space-payments__primary-false.light.png` |
+| platform=desktop, tab=pages, menu=recentlyDeleted, space=personal, primary=true | dark | `DeskSpaceBar/platform-desktop__tab-pages__menu-recentlyDeleted__space-personal__primary-true.dark.png` |
+| platform=desktop, tab=pages, menu=recentlyDeleted, space=personal, primary=true | light | `DeskSpaceBar/platform-desktop__tab-pages__menu-recentlyDeleted__space-personal__primary-true.light.png` |
+| platform=desktop, tab=pages, menu=recentlyDeleted, space=personal, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-pages__menu-recentlyDeleted__space-personal__primary-false.dark.png` |
+| platform=desktop, tab=pages, menu=recentlyDeleted, space=personal, primary=false | light | `DeskSpaceBar/platform-desktop__tab-pages__menu-recentlyDeleted__space-personal__primary-false.light.png` |
 | platform=desktop, tab=pages, menu=members, space=payments, primary=true | dark | `DeskSpaceBar/platform-desktop__tab-pages__menu-members__space-payments__primary-true.dark.png` |
 | platform=desktop, tab=pages, menu=members, space=payments, primary=true | light | `DeskSpaceBar/platform-desktop__tab-pages__menu-members__space-payments__primary-true.light.png` |
 | platform=desktop, tab=pages, menu=members, space=payments, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-pages__menu-members__space-payments__primary-false.dark.png` |
@@ -97,6 +113,14 @@ State screenshots (run `pnpm design:render DeskSpaceBar` into `docs/design/expor
 | platform=desktop, tab=designs, menu=spaces, space=personal, primary=true | light | `DeskSpaceBar/platform-desktop__tab-designs__menu-spaces__space-personal__primary-true.light.png` |
 | platform=desktop, tab=designs, menu=spaces, space=personal, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-designs__menu-spaces__space-personal__primary-false.dark.png` |
 | platform=desktop, tab=designs, menu=spaces, space=personal, primary=false | light | `DeskSpaceBar/platform-desktop__tab-designs__menu-spaces__space-personal__primary-false.light.png` |
+| platform=desktop, tab=designs, menu=recentlyDeleted, space=payments, primary=true | dark | `DeskSpaceBar/platform-desktop__tab-designs__menu-recentlyDeleted__space-payments__primary-true.dark.png` |
+| platform=desktop, tab=designs, menu=recentlyDeleted, space=payments, primary=true | light | `DeskSpaceBar/platform-desktop__tab-designs__menu-recentlyDeleted__space-payments__primary-true.light.png` |
+| platform=desktop, tab=designs, menu=recentlyDeleted, space=payments, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-designs__menu-recentlyDeleted__space-payments__primary-false.dark.png` |
+| platform=desktop, tab=designs, menu=recentlyDeleted, space=payments, primary=false | light | `DeskSpaceBar/platform-desktop__tab-designs__menu-recentlyDeleted__space-payments__primary-false.light.png` |
+| platform=desktop, tab=designs, menu=recentlyDeleted, space=personal, primary=true | dark | `DeskSpaceBar/platform-desktop__tab-designs__menu-recentlyDeleted__space-personal__primary-true.dark.png` |
+| platform=desktop, tab=designs, menu=recentlyDeleted, space=personal, primary=true | light | `DeskSpaceBar/platform-desktop__tab-designs__menu-recentlyDeleted__space-personal__primary-true.light.png` |
+| platform=desktop, tab=designs, menu=recentlyDeleted, space=personal, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-designs__menu-recentlyDeleted__space-personal__primary-false.dark.png` |
+| platform=desktop, tab=designs, menu=recentlyDeleted, space=personal, primary=false | light | `DeskSpaceBar/platform-desktop__tab-designs__menu-recentlyDeleted__space-personal__primary-false.light.png` |
 | platform=desktop, tab=designs, menu=members, space=payments, primary=true | dark | `DeskSpaceBar/platform-desktop__tab-designs__menu-members__space-payments__primary-true.dark.png` |
 | platform=desktop, tab=designs, menu=members, space=payments, primary=true | light | `DeskSpaceBar/platform-desktop__tab-designs__menu-members__space-payments__primary-true.light.png` |
 | platform=desktop, tab=designs, menu=members, space=payments, primary=false | dark | `DeskSpaceBar/platform-desktop__tab-designs__menu-members__space-payments__primary-false.dark.png` |
@@ -121,6 +145,14 @@ State screenshots (run `pnpm design:render DeskSpaceBar` into `docs/design/expor
 | platform=web, tab=tasks, menu=spaces, space=personal, primary=true | light | `DeskSpaceBar/platform-web__tab-tasks__menu-spaces__space-personal__primary-true.light.png` |
 | platform=web, tab=tasks, menu=spaces, space=personal, primary=false | dark | `DeskSpaceBar/platform-web__tab-tasks__menu-spaces__space-personal__primary-false.dark.png` |
 | platform=web, tab=tasks, menu=spaces, space=personal, primary=false | light | `DeskSpaceBar/platform-web__tab-tasks__menu-spaces__space-personal__primary-false.light.png` |
+| platform=web, tab=tasks, menu=recentlyDeleted, space=payments, primary=true | dark | `DeskSpaceBar/platform-web__tab-tasks__menu-recentlyDeleted__space-payments__primary-true.dark.png` |
+| platform=web, tab=tasks, menu=recentlyDeleted, space=payments, primary=true | light | `DeskSpaceBar/platform-web__tab-tasks__menu-recentlyDeleted__space-payments__primary-true.light.png` |
+| platform=web, tab=tasks, menu=recentlyDeleted, space=payments, primary=false | dark | `DeskSpaceBar/platform-web__tab-tasks__menu-recentlyDeleted__space-payments__primary-false.dark.png` |
+| platform=web, tab=tasks, menu=recentlyDeleted, space=payments, primary=false | light | `DeskSpaceBar/platform-web__tab-tasks__menu-recentlyDeleted__space-payments__primary-false.light.png` |
+| platform=web, tab=tasks, menu=recentlyDeleted, space=personal, primary=true | dark | `DeskSpaceBar/platform-web__tab-tasks__menu-recentlyDeleted__space-personal__primary-true.dark.png` |
+| platform=web, tab=tasks, menu=recentlyDeleted, space=personal, primary=true | light | `DeskSpaceBar/platform-web__tab-tasks__menu-recentlyDeleted__space-personal__primary-true.light.png` |
+| platform=web, tab=tasks, menu=recentlyDeleted, space=personal, primary=false | dark | `DeskSpaceBar/platform-web__tab-tasks__menu-recentlyDeleted__space-personal__primary-false.dark.png` |
+| platform=web, tab=tasks, menu=recentlyDeleted, space=personal, primary=false | light | `DeskSpaceBar/platform-web__tab-tasks__menu-recentlyDeleted__space-personal__primary-false.light.png` |
 | platform=web, tab=tasks, menu=members, space=payments, primary=true | dark | `DeskSpaceBar/platform-web__tab-tasks__menu-members__space-payments__primary-true.dark.png` |
 | platform=web, tab=tasks, menu=members, space=payments, primary=true | light | `DeskSpaceBar/platform-web__tab-tasks__menu-members__space-payments__primary-true.light.png` |
 | platform=web, tab=tasks, menu=members, space=payments, primary=false | dark | `DeskSpaceBar/platform-web__tab-tasks__menu-members__space-payments__primary-false.dark.png` |
@@ -145,6 +177,14 @@ State screenshots (run `pnpm design:render DeskSpaceBar` into `docs/design/expor
 | platform=web, tab=pages, menu=spaces, space=personal, primary=true | light | `DeskSpaceBar/platform-web__tab-pages__menu-spaces__space-personal__primary-true.light.png` |
 | platform=web, tab=pages, menu=spaces, space=personal, primary=false | dark | `DeskSpaceBar/platform-web__tab-pages__menu-spaces__space-personal__primary-false.dark.png` |
 | platform=web, tab=pages, menu=spaces, space=personal, primary=false | light | `DeskSpaceBar/platform-web__tab-pages__menu-spaces__space-personal__primary-false.light.png` |
+| platform=web, tab=pages, menu=recentlyDeleted, space=payments, primary=true | dark | `DeskSpaceBar/platform-web__tab-pages__menu-recentlyDeleted__space-payments__primary-true.dark.png` |
+| platform=web, tab=pages, menu=recentlyDeleted, space=payments, primary=true | light | `DeskSpaceBar/platform-web__tab-pages__menu-recentlyDeleted__space-payments__primary-true.light.png` |
+| platform=web, tab=pages, menu=recentlyDeleted, space=payments, primary=false | dark | `DeskSpaceBar/platform-web__tab-pages__menu-recentlyDeleted__space-payments__primary-false.dark.png` |
+| platform=web, tab=pages, menu=recentlyDeleted, space=payments, primary=false | light | `DeskSpaceBar/platform-web__tab-pages__menu-recentlyDeleted__space-payments__primary-false.light.png` |
+| platform=web, tab=pages, menu=recentlyDeleted, space=personal, primary=true | dark | `DeskSpaceBar/platform-web__tab-pages__menu-recentlyDeleted__space-personal__primary-true.dark.png` |
+| platform=web, tab=pages, menu=recentlyDeleted, space=personal, primary=true | light | `DeskSpaceBar/platform-web__tab-pages__menu-recentlyDeleted__space-personal__primary-true.light.png` |
+| platform=web, tab=pages, menu=recentlyDeleted, space=personal, primary=false | dark | `DeskSpaceBar/platform-web__tab-pages__menu-recentlyDeleted__space-personal__primary-false.dark.png` |
+| platform=web, tab=pages, menu=recentlyDeleted, space=personal, primary=false | light | `DeskSpaceBar/platform-web__tab-pages__menu-recentlyDeleted__space-personal__primary-false.light.png` |
 | platform=web, tab=pages, menu=members, space=payments, primary=true | dark | `DeskSpaceBar/platform-web__tab-pages__menu-members__space-payments__primary-true.dark.png` |
 | platform=web, tab=pages, menu=members, space=payments, primary=true | light | `DeskSpaceBar/platform-web__tab-pages__menu-members__space-payments__primary-true.light.png` |
 | platform=web, tab=pages, menu=members, space=payments, primary=false | dark | `DeskSpaceBar/platform-web__tab-pages__menu-members__space-payments__primary-false.dark.png` |
@@ -169,6 +209,14 @@ State screenshots (run `pnpm design:render DeskSpaceBar` into `docs/design/expor
 | platform=web, tab=designs, menu=spaces, space=personal, primary=true | light | `DeskSpaceBar/platform-web__tab-designs__menu-spaces__space-personal__primary-true.light.png` |
 | platform=web, tab=designs, menu=spaces, space=personal, primary=false | dark | `DeskSpaceBar/platform-web__tab-designs__menu-spaces__space-personal__primary-false.dark.png` |
 | platform=web, tab=designs, menu=spaces, space=personal, primary=false | light | `DeskSpaceBar/platform-web__tab-designs__menu-spaces__space-personal__primary-false.light.png` |
+| platform=web, tab=designs, menu=recentlyDeleted, space=payments, primary=true | dark | `DeskSpaceBar/platform-web__tab-designs__menu-recentlyDeleted__space-payments__primary-true.dark.png` |
+| platform=web, tab=designs, menu=recentlyDeleted, space=payments, primary=true | light | `DeskSpaceBar/platform-web__tab-designs__menu-recentlyDeleted__space-payments__primary-true.light.png` |
+| platform=web, tab=designs, menu=recentlyDeleted, space=payments, primary=false | dark | `DeskSpaceBar/platform-web__tab-designs__menu-recentlyDeleted__space-payments__primary-false.dark.png` |
+| platform=web, tab=designs, menu=recentlyDeleted, space=payments, primary=false | light | `DeskSpaceBar/platform-web__tab-designs__menu-recentlyDeleted__space-payments__primary-false.light.png` |
+| platform=web, tab=designs, menu=recentlyDeleted, space=personal, primary=true | dark | `DeskSpaceBar/platform-web__tab-designs__menu-recentlyDeleted__space-personal__primary-true.dark.png` |
+| platform=web, tab=designs, menu=recentlyDeleted, space=personal, primary=true | light | `DeskSpaceBar/platform-web__tab-designs__menu-recentlyDeleted__space-personal__primary-true.light.png` |
+| platform=web, tab=designs, menu=recentlyDeleted, space=personal, primary=false | dark | `DeskSpaceBar/platform-web__tab-designs__menu-recentlyDeleted__space-personal__primary-false.dark.png` |
+| platform=web, tab=designs, menu=recentlyDeleted, space=personal, primary=false | light | `DeskSpaceBar/platform-web__tab-designs__menu-recentlyDeleted__space-personal__primary-false.light.png` |
 | platform=web, tab=designs, menu=members, space=payments, primary=true | dark | `DeskSpaceBar/platform-web__tab-designs__menu-members__space-payments__primary-true.dark.png` |
 | platform=web, tab=designs, menu=members, space=payments, primary=true | light | `DeskSpaceBar/platform-web__tab-designs__menu-members__space-payments__primary-true.light.png` |
 | platform=web, tab=designs, menu=members, space=payments, primary=false | dark | `DeskSpaceBar/platform-web__tab-designs__menu-members__space-payments__primary-false.dark.png` |
@@ -184,7 +232,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--surface-ground`, `--surface-popover`, `--tile-`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--status-attention`, `--surface-ground`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -223,6 +271,15 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{b.key}}”
         - if `{{b.isChecked}}`
           - svg
+    - if `{{showDeleted}}`
+      - div role=“separator”
+      - div role=“group”
+        - “Recently deleted”
+        - each `{{deletedMenu}}` as `d`
+          - div aria-label=“{{d.label}}”
+            - “{{d.name}}”
+            - “{{d.left}}”
+            - button aria-label=“{{d.restoreLabel}}” type=“button” “Restore”
     - div role=“separator”
     - button role=“menuitem” type=“button” “New Space…”
     - button role=“menuitem” type=“button” “Space settings”
@@ -246,6 +303,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “{{boardName}} tabs”
 - “Invite”
 - “Spaces”
+- “Recently deleted”
+- “Restore”
 - “New Space…”
 - “Space settings”
 - “Space members”
@@ -257,6 +316,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “ZIO”
 - “Payments”
 - “PAY”
+- “Growth”
+- “GRW”
+- “Launch”
+- “LCH”
+- “Less than 1 day left”
+- “, deleted,”
+- “Restore”
 - “Platform”
 - “PLT”
 - “All Spaces”

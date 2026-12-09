@@ -3,7 +3,7 @@
 # Desktop · Space settings · General (DeskBoardGeneral)
 
 - Source: [DeskBoardGeneral.dc.html](../DeskBoardGeneral.dc.html)
-- Source hash: `sha256:3ee52f12de06c3cd`
+- Source hash: `sha256:ed9afe0efe03ab61`
 - Page title: Desktop · Space settings · General
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | owner / member / delete / lastOwner | "owner" |
+| `state` | enum | owner / member / keyTaken / delete | "owner" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| state=owner / member / delete / lastOwner, platform=desktop | desktop | not-started | 0 |
-| state=owner / member / delete / lastOwner, platform=web | web | not-started | 0 |
+| state=owner / member / keyTaken / delete, platform=desktop | desktop | not-started | 0 |
+| state=owner / member / keyTaken / delete, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBoardGeneral` into `docs/design/export/DeskBoardGeneral/`, 2×, not committed):
 
@@ -34,18 +34,18 @@ State screenshots (run `pnpm design:render DeskBoardGeneral` into `docs/design/e
 | platform=desktop, state=owner | light | `DeskBoardGeneral/platform-desktop__state-owner.light.png` |
 | platform=desktop, state=member | dark | `DeskBoardGeneral/platform-desktop__state-member.dark.png` |
 | platform=desktop, state=member | light | `DeskBoardGeneral/platform-desktop__state-member.light.png` |
+| platform=desktop, state=keyTaken | dark | `DeskBoardGeneral/platform-desktop__state-keyTaken.dark.png` |
+| platform=desktop, state=keyTaken | light | `DeskBoardGeneral/platform-desktop__state-keyTaken.light.png` |
 | platform=desktop, state=delete | dark | `DeskBoardGeneral/platform-desktop__state-delete.dark.png` |
 | platform=desktop, state=delete | light | `DeskBoardGeneral/platform-desktop__state-delete.light.png` |
-| platform=desktop, state=lastOwner | dark | `DeskBoardGeneral/platform-desktop__state-lastOwner.dark.png` |
-| platform=desktop, state=lastOwner | light | `DeskBoardGeneral/platform-desktop__state-lastOwner.light.png` |
 | platform=web, state=owner | dark | `DeskBoardGeneral/platform-web__state-owner.dark.png` |
 | platform=web, state=owner | light | `DeskBoardGeneral/platform-web__state-owner.light.png` |
 | platform=web, state=member | dark | `DeskBoardGeneral/platform-web__state-member.dark.png` |
 | platform=web, state=member | light | `DeskBoardGeneral/platform-web__state-member.light.png` |
+| platform=web, state=keyTaken | dark | `DeskBoardGeneral/platform-web__state-keyTaken.dark.png` |
+| platform=web, state=keyTaken | light | `DeskBoardGeneral/platform-web__state-keyTaken.light.png` |
 | platform=web, state=delete | dark | `DeskBoardGeneral/platform-web__state-delete.dark.png` |
 | platform=web, state=delete | light | `DeskBoardGeneral/platform-web__state-delete.light.png` |
-| platform=web, state=lastOwner | dark | `DeskBoardGeneral/platform-web__state-lastOwner.dark.png` |
-| platform=web, state=lastOwner | light | `DeskBoardGeneral/platform-web__state-lastOwner.light.png` |
 
 ## Shared components
 
@@ -83,9 +83,11 @@ Only semantic elements, control flow (if / each) and component references are ke
         - span role=“textbox” aria-label=“Space name” “Payments”
       - if `{{isMember}}` “Payments”
       - “Space key”
-      - “2–5 letters, A–Z. Changing it renumbers every Task, for example PAY-41 becomes PMT-41. Links and mentions with old numbers keep working.”
+      - “2–5 letters, A–Z. Tasks show the new key, for example PAY-41 becomes PMT-41. Links and mentions with old numbers keep working.”
+      - if `{{keyTaken}}`
+        - span role=“alert” “You already use PLT for another Space or as a former key.”
       - if `{{canEdit}}`
-        - span role=“textbox” aria-label=“Space key” “PAY”
+        - span role=“textbox” aria-label=“Space key” “{{keyValue}}”
       - if `{{isMember}}` “PAY”
       - “Color”
       - div role=“radiogroup” aria-label=“Space color”
@@ -102,21 +104,21 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “Leave Space”
       - “{{leaveHint}}”
       - button type=“button” “Leave Space…”
-      - if `{{lastOwner}}`
+      - if `{{canEdit}}`
         - p role=“note”
           - svg
-          - “You’re the only Owner. Make another member an Owner in Members, or delete the Space.”
+          - “To stop using this Space, delete it below. Transferring ownership isn’t available yet.”
     - if `{{canEdit}}`
       - section aria-label=“Danger zone”
         - h2 “Danger zone”
         - “Delete Space”
-        - “Hides Payments from every member at once. Owners can restore it for 7 days.”
+        - “Hides Payments from every member at once. You can restore it for 7 days.”
         - button type=“button” “Delete Space…”
   - if `{{deleting}}`
     - div role=“alertdialog” aria-modal=“true”
       - h2 “Delete Payments?”
       - p “Payments and its 49 Tasks disappear for all 3 members right away. Bots on the Space stop their in-progress work.”
-      - p “Owners can restore it from Recently deleted in the Space switcher until Dec 13. After that, its Tasks, comments, and published evidence are permanently deleted.”
+      - p “You can restore it from Recently deleted in the Space switcher until Dec 16. After that, its Tasks, comments, and published evidence are permanently deleted.”
       - button type=“button” “Cancel”
       - button type=“button” “Delete Space”
 
@@ -134,7 +136,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Name”
 - “Space name”
 - “Space key”
-- “2–5 letters, A–Z. Changing it renumbers every Task, for example PAY-41 becomes PMT-41. Links and mentions with old numbers keep working.”
+- “2–5 letters, A–Z. Tasks show the new key, for example PAY-41 becomes PMT-41. Links and mentions with old numbers keep working.”
+- “You already use PLT for another Space or as a former key.”
 - “PAY”
 - “Color”
 - “Space color”
@@ -144,14 +147,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Membership”
 - “Leave Space”
 - “Leave Space…”
-- “You’re the only Owner. Make another member an Owner in Members, or delete the Space.”
+- “To stop using this Space, delete it below. Transferring ownership isn’t available yet.”
 - “Danger zone”
 - “Delete Space”
-- “Hides Payments from every member at once. Owners can restore it for 7 days.”
+- “Hides Payments from every member at once. You can restore it for 7 days.”
 - “Delete Space…”
 - “Delete Payments?”
 - “Payments and its 49 Tasks disappear for all 3 members right away. Bots on the Space stop their in-progress work.”
-- “Owners can restore it from Recently deleted in the Space switcher until Dec 13. After that, its Tasks, comments, and published evidence are permanently deleted.”
+- “You can restore it from Recently deleted in the Space switcher until Dec 16. After that, its Tasks, comments, and published evidence are permanently deleted.”
 - “Cancel”
 
 ### Script (default data and state-switched copy)
@@ -166,5 +169,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Color 4”
 - “Manage members”
 - “View members”
-- “A Space always keeps at least one Owner.”
+- “PLT”
+- “PAY”
+- “You’re the Owner of this Space. The Owner can’t leave.”
 - “You lose access to its Tasks. Your Bots leave with you, and their in-progress work on this Space stops.”

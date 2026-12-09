@@ -3154,7 +3154,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks|pages|designs",
-        "state": "mine|all|empty|members|switcher|board|display|bulk",
+        "state": "mine|all|empty|members|switcher|switcherDeleted|board|display|bulk",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -3166,7 +3166,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks|pages|designs",
-        "state": "mine|all|empty|members|switcher|board|display|bulk",
+        "state": "mine|all|empty|members|switcher|switcherDeleted|board|display|bulk",
         "platform": "web"
       },
       "platform": "web",
@@ -3189,6 +3189,28 @@
       "board": "DeskNewTask",
       "state": {
         "state": "blank|filled",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskNewSpace",
+      "state": {
+        "state": "blank|suggested|keyTaken|keyInvalid|submitting",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskNewSpace",
+      "state": {
+        "state": "blank|suggested|keyTaken|keyInvalid|submitting",
         "platform": "web"
       },
       "platform": "web",
@@ -3243,7 +3265,7 @@
     {
       "board": "DeskBoardGeneral",
       "state": {
-        "state": "owner|member|delete|lastOwner",
+        "state": "owner|member|keyTaken|delete",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -3254,7 +3276,7 @@
     {
       "board": "DeskBoardGeneral",
       "state": {
-        "state": "owner|member|delete|lastOwner",
+        "state": "owner|member|keyTaken|delete",
         "platform": "web"
       },
       "platform": "web",
@@ -3288,7 +3310,7 @@
       "board": "DeskSpaceBar",
       "state": {
         "tab": "tasks|pages|designs",
-        "menu": "closed|spaces|members",
+        "menu": "closed|spaces|recentlyDeleted|members",
         "space": "payments|personal",
         "primary": "true|false",
         "platform": "desktop"
@@ -3302,7 +3324,7 @@
       "board": "DeskSpaceBar",
       "state": {
         "tab": "tasks|pages|designs",
-        "menu": "closed|spaces|members",
+        "menu": "closed|spaces|recentlyDeleted|members",
         "space": "payments|personal",
         "primary": "true|false",
         "platform": "web"

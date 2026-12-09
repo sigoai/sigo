@@ -305,7 +305,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","pages","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","board","display","bulk"],"default":"all"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","pages","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk"],"default":"all"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -451,7 +451,7 @@ class Component extends DCLogic {
     const filters = ['Owner', 'Bot', 'Status', 'Priority', 'Labels'].map((label) => ({ label, expanded: 'false', style: chip }));
 
     // Menus on the shared Space top bar (DeskSpaceBar): the Space switcher and members menu states
-    const barMenu = state === 'switcher' ? 'spaces' : state === 'members' ? 'members' : 'closed';
+    const barMenu = state === 'switcher' ? 'spaces' : state === 'switcherDeleted' ? 'recentlyDeleted' : state === 'members' ? 'members' : 'closed';
 
     // Display options popover rows (decision 0073)
     const sw = (label, on) => ({ label, isMenu: false, isSwitch: true, on: String(on), value: '',

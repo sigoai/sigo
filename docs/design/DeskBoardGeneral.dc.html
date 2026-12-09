@@ -70,14 +70,17 @@ body{margin:0}
                     <span style="color: var(--fg-muted)">Payments</span>
                   </sc-if>
                 </div>
-                <!-- Space key (ADR-0033): 2-5 uppercase letters; changing it renumbers every Task, old numbers redirect -->
+                <!-- Space key (ADR-0033, ADR-0043): 2-5 uppercase letters, unique among the Owner's Spaces including deleted Spaces and former keys. Changing it changes the prefix Tasks show; Task numbers stay, and the former key is kept as an alias so old numbers keep resolving. keyTaken shows the inline conflict error; the key is not saved until it is valid -->
                 <div style="{{row}} {{sep}} min-height: 66px; align-items: flex-start; padding-top: 12px; padding-bottom: 12px;">
                   <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
                     <span style="font-weight: 500">Space key</span>
-                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">2–5 letters, A–Z. Changing it renumbers every Task, for example PAY-41 becomes PMT-41. Links and mentions with old numbers keep working.</span>
+                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">2–5 letters, A–Z. Tasks show the new key, for example PAY-41 becomes PMT-41. Links and mentions with old numbers keep working.</span>
+                    <sc-if value="{{keyTaken}}" hint-placeholder-val="{{ false }}">
+                      <span id="space-key-error" role="alert" style="font-size: 12px; line-height: 16px; color: var(--danger)">You already use PLT for another Space or as a former key.</span>
+                    </sc-if>
                   </span>
                   <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
-                    <span role="textbox" aria-label="Space key" style="{{input}} width: 96px; font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em;">PAY</span>
+                    <span role="textbox" aria-label="Space key" aria-invalid="{{keyInvalidAttr}}" style="{{input}} {{keyInputExtra}} width: 96px; font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em;">{{keyValue}}</span>
                   </sc-if>
                   <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
                     <span style="font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted)">PAY</span>
@@ -114,7 +117,7 @@ body{margin:0}
               </div>
             </section>
 
-            <!-- Leave: any member; the last Owner cannot leave (a Space keeps at least one Owner) -->
+            <!-- Leave (ADR-0036, ADR-0043): every Space has exactly one Owner, so the Owner's Leave Space… is always disabled and the note says why; Members can leave -->
             <section aria-label="Membership" style="display: flex; flex-direction: column; gap: 8px">
               <h2 style="{{sectionTitle}}">Membership</h2>
               <div style="{{group}}">
@@ -123,18 +126,18 @@ body{margin:0}
                     <span style="font-weight: 500">Leave Space</span>
                     <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{leaveHint}}</span>
                   </span>
-                  <button type="button" aria-disabled="{{leaveDisabled}}" style="{{leaveBtn}}">Leave Space…</button>
+                  <button type="button" aria-disabled="{{leaveDisabled}}" aria-describedby="{{leaveDescribedBy}}" style="{{leaveBtn}}">Leave Space…</button>
                 </div>
               </div>
-              <sc-if value="{{lastOwner}}" hint-placeholder-val="{{ false }}">
-                <p role="note" style="margin: 0 0 0 12px; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">
+              <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
+                <p id="leave-reason" role="note" style="margin: 0 0 0 12px; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">
                   <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"></circle><path d="M8 7.25v4M8 5v.01"></path></svg>
-                  You’re the only Owner. Make another member an Owner in Members, or delete the Space.
+                  To stop using this Space, delete it below. Transferring ownership isn’t available yet.
                 </p>
               </sc-if>
             </section>
 
-            <!-- Danger zone: Owners only; deletion has a 7-day restore window (ADR-0033) -->
+            <!-- Danger zone: the Owner only; deletion has a 7-day restore window (ADR-0033, ADR-0043) -->
             <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
               <section aria-label="Danger zone" style="display: flex; flex-direction: column; gap: 8px">
                 <h2 style="{{sectionTitle}}">Danger zone</h2>
@@ -142,7 +145,7 @@ body{margin:0}
                   <div style="{{row}} min-height: 58px;">
                     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
                       <span style="font-weight: 500">Delete Space</span>
-                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Hides Payments from every member at once. Owners can restore it for 7 days.</span>
+                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Hides Payments from every member at once. You can restore it for 7 days.</span>
                     </span>
                     <button type="button" style="{{dangerBtn}}">Delete Space…</button>
                   </div>
@@ -153,13 +156,13 @@ body{margin:0}
         </main>
       </div>
 
-      <!-- Delete confirmation: names the Task count, the 7-day restore window, and what is lost afterwards -->
+      <!-- Delete confirmation: names the Task and member counts, the restore deadline (deletion time + 7 days, shown as a date), and what is lost afterwards. No type-the-name step, because deletion is restorable -->
       <sc-if value="{{deleting}}" hint-placeholder-val="{{ false }}">
         <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
         <div role="alertdialog" aria-modal="true" aria-labelledby="delete-title" style="{{dialog}}">
           <h2 id="delete-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Delete Payments?</h2>
           <p style="margin: 0; color: var(--fg-muted); line-height: 20px">Payments and its 49 Tasks disappear for all 3 members right away. Bots on the Space stop their in-progress work.</p>
-          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">Owners can restore it from Recently deleted in the Space switcher until Dec 13. After that, its Tasks, comments, and published evidence are permanently deleted.</p>
+          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">You can restore it from Recently deleted in the Space switcher until Dec 16. After that, its Tasks, comments, and published evidence are permanently deleted.</p>
           <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
             <button type="button" style="{{ghostBtn}}">Cancel</button>
             <button type="button" style="{{dangerBtn}}">Delete Space</button>
@@ -170,13 +173,13 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","member","delete","lastOwner"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","member","keyTaken","delete"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const state = this.props.state ?? 'owner';
     const canEdit = state !== 'member';
-    const lastOwner = state === 'lastOwner';
+    const keyTaken = state === 'keyTaken';
 
     const group = 'background: var(--fill-regular); border-radius: var(--radius-card); overflow: hidden;';
     const sep = 'margin-left: 16px; padding-left: 0; border-top: .5px solid var(--line-hair);';
@@ -196,12 +199,14 @@ class Component extends DCLogic {
     const ghostBtn = capsule + ' background: var(--fill-strong); color: var(--fg); font-weight: 500;';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      nav, tiles, canEdit, isMember: !canEdit, lastOwner, deleting: state === 'delete', membersLink: canEdit ? 'Manage members' : 'View members',
-      leaveHint: lastOwner
-        ? 'A Space always keeps at least one Owner.'
+      nav, tiles, canEdit, isMember: !canEdit, keyTaken, deleting: state === 'delete', membersLink: canEdit ? 'Manage members' : 'View members',
+      keyValue: keyTaken ? 'PLT' : 'PAY', keyInvalidAttr: String(keyTaken),
+      keyInputExtra: keyTaken ? 'box-shadow: inset 0 0 0 1.5px var(--danger);' : '',
+      leaveHint: canEdit
+        ? 'You’re the Owner of this Space. The Owner can’t leave.'
         : 'You lose access to its Tasks. Your Bots leave with you, and their in-progress work on this Space stops.',
-      leaveDisabled: String(lastOwner),
-      leaveBtn: lastOwner
+      leaveDisabled: String(canEdit), leaveDescribedBy: canEdit ? 'leave-reason' : '',
+      leaveBtn: canEdit
         ? capsule + ' background: var(--fill-regular); color: var(--fg-subtle); font-weight: 500; cursor: not-allowed;'
         : capsule + ' background: var(--fill-strong); color: var(--danger); font-weight: 500;',
       group, row, sep,
