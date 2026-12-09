@@ -4,7 +4,9 @@
 // - Sessions open once the core's stage exists, sized from the layout engine's predicted grid (screen SAB sized to fit, not 200x120);
 // - finished terminals never open a stream (a terminal that finishes while mounted keeps its session so the last frame stays);
 // - relayed Environments use the same runtime and layer the remote mount policy inside each session;
-// - recovery after a core or Machine target loss remounts every session of that scope under takeover arbitration.
+// - recovery after a core or Machine target loss remounts every session of that scope under takeover arbitration;
+// - the active scene selection decides which sessions are shown (only the selected Tab of a shown layer) and, for relayed
+//   Environments, which terminals the remote mount policy keeps mounted (the selected Space).
 // React-free and DOM-free: sessions come from an injected factory, so the orchestration is testable in memory.
 import type { LayoutNode } from "@sigo/layout/contract";
 import { createStore } from "@sigo/state";
@@ -23,11 +25,26 @@ export interface RuntimeLayout {
   predictGrid(position: StagePosition): TerminalGrid | undefined;
 }
 
+/** Remote mount policy of a relayed Environment: terminals of the selected Space stay mounted (ADR-0028, SIGO-293). */
+export interface RuntimeMounts {
+  setSpace(addresses: ReadonlySet<string>): void;
+}
+
 export interface RuntimeScopeOptions {
   readonly environmentId: string;
   readonly coreId: string;
   /** Reached through Relay: sessions follow the remote mount policy. */
   readonly relay: boolean;
+  /** Remote mount policy fed with the selected Space (relayed scopes only). */
+  readonly mounts?: RuntimeMounts | undefined;
+}
+
+/** Active scene selection of a core's workbench layer. */
+export interface RuntimeSelection {
+  readonly space: string | undefined;
+  readonly tab: string | undefined;
+  /** Layer behind another core, Computer, or page: no Tab is shown (the selected Space still counts for remote mounts). */
+  readonly hidden: boolean;
 }
 
 export interface RuntimeTerminalSpec {
@@ -47,6 +64,8 @@ export interface RuntimeTerminalSpec {
 export interface RuntimeSession {
   guardedPaste(text: string, options?: GuardedPasteOptions): Promise<GuardedPasteResult>;
   controlSnapshot?(): TerminalControlSnapshot;
+  /** Whether the runtime shows this session (its Tab is the selected Tab of a shown layer); called on open when shown and on every change. */
+  setShown?(shown: boolean): void;
   dispose(): void;
 }
 
@@ -92,6 +111,9 @@ export class RuntimeScope<S extends RuntimeSession = RuntimeSession> {
   #layout: RuntimeLayout | undefined;
   #spaces: readonly RuntimeSpace[] = [];
   #state: (address: string) => TerminalState = () => undefined;
+  #selection: RuntimeSelection = { space: undefined, tab: undefined, hidden: true };
+  /** Terminal addresses last handed to the remote mount policy, joined (dedupes unchanged sets). */
+  #mounted = "";
   #generation = 0;
   #disposed = false;
 
@@ -121,6 +143,24 @@ export class RuntimeScope<S extends RuntimeSession = RuntimeSession> {
     this.#sync();
   }
 
+  /** Active scene selection changed: show the selected Tab's sessions and keep the selected Space mounted. */
+  select(selection: RuntimeSelection): void {
+    const previous = this.#shownTab();
+    this.#selection = selection;
+    const shown = this.#shownTab();
+    if (previous !== shown)
+      for (const slot of this.#slots.values()) {
+        const { tab } = slot.spec.position;
+        if (tab === previous || tab === shown) slot.session.setShown?.(tab === shown);
+      }
+    this.#pushMounts();
+  }
+
+  /** Whether the runtime shows the session at this position. */
+  shown(position: StagePosition): boolean {
+    return position.tab === this.#shownTab();
+  }
+
   /** Core or Machine target recovered: remount every session under takeover arbitration. */
   recover(): void {
     this.#generation += 1;
@@ -145,6 +185,8 @@ export class RuntimeScope<S extends RuntimeSession = RuntimeSession> {
     this.#layout?.setBackgroundTabs(new Map());
     this.#layout = undefined;
     this.#clear();
+    if (this.#mounted) this.options.mounts?.setSpace(new Set());
+    this.#mounted = "";
     this.#release(this);
   }
 
@@ -155,7 +197,28 @@ export class RuntimeScope<S extends RuntimeSession = RuntimeSession> {
     if (changed) this.#notify();
   }
 
+  /** The selected Tab when this layer is shown (tab keys are interned per Space and Tab id by `tabKey`). */
+  #shownTab(): TabKey | undefined {
+    const { space, tab, hidden } = this.#selection;
+    return !hidden && space !== undefined && tab !== undefined ? tabKey(space, tab) : undefined;
+  }
+
+  /** Hand the selected Space's terminals to the remote mount policy (relayed scopes; every pane, live or not). */
+  #pushMounts() {
+    const mounts = this.options.mounts;
+    if (!this.options.relay || !mounts || this.#disposed) return;
+    const space = this.#spaces.find(({ id }) => id === this.#selection.space);
+    const addresses = new Set<string>();
+    for (const tab of space?.tabs ?? [])
+      for (const { address } of terminalPanes(tab.root)) addresses.add(address);
+    const joined = [...addresses].join("\n");
+    if (joined === this.#mounted) return;
+    this.#mounted = joined;
+    mounts.setSpace(addresses);
+  }
+
   #sync() {
+    this.#pushMounts();
     const layout = this.#layout;
     if (this.#disposed || !layout) return;
     const roots = new Map<TabKey, LayoutNode>();
@@ -190,11 +253,14 @@ export class RuntimeScope<S extends RuntimeSession = RuntimeSession> {
       slot.session.dispose();
       changed = true;
     }
+    const shown = this.#shownTab();
     for (const [key, spec] of wanted) {
       if (this.#slots.has(key)) continue;
       const sizeHint = layout.predictGrid(spec.position);
       const full = { ...spec, ...(sizeHint && { sizeHint }) };
-      this.#slots.set(key, { key, spec: full, session: this.#create(full) });
+      const session = this.#create(full);
+      this.#slots.set(key, { key, spec: full, session });
+      if (spec.position.tab === shown) session.setShown?.(true);
       changed = true;
     }
     if (changed) this.#notify();

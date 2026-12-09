@@ -105,6 +105,8 @@ export class WorkbenchTerminalSession implements RuntimeSession {
   readonly #stores: WorkbenchStores;
   #shell: TerminalShell | undefined;
   #attempt = 0;
+  /** The runtime shows this session (its Tab is the selected Tab of a shown layer); a card adopting it does not override this. */
+  #shown = false;
   #disposed = false;
   readonly #unregisterTarget: () => void;
 
@@ -139,6 +141,12 @@ export class WorkbenchTerminalSession implements RuntimeSession {
     const localVt = this.connection.current?.localVt;
     if (!localVt) return Promise.resolve({ status: "aborted", reason: "unavailable" });
     return localVt.guardedPaste(text, options);
+  }
+
+  setShown(shown: boolean): void {
+    if (this.#shown === shown) return;
+    this.#shown = shown;
+    this.session.current?.applyVisibility();
   }
 
   /** The pane's card mounted in the shown scene: move the view under it and bind its viewport in the same task. */
@@ -224,7 +232,7 @@ export class WorkbenchTerminalSession implements RuntimeSession {
       viewport: () => this.#shell?.viewport ?? null,
       attachViewport: (view, rows, ownsGrid) => this.#shell?.attachViewport(view, rows, ownsGrid),
       connection: this.connection,
-      visible: () => this.#shell?.visible ?? false,
+      visible: () => this.#shown && (this.#shell?.visible ?? false),
       preparing: () => this.#shell?.preparing ?? false,
       coreLost: () => this.#shell?.coreLost ?? this.#deps().coreLost,
       recovery: spec.recovery || this.#attempt > 0,

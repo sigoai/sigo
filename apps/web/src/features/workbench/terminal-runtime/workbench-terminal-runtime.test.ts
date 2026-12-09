@@ -1,8 +1,10 @@
+// @vitest-environment node
 import type { LayoutNode } from "@sigo/layout/contract";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 import { describe, expect, test } from "vitest";
 
 import { tabKey, type StagePosition, type TabKey } from "../canvas-stage.ts";
+import { RemoteMountPolicy } from "../local-vt/remote-mounts.ts";
 import {
   WorkbenchTerminalRuntime,
   type RuntimeLayout,
@@ -21,6 +23,7 @@ const split = (id: string, children: LayoutNode[]): LayoutNode => ({ type: "row"
 
 class FakeSession implements RuntimeSession {
   disposed = false;
+  shown = false;
   readonly pastes: string[] = [];
   readonly spec: RuntimeTerminalSpec;
   constructor(spec: RuntimeTerminalSpec) {
@@ -29,6 +32,9 @@ class FakeSession implements RuntimeSession {
   guardedPaste(text: string) {
     this.pastes.push(text);
     return Promise.resolve({ status: "sent" } as const);
+  }
+  setShown(shown: boolean) {
+    this.shown = shown;
   }
   dispose() {
     this.disposed = true;
@@ -198,5 +204,88 @@ describe("WorkbenchTerminalRuntime", () => {
     expect(sessions.filter(live)).toHaveLength(0);
     expect(layout.background.size).toBe(0);
     expect(runtime.scope({ environmentId: "env", coreId: "core", relay: false })).not.toBe(scope);
+  });
+
+  test("shows only the sessions of the selected Tab and moves them with the scene selection", () => {
+    const { runtime, sessions, live } = harness();
+    const scope = runtime.scope({ environmentId: "env", coreId: "core", relay: false });
+    scope.setLayout(new FakeLayout());
+    scope.select({ space: "space-0", tab: "tab-0-1", hidden: false });
+    scope.setTopology(workbench().slice(0, 2), () => "live");
+    const shown = () =>
+      sessions
+        .filter(live)
+        .filter((session) => session.shown)
+        .map((session) => session.spec.reference.address);
+    // Sessions opened in the selected Tab start shown.
+    expect(shown()).toEqual(["t-0-1-0", "t-0-1-1", "t-0-1-2"]);
+    expect(scope.shown({ tab: tabKey("space-0", "tab-0-1"), pane: "pane-0-1-0" })).toBe(true);
+    expect(scope.shown({ tab: tabKey("space-0", "tab-0-2"), pane: "pane-0-2-0" })).toBe(false);
+
+    scope.select({ space: "space-1", tab: "tab-1-3", hidden: false });
+    expect(shown()).toEqual(["t-1-3-0", "t-1-3-1", "t-1-3-2"]);
+
+    // Another core or Computer in front: nothing of this scope is shown.
+    scope.select({ space: "space-1", tab: "tab-1-3", hidden: true });
+    expect(shown()).toEqual([]);
+    expect(scope.shown({ tab: tabKey("space-1", "tab-1-3"), pane: "pane-1-3-0" })).toBe(false);
+  });
+
+  test("keeps the selected Space of a relayed Environment mounted under the remote mount policy", () => {
+    const { runtime } = harness();
+    const policy = new RemoteMountPolicy({ recent: 0 });
+    const pushed: string[][] = [];
+    const scope = runtime.scope({
+      environmentId: "remote",
+      coreId: "core",
+      relay: true,
+      mounts: {
+        setSpace: (addresses) => {
+          pushed.push([...addresses]);
+          policy.setSpace(addresses);
+        },
+      },
+    });
+    scope.setLayout(new FakeLayout());
+    scope.setTopology(workbench().slice(0, 2), () => "live");
+    const inSpace = policy.lease("t-0-2-1", () => undefined);
+    const outside = policy.lease("t-1-0-0", () => undefined);
+    expect(inSpace.mounted).toBe(false);
+
+    scope.select({ space: "space-0", tab: "tab-0-0-wide", hidden: false });
+    expect(inSpace.mounted).toBe(true);
+    expect(outside.mounted).toBe(false);
+    // Same Space again, or a hidden layer: the mount set does not change.
+    scope.select({ space: "space-0", tab: "tab-0-3", hidden: true });
+    expect(pushed).toHaveLength(1);
+    expect(pushed[0]).toHaveLength(12);
+
+    scope.select({ space: "space-1", tab: "tab-1-0-wide", hidden: false });
+    expect(inSpace.mounted).toBe(false);
+    expect(outside.mounted).toBe(true);
+
+    // The Space's topology changes: its new terminal joins the mount set.
+    const grown = workbench().slice(0, 2);
+    grown[1]?.tabs.push({ id: "tab-1-new", root: terminal("pane-new", "t-new") });
+    scope.setTopology(grown, () => "live");
+    expect(pushed.at(-1)).toContain("t-new");
+
+    scope.dispose();
+    expect(pushed.at(-1)).toEqual([]);
+    expect(outside.mounted).toBe(false);
+  });
+
+  test("local scopes take no remote mount set", () => {
+    const { runtime } = harness();
+    const pushed: string[][] = [];
+    const scope = runtime.scope({
+      environmentId: "env",
+      coreId: "core",
+      relay: false,
+      mounts: { setSpace: (addresses) => pushed.push([...addresses]) },
+    });
+    scope.setTopology(workbench().slice(0, 1), () => "live");
+    scope.select({ space: "space-0", tab: "tab-0-1", hidden: false });
+    expect(pushed).toEqual([]);
   });
 });

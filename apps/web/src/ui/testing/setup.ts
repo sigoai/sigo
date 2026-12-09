@@ -22,50 +22,55 @@ afterEach(() => {
   cleanup();
 });
 
-if (!window.matchMedia) {
-  window.matchMedia = (query: string) =>
-    ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      dispatchEvent: () => false,
-    }) as MediaQueryList;
-}
+// Node-environment tests (`// @vitest-environment node`, DOM-free policy modules) have no browser globals to stub.
+if (typeof window !== "undefined") installBrowserStubs();
 
-class TestResizeObserver implements ResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-
-globalThis.ResizeObserver ??= TestResizeObserver;
-
-Element.prototype.scrollIntoView ??= () => undefined;
-Element.prototype.hasPointerCapture ??= () => false;
-Element.prototype.setPointerCapture ??= () => undefined;
-Element.prototype.releasePointerCapture ??= () => undefined;
-
-// input-otp uses elementFromPoint to manage hidden input focus/scroll behavior; jsdom does not implement layout.
-if (!document.elementFromPoint) {
-  document.elementFromPoint = () => null;
-}
-
-if (!globalThis.PointerEvent) {
-  class TestPointerEvent extends MouseEvent {
-    readonly pointerId: number;
-    readonly pointerType: string;
-    readonly isPrimary: boolean;
-
-    constructor(type: string, init: PointerEventInit = {}) {
-      super(type, init);
-      this.pointerId = init.pointerId ?? 1;
-      this.pointerType = init.pointerType ?? "mouse";
-      this.isPrimary = init.isPrimary ?? true;
-    }
+function installBrowserStubs() {
+  if (!window.matchMedia) {
+    window.matchMedia = (query: string) =>
+      ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }) as MediaQueryList;
   }
-  globalThis.PointerEvent = TestPointerEvent as typeof PointerEvent;
+
+  class TestResizeObserver implements ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  globalThis.ResizeObserver ??= TestResizeObserver;
+
+  Element.prototype.scrollIntoView ??= () => undefined;
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.setPointerCapture ??= () => undefined;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+
+  // input-otp uses elementFromPoint to manage hidden input focus/scroll behavior; jsdom does not implement layout.
+  if (!document.elementFromPoint) {
+    document.elementFromPoint = () => null;
+  }
+
+  if (!globalThis.PointerEvent) {
+    class TestPointerEvent extends MouseEvent {
+      readonly pointerId: number;
+      readonly pointerType: string;
+      readonly isPrimary: boolean;
+
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 1;
+        this.pointerType = init.pointerType ?? "mouse";
+        this.isPrimary = init.isPrimary ?? true;
+      }
+    }
+    globalThis.PointerEvent = TestPointerEvent as typeof PointerEvent;
+  }
 }

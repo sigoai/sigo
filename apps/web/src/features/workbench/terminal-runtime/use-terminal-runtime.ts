@@ -1,5 +1,6 @@
 // React glue of the WorkbenchTerminalRuntime (ADR-0047 decision 1): each core workspace opens its runtime scope, feeds it the layout
-// topology and terminal states, and hands panes of the shown Tab their runtime session to adopt. Sessions themselves never depend on
+// topology, terminal states, and active scene selection (the runtime decides which sessions are shown and, for relayed Environments,
+// which terminals stay mounted), and hands panes of the shown Tab their runtime session to adopt. Sessions themselves never depend on
 // React being mounted.
 import { terminalStoreKey } from "@sigo/environment/client";
 import type { LayoutNode } from "@sigo/layout/contract";
@@ -10,10 +11,13 @@ import { createContext, use, useLayoutEffect, useRef, useState } from "react";
 import type { EnvironmentClient } from "../../environment/environment-api.ts";
 import { getEnvironmentProjectionStore } from "../../environment/environment-projection.ts";
 import type { CanvasStage, StagePosition } from "../canvas-stage.ts";
+import { remoteMountKey, remoteMountPolicy } from "../local-vt/remote-mounts.ts";
 import type { WorkbenchStores } from "../workbench-stores.tsx";
 import {
   terminalPanes,
+  type RuntimeMounts,
   type RuntimeScope,
+  type RuntimeSelection,
   type TerminalState,
 } from "./workbench-terminal-runtime.ts";
 import {
@@ -67,6 +71,8 @@ export interface RuntimeScopeInput {
     readonly id: string;
     readonly tabs: readonly { readonly id: string; readonly root: LayoutNode }[];
   }[];
+  /** Active scene selection of this core's layer. */
+  readonly selection: RuntimeSelection;
   /** Recovery generation (core and Machine target recoveries): a change remounts every session under takeover arbitration. */
   readonly recoveries: number;
   readonly deps: Omit<RuntimeScopeDeps, "client" | "stage">;
@@ -74,7 +80,8 @@ export interface RuntimeScopeInput {
 
 /** Open this core's runtime scope and keep it in sync with layout, terminal states, stage, and recoveries. */
 export function useRuntimeScope(input: RuntimeScopeInput): RuntimeScopeHandle {
-  const { stores, environmentId, coreId, client, stage, spaces, recoveries, deps } = input;
+  const { stores, environmentId, coreId, client, stage, spaces, recoveries, deps, selection } =
+    input;
   const relay = client.target.via === "relay";
   const [handle] = useState(() => new RuntimeScopeHandle());
   const [scope, setScope] = useState<Scope>();
@@ -89,7 +96,12 @@ export function useRuntimeScope(input: RuntimeScopeInput): RuntimeScopeHandle {
       if (!current.current) throw new Error("Terminal runtime scope opened before its stage");
       return current.current;
     });
-    const opened = host.runtime.scope({ environmentId, coreId, relay });
+    const opened = host.runtime.scope({
+      environmentId,
+      coreId,
+      relay,
+      ...(relay && { mounts: relayMounts(environmentId, coreId) }),
+    });
     handle.attach(opened);
     // oxlint-disable-next-line react-hooks-js/set-state-in-effect, react/set-state-in-effect -- the scope is an external runtime resource opened with this workspace and handed to render
     setScope(opened);
@@ -99,6 +111,11 @@ export function useRuntimeScope(input: RuntimeScopeInput): RuntimeScopeHandle {
       unprovide();
     };
   }, [stores, environmentId, coreId, relay, handle]);
+  // Select before the stage opens sessions, so sessions of the shown Tab open shown.
+  const { space: selectedSpace, tab: selectedTab, hidden } = selection;
+  useLayoutEffect(() => {
+    scope?.select({ space: selectedSpace, tab: selectedTab, hidden });
+  }, [scope, selectedSpace, selectedTab, hidden]);
   useLayoutEffect(() => {
     scope?.setLayout(stage);
   }, [scope, stage]);
@@ -110,6 +127,17 @@ export function useRuntimeScope(input: RuntimeScopeInput): RuntimeScopeHandle {
   }, [scope, recoveries]);
   useTopology(scope, client, coreId, spaces);
   return handle;
+}
+
+/** The shared remote mount policy of a relayed Environment, keyed per core (cores of one Environment may share addresses). */
+function relayMounts(environmentId: string, coreId: string): RuntimeMounts {
+  return {
+    setSpace: (addresses) =>
+      remoteMountPolicy(environmentId).setSpace(
+        new Set([...addresses].map((address) => remoteMountKey(coreId, address))),
+        coreId,
+      ),
+  };
 }
 
 /** Feed layout topology and live terminal states to the scope; re-sync whenever a placed terminal's state changes. */

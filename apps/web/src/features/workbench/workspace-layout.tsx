@@ -99,7 +99,7 @@ import { RuntimeScopeContext, useRuntimeScope } from "./terminal-runtime/use-ter
 import { useCanvasStage } from "./use-canvas-stage.ts";
 import { useOpenScene } from "./use-open-scene.ts";
 import { movePaneTransitionOptions } from "./use-pane-drag.ts";
-import { awaitRemoteTab, useRemoteSpaceMounts } from "./use-remote-mounts.ts";
+import { awaitRemoteTab } from "./use-remote-mounts.ts";
 import { viewerNames } from "./viewer-presence.ts";
 import {
   focusWhenReady,
@@ -514,6 +514,8 @@ function CoreWorkspace({
     client,
     stage,
     spaces: layout.data?.value?.spaces ?? NO_SPACES,
+    // The runtime shows only this Tab's sessions and keeps a relayed Environment's selected Space mounted.
+    selection: { space: space?.id, tab: tab?.id, hidden: windowRole === "hidden" },
     recoveries: coreLink.recoveries + machineRecoveries,
     deps: {
       windowScene,
@@ -542,8 +544,8 @@ function CoreWorkspace({
   // In-place presentation (SIGO-290): window handoff open() calls synchronously here from the handler -- writes selection state and commands the canvas to switch scenes,
   // with React re-rendering on selection and URL updates following behind. All local cores and visited Computers stay mounted (ADR-0028), with every workbench registered;
   // when this layer is in the background, writing selection state lets the window bring it to the foreground.
+  // The runtime keeps the selected Space of a relayed Environment mounted (useRuntimeScope `selection`).
   const remoteMounts = client.target.via === "relay";
-  useRemoteSpaceMounts(remoteMounts, environmentId, core.coreId, space);
   /** Wait has settled (remote first screen arrived, or local terminal finished redrawing at the new size / hit timeout, SIGO-299) and we are switching on this frame: do not wait again. */
   const waitSettled = useRef(false);
   const presentFocus = useRef<
