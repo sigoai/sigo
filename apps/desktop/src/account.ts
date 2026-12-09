@@ -365,7 +365,10 @@ export class DesktopAccount {
     if (
       !input.path.startsWith("/v1/cloud/") &&
       !input.path.startsWith("/v1/environments/") &&
-      !input.path.startsWith("/v1/webhooks/routes/")
+      !input.path.startsWith("/v1/webhooks/routes/") &&
+      // Space API (ADR-0044): the collection itself and every `/v1/spaces/...` route.
+      input.path !== "/v1/spaces" &&
+      !input.path.startsWith("/v1/spaces/")
     ) {
       throw new Error("Unsupported cloud API path.");
     }

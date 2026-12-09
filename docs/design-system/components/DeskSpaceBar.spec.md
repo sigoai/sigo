@@ -12,7 +12,7 @@ The Space top bar on the window ground above the Space card: Space switcher, `Ta
 - Bar: `header`, 52px high, from the sidebar edge (left 276px) to 8px from the right edge, in one row with a 6px gap.
 - Left: Space switcher button (20px color tile, Space name, chevron; `Only you` with a lock beside it on a private Space), then the tab track (capsule, 34px high, 28px tabs).
 - Right: member avatar stack (22px avatars overlapping by 6px), `Invite`, and the primary button (`New Task`, `New Page`, or `New Design`).
-- Menus: the Space switcher menu (every Space, `All Spaces`, `New Space...`, `Space settings`) and the members menu render below the bar, above the card.
+- Menus: the Space switcher menu (every Space, `All Spaces`, the Owner-only `Recently deleted` group, `New Space...`, `Space settings`) and the members menu render below the bar, above the card.
 
 ## Variants
 
@@ -22,7 +22,7 @@ The Space top bar on the window ground above the Space card: Space switcher, `Ta
 
 - `platform`: desktop / web
 - `tab`: tasks / pages / designs
-- `menu`: closed / spaces / members
+- `menu`: closed / spaces / recentlyDeleted / members (`recentlyDeleted` is the switcher menu with the `Recently deleted` group: Spaces you own and deleted in the last 7 days, each with time left and `Restore`)
 - `space`: payments / personal
 - `primary`: true / false
 
@@ -44,11 +44,12 @@ The selected tab is a flat `fill-segment-on` thumb with no shadow. An open menu 
 - `fill-regular`: tab track, `Invite`
 - `fill-segment-on`: selected tab thumb
 - `fill-selected`: open trigger and selected menu row
-- `fill-strong`: avatar background
+- `fill-strong`: avatar background, `Restore` button
+- `status-attention`: time left on a deleted Space in its last day
 - `accent`: primary button background, selected Space check
 - `fg-on-accent`: primary button label
 - `fg`: Space name and avatar letters
-- `fg-muted`: unselected tabs
+- `fg-muted`: unselected tabs, deleted Space name
 - `fg-subtle`: chevron, `Only you`, menu keys
 - `surface-popover`: menus
 - `line-overlay`: menu ring and separators

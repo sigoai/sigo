@@ -1,0 +1,472 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { signInAs, startLocalService } from "./account-fixture.ts";
+import { startCore } from "./core-fixture.ts";
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+
+// Shared Spaces (SIGO-476): open the Spaces view from the sidebar footer, create a Space from the switcher, and see it
+// there; a key already used by another of your Spaces is reported by the API Worker. Runs on the protocol fixture core
+// unless SIGO_TEST_HC is set; the API Worker is the built Worker on miniflare D1.
+
+const reviewOut = process.env["SIGO_DESIGN_REVIEW_OUT"];
+
+test.describe("Spaces: create and list", () => {
+  test.setTimeout(90_000);
+
+  test("creates a Space from the switcher and shows it there", async ({ page }) => {
+    const root = mkdtempSync("/tmp/sigo-spaces-");
+    const core = await startCore(join(root, "core"), "spaces");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({ webOrigin: localEnv.origin });
+      disposeService = () => service.dispose();
+      const account = await createTestAccount(await service.d1(), { name: "Zio" });
+      // A Space created through the API, so the dialog must avoid its key and color.
+      const seeded = await service.fetch("/v1/spaces", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${account.sessionToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      });
+      expect(seeded.status).toBe(201);
+
+      await localEnv.signIn(page);
+      await signInAs(page, service, account.sessionToken);
+      await page.goto(`${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}`, {
+        waitUntil: "domcontentloaded",
+      });
+
+      const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+      await sidebar.getByRole("link", { name: "Spaces", exact: true }).click();
+      const switcher = page.getByRole("button", { name: "Payments, switch Space" });
+      await expect(switcher).toBeVisible();
+      await expect(page.getByText("Only you", { exact: true })).toBeVisible();
+
+      await switcher.click();
+      const menu = page.getByRole("menu", { name: "Spaces" });
+      await expect(menu.getByRole("menuitemradio", { name: "Payments, private" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await menu.getByRole("menuitem", { name: "New Space…" }).click();
+
+      const dialog = page.getByRole("dialog", { name: "New Space" });
+      const name = dialog.getByRole("textbox", { name: "Space name" });
+      const key = dialog.getByRole("textbox", { name: "Space key" });
+      const create = dialog.getByRole("button", { name: "Create Space" });
+      await expect(name).toBeFocused();
+      await expect(create).toBeDisabled();
+      // First unused color: Payments uses tone 1.
+      await expect(dialog.getByRole("radio", { name: "Color 2, unused" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+
+      await name.fill("Mobile app");
+      await expect(key).toHaveValue("MA");
+      await expect(dialog.getByText("Suggested from the name")).toBeVisible();
+      if (reviewOut) {
+        mkdirSync(reviewOut, { recursive: true });
+        await page.screenshot({ path: join(reviewOut, "new-space-suggested.png") });
+      }
+
+      await key.fill("mobile");
+      await expect(key).toHaveValue("MOBILE");
+      await expect(dialog.getByRole("alert")).toHaveText("Use 2–5 letters, A–Z.");
+      await expect(create).toBeDisabled();
+
+      await key.fill("PAY");
+      await expect(dialog.getByRole("alert")).toHaveText(
+        "You already use PAY for another Space or as a former key.",
+      );
+
+      await key.fill("MOB");
+      await dialog.getByRole("radio", { name: "Color 3, unused" }).click();
+      await create.click();
+      await expect(dialog).toBeHidden();
+
+      const created = page.getByRole("button", { name: "Mobile app, switch Space" });
+      await expect(created).toBeVisible();
+      await expect(page).toHaveURL(/[?&]spaces=[0-9a-f-]{36}/);
+      await created.click();
+      await expect(menu.getByRole("menuitemradio")).toHaveText([
+        /Payments\s*PAY/,
+        /Mobile app\s*MOB/,
+      ]);
+      await expect(
+        menu.getByRole("menuitemradio", { name: "Mobile app, private" }),
+      ).toHaveAttribute("aria-checked", "true");
+      if (reviewOut) await page.screenshot({ path: join(reviewOut, "space-switcher.png") });
+
+      // The API agrees: the creator is the Owner of both Spaces.
+      const listed = await service.fetch("/v1/spaces", {
+        headers: { Authorization: `Bearer ${account.sessionToken}` },
+      });
+      const spaces: unknown = await listed.json();
+      expect(spaces).toEqual([
+        expect.objectContaining({ key: "PAY", role: "owner" }),
+        expect.objectContaining({ key: "MOB", name: "Mobile app", color: "tile-3", role: "owner" }),
+      ]);
+    } finally {
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("reports a key the server knows is taken", async ({ page }) => {
+    const root = mkdtempSync("/tmp/sigo-spaces-taken-");
+    const core = await startCore(join(root, "core"), "spaces-taken");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({ webOrigin: localEnv.origin });
+      disposeService = () => service.dispose();
+      const d1 = await service.d1();
+      const account = await createTestAccount(d1, { name: "Zio" });
+      // A former key the client cannot see: only the server knows it is reserved.
+      await d1
+        .prepare(
+          "INSERT INTO space_key_aliases (space_id, owner_account_id, key, retired_at) VALUES ('gone', ?, 'OLD', ?)",
+        )
+        .bind(account.accountId, Date.now())
+        .run();
+
+      await localEnv.signIn(page);
+      await signInAs(page, service, account.sessionToken);
+      await page.goto(
+        `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&spaces=open`,
+        { waitUntil: "domcontentloaded" },
+      );
+      await page.getByRole("button", { name: "New Space…" }).click();
+      const dialog = page.getByRole("dialog", { name: "New Space" });
+      await dialog.getByRole("textbox", { name: "Space name" }).fill("Old things");
+      await dialog.getByRole("textbox", { name: "Space key" }).fill("OLD");
+      await dialog.getByRole("button", { name: "Create Space" }).click();
+      await expect(dialog.getByRole("alert")).toHaveText(
+        "You already use OLD for another Space or as a former key.",
+      );
+      await expect(dialog.getByRole("button", { name: "Create Space" })).toBeDisabled();
+    } finally {
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+// Space settings > General (SIGO-477, board DeskBoardGeneral): the Owner edits name, key, and color in place; a change
+// made elsewhere surfaces as a conflict that shows the latest values; Members read the page without edit controls.
+test.describe("Spaces: settings General", () => {
+  test.setTimeout(90_000);
+
+  async function withWorkbench(
+    name: string,
+    run: (context: {
+      service: Awaited<ReturnType<typeof startLocalService>>["service"];
+      open: (sessionToken: string) => Promise<void>;
+    }) => Promise<void>,
+    page: import("@playwright/test").Page,
+  ) {
+    const root = mkdtempSync(`/tmp/sigo-${name}-`);
+    const core = await startCore(join(root, "core"), name);
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    try {
+      const env = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      localEnv = env;
+      const { service } = await startLocalService({ webOrigin: env.origin });
+      disposeService = () => service.dispose();
+      await run({
+        service,
+        open: async (sessionToken) => {
+          await env.signIn(page);
+          await signInAs(page, service, sessionToken);
+          await page.goto(
+            `${env.href}?service=${encodeURIComponent(service.origin.origin)}&spaces=open`,
+            { waitUntil: "domcontentloaded" },
+          );
+        },
+      });
+    } finally {
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  function api(
+    service: Awaited<ReturnType<typeof startLocalService>>["service"],
+    token: string,
+    path: string,
+    init: { method?: string; body?: unknown } = {},
+  ) {
+    return service.fetch(path, {
+      method: init.method ?? "GET",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
+    });
+  }
+
+  test("the Owner changes name, key, and color and sees a conflicting change", async ({ page }) => {
+    await withWorkbench(
+      "space-general",
+      async ({ service, open }) => {
+        const owner = await createTestAccount(await service.d1(), { name: "Zio" });
+        const created = await api(service, owner.sessionToken, "/v1/spaces", {
+          method: "POST",
+          body: { name: "Payments", key: "PAY", color: "tile-1" },
+        });
+        const space = (await created.json()) as { id: string };
+        await api(service, owner.sessionToken, "/v1/spaces", {
+          method: "POST",
+          body: { name: "Platform", key: "PLT", color: "tile-2" },
+        });
+        const current = async () =>
+          (await (await api(service, owner.sessionToken, `/v1/spaces/${space.id}`)).json()) as {
+            name: string;
+            key: string;
+            color: string;
+            version: number;
+          };
+
+        await open(owner.sessionToken);
+        await page.getByRole("button", { name: "Payments, switch Space" }).click();
+        await page.getByRole("menuitem", { name: "Space settings" }).click();
+        await expect(page).toHaveURL(/[?&]spaceSettings=general/);
+        await expect(page.getByRole("dialog", { name: "Space settings: Payments" })).toBeVisible();
+        // The dialog's name follows the Space name, which this test changes.
+        const dialog = page.getByRole("dialog", { name: /^Space settings: / });
+        await expect(dialog.getByRole("navigation", { name: "Space settings" })).toBeVisible();
+        await expect(dialog.getByText("General", { exact: true }).first()).toHaveAttribute(
+          "aria-current",
+          "page",
+        );
+        await expect(dialog.getByText("Only you", { exact: true })).toBeVisible();
+        await expect(dialog.getByRole("button", { name: "Leave Space…" })).toBeDisabled();
+        await expect(dialog.getByRole("note")).toHaveText(
+          "To stop using this Space, delete it below. Transferring ownership isn’t available yet.",
+        );
+        await expect(dialog.getByRole("button", { name: "Delete Space…" })).toBeVisible();
+        if (reviewOut) {
+          mkdirSync(reviewOut, { recursive: true });
+          await page.screenshot({ path: join(reviewOut, "space-general-owner.png") });
+        }
+
+        const name = dialog.getByRole("textbox", { name: "Space name" });
+        await name.fill("Billing");
+        await name.press("Enter");
+        await expect(page.getByRole("dialog", { name: "Space settings: Billing" })).toBeVisible();
+        await expect.poll(async () => (await current()).name).toBe("Billing");
+
+        const key = dialog.getByRole("textbox", { name: "Space key" });
+        await key.fill("plt");
+        await expect(key).toHaveValue("PLT");
+        await expect(dialog.getByRole("alert")).toHaveText(
+          "You already use PLT for another Space or as a former key.",
+        );
+        if (reviewOut)
+          await page.screenshot({ path: join(reviewOut, "space-general-key-taken.png") });
+        await key.press("Enter");
+        await key.fill("PMT");
+        await key.blur();
+        await expect.poll(async () => (await current()).key).toBe("PMT");
+
+        await dialog.getByRole("radio", { name: "Color 3" }).click();
+        await expect(dialog.getByRole("radio", { name: "Color 3" })).toHaveAttribute(
+          "aria-checked",
+          "true",
+        );
+        await expect.poll(async () => (await current()).color).toBe("tile-3");
+
+        // Another device renames the Space; the next save from this page must not overwrite it.
+        const latest = await current();
+        const elsewhere = await api(service, owner.sessionToken, `/v1/spaces/${space.id}`, {
+          method: "PUT",
+          body: { name: "Changed elsewhere", key: "PMT", color: "tile-3", version: latest.version },
+        });
+        expect(elsewhere.status).toBe(200);
+        await dialog.getByRole("radio", { name: "Color 4" }).click();
+        await expect(dialog.getByRole("alert")).toHaveText(
+          "This Space was changed somewhere else. Showing the latest values.",
+        );
+        await expect(name).toHaveValue("Changed elsewhere");
+        await expect(dialog.getByRole("radio", { name: "Color 3" })).toHaveAttribute(
+          "aria-checked",
+          "true",
+        );
+        expect(await current()).toMatchObject({ name: "Changed elsewhere", color: "tile-3" });
+
+        await page.getByRole("button", { name: "Close Space settings" }).click();
+        await expect(page).not.toHaveURL(/spaceSettings=/);
+        await expect(
+          page.getByRole("button", { name: "Changed elsewhere, switch Space" }),
+        ).toBeVisible();
+      },
+      page,
+    );
+  });
+
+  test("the Owner deletes a Space and restores it from Recently deleted", async ({ page }) => {
+    await withWorkbench(
+      "space-delete",
+      async ({ service, open }) => {
+        const d1 = await service.d1();
+        const owner = await createTestAccount(d1, { name: "Zio", email: "zio@example.com" });
+        const member = await createTestAccount(d1, { name: "Ada", email: "ada@example.com" });
+        const post = async (body: unknown) =>
+          (await (
+            await api(service, owner.sessionToken, "/v1/spaces", { method: "POST", body })
+          ).json()) as { id: string; version: number };
+        const space = await post({ name: "Payments", key: "PAY", color: "tile-2" });
+        await post({ name: "Platform", key: "PLT", color: "tile-1" });
+        const launch = await post({ name: "Launch", key: "LCH", color: "tile-3" });
+        await d1
+          .prepare(
+            "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+          )
+          .bind(space.id, member.accountId, Date.now())
+          .run();
+        // Launch was deleted six and a half days ago, so it is in its last restorable day.
+        const removed = await api(service, owner.sessionToken, `/v1/spaces/${launch.id}`, {
+          method: "DELETE",
+          body: { version: launch.version },
+        });
+        expect(removed.status).toBe(200);
+        await d1
+          .prepare("UPDATE spaces SET deleted_at = ? WHERE id = ?")
+          .bind(Date.now() - 6.5 * 24 * 60 * 60 * 1000, launch.id)
+          .run();
+        const memberSpaces = async () =>
+          (
+            (await (await api(service, member.sessionToken, "/v1/spaces")).json()) as {
+              name: string;
+            }[]
+          ).map(({ name }) => name);
+
+        await open(owner.sessionToken);
+        await page.getByRole("button", { name: "Payments, switch Space" }).click();
+        await page.getByRole("menuitem", { name: "Space settings" }).click();
+        const settings = page.getByRole("dialog", { name: "Space settings: Payments" });
+        await settings.getByRole("button", { name: "Delete Space…" }).click();
+        const confirm = page.getByRole("alertdialog", { name: "Delete Payments?" });
+        await expect(confirm).toBeVisible();
+        await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+        const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString(
+          "en-US",
+          { month: "short", day: "numeric" },
+        );
+        await expect(confirm).toContainText("Payments disappears for all 2 members right away.");
+        await expect(confirm).toContainText(
+          `You can restore it from Recently deleted in the Space switcher until ${deadline}.`,
+        );
+        await expect(confirm.getByRole("textbox")).toHaveCount(0);
+        if (reviewOut) {
+          mkdirSync(reviewOut, { recursive: true });
+          await page.screenshot({
+            path: join(reviewOut, "space-delete-confirm.png"),
+            animations: "disabled",
+          });
+        }
+        await confirm.getByRole("button", { name: "Delete Space" }).click();
+
+        await expect(confirm).toBeHidden();
+        await expect(page).not.toHaveURL(/spaceSettings=/);
+        await expect(page.getByRole("button", { name: "Platform, switch Space" })).toBeVisible();
+        expect(await memberSpaces()).toEqual([]);
+
+        await page.getByRole("button", { name: "Platform, switch Space" }).click();
+        const menu = page.getByRole("menu", { name: "Spaces" });
+        const recent = menu.getByRole("group", { name: "Recently deleted" });
+        await expect(recent.getByLabel("Payments, deleted, 6 days left")).toBeVisible();
+        const urgent = recent.getByLabel("Launch, deleted, Less than 1 day left");
+        await expect(urgent).toBeVisible();
+        await expect(menu.getByRole("menuitemradio", { name: "Payments" })).toHaveCount(0);
+        if (reviewOut)
+          await page.screenshot({
+            path: join(reviewOut, "space-recently-deleted.png"),
+            animations: "disabled",
+          });
+
+        await recent.getByRole("menuitem", { name: "Restore Payments" }).click();
+        await expect(menu.getByRole("menuitemradio", { name: "Payments" })).toBeVisible();
+        await expect(recent.getByLabel(/^Payments, deleted/)).toHaveCount(0);
+        await expect(urgent).toBeVisible();
+        const restored = (await (
+          await api(service, owner.sessionToken, `/v1/spaces/${space.id}`)
+        ).json()) as Record<string, unknown>;
+        expect(restored).toMatchObject({
+          name: "Payments",
+          key: "PAY",
+          color: "tile-2",
+          memberCount: 2,
+        });
+        expect(await memberSpaces()).toEqual(["Payments"]);
+      },
+      page,
+    );
+  });
+
+  test("a Member reads General without edit controls", async ({ page }) => {
+    await withWorkbench(
+      "space-general-member",
+      async ({ service, open }) => {
+        const d1 = await service.d1();
+        const owner = await createTestAccount(d1, { name: "Owner", email: "owner@example.com" });
+        const member = await createTestAccount(d1, { name: "Ada", email: "ada@example.com" });
+        const created = await api(service, owner.sessionToken, "/v1/spaces", {
+          method: "POST",
+          body: { name: "Payments", key: "PAY", color: "tile-1" },
+        });
+        const space = (await created.json()) as { id: string };
+        // No invite API yet: the membership row is written directly.
+        await d1
+          .prepare(
+            "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+          )
+          .bind(space.id, member.accountId, Date.now())
+          .run();
+
+        await open(member.sessionToken);
+        await page.getByRole("button", { name: "Payments, switch Space" }).click();
+        await page.getByRole("menuitem", { name: "Space settings" }).click();
+        const dialog = page.getByRole("dialog", { name: "Space settings: Payments" });
+        await expect(
+          dialog.getByText(
+            "Only Space Owners can change the name, key, and color, or delete the Space.",
+          ),
+        ).toBeVisible();
+        await expect(dialog.getByRole("textbox")).toHaveCount(0);
+        await expect(dialog.getByRole("radio")).toHaveCount(0);
+        await expect(dialog.getByRole("img", { name: "Color 1" })).toBeVisible();
+        await expect(dialog.getByText("PAY", { exact: true })).toBeVisible();
+        await expect(dialog.getByText("Shared with 2 members")).toBeVisible();
+        await expect(dialog.getByRole("button", { name: "View members" })).toBeVisible();
+        await expect(
+          dialog.getByText(
+            "You lose access to its Tasks. Your Bots leave with you, and their in-progress work on this Space stops.",
+          ),
+        ).toBeVisible();
+        await expect(dialog.getByRole("region", { name: "Danger zone" })).toHaveCount(0);
+        await expect(dialog.getByRole("button", { name: "Delete Space…" })).toHaveCount(0);
+        if (reviewOut) {
+          mkdirSync(reviewOut, { recursive: true });
+          await page.screenshot({ path: join(reviewOut, "space-general-member.png") });
+        }
+      },
+      page,
+    );
+  });
+});

@@ -1,0 +1,250 @@
+import {
+  oc,
+  type ContractProcedure,
+  type ErrorMapItem,
+  type Meta,
+  type Schema,
+} from "@orpc/contract";
+import { z } from "zod";
+
+// Space API contract (ADR-0044, ADR-0045): Zod wire schemas, typed errors, REST routes, and pure helpers.
+// Routes are relative to the `/v1` prefix the API Worker mounts; React-free and safe for client import.
+
+/** API version base path the contract routes are relative to (`/v1` + `/spaces/...`); not the Space path itself. */
+export const SPACES_API_BASE_PATH = "/v1";
+/** Path every Space route starts with (after the prefix). */
+export const SPACES_PATH = "/v1/spaces";
+
+/** Live (not deleted) Spaces one Owner may have at once. */
+export const MAX_SPACES_PER_OWNER = 100;
+/** Days a deleted Space can be restored before the purge removes it. */
+export const SPACE_RESTORE_DAYS = 7;
+/** The restore window in milliseconds. */
+export const SPACE_RESTORE_WINDOW_MS: number = SPACE_RESTORE_DAYS * 24 * 60 * 60 * 1000;
+
+export const SPACE_COLORS = ["tile-1", "tile-2", "tile-3", "tile-4"] as const;
+
+/** Space name: 1-64 characters after trimming surrounding whitespace. */
+export const spaceNameSchema: z.ZodString = z.string().trim().min(1).max(64);
+/** Space key: 2-5 uppercase ASCII letters, shown as the Task number prefix. */
+export const spaceKeySchema: z.ZodString = z.string().regex(/^[A-Z]{2,5}$/);
+/** Space color: one of the four Space tile tones; design tokens map it to real colors. */
+export const spaceColorSchema: z.ZodEnum<{
+  "tile-1": "tile-1";
+  "tile-2": "tile-2";
+  "tile-3": "tile-3";
+  "tile-4": "tile-4";
+}> = z.enum(SPACE_COLORS);
+export const spaceRoleSchema: z.ZodEnum<{ owner: "owner"; member: "member" }> = z.enum([
+  "owner",
+  "member",
+]);
+export const spaceIdSchema: z.ZodString = z.string().min(1).max(64);
+
+export type SpaceColor = z.infer<typeof spaceColorSchema>;
+export type SpaceRole = z.infer<typeof spaceRoleSchema>;
+
+/** Space as seen by the requesting Account; timestamps are epoch milliseconds. */
+export const spaceSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  key: z.ZodString;
+  color: typeof spaceColorSchema;
+  version: z.ZodNumber;
+  role: typeof spaceRoleSchema;
+  memberCount: z.ZodNumber;
+  createdAt: z.ZodNumber;
+  updatedAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  name: z.string(),
+  key: z.string(),
+  color: spaceColorSchema,
+  version: z.number().int(),
+  role: spaceRoleSchema,
+  memberCount: z.number().int(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+});
+export type Space = z.infer<typeof spaceSchema>;
+
+export const createSpaceInputSchema: z.ZodObject<{
+  name: z.ZodString;
+  key: z.ZodString;
+  color: typeof spaceColorSchema;
+}> = z.object({ name: spaceNameSchema, key: spaceKeySchema, color: spaceColorSchema });
+export type CreateSpaceInput = z.infer<typeof createSpaceInputSchema>;
+
+export const getSpaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+
+/**
+ * Partial update of a Space's editable fields, guarded by the version the client last saw (ADR-0045). Omitted fields
+ * keep their value; an update that names none of `name`, `key`, and `color` is rejected as invalid input.
+ */
+export const updateSpaceInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodOptional<z.ZodString>;
+  key: z.ZodOptional<z.ZodString>;
+  color: z.ZodOptional<typeof spaceColorSchema>;
+  version: z.ZodNumber;
+}> = z
+  .object({
+    id: spaceIdSchema,
+    name: spaceNameSchema.optional(),
+    key: spaceKeySchema.optional(),
+    color: spaceColorSchema.optional(),
+    version: z.number().int().min(1),
+  })
+  .refine(
+    ({ name, key, color }) => name !== undefined || key !== undefined || color !== undefined,
+    { message: "An update must change name, key, or color" },
+  );
+export type UpdateSpaceInput = z.infer<typeof updateSpaceInputSchema>;
+
+export const spaceListSchema: z.ZodArray<typeof spaceSchema> = z.array(spaceSchema);
+
+/** Deletes a Space at the version the client last saw; sent as the JSON body of `DELETE /spaces/{id}`. */
+export const deleteSpaceInputSchema: z.ZodObject<{ id: z.ZodString; version: z.ZodNumber }> =
+  z.object({ id: spaceIdSchema, version: z.number().int().min(1) });
+export type DeleteSpaceInput = z.infer<typeof deleteSpaceInputSchema>;
+
+export const restoreSpaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+
+/**
+ * A Space its Owner deleted and can still restore; `restoreUntil` is `deletedAt` plus the restore window, after which
+ * the purge removes it. Only the Owner ever sees this shape.
+ */
+export const deletedSpaceSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  key: z.ZodString;
+  color: typeof spaceColorSchema;
+  memberCount: z.ZodNumber;
+  deletedAt: z.ZodNumber;
+  restoreUntil: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  name: z.string(),
+  key: z.string(),
+  color: spaceColorSchema,
+  memberCount: z.number().int(),
+  deletedAt: z.number().int(),
+  restoreUntil: z.number().int(),
+});
+export type DeletedSpace = z.infer<typeof deletedSpaceSchema>;
+
+export const deletedSpaceListSchema: z.ZodArray<typeof deletedSpaceSchema> =
+  z.array(deletedSpaceSchema);
+
+/** Epoch milliseconds until which a Space deleted at `deletedAt` can be restored. */
+export function spaceRestoreUntil(deletedAt: number): number {
+  return deletedAt + SPACE_RESTORE_WINDOW_MS;
+}
+
+/**
+ * Typed Space errors. `NOT_FOUND` covers non-members, deleted Spaces, and unknown ids alike so existence is never disclosed.
+ * `VERSION_CONFLICT` carries the latest Space as `data` so the client can show it instead of overwriting it.
+ * `RESTORE_EXPIRED` answers a restore after the restore window, until the purge removes the Space (then `NOT_FOUND`).
+ */
+export const SPACE_ERROR_CODES = {
+  notFound: "NOT_FOUND",
+  keyTaken: "SPACE_KEY_TAKEN",
+  limitReached: "SPACE_LIMIT_REACHED",
+  entitlementRequired: "ENTITLEMENT_REQUIRED",
+  ownerOnly: "OWNER_ONLY",
+  versionConflict: "VERSION_CONFLICT",
+  restoreExpired: "RESTORE_EXPIRED",
+} as const;
+
+export type SpaceErrorMap = {
+  NOT_FOUND: ErrorMapItem<Schema<unknown, unknown>>;
+  SPACE_KEY_TAKEN: ErrorMapItem<Schema<unknown, unknown>>;
+  SPACE_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
+  ENTITLEMENT_REQUIRED: ErrorMapItem<Schema<unknown, unknown>>;
+  OWNER_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
+  VERSION_CONFLICT: ErrorMapItem<typeof spaceSchema>;
+  RESTORE_EXPIRED: ErrorMapItem<Schema<unknown, unknown>>;
+};
+
+const spaceErrors: SpaceErrorMap = {
+  NOT_FOUND: { status: 404, message: "Space not found" },
+  SPACE_KEY_TAKEN: { status: 409, message: "Space key is already used by another of your Spaces" },
+  SPACE_LIMIT_REACHED: { status: 409, message: "Space limit reached" },
+  ENTITLEMENT_REQUIRED: { status: 402, message: "A Space entitlement is required" },
+  OWNER_ONLY: { status: 403, message: "Only the Space Owner can do this" },
+  VERSION_CONFLICT: {
+    status: 409,
+    message: "The Space changed since you last loaded it",
+    data: spaceSchema,
+  },
+  RESTORE_EXPIRED: { status: 410, message: "The restore window for this Space has ended" },
+};
+
+export type SpacesContract = {
+  create: ContractProcedure<typeof createSpaceInputSchema, typeof spaceSchema, SpaceErrorMap, Meta>;
+  list: ContractProcedure<Schema<unknown, unknown>, typeof spaceListSchema, SpaceErrorMap, Meta>;
+  get: ContractProcedure<typeof getSpaceInputSchema, typeof spaceSchema, SpaceErrorMap, Meta>;
+  update: ContractProcedure<typeof updateSpaceInputSchema, typeof spaceSchema, SpaceErrorMap, Meta>;
+  delete: ContractProcedure<
+    typeof deleteSpaceInputSchema,
+    typeof deletedSpaceSchema,
+    SpaceErrorMap,
+    Meta
+  >;
+  listDeleted: ContractProcedure<
+    Schema<unknown, unknown>,
+    typeof deletedSpaceListSchema,
+    SpaceErrorMap,
+    Meta
+  >;
+  restore: ContractProcedure<
+    typeof restoreSpaceInputSchema,
+    typeof spaceSchema,
+    SpaceErrorMap,
+    Meta
+  >;
+};
+
+const base = oc.errors(spaceErrors);
+
+/** The Space oRPC contract; the server implements it and clients derive typed calls and React Query options from it. */
+export const spacesContract: SpacesContract = {
+  create: base
+    .route({ method: "POST", path: "/spaces", successStatus: 201 })
+    .input(createSpaceInputSchema)
+    .output(spaceSchema),
+  list: base.route({ method: "GET", path: "/spaces" }).output(spaceListSchema),
+  get: base
+    .route({ method: "GET", path: "/spaces/{id}" })
+    .input(getSpaceInputSchema)
+    .output(spaceSchema),
+  update: base
+    .route({ method: "PUT", path: "/spaces/{id}" })
+    .input(updateSpaceInputSchema)
+    .output(spaceSchema),
+  // `version` travels in the JSON body: the oRPC OpenAPI link sends a body for every non-GET method, the server decodes
+  // it, and the Desktop IPC proxy forwards it (verified by SIGO-478 tests).
+  delete: base
+    .route({ method: "DELETE", path: "/spaces/{id}" })
+    .input(deleteSpaceInputSchema)
+    .output(deletedSpaceSchema),
+  // Static `/spaces/deleted` wins over `/spaces/{id}` in the router (covered by the HTTP tests).
+  listDeleted: base
+    .route({ method: "GET", path: "/spaces/deleted" })
+    .output(deletedSpaceListSchema),
+  restore: base
+    .route({ method: "POST", path: "/spaces/{id}/restore" })
+    .input(restoreSpaceInputSchema)
+    .output(spaceSchema),
+};
+
+/** True when `pathname` belongs to the Space API (the API Worker mounts the oRPC handler only for these). */
+export function isSpacesPath(pathname: string): boolean {
+  return pathname === SPACES_PATH || pathname.startsWith(`${SPACES_PATH}/`);
+}
+
+export { suggestSpaceKey, isValidSpaceKey, defaultSpaceColor } from "./domain/space-key.ts";

@@ -89,3 +89,4 @@ One file per settled design decision: background, decision, rationale, supersede
 | 0084 | [Title bar: 44px, free-standing 32px tabs with agent marks, one 6px spacing unit](./0084-title-bar-tabs-without-track.md)                              | Workbench shell (decided 2026-12-08)         |
 | 0085 | [Single-pane tab: the card drops its title row; meta, view switch and Pane menu move to the title bar](./0085-single-pane-tab-without-title-row.md)    | Pane cards (decided 2026-12-08)              |
 | 0086 | [Selected tab: raised surface-float capsule, not a darker fill](./0086-selected-tab-raised-surface.md)                                                 | Workbench shell (decided 2026-12-09)         |
+| 0087 | [New Space dialog with a suggested key, and Recently deleted in the Space switcher](./0087-new-space-dialog-and-recently-deleted.md)                   | Spaces (decided 2026-12-09)                  |

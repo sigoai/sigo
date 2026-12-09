@@ -35,6 +35,13 @@ import {
 import { sweepLiveActivities } from "@sigo/notifications/gateway";
 import { ENVIRONMENT_LINK_STATUS_PATH, readBootstrapGrantPath } from "@sigo/relay/contract";
 import { readEnvironmentQuota, unlinkAccountEnvironments } from "@sigo/relay/server";
+import { isSpacesPath } from "@sigo/spaces/contract";
+import {
+  alwaysAllowSpaceEntitlement,
+  purgeAccountSpaces,
+  purgeExpiredSpaces,
+  type SpaceEntitlement,
+} from "@sigo/spaces/server";
 
 import { forgetAccountServiceState } from "./account-cleanup.ts";
 import { handleEnvironmentLinkStatus } from "./account-environments.ts";
@@ -64,6 +71,7 @@ import {
 } from "./push-gateway.ts";
 import type { RelayControlPort } from "./relay-control.ts";
 import { versionResponse, withResourcePolicy } from "./responses.ts";
+import { handleSpacesApi } from "./spaces-api.ts";
 import {
   handleEnvironmentWebhookMailbox,
   handleOAuthCallback,
@@ -104,6 +112,12 @@ export interface ApiEnv extends ApnsBindings {
   SIGO_RELEASE?: string;
 }
 
+/** Ports the Worker entry injects; production entries pass none and get the defaults. */
+export interface ApiOptions {
+  /** Space write entitlement (ADR-0045); the official Service and self-hosting always allow until subscriptions exist. */
+  spaceEntitlement?: SpaceEntitlement;
+}
+
 interface ApiContext {
   request: Request;
   url: URL;
@@ -112,6 +126,7 @@ interface ApiContext {
   cloud: CloudApiDeps;
   accounts: AccountService | undefined;
   config: AccountServiceConfig | undefined;
+  spaceEntitlement: SpaceEntitlement;
 }
 
 /** Same IP exceeded quota: 429, while still allowing Web to read the error code. */
@@ -133,7 +148,7 @@ async function rateLimited(
 
 /** Account, Environment link, and BootstrapGrant routes plus the Account-session-only routes. */
 async function routeAccount(
-  { request, url, env, db, cloud, accounts, config }: ApiContext,
+  { request, url, env, db, cloud, accounts, config, spaceEntitlement }: ApiContext,
   relay: RelayControlPort,
 ): Promise<Response | undefined> {
   if (!accounts || !config) return;
@@ -150,6 +165,14 @@ async function routeAccount(
   }
   if (url.pathname === ENVIRONMENT_LINK_STATUS_PATH)
     return handleEnvironmentLinkStatus(request, db);
+  if (isSpacesPath(url.pathname)) {
+    return handleSpacesApi(request, {
+      db,
+      accounts,
+      config,
+      entitlement: spaceEntitlement,
+    });
+  }
   const installation = readLiveActivityInstallationPath(url.pathname);
   if (installation) {
     const cors = new WebCors(config.webOrigin);
@@ -237,7 +260,12 @@ function routePush({ request, url, env, db, accounts }: ApiContext): Promise<Res
   }
 }
 
-async function route(request: Request, env: ApiEnv, relay: RelayControlPort): Promise<Response> {
+async function route(
+  request: Request,
+  env: ApiEnv,
+  relay: RelayControlPort,
+  options: ApiOptions,
+): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/version") return versionResponse("sigo-server", env);
 
@@ -265,10 +293,20 @@ async function route(request: Request, env: ApiEnv, relay: RelayControlPort): Pr
           await unlinkAccountEnvironments(db, accountId, (id, generation) =>
             relay.disconnectLink(id, generation),
           );
+          await purgeAccountSpaces(db, accountId);
         },
       })
     : undefined;
-  const context: ApiContext = { request, url, env, db, cloud, accounts, config };
+  const context: ApiContext = {
+    request,
+    url,
+    env,
+    db,
+    cloud,
+    accounts,
+    config,
+    spaceEntitlement: options.spaceEntitlement ?? alwaysAllowSpaceEntitlement,
+  };
   return (
     (await routeAccount(context, relay)) ??
     (await routeEnvironmentSigned(context)) ??
@@ -280,16 +318,39 @@ async function route(request: Request, env: ApiEnv, relay: RelayControlPort): Pr
 /**
  * Public API entry (ADR-0040): every HTTP route of the Service except the Relay WebSockets and Live Preview.
  * `relay` is the private `RelayControl` binding in the official deployment and an in-process object in the self-host Worker.
+ * `options` swaps injected ports; only test Worker entries (`apps/server/test/workers/`) pass any.
  */
 export async function handleApiRequest(
   request: Request,
   env: ApiEnv,
   relay: RelayControlPort,
+  options: ApiOptions = {},
 ): Promise<Response> {
-  return withResourcePolicy(await route(request, env, relay));
+  return withResourcePolicy(await route(request, env, relay, options));
 }
 
-/** Periodic Live Activity sweep: zeroed activities ending after 30 minutes, 8-hour expirations, and stale reports do not generate requests on their own. */
-export function sweepApi(env: ApiEnv): Promise<void> {
-  return sweepLiveActivities({ db: openDatabase(env.DB), apns: readApns(env) });
+async function logFailure(job: string, run: Promise<void>): Promise<void> {
+  try {
+    await run;
+  } catch (error) {
+    console.error(`${job} failed`, error);
+    throw error;
+  }
+}
+
+/**
+ * Periodic sweep: zeroed Live Activities ending after 30 minutes, 8-hour expirations, and stale reports do not generate
+ * requests on their own, and Spaces past their 7-day restore window are purged for good (ADR-0045).
+ */
+export async function sweepApi(env: ApiEnv): Promise<void> {
+  const db = openDatabase(env.DB);
+  // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
+  const results = await Promise.allSettled([
+    logFailure("Live Activity sweep", sweepLiveActivities({ db, apns: readApns(env) })),
+    logFailure("Space purge", purgeExpiredSpaces(db, Date.now())),
+  ]);
+  const failures = results.flatMap((result) =>
+    result.status === "rejected" ? [result.reason] : [],
+  );
+  if (failures.length > 0) throw new AggregateError(failures, "API sweep failed");
 }

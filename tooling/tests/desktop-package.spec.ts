@@ -17,7 +17,7 @@ test("installed package discovers a local core and delivers terminal input @desk
   const root = mkdtempSync(join(process.platform === "win32" ? homedir() : "/tmp", "sg-"));
   const session = `release-${process.pid}`;
   const output = join(root, "input.txt");
-  const script = join(root, "probe.py");
+  const script = join(root, "probe.cjs");
   const env = {
     ...(process.platform === "win32" && process.env),
     PATH: process.env.PATH,
@@ -38,7 +38,15 @@ test("installed package discovers a local core and delivers terminal input @desk
     mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
     writeFileSync(
       script,
-      "from pathlib import Path\nimport sys\nPath(sys.argv[1]).write_text(input('Ready: '), encoding='utf-8')\n",
+      [
+        'const { writeFileSync } = require("node:fs");',
+        'const { createInterface } = require("node:readline");',
+        "const input = createInterface({ input: process.stdin, output: process.stdout });",
+        'input.question("Ready: ", (line) => {',
+        '  writeFileSync(process.argv[2], line, "utf8");',
+        "  input.close();",
+        "});",
+      ].join("\n"),
     );
     run("server", "start");
     started = true;
@@ -49,10 +57,16 @@ test("installed package discovers a local core and delivers terminal input @desk
       "--no-notify",
       "--name",
       "release-probe",
-      process.platform === "win32" ? "python" : "python3",
+      process.execPath,
       script,
       output,
     );
+    await expect
+      .poll(() => run("read", "release-probe").toString("utf8"), {
+        message: "The isolated Core must show the probe prompt before Desktop starts",
+        timeout: 15_000,
+      })
+      .toContain("Ready:");
     app = await launchDesktop(root, undefined, { env });
     const page = await app.firstWindow({ timeout: 15_000 });
     expect(new URL(page.url()).protocol).toBe("sigo-local:");
