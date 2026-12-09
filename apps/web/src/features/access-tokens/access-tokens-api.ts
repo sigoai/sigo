@@ -2,6 +2,7 @@ import {
   ACCOUNT_AUTH_PATH,
   authErrorSchema,
   createdPersonalAccessTokenSchema,
+  PERSONAL_ACCESS_TOKEN_LIMIT,
   PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE,
   PERSONAL_ACCESS_TOKEN_PATH,
   personalAccessTokenListSchema,
@@ -17,7 +18,7 @@ import {
 /** The account already has the most active tokens it can have; the create dialog keeps its input and says so. */
 export class AccessTokenLimitReached extends Error {
   constructor() {
-    super("The account already has 50 active Personal access tokens.");
+    super(`The account already has ${PERSONAL_ACCESS_TOKEN_LIMIT} active Personal access tokens.`);
     this.name = "AccessTokenLimitReached";
   }
 }

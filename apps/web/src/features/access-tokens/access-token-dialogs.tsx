@@ -2,6 +2,7 @@ import {
   DEFAULT_PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS,
   type CreatedPersonalAccessToken,
   type CreatePersonalAccessToken,
+  PERSONAL_ACCESS_TOKEN_LIMIT,
 } from "@sigo/accounts/contract";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
@@ -129,7 +130,7 @@ export function CreateTokenDialog({
   /** When the dialog opened; the expiry date line counts from it. */
   now: number;
   pending: boolean;
-  /** `limit` at 50 active tokens; `failed` for any other error. The dialog keeps its input either way. */
+  /** `limit` at PERSONAL_ACCESS_TOKEN_LIMIT active tokens; `failed` for any other error. The dialog keeps its input either way. */
   failure: "limit" | "failed" | undefined;
   onCreate: (input: CreatePersonalAccessToken) => void;
   onOpenChange: (open: boolean) => void;
@@ -218,7 +219,7 @@ export function CreateTokenDialog({
               {ERROR_ICON}
               <span>
                 {failure === "limit"
-                  ? "You already have 50 active tokens, the most an account can have. Revoke one you no longer use, then try again."
+                  ? `You already have ${PERSONAL_ACCESS_TOKEN_LIMIT} active tokens, the most an account can have. Revoke one you no longer use, then try again.`
                   : "Could not create the token. Check your network, then check the list before trying again."}
               </span>
             </p>

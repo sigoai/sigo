@@ -9,20 +9,25 @@ import {
 
 // Which settings sections each shell exposes and which opens by default: desktop (Host + local), local browser (local), and hosted Web (neither).
 
-const desktop = { host: true, local: true };
-const localBrowser = { host: false, local: true };
-const hosted = { host: false, local: false };
+const desktop = { host: true, local: true, tokens: false };
+const localBrowser = { host: false, local: true, tokens: false };
+const hosted = { host: false, local: false, tokens: false };
 
 describe("settings sections", () => {
   test("includes general only when connected to a local environment, and always includes plan", () => {
-    expect(settingsSections(true)).toEqual([
+    expect(settingsSections({ local: true, tokens: false })).toEqual([
       "general",
       "appearance",
       "keyboard",
       "account",
       "plan",
     ]);
-    expect(settingsSections(false)).toEqual(["appearance", "keyboard", "account", "plan"]);
+    expect(settingsSections({ local: false, tokens: false })).toEqual([
+      "appearance",
+      "keyboard",
+      "account",
+      "plan",
+    ]);
   });
 
   test("all three shells can open keyboard and plan settings deep links", () => {
@@ -49,15 +54,15 @@ describe("settings sections", () => {
     expect(resolveSection("plan", hosted)).toBe("plan");
   });
   test("lists Personal access tokens after plan only when the account can manage tokens", () => {
-    expect(settingsSections(false, true)).toEqual([
+    expect(settingsSections({ local: false, tokens: true })).toEqual([
       "appearance",
       "keyboard",
       "account",
       "plan",
       "tokens",
     ]);
-    expect(settingsSections(true, true).at(-1)).toBe("tokens");
-    expect(settingsSections(true, false)).not.toContain("tokens");
+    expect(settingsSections({ local: true, tokens: true }).at(-1)).toBe("tokens");
+    expect(settingsSections({ local: true, tokens: false })).not.toContain("tokens");
   });
 
   test("tokens deep link opens only while signed in and falls back otherwise", () => {

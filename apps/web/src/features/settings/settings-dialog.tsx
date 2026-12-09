@@ -204,7 +204,9 @@ export function SettingsDialog() {
   useShortcut("settings", () => void navigate(settings));
   useShortcut("keyboard-settings", () => void navigate(keyboard));
   return (
-    section && <OpenSettingsDialog section={section} sections={settingsSections(local, tokens)} />
+    section && (
+      <OpenSettingsDialog section={section} sections={settingsSections({ local, tokens })} />
+    )
   );
 }
 
