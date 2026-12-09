@@ -105,8 +105,7 @@ const versionBindingsSchema = z.object({
 });
 
 /** Reads the commit assigned to a particular version of the Relay or API Worker. */
-export function readRuntimeSha(json: string): string {
-  const metadata: unknown = JSON.parse(json);
+export function readRuntimeSha(metadata: unknown): string {
   const { resources } = versionBindingsSchema.parse(metadata);
   const releaseSha = resources.bindings.find(
     (binding) => binding.name === "SIGO_RELEASE_SHA" && binding.type === "plain_text",

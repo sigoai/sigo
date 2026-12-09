@@ -1,0 +1,47 @@
+name: Set up Official Service verification candidate
+description: Prepare the exact candidate for the trusted release verification commands.
+inputs:
+  sha:
+    description: Verified candidate commit
+    required: true
+  rust:
+    description: Install the build toolchains
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ inputs.sha }}
+        path: candidate
+        persist-credentials: false
+    - uses: pnpm/action-setup@v4
+      with:
+        package_json_file: candidate/package.json
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+        cache-dependency-path: candidate/pnpm-lock.yaml
+    - shell: bash
+      working-directory: candidate
+      env:
+        CANDIDATE_SHA: ${{ inputs.sha }}
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+        pnpm install --frozen-lockfile
+    - shell: bash
+      # The trusted discovery and shard runner import Zod from the installed workspace.
+      run: ln -s candidate/node_modules node_modules
+    - if: inputs.rust == 'true'
+      uses: ./.github/actions/setup-terminal-vt
+    - if: inputs.rust == 'true'
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-unknown-unknown
+    - if: inputs.rust == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/sigo/wasm-bindgen
+        key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('candidate/packages/terminal-renderer/Cargo.lock') }}

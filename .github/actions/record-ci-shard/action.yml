@@ -7,11 +7,15 @@ inputs:
   shard:
     description: Shard or platform
     required: true
+  checkout-path:
+    description: Path to the tested checkout
+    default: "."
 runs:
   using: composite
   steps:
     - name: Record candidate SHA
       shell: bash
+      working-directory: ${{ inputs.checkout-path }}
       run: |
         mkdir -p "$RUNNER_TEMP/sigo-ci-shard"
         git rev-parse HEAD > "$RUNNER_TEMP/sigo-ci-shard/sha"

@@ -1,27 +1,19 @@
 name: Release
-# Official Service release (ADR-0040): staging first, then production, from a commit on main whose CI is green.
-#
-# Entry points:
-# - workflow_call from ci.yml after `ci-ok` passes on a push to main (the caller's `needs` guarantees green CI).
-# - workflow_dispatch on main: release an eligible commit (action=release) or move every Worker back one version
-#   (action=rollback). Rolling forward is a release of a fixed commit.
-#
-# A credential-free job builds a single artifact for both environments. Each environment deploys Relay -> API -> Web,
-# waits for the version probes, runs the public contract smoke, and restores the Workers on deployment or smoke failure.
-# D1 migrations are forward-only and are never rolled back.
-#
-# Secrets live in GitHub Environments `staging` and `production`: CLOUDFLARE_API_TOKEN (Workers Scripts, Workers
-# Routes / Custom Domains on sigo.sh, D1, and R2 edit; nothing else) and CLOUDFLARE_ACCOUNT_ID. Runtime secrets
-# (BETTER_AUTH_SECRET, OAuth, APNs, Expo) are set on the Workers by the operator with `wrangler secret put` and are
-# never read by CI.
-# Provision the private R2 bucket sigo-release-state before enabling production releases. Keep it unbound from
-# application Workers and grant the release token R2 object read/write access to the production.json record.
+# Both entry points plan against observed production before verification and build.
+# The reusable promotion workflow holds the lock across staging and production or rollback.
 on:
   workflow_call:
     inputs:
       sha:
         type: string
         required: true
+    secrets:
+      CLOUDFLARE_RELEASE_READ_TOKEN:
+        description: Read-only access to Official Service Worker deployments and the release record
+        required: false
+      CLOUDFLARE_RELEASE_ACCOUNT_ID:
+        description: Cloudflare account for the read-only release plan
+        required: false
   workflow_dispatch:
     inputs:
       action:
@@ -40,40 +32,79 @@ on:
         default: production
 permissions:
   contents: read
-concurrency:
-  group: release
-  cancel-in-progress: false
+  actions: read
 jobs:
-  verify:
+  plan:
     if: github.repository == 'sigoai/sigo' && github.ref == 'refs/heads/main' && (inputs.action || 'release') == 'release'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
+    timeout-minutes: 10
     outputs:
-      sha: ${{ steps.sha.outputs.sha }}
+      sha: ${{ steps.candidate.outputs.sha }}
+      plan: ${{ steps.plan.outputs.plan }}
+      checks: ${{ steps.plan.outputs.checks }}
+      e2e-shards: ${{ steps.plan.outputs.e2e-shards }}
+      real-core-shards: ${{ steps.plan.outputs.real-core-shards }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.workflow_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - id: sha
+      - id: candidate
         env:
           SHA: ${{ inputs.sha }}
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
-          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           set -euo pipefail
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "sha must be a 40-character commit SHA"; exit 1; }
           git merge-base --is-ancestor "$SHA" origin/main || { echo "$SHA is not on main"; exit 1; }
-          if [ "$MANUAL" = true ]; then
-            conclusion=$(gh run list --workflow ci.yml --commit "$SHA" --branch main --event push --json conclusion --jq '.[0].conclusion // ""')
-            [ "$conclusion" = success ] || { echo "CI for $SHA is '$conclusion', not success"; exit 1; }
+          if [[ "$EVENT" == push ]]; then
+            test "$SHA" = "$HEAD_SHA"
+          elif [[ "$EVENT" == workflow_dispatch ]]; then
+            # A failed promotion can make CI red even though its required ci-ok job passed.
+            # Check that job on the latest exact-SHA push run of this repository's CI workflow.
+            run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f event=push -f branch=main -f head_sha="$SHA" --paginate |
+              jq -sr --arg sha "$SHA" --arg repo "$GITHUB_REPOSITORY" '
+                [.[].workflow_runs[] |
+                  select(.event == "push" and .head_branch == "main" and .head_sha == $sha and
+                    .head_repository.full_name == $repo and .path == ".github/workflows/ci.yml")] |
+                max_by(.run_number) | .id // empty')
+            [[ "$run" =~ ^[1-9][0-9]*$ ]] || { echo "No CI push run found for $SHA on main"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100" --paginate |
+              jq -se --arg sha "$SHA" '
+                [.[].jobs[] | select(.name == "ci-ok" and .head_sha == $sha)] |
+                length == 1 and .[0].conclusion == "success"' >/dev/null ||
+              { echo "The ci-ok job for $SHA on main did not pass"; exit 1; }
+          else
+            echo "Unsupported release event $EVENT"
+            exit 1
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm --filter @sigo/release... install --frozen-lockfile --ignore-scripts
+      - id: baseline
+        name: Observe active production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_RELEASE_READ_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_RELEASE_ACCOUNT_ID }}
+        run: |
+          snapshot=$(node tooling/release/src/cli.ts baseline --env production)
+          echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
+      - id: plan
+        name: Plan verification from production to the candidate
+        env:
+          RELEASE_BASELINE: ${{ steps.baseline.outputs.snapshot }}
+          RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
+        run: node tooling/check/plan-official-release.mjs
   build:
-    needs: verify
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -87,7 +118,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.verify.outputs.sha }}
+          ref: ${{ needs.plan.outputs.sha }}
           path: candidate
           persist-credentials: false
       - uses: pnpm/action-setup@v4
@@ -113,7 +144,7 @@ jobs:
         working-directory: candidate
         env:
           VITE_SIGO_OFFICIAL_RELEASE: "1"
-          SIGO_RELEASE_SHA: ${{ needs.verify.outputs.sha }}
+          SIGO_RELEASE_SHA: ${{ needs.plan.outputs.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SIGO_RELEASE_SHA"
@@ -121,7 +152,7 @@ jobs:
       - name: Package the compiled release
         id: pack
         env:
-          RELEASE_SHA: ${{ needs.verify.outputs.sha }}
+          RELEASE_SHA: ${{ needs.plan.outputs.sha }}
         run: |
           set -euo pipefail
           identity=$(node tooling/release/src/cli.ts pack-artifact --workspace candidate \
@@ -136,73 +167,129 @@ jobs:
           path: ${{ runner.temp }}/official-service.tar.gz
           compression-level: 0
           if-no-files-found: error
-  staging:
-    needs: [verify, build]
+  discovery:
+    needs: plan
+    if: needs.plan.outputs.checks != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment:
-      name: staging
-      url: https://staging.sigo.sh
-    env:
-      RELEASE_SHA: ${{ needs.verify.outputs.sha }}
-      ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
-      ARCHIVE_DIGEST: ${{ needs.build.outputs.archive-digest }}
-      BUILD_ATTEMPT: ${{ needs.build.outputs.build-attempt }}
+    timeout-minutes: 20
+    outputs:
+      coverage: ${{ steps.discovery.outputs.coverage }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - uses: ./.github/actions/release
+      - uses: ./.github/actions/setup-release-verification
         with:
-          artifact-id: ${{ env.ARTIFACT_ID }}
-          digest: ${{ env.ARCHIVE_DIGEST }}
-          sha: ${{ env.RELEASE_SHA }}
-          build-attempt: ${{ env.BUILD_ATTEMPT }}
-      - name: Deploy and verify
+          sha: ${{ needs.plan.outputs.sha }}
+          rust: "false"
+      - run: pnpm static:prepare
+        working-directory: candidate
+        if: contains(fromJSON(needs.plan.outputs.checks), 'e2e') || contains(fromJSON(needs.plan.outputs.checks), 'e2e-real-core')
+      - id: discovery
+        name: Audit release suite and shard coverage
+        working-directory: candidate
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          node tooling/release/src/cli.ts deploy --env staging --sha "$RELEASE_SHA" --release "$GITHUB_RUN_ID" \
-            --archive "$RUNNER_TEMP/official-service/official-service.tar.gz" --digest "$ARCHIVE_DIGEST" \
-            --artifact-id "$ARTIFACT_ID" --build-attempt "$BUILD_ATTEMPT"
-  production:
-    needs: [verify, build, staging]
+          CI_TEST_JOBS: ${{ needs.plan.outputs.checks }}
+        run: node ../tooling/check/ci-test-discovery.mjs
+  e2e:
+    needs: [plan, discovery]
+    if: contains(fromJSON(needs.plan.outputs.checks), 'e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment:
-      name: production
-      url: https://sigo.sh
-    env:
-      RELEASE_SHA: ${{ needs.verify.outputs.sha }}
-      ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
-      ARCHIVE_DIGEST: ${{ needs.build.outputs.archive-digest }}
-      BUILD_ATTEMPT: ${{ needs.build.outputs.build-attempt }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.e2e-shards) }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - uses: ./.github/actions/release
+      - uses: ./.github/actions/setup-release-verification
         with:
-          artifact-id: ${{ env.ARTIFACT_ID }}
-          digest: ${{ env.ARCHIVE_DIGEST }}
-          sha: ${{ env.RELEASE_SHA }}
-          build-attempt: ${{ env.BUILD_ATTEMPT }}
-      - name: Deploy and verify
+          sha: ${{ needs.plan.outputs.sha }}
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: candidate
+      - run: pnpm build:test
+        working-directory: candidate
+      - name: Run fixture Web shard for the release candidate
+        working-directory: candidate
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CI_TEST_COVERAGE: ${{ needs.discovery.outputs.coverage || '{}' }}
+          SHARD: ${{ matrix.shard }}
+        run: node ../tooling/check/run-ci-test-suite.mjs e2e "$SHARD"
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: release-${{ github.run_attempt }}-e2e
+          shard: ${{ matrix.shard }}
+          checkout-path: candidate
+  e2e-real-core:
+    needs: [plan, discovery]
+    if: contains(fromJSON(needs.plan.outputs.checks), 'e2e-real-core')
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.real-core-shards) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-release-verification
+        with:
+          sha: ${{ needs.plan.outputs.sha }}
+      - run: pnpm exec playwright install chromium
+        working-directory: candidate
+      - run: pnpm build:test
+        working-directory: candidate
+      - uses: ./.github/actions/setup-herdr-core
+      - name: Run Web shard against isolated core for the release candidate
+        working-directory: candidate
+        env:
+          CI_TEST_COVERAGE: ${{ needs.discovery.outputs.coverage || '{}' }}
+          SHARD: ${{ matrix.shard }}
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/sigo-release-real-core.json
         run: |
-          node tooling/release/src/cli.ts deploy --env production --sha "$RELEASE_SHA" --release "$GITHUB_RUN_ID" \
-            --archive "$RUNNER_TEMP/official-service/official-service.tar.gz" --digest "$ARCHIVE_DIGEST" \
-            --artifact-id "$ARTIFACT_ID" --build-attempt "$BUILD_ATTEMPT"
-  rollback:
-    if: github.repository == 'sigoai/sigo' && github.ref == 'refs/heads/main' && inputs.action == 'rollback'
+          node ../tooling/check/run-ci-test-suite.mjs e2e-real-core "$SHARD"
+          node ../tooling/check/real-core-skips.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: release-${{ github.run_attempt }}-e2e-real-core
+          shard: ${{ matrix.shard }}
+          checkout-path: candidate
+  renderer-gpu:
+    needs: [plan, discovery]
+    if: contains(fromJSON(needs.plan.outputs.checks), 'renderer-gpu')
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-release-verification
+        with:
+          sha: ${{ needs.plan.outputs.sha }}
+      - run: pnpm exec playwright install chromium webkit
+        working-directory: candidate
+      - run: pnpm exec turbo run build --filter=@sigo/terminal-renderer...
+        working-directory: candidate
+      - name: Verify the candidate on the hardware GPU
+        working-directory: candidate
+        env:
+          CI_TEST_COVERAGE: ${{ needs.discovery.outputs.coverage || '{}' }}
+        run: node ../tooling/check/run-ci-test-suite.mjs renderer-gpu
+  authorize:
+    needs: [plan, build, discovery, e2e, e2e-real-core, renderer-gpu]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: ${{ inputs.environment }}
+    outputs:
+      authorization: ${{ steps.authorize.outputs.authorization }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -214,8 +301,42 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm --filter @sigo/release... install --frozen-lockfile --ignore-scripts
-      - env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          RELEASE_ENVIRONMENT: ${{ inputs.environment }}
-        run: node tooling/release/src/cli.ts rollback --env "$RELEASE_ENVIRONMENT"
+      - uses: actions/download-artifact@v4
+        if: contains(fromJSON(needs.plan.outputs.checks), 'e2e') || contains(fromJSON(needs.plan.outputs.checks), 'e2e-real-core')
+        with:
+          pattern: ci-shard-release-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/sigo-release-proofs
+      - name: Require every planned release shard's success proof
+        env:
+          RELEASE_PLAN: ${{ needs.plan.outputs.plan }}
+          RELEASE_SHARD_PROOFS: ${{ runner.temp }}/sigo-release-proofs
+        run: node tooling/check/official-release-shards.mjs
+      - id: authorize
+        env:
+          RELEASE_PLAN: ${{ needs.plan.outputs.plan }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          ARCHIVE_DIGEST: ${{ needs.build.outputs.archive-digest }}
+          BUILD_ATTEMPT: ${{ needs.build.outputs.build-attempt }}
+          RELEASE_CHECK_RESULTS: >-
+            {"discovery":"${{ needs.discovery.result }}","e2e":"${{ needs.e2e.result }}",
+            "e2e-real-core":"${{ needs.e2e-real-core.result }}","renderer-gpu":"${{ needs.renderer-gpu.result }}"}
+        run: |
+          node tooling/release/src/cli.ts authorize --artifact-id "$ARTIFACT_ID" \
+            --digest "$ARCHIVE_DIGEST" --build-attempt "$BUILD_ATTEMPT"
+  promote:
+    needs: [plan, build, authorize]
+    if: ${{ !cancelled() && needs.authorize.result == 'success' }}
+    uses: ./.github/workflows/promote-official-service.yml
+    with:
+      sha: ${{ needs.plan.outputs.sha }}
+      artifact-id: ${{ needs.build.outputs.artifact-id }}
+      digest: ${{ needs.build.outputs.archive-digest }}
+      build-attempt: ${{ needs.build.outputs.build-attempt }}
+      authorization: ${{ needs.authorize.outputs.authorization }}
+    secrets:
+      CLOUDFLARE_RELEASE_READ_TOKEN: ${{ secrets.CLOUDFLARE_RELEASE_READ_TOKEN }}
+  rollback:
+    if: github.repository == 'sigoai/sigo' && github.ref == 'refs/heads/main' && inputs.action == 'rollback'
+    uses: ./.github/workflows/promote-official-service.yml
+    with:
+      rollback-environment: ${{ inputs.environment }}
