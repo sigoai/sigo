@@ -6,7 +6,7 @@ import { useEffect } from "react";
 
 import { workbenchProof, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useLocalProjectionStreams } from "../environment/local-projection-streams.ts";
-import { layoutKey, layoutLiveKey, setLayoutPushLive } from "./layout-keys.ts";
+import { layoutKey, layoutLiveKey } from "./layout-keys.ts";
 import { mergeLayoutView } from "./layout-prediction.ts";
 
 /** Layout stream reconnect interval: starts fast then backs off up to 10 s; query fallback polling keeps running while push is down. */
@@ -106,7 +106,6 @@ export function useLayoutLiveBatch(
     const activeClient = client;
     const primaryTarget = firstTarget;
     const setLive = (targetCoreId: string, value: boolean) => {
-      setLayoutPushLive(layoutKey(activeClient, targetCoreId), value);
       if (!activeClient.access?.signal.aborted)
         queryClient.setQueryData(layoutLiveKey(activeClient, targetCoreId), value);
     };

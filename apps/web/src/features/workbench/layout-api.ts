@@ -15,7 +15,7 @@ import {
   type EnvironmentClient,
   type WorkbenchProof,
 } from "../environment/environment-api.ts";
-import { isLayoutPushLive, layoutKey } from "./layout-keys.ts";
+import { layoutKey } from "./layout-keys.ts";
 import {
   beginMovePanePrediction,
   classifyMovePaneError,
@@ -84,11 +84,6 @@ export class LayoutWriteUnsent extends Error {
   }
 }
 
-/** Fallback layout poll while push is down or unsupported. */
-export const LAYOUT_POLL_MS = 5000;
-/** Poll while push is live: repository projections only. */
-export const LAYOUT_PUSH_POLL_MS = 30_000;
-
 const DIRECT_CREATE_ERROR_COPY = {
   split: {
     outcomeUnknown:
@@ -152,15 +147,13 @@ export function layoutQuery(
   /** False when computer is offline, awaiting approval, or machine target is disconnected: skip polling and re-enable on recovery (SIGO-195 review A5). */
   enabled = true,
 ) {
-  const key = layoutKey(client, coreId);
   return queryOptions({
-    queryKey: key,
+    queryKey: layoutKey(client, coreId),
     enabled: Boolean(client && coreId && !client.access?.signal.aborted) && enabled,
     retry: false,
-    // While push is live the poll only refreshes repository projections (branch, behind count), so it slows down: each poll costs
-    // a proof, a Companion core lookup, and a full layout parse (SIGO-524 follow-up C6).
-    refetchInterval: () =>
-      enabled ? (isLayoutPushLive(key) ? LAYOUT_PUSH_POLL_MS : LAYOUT_POLL_MS) : false,
+    // Keep 5 s even while `/api/layout/watch` is live: push carries no repository projections (branch, behind count,
+    // worktree list), and this read reaches the core, so a frozen local core surfaces within seconds instead of at the idle heartbeat.
+    refetchInterval: enabled ? 5000 : false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");
       const { proof, lease } = await workbenchProof(client, "layout-read", signal);
