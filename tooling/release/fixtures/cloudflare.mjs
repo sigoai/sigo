@@ -59,6 +59,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       url.pathname.endsWith("/sigo-release-state/objects/production.json")
     ) {
       if (options?.method === "PUT") {
+        if (existsSync(join(directory, "baseline-write-unavailable"))) {
+          return new Response(null, { status: 503 });
+        }
         record("baseline put");
         writeFileSync(baselinePath, options.body);
         return Response.json({ success: true, result: { key: "production.json" } });

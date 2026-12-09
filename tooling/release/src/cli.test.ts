@@ -111,6 +111,22 @@ it("restores and records production during a baseline read outage", () => {
   expect(JSON.parse(query.stdout)).toEqual({ status: "verified", record: oldRecord });
 });
 
+it("reports the live rollback when storing its verified baseline fails", () => {
+  const deploy = runRelease("deploy", "--sha", NEW_SHA, "--release", "42");
+  expect(deploy).toMatchObject({ status: 0, stderr: "" });
+  writeFileSync(join(directory, "baseline-write-unavailable"), "");
+
+  const rollback = runRelease("rollback");
+  expect(rollback.status).toBe(1);
+  expect(rollback.stderr).toContain(`Rollback to ${OLD_SHA} passed smoke and is live.`);
+  expect(rollback.stderr).toContain("The production baseline write could not be confirmed.");
+  expect(rollback.stderr).toContain("Reconcile the baseline before retrying rollback.");
+
+  const query = runRelease("baseline");
+  expect(query).toMatchObject({ status: 0, stderr: "" });
+  expect(JSON.parse(query.stdout)).toMatchObject({ status: "inconsistent" });
+});
+
 it("restores the prior production set if the manual rollback fails smoke", () => {
   const deploy = runRelease("deploy", "--sha", NEW_SHA, "--release", "42");
   expect(deploy).toMatchObject({ status: 0, stderr: "" });

@@ -282,7 +282,13 @@ async function rollback(env: ReleaseEnvironment) {
     restoreWorkers(env, attempted, previous, "Restoring Workers after failed manual rollback");
     throw error;
   }
-  await recordProduction(env, verified);
+  try {
+    await recordProduction(env, verified);
+  } catch (error) {
+    const message = `Rollback to ${verified.sha} passed smoke and is live. The production baseline write could not be confirmed. Reconcile the baseline before retrying rollback.`;
+    summary(`- ${message}`);
+    throw new Error(message, { cause: error });
+  }
 }
 
 async function main() {
