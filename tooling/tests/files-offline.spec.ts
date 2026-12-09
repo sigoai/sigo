@@ -63,26 +63,29 @@ async function readIdbSnapshots(page: Page): Promise<unknown[]> {
   return page.evaluate(async () => {
     return new Promise<unknown[]>((resolve, reject) => {
       const req = indexedDB.open("sigo-files-snapshots");
+      let missing = false;
       req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains("snapshots")) {
-          const store = db.createObjectStore("snapshots", { keyPath: "rootKey" });
-          store.createIndex("byEnvironment", "environmentId", { unique: false });
-          store.createIndex("byAccessedAt", "accessedAt", { unique: false });
-        }
+        // Leave creation to the application so polling cannot block its first snapshot write.
+        missing = true;
+        req.transaction?.abort();
       };
-      req.addEventListener("error", () => reject(req.error));
+      req.addEventListener("error", () => {
+        if (missing && req.error?.name === "AbortError") resolve([]);
+        else reject(req.error);
+      });
       req.onsuccess = () => {
         const db = req.result;
-        const tx = db.transaction("snapshots", "readonly");
-        const allReq = tx.objectStore("snapshots").getAll();
-        allReq.addEventListener("error", () => {
+        db.onversionchange = () => db.close();
+        if (!db.objectStoreNames.contains("snapshots")) {
           db.close();
-          reject(allReq.error);
-        });
+          resolve([]);
+          return;
+        }
+        const allReq = db.transaction("snapshots", "readonly").objectStore("snapshots").getAll();
+        db.close();
+        allReq.addEventListener("error", () => reject(allReq.error));
         allReq.onsuccess = () => {
           const result = Array.isArray(allReq.result) ? allReq.result : [];
-          db.close();
           resolve(result);
         };
       };
