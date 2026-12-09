@@ -200,7 +200,7 @@ it("skips a well-formed marker under a mismatched key and still restores both sc
   }
 });
 
-it("persists closes in SQLite and keeps authorization working when marker removal fails", async () => {
+it("persists closes in SQLite and rejects authorization when marker removal fails", async () => {
   const scope = { origin: "https://persist.test", environmentId: "closed" };
   const key = "sigo.access-fence.environment." + remoteAccessStorageKey(scope);
   await clearMobileEnvironment(mobileAccess.lease(scope));
@@ -208,11 +208,14 @@ it("persists closes in SQLite and keeps authorization working when marker remova
 
   errors.remove = key;
   try {
-    await authorizeMobileEnvironment(scope);
-    expect(mobileAccess.lease(scope).signal.aborted).toBe(false);
+    await expect(authorizeMobileEnvironment(scope)).rejects.toThrow("SQLite unavailable");
+    expect(mobileAccess.isClosed(scope)).toBe(true);
+    expect(mobileAccess.lease(scope).signal.aborted).toBe(true);
     expect(sqlite.has(key)).toBe(true);
   } finally {
     errors.remove = "";
-    sqlite.delete(key);
   }
+  await authorizeMobileEnvironment(scope);
+  expect(mobileAccess.lease(scope).signal.aborted).toBe(false);
+  expect(sqlite.has(key)).toBe(false);
 });

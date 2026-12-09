@@ -120,19 +120,20 @@ function readMarker(key: string): AccessFenceEntry[] {
   }
 }
 
-function writeMarker(scope: AccessScopeCleanup, closed: boolean): void {
+function markClosed(scope: AccessScopeCleanup): void {
   try {
-    if (closed) SQLiteStorage.setItemSync(markerKey(scope), JSON.stringify(scope));
-    else SQLiteStorage.removeItemSync(markerKey(scope));
+    SQLiteStorage.setItemSync(markerKey(scope), JSON.stringify(scope));
   } catch {
-    // Keep the in-memory fence; a stale marker only replays an idempotent cleanup.
+    // Keep the in-memory fence when local storage is unavailable.
   }
 }
 
 // Mobile has a single renderer, so there are no external fence changes to subscribe to.
 const mobileFences: AccessFenceStore = {
-  markClosed: (scope) => writeMarker(scope, true),
-  markOpen: (scope) => writeMarker(scope, false),
+  markClosed,
+  // A removal failure rejects the authorization: a surviving marker would re-close the scope and
+  // erase its snapshot keys on the next launch.
+  markOpen: (scope) => SQLiteStorage.removeItemSync(markerKey(scope)),
   // Mobile can start when SQLite is unavailable; the lifecycle treats a throwing list as empty.
   list: () => SQLiteStorage.getAllKeysSync().flatMap(readMarker),
 };

@@ -101,6 +101,23 @@ describe("createAccessFenceLifecycle", () => {
     expect(fences.list()).toEqual([]);
   });
 
+  it("rejects authorize and keeps the scope closed when the marker cannot be cleared", async () => {
+    const { fences, coordinator, lifecycle } = setup();
+    await lifecycle.closeService(origin);
+    const failure = new Error("SQLite is locked.");
+    vi.spyOn(fences, "markOpen").mockImplementationOnce(() => {
+      throw failure;
+    });
+
+    await expect(lifecycle.authorizeService(origin)).rejects.toBe(failure);
+    expect(fences.list()).toEqual([{ scope: service }]);
+    expect(coordinator.isClosed(environment)).toBe(true);
+
+    await lifecycle.authorizeService(origin);
+    expect(fences.list()).toEqual([]);
+    expect(coordinator.isClosed(environment)).toBe(false);
+  });
+
   it("replays a close recorded by an earlier process before authorizing", async () => {
     const { erase, fences, lifecycle } = setup(
       undefined,

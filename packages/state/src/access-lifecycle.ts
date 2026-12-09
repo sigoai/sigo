@@ -20,7 +20,10 @@ export interface AccessFenceEntry {
 export interface AccessFenceStore {
   /** Durably records the scope as closed. Must not throw; persistence is best-effort. */
   markClosed(scope: AccessScopeCleanup, reason?: unknown): void;
-  /** Removes the closed record. Must not throw. */
+  /**
+   * Removes the closed record. A throw keeps the scope closed and rejects the authorization, so
+   * the durable marker and the in-memory fence never disagree.
+   */
   markOpen(scope: AccessScopeCleanup): void;
   /** Closed scopes whose cleanup may still be pending. */
   list(): AccessFenceEntry[];
@@ -140,11 +143,7 @@ export function createAccessFenceLifecycle(
       // A close that landed while this authorization waited owns the marker now. Throwing keeps
       // the coordinator's closed entry, so the scope never becomes readable in memory.
       if (sequence(scope) !== started) throw superseded;
-      try {
-        fences.markOpen(scope);
-      } catch {
-        // The port must not throw; a stale marker only replays an idempotent cleanup.
-      }
+      fences.markOpen(scope);
       closes.delete(fenceKey(scope));
     };
     try {
