@@ -58,7 +58,13 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "The thread still fills the pane edge to edge, its composer is the one-line capsule with a caption under it, and tool rows end with a status dot",
+          "why": "Decisions 0096 (reading column), 0097 (two-row composer) and 0098 (status on the kind icon) land with the Chat view",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatThread",
@@ -73,7 +79,13 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "The thread still fills the pane edge to edge, its composer is the one-line capsule with a caption under it, and tool rows end with a status dot",
+          "why": "Decisions 0096 (reading column), 0097 (two-row composer) and 0098 (status on the kind icon) land with the Chat view",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatThread",
@@ -631,7 +643,13 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "Done rows still end with a status dot",
+          "why": "Decision 0098 (status on the kind icon) lands with the Chat view",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatToolRow",
@@ -646,7 +664,13 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "Done rows still end with a status dot",
+          "why": "Decision 0098 (status on the kind icon) lands with the Chat view",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatToolRow",
@@ -775,7 +799,13 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "Still the one-line capsule with a caption under it",
+          "why": "Decision 0097 (two-row composer with a toolbar) lands with the Chat view",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatComposer",
@@ -798,7 +828,13 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "Still the one-line capsule with a caption under it",
+          "why": "Decision 0097 (two-row composer with a toolbar) lands with the Chat view",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatComposer",

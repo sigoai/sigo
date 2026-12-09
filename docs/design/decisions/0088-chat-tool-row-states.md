@@ -14,7 +14,7 @@ date: 2026-12-09
 ## Decision
 
 - **Kinds**: `command`, `file` (read), `edit` (Edit, Write, MultiEdit), `search` (Grep, Glob, web search), `thinking`, and `other` (web fetch, MCP and any tool Sigo does not know). Each kind has its own stroke icon; unknown tools never drop out of the stream.
-- **Status dot** at the end of the row: running `status-active`, done `status-done`, failed `danger`, interrupted a hollow `status-idle` ring. Finished thinking has no dot. Failed and interrupted rows put the reason at the end of the summary (`Exit 1 · 3 tests failed`, `File not found`, `Interrupted`).
+- **Status dot** at the end of the row: running `status-active`, done `status-done`, failed `danger`, interrupted a hollow `status-idle` ring. Finished thinking has no dot. Failed and interrupted rows put the reason at the end of the summary (`Exit 1 · 3 tests failed`, `File not found`, `Interrupted`). (Dot superseded by [0098](./0098-chat-tool-status-on-the-icon.md): status sits on the kind icon.)
 - **Expanded body** indents under the kind icon and stays in the stream; it never opens a dialog:
   - command: prompt line plus output on a `fill-faint` code surface;
   - file: numbered, syntax-coloured excerpt;
