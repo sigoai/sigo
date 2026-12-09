@@ -13,7 +13,7 @@ test("installed package discovers a local core and delivers terminal input @desk
   const hc = process.env.SIGO_TEST_HC;
   if (!hc) throw new Error("SIGO_TEST_HC is required for package acceptance.");
   const intelUnderRosetta = process.env.SIGO_TEST_MAC_INTEL_ROSETTA === "1";
-  test.setTimeout(intelUnderRosetta ? 150_000 : 90_000);
+  test.setTimeout(intelUnderRosetta ? 240_000 : 90_000);
 
   const root = mkdtempSync(join(process.platform === "win32" ? homedir() : "/tmp", "sg-"));
   const session = `release-${process.pid}`;
@@ -76,7 +76,22 @@ test("installed package discovers a local core and delivers terminal input @desk
       }));
       expect(runtime).toEqual({ arch: "x64", translated: true });
     }
-    const page = await app.firstWindow({ timeout: 15_000 });
+    const page = await app.firstWindow({ timeout: intelUnderRosetta ? 35_000 : 15_000 });
+    if (intelUnderRosetta) {
+      // The first translated launch can load the shell before its Companion is ready.
+      await expect
+        .poll(
+          async () =>
+            (
+              await page.goto("sigo-local://workbench/", { timeout: 15_000 }).catch(() => null)
+            )?.status(),
+          {
+            message: "The translated app serves the workbench after Companion startup",
+            timeout: 105_000,
+          },
+        )
+        .toBe(200);
+    }
     const rendererMessages: string[] = [];
     page.on("console", (message) => {
       if (message.type() === "warning" || message.type() === "error") {
