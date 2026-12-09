@@ -38,8 +38,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** lastUsedAt is coarse: a use rewrites it only once the stored value is older than this. */
 const LAST_USED_RESOLUTION_MS = 5 * 60 * 1000;
 /**
- * Unusable tokens (malformed, bad checksum, unknown, expired) per client IP. Valid tokens never count. Once exhausted, the IP is
- * refused before the D1 lookup, so a limited client cannot keep probing for valid tokens.
+ * Unusable tokens (malformed, bad checksum, unknown, expired) per client IP, on every `/api/auth/*` and `/v1/*` route. Valid tokens
+ * never count. Once exhausted, the IP is refused with 429 before the D1 lookup, even when it sends a valid token: answering a valid
+ * token differently would turn the limit into a validity oracle for whoever is probing. Trade-off: clients sharing that IP (CI
+ * runners or an office behind one NAT) are refused too until the window ends.
  */
 export const INVALID_PERSONAL_ACCESS_TOKEN_RATE_LIMIT: RateLimitRule = {
   bucket: "personal-access-token-invalid",
@@ -54,21 +56,15 @@ const ACCOUNT_JWT_PATH = "/token";
  */
 const TOKEN_ROUTES: ReadonlySet<string> = new Set([SESSION_PATH, ACCOUNT_JWT_PATH]);
 
-interface ResolvedToken {
-  id: string;
-  expiresAt: Date | null;
-  lastUsedAt: Date | null;
-  createdAt: Date;
-  user: {
-    id: string;
-    name: string;
-    email: string;
-    emailVerified: boolean;
-    image: string | null;
-    createdAt: Date;
-    updatedAt: Date;
-  };
-}
+type ResolvedToken = Pick<
+  typeof personalAccessTokens.$inferSelect,
+  "id" | "expiresAt" | "lastUsedAt" | "createdAt"
+> & {
+  user: Pick<
+    typeof accounts.$inferSelect,
+    "id" | "name" | "email" | "emailVerified" | "image" | "createdAt" | "updatedAt"
+  >;
+};
 
 /** Returns the token row and its account, or undefined for malformed, bad-checksum, unknown, or expired tokens. */
 async function resolveToken(
@@ -232,18 +228,14 @@ export function personalAccessToken(
           handler: createAuthMiddleware(async (ctx) => {
             const headers = ctx.request?.headers ?? ctx.headers ?? new Headers();
             const raw = readBearer(headers) ?? "";
-            if (!TOKEN_ROUTES.has(ctx.path))
-              throw new APIError("FORBIDDEN", {
-                code: PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
-                message: "Personal access tokens cannot call this endpoint.",
-              });
             const now = Date.now();
             const client = { headers };
-            const [limited, token] = await Promise.all([
-              rateLimitExhausted(db, client, INVALID_PERSONAL_ACCESS_TOKEN_RATE_LIMIT, now),
-              resolveToken(db, raw, now),
-            ]);
-            if (limited) throw rateLimited();
+            // A limited IP is refused before the token lookup (see INVALID_PERSONAL_ACCESS_TOKEN_RATE_LIMIT).
+            if (await rateLimitExhausted(db, client, INVALID_PERSONAL_ACCESS_TOKEN_RATE_LIMIT, now))
+              throw rateLimited();
+            // Validate before the route allowlist, so unusable tokens get the uniform 401 and count toward the limit on every
+            // route; only a valid token learns that a route is forbidden.
+            const token = await resolveToken(db, raw, now);
             if (!token) {
               const allowed = await consumeRateLimit(
                 db,
@@ -253,6 +245,11 @@ export function personalAccessToken(
               );
               throw allowed ? invalidToken() : rateLimited();
             }
+            if (!TOKEN_ROUTES.has(ctx.path))
+              throw new APIError("FORBIDDEN", {
+                code: PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
+                message: "Personal access tokens cannot call this endpoint.",
+              });
             if (!token.lastUsedAt || token.lastUsedAt.getTime() <= now - LAST_USED_RESOLUTION_MS)
               await background(recordUse(db, token, now));
             const session = tokenSession(token, now);

@@ -35,11 +35,18 @@ import type { TestService } from "./service.ts";
 const WEB = "https://web.test";
 const MINUTE_MS = 60 * 1000;
 
-function post(service: TestService, path: string, credential: string, body: unknown = {}) {
+function post(
+  service: TestService,
+  path: string,
+  credential: string,
+  body: unknown = {},
+  ip?: string,
+) {
   return service.fetch(`/api/auth${path}`, {
     method: "POST",
     headers: { ...bearer(credential), Origin: WEB, "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    ...(ip === undefined ? {} : { ip }),
   });
 }
 
@@ -253,6 +260,37 @@ describe("personal access token hardening", () => {
         200,
         `request ${request}`,
       );
+  });
+
+  test("unusable tokens on a forbidden route get the uniform 401 and count toward the rate limit", async () => {
+    const { service, token } = await start();
+    const attacker = "203.0.113.9";
+    // A valid token on a forbidden route is refused with 403, and only valid tokens learn that.
+    const forbidden = await post(service, "/update-user", token.token, { name: "x" }, attacker);
+    assert.equal(forbidden.status, 403);
+
+    const unknown = await post(
+      service,
+      "/update-user",
+      generatePersonalAccessToken(),
+      { name: "x" },
+      attacker,
+    );
+    assert.equal(unknown.status, 401);
+    assert.equal(await errorCode(unknown), INVALID_PERSONAL_ACCESS_TOKEN_CODE);
+
+    let status = 401;
+    let attempts = 1;
+    while (status === 401 && attempts < 100) {
+      attempts += 1;
+      status = (
+        await post(service, "/delete-user", `sigo_pat_${"x".repeat(attempts % 30)}`, {}, attacker)
+      ).status;
+    }
+    assert.equal(status, 429, `still ${status} after ${attempts} invalid tokens`);
+    // Once limited, the IP is refused even with a valid token: otherwise the limit would reveal which tokens are valid.
+    assert.equal((await getSession(service, token.token, attacker)).status, 429);
+    assert.equal((await post(service, "/update-user", token.token, {}, attacker)).status, 429);
   });
 
   test("lastUsedAt is written after use and at most once every five minutes", async () => {
