@@ -1,4 +1,4 @@
-import { notifyManager, type QueryClient } from "@tanstack/react-query";
+import { notifyManager, type QueryClient, type QueryKey } from "@tanstack/react-query";
 
 import {
   readRemoteEnvironmentKey,
@@ -23,37 +23,49 @@ export const queryKeys: {
   host: (...parts) => ["host", ...parts],
 };
 
+/**
+ * A context's cleanup rules for query keys it owns. Generic scope matching lives here; contexts
+ * declare their exceptions so this package never hard-codes another context's key shapes.
+ */
+export interface ScopeCleanupParticipant {
+  /** Extra keys outside the scope's namespace that this scope owns (e.g. cloud status for an environment). */
+  owns?(key: QueryKey, scope: AccessScopeCleanup): boolean;
+  /** Keys to keep instead of removing; `onKept` replaces their data. */
+  keep?(key: QueryKey, scope: AccessScopeCleanup, staleOnly: boolean): boolean;
+  onKept?(client: QueryClient, scope: AccessScopeCleanup, staleOnly: boolean): void;
+  /** Reset per-environment client state. */
+  resetEnvironment?(client: QueryClient, environmentKey: string): void;
+}
+
 export function clearAccessQueries(
   client: QueryClient,
   scope: AccessScopeCleanup,
   affected: readonly RemoteAccessScope[],
-  resetEnvironment: (key: string) => void,
+  participants: readonly ScopeCleanupParticipant[],
   staleOnly = false,
 ): void {
   const environments = new Set(affected.map(remoteEnvironmentKey));
   if (!staleOnly && scope.kind === "environment") environments.add(remoteEnvironmentKey(scope));
-  const matches = (key: readonly unknown[]) => {
+  const inNamespace = (key: QueryKey) => {
     if (key[0] === "environment") {
       if (typeof key[1] !== "string") return false;
       if (staleOnly || scope.kind === "environment") return environments.has(key[1]);
       return readRemoteEnvironmentKey(key[1])?.origin === scope.origin;
     }
     if (key[0] !== "service" || key[1] !== scope.origin) return false;
-    if (staleOnly) return scope.kind === "service";
-    return (
-      scope.kind === "service" ||
-      (key[2] === "cloud" && key[3] === "status" && key[4] === scope.environmentId)
-    );
+    return scope.kind === "service";
   };
+  const matches = (key: QueryKey) =>
+    inNamespace(key) ||
+    (!staleOnly && participants.some((participant) => participant.owns?.(key, scope) === true));
+  const kept = (key: QueryKey) =>
+    (staleOnly && key[0] === "service") ||
+    participants.some((participant) => participant.keep?.(key, scope, staleOnly) === true);
   notifyManager.batch(() => {
-    for (const key of environments) resetEnvironment(key);
+    for (const key of environments)
+      for (const participant of participants) participant.resetEnvironment?.(client, key);
     client.removeQueries({
-      predicate: ({ queryKey }) =>
-        matches(queryKey) &&
-        !(
-          queryKey[0] === "service" &&
-          (staleOnly || (queryKey[2] === "accounts" && queryKey[3] === "session"))
-        ),
+      predicate: ({ queryKey }) => matches(queryKey) && !kept(queryKey),
     });
     const mutations = client.getMutationCache();
     for (const mutation of mutations.findAll({
@@ -61,18 +73,13 @@ export function clearAccessQueries(
         mutationOptions.mutationKey !== undefined && matches(mutationOptions.mutationKey),
     }))
       mutations.remove(mutation);
-    if (scope.kind === "service") {
-      if (staleOnly) {
-        const service = { queryKey: queryKeys.service(scope.origin) };
-        void client.cancelQueries(service, { revert: false, silent: true });
-        client.removeQueries({ ...service, type: "inactive" });
-        // Keep mounted observers bound to their query while clearing old data and re-reading the new Account.
-        void client.resetQueries(service);
-      } else {
-        const sessionKey = queryKeys.service(scope.origin, "accounts", "session");
-        void client.cancelQueries({ queryKey: sessionKey, exact: true });
-        client.setQueryData(sessionKey, null);
-      }
+    if (scope.kind === "service" && staleOnly) {
+      const service = { queryKey: queryKeys.service(scope.origin) };
+      void client.cancelQueries(service, { revert: false, silent: true });
+      client.removeQueries({ ...service, type: "inactive" });
+      // Keep mounted observers bound to their query while clearing old data and re-reading the new Account.
+      void client.resetQueries(service);
     }
+    for (const participant of participants) participant.onKept?.(client, scope, staleOnly);
   });
 }

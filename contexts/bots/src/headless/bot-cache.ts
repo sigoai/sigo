@@ -1,3 +1,4 @@
+import type { ScopeCleanupParticipant } from "@sigo/state/react";
 import type { QueryClient } from "@tanstack/react-query";
 
 import {
@@ -120,3 +121,8 @@ export function resetBotClientState(client: QueryClient, environmentKey?: string
   if (environmentKey === undefined) catalog?.store.clear();
   else catalog?.store.delete(environmentKey);
 }
+
+/** Access cleanup resets Bot I/O and projections for each closed Environment. */
+export const botCleanup: ScopeCleanupParticipant = {
+  resetEnvironment: (client, environmentKey) => resetBotClientState(client, environmentKey),
+};

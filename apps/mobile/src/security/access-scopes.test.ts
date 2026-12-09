@@ -23,7 +23,7 @@ const { storage, sqlite, errors, resetBots } = vi.hoisted(() => ({
   resetBots: vi.fn(),
 }));
 
-vi.mock("@sigo/bots/headless", () => ({ resetBotClientState: resetBots }));
+vi.mock("@sigo/bots/headless", () => ({ botCleanup: { resetEnvironment: resetBots } }));
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
     getAllKeysSync: () => [...sqlite.keys()],

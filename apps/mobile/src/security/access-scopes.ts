@@ -1,5 +1,7 @@
 import { AccessRefused } from "@sigo/access/client";
-import { resetBotClientState } from "@sigo/bots/headless";
+import { accountSessionCleanup } from "@sigo/accounts/headless";
+import { botCleanup } from "@sigo/bots/headless";
+import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
   clearAccessQueries,
@@ -191,8 +193,10 @@ export function clearMobileEnvironment(lease: MobileAccessLease, reason?: unknow
   });
 }
 
+const accessCleanupParticipants = [accountSessionCleanup, cloudStatusCleanup, botCleanup];
+
 export function bindMobileAccessQueries(client: QueryClient) {
   return mobileAccess.listen((scope, affected) => {
-    clearAccessQueries(client, scope, affected, (key) => resetBotClientState(client, key));
+    clearAccessQueries(client, scope, affected, accessCleanupParticipants);
   });
 }

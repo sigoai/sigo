@@ -76,7 +76,7 @@ it("fences retired publications until exact durable erasure succeeds", async () 
   client.setQueryData(secondKey, remoteData);
   client.setQueryData(localKey, localData);
   coordinator.listen((scope, affected) => {
-    clearAccessQueries(client, scope, affected, vi.fn());
+    clearAccessQueries(client, scope, affected, []);
   });
   const lease = coordinator.lease(first);
   const sibling = coordinator.lease(second);
@@ -131,14 +131,48 @@ it("drains an Environment clear already in flight before erasing its Service", a
   expect(erase.mock.calls).toHaveLength(2);
 });
 
-it("cancels a pending Account session result before publishing signed out", async () => {
+it("erases participant-owned keys and resets each closed Environment", () => {
   const client = createSigoQueryClient();
-  const origin = "https://retired.test";
-  const sessionKey = queryKeys.service(origin, "accounts", "session");
-  const result = Promise.withResolvers<{ name: string }>();
-  const old = client.fetchQuery({ queryKey: sessionKey, queryFn: () => result.promise });
-  clearAccessQueries(client, { kind: "service", origin }, [], vi.fn());
-  result.resolve({ name: "Previous Account" });
-  expect(await old).toBeNull();
-  expect(client.getQueryData(sessionKey)).toBeNull();
+  const scope = { origin: "https://owned.test", environmentId: "computer" };
+  const environmentKey = remoteEnvironmentKey(scope);
+  const ownedKey = queryKeys.service(scope.origin, "owned", scope.environmentId);
+  const siblingKey = queryKeys.service(scope.origin, "owned", "other");
+  const resetEnvironment = vi.fn();
+  const participant = {
+    owns: (key: readonly unknown[]) => key[2] === "owned" && key[3] === scope.environmentId,
+    resetEnvironment,
+  };
+  client.setQueryData(ownedKey, "Owned");
+  client.setQueryData(siblingKey, "Sibling");
+  client.setQueryData(queryKeys.environment(environmentKey, "data"), "Environment");
+
+  clearAccessQueries(client, { kind: "environment", ...scope }, [], [participant], true);
+  expect(client.getQueryData(ownedKey)).toBe("Owned");
+  expect(resetEnvironment).not.toHaveBeenCalled();
+
+  clearAccessQueries(client, { kind: "environment", ...scope }, [], [participant]);
+  expect(client.getQueryData(ownedKey)).toBeUndefined();
+  expect(client.getQueryData(siblingKey)).toBe("Sibling");
+  expect(client.getQueryData(queryKeys.environment(environmentKey, "data"))).toBeUndefined();
+  expect(resetEnvironment.mock.calls).toEqual([[client, environmentKey]]);
+  client.clear();
+});
+
+it("keeps participant keys on a Service clear and lets the participant replace them", () => {
+  const client = createSigoQueryClient();
+  const origin = "https://kept.test";
+  const scope = { kind: "service", origin } as const;
+  const keptKey = queryKeys.service(origin, "kept");
+  const removedKey = queryKeys.service(origin, "removed");
+  const onKept = vi.fn((target: typeof client) => target.setQueryData(keptKey, "Replaced"));
+  const participant = { keep: (key: readonly unknown[]) => key[2] === "kept", onKept };
+  client.setQueryData(keptKey, "Kept");
+  client.setQueryData(removedKey, "Removed");
+
+  clearAccessQueries(client, scope, [], [participant]);
+
+  expect(client.getQueryData(keptKey)).toBe("Replaced");
+  expect(client.getQueryData(removedKey)).toBeUndefined();
+  expect(onKept).toHaveBeenCalledWith(client, scope, false);
+  client.clear();
 });

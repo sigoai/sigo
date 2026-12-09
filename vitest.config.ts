@@ -12,6 +12,7 @@ export default defineConfig({
       "apps/turbo-cache/vitest.config.ts",
       "apps/companion/vitest.config.ts",
       "apps/desktop/vitest.config.ts",
+      "contexts/accounts/vitest.config.ts",
       "contexts/terminals/vitest.config.ts",
       "contexts/environment/vitest.config.ts",
       "contexts/files/vitest.config.ts",

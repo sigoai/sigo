@@ -1,4 +1,6 @@
-import { resetBotClientState } from "@sigo/bots/headless";
+import { accountSessionCleanup } from "@sigo/accounts/headless";
+import { botCleanup } from "@sigo/bots/headless";
+import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
 import {
   createAccessScopeCoordinator,
   clearAccessQueries,
@@ -167,15 +169,11 @@ export function disconnectWebEnvironment(lease: WebAccessLease): Promise<void> {
   });
 }
 
+const accessCleanupParticipants = [accountSessionCleanup, cloudStatusCleanup, botCleanup];
+
 export function bindWebAccessQueries(client: QueryClient) {
   return webAccess.listen((scope, affected, staleOnly) => {
-    clearAccessQueries(
-      client,
-      scope,
-      affected,
-      (key) => resetBotClientState(client, key),
-      staleOnly,
-    );
+    clearAccessQueries(client, scope, affected, accessCleanupParticipants, staleOnly);
   });
 }
 

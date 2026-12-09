@@ -1,4 +1,4 @@
-import { queryKeys } from "@sigo/state/react";
+import { queryKeys, type ScopeCleanupParticipant } from "@sigo/state/react";
 import {
   skipToken,
   useMutation,
@@ -49,6 +49,17 @@ function cloudStatusQueryKey(
 ): readonly ["service", string, "cloud", "status", string] {
   return queryKeys.service(origin, "cloud", "status", environmentId);
 }
+
+/** An Environment revoke also erases that Environment's cloud status, which lives under its Service. */
+export const cloudStatusCleanup: ScopeCleanupParticipant = {
+  owns: (key, scope) =>
+    scope.kind === "environment" &&
+    key[0] === "service" &&
+    key[1] === scope.origin &&
+    key[2] === "cloud" &&
+    key[3] === "status" &&
+    key[4] === scope.environmentId,
+};
 
 export function cloudEnvironmentStatusQueryOptions(
   origin: string,

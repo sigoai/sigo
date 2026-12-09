@@ -18,7 +18,7 @@ import {
 } from "./access-scopes.ts";
 
 const reset = vi.hoisted(() => vi.fn());
-vi.mock("@sigo/bots/headless", () => ({ resetBotClientState: reset }));
+vi.mock("@sigo/bots/headless", () => ({ botCleanup: { resetEnvironment: reset } }));
 
 afterEach(() => reset.mockClear());
 

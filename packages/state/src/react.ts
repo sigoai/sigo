@@ -5,7 +5,7 @@ import { shallow } from "zustand/vanilla/shallow";
 import type { KeyedStore } from "./index.ts";
 
 export { createSigoQueryClient } from "./query-client.ts";
-export { clearAccessQueries, queryKeys } from "./query-scope.ts";
+export { clearAccessQueries, queryKeys, type ScopeCleanupParticipant } from "./query-scope.ts";
 
 type ReadStore<T> = Pick<StoreApi<T>, "getState" | "getInitialState"> & {
   subscribe: (listener: () => void) => () => void;

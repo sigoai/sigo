@@ -1,5 +1,5 @@
 import type { AccountEnvironments } from "@sigo/relay/contract";
-import { queryKeys } from "@sigo/state/react";
+import { queryKeys, type ScopeCleanupParticipant } from "@sigo/state/react";
 import {
   skipToken,
   useMutation,
@@ -44,6 +44,24 @@ export const accountQueryKeys: {
   review: (origin, code) => queryKeys.service(origin, "accounts", "device-review", code),
   hostEnvironments: (origin) => queryKeys.service(origin, "accounts", "host-environments"),
   host: () => queryKeys.host("accounts"),
+};
+
+/**
+ * A Service clear keeps the Account session query so mounted route guards stay bound, then
+ * publishes signed out. Stale-only clears leave it for the Service reset to re-read.
+ */
+export const accountSessionCleanup: ScopeCleanupParticipant = {
+  keep: (key, scope) =>
+    key[0] === "service" &&
+    key[1] === scope.origin &&
+    key[2] === "accounts" &&
+    key[3] === "session",
+  onKept: (client, scope, staleOnly) => {
+    if (scope.kind !== "service" || staleOnly) return;
+    const sessionKey = accountQueryKeys.session(scope.origin);
+    void client.cancelQueries({ queryKey: sessionKey, exact: true });
+    client.setQueryData(sessionKey, null);
+  },
 };
 
 const COMPUTERS_REFRESH_MS = 10_000;

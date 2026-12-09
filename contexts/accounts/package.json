@@ -11,6 +11,7 @@
     "./headless": "./dist/headless/index.js"
   },
   "scripts": {
+    "test": "vitest run",
     "build": "tsdown",
     "types:check": "tsc --noEmit"
   },

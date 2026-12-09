@@ -28,4 +28,4 @@ export {
   type BotActionTarget,
 } from "./bot-actions.ts";
 export { useBotMutations, type BotMutations } from "./use-bot-mutations.ts";
-export { resetBotClientState } from "./bot-cache.ts";
+export { botCleanup, resetBotClientState } from "./bot-cache.ts";
