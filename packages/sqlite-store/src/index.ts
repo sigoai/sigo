@@ -5,7 +5,11 @@ export {
   listSchemaObjects,
   runNamespaceMigrations,
 } from "./migrations.ts";
-export { type NodeSqliteStoreOptions, openNodeSqliteStore } from "./node-driver.ts";
+export {
+  assertPrivateStateDirectory,
+  type NodeSqliteStoreOptions,
+  openNodeSqliteStore,
+} from "./node-driver.ts";
 export {
   type AppliedMigration,
   type DurableObjectSqlCursor,

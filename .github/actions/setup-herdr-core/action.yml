@@ -1,8 +1,7 @@
 name: Set up isolated herdr-core
 description: >-
-  Installs the pinned herdr-core release used by real-core Playwright specs on Linux x86_64 or
-  macOS arm64 runners, verifies its sha256, and exposes hc on PATH and via SIGO_TEST_HC.
-  Specs start their own isolated cores from this binary.
+  Installs the pinned herdr-core release used by real-core Playwright specs, verifies its SHA-256,
+  and exposes hc on PATH and via SIGO_TEST_HC. Specs start their own isolated cores from this binary.
 outputs:
   path:
     description: Absolute path of the installed herdr-core binary.
@@ -16,24 +15,50 @@ runs:
         # Single pin for every CI job that runs real-core regressions.
         HC_VERSION: "0.1.22"
         HC_SHA256_LINUX_X64: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
+        HC_SHA256_LINUX_ARM64: 98757985245d45f8d73dd85e68b139b7f167c28488bb89edd9834c3f5a5cf4cf
         HC_SHA256_MACOS_ARM64: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
+        HC_SHA256_MACOS_X64: 35144041969e870ddb4edcd2fd08fd26dfe5cee7d18e6b48adb276f90a48aa19
+        HC_SHA256_WINDOWS_X64: 37cae9d6c522e205efcdb55a42d354285f41b8cbb4c6e60fb505b73b151966c9
       run: |
         set -euo pipefail
         case "$RUNNER_OS-$RUNNER_ARCH" in
           Linux-X64) asset=linux-x86_64 sha256="$HC_SHA256_LINUX_X64" ;;
+          Linux-ARM64) asset=linux-aarch64 sha256="$HC_SHA256_LINUX_ARM64" ;;
           macOS-ARM64) asset=macos-aarch64 sha256="$HC_SHA256_MACOS_ARM64" ;;
+          macOS-X64) asset=macos-x86_64 sha256="$HC_SHA256_MACOS_X64" ;;
+          Windows-X64) asset=windows-x86_64 sha256="$HC_SHA256_WINDOWS_X64" ;;
           *) echo "::error::No pinned herdr-core for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
         esac
         core_dir="$RUNNER_TEMP/sigo-test-core"
+        extension=tar.gz
+        binary=herdr-core
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          core_dir="$(cygpath -u "$core_dir")"
+          extension=zip
+          binary=herdr-core.exe
+        fi
         mkdir -p "$core_dir"
-        archive="$core_dir/herdr-core.tar.gz"
+        archive="$core_dir/herdr-core.$extension"
         curl --fail --silent --show-error --location --retry 3 \
-          "https://releases.herdr.dev/core/$HC_VERSION/herdr-core-$asset.tar.gz" -o "$archive"
-        printf '%s  %s\n' "$sha256" "$archive" | shasum -a 256 --check
-        tar -xzf "$archive" -C "$core_dir" herdr-core
+          "https://releases.herdr.dev/core/$HC_VERSION/herdr-core-$asset.$extension" -o "$archive"
         # Machine target discovery uses herdr-core, while tests also invoke the hc alias.
-        ln -sf herdr-core "$core_dir/hc"
-        test "$("$core_dir/hc" --version)" = "hc $HC_VERSION"
+        executable="$core_dir/hc"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check
+          unzip -oq "$archive" -d "$core_dir"
+          executable="$executable.exe"
+          cp -f "$core_dir/$binary" "$executable"
+        else
+          printf '%s  %s\n' "$sha256" "$archive" | shasum -a 256 --check
+          tar -xzf "$archive" -C "$core_dir" "$binary"
+          ln -sf "$binary" "$executable"
+        fi
+        version="$("$executable" --version)"
+        test "${version%$'\r'}" = "hc $HC_VERSION"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          core_dir="$(cygpath -m "$core_dir")"
+          executable="$(cygpath -m "$executable")"
+        fi
         printf '%s\n' "$core_dir" >> "$GITHUB_PATH"
-        printf 'SIGO_TEST_HC=%s/hc\n' "$core_dir" >> "$GITHUB_ENV"
-        printf 'path=%s/hc\n' "$core_dir" >> "$GITHUB_OUTPUT"
+        printf 'SIGO_TEST_HC=%s\n' "$executable" >> "$GITHUB_ENV"
+        printf 'path=%s\n' "$executable" >> "$GITHUB_OUTPUT"

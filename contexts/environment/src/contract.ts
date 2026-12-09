@@ -151,11 +151,10 @@ export type CoreCandidate = z.infer<typeof coreCandidateSchema>;
  * Used to disambiguate same-named Spaces and candidates when a Computer has multiple cores; UI never exposes coreId.
  */
 export function coreDisplayName(socket: string): string {
-  const name =
-    socket
-      .split("/")
-      .at(-1)
-      ?.replace(/\.sock$/, "") || socket;
+  const filename = socket.startsWith("\\\\.\\pipe\\")
+    ? socket.slice("\\\\.\\pipe\\".length).replace(/^herdr-core-[a-z0-9]*-/i, "")
+    : socket.split("/").at(-1);
+  const name = filename?.replace(/\.sock$/, "") || socket;
   return name === "default" ? "Default core" : name;
 }
 

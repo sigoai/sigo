@@ -16,6 +16,7 @@
   "dependencies": {
     "@sigo/accounts": "workspace:*",
     "@sigo/relay": "workspace:*",
+    "@sigo/sqlite-store": "workspace:*",
     "@sigo/state": "workspace:*",
     "zod": "^4.3.6"
   },

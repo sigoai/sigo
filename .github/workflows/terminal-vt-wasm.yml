@@ -74,6 +74,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.release != ''
     needs: build
     runs-on: ubuntu-latest
+    concurrency:
+      group: terminal-vt-release-${{ inputs.release }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -86,7 +89,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ inputs.release }}
         run: |
-          (cd assets && sha256sum ghostty-vt.wasm | tee SHA256SUMS)
-          gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create "$RELEASE" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$RELEASE" --notes "Wasm build of libghostty-vt (ADR-0028). See SHA256SUMS for checksums matching packages/terminal-vt/wasm.json."
-          gh release upload "$RELEASE" assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          set -euo pipefail
+          if [[ ! "$RELEASE" =~ ^terminal-vt-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Use a terminal-vt-vX.Y.Z release tag."
+            exit 1
+          fi
+          (cd assets && sha256sum ghostty-vt.wasm > SHA256SUMS)
+          if draft=$(gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              gh release download "$RELEASE" --repo "$GITHUB_REPOSITORY" --dir published \
+                --pattern ghostty-vt.wasm --pattern SHA256SUMS
+              cmp assets/SHA256SUMS published/SHA256SUMS
+              (cd published && sha256sum -c SHA256SUMS)
+              exit 0
+            fi
+          else
+            gh release create "$RELEASE" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+              --title "$RELEASE" --notes "Wasm build of libghostty-vt (ADR-0028). See SHA256SUMS for checksums matching packages/terminal-vt/wasm.json."
+          fi
+          gh release upload "$RELEASE" assets/ghostty-vt.wasm assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$RELEASE" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false

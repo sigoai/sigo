@@ -1,6 +1,7 @@
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { assertPrivateStateDirectory } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import {
@@ -11,7 +12,6 @@ import {
 } from "../contract.ts";
 import { CoreSessions } from "./core-sessions.ts";
 import {
-  assertPrivateStateDirectory,
   loadEnvironmentId,
   readCachedCoreSelection,
   writeCachedCoreSelection,
@@ -22,12 +22,15 @@ import { scanLocalCoreSockets } from "./local-core-sockets.ts";
 // Order: explicit HC_SOCKET -> saved selection in state directory -> local scan. If a saved core is missing,
 // do not fall back to scanning; let the caller report unreachable and allow the user to choose another.
 
-/** Core socket path: non-empty absolute path within `MAX_CORE_SOCKET_PATH`. External socket inputs are narrowed with this schema. */
+/** Accept absolute Unix socket paths and local Windows named pipes. */
 export const coreSocketPathSchema: z.ZodString = z
   .string()
   .min(1)
   .max(MAX_CORE_SOCKET_PATH)
-  .refine((socket) => isAbsolute(socket));
+  .refine((socket) => {
+    if (process.platform !== "win32") return isAbsolute(socket);
+    return /^\\\\\.\\pipe\\[^\\/]+$/i.test(socket) && !/\p{Cc}/u.test(socket);
+  });
 
 function assertSocketPath(socket: unknown, name: string): string {
   const parsed = coreSocketPathSchema.safeParse(socket);

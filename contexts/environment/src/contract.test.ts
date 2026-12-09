@@ -28,6 +28,8 @@ describe("coreDisplayName", () => {
   test("labels default.sock as Default core and preserves custom socket names", () => {
     expect(coreDisplayName("/run/user/1000/herdr-core/default.sock")).toBe("Default core");
     expect(coreDisplayName("/tmp/herdr-core/dev-core.sock")).toBe("dev-core");
+    expect(coreDisplayName("/tmp/herdr-core/herdr-core-user-dev.sock")).toBe("herdr-core-user-dev");
+    expect(coreDisplayName("\\\\.\\pipe\\herdr-core-Runner-default.sock")).toBe("Default core");
   });
 });
 

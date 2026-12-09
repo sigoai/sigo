@@ -2,3 +2,5 @@
 patches/*.patch -whitespace
 patches/ghostty-search-case-sensitive.patch text eol=lf
 patches/ghostty-wasm-kitty-graphics.patch text eol=lf
+patches/ghostty-wasm-output-cwd.patch text eol=lf
+packages/terminal-vt/zig/sigo_vt.zig text eol=lf

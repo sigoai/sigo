@@ -2,10 +2,12 @@
 set -euo pipefail
 
 dmg=${1:?Please provide a DMG path}
+developer_id="anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
 hdiutil verify "$dmg"
 if [[ "${SIGO_DESKTOP_SIGNED:-false}" == true ]]; then
-  codesign --verify "$dmg"
+  codesign --verify -R="$developer_id" "$dmg"
   xcrun stapler validate "$dmg"
+  spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
 fi
 root=$(mktemp -d /tmp/sigo-dmg.XXXXXX)
 mount="$root/mount"
@@ -49,6 +51,7 @@ if [[ -e "$unpacked" ]]; then
 fi
 codesign --verify --deep --strict "$app"
 if [[ "${SIGO_DESKTOP_SIGNED:-false}" == true ]]; then
+  codesign --verify -R="$developer_id" "$app"
   xcrun stapler validate "$app"
   spctl --assess --type execute --verbose=4 "$app"
 fi
@@ -56,3 +59,9 @@ fi
 SIGO_TEST_DESKTOP=1 SIGO_TEST_DESKTOP_EXECUTABLE="$app/Contents/MacOS/Sigo" \
   pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop \
   tooling/tests/desktop-hosting.spec.ts -g 'desktop protocol serves built web assets directly'
+
+if [[ -n "${SIGO_TEST_HC:-}" ]]; then
+  SIGO_TEST_DESKTOP=1 SIGO_TEST_DESKTOP_EXECUTABLE="$app/Contents/MacOS/Sigo" \
+    pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop \
+    tooling/tests/desktop-package.spec.ts
+fi

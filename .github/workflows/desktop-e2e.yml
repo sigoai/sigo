@@ -8,6 +8,10 @@ on:
         description: Execute Turbo tasks without restoring cached results.
         type: boolean
         default: false
+      release-wasm:
+        description: Build and upload the verified terminal engine for the installer jobs.
+        type: boolean
+        default: false
     secrets:
       TURBO_TOKEN:
         required: false
@@ -33,7 +37,7 @@ jobs:
       # Pre-install Electron runtime so first path resolution does not interleave download logs.
       - run: pnpm --filter @sigo/desktop exec install-electron
       - run: pnpm build:test
-      - run: xvfb-run -a pnpm test:e2e --project=desktop desktop
+      - run: xvfb-run -a pnpm test:e2e --project=desktop desktop --grep-invert @package
         env:
           SIGO_TEST_DESKTOP: "1"
       - name: Install isolated herdr-core for real PTY regressions
@@ -70,6 +74,13 @@ jobs:
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-desktop-resize.json"
           xvfb-run -a pnpm test:e2e --project=desktop desktop-terminal-resize.spec.ts --forbid-only --reporter=line,json
           jq -e '.stats | .skipped == 0 and .expected == 1' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - if: inputs.release-wasm
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-release-wasm
+          path: packages/terminal-vt/dist/ghostty-vt.wasm
+          if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

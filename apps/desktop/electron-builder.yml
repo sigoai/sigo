@@ -22,6 +22,23 @@ mac:
   category: public.app-category.developer-tools
   hardenedRuntime: true
   artifactName: "Sigo-${version}-mac-${arch}.${ext}"
+  signIgnore:
+    # Chromium's locale data is sealed by the framework signature.
+    - 'Electron Framework\.framework/(?:Versions/[^/]+/)?Resources/[^/]+\.lproj/locale\.pak$'
   notarize: true
 dmg:
   sign: false
+win:
+  target: nsis
+  artifactName: "Sigo-${version}-win-${arch}.unsigned.${ext}"
+nsis:
+  oneClick: true
+  perMachine: false
+linux:
+  target: AppImage
+  executableName: sigo
+  category: Development
+  artifactName: "Sigo-${version}-linux-${arch}.${ext}"
+toolsets:
+  # The static runtime can launch without a separate libfuse2 compatibility package.
+  appimage: "1.0.3"

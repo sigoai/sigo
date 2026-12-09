@@ -1,4 +1,4 @@
-name: Desktop package
+name: Desktop release
 on:
   push:
     tags:
@@ -7,104 +7,259 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release-tag:
     if: github.event.created && !github.event.deleted
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.validate.outputs.version }}
+      commit: ${{ steps.validate.outputs.commit }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate desktop tag and extract version
+      - name: Verify the Desktop version, source, and main CI
         id: validate
         env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          REF_PROTECTED: ${{ github.ref_protected }}
         run: |
+          set -euo pipefail
+          if [[ "$REF_PROTECTED" != true ]]; then
+            echo "::error::Desktop release tags must be covered by the repository's tag ruleset."
+            exit 1
+          fi
           version=${GITHUB_REF_NAME#desktop-v}
           if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || "$version" == 0.0.0 ]]; then
-            echo "::error::Desktop tag must be desktop-vX.Y.Z, e.g. desktop-v0.1.0."
+            echo "::error::Desktop tag must be desktop-vX.Y.Z with a version greater than 0.0.0."
             exit 1
           fi
-          if ! git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"; then
-            echo "::error::Desktop tag must point to a commit reachable from the default branch."
+          commit=$(git rev-parse HEAD)
+          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+            echo "::error::Desktop tag must point to a commit reachable from main."
             exit 1
           fi
-          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)
+          test "$current" = "$commit"
+          runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$commit" --jq '.workflow_runs[].id')
+          for run in $runs; do
+            if gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name == "ci-ok" and .conclusion == "success") | .id' | grep -q .; then
+              printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::The tagged commit must have a successful ci-ok job from a push to main."
+          exit 1
 
-  # Desktop E2E is not part of the required CI tier (ADR-0041), so every package is built only after it passes.
   desktop-e2e:
     needs: release-tag
     uses: ./.github/workflows/desktop-e2e.yml
-    # Only the cache token: signing secrets stay in the desktop-signing environment of the packaging jobs.
+    with:
+      release-wasm: true
     secrets:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
-  mac:
+  package:
     needs: [release-tag, desktop-e2e]
-    # Signing secrets live only in the desktop-signing environment, which should be restricted to desktop tags.
-    environment: ${{ vars.SIGO_DESKTOP_SIGNED == 'true' && 'desktop-signing' || 'desktop-preview' }}
-    env:
-      VERSION: ${{ needs.release-tag.outputs.version }}
-      SIGO_DESKTOP_SIGNED: ${{ vars.SIGO_DESKTOP_SIGNED == 'true' }}
+    environment: ${{ matrix.environment }}
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, arch: arm64 }
-          - { os: macos-15-intel, arch: x64 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+          - {
+              runner: macos-15,
+              platform: mac,
+              arch: arm64,
+              extension: dmg,
+              environment: desktop-signing,
+            }
+          - {
+              runner: macos-15-intel,
+              platform: mac,
+              arch: x64,
+              extension: dmg,
+              environment: desktop-signing,
+            }
+          - {
+              runner: windows-2025,
+              platform: win,
+              arch: x64,
+              extension: unsigned.exe,
+              environment: desktop-windows,
+            }
+          - {
+              runner: ubuntu-24.04,
+              platform: linux,
+              arch: x64,
+              extension: AppImage,
+              environment: desktop-linux,
+            }
+          - {
+              runner: ubuntu-24.04-arm,
+              platform: linux,
+              arch: arm64,
+              extension: AppImage,
+              environment: desktop-linux,
+            }
+    env:
+      VERSION: ${{ needs.release-tag.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      INSTALLER: Sigo-${{ needs.release-tag.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.extension }}
+      SIGO_TERMINAL_VT_PREBUILT: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.release-tag.outputs.commit }}
           persist-credentials: false
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: ./.github/actions/setup
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+          playwright-cache: "false"
+          terminal-vt: "false"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          targets: wasm32-unknown-unknown
-      - uses: ./.github/actions/setup-terminal-vt
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec turbo run build --filter=@sigo/desktop...
+          name: desktop-release-wasm
+          path: packages/terminal-vt/prebuilds
+      - uses: ./.github/actions/setup-herdr-core
+      - name: Build the Desktop app
+        run: pnpm exec turbo run build --filter=@sigo/desktop...
         env:
-          # Released packages sign in to the official Service by default (ADR-0040).
           VITE_SIGO_OFFICIAL_SERVICE: https://api.sigo.sh
-      - name: Package DMG
+
+      - name: Sign, notarize and verify macOS DMG
+        if: matrix.platform == 'mac'
+        shell: bash
         env:
+          SIGO_DESKTOP_SIGNED: "true"
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
-          if [[ "$SIGO_DESKTOP_SIGNED" == true ]]; then
-            : "${APPLE_API_KEY_BASE64:?Missing App Store Connect API private key}"
-            umask 077
-            APPLE_API_KEY=$(mktemp "$RUNNER_TEMP/sigo-notary.XXXXXX")
-            trap 'rm -f "$APPLE_API_KEY"' EXIT
-            printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$APPLE_API_KEY"
-            export APPLE_API_KEY
-            unset APPLE_API_KEY_BASE64
-          fi
+          set -euo pipefail
+          : "${APPLE_API_KEY_BASE64:?Missing App Store Connect API private key}"
+          umask 077
+          APPLE_API_KEY=$(mktemp "$RUNNER_TEMP/sigo-notary.XXXXXX")
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$APPLE_API_KEY"
+          export APPLE_API_KEY
+          unset APPLE_API_KEY_BASE64
           pnpm --filter @sigo/desktop package:mac "$VERSION"
-      - name: Launch workbench from DMG and verify hosting and cross-origin isolation
+      - name: Test the macOS package
+        if: matrix.platform == 'mac'
         env:
-          ARCH: ${{ matrix.arch }}
+          SIGO_DESKTOP_SIGNED: "true"
+        run: bash apps/desktop/scripts/verify-dmg.sh ".scratch/desktop-package/$INSTALLER"
+
+      - name: Build the unsigned Windows installer
+        if: matrix.platform == 'win'
+        shell: pwsh
+        working-directory: apps/desktop
+        env:
+          npm_config_user_agent: traversal
         run: |
-          bash apps/desktop/scripts/verify-dmg.sh ".scratch/desktop-package/Sigo-$VERSION-mac-$ARCH.dmg"
-          (cd .scratch/desktop-package && shasum -a 256 "Sigo-$VERSION-mac-$ARCH.dmg" > SHA256SUMS)
+          ./node_modules/.bin/electron-builder.cmd --win --x64 --publish never `
+            "-c.extraMetadata.version=$env:VERSION"
+      - name: Test the Windows package
+        if: matrix.platform == 'win'
+        shell: pwsh
+        env:
+          SIGO_TEST_DESKTOP: "1"
+        run: |
+          $installer = Resolve-Path ".scratch/desktop-package/$env:INSTALLER"
+          $directory = Join-Path $env:RUNNER_TEMP "Sigo-installed"
+          $install = Start-Process $installer -ArgumentList "/S", "/D=$directory" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with code $($install.ExitCode)" }
+          $env:SIGO_TEST_DESKTOP_EXECUTABLE = Join-Path $directory "Sigo.exe"
+          pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop tooling/tests/desktop-package.spec.ts
+
+      - name: Build and test the Linux AppImage
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          npm_config_user_agent: traversal
+          SIGO_TEST_DESKTOP: "1"
+        run: |
+          set -euo pipefail
+          pnpm exec playwright install-deps chromium
+          sudo apt-get install -y libgtk-3-0t64
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          (cd apps/desktop && ./node_modules/.bin/electron-builder --linux "--$ARCH" --publish never "-c.extraMetadata.version=$VERSION")
+          installer="$PWD/.scratch/desktop-package/$INSTALLER"
+          chmod +x "$installer"
+          (cd "$RUNNER_TEMP" && "$installer" --appimage-extract >/dev/null)
+          SIGO_TEST_DESKTOP_EXECUTABLE="$RUNNER_TEMP/squashfs-root/AppRun" \
+            xvfb-run -a pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop tooling/tests/desktop-package.spec.ts
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ${{ env.SIGO_DESKTOP_SIGNED == 'true' && 'sigo-mac-notarized' || 'sigo-mac-preview' }}-${{ matrix.arch }}
-          path: |
-            .scratch/desktop-package/Sigo-${{ env.VERSION }}-mac-${{ matrix.arch }}.dmg
-            .scratch/desktop-package/SHA256SUMS
+          name: desktop-installer-${{ matrix.platform }}-${{ matrix.arch }}
+          path: .scratch/desktop-package/${{ env.INSTALLER }}
           include-hidden-files: true
           if-no-files-found: error
+          overwrite: true
           compression-level: 0
+
+  attest-linux:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: desktop-installer-linux-*
+          merge-multiple: true
+          path: installers
+      - uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-path: installers/*.AppImage
+
+  publish:
+    needs: [release-tag, package, attest-linux]
+    runs-on: ubuntu-latest
+    environment: desktop-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.release-tag.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: desktop-installer-*
+          merge-multiple: true
+          path: installers
+      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        id: repository-settings
+        with:
+          app-id: ${{ vars.DESKTOP_RELEASE_APP_ID }}
+          private-key: ${{ secrets.DESKTOP_RELEASE_APP_PRIVATE_KEY }}
+          permission-administration: read
+      - name: Require immutable releases
+        env:
+          GH_TOKEN: ${{ steps.repository-settings.outputs.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/immutable-releases" | jq -e '.enabled == true' >/dev/null
+      - name: Publish the verified installer set
+        working-directory: installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release-tag.outputs.version }}
+          COMMIT: ${{ needs.release-tag.outputs.commit }}
+        run: bash ../apps/desktop/scripts/publish-release.sh "$VERSION" "$COMMIT"

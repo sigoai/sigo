@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, statSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+import { assertPrivateStateDirectory } from "@sigo/sqlite-store";
 
 import { normalizeComputerName } from "../contract.ts";
 
@@ -12,15 +14,7 @@ interface EnvironmentStateCacheEntry {
   coreSelection?: string | undefined;
 }
 
-const PRIVATE_DIR_ERROR = "The Sigo state directory must be private (mode 0700).";
 const stateCache = new Map<string, EnvironmentStateCacheEntry>();
-
-/** Internal helper shared with `core-source.ts`: verifies mode `0700` whenever touching `environment.sqlite` on disk. */
-export function assertPrivateStateDirectory(directory: string): void {
-  if ((statSync(resolve(directory)).mode & 0o077) !== 0) {
-    throw new Error(PRIVATE_DIR_ERROR);
-  }
-}
 
 /** Clear cached `environment.sqlite` identity and core selection (all directories when omitted). */
 export function resetEnvironmentStateCache(directory?: string): void {

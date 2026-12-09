@@ -1,5 +1,7 @@
-import { mkdirSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 import type {
@@ -12,7 +14,7 @@ import type {
 
 /** Options for opening a Node SQLite database via `node:sqlite`. */
 export interface NodeSqliteStoreOptions {
-  /** Create parent directory with mode 0700 and reject group/other permissions (default false). */
+  /** Create a private parent directory and verify its permissions (default false). */
   readonly privateDir?: boolean;
   /** Busy timeout in milliseconds (default 5000). */
   readonly busyTimeoutMs?: number;
@@ -60,6 +62,51 @@ function createNodeExecutor(db: DatabaseSync): SqliteExecutor {
   };
 }
 
+export function assertPrivateStateDirectory(directory: string): void {
+  if (process.platform !== "win32") {
+    if ((statSync(directory).mode & 0o077) !== 0) {
+      throw new Error("The Sigo state directory must be private (mode 0700).");
+    }
+    return;
+  }
+
+  const resolved = realpathSync(directory);
+  const path = relative(realpathSync(homedir()), resolved);
+  if (!path || isAbsolute(path) || path === ".." || path.startsWith(".." + sep)) {
+    throw new Error("The Sigo state directory must be inside your Windows user profile.");
+  }
+
+  // Windows does not implement Unix mode bits. Check the directory's ACL before opening credentials.
+  const system = process.env.SystemRoot;
+  if (!system || !isAbsolute(system)) throw new Error("Windows system directory is unavailable.");
+  execFileSync(
+    join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      [
+        "$ErrorActionPreference = 'Stop'",
+        "$sid = [System.Security.Principal.SecurityIdentifier]",
+        "$acl = Get-Acl -LiteralPath $env:SIGO_PRIVATE_DIRECTORY",
+        "$current = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
+        "$trusted = @($current, 'S-1-5-18', 'S-1-5-32-544')",
+        "if ($acl.GetOwner($sid).Value -notin $trusted) { throw 'Unexpected Sigo directory owner' }",
+        "foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {",
+        "  if ($rule.AccessControlType -ne 'Allow' -or $rule.IdentityReference.Value -in $trusted) { continue }",
+        "  if ($rule.IdentityReference.Value -eq 'S-1-3-0' -and ($rule.PropagationFlags -band 2)) { continue }",
+        "  throw 'The Sigo state directory is shared with another Windows principal'",
+        "}",
+      ].join("\n"),
+    ],
+    {
+      env: { ...process.env, SIGO_PRIVATE_DIRECTORY: resolved },
+      timeout: 10_000,
+      windowsHide: true,
+    },
+  );
+}
+
 /**
  * Open a Node SQLite store backed by `node:sqlite` `DatabaseSync`.
  * Coordinates single-transaction multi-repository commits with `BEGIN IMMEDIATE` and nested savepoints.
@@ -72,9 +119,7 @@ export function openNodeSqliteStore(
     const parent = dirname(path);
     if (options.privateDir) {
       mkdirSync(parent, { recursive: true, mode: 0o700 });
-      if ((statSync(parent).mode & 0o077) !== 0) {
-        throw new Error(`SQLite state directory must be private (mode 0700): ${parent}`);
-      }
+      assertPrivateStateDirectory(parent);
     } else {
       mkdirSync(parent, { recursive: true });
     }

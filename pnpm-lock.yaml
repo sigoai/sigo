@@ -764,6 +764,9 @@ importers:
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay
+      '@sigo/sqlite-store':
+        specifier: workspace:*
+        version: link:../../packages/sqlite-store
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -946,6 +949,9 @@ importers:
       '@sigo/relay-tunnel':
         specifier: workspace:*
         version: link:../../packages/relay-tunnel
+      '@sigo/sqlite-store':
+        specifier: workspace:*
+        version: link:../../packages/sqlite-store
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state

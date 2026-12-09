@@ -1,0 +1,82 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import { launchDesktop } from "./desktop-fixture.ts";
+
+test("installed package discovers a local core and delivers terminal input @desktop @package", async () => {
+  const executable = process.env.SIGO_TEST_DESKTOP_EXECUTABLE;
+  test.skip(!executable, "Requires a packaged desktop executable.");
+  const hc = process.env.SIGO_TEST_HC;
+  if (!hc) throw new Error("SIGO_TEST_HC is required for package acceptance.");
+  test.setTimeout(90_000);
+
+  const root = mkdtempSync(join(process.platform === "win32" ? homedir() : "/tmp", "sg-"));
+  const session = `release-${process.pid}`;
+  const output = join(root, "input.txt");
+  const script = join(root, "probe.py");
+  const env = {
+    ...(process.platform === "win32" && process.env),
+    PATH: process.env.PATH,
+    HOME: root,
+    HC_SOCKET: undefined,
+    HC_SESSION: session,
+    XDG_RUNTIME_DIR: root,
+    XDG_CONFIG_HOME: root,
+    XDG_STATE_HOME: root,
+    XDG_DATA_HOME: root,
+    XDG_CACHE_HOME: root,
+  };
+  const run = (...args: string[]) => execFileSync(hc, args, { env, cwd: root, timeout: 15_000 });
+
+  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
+  let started = false;
+  try {
+    mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+    writeFileSync(
+      script,
+      "from pathlib import Path\nimport sys\nPath(sys.argv[1]).write_text(input('Ready: '), encoding='utf-8')\n",
+    );
+    run("server", "start");
+    started = true;
+    run(
+      "run",
+      "--bg",
+      "--no-parent",
+      "--no-notify",
+      "--name",
+      "release-probe",
+      process.platform === "win32" ? "python" : "python3",
+      script,
+      output,
+    );
+    app = await launchDesktop(root, undefined, { env });
+    const page = await app.firstWindow({ timeout: 15_000 });
+    expect(new URL(page.url()).protocol).toBe("sigo-local:");
+    await page.getByRole("link", { name: "release-probe", exact: true }).click();
+    const terminal = page.getByRole("region", { name: "Terminal screen" });
+    await expect(terminal).toBeVisible();
+    await terminal.press("Enter");
+    await page.keyboard.type("sigo release probe");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => {
+        try {
+          return readFileSync(output, "utf8");
+        } catch {
+          return null;
+        }
+      })
+      .toBe("sigo release probe");
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      if (started) run("server", "stop");
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});

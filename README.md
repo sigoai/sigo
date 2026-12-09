@@ -207,19 +207,19 @@ Desktop hosts Companion in the background as an Electron utility process. It dis
 
 The desktop main process holds no environment state. It owns only native shell responsibilities—window chrome, title bar, menu shortcuts, tray, launch-at-login, deep links, OS notifications, Companion lifecycle, and the desktop account session—while terminals, Inbox, device management, and core selection all come from Companion so desktop windows and local browsers see the exact same state ([ADR-0014](./docs/adr/0014-one-environment-service-per-computer.md)).
 
-### Packaging macOS DMG
+### Releasing Desktop
 
-The **Desktop package** workflow runs only when a new `desktop-vX.Y.Z` tag is pushed to GitHub. The tag must point to a commit already on the default branch that includes the workflow. Example using `main` and version `0.1.0`:
+The **Desktop release** workflow runs when a new `desktop-vX.Y.Z` tag is pushed. Select a commit on `main` whose `ci-ok` job passed. CI runs Desktop E2E, builds and verifies two signed and notarized macOS DMGs (Apple Silicon and Intel), an unsigned Windows x64 NSIS installer, and two Linux AppImages (x64 and ARM64). It publishes the verified installers and `SHA256SUMS` together in an immutable GitHub Release. Users install [herdr-core](https://herdr.dev/core/) separately. On Windows, Desktop discovers the local Core's named pipe and uses a state directory inside the current user's profile.
 
 ```sh
 git fetch origin
-git tag -a desktop-v0.1.0 origin/main -m "Sigo Desktop 0.1.0"
+git tag -a desktop-v0.1.0 <verified-main-sha> -m "Sigo Desktop 0.1.0"
 git push origin desktop-v0.1.0
 ```
 
-The workflow reads the version from the tag, packages separately on Apple Silicon and Intel runners, launches the workbench from the DMG, and verifies desktop protocol hosting and cross-origin isolation. Download the architecture-specific DMG and `SHA256SUMS` from the workflow **Artifacts**, and verify downloads with `shasum -a 256 -c SHA256SUMS`.
+Check a downloaded installer's digest against `SHA256SUMS` from the same release. To verify Linux build provenance with the GitHub CLI, run `gh attestation verify <AppImage> --repo sigoai/sigo`. Rerun a failed workflow against the same tag. After publication, ship fixes under a new version.
 
-By default, builds are ad-hoc signed for testing. For user distribution, add a repository ruleset restricting creation, update, and deletion of `desktop-v*` tags to releasers. Create a GitHub environment named `desktop-signing` restricted to `desktop-v*` tags, configure the secrets below, and set the repository Actions variable `SIGO_DESKTOP_SIGNED` to `true`. Pushing a new desktop tag will then sign and notarize the app and DMG, and verify both the notarization staple and Gatekeeper assessment.
+Before the first release, enable immutable releases in GitHub settings. Restrict creation of `desktop-v*` tags to releasers and block updates and deletion. Restrict the macOS `desktop-signing` environment to those tags and configure these secrets.
 
 | Secret                 | Description                                                           |
 | ---------------------- | --------------------------------------------------------------------- |
@@ -229,7 +229,15 @@ By default, builds are ad-hoc signed for testing. For user distribution, add a r
 | `APPLE_API_KEY_ID`     | App Store Connect Key ID                                              |
 | `APPLE_API_ISSUER`     | App Store Connect Issuer ID                                           |
 
-Once Rust and the `wasm32-unknown-unknown` target (for the renderer wasm) are installed locally (the terminal VT wasm downloads a prebuilt release automatically when Zig is not installed—see [Local terminal engine](#local-terminal-engine-wasm-libghostty-vt)), you can build and verify a preview package for your local architecture. The desktop bundle contains no native Node addons. Its bundle ID is `sh.sigo.desktop`, matching the sign-in callback scheme.
+The Windows installer filename ends in `.unsigned.exe`. Windows may display an unverified publisher warning. See [ADR-0043](./docs/adr/0043-desktop-release-publication.md) for the release rules.
+
+In the tag-restricted `desktop-release` environment, configure `DESKTOP_RELEASE_APP_ID` and the `DESKTOP_RELEASE_APP_PRIVATE_KEY` secret for a GitHub App installed on this repository with read-only Administration permission. CI uses its short-lived token to check that immutable releases are enabled. The workflow token handles Release creation and uploads.
+
+The main CI gate uses the prebuilt terminal engine pinned by [`wasm.json`](./packages/terminal-vt/wasm.json). If the pinned GitHub Release asset is missing, publish it with the [Terminal VT wasm workflow](./.github/workflows/terminal-vt-wasm.yml) before running main CI. The Desktop release workflow rebuilds this engine from source and checks it against the pin before packaging.
+
+### Building a local macOS preview
+
+Install Rust with the `wasm32-unknown-unknown` target. The terminal VT downloads a prebuilt release when Zig is unavailable. See [Local terminal engine](#local-terminal-engine-wasm-libghostty-vt) for the source build. The local DMG is ad-hoc signed by default. Its bundle ID is `sh.sigo.desktop`, matching the sign-in callback scheme.
 
 ```sh
 pnpm install --frozen-lockfile

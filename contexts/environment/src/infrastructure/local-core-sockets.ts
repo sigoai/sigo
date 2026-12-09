@@ -12,6 +12,25 @@ async function entries(path: string) {
  * Does not read HC_SOCKET or saved selection; see `resolveCoreSource` for core resolution order.
  */
 export async function scanLocalCoreSockets(): Promise<string[]> {
+  if (process.platform === "win32") {
+    const namespace = "\\\\.\\pipe\\";
+    const user = (process.env.USERNAME ?? "").replace(/[^a-z0-9]/gi, "");
+    const prefix = "herdr-core-" + user + "-";
+    const session = process.env.HC_SESSION?.trim();
+    const names = await readdir(namespace).catch(() => []);
+    return names
+      .filter((name) => {
+        if (!name.toLowerCase().startsWith(prefix.toLowerCase())) return false;
+        const suffix = name.slice(prefix.length);
+        return (
+          suffix.endsWith(".sock") &&
+          !suffix.includes(".holder.") &&
+          (!session || suffix.toLowerCase() === session.toLowerCase() + ".sock")
+        );
+      })
+      .map((name) => namespace + name)
+      .sort();
+  }
   const uid = process.getuid?.();
   const runtimeRoots = [
     process.env.XDG_RUNTIME_DIR,

@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, statSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+import { assertPrivateStateDirectory } from "@sigo/sqlite-store";
 
 // Opening and migrating access.sqlite, plus shared token hashing, transactions, and session writes across stores.
 
@@ -55,9 +57,7 @@ export function openAccessDatabase(
   cascades: readonly RevocationCascade[],
 ): DatabaseSync {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  if ((statSync(directory).mode & 0o077) !== 0) {
-    throw new Error("The Sigo state directory must be private (mode 0700).");
-  }
+  assertPrivateStateDirectory(directory);
   const db = new DatabaseSync(join(directory, ACCESS_DATABASE_FILE));
   db.exec(`
     PRAGMA busy_timeout = 5000;
