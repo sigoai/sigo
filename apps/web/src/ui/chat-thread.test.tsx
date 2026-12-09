@@ -52,20 +52,20 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("region", { name: "Waiting for reply" })).toBeNull();
   });
 
-  test("renders a floating composer with card corners, a circular primary send button and no attach or mic controls", () => {
+  test("renders a two-row composer: the draft above a toolbar whose Send waits until there is text", () => {
     renderThread();
     const input = screen.getByRole("textbox", { name: "Message claude" });
     expect(input).toHaveAttribute("rows", "1");
-    const capsule = input.closest('[data-slot="chat-composer-capsule"]');
-    expect(capsule).toHaveClass("min-h-11", "rounded-card", "bg-surface-popover", "shadow-rest");
+    const composer = input.closest('[data-slot="chat-composer"]');
+    expect(composer).toHaveClass("rounded-card", "bg-surface-popover", "shadow-rest");
     const sendButton = screen.getByRole("button", { name: "Send" });
-    expect(sendButton).toHaveClass(
-      "size-9",
-      "rounded-capsule",
-      "bg-fill-primary",
-      "text-fg-on-primary",
-    );
-    expect(screen.queryByRole("button", { name: /attach/i })).toBeNull();
+    expect(sendButton).toBeDisabled();
+    expect(sendButton).toHaveClass("size-8", "rounded-capsule", "bg-fill-regular");
+    fireEvent.change(input, { target: { value: "ship it" } });
+    expect(sendButton).toBeEnabled();
+    expect(sendButton).toHaveClass("bg-fill-primary", "text-fg-on-primary");
+    // Attachments arrive with decision 0090; there is no microphone.
+    expect(screen.queryByRole("button", { name: /add image|attach/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /speak|mic|voice/i })).toBeNull();
   });
 

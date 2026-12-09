@@ -363,35 +363,42 @@ function ChatComposer({ onSend }: { onSend: NonNullable<ChatThreadProps["onSend"
     event.preventDefault();
     send();
   }
+  const blank = !draft.trim();
+  // Two rows (decision 0097): the draft on top, a toolbar with Send below. The `+` for images and files joins the
+  // toolbar when attachments land (decision 0090).
   return (
-    <div className="mx-3 mt-2.5 mb-3 flex flex-col gap-1.5">
-      <div
-        data-slot="chat-composer-capsule"
-        className="box-border flex min-h-11 items-center gap-2 rounded-card bg-surface-popover py-1 pr-1 pl-4 shadow-rest ring-[0.5px] ring-line-hair"
-      >
-        <label className="flex min-w-0 flex-1">
-          <span className="sr-only">Message claude</span>
-          <textarea
-            rows={1}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Message claude; sending takes control"
-            className="field-sizing-content max-h-32 min-h-5 flex-1 resize-none border-0 bg-transparent text-body leading-5 text-fg outline-none placeholder:text-fg-subtle"
-          />
-        </label>
+    <div
+      data-slot="chat-composer"
+      className="mx-3 mt-2.5 mb-3 box-border flex flex-col gap-2 rounded-card bg-surface-popover px-2 pt-3 pb-2 shadow-rest ring-[0.5px] ring-line-hair"
+    >
+      <label className="flex px-2">
+        <span className="sr-only">Message claude</span>
+        <textarea
+          rows={1}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder="Message claude; sending takes control"
+          className="field-sizing-content max-h-40 min-h-5 flex-1 resize-none border-0 bg-transparent p-0 text-body leading-5 text-fg outline-none placeholder:text-fg-subtle"
+        />
+      </label>
+      <div className="flex h-8 items-center justify-end gap-2">
         <button
           type="button"
           aria-label="Send"
+          title="Send (⏎) · New line (⇧⏎)"
+          disabled={blank}
           onClick={send}
-          className="grid size-9 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-fill-primary text-fg-on-primary transition-colors outline-none hover:bg-fill-primary/90 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover"
+          className={cn(
+            "grid size-8 flex-none place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover",
+            blank
+              ? "cursor-default bg-fill-regular text-fg-muted"
+              : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
+          )}
         >
-          <ArrowUp aria-hidden="true" className="size-3.75" strokeWidth={1.9} />
+          <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.9} />
         </button>
       </div>
-      <span className="px-4 text-caption text-fg-subtle">
-        ⏎ Send · ⇧⏎ New line · Input goes to the same terminal
-      </span>
     </div>
   );
 }

@@ -133,16 +133,19 @@ body{margin:0}
   </div>
   </sc-if>
 
-  <!-- Message input: MessageComposer floating box (decision 0055) with card corners like the request card above it (decision 0097); no "+" or mic in the pane; send is a solid neutral circle -->
+  <!-- Message input (decisions 0055, 0097): a two-row floating box, text on top, toolbar below with + on the left and Send on the right; no caption under it -->
   <sc-if value="{{hasComposer}}" hint-placeholder-val="{{ true }}">
-  <div style="margin: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px">
-    <div style="min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
-      <label style="flex: 1; min-width: 0; display: flex">
-        <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message claude</span>
-        <textarea rows="1" placeholder="Message claude; sending takes control" style="flex: 1; height: 20px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 13px; line-height: 20px"></textarea>
-      </label>
-      <button type="button" aria-label="Send" style="width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary)">
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
+  <div style="margin: 10px 12px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+    <label style="display: flex; padding: 0 8px">
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message claude</span>
+      <textarea rows="1" placeholder="Message claude; sending takes control" style="flex: 1; height: 20px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 13px; line-height: 20px"></textarea>
+    </label>
+    <div style="height: 32px; display: flex; align-items: center; justify-content: space-between; gap: 8px">
+      <button type="button" aria-label="Add image or file" aria-haspopup="menu" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+      </button>
+      <button type="button" aria-label="Send" title="Send (⏎) · New line (⇧⏎)" style="width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
       </button>
     </div>
   </div>
