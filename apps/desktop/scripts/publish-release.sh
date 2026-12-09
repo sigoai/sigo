@@ -67,7 +67,9 @@ else
   if [[ ",$targets," == *,win-x64,* ]]; then
     notes="The Windows x64 installer is unsigned."
   fi
-  if [[ ",$targets," == *,mac-arm64,* && ",$targets," != *,mac-x64,* ]]; then
+  if [[ ",$targets," == *,mac-arm64,* && ",$targets," == *,mac-x64,* ]]; then
+    notes=${notes:+$notes$'\n\n'}"On macOS, download the \`arm64.dmg\` for Apple Silicon or the \`x64.dmg\` for Intel. Both are signed and notarized."
+  elif [[ ",$targets," == *,mac-arm64,* ]]; then
     notes=${notes:+$notes$'\n\n'}"This release supports Apple Silicon Macs. An Intel Mac installer is unavailable for this version."
   fi
   gh release create "$tag" --repo "$repository" --draft --verify-tag \
