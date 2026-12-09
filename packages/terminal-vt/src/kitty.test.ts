@@ -136,6 +136,26 @@ describe.skipIf(!available)("kitty graphics", () => {
     vt.free();
   });
 
+  it("buffers a kitty APC payload split across writes (SIGO-527 review)", () => {
+    const decoder = new TextDecoder();
+    const whole = "\x1b_Ga=q,f=24,s=1,v=1,S=3,i=1;MTIz\x1b\\";
+    const answer = (chunks: readonly string[]) => {
+      const vt = terminal();
+      for (const chunk of chunks) feed(vt, chunk);
+      const answers = vt.takeAnswers().map((bytes) => decoder.decode(bytes));
+      vt.free();
+      return answers;
+    };
+    // The kitty protocol answers a valid 1x1 RGB query (3 bytes "123") with OK, however the bytes arrive.
+    const ok = ["\x1b_Gi=1;OK\x1b\\"];
+    expect(answer([whole])).toEqual(ok);
+    expect(answer(["\x1b_Ga=q,f=24,s=1,v=1,S=3,i=1", ";MTIz", "\x1b\\"])).toEqual(ok);
+    // Byte at a time: every split point, including between ESC and the backslash of the terminator.
+    expect(answer(Array.from(encoder.encode(whole), (byte) => String.fromCharCode(byte)))).toEqual(
+      ok,
+    );
+  });
+
   it("keeps kitty query answers for upstream and drops every other local answer (SIGO-353)", () => {
     const vt = terminal();
     const decoder = new TextDecoder();
