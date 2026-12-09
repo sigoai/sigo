@@ -19,7 +19,7 @@ ROOT=$(bash tooling/accept/isolated-core.sh up) && . "$ROOT/env.sh"
 
 `up` creates temporary `HOME`, XDG directories, and `SIGO_STATE_DIR`, writes all exports to `$ROOT/env.sh`, clears inherited `HC_TERMINAL_*` variables, asserts that `HC_SOCKET` lives under `$ROOT/herdr-core/`, and starts both the isolated core and the `acceptance-probe` terminal. The probe's `hc run` JSON is saved at `$ROOT/probe-run.json`; read `address` from it (do not hardcode a terminal address such as `t7`).
 
-In any additional shell, point `ROOT` to the same directory and source `env.sh`:
+In each additional shell, point `ROOT` to the directory printed by `up` and source that run's `env.sh`:
 
 ```sh
 ROOT=/tmp/sigo-accept.XXXXXX   # replace with the path printed by up
