@@ -1,9 +1,14 @@
+import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
 import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
 import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
 import { MessageChannelMain, type MessagePortMain, type Session, type WebContents } from "electron";
 
 import type { OwnerSession } from "./companion-client.ts";
-import { isRelaySocket, recordsHandshakeHeaders } from "./records-handshake.ts";
+import {
+  isRelaySocket,
+  isStreamChannelPath,
+  recordsHandshakeHeaders,
+} from "./records-handshake.ts";
 
 // Terminal data channel wiring (ADR-0028, SIGO-289): the main process only connects the page's
 // data channel worker to this computer's sole Companion (ADR-0014); terminal bytes do not pass
@@ -29,6 +34,13 @@ export const filesChannels = {
   link: "files-channel-link",
 } as const;
 
+export const conversationsChannels = {
+  /** Renderer -> main process: request a Chat channel (when the Chat client opens or reconnects). */
+  connect: "conversations-channel-connect",
+  /** Main process -> preload: return a Chat channel with a `port`, `websocket` URL, or `unavailable`. */
+  link: "conversations-channel-link",
+} as const;
+
 export type RecordLinkOffer =
   | { kind: "port" }
   | { kind: "websocket"; url: string }
@@ -46,6 +58,8 @@ export interface TerminalRecordsOptions {
   openHosted(port: MessagePortMain, cookie: string): boolean;
   /** Hand a Files channel port to managed Companion; returns false when not managed. */
   openHostedFiles(port: MessagePortMain, cookie: string): boolean;
+  /** Hand a Chat channel port to managed Companion; returns false when not managed. */
+  openHostedConversations(port: MessagePortMain, cookie: string): boolean;
   /** Current workbench window, or undefined if none. */
   window(): RecordsWindow | undefined;
   /** Discovered Relay origin of the active Service; undefined when local-only or discovery failed. */
@@ -74,8 +88,8 @@ export class TerminalRecords {
       }
       const signal = AbortSignal.any([current.lifetime, AbortSignal.timeout(OWNER_TIMEOUT_MS)]);
       const url = new URL(details.url);
-      if (url.pathname !== TERMINAL_RECORDS_PATH) {
-        // Not a records handshake: only a Relay socket to the discovered loopback Relay may pass, unchanged.
+      if (!isStreamChannelPath(url.pathname)) {
+        // Not a stream channel handshake: only a Relay socket to the discovered loopback Relay may pass, unchanged.
         this.#options.relay().then(
           (relay) => callback(isRelaySocket(details.url, relay) ? {} : { cancel: true }),
           () => callback({ cancel: true }),
@@ -106,6 +120,16 @@ export class TerminalRecords {
   async connectFiles(current: RecordsWindow): Promise<void> {
     return this.#connectStream(current, filesChannels.link, FILES_CHANNEL_PATH, (port, cookie) =>
       this.#options.openHostedFiles(port, cookie),
+    );
+  }
+
+  /** Reply to the window with a Chat channel (port or loopback URL); delivered to the page via preload. */
+  async connectConversations(current: RecordsWindow): Promise<void> {
+    return this.#connectStream(
+      current,
+      conversationsChannels.link,
+      CONVERSATIONS_CHANNEL_PATH,
+      (port, cookie) => this.#options.openHostedConversations(port, cookie),
     );
   }
 

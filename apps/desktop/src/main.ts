@@ -40,7 +40,12 @@ import { DesktopProcessLog } from "./process-log.ts";
 import { QuitGuard } from "./quit-guard.ts";
 import { forgetLegacyDeviceKeys, issueRelayGrant, readRelayCredential } from "./relay-account.ts";
 import { createDesktopShortcutMenu, shortcutChannels } from "./shortcuts.ts";
-import { filesChannels, TerminalRecords, terminalRecordsChannels } from "./terminal-records.ts";
+import {
+  conversationsChannels,
+  filesChannels,
+  TerminalRecords,
+  terminalRecordsChannels,
+} from "./terminal-records.ts";
 import { SigoTray, trayStatus } from "./tray.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
@@ -317,6 +322,7 @@ async function start() {
   const records = new TerminalRecords({
     openHosted: (port, cookie) => companion.openRecords(port, cookie),
     openHostedFiles: (port, cookie) => companion.openFiles(port, cookie),
+    openHostedConversations: (port, cookie) => companion.openConversations(port, cookie),
     window: () =>
       window && {
         contents: window.view.webContents,
@@ -397,6 +403,20 @@ async function start() {
     }
     if (!window) return;
     void records.connectFiles({
+      contents: window.view.webContents,
+      owner: window.companion,
+      lifetime: window.lifetime.signal,
+    });
+  });
+  ipcMain.on(conversationsChannels.connect, (event) => {
+    try {
+      assertWorkbench(event);
+    } catch (error: unknown) {
+      console.error(error);
+      return;
+    }
+    if (!window) return;
+    void records.connectConversations({
       contents: window.view.webContents,
       owner: window.companion,
       lifetime: window.lifetime.signal,
