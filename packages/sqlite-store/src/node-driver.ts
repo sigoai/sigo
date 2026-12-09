@@ -88,7 +88,8 @@ export function assertPrivateStateDirectory(directory: string): void {
       [
         "$ErrorActionPreference = 'Stop'",
         "$sid = [System.Security.Principal.SecurityIdentifier]",
-        "$acl = Get-Acl -LiteralPath $env:SIGO_PRIVATE_DIRECTORY",
+        "$sections = [System.Security.AccessControl.AccessControlSections]'Access, Owner'",
+        "$acl = [System.IO.Directory]::GetAccessControl($env:SIGO_PRIVATE_DIRECTORY, $sections)",
         "$current = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
         "$trusted = @($current, 'S-1-5-18', 'S-1-5-32-544')",
         "if ($acl.GetOwner($sid).Value -notin $trusted) { throw 'Unexpected Sigo directory owner' }",
