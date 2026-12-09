@@ -52,13 +52,60 @@ describe.runIf(available)("size-hinted compact screen buffers", () => {
     expect(capacityOf(target.screen("plain"))).toEqual([128, 48]);
   });
 
-  it("sizes the first SAB to the hint when it is larger than the mount grid, and exactly to the grid when smaller", async () => {
+  it("sizes the first SAB to the hint whether the mount grid is smaller or the unheld 200x120", async () => {
     const target = start();
     target.mount("grows", { cols: 80, rows: 24, sizeHint: { cols: 100, rows: 35 } });
     target.mount("unheld", { cols: 200, rows: 120, sizeHint: { cols: 100, rows: 35 } });
+    target.setCellSize("unheld", 10, 20);
     await target.flush();
     expect(capacityOf(target.screen("grows"))).toEqual([100, 35]);
-    expect(capacityOf(target.screen("unheld"))).toEqual([200, 120]);
+    expect(capacityOf(target.screen("unheld"))).toEqual([100, 35]);
+    expect(target.screen("unheld")?.byteLength).toBe(screenBytes(100, 35));
+  });
+
+  it("keeps the hinted SAB when Presize lands before any output on an unheld 200x120 grid", async () => {
+    const events: EngineEvent[] = [];
+    const target = start(events);
+    target.mount("pane", { cols: 200, rows: 120, sizeHint: { cols: 100, rows: 35 } });
+    await target.flush();
+    const hinted = target.screen("pane");
+    target.resize("pane", 100, 35);
+    target.write("pane", encoder.encode("hello\r\nworld"));
+    await target.flush();
+    expect(target.screen("pane")).toBe(hinted);
+    expect(events.filter((event) => event.kind === "screen")).toHaveLength(1);
+    if (!hinted) throw new Error("No hinted buffer.");
+    const read = new ScreenRows(hinted).readAll();
+    if (!read) throw new Error("Torn read on an idle screen.");
+    expect([read.cols, read.rows]).toEqual([100, 35]);
+    expect([read.text(0), read.text(1)]).toEqual(["hello", "world"]);
+  });
+
+  it("grows the hinted SAB and renders the whole grid when output arrives while the grid exceeds the hint", async () => {
+    const events: EngineEvent[] = [];
+    const target = start(events);
+    target.mount("pane", { cols: 200, rows: 120, sizeHint: { cols: 100, rows: 35 } });
+    await target.flush();
+    const hinted = target.screen("pane");
+    // CUP to row 100, column 151: outside the 100x35 hint on both axes.
+    target.write("pane", encoder.encode("top\x1b[100;151Hfar"));
+    await target.flush();
+    const grown = target.screen("pane");
+    expect(grown).not.toBe(hinted);
+    expect(events.findLast((event) => event.kind === "screen")).toEqual({
+      kind: "screen",
+      id: "pane",
+      buffer: grown,
+    });
+    if (!grown) throw new Error("No grown buffer.");
+    const [capCols, capRows] = capacityOf(grown);
+    expect(capCols).toBeGreaterThanOrEqual(200);
+    expect(capRows).toBeGreaterThanOrEqual(120);
+    const read = new ScreenRows(grown).readAll();
+    if (!read) throw new Error("Torn read on an idle screen.");
+    expect([read.cols, read.rows]).toEqual([200, 120]);
+    expect(read.text(0)).toBe("top");
+    expect(read.text(99)).toBe(`${" ".repeat(150)}far`);
   });
 
   it("publishes a compact SAB when a 200x120 terminal shrinks below half its capacity, keeping text, title, and kitty placements", async () => {

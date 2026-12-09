@@ -49,6 +49,11 @@ interface Mounted {
   publishedAt: number;
   /** Kitty images whose pixels were sent, by image id -> generation; pruned to the placed set on every publish (SIGO-304). */
   readonly images: Map<number, number>;
+  /**
+   * No output fed yet. A blank grid larger than the hinted SAB (the unheld 200x120 before Presize) is not published, so the
+   * SAB only grows once real output needs the larger grid (ADR-0047 decision 4).
+   */
+  pristine: boolean;
 }
 
 /** Image id -> generation referenced by packed placements. */
@@ -72,14 +77,17 @@ export const SCREEN_SHRINK_RATIO = 0.5;
 /** SABs at or below this cell capacity are already compact and never shrink further. */
 export const SCREEN_COMPACT_FLOOR_CELLS: number = 80 * 24;
 
-/** First SAB capacity: hinted mounts cover the hint and the grid exactly; unhinted mounts pad the grid. */
+/**
+ * First SAB capacity: hinted mounts get exactly the layout-predicted grid, even when the mount grid is the larger unheld
+ * 200x120 (a later publish grows the SAB if output arrives before Presize); unhinted mounts pad the grid.
+ */
 function initialCapacity(
   cols: number,
   rows: number,
   hint: { readonly cols: number; readonly rows: number } | undefined,
 ): readonly [number, number] {
   if (!hint) return [capacity(cols), capacity(rows)];
-  return [Math.max(cols, hint.cols), Math.max(rows, hint.rows)];
+  return [hint.cols, hint.rows];
 }
 
 /**
@@ -164,6 +172,11 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
       }
     } else entry.heldSince = undefined;
     const grow = !entry.screen.fits(frame.cols, frame.rows);
+    if (grow && entry.pristine) {
+      // Blank oversized grid: wait for Presize or the first output, then publish the whole frame.
+      entry.needsFull = true;
+      return;
+    }
     const compact = grow ? undefined : compactCapacity(entry.screen, frame.cols, frame.rows);
     if (grow || compact) {
       entry.screen = new ScreenWriter(...(compact ?? [capacity(frame.cols), capacity(frame.rows)]));
@@ -233,6 +246,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
 
   /** Feed bytes and forward any query answers they produced right away (SIGO-353): a program waits on them, so they skip frame coalescing. */
   function write(id: string, entry: Mounted, bytes: Uint8Array) {
+    entry.pristine = false;
     entry.vt.write(bytes);
     entry.screen.countBytes(bytes.length);
     if (entry.traceWrites) {
@@ -385,6 +399,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
           needsFull: false,
           publishedAt: Number.NEGATIVE_INFINITY,
           images: new Map(),
+          pristine: true,
         };
         terminals.set(message.id, entry);
         post({ t: "screen", id: message.id, buffer: screen.buffer });

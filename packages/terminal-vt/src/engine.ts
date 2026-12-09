@@ -95,9 +95,10 @@ export interface MountOptions {
   readonly history?: HistoryTier;
   readonly trackOutputCwd?: boolean | undefined;
   /**
-   * Layout-predicted target grid (ADR-0047 decision 4). The first screen SAB is sized to cover both this hint and the mount grid
-   * without headroom, instead of padding the mount grid (an unheld `200x120` grid would otherwise get a `256x152` buffer).
-   * The worker still replaces the SAB with a compact one once the grid shrinks below half of its capacity.
+   * Layout-predicted target grid (ADR-0047 decision 4). The first screen SAB is sized exactly to this hint, without headroom,
+   * even when the mount grid is the larger unheld `200x120`: a blank oversized grid is not published, and the SAB grows only
+   * when output arrives before Presize shrinks the grid. The worker still replaces the SAB with a compact one once the grid
+   * shrinks below half of its capacity.
    */
   readonly sizeHint?: GridSize | undefined;
 }
@@ -561,7 +562,7 @@ export class TerminalEngine {
     });
   }
 
-  /** Current screen SAB (read via `ScreenReader`); undefined before arrival or during rebuild. */
+  /** Current screen SAB (read via `ScreenRows`); undefined before arrival or during rebuild. */
   screen(id: string): SharedArrayBuffer | undefined {
     return this.#terminals.get(id)?.buffer;
   }
