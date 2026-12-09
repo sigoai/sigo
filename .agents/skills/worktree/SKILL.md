@@ -86,6 +86,24 @@ pnpm dev:core stop          # stops the shared dev core
 - Ctrl+C stops only that instance's Companion, Vite, and (if `--isolated`) isolated core.
 - Formal acceptance verification still uses a fresh isolated core per `verify-web` / `verify-desktop`, not `--dev-core`.
 
+### Signed-in Desktop for agents (`pnpm dev:desktop --agent`)
+
+Agents that need a signed-in Desktop in a worktree use a personal access token instead of browser OAuth:
+
+```sh
+# Once per worktree: put a token from Settings -> Personal access tokens into the gitignored .env.local
+printf 'SIGO_TOKEN=%s\n' "<token>" >> .env.local        # never commit or echo the token
+pnpm dev:desktop --agent --dev-core
+# ... READY service=https://api.staging.sigo.sh account=<email> cdp=http://127.0.0.1:<port>
+```
+
+- Wait for the single `READY` line, then attach over CDP (for example Playwright `chromium.connectOverCDP(cdp)`); the workbench page is `sigo-local://workbench/`.
+- Service defaults to staging; set `SIGO_SERVICE_ORIGIN` (shell or `.env.local`; the shell wins) to target another Service, such as a local Miniflare Service.
+- Each worktree has its own state dir (`.scratch/dev/state`), so its own Environment id and key, and it appears in "My computers" as a separate computer named after the worktree directory.
+- The token stays in the Desktop main-process memory: it is not written to the session file, logs, or the `READY` line, and Companion, Vite, and the renderer never receive it. Revoke it in Settings when done.
+- A missing, malformed, or rejected token prints an `ERROR` line and the command exits non-zero; a token expiring within 7 days prints a `WARN` line before `READY`.
+- Packaged Sigo ignores `--agent` and `SIGO_TOKEN`.
+
 ## Removing a Worktree
 
 ```sh

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { devDesktopEnvironment } from "./dev-desktop.ts";
+import { devDesktopArguments, devDesktopEnvironment } from "./dev-desktop.ts";
 
 const options = {
   webOrigin: "http://127.0.0.1:5173",
@@ -24,4 +24,35 @@ test("development desktop respects configured account service overrides", () => 
       SIGO_SERVICE_ORIGIN: "https://accounts.example.com",
     })["SIGO_SERVICE_ORIGIN"],
   ).toBe("https://accounts.example.com");
+});
+
+test("agent mode defaults to staging, keeps SIGO_SERVICE_ORIGIN overrides, and hands the token to Electron only", () => {
+  const agent = { token: "token-from-env-local" };
+  const staged = devDesktopEnvironment({ ...options, agent }, {});
+  expect(staged["SIGO_SERVICE_ORIGIN"]).toBe("https://api.staging.sigo.sh");
+  expect(staged["SIGO_TOKEN"]).toBe("token-from-env-local");
+  // VITE_SIGO_OFFICIAL_SERVICE does not steer agent mode; only SIGO_SERVICE_ORIGIN does.
+  expect(
+    devDesktopEnvironment(
+      { ...options, agent },
+      { VITE_SIGO_OFFICIAL_SERVICE: "https://api.sigo.sh" },
+    )["SIGO_SERVICE_ORIGIN"],
+  ).toBe("https://api.staging.sigo.sh");
+  expect(
+    devDesktopEnvironment({ ...options, agent }, { SIGO_SERVICE_ORIGIN: "http://127.0.0.1:8787" })[
+      "SIGO_SERVICE_ORIGIN"
+    ],
+  ).toBe("http://127.0.0.1:8787");
+});
+
+test("without agent mode an inherited SIGO_TOKEN never reaches Electron", () => {
+  expect(devDesktopEnvironment(options, { SIGO_TOKEN: "inherited" })["SIGO_TOKEN"]).toBeUndefined();
+});
+
+test("agent mode launches Electron with --agent", () => {
+  expect(devDesktopArguments("/repo/apps/desktop", { token: "t" })).toEqual([
+    "/repo/apps/desktop",
+    "--agent",
+  ]);
+  expect(devDesktopArguments("/repo/apps/desktop", undefined)).toEqual(["/repo/apps/desktop"]);
 });

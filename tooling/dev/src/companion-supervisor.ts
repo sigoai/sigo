@@ -7,6 +7,7 @@ import {
   type CompanionConfig,
   type CompanionReport,
 } from "./companion-protocol.ts";
+import { withoutToken } from "./dev-environment.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
 
 // Companion for the dev entrypoint: runs directly from source in a child process; restarts whenever Companion, contexts, or packages sources change,
@@ -90,6 +91,8 @@ export class DevCompanion {
   #spawn(): Promise<CompanionReady> {
     const child = fork(CHILD, [], {
       execArgv: ["--import", HOOKS],
+      // SIGO_TOKEN belongs to the Desktop main process in agent mode; Companion never sees it.
+      env: withoutToken(process.env),
       stdio: ["inherit", "inherit", "inherit", "ipc"],
     });
     this.#child = child;

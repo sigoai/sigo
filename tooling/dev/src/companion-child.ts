@@ -29,6 +29,8 @@ process.once("disconnect", stop);
 
 process.once("message", (raw: unknown) => {
   const config = companionConfigSchema.parse(raw);
+  // environmentName() reads this in the Companion process (contexts/environment).
+  if (config.computerName) process.env["SIGO_COMPUTER_NAME"] = config.computerName;
   void startCompanion({
     host: "cli",
     stateDirectory: config.stateDirectory,

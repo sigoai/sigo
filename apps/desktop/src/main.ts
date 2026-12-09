@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +28,14 @@ import {
 import { z } from "zod";
 
 import { DesktopAccount } from "./account.ts";
+import {
+  agentExpiryWarning,
+  agentFailureMessage,
+  agentReadyLine,
+  readAgentLaunch,
+  signInWithToken,
+  type AgentLaunch,
+} from "./agent-session.ts";
 import { readTerminalClipboard } from "./clipboard-image.ts";
 import { CompanionClient, findServingCompanion, type OwnerSession } from "./companion-client.ts";
 import { CompanionEnvironment } from "./companion-environment.ts";
@@ -126,6 +135,19 @@ if (dev) {
   process.once("SIGTERM", () => app.quit());
 }
 
+// Agent mode (`pnpm dev:desktop --agent`, SIGO-538): unpackaged only. SIGO_TOKEN is read once into main-process memory and
+// removed from the environment so the Companion utility process and any other child never inherit it.
+const agentLaunch = readAgentLaunch(process.argv, process.env, app.isPackaged);
+delete process.env["SIGO_TOKEN"];
+if (agentLaunch && !agentLaunch.ok) {
+  console.error(agentFailureMessage(agentLaunch.reason));
+  app.exit(1);
+} else if (agentLaunch && !app.commandLine.hasSwitch("remote-debugging-port")) {
+  // Agents attach over CDP: let Chromium pick a free port and read it back from DevToolsActivePort.
+  app.commandLine.appendSwitch("remote-debugging-port", "0");
+}
+const agent = agentLaunch?.ok ? agentLaunch : undefined;
+
 // Deep links (sign-in callbacks) and second launches are handed to the running instance; macOS open-url may arrive before ready, so queue them.
 const deepLinks: string[] = [];
 let deliverDeepLink: ((url: string) => void) | undefined;
@@ -137,7 +159,9 @@ function findDeepLink(argv: readonly string[]) {
   return argv.find((arg) => arg.startsWith(DESKTOP_PROTOCOL + ":"));
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (agentLaunch && !agentLaunch.ok) {
+  // Exiting above; do not start.
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("open-url", (event, url) => {
@@ -163,7 +187,37 @@ function testRestartDelay(envName: string): number | undefined {
   return Number.isInteger(parsed) && parsed > 0 && parsed <= 30_000 ? parsed : undefined;
 }
 
+/** Verify SIGO_TOKEN with the Service before anything else starts; exits non-zero when it is rejected or unreachable. */
+async function agentSignIn(launch: Extract<AgentLaunch, { ok: true }>) {
+  const signedIn = await signInWithToken(launch.service, launch.token);
+  if (!signedIn.ok) {
+    console.error(agentFailureMessage(signedIn.reason, launch.service));
+    app.exit(1);
+    return undefined;
+  }
+  const warning = agentExpiryWarning(signedIn.expiresAt, Date.now());
+  if (warning) console.warn(warning);
+  return signedIn.account;
+}
+
+/** CDP endpoint of this run: the explicit `--remote-debugging-port`, or the port Chromium picked (written to DevToolsActivePort). */
+async function agentCdpEndpoint(): Promise<string> {
+  const explicit = Number(app.commandLine.getSwitchValue("remote-debugging-port"));
+  if (Number.isInteger(explicit) && explicit > 0) return `http://127.0.0.1:${explicit}`;
+  const file = join(app.getPath("userData"), "DevToolsActivePort");
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const port = Number(
+      (await readFile(file, "utf8").catch(() => "")).split("\n", 1)[0]?.trim() || Number.NaN,
+    );
+    if (Number.isInteger(port) && port > 0) return `http://127.0.0.1:${port}`;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("DevToolsActivePort was not written.");
+}
+
 async function start() {
+  const agentAccount = agent && (await agentSignIn(agent));
+  if (agent && !agentAccount) return;
   const stateDirectory = process.env.SIGO_STATE_DIR || join(homedir(), ".sigo");
   const companionRestartDelayMs = testRestartDelay("SIGO_TEST_COMPANION_RESTART_MS");
 
@@ -262,7 +316,8 @@ async function start() {
     onChange: () => window?.view.webContents.send(loginItemChannels.changed),
   });
   const account = new DesktopAccount({
-    service: officialService(),
+    service: agent ? agent.service : officialService(),
+    ...(agent && agentAccount && { agent: { token: agent.token, account: agentAccount } }),
     environment: {
       id: async () => (await environment.local()).id,
       linkStatus: (signal) => environment.linkStatus(signal),
@@ -272,7 +327,8 @@ async function start() {
       assets = undefined;
     },
     onChange: (endedOrigin) => {
-      loginItem.followAccount(account.signedIn);
+      // Agent mode never registers a login item: an unpackaged run would register the generic Electron app.
+      if (!agent) loginItem.followAccount(account.signedIn);
       if (!switchingService || endedOrigin)
         window?.view.webContents.send(accountChannels.changed, endedOrigin);
       void refreshTray();
@@ -280,7 +336,7 @@ async function start() {
   });
   // Other Environments under the Account are opened by the renderer via Web's Relay client (SIGO-167): the main process holds no device keys, so delete any pre-upgrade file.
   forgetLegacyDeviceKeys(app.getPath("userData"));
-  loginItem.followAccount(account.signedIn);
+  if (!agent) loginItem.followAccount(account.signedIn);
   deliverDeepLink = (url) => void account.handleDeepLink(url);
   for (const url of deepLinks.splice(0)) deliverDeepLink(url);
   // The SPA shell includes the local environment marker (same format as Companion's hosted local page): the local Environment id is provided via the page, not a Host API.
@@ -805,4 +861,21 @@ async function start() {
   });
   // Do not open a window on login launch: only Companion runs in the background; open the workbench later from the Dock or tray.
   if (!launchedAtLogin(process.argv)) openWindow();
+  if (agent && agentAccount) await announceAgent(account, agent.service, agentAccount);
+}
+
+/** Link this Computer, then print the single READY line (never the token); exits non-zero when linking fails. */
+async function announceAgent(
+  account: DesktopAccount,
+  service: URL,
+  signedIn: { id: string; email: string },
+) {
+  const linked = await account.linkAgent();
+  if (linked.outcome !== "linked") {
+    console.error(`ERROR Could not link this computer to the Account (${linked.outcome}).`);
+    app.exit(1);
+    return;
+  }
+  const cdp = await agentCdpEndpoint();
+  console.log(agentReadyLine({ service, account: signedIn.email || signedIn.id, cdp }));
 }

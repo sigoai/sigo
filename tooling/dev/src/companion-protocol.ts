@@ -10,6 +10,8 @@ export const companionConfigSchema = z.object({
   pageOrigins: z.array(z.string()),
   localSecret: z.string(),
   webAssets: z.string(),
+  /** Computer name shown in "My computers" (`--agent` names it after the worktree); hostname when omitted. */
+  computerName: z.string().min(1).optional(),
 });
 
 export type CompanionConfig = z.infer<typeof companionConfigSchema>;

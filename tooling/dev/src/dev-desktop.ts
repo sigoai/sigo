@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 
 import { scrubCoreEnvironment } from "./dev-core.ts";
+import { withoutToken } from "./dev-environment.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
 
 // `pnpm dev:desktop` (SIGO-168): launch Electron on top of `pnpm dev`. The window still loads `sigo-local://workbench/`,
@@ -55,6 +56,10 @@ export interface DevDesktopOptions {
   coreSocket: string;
   /** Watched process: terminate this Electron instance when it exits. */
   owner?: number;
+  /** Agent mode (SIGO-538): the token handed to Electron only; Electron is launched with `--agent`. */
+  agent?: { token: string } | undefined;
+  /** Base environment for Electron (agent mode adds `.env.local` values); defaults to this process's environment. */
+  env?: NodeJS.ProcessEnv | undefined;
   /** Called when Electron exits on its own (app closed). */
   onExit?: (code: number | null) => void;
 }
@@ -65,21 +70,35 @@ export interface DevDesktop {
   stop(): Promise<void>;
 }
 
+/** Default Service for agent mode (mirrors `AGENT_DEFAULT_SERVICE` in apps/desktop); SIGO_SERVICE_ORIGIN overrides it. */
+const AGENT_SERVICE = "https://api.staging.sigo.sh";
+
+/** Electron arguments: the app directory, plus `--agent` in agent mode. */
+export function devDesktopArguments(desktop: string, agent: DevDesktopOptions["agent"]): string[] {
+  return agent ? [desktop, "--agent"] : [desktop];
+}
+
 /** Electron environment: scrub inherited core / state-dir variables, then point explicitly at this instance. */
 export function devDesktopEnvironment(
-  options: Pick<DevDesktopOptions, "webOrigin" | "stateDirectory" | "userData" | "coreSocket">,
+  options: Pick<
+    DevDesktopOptions,
+    "webOrigin" | "stateDirectory" | "userData" | "coreSocket" | "agent"
+  >,
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const scrubbed = scrubCoreEnvironment(env);
+  const scrubbed = withoutToken(scrubCoreEnvironment(env));
   // When inherited, this makes Electron run as Node and fail to open a window.
   delete scrubbed["ELECTRON_RUN_AS_NODE"];
+  const service = options.agent
+    ? scrubbed["SIGO_SERVICE_ORIGIN"] || AGENT_SERVICE
+    : scrubbed["SIGO_SERVICE_ORIGIN"] ||
+      scrubbed["VITE_SIGO_OFFICIAL_SERVICE"] ||
+      "https://api.sigo.sh";
   return {
     ...scrubbed,
+    ...(options.agent && { SIGO_TOKEN: options.agent.token }),
     HC_SOCKET: options.coreSocket,
-    SIGO_SERVICE_ORIGIN:
-      scrubbed["SIGO_SERVICE_ORIGIN"] ||
-      scrubbed["VITE_SIGO_OFFICIAL_SERVICE"] ||
-      "https://api.sigo.sh",
+    SIGO_SERVICE_ORIGIN: service,
     SIGO_STATE_DIR: options.stateDirectory,
     SIGO_DEV_WEB_ORIGIN: options.webOrigin,
     SIGO_DEV_USER_DATA: options.userData,
@@ -89,9 +108,9 @@ export function devDesktopEnvironment(
 /** Start this instance's desktop window with a detached watchdog that terminates only this Electron process when owner exits. */
 export function startDevDesktop(options: DevDesktopOptions): DevDesktop {
   mkdirSync(options.userData, { recursive: true, mode: 0o700 });
-  const child: ChildProcess = spawn(electronBinary(), [DESKTOP], {
+  const child: ChildProcess = spawn(electronBinary(), devDesktopArguments(DESKTOP, options.agent), {
     cwd: DESKTOP,
-    env: devDesktopEnvironment(options),
+    env: devDesktopEnvironment(options, options.env ?? process.env),
     stdio: "inherit",
   });
   const pid = child.pid;

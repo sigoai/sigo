@@ -82,7 +82,10 @@ export function loadEnvironmentId(directory: string): string {
   return id;
 }
 
-/** Name of this Computer: hostname. Shared source for Account linking, adding a mobile device, and sidebar Computer groups. */
+/**
+ * Name of this Computer: SIGO_COMPUTER_NAME when set (`pnpm dev:desktop --agent` names each worktree's computer after the
+ * worktree), otherwise the hostname. Shared source for Account linking, adding a mobile device, and sidebar Computer groups.
+ */
 export function environmentName(): string {
-  return normalizeComputerName(hostname());
+  return normalizeComputerName(process.env["SIGO_COMPUTER_NAME"]?.trim() || hostname());
 }
