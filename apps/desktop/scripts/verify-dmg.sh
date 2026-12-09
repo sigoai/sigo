@@ -2,6 +2,7 @@
 set -euo pipefail
 
 dmg=${1:?Please provide a DMG path}
+expected_arch=${2:-$(uname -m)}
 developer_id="anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
 hdiutil verify "$dmg"
 if [[ "${SIGO_DESKTOP_SIGNED:-false}" == true ]]; then
@@ -27,13 +28,13 @@ ditto "$mount/Sigo.app" "$app"
 hdiutil detach "$mount"
 attached=false
 
-lipo "$app/Contents/MacOS/Sigo" -verify_arch "$(uname -m)"
+lipo "$app/Contents/MacOS/Sigo" -verify_arch "$expected_arch"
 # The terminal host was removed (ADR-0028), so the only allowed unpacked native module is the
 # `@parcel/watcher` prebuilt binary for this architecture (electron-builder.yml asarUnpack).
-case "$(uname -m)" in
+case "$expected_arch" in
   arm64) node_arch=arm64 ;;
   x86_64) node_arch=x64 ;;
-  *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+  *) echo "Unsupported architecture: $expected_arch" >&2; exit 1 ;;
 esac
 unpacked="$app/Contents/Resources/app.asar.unpacked"
 if [[ -e "$unpacked" ]]; then
@@ -46,7 +47,7 @@ if [[ -e "$unpacked" ]]; then
   fi
   watcher_binary="$unpacked/$watcher_dir/watcher.node"
   if [[ -e "$watcher_binary" ]]; then
-    lipo "$watcher_binary" -verify_arch "$(uname -m)"
+    lipo "$watcher_binary" -verify_arch "$expected_arch"
   fi
 fi
 codesign --verify --deep --strict "$app"

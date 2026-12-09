@@ -68,6 +68,13 @@ test("installed package discovers a local core and delivers terminal input @desk
       })
       .toContain("Ready:");
     app = await launchDesktop(root, undefined, { env });
+    if (process.env.SIGO_TEST_MAC_INTEL_ROSETTA === "1") {
+      const runtime = await app.evaluate(({ app: electronApp }) => ({
+        arch: process.arch,
+        translated: electronApp.runningUnderARM64Translation,
+      }));
+      expect(runtime).toEqual({ arch: "x64", translated: true });
+    }
     const page = await app.firstWindow({ timeout: 15_000 });
     const rendererMessages: string[] = [];
     page.on("console", (message) => {

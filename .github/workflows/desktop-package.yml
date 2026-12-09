@@ -26,6 +26,7 @@ jobs:
       matrix: ${{ steps.targets.outputs.matrix }}
       targets: ${{ steps.targets.outputs.targets }}
       has-linux: ${{ steps.targets.outputs.has-linux }}
+      has-intel-mac: ${{ steps.targets.outputs.has-intel-mac }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -37,6 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/* ]]
             test -n "$PREVIEW_TARGET"
           fi
           matrix=$(jq -ec --arg preview "$PREVIEW_TARGET" '
@@ -49,7 +51,9 @@ jobs:
           ' .github/desktop-targets.json)
           targets=$(jq -r '[.include[] | "\(.platform)-\(.arch)"] | join(",")' <<< "$matrix")
           has_linux=$(jq -r 'any(.include[]; .platform == "linux")' <<< "$matrix")
-          printf 'matrix=%s\ntargets=%s\nhas-linux=%s\n' "$matrix" "$targets" "$has_linux" >> "$GITHUB_OUTPUT"
+          has_intel_mac=$(jq -r 'any(.include[]; .platform == "mac" and .arch == "x64")' <<< "$matrix")
+          printf 'matrix=%s\ntargets=%s\nhas-linux=%s\nhas-intel-mac=%s\n' \
+            "$matrix" "$targets" "$has_linux" "$has_intel_mac" >> "$GITHUB_OUTPUT"
 
   release-tag:
     if: github.event_name == 'push' && github.event.created && !github.event.deleted
@@ -195,8 +199,12 @@ jobs:
         if: matrix.platform == 'mac'
         env:
           SIGO_DESKTOP_SIGNED: ${{ github.event_name == 'push' && 'true' || 'false' }}
-          SIGO_TEST_SOFTWARE_WEBGL: ${{ matrix.arch == 'x64' && '1' || '0' }}
-        run: bash apps/desktop/scripts/verify-dmg.sh ".scratch/desktop-package/$INSTALLER"
+        run: |
+          if [[ "$ARCH" == x64 ]]; then
+            # The native Intel VM can launch the app but cannot initialize a Chromium GPU backend.
+            unset SIGO_TEST_HC
+          fi
+          bash apps/desktop/scripts/verify-dmg.sh ".scratch/desktop-package/$INSTALLER"
 
       - name: Build the unsigned Windows installer
         if: matrix.platform == 'win'
@@ -242,7 +250,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: desktop-${{ github.event_name == 'push' && 'installer' || 'preview' }}-${{ matrix.platform }}-${{ matrix.arch }}
+          name: desktop-${{ matrix.platform == 'mac' && matrix.arch == 'x64' && 'native' || github.event_name == 'push' && 'installer' || 'preview' }}-${{ matrix.platform }}-${{ matrix.arch }}
           path: .scratch/desktop-package/${{ env.INSTALLER }}
           include-hidden-files: true
           if-no-files-found: error
@@ -253,6 +261,51 @@ jobs:
         if: failure()
         with:
           name: desktop-package-test-results-${{ matrix.platform }}-${{ matrix.arch }}
+          path: test-results/
+          if-no-files-found: ignore
+
+  verify-intel-mac:
+    needs: [plan, release-tag, package]
+    if: >-
+      ${{ !cancelled() && needs.package.result == 'success' &&
+          needs.plan.outputs.has-intel-mac == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      INSTALLER: Sigo-${{ needs.release-tag.outputs.version || '0.0.1' }}-mac-x64.dmg
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.release-tag.outputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: "false"
+          playwright-cache: "false"
+          terminal-vt: "false"
+      - uses: ./.github/actions/setup-herdr-core
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-native-mac-x64
+          path: installer
+      - name: Verify the packaged Intel terminal with Metal
+        env:
+          SIGO_DESKTOP_SIGNED: ${{ github.event_name == 'push' && 'true' || 'false' }}
+          SIGO_TEST_MAC_INTEL_ROSETTA: "1"
+        run: |
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          bash apps/desktop/scripts/verify-dmg.sh "installer/$INSTALLER" x86_64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-${{ github.event_name == 'push' && 'installer' || 'preview' }}-mac-x64
+          path: installer/${{ env.INSTALLER }}
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: desktop-package-terminal-test-results-mac-x64
           path: test-results/
           if-no-files-found: ignore
 
@@ -275,10 +328,12 @@ jobs:
           subject-path: installers/*.AppImage
 
   publish:
-    needs: [plan, release-tag, package, attest-linux]
+    needs: [plan, release-tag, package, verify-intel-mac, attest-linux]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && needs.plan.result == 'success' &&
           needs.release-tag.result == 'success' && needs.package.result == 'success' &&
+          (needs.verify-intel-mac.result == 'success' ||
+           (needs.plan.outputs.has-intel-mac == 'false' && needs.verify-intel-mac.result == 'skipped')) &&
           (needs.attest-linux.result == 'success' ||
            (needs.plan.outputs.has-linux == 'false' && needs.attest-linux.result == 'skipped')) }}
     runs-on: ubuntu-latest

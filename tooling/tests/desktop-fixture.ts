@@ -14,7 +14,7 @@ import { waitForProcessesExit } from "./core-fixture.ts";
 const desktop = fileURLToPath(new URL("../../apps/desktop/", import.meta.url));
 const trayProbe = fileURLToPath(new URL("./desktop-tray-probe.cjs", import.meta.url));
 const installedDesktop = process.env.SIGO_TEST_DESKTOP_EXECUTABLE;
-const softwareWebGl = process.env.SIGO_TEST_SOFTWARE_WEBGL === "1";
+const intelUnderRosetta = process.env.SIGO_TEST_MAC_INTEL_ROSETTA === "1";
 
 /** Offline account service and relay: point to closed ports and route Node fetch through an unreachable proxy so real network is never touched. */
 const offline = {
@@ -55,9 +55,11 @@ export async function launchDesktop(
       "--use-mock-keychain",
       // Select the keyring-free backend that the test preload enables for safeStorage.
       ...(process.platform === "linux" ? ["--password-store=basic"] : []),
-      // Select SwiftShader explicitly on GPU-limited runners. Linux already uses its default fallback.
-      ...(softwareWebGl ? ["--use-gl=angle", "--use-angle=swiftshader-webgl"] : []),
-      ...(softwareWebGl || process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
+      // Use the hosted Apple Silicon runner's virtual Metal GPU for the Intel DMG under Rosetta.
+      ...(intelUnderRosetta
+        ? ["--use-gl=angle", "--use-angle=metal", "--ignore-gpu-blocklist"]
+        : []),
+      ...(process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
       ...args,
     ],
     env: Object.fromEntries(
