@@ -79,12 +79,15 @@ export { CoreLog, type CoreLogRecordInput } from "./infrastructure/core-log.ts";
 export {
   linkEnvironmentToAccount,
   loginEnvironment,
+  loginEnvironmentWithToken,
   LoginServiceError,
   unlinkEnvironmentFromAccount,
   type LinkedAccount,
   type LinkOptions,
   type LinkOutcome,
   type LoginOutcome,
+  type TokenLoginOptions,
+  type TokenLoginOutcome,
   type UnlinkOutcome,
 } from "./infrastructure/account-login.ts";
 export {

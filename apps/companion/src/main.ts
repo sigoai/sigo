@@ -16,6 +16,7 @@ import {
   checkAccountLink,
   environmentName,
   loginEnvironment,
+  loginEnvironmentWithToken,
   unlinkEnvironmentFromAccount,
   type AccountLinkState,
   type CoreReport,
@@ -27,6 +28,12 @@ import { readRelayOrigin } from "@sigo/relay/contract";
 import { startCompanion, unlinkedNotice } from "./daemon.ts";
 import { runDevicesCommand } from "./devices-command.ts";
 import { readInstanceHolder } from "./instance-lock.ts";
+import {
+  readLoginCredential,
+  readTokenFromStdin,
+  reportTokenFailure,
+  warnTokenExpiry,
+} from "./login-command.ts";
 
 const stateDirectory = process.env.SIGO_STATE_DIR || join(homedir(), ".sigo");
 
@@ -156,9 +163,46 @@ async function openLocalWorkbench(printOnly: boolean): Promise<number> {
   return 0;
 }
 
+/** `sigo login`: Device code by default, or a Personal access token from `--token`, stdin, or `SIGO_TOKEN`. */
+async function runLogin(args: readonly string[]): Promise<number> {
+  const credential = readLoginCredential(args, process.env.SIGO_TOKEN || undefined);
+  if (credential.kind === "usage_error") {
+    console.error(`${credential.message}\n\n${usage}`);
+    return 1;
+  }
+  const token = credential.kind === "stdin" ? await readTokenFromStdin() : undefined;
+  if (credential.kind === "stdin" && !token) {
+    console.error("No token on stdin. Pipe a personal access token into sigo login --token.");
+    return 1;
+  }
+  const service = readRelayOrigin(process.env.SIGO_SERVICE_ORIGIN);
+  if (!service) throw new Error("Set SIGO_SERVICE_ORIGIN to the Sigo service origin.");
+  const name = environmentName();
+  if (credential.kind === "device_code")
+    return reportLogin(
+      await loginEnvironment({
+        service,
+        stateDirectory,
+        name,
+        onCode: (code) => showDeviceCode(code, ""),
+      }),
+    );
+  const outcome = await loginEnvironmentWithToken({
+    service,
+    token: credential.kind === "token" ? credential.token : (token ?? ""),
+    stateDirectory,
+    name,
+  });
+  if (outcome.kind === "invalid_token" || outcome.kind === "token_rejected")
+    return reportTokenFailure(outcome);
+  if (outcome.kind === "linked") warnTokenExpiry(outcome.tokenExpiresAt);
+  return reportLogin(outcome);
+}
+
 const usage = `Usage: sigo <command>
 
   sigo login               Link this computer to a Sigo account (requires SIGO_SERVICE_ORIGIN)
+  sigo login --token [tok] Link with a personal access token instead of a Device code (no value: read stdin; or set SIGO_TOKEN)
   sigo unlink              Unlink this computer from its Sigo account
   sigo start               Run Companion in the foreground, print the local workbench URL, and connect to the account's relay
   sigo open [--print]      Open the local workbench in a browser (--print prints the URL only)
@@ -176,15 +220,7 @@ if (command === "help" || command === "--help" || command === "-h") {
   console.error(usage);
   process.exitCode = 1;
 } else if (command === "login") {
-  const service = readRelayOrigin(process.env.SIGO_SERVICE_ORIGIN);
-  if (!service) throw new Error("Set SIGO_SERVICE_ORIGIN to the Sigo service origin.");
-  const outcome = await loginEnvironment({
-    service,
-    stateDirectory,
-    name: environmentName(),
-    onCode: (code) => showDeviceCode(code, ""),
-  });
-  process.exitCode = reportLogin(outcome);
+  process.exitCode = await runLogin(process.argv.slice(3));
 } else if (command === "unlink") {
   const outcome = await unlinkEnvironmentFromAccount({
     stateDirectory,

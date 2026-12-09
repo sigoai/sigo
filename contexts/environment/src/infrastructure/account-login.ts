@@ -6,6 +6,8 @@ import {
   deviceCodeSchema,
   deviceTokenErrorSchema,
   deviceTokenSchema,
+  parsePersonalAccessToken,
+  personalAccessTokenSessionSchema,
   type DeviceCode,
 } from "@sigo/accounts/contract";
 import {
@@ -28,7 +30,8 @@ import { loadEnvironmentId } from "./environment-identity.ts";
 import { loadRelayIdentity } from "./relay-identity.ts";
 
 // `sigo login`: exchange a device code (RFC 8628) for a one-time Account session, register an EnvironmentLink using the
-// Environment identity key, then sign out. The Environment stores no Account credentials locally, only which Service and Account it is linked to.
+// Environment identity key, then sign out. `sigo login --token` registers with a Personal access token instead and never
+// signs out. The Environment stores no Account credentials locally, only which Service and Account it is linked to.
 
 export interface LinkedAccount {
   id: string;
@@ -228,8 +231,16 @@ export interface LinkOptions {
  * Service and Account locally. Shared by `sigo login` and Desktop login; safe to call again for the same Account to rename.
  */
 export async function linkEnvironmentToAccount(options: LinkOptions): Promise<LinkOutcome> {
+  const account = await readLinkedAccount(options.service, options.bearer, options.signal);
+  return registerEnvironmentLink(options, account);
+}
+
+/** Sign the link proof with the Environment identity key and register it for an Account already read from get-session. */
+async function registerEnvironmentLink(
+  options: LinkOptions,
+  account: LinkedAccount,
+): Promise<LinkOutcome> {
   const { service, bearer, signal } = options;
-  const account = await readLinkedAccount(service, bearer, signal);
   const environmentId = loadEnvironmentId(options.stateDirectory);
   const identity = await loadRelayIdentity(options.stateDirectory);
   const proof = await crypto.subtle.sign(
@@ -300,6 +311,51 @@ export function loginEnvironment(options: LoginOptions): Promise<LoginOutcome> {
   return withDeviceSession(options.service, options, (bearer) =>
     linkEnvironmentToAccount({ ...options, bearer }),
   );
+}
+
+export type TokenLoginOutcome =
+  | (LinkOutcome & {
+      /** Expiry of the Personal access token in ms, or null for No expiry; lets the caller warn before it lapses. */
+      tokenExpiresAt: number | null;
+    })
+  /** Rejected locally before any request: wrong shape, or a mistyped character caught by the checksum. */
+  | { kind: "invalid_token"; reason: "malformed" | "checksum" }
+  /** The Service answered 401: the token is expired, revoked, unknown, or issued by another Service. */
+  | { kind: "token_rejected" };
+
+export interface TokenLoginOptions {
+  service: URL;
+  /** Personal access token (ADR-0048); used only for this registration, never persisted and never signed out. */
+  token: string;
+  stateDirectory: string;
+  /** Display name shown in "My computers", typically the hostname. */
+  name: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * `sigo login --token` / `SIGO_TOKEN`: link this Environment with a Personal access token instead of a Device code.
+ * Validates format and checksum locally first (no request for a malformed token), reads the Account and token expiry
+ * from get-session, then registers the EnvironmentLink. There is no sign-out: a token is not a session, and the token
+ * keeps working for the caller's other automation.
+ */
+export async function loginEnvironmentWithToken(
+  options: TokenLoginOptions,
+): Promise<TokenLoginOutcome> {
+  const { service, token, signal } = options;
+  const parsed = parsePersonalAccessToken(token);
+  if (!parsed.ok) return { kind: "invalid_token", reason: parsed.error };
+  const response = await request(service, ACCOUNT_AUTH_PATH + "/get-session", {
+    bearer: token,
+    signal,
+  });
+  if (response.status === 401) return { kind: "token_rejected" };
+  const session = personalAccessTokenSessionSchema.safeParse(await readJson(response));
+  if (!response.ok || !session.success)
+    throw new LoginServiceError("This Service did not accept personal access tokens.");
+  const { id, name, email } = session.data.user;
+  const outcome = await registerEnvironmentLink({ ...options, bearer: token }, { id, name, email });
+  return { ...outcome, tokenExpiresAt: session.data.personalAccessToken.expiresAt };
 }
 
 export type UnlinkOutcome =

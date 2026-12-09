@@ -17,8 +17,14 @@ const sigo = fileURLToPath(new URL(entry, companionPackage));
 
 /** Run `sigo ...` synchronously and return exit code plus combined stdout and stderr. */
 export function runSigo(env: NodeJS.ProcessEnv, ...args: string[]) {
+  return runSigoWithInput(env, "", ...args);
+}
+
+/** Like `runSigo`, writing `input` to stdin (e.g. a token for `sigo login --token`). */
+export function runSigoWithInput(env: NodeJS.ProcessEnv, input: string, ...args: string[]) {
   const result = spawnSync(process.execPath, [sigo, ...args], {
     env,
+    input,
     encoding: "utf8",
     timeout: 15_000,
   });

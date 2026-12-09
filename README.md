@@ -143,6 +143,16 @@ SIGO_SERVICE_ORIGIN=https://<Worker> sigo login
 
 The terminal prints a device code and verification URL (`https://<Web site>/device?service=…&user_code=…`). Open it on your phone or browser while signed into the same account, confirm the code matches, and approve sign-in. Companion registers the `EnvironmentLink` using the environment identity key and then signs out of that temporary account session, storing only which service and account the environment is linked to. Each account can link up to 3 computers by default (configurable via the Worker variable `SIGO_ENVIRONMENT_QUOTA`); phones and browsers do not count toward the quota, and both the CLI and confirmation page explain when the quota is full. Afterwards, run `sigo start` (see [Starting Companion](#starting-companion) and [Running as a daemon](#running-as-a-daemon))—it automatically connects to the Relay advertised by the linked service's `/.well-known/sigo`.
 
+For unattended setup (CI, provisioning scripts), skip the device code with a Personal access token created in Settings → **Personal access tokens** ([ADR-0048](./docs/adr/0048-personal-access-tokens-for-cli-and-automation.md)):
+
+```sh
+# Read the token from stdin so it stays out of shell history:
+printf '%s\n' "$TOKEN_FROM_SECRET_STORE" | SIGO_SERVICE_ORIGIN=https://<Worker> sigo login --token
+# Or pass it as --token <token>, or set SIGO_TOKEN (an explicit --token wins).
+```
+
+The CLI checks the token's format and checksum locally before contacting the service, uses it once to register the `EnvironmentLink`, never writes it to disk, and does not sign it out. It warns when the token expires within 7 days, and asks you to create a new token when the service rejects it (expired, revoked, or issued by another service).
+
 ### Opening from a browser
 
 1. Open `https://<Web site>/?service=https://<Worker>` and sign in with GitHub or Google to reach **My computers** (`/`). Opening a computer navigates to `/computers/<environment-id>`; Settings opens as a dialog over the workbench (`?settings=<section>` for appearance, account, and devices). Each computer shows online status, Companion-to-relay latency, or last-seen time when offline.
