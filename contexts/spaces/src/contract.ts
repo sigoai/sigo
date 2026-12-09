@@ -10,8 +10,8 @@ import { z } from "zod";
 // Space API contract (ADR-0044, ADR-0043): Zod wire schemas, typed errors, REST routes, and pure helpers.
 // Routes are relative to the `/v1` prefix the API Worker mounts; React-free and safe for client import.
 
-/** Path prefix the API Worker serves the Space contract under. */
-export const SPACES_API_PREFIX = "/v1";
+/** API version base path the contract routes are relative to (`/v1` + `/spaces/...`); not the Space path itself. */
+export const SPACES_API_BASE_PATH = "/v1";
 /** Path every Space route starts with (after the prefix). */
 export const SPACES_PATH = "/v1/spaces";
 

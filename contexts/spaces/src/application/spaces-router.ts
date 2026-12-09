@@ -2,7 +2,7 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { implement, ORPCError, type Router } from "@orpc/server";
 import type { SQL } from "drizzle-orm";
 
-import { SPACES_API_PREFIX, spacesContract, type SpacesContract } from "../contract.ts";
+import { SPACES_API_BASE_PATH, spacesContract, type SpacesContract } from "../contract.ts";
 import {
   createSpace,
   deleteSpace,
@@ -137,7 +137,7 @@ export async function handleSpacesRequest(
   context: SpacesContext,
 ): Promise<Response | undefined> {
   const { matched, response } = await handler.handle(request, {
-    prefix: SPACES_API_PREFIX,
+    prefix: SPACES_API_BASE_PATH,
     context,
   });
   return matched ? response : undefined;

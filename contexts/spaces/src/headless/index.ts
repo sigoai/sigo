@@ -14,7 +14,7 @@ import {
 
 import {
   SPACE_ERROR_CODES,
-  SPACES_API_PREFIX,
+  SPACES_API_BASE_PATH,
   spaceSchema,
   spacesContract,
   type CreateSpaceInput,
@@ -57,7 +57,7 @@ export function createSpacesApi(options: {
   fetch: (request: Request) => Promise<Response>;
 }): SpacesApi {
   const link = new OpenAPILink(spacesContract, {
-    url: new URL(SPACES_API_PREFIX, options.origin),
+    url: new URL(SPACES_API_BASE_PATH, options.origin),
     fetch: (request) => options.fetch(request),
     plugins: [new ResponseValidationPlugin(spacesContract)],
   });
