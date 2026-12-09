@@ -142,8 +142,10 @@ export class CompanionHost {
     if (this.#state.state !== "external") this.#setState({ state: "restarting" });
     const child = utilityProcess.fork(this.#entry, [], {
       serviceName: "Sigo Companion",
-      stdio: "inherit",
+      stdio: "pipe",
     });
+    child.stdout?.pipe(process.stdout, { end: false });
+    child.stderr?.pipe(process.stderr, { end: false });
     this.#child = child;
     child.on("message", (data: unknown) => {
       const message = companionMessageSchema.safeParse(data);
