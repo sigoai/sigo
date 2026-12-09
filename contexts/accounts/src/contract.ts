@@ -386,6 +386,11 @@ export type DesktopAccountState =
       official: boolean;
       link: "linked" | "quota_reached" | "environment_taken" | "failed";
       quota?: number | undefined;
+      /**
+       * `personal_access_token` when the session comes from a Personal access token (Desktop agent mode, SIGO-538): it cannot
+       * manage tokens, so Settings hides that section. Absent for an interactive session. Never carries the token.
+       */
+      credential?: "personal_access_token" | undefined;
     };
 
 /** Schema for Desktop account state exposed over IPC (validated as external input in the renderer). */
@@ -418,6 +423,7 @@ export const desktopAccountSchema: z.ZodType<DesktopAccountState> = z.discrimina
     official: z.boolean(),
     link: z.enum(["linked", "quota_reached", "environment_taken", "failed"]),
     quota: z.number().int().positive().optional(),
+    credential: z.literal("personal_access_token").optional(),
   }),
 ]);
 
@@ -516,13 +522,11 @@ export const PERSONAL_ACCESS_TOKEN_RATE_LIMITED_CODE = "PERSONAL_ACCESS_TOKEN_RA
 export const createPersonalAccessTokenSchema: z.ZodObject<{
   name: z.ZodString;
   expiresInDays: z.ZodNullable<
-    z.ZodUnion<readonly [z.ZodLiteral<7>, z.ZodLiteral<30>, z.ZodLiteral<90>, z.ZodLiteral<365>]>
+    z.ZodLiteral<(typeof PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS)[number]>
   >;
 }> = z.object({
   name: z.string().trim().min(1).max(64),
-  expiresInDays: z
-    .union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)] as const)
-    .nullable(),
+  expiresInDays: z.literal(PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS).nullable(),
 });
 export type CreatePersonalAccessToken = z.infer<typeof createPersonalAccessTokenSchema>;
 

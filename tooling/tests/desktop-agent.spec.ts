@@ -158,6 +158,16 @@ test("--agent signs in with SIGO_TOKEN, links this computer, and prints one READ
     expect(workbench).toBeDefined();
     const html = await workbench!.content();
     expect(html).not.toContain(account.token);
+
+    // The agent session is itself a token, so Settings does not offer Personal access tokens management (it would 403).
+    const settingsUrl = new URL(workbench!.url());
+    settingsUrl.searchParams.set("settings", "tokens");
+    await workbench!.goto(settingsUrl.href);
+    const nav = workbench!
+      .getByRole("dialog", { name: "Settings", exact: true })
+      .getByRole("navigation", { name: "Settings" });
+    await expect(nav.getByRole("link", { name: "Account" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Personal access tokens" })).toHaveCount(0);
   } finally {
     await browser.close();
   }

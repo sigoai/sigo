@@ -13,8 +13,9 @@ import {
   RevokeTokenDialog,
 } from "./access-token-dialogs.tsx";
 import { AccessTokenList, AccessTokensEmpty, AccessTokensIntro } from "./access-token-list.tsx";
-import { AccessTokenLimitReached, type AccessTokensApi } from "./access-tokens-api.ts";
+import { AccessTokenLimitReached } from "./access-tokens-api.ts";
 import {
+  type AccessTokensClient,
   useAccessTokenList,
   useAccessTokensApi,
   useCreateAccessToken,
@@ -39,7 +40,7 @@ async function copyText(text: string, label: string, bridge: DesktopWorkbench | 
   }
 }
 
-function TokensBody({ tokens }: { tokens: { origin: string; api: AccessTokensApi } }) {
+function TokensBody({ tokens }: { tokens: AccessTokensClient }) {
   const bridge = useDesktopBridge();
   const list = useAccessTokenList(tokens);
   const create = useCreateAccessToken(tokens);

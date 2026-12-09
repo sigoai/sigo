@@ -199,6 +199,7 @@ export class DesktopAccount {
         official,
         link: link.outcome,
         ...(link.quota !== undefined && { quota: link.quota }),
+        ...(this.#agent && { credential: "personal_access_token" as const }),
       };
     }
     this.#providers ??= await this.#readProviders(service);
