@@ -110,7 +110,9 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-app.setName("Sigo");
+// Unpackaged runs use a separate name so Electron's macOS keychain item ("<name> Safe Storage") is not
+// created by the unsigned dev binary and later locked against the signed release app.
+app.setName(app.isPackaged ? "Sigo" : "Sigo Dev");
 
 // `pnpm dev:desktop` (SIGO-168): pages come from Vite and userData lives in the dev instance directory so single-instance lock does not collide with daily Sigo.
 const dev = readDevWorkbench(process.env, app.isPackaged);
