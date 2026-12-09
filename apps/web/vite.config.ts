@@ -18,10 +18,15 @@ function releaseVersion(): Plugin {
     name: "sigo-release-version",
     applyToEnvironment: (environment) => environment.name === "client",
     generateBundle() {
+      const version = {
+        service: "sigo-web",
+        sha: process.env["SIGO_RELEASE_SHA"] || "dev",
+        ...(process.env["VITE_SIGO_OFFICIAL_RELEASE"] === "1" && { mode: "official-service" }),
+      };
       this.emitFile({
         type: "asset",
         fileName: "version.json",
-        source: `${JSON.stringify({ service: "sigo-web", sha: process.env["SIGO_RELEASE_SHA"] || "dev" })}\n`,
+        source: `${JSON.stringify(version)}\n`,
       });
     },
   };

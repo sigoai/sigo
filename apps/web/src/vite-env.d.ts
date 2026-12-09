@@ -2,6 +2,8 @@
 interface ImportMetaEnv {
   /** Origin of the official Service; when set, the sign-in page shows "Server · Official" and offers "Switch back to official". */
   readonly VITE_SIGO_OFFICIAL_SERVICE?: string;
+  /** Official Service assets resolve the API from the staging or production Web origin. */
+  readonly VITE_SIGO_OFFICIAL_RELEASE?: string;
   /** Set by the `pnpm dev` dev server (SIGO-161): instance name (worktree name), branch, and local environment id; read in dev mode only. */
   readonly VITE_SIGO_DEV_INSTANCE?: string;
   readonly VITE_SIGO_DEV_BRANCH?: string;

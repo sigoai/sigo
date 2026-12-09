@@ -1,6 +1,6 @@
-// Official Service release (ADR-0040), run by `.github/workflows/release.yml` from a built workspace:
+// Official Service release (ADR-0040), run by `.github/workflows/release.yml`.
 //
-//   node tooling/release/src/cli.ts deploy --env <staging|production> --sha <40-char sha> --release <id>
+// Forward releases require a verified artifact from the trusted build job.
 //   node tooling/release/src/cli.ts rollback --env <staging|production>
 //   node tooling/release/src/cli.ts baseline --env production
 //
@@ -17,6 +17,9 @@ import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { z } from "zod";
+
+import { digestSchema, githubIdSchema, packArtifact, withVerifiedArtifact } from "./artifact.ts";
 import {
   readBaseline,
   sameVersions,
@@ -40,13 +43,20 @@ import {
 import { requestPublic, smoke } from "./smoke.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
-let workspace = ROOT;
 const PROBE_TIMEOUT_MS = 180_000;
 const PROBE_INTERVAL_MS = 5_000;
 
-function wrangler(directory: string, args: readonly string[], capture = false): string {
-  const result = spawnSync("pnpm", ["exec", "wrangler", ...args], {
-    cwd: resolve(workspace, directory),
+function wrangler(
+  directory: string,
+  args: readonly string[],
+  capture = false,
+  artifact?: string,
+): string {
+  const config = artifact
+    ? resolve(artifact, directory, "wrangler.json")
+    : resolve(ROOT, directory, "wrangler.jsonc");
+  const result = spawnSync("pnpm", ["exec", "wrangler", ...args, "--config", config], {
+    cwd: resolve(ROOT, "tooling/release"),
     encoding: "utf8",
     stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
   });
@@ -159,7 +169,7 @@ async function recordProduction(env: ReleaseEnvironment, verified: Baseline) {
   summary(`- Recorded production baseline ${verified.sha}`);
 }
 
-function restoreWorkers(
+async function restoreWorkers(
   env: ReleaseEnvironment,
   deployed: readonly Target[],
   previous: Partial<Record<TargetName, string>>,
@@ -183,24 +193,56 @@ function restoreWorkers(
         "--message",
         message,
       ]);
-      summary(`- ${target.name} rolled back to ${version}`);
+      if (activeVersion(target, env) !== version) {
+        throw new Error(`Could not confirm ${version} is serving all traffic`);
+      }
+      summary(`- ${target.name} restored active version ${version}`);
     } catch (error) {
       summary(
         `- ${target.name} could not be restored: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
+  try {
+    const restored = completeVersions(env);
+    const { relay, server, web } = previous;
+    if (!relay || !server || !web || !sameVersions({ relay, server, web }, restored)) {
+      throw new Error("Previous Worker version set is unavailable or only partially restored");
+    }
+    const sha = rollbackSha(env, restored);
+    await Promise.all(TARGETS.map((target) => waitForSha(target.probe(ORIGINS[env]), sha)));
+    if (!sameVersions(restored, completeVersions(env))) {
+      throw new Error("Active Worker versions changed during restoration verification");
+    }
+    summary(`- ${env} restoration verified at ${sha}`);
+  } catch (error) {
+    summary(
+      `- ${env} restoration could not be verified: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
-async function deploy(env: ReleaseEnvironment, sha: string, release: string) {
+async function deploy(
+  env: ReleaseEnvironment,
+  sha: string,
+  release: string,
+  artifact: string,
+  identity: { id: string; digest: string },
+) {
   const origins = ORIGINS[env];
   if (env === "production") summary(`- Starting baseline: ${(await productionBaseline()).status}`);
   const previous = activeVersions(env);
   summary(`## Release ${release} of ${sha} to ${env}`);
+  summary(`- Verified artifact ${identity.id} (SHA-256 ${identity.digest})`);
   for (const [name, version] of Object.entries(previous))
     summary(`- ${name} before: ${version ?? "unknown"}`);
 
-  wrangler(MIGRATIONS_DIRECTORY, ["d1", "migrations", "apply", "DB", "--remote", "--env", env]);
+  wrangler(
+    MIGRATIONS_DIRECTORY,
+    ["d1", "migrations", "apply", "DB", "--remote", "--env", env],
+    false,
+    artifact,
+  );
   summary("- D1 migrations applied");
 
   const deployed: Target[] = [];
@@ -211,21 +253,34 @@ async function deploy(env: ReleaseEnvironment, sha: string, release: string) {
         ? ["--var", `SIGO_RELEASE_SHA:${sha}`, "--var", `SIGO_RELEASE:${release}`]
         : [];
       deployed.push(target);
-      wrangler(target.directory, [
-        "deploy",
-        "--env",
-        env,
-        "--name",
-        workerName(target, env),
-        ...vars,
-      ]);
+      const output = resolve(artifact, target.directory, "dist");
+      const entry = target.runtimeVars ? [resolve(output, "index.js")] : ["--assets", output];
+      wrangler(
+        target.directory,
+        [
+          "deploy",
+          ...entry,
+          "--no-bundle",
+          "--no-autoconfig",
+          "--env",
+          env,
+          "--name",
+          workerName(target, env),
+          ...vars,
+        ],
+        false,
+        artifact,
+      );
       await waitForSha(target.probe(origins), sha);
       summary(`- ${target.name} live at ${target.probe(origins)}`);
     }
     verified = await verifyRelease(env, sha);
+    for (const [target, version] of Object.entries(verified.versions)) {
+      summary(`- ${target} verified version: ${version}`);
+    }
   } catch (error) {
     summary(`- FAILED: ${error instanceof Error ? error.message : String(error)}`);
-    restoreWorkers(env, deployed, previous, `Automatic rollback of release ${release}`);
+    await restoreWorkers(env, deployed, previous, `Automatic rollback of release ${release}`);
     throw error;
   }
   await recordProduction(env, verified);
@@ -279,7 +334,12 @@ async function rollback(env: ReleaseEnvironment) {
     const versions = completeVersions(env);
     verified = await verifyRelease(env, rollbackSha(env, versions), versions);
   } catch (error) {
-    restoreWorkers(env, attempted, previous, "Restoring Workers after failed manual rollback");
+    await restoreWorkers(
+      env,
+      attempted,
+      previous,
+      "Restoring Workers after failed manual rollback",
+    );
     throw error;
   }
   try {
@@ -299,25 +359,53 @@ async function main() {
       sha: { type: "string" },
       release: { type: "string" },
       workspace: { type: "string" },
+      archive: { type: "string" },
+      digest: { type: "string" },
+      "artifact-id": { type: "string" },
+      "build-attempt": { type: "string" },
     },
   });
-  const env = releaseEnvironmentSchema.parse(values.env);
-  if (values.workspace) workspace = resolve(values.workspace);
-  switch (positionals[0]) {
-    case "deploy":
-      await deploy(env, shaSchema.parse(values.sha), values.release ?? "local");
+  const command = positionals[0];
+  const path = z.string().min(1);
+  switch (command) {
+    case "pack-artifact": {
+      const artifact = await packArtifact(
+        resolve(path.parse(values.workspace)),
+        resolve(path.parse(values.archive)),
+        shaSchema.parse(values.sha),
+      );
+      console.log(JSON.stringify(artifact));
       return;
+    }
+    case "verify-artifact":
+    case "deploy": {
+      const archive = resolve(path.parse(values.archive));
+      const digest = digestSchema.parse(values.digest);
+      const sha = shaSchema.parse(values.sha);
+      const attempt = githubIdSchema.parse(values["build-attempt"]);
+      if (command === "verify-artifact") {
+        await withVerifiedArtifact(archive, digest, sha, attempt, () =>
+          console.log(`Verified ${digest} for ${sha}`),
+        );
+        return;
+      }
+      const env = releaseEnvironmentSchema.parse(values.env);
+      const id = githubIdSchema.parse(values["artifact-id"]);
+      const release = githubIdSchema.parse(values.release);
+      await withVerifiedArtifact(archive, digest, sha, attempt, (directory) =>
+        deploy(env, sha, release, directory, { id, digest }),
+      );
+      return;
+    }
     case "rollback":
-      await rollback(env);
+      await rollback(releaseEnvironmentSchema.parse(values.env));
       return;
     case "baseline":
-      if (env !== "production") throw new Error("The baseline query is for production");
+      if (values.env !== "production") throw new Error("The baseline query is for production");
       console.log(JSON.stringify(await productionBaseline()));
       return;
     default:
-      throw new Error(
-        "usage: cli.ts <deploy|rollback|baseline> --env <staging|production> [--sha <sha> --release <id>] [--workspace <path>]",
-      );
+      throw new Error("usage: cli.ts <pack-artifact|verify-artifact|deploy|rollback|baseline>");
   }
 }
 
