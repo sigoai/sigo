@@ -161,14 +161,18 @@ A person's individual identity on a service. Signing up creates only the account
 _Avoid_: Workspace, organization, org, team (none exist in Sigo)
 
 **Space**:
-The only shared container in Sigo, with Tasks, Pages, Designs, one Owner, and optional invited Members. A Space has a name, its own labels and statuses, and a 2-5 letter **Space key** (for example `PAY`) that prefixes its Task numbers. Solo use is a private Space whose only member is its Owner. A Space has no Task grouping layer, cycles, estimates, or integrations ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-space-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
+The only shared container in Sigo, with Tasks, Pages, Designs, one Owner, and optional invited Members. A Space has a name, its own labels and statuses, and a 2-5 letter **Space key** (for example `PAY`) that prefixes its Task numbers. A Space key is unique among one Owner's Spaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Space whose only member is its Owner. A Space has no Task grouping layer, cycles, estimates, or integrations ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-space-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
 _Avoid_: Workspace, organization, team, project (a Space has no Task grouping layer), board (the former name), design board (which means a `.dc.html` file and never appears in product copy)
+
+**Deleted Space**:
+A Space its Owner deleted: hidden from every member at once and listed under `Recently deleted` for its Owner, who can restore it for 7 days before it and its content are permanently deleted.
+_Avoid_: Archived Space, trashed Space
 
 **Space entitlement**:
 A paid Account benefit that allows a person to create Spaces and enables writes in the Spaces they own. A Space whose Owner loses the entitlement is read-only for its existing members ([ADR-0036](./docs/adr/0036-personal-space-entitlement-and-service-split.md)).
 
 **Space member**:
-An Account with active membership in a Space and one **Space role**, `Owner` or `Member`. Active membership is required for shared reads and writes. Invited Accounts can join as Members on any plan. After a member leaves, their name stays on past comments and decisions with the label `Former member`, and their bots leave the Space.
+An Account with active membership in a Space and one **Space role**, `Owner` or `Member`; every Space has exactly one Owner. Active membership is required for shared reads and writes. Invited Accounts can join as Members on any plan. After a member leaves, their name stays on past comments and decisions with the label `Former member`, and their bots leave the Space.
 _Avoid_: Seat, collaborator (as a role), Workspace member
 
 **Invitation**:
