@@ -323,8 +323,18 @@ async function openSigo(page: Page, bench: Bench) {
   await bench.local.signIn(page);
   await page.goto(bench.local.href);
   await spaceRow(page, "甲").click();
+  // Every layout terminal is mounted by the workbench runtime (ADR-0047); only the shown Tab has cards in the document.
   await expect
-    .poll(() => page.locator("canvas[data-surface-pane]").count(), { timeout: 30_000 })
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              Reflect.get(window, "sigoTerminalRuntime") as { mounted(): string[] } | undefined
+            )?.mounted().length ?? 0,
+        ),
+      { timeout: 30_000 },
+    )
     .toBeGreaterThanOrEqual(4);
 }
 

@@ -551,15 +551,21 @@ const activePanes = (page: Page) =>
   page.locator(".workbench-layer:not([data-layer-hidden]) > .workbench-panes");
 const activeStage = (page: Page) => activePanes(page).locator(".workspace-stage");
 
-async function readMachineScreen(page: Page): Promise<string | undefined> {
-  return page.evaluate(async () => {
-    const host = Reflect.get(window, "sigoTerminalScreen") as
-      | { screenText(element: Element): Promise<string | undefined> }
-      | undefined;
-    const marker = document.querySelector('[data-scene-tab="m1"] canvas[data-surface-pane]');
-    return marker && host ? host.screenText(marker) : undefined;
-  });
+/** Workbench terminal runtime hook (ADR-0047): hidden Tabs have no DOM, so their terminals are read from the runtime. */
+interface RuntimeHook {
+  mounted(): string[];
+  tabScreenText(tab: string): Promise<string | undefined>;
+  tabGrid(tab: string): { cols: number; rows: number } | undefined;
 }
+
+async function tabScreen(page: Page, tab: string): Promise<string | undefined> {
+  return page.evaluate(async (tab) => {
+    const runtime = Reflect.get(window, "sigoTerminalRuntime") as RuntimeHook | undefined;
+    return runtime?.tabScreenText(tab);
+  }, tab);
+}
+
+const readMachineScreen = (page: Page) => tabScreen(page, "m1");
 
 async function hiddenLayerSurfaceSizes(page: Page): Promise<[number, number][]> {
   return page.evaluate(() =>
@@ -627,10 +633,18 @@ async function openWorkbench(page: Page, workbench: Workbench, backend: "auto" |
   await expect(activeStage(page)).toHaveAttribute("data-canvas-stage", "");
   if (backend === "webgl2")
     await expect(activeStage(page)).toHaveAttribute("data-canvas-backend", "webgl2");
-  // All local Terminals plus the configured Machine target Terminal stay mounted on resident SABs.
+  // All local Terminals plus the configured Machine target Terminal stay mounted on resident SABs in the runtime, while only the
+  // shown Tab has cards in the document (ADR-0047).
   await expect
-    .poll(() => page.locator("canvas[data-surface-pane]").count(), { timeout: 30_000 })
+    .poll(
+      () =>
+        page.evaluate(
+          () => (Reflect.get(window, "sigoTerminalRuntime") as RuntimeHook).mounted().length,
+        ),
+      { timeout: 30_000 },
+    )
     .toBeGreaterThanOrEqual(9);
+  await expect(page.locator(".workspace-tree")).toHaveCount(1);
   await expect.poll(() => readMachineScreen(page), { timeout: 30_000 }).toContain("REMOTE");
   await expect(activePanes(page).locator('[data-slot="pane-card"]:visible')).toHaveCount(2);
   // Hidden Machine target layer stays parked on 1x1 without keeping a full-size DOM swapchain canvas.
@@ -725,14 +739,7 @@ async function runSwitches(page: Page, sampler: FrameSampler, workbench: Workben
   // Background Tab updates continuously: the second Tab of the first Space has never been shown, yet its SAB TICK matches the probe.
   const left = await sidebarRight(page);
   await page.waitForTimeout(1200);
-  const hiddenTick = await page.evaluate(async () => {
-    const host = Reflect.get(window, "sigoTerminalScreen") as {
-      screenText(element: Element): Promise<string | undefined>;
-    };
-    const marker = document.querySelector('[data-scene-tab="a2"] canvas[data-surface-pane]');
-    const text = marker ? await host.screenText(marker) : undefined;
-    return Number(/TICK-(\d+)/.exec(text ?? "")?.[1] ?? -1);
-  });
+  const hiddenTick = Number(/TICK-(\d+)/.exec((await tabScreen(page, "a2")) ?? "")?.[1] ?? -1);
   const probeTick = (await workbench.ticks())[2]!;
   expect(probeTick).toBeGreaterThan(3);
   expect(Math.abs(probeTick - hiddenTick)).toBeLessThanOrEqual(3);
@@ -827,10 +834,15 @@ async function runSwitches(page: Page, sampler: FrameSampler, workbench: Workben
   // of `First Visit` and retains its Kitty graphics texture across repeated park/unpark `Revisit` cycles.
   const [machineCols, machineRows] = settled[2]!.split("x").map(Number);
   await workbench.presizeMachine(machineCols!, machineRows!);
-  await expect(page.locator('[data-scene-tab="m1"]')).toContainText(
-    `${machineCols}×${machineRows}`,
-    { timeout: 15_000 },
-  );
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          (Reflect.get(window, "sigoTerminalRuntime") as RuntimeHook).tabGrid("m1"),
+        ),
+      { timeout: 15_000 },
+    )
+    .toEqual({ cols: machineCols, rows: machineRows });
   writeFileSync(join(workbench.root, "emit-kitty"), "1");
   await expect.poll(() => readMachineScreen(page), { timeout: 30_000 }).toContain("KITTY_READY");
   expect(await hiddenLayerSurfaceSizes(page)).toEqual([]);
