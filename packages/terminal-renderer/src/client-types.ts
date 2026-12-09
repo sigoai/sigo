@@ -1,5 +1,6 @@
 import type { KittyImagePixels } from "@sigo/terminal-vt/engine";
 
+import type { ChromeTextEngine } from "./chrome-paint.ts";
 // Public types for the renderer client: pane renderer, renderer host, and their options and events. Re-exported verbatim by client.ts.
 // All panes render onto a single canvas (SIGO-286); see surface.ts.
 import type {
@@ -86,6 +87,8 @@ export interface RendererCore {
   /** ActiveRendererPool diagnostics (ADR-0047 decision 3). */
   poolStats(): RendererPoolStats;
   storeLocalFonts(family: string, fonts: readonly RendererLocalFont[]): void;
+  /** The UI text engine that measures and draws title bar text (SIGO-529); undefined until the wasm module has loaded. */
+  chromeText(): ChromeTextEngine | undefined;
 }
 
 /** Called after the visible pane's frame is submitted. Read the submitted text synchronously inside the callback if needed. */

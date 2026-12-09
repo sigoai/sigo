@@ -77,6 +77,15 @@ pub enum GlyphKey {
         style: GlyphStyle,
         cells: u8,
     },
+    /// UI text glyph from the font stack at `size` quarter device pixels (pane chrome, [`crate::chrome_text`]).
+    Ui {
+        size: u16,
+        face: u16,
+        glyph: u16,
+        synthesis: u8,
+    },
+    /// UI text cluster drawn by the platform rasterizer (`text` interned by [`crate::chrome_text::UiText`]).
+    UiPlatform { text: u32, size: u16, bold: bool },
 }
 
 /// An entry in the atlas.

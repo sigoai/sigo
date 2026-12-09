@@ -257,7 +257,8 @@ function drawChrome(surface: Surface, target: WebSurface) {
     } else if (draw.kind === "text") {
       target.chromeText(
         draw.text,
-        draw.font,
+        draw.size,
+        draw.bold,
         draw.color,
         draw.x,
         draw.baseline,

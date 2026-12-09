@@ -389,6 +389,16 @@
           "what": "Long-term workbench deviation: live panes keep View in the pane menu. Terminal is selected, and Chat is disabled with an explanation when unavailable. The board shows the title-bar switch when chat is available.",
           "why": "Decision 0055 retains the title-bar switch for the design. The workbench keeps more room for the terminal in narrow panes by using a single-row header without the switch.",
           "ticket": "SIGO-297"
+        },
+        {
+          "what": "Workbench pane title bars are drawn by the terminal renderer (ADR-0047 decision 2) with its bundled Inter (Regular 400 / SemiBold 600) through the glyph atlas on every platform, so on macOS title text is Inter instead of the -apple-system / SF Pro of the DOM layer; characters Inter lacks use the terminal fonts, and CJK / emoji use the platform UI font list.",
+          "why": "Title text shares the renderer's shaping and glyph atlas (no per-run canvas raster or bitmap upload); the system UI font is only reachable through the browser canvas. Maintainer decision for SIGO-529.",
+          "ticket": "SIGO-529"
+        },
+        {
+          "what": "The PTY grid label (cols x rows) is not painted in the native title bar; it stays in the accessible DOM layer for screen readers only.",
+          "why": "Maintainer decision for SIGO-529: the title bar keeps only the board's visible content; the grid size remains available to assistive technology.",
+          "ticket": "SIGO-529"
         }
       ]
     },
@@ -442,6 +452,16 @@
           "what": "Long-term workbench deviation: live panes keep View in the pane menu. Terminal is selected, and Chat is disabled with an explanation when unavailable. The board shows the title-bar switch when chat is available.",
           "why": "Decision 0055 retains the title-bar switch for the design. The workbench keeps more room for the terminal in narrow panes by using a single-row header without the switch.",
           "ticket": "SIGO-297"
+        },
+        {
+          "what": "Workbench pane title bars are drawn by the terminal renderer (ADR-0047 decision 2) with its bundled Inter (Regular 400 / SemiBold 600) through the glyph atlas on every platform, so on macOS title text is Inter instead of the -apple-system / SF Pro of the DOM layer; characters Inter lacks use the terminal fonts, and CJK / emoji use the platform UI font list.",
+          "why": "Title text shares the renderer's shaping and glyph atlas (no per-run canvas raster or bitmap upload); the system UI font is only reachable through the browser canvas. Maintainer decision for SIGO-529.",
+          "ticket": "SIGO-529"
+        },
+        {
+          "what": "The PTY grid label (cols x rows) is not painted in the native title bar; it stays in the accessible DOM layer for screen readers only.",
+          "why": "Maintainer decision for SIGO-529: the title bar keeps only the board's visible content; the grid size remains available to assistive technology.",
+          "ticket": "SIGO-529"
         }
       ]
     },

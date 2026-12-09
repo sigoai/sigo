@@ -29,7 +29,7 @@ use crate::gpu_kitty::ImageStamp;
 use crate::grid::Grid;
 use crate::overlay::{LinkSpan, Overlay, Scrollbar, SelectionColors, Span};
 use crate::scene::{CursorLook, CursorStyle, Inputs, Metrics, Scene};
-use crate::web_chrome::{CanvasText, rgba, vector_icon};
+use crate::web_chrome::{is_colored, rgba, vector_icon, with_ui_text};
 
 fn js_error(message: impl std::fmt::Display) -> JsError {
     JsError::new(&message.to_string())
@@ -195,14 +195,6 @@ impl CanvasRasterizer {
     }
 }
 
-/// Whether pixels drawn in white are colored (emoji): any opaque pixel whose color is noticeably non-white.
-fn is_colored(rgba: &[u8]) -> bool {
-    rgba.as_chunks::<4>().0.iter().any(|pixel| {
-        let [r, g, b, a] = *pixel;
-        a > 32 && (r.min(g).min(b) < 224)
-    })
-}
-
 impl Rasterizer for CanvasRasterizer {
     fn rasterize(
         &mut self,
@@ -315,7 +307,6 @@ impl WebDevice {
             frame: None,
             pending_submits: Some(Rc::clone(&self.pending_submits)),
             chrome: self.shared.chrome(),
-            text: CanvasText::new().map_err(js_value_error)?,
         })
     }
 
@@ -1073,10 +1064,8 @@ pub struct WebSurface {
     registry: Rc<RefCell<Registry>>,
     frame: Option<SurfaceFrame>,
     pending_submits: Option<Rc<RefCell<Option<Vec<wgpu::CommandBuffer>>>>>,
-    /// Native pane chrome: icon definitions, sprite page, and this frame's ops (SIGO-529).
+    /// Native pane chrome: icon definitions, sprite page, UI text glyph atlas, and this frame's ops (SIGO-529).
     chrome: ChromeLayer,
-    /// Browser rasterizer for title bar text runs.
-    text: CanvasText,
 }
 
 #[wasm_bindgen]
@@ -1124,7 +1113,6 @@ impl WebSurface {
         let shared = GpuShared::new(device, queue, format);
         Ok(WebSurface {
             chrome: shared.chrome(),
-            text: CanvasText::new().map_err(js_value_error)?,
             shared,
             target: SurfaceTarget::Gl { surface, config },
             registry: Rc::default(),
@@ -1317,7 +1305,7 @@ impl WebSurface {
         Ok(())
     }
 
-    /// Drop all cached chrome sprites (design tokens, UI font, or DPR changed).
+    /// Drop all cached chrome sprites and text glyphs (design tokens, UI font, or DPR changed).
     #[wasm_bindgen(js_name = clearChrome)]
     pub fn clear_chrome(&mut self) {
         self.chrome.clear_sprites();
@@ -1349,14 +1337,15 @@ impl WebSurface {
         });
     }
 
-    /// Draw a text run above the panes this frame: CSS `font` in device pixels, `0xRRGGBBAA` color, pen at `x` / `baseline`, clipped to
-    /// `[clip_left, clip_right)` (device pixels).
+    /// Draw a UI text run above the panes this frame through the glyph atlas: `size` device pixels, weight 600 when `bold`, `0xRRGGBBAA`
+    /// color, pen at `x` / `baseline`, clipped to `[clip_left, clip_right)` (device pixels).
     #[wasm_bindgen(js_name = chromeText)]
     #[allow(clippy::too_many_arguments)]
     pub fn chrome_text(
         &mut self,
         text: String,
-        font: String,
+        size: f32,
+        bold: bool,
         color: u32,
         x: f32,
         baseline: f32,
@@ -1365,7 +1354,8 @@ impl WebSurface {
     ) {
         self.chrome.push(ChromeOp::Text {
             text,
-            font,
+            size,
+            bold,
             color: rgba(color),
             x,
             baseline,
@@ -1391,12 +1381,21 @@ impl WebSurface {
             self.chrome.discard();
             return;
         };
-        frame.chrome = self.chrome.prepare(
-            self.shared.device(),
-            self.shared.queue(),
-            frame.size,
-            &mut self.text,
-        );
+        let (chrome, shared) = (&mut self.chrome, &self.shared);
+        frame.chrome = with_ui_text(|engine| {
+            chrome.prepare(
+                shared.device(),
+                shared.queue(),
+                frame.size,
+                &mut engine.text,
+                &mut engine.platform,
+            )
+        })
+        .unwrap_or_else(|error| {
+            web_sys::console::error_1(&error);
+            chrome.discard();
+            None
+        });
         if !frame.cleared || !frame.draws.is_empty() || frame.chrome.is_some() {
             frame.flush();
         }
