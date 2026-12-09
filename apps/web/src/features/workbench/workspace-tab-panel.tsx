@@ -18,6 +18,7 @@ import {
 } from "react";
 
 import { PaneCard, toast } from "../../ui/index.ts";
+import { useChatActivity } from "../conversations/chat-activity.ts";
 import { PaneChatBody } from "../conversations/pane-chat.tsx";
 import { useChatRequest } from "../conversations/use-chat-request.ts";
 import { usePaneChat } from "../conversations/use-pane-chat.ts";
@@ -412,6 +413,11 @@ const WorkspacePane = memo(function WorkspacePane({
   const { entry: reported, attention } = usePaneInbox(reference);
   const chat = usePaneChat(client, reference, live, reported?.agent);
   const chatRequest = useChatRequest(client, reported, attention, chat.view === "chat");
+  const chatActivity = useChatActivity(
+    reported,
+    chat.conversation.status === "open" ? chat.conversation.entries : [],
+    chat.view === "chat",
+  );
   // Reported terminals use the foreground cwd from Inbox (tracks cd); regular terminals fall back to cwd from the directory.
   const worktreeInfo = worktreeInfoAt(repository, reported?.cwd ?? entry?.cwd);
   const metaParts = [agentLabel(reported?.agent ?? null), worktreeInfo?.name];
@@ -563,6 +569,7 @@ const WorkspacePane = memo(function WorkspacePane({
             <PaneChatBody
               state={chat.conversation}
               request={chatRequest}
+              activity={chatActivity}
               send={chat.send}
               onTerminal={() => chat.setView("terminal")}
               onRetry={chat.retry}

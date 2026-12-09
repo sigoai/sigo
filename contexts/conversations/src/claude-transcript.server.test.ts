@@ -117,6 +117,36 @@ const only = (line: string) => {
   return parsed.entries[0];
 };
 
+describe("parseClaudeLine usage", () => {
+  it("tags each entry of a model message with its id and output tokens, and leaves user records alone", () => {
+    const assistant = (uuid: string, block: Record<string, unknown>) =>
+      JSON.stringify({
+        type: "assistant",
+        uuid,
+        message: {
+          id: "msg_1",
+          role: "assistant",
+          content: [block],
+          usage: { output_tokens: 691 },
+        },
+      });
+    const usage = { message: "msg_1", output: 691 };
+    // Claude writes one record per block, each repeating the message's usage.
+    expect(parseClaudeLine(assistant("a1", { type: "text", text: "Checking." }))).toEqual({
+      kind: "entries",
+      entries: [{ id: "a1", kind: "assistant", text: "Checking.", usage }],
+    });
+    const call = parseClaudeLine(
+      assistant("a2", { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }),
+    );
+    expect(call.kind === "entries" && call.entries[0]?.usage).toEqual(usage);
+    const user = parseClaudeLine(
+      JSON.stringify({ type: "user", uuid: "u1", message: { role: "user", content: "hi" } }),
+    );
+    expect(user).toEqual({ kind: "entries", entries: [{ id: "u1", kind: "user", text: "hi" }] });
+  });
+});
+
 describe("parseClaudeLine tool calls", () => {
   it("names what each kind of tool acts on", () => {
     expect(only(call("Bash", { command: "pnpm check", description: "Run checks" }))).toEqual({

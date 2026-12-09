@@ -7,6 +7,7 @@ import { ChatToolRow, type ChatTool, type RenderToolLines } from "./chat-tool-ro
 import { cn } from "./lib/utils.ts";
 import { AnimatePresence, m, presence } from "./motion/index.ts";
 import { RequestCard, type RequestCardProps } from "./request-card.tsx";
+import { statusTone } from "./status-badge.tsx";
 
 // Presentation shape for the chat view: describes only what the UI renders; callers map it from conversation logs (ADR-0012 data layer) or fixtures.
 
@@ -37,6 +38,11 @@ type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
 /** Data for the Request card; callbacks are supplied by ChatThread's `onKey` / `onTerminal`. */
 type ChatRequest = Omit<RequestCardProps, "onKey" | "onTerminal">;
 
+/** The running strip's header detail, such as `1 m 02 s · 3.2k tokens` (decision 0093). */
+interface ChatActivity {
+  detail: string;
+}
+
 interface ChatThreadProps {
   entries: readonly ChatEntry[];
   /** Replaces the message list while the conversation loads, has not started, or cannot be shown (default `open`). */
@@ -48,6 +54,8 @@ interface ChatThreadProps {
   /** Request card when the terminal is blocked, pinned above the composer; `requestMode` is determined by whether `options` are present. */
   request?: ChatRequest | undefined;
   /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). Omit for a read-only thread: no composer is shown. */
+  /** While the agent works: the running strip above the request card and composer (decision 0093). */
+  activity?: ChatActivity | undefined;
   /** Sends a composer message; resolving `false` (not sent) puts the text back unless something new was typed. */
   onSend?: ((text: string) => void | Promise<boolean>) | undefined;
   /** Renders `markdown` entries and compaction summaries; this library stays below the Markdown stack. */
@@ -73,6 +81,7 @@ function ChatThread({
   statusDetail,
   onRetry,
   request,
+  activity,
   onSend,
   renderMarkdown,
   renderToolLines,
@@ -113,6 +122,7 @@ function ChatThread({
       {status !== "unavailable" && status !== "error" && (
         // Shares the reading column with the messages (decision 0096).
         <div className="mx-auto flex w-full max-w-180 flex-col">
+          {activity && <ChatRunningStrip activity={activity} />}
           {/* A request rises in and, once answered or settled elsewhere, leaves with the standard exit (decision 0092). */}
           <AnimatePresence initial={false}>
             {request && (
@@ -346,6 +356,28 @@ function CompactionBoundary({
 }
 
 /** Composer (decision 0032): Enter sends, Shift+Enter inserts a newline; Enter during IME composition only commits candidates without sending. */
+/** Header of the running strip: `Working`, then elapsed time and tokens, ticking (decision 0093). */
+function ChatRunningStrip({ activity }: { activity: ChatActivity }) {
+  return (
+    <section
+      aria-label="Running"
+      className="mx-3 mb-0.5 rounded-card bg-fill-faint px-1 py-0.5 text-label leading-4 shadow-[inset_0_0_0_0.5px_var(--line-hair)]"
+    >
+      <div className="flex h-7 items-center gap-2 px-2">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "mx-0.75 size-1.5 flex-none rounded-capsule bg-current",
+            statusTone("active"),
+          )}
+        />
+        <span className="flex-none font-medium text-fg">Working</span>
+        <span className="min-w-0 truncate text-fg-subtle tabular-nums">{activity.detail}</span>
+      </div>
+    </section>
+  );
+}
+
 function ChatComposer({ onSend }: { onSend: NonNullable<ChatThreadProps["onSend"]> }) {
   const [draft, setDraft] = useState("");
   function send() {
@@ -404,4 +436,4 @@ function ChatComposer({ onSend }: { onSend: NonNullable<ChatThreadProps["onSend"
 }
 
 export { ChatThread };
-export type { ChatEntry, ChatRequest, ChatSpan, ChatThreadProps };
+export type { ChatActivity, ChatEntry, ChatRequest, ChatSpan, ChatThreadProps };

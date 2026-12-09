@@ -4,7 +4,7 @@ import type {
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 
-import { ChatThread, toast, type ChatThreadProps } from "../../ui/index.ts";
+import { ChatThread, toast, type ChatActivity, type ChatThreadProps } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyFileText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
@@ -75,12 +75,14 @@ function threadStatus(
 export function PaneChatBody({
   state,
   request,
+  activity,
   send,
   onTerminal,
   onRetry,
 }: {
   readonly state: ConversationState;
   readonly request: ChatRequestState;
+  readonly activity?: ChatActivity | undefined;
   readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
@@ -101,6 +103,7 @@ export function PaneChatBody({
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
       request={request.request}
+      activity={activity}
       onSend={(text) => sendMessage(send, text)}
       onKey={request.onKey}
       onTerminal={onTerminal}

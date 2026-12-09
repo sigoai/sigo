@@ -36,8 +36,10 @@ Manifest records (`docs/design/manifest.json`):
 | status=loading / notStarted / unavailable / error | web | implemented | 1 |
 | jumpToLatest=true / false | web | implemented | 0 |
 | loadingOlder=true / false | web | not-started | 0 |
-| activity=agents / collapsed | desktop | not-started | 0 |
-| activity=agents / collapsed | web | not-started | 0 |
+| activity=agents | desktop | partial | 1 |
+| activity=collapsed | desktop | not-started | 0 |
+| activity=agents | web | partial | 1 |
+| activity=collapsed | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):
 

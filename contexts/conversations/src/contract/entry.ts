@@ -7,18 +7,28 @@ import { z } from "zod";
 const idSchema: z.ZodString = z.string().min(1).max(256);
 const atSchema: z.ZodOptional<z.ZodString> = z.string().max(64).optional();
 
+/**
+ * Output tokens the agent reported for the model message this entry came from. One message can span several entries
+ * (and transcript records), each repeating the same count, so totals count each `message` once (decision 0093).
+ */
+const usageSchema: z.ZodOptional<z.ZodObject<{ message: z.ZodString; output: z.ZodNumber }>> = z
+  .object({ message: idSchema, output: z.number().int().nonnegative().max(1_000_000_000) })
+  .optional();
+
 /** Messages: user turns, assistant text, and the agent's compaction summary. */
 const messageEntrySchema: z.ZodObject<{
   id: z.ZodString;
   kind: z.ZodEnum<{ user: "user"; assistant: "assistant"; compaction: "compaction" }>;
   text: z.ZodString;
   at: z.ZodOptional<z.ZodString>;
+  usage: typeof usageSchema;
 }> = z.object({
   /** Stable source ID (transcript record uuid) used for incremental deduplication. */
   id: idSchema,
   kind: z.enum(["user", "assistant", "compaction"]),
   text: z.string(),
   at: atSchema,
+  usage: usageSchema,
 });
 
 const thinkingEntrySchema: z.ZodObject<{
@@ -26,12 +36,14 @@ const thinkingEntrySchema: z.ZodObject<{
   kind: z.ZodLiteral<"thinking">;
   text: z.ZodString;
   at: z.ZodOptional<z.ZodString>;
+  usage: typeof usageSchema;
 }> = z.object({
   id: idSchema,
   kind: z.literal("thinking"),
   /** Empty when the agent keeps its thinking private (only a signature is stored). */
   text: z.string(),
   at: atSchema,
+  usage: usageSchema,
 });
 
 /** What a tool does, for its icon and body (decision 0088); tools Sigo does not know are `other`. */
@@ -54,6 +66,7 @@ const toolCallEntrySchema: z.ZodObject<{
   scope: z.ZodOptional<z.ZodString>;
   input: z.ZodOptional<z.ZodArray<z.ZodObject<{ key: z.ZodString; value: z.ZodString }>>>;
   at: z.ZodOptional<z.ZodString>;
+  usage: typeof usageSchema;
 }> = z.object({
   id: idSchema,
   kind: z.literal("tool_call"),
@@ -71,6 +84,7 @@ const toolCallEntrySchema: z.ZodObject<{
     .max(16)
     .optional(),
   at: atSchema,
+  usage: usageSchema,
 });
 
 /** One hunk of a file edit, lines prefixed with ` `, `-` or `+` as in a unified diff. */

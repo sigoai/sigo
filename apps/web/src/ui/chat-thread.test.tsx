@@ -52,6 +52,20 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("region", { name: "Waiting for reply" })).toBeNull();
   });
 
+  test("shows the running strip above the composer only while there is activity", () => {
+    renderThread({ activity: { detail: "1 m 02 s · 3.2k tokens" } });
+    const strip = screen.getByRole("region", { name: "Running" });
+    expect(strip).toHaveTextContent("Working1 m 02 s · 3.2k tokens");
+    expect(
+      strip.compareDocumentPosition(screen.getByRole("textbox", { name: "Message claude" })),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  test("has no running strip while the agent is not working", () => {
+    renderThread();
+    expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
+  });
+
   test("renders a two-row composer: the draft above a toolbar whose Send waits until there is text", () => {
     renderThread();
     const input = screen.getByRole("textbox", { name: "Message claude" });

@@ -37,6 +37,15 @@ typed = 0
 for line in sys.stdin:
     if line.strip() == 'b':
         report('blocked:kind=question:msg=' + base64.b64encode('Push to origin?'.encode()).decode())
+    elif line.strip() == 'w':
+        # Starts working: one model message with the usage Claude writes on it.
+        report('working')
+        record = {'type': 'assistant', 'uuid': 'working-1', 'isSidechain': False,
+                  'message': {'id': 'msg_working', 'role': 'assistant',
+                              'content': [{'type': 'text', 'text': 'working on it'}],
+                              'usage': {'output_tokens': 3200}}}
+        with open(transcript, 'a') as f:
+            f.write(json.dumps(record) + '\n')
     elif line.strip() not in ('a', 'x'):
         # Any other line answers the request, and like Claude it lands in the transcript as the user's message.
         report('idle')

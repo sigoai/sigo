@@ -66,7 +66,11 @@ const recordSchema = z.looseObject({
   timestamp: z.string().optional(),
   cwd: z.string().optional(),
   message: z
-    .looseObject({ content: z.union([z.string(), z.array(blockSchema)]).optional() })
+    .looseObject({
+      id: z.string().min(1).max(256).optional(),
+      content: z.union([z.string(), z.array(blockSchema)]).optional(),
+      usage: z.looseObject({ output_tokens: z.number().int().nonnegative().optional() }).optional(),
+    })
     .optional(),
   toolUseResult: z.unknown().optional(),
 });
@@ -133,6 +137,16 @@ export function parseClaudeLine(line: string): ClaudeLineResult {
     if (entry) entries.push(entry);
   });
   flushText();
+  // Claude splits one model message into several records that all repeat its usage; the message id lets totals
+  // count it once.
+  const output = message?.usage?.output_tokens;
+  if (type === "assistant" && message?.id && output !== undefined) {
+    const usage = { message: message.id, output };
+    for (const entry of entries) {
+      if (entry.kind === "assistant" || entry.kind === "thinking" || entry.kind === "tool_call")
+        entry.usage = usage;
+    }
+  }
   return entries.length > 0 ? { kind: "entries", entries } : { kind: "ignored" };
 }
 

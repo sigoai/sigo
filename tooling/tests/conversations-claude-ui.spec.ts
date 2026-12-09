@@ -330,6 +330,10 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await capsule.click();
     await expect(chatLayer.getByRole("button", { name: /new message/ })).toHaveCount(0);
     await expect(claudePane.getByText("appended reply")).toBeInViewport();
+    // While the agent works, a strip above the composer counts the turn's time and output tokens (decision 0093).
+    core("keys", claude, "w", "enter");
+    const strip = chatLayer.getByRole("region", { name: "Running" });
+    await expect(strip).toContainText(/^Working\d+ s · 3\.2k tokens$/, { timeout: 15_000 });
     // Reading Chat never resizes the PTY (ADR-0012).
     expect(ptySize()).toBe(sizeBeforeChat);
 
@@ -349,6 +353,8 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     core("keys", claude, "b", "enter");
     const card = chatLayer.getByRole("region", { name: "Waiting for reply" });
     await expect(card).toContainText("Push to origin?", { timeout: 15_000 });
+    // Blocked is not working: the request card replaces the strip.
+    await expect(strip).toHaveCount(0);
     // The card carries the wait, so the pane's reply bar steps aside.
     await expect(claudePane.locator('[data-slot="pane-attention"]')).toHaveCount(0);
     // A message cannot slip into the waiting prompt: core refuses it, and the text stays in the composer.

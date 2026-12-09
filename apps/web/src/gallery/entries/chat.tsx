@@ -49,6 +49,17 @@ function ChatThreadGallery() {
           <ChatThread entries={GALLERY_CHAT_ENTRIES} onSend={noop} onKey={noop} onTerminal={noop} />
         </div>
       </GalleryState>
+      <GalleryState title="Agent working: running strip above the composer" code="activity=agents">
+        <div className="h-100 w-160 overflow-hidden rounded-card border border-line">
+          <ChatThread
+            entries={GALLERY_CHAT_ENTRIES}
+            activity={{ detail: "1 m 02 s · 3.2k tokens" }}
+            onSend={noop}
+            onKey={noop}
+            onTerminal={noop}
+          />
+        </div>
+      </GalleryState>
     </>
   );
 }
