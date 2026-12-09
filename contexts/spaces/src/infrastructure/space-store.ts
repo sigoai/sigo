@@ -41,6 +41,7 @@ export type CreateSpaceResult =
   | { readonly ok: false; readonly reason: "key_taken" | "limit_reached" | "account_unavailable" };
 
 const ALWAYS = sql<boolean>`1`;
+const NEVER = sql<boolean>`0`;
 
 /** Members of the Space in the current row, the Owner included. */
 const memberCount = sql<number>`(select count(*) from ${spaceMemberships} where ${spaceMemberships.spaceId} = ${spaces.id})`;
@@ -224,10 +225,11 @@ function refusal(
 }
 
 /**
- * Replaces a Space's name, key, and color when the Account is its Owner and `version` still matches (optimistic CAS).
- * A key change retires the old key into `space_key_aliases`, and taking back a former key of this Space drops that
- * alias. Every statement in the batch repeats the same guard (version, ownership, live, key free among the Owner's
- * other Spaces, Account eligibility), so either all of them apply or none does.
+ * Changes the given name, key, and color of a Space when the Account is its Owner and `version` still matches
+ * (optimistic CAS); omitted fields keep their value. A key change retires the old key into `space_key_aliases`, and
+ * taking back a former key of this Space drops that alias; without a key nothing touches the aliases. Every statement
+ * in the batch repeats the same guard (version, ownership, live, key free among the Owner's other Spaces, Account
+ * eligibility), so either all of them apply or none does.
  */
 export async function updateSpace(
   db: SpacesDatabase,
@@ -240,9 +242,10 @@ export async function updateSpace(
   },
 ): Promise<UpdateSpaceResult> {
   const { accountId, update, now, accountCanWrite = ALWAYS } = input;
+  const { key } = update;
   const before = refusal(await findSpace(db, accountId, update.id), update);
   if (before) return before;
-  const taken = ownerKeyTaken(db, accountId, update.key, update.id);
+  const taken = key === undefined ? NEVER : ownerKeyTaken(db, accountId, key, update.id);
   const guard = and(
     eq(spaces.id, update.id),
     eq(spaces.ownerAccountId, accountId),
@@ -251,29 +254,12 @@ export async function updateSpace(
     sql`not ${taken}`,
     accountCanWrite,
   );
-  const applies = sql`exists ${db.select({ id: spaces.id }).from(spaces).where(guard)}`;
-  const retireOldKey = db.insert(spaceKeyAliases).select(
-    db
-      .select({
-        spaceId: spaces.id,
-        ownerAccountId: spaces.ownerAccountId,
-        key: spaces.key,
-        retiredAt: sql`${now}`.as("retired_at"),
-      })
-      .from(spaces)
-      .where(and(guard, ne(spaces.key, update.key))),
-  );
-  const reclaimKey = db
-    .delete(spaceKeyAliases)
-    .where(
-      and(eq(spaceKeyAliases.spaceId, update.id), eq(spaceKeyAliases.key, update.key), applies),
-    );
   const write = db
     .update(spaces)
     .set({
-      name: update.name,
-      key: update.key,
-      color: update.color,
+      ...(update.name !== undefined && { name: update.name }),
+      ...(key !== undefined && { key }),
+      ...(update.color !== undefined && { color: update.color }),
       version: sql`${spaces.version} + 1`,
       updatedAt: now,
     })
@@ -282,7 +268,10 @@ export async function updateSpace(
   const diagnose = db.select({ taken: sql<number>`${taken}` }).from(sql`(select 1)`);
   let written;
   try {
-    [, , written] = await db.batch([retireOldKey, reclaimKey, write]);
+    written =
+      key === undefined
+        ? await write
+        : (await db.batch([...keyChange(db, update.id, key, guard, now), write]))[2];
   } catch (error) {
     // Only a concurrent write racing past the guard can trip a unique index; report it as the key conflict it is.
     const [state] = await diagnose;
@@ -297,6 +286,35 @@ export async function updateSpace(
   return state?.taken
     ? { ok: false, reason: "key_taken" }
     : { ok: false, reason: "account_unavailable" };
+}
+
+/**
+ * Alias bookkeeping for a Space whose key becomes `key`, applied only while `guard` holds: the old key is retired into
+ * `space_key_aliases` (when it differs) and a former key the Space takes back leaves the aliases.
+ */
+function keyChange(
+  db: SpacesDatabase,
+  spaceId: string,
+  key: string,
+  guard: SQL | undefined,
+  now: number,
+) {
+  const applies = sql`exists ${db.select({ id: spaces.id }).from(spaces).where(guard)}`;
+  const retireOldKey = db.insert(spaceKeyAliases).select(
+    db
+      .select({
+        spaceId: spaces.id,
+        ownerAccountId: spaces.ownerAccountId,
+        key: spaces.key,
+        retiredAt: sql`${now}`.as("retired_at"),
+      })
+      .from(spaces)
+      .where(and(guard, ne(spaces.key, key))),
+  );
+  const reclaimKey = db
+    .delete(spaceKeyAliases)
+    .where(and(eq(spaceKeyAliases.spaceId, spaceId), eq(spaceKeyAliases.key, key), applies));
+  return [retireOldKey, reclaimKey] as const;
 }
 
 /** Deleted Spaces `ownerAccountId` owns that also match `where`, as the Owner sees them in Recently deleted. */

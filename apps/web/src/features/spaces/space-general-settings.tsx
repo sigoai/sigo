@@ -208,21 +208,17 @@ function OwnerIdentity({
   const saving = update.isPending;
 
   async function save(change: Change) {
-    const next = {
-      id: space.id,
-      name: space.name,
-      key: space.key,
-      color: space.color,
-      version: space.version,
-      ...change,
-    };
-    if (next.name === space.name && next.key === space.key && next.color === space.color) return;
+    const unchanged =
+      (change.name ?? space.name) === space.name &&
+      (change.key ?? space.key) === space.key &&
+      (change.color ?? space.color) === space.color;
+    if (unchanged) return;
     setNotice(undefined);
     try {
-      await update.mutateAsync(next);
+      await update.mutateAsync({ id: space.id, version: space.version, ...change });
     } catch (error) {
       const code = spaceErrorCode(error);
-      if (code === "SPACE_KEY_TAKEN") setServerTaken(next.key);
+      if (code === "SPACE_KEY_TAKEN" && change.key) setServerTaken(change.key);
       else if (code === "VERSION_CONFLICT") setNotice({ kind: "conflict" });
       else {
         const message = (code && FAILURES[code]) ?? "Could not save the change. Try again.";

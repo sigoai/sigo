@@ -110,7 +110,7 @@ export function useCreateSpace(api: SpacesApi): UseMutationResult<Space, Error, 
 }
 
 /**
- * Replaces a Space's name, key, and color at the version the caller last saw. Success and `VERSION_CONFLICT` both
+ * Changes a Space's name, key, or color at the version the caller last saw. Success and `VERSION_CONFLICT` both
  * write the server's Space into the cache, so the UI shows the latest values instead of silently overwriting them.
  */
 export function useUpdateSpace(api: SpacesApi): UseMutationResult<Space, Error, UpdateSpaceInput> {

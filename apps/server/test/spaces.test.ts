@@ -344,6 +344,35 @@ describe("Space API: update", () => {
     assert.deepEqual(await get(svc, owner, created.id), updated);
   });
 
+  test("an update sends only the fields it changes and keeps the rest and the key's aliases", async () => {
+    const svc = await start();
+    const d1 = await svc.d1();
+    const owner = await createTestAccount(d1);
+    const created = await json(
+      await createSpace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+    );
+
+    const recolored = await update(svc, owner, created.id, { color: "tile-4", version: 1 });
+    assert.equal(recolored.status, 200);
+    assert.deepEqual(
+      { ...(await json(recolored)), updatedAt: undefined },
+      { ...created, color: "tile-4", version: 2, updatedAt: undefined },
+    );
+    const renamed = await json(
+      await update(svc, owner, created.id, { name: "Billing", version: 2 }),
+    );
+    assert.deepEqual([renamed.name, renamed.key, renamed.color], ["Billing", "PAY", "tile-4"]);
+    const aliases = await d1
+      .prepare("SELECT key FROM space_key_aliases WHERE space_id = ?")
+      .bind(created.id)
+      .all();
+    assert.deepEqual(aliases.results, []);
+
+    const empty = await update(svc, owner, created.id, { version: 3 });
+    assert.equal(empty.status, 400);
+    assert.equal((await get(svc, owner, created.id)).version, 3);
+  });
+
   test("Members get OWNER_ONLY; non-members and deleted Spaces get NOT_FOUND", async () => {
     const svc = await start();
     const d1 = await svc.d1();

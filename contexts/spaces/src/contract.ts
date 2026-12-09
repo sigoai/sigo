@@ -79,20 +79,28 @@ export const getSpaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
   id: spaceIdSchema,
 });
 
-/** Full replacement of a Space's editable fields, guarded by the version the client last saw (ADR-0043). */
+/**
+ * Partial update of a Space's editable fields, guarded by the version the client last saw (ADR-0043). Omitted fields
+ * keep their value; an update that names none of `name`, `key`, and `color` is rejected as invalid input.
+ */
 export const updateSpaceInputSchema: z.ZodObject<{
   id: z.ZodString;
-  name: z.ZodString;
-  key: z.ZodString;
-  color: typeof spaceColorSchema;
+  name: z.ZodOptional<z.ZodString>;
+  key: z.ZodOptional<z.ZodString>;
+  color: z.ZodOptional<typeof spaceColorSchema>;
   version: z.ZodNumber;
-}> = z.object({
-  id: spaceIdSchema,
-  name: spaceNameSchema,
-  key: spaceKeySchema,
-  color: spaceColorSchema,
-  version: z.number().int().min(1),
-});
+}> = z
+  .object({
+    id: spaceIdSchema,
+    name: spaceNameSchema.optional(),
+    key: spaceKeySchema.optional(),
+    color: spaceColorSchema.optional(),
+    version: z.number().int().min(1),
+  })
+  .refine(
+    ({ name, key, color }) => name !== undefined || key !== undefined || color !== undefined,
+    { message: "An update must change name, key, or color" },
+  );
 export type UpdateSpaceInput = z.infer<typeof updateSpaceInputSchema>;
 
 export const spaceListSchema: z.ZodArray<typeof spaceSchema> = z.array(spaceSchema);
