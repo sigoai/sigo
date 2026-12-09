@@ -6,6 +6,7 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyFileText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
 import { toChatEntries } from "./chat-entries.ts";
+import { HighlightedToolLines } from "./chat-tool-lines.tsx";
 
 const UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
   not_agent_terminal: "Regular terminals have no chat history",
@@ -71,6 +72,7 @@ export function PaneChatBody({
           onCopyCode={(code) => void copyFileText(code, "Copied code", desktopBridge)}
         />
       )}
+      renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
       onKey={() => undefined}
       onTerminal={onTerminal}
     />

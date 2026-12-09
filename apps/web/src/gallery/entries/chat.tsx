@@ -1,10 +1,19 @@
+import { toChatEntries } from "../../features/conversations/chat-entries.ts";
+import { HighlightedToolLines } from "../../features/conversations/chat-tool-lines.tsx";
 import { MarkdownContent } from "../../features/files/markdown-preview.tsx";
-import { ChatThread, MessageComposer, RequestCard } from "../../ui/index.ts";
+import {
+  ChatThread,
+  ChatToolLines,
+  ChatToolRow,
+  MessageComposer,
+  RequestCard,
+} from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import {
   GALLERY_CHAT_BLOCKS_MARKDOWN,
   GALLERY_CHAT_BLOCKS_NOTICES,
   GALLERY_CHAT_ENTRIES,
+  GALLERY_CHAT_TOOL_ENTRIES,
   GALLERY_REQUEST,
   GALLERY_REQUEST_OPTIONS,
 } from "../fixtures.ts";
@@ -42,6 +51,47 @@ function ChatThreadGallery() {
       </GalleryState>
     </>
   );
+}
+
+// ChatToolRow board states (decision 0088), drawn from transcript entries through the Chat view's own mapping.
+const CHAT_TOOL_STATES = [
+  ["command", "done", false],
+  ["file", "done", false],
+  ["thinking", "done", false],
+  ["edit", "done", false],
+  ["search", "done", false],
+  ["other", "done", false],
+  ["commandRunning", "running", false],
+  ["commandFailed", "failed", false],
+  ["commandInterrupted", "interrupted", false],
+  ["command", "done", true],
+  ["file", "done", true],
+  ["edit", "done", true],
+  ["search", "done", true],
+  ["thinking", "done", true],
+  ["other", "done", true],
+  ["commandFailed", "failed", true],
+] as const;
+
+function ChatToolRowGallery() {
+  return CHAT_TOOL_STATES.map(([fixture, status, expanded]) => {
+    const kind = fixture.startsWith("command") ? "command" : fixture;
+    const chat = toChatEntries(GALLERY_CHAT_TOOL_ENTRIES[fixture]);
+    const tool = chat[0]?.kind === "tools" ? chat[0].tools[0] : undefined;
+    const code = `kind=${kind} status=${status} expanded=${String(expanded)}`;
+    return (
+      <GalleryState key={code} title="Chat tool row" code={code}>
+        <div className="h-90 w-160 overflow-hidden rounded-card border border-line bg-surface-card px-5 py-4 text-body leading-5">
+          {tool && (
+            <ChatToolRow
+              tool={{ ...tool, defaultExpanded: expanded }}
+              renderLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
+            />
+          )}
+        </div>
+      </GalleryState>
+    );
+  });
 }
 
 function ChatThreadStatesGallery() {
@@ -162,6 +212,7 @@ export const chatEntries = {
   "chat-thread": { covers: [ChatThread], render: ChatThreadGallery },
   "chat-thread-states": { covers: [ChatThread], render: ChatThreadStatesGallery },
   "chat-blocks": { covers: [ChatThread], render: ChatBlocksGallery },
+  "chat-tool-row": { covers: [ChatToolRow, ChatToolLines], render: ChatToolRowGallery },
   "message-composer": { covers: [MessageComposer], render: MessageComposerGallery },
   "request-card": { covers: [RequestCard], render: RequestCardGallery },
 } satisfies GalleryGroup;

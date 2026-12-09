@@ -1,0 +1,337 @@
+import type { ConversationEntry } from "@sigo/conversations/contract";
+
+import type { ChatTool, ChatToolLine, ChatToolSpan } from "../../ui/index.ts";
+
+// Tool rows for the Chat view (decision 0088): what each kind says on its row, in its body and in its footer.
+
+export type ToolCall = Extract<ConversationEntry, { kind: "tool_call" }>;
+export type ToolResult = Extract<ConversationEntry, { kind: "tool_result" }>;
+type Status = NonNullable<ChatTool["status"]>;
+type Block = NonNullable<ChatTool["block"]>;
+
+export function thinkingRow(entry: Extract<ConversationEntry, { kind: "thinking" }>): ChatTool {
+  // Transcripts do not record how long the agent thought, so the label carries no duration.
+  const thoughts = entry.text.split(/\n\s*\n/).filter((thought) => thought.trim() !== "");
+  return { id: entry.id, kind: "thinking", label: "Thinking", thoughts };
+}
+
+export function toolRow(
+  call: ToolCall,
+  result: ToolResult | undefined,
+  turnEnded: boolean,
+): ChatTool {
+  const status: Status = result?.status ?? (turnEnded ? "interrupted" : "running");
+  const row = { id: call.id, status };
+  switch (call.tool) {
+    case "command":
+      return { ...row, ...commandRow(call, result, status) };
+    case "file":
+      return { ...row, ...fileRow(call, result, status) };
+    case "edit":
+      return { ...row, ...editRow(call, result, status) };
+    case "search":
+      return { ...row, ...searchRow(call, result, status) };
+    case "other":
+      return { ...row, ...otherRow(call, result, status) };
+  }
+}
+
+type RowParts = Omit<ChatTool, "id" | "status">;
+
+function commandRow(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {
+  const output = linesOf(result?.text);
+  const prompt = call.text.split("\n").map((text, index): ChatToolLine => ({
+    parts: [{ text: index === 0 ? "$ " : "  ", tone: "comment" }, { text }],
+  }));
+  const placeholder =
+    status === "running"
+      ? "No output yet"
+      : status === "interrupted"
+        ? "Stopped before it finished"
+        : undefined;
+  const body =
+    output.length > 0
+      ? withCutNote(
+          output.map((text) => plain(text)),
+          result,
+        )
+      : placeholder
+        ? [{ parts: [{ text: placeholder, tone: "comment" as const }] }]
+        : [];
+  const last = output.findLast((line) => line.trim() !== "")?.trim();
+  const exit = result?.exitCode !== undefined ? `Exit ${result.exitCode}` : undefined;
+  const summary = {
+    running: "Running",
+    done: last ?? "No output",
+    failed: [exit ?? "Failed", last].filter(Boolean).join(" · "),
+    interrupted: "Interrupted",
+  }[status];
+  const lead = {
+    running: "Running",
+    done: exit ?? "Exit 0",
+    failed: exit ?? "Failed",
+    interrupted: "Interrupted",
+  }[status];
+  return {
+    kind: "command",
+    label: call.text.split("\n")[0] ?? "",
+    summary,
+    block: {
+      label: "Command output",
+      lines: [...prompt, ...body],
+      total: prompt.length + (result?.lineCount ?? 0),
+      lead,
+      rest: since(call, result),
+    },
+  };
+}
+
+function fileRow(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {
+  const path = call.text;
+  const lines = linesOf(result?.text);
+  if (status !== "done" || !result)
+    return { kind: "file", label: "Read", ...unfinished(path, result, status) };
+  const first = result.firstLine ?? 1;
+  const total = result.totalLines ?? result.lineCount;
+  const last = first + Math.max(lines.length, 1) - 1;
+  return {
+    kind: "file",
+    label: "Read",
+    summary: dotted(path, plural(total, "line")),
+    block: {
+      label: "File excerpt",
+      lines: lines.map((text, index) => ({ num: String(first + index), parts: [{ text }] })),
+      total: lines.length,
+      path,
+      rest: lines.length === 0 ? "Empty file" : `Lines ${first}–${last} of ${total}`,
+    },
+  };
+}
+
+function editRow(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {
+  const label = call.name === "Write" ? "Write" : "Edit";
+  const path = call.text;
+  if (status !== "done" || !result?.hunks)
+    return { kind: "edit", label, ...unfinished(path, result, status) };
+  const lines = result.hunks.flatMap(hunkLines);
+  return {
+    kind: "edit",
+    label,
+    summary: path,
+    counts: { added: result.added ?? 0, removed: result.removed ?? 0 },
+    ...(lines.length > 0 && {
+      block: { label: "Changes", lines, rest: plural(result.hunks.length, "hunk") },
+    }),
+  };
+}
+
+/** A hunk as diff rows: its header, then each line numbered on the side it belongs to. */
+function hunkLines(hunk: NonNullable<ToolResult["hunks"]>[number]): ChatToolLine[] {
+  const removed = hunk.lines.filter((line) => !line.startsWith("+")).length;
+  const added = hunk.lines.filter((line) => !line.startsWith("-")).length;
+  const header = `@@ -${hunk.oldStart},${removed} +${hunk.newStart},${added} @@`;
+  let oldLine = hunk.oldStart;
+  let newLine = hunk.newStart;
+  const rows = hunk.lines.map((line): ChatToolLine => {
+    const sign = line.startsWith("+") ? "+" : line.startsWith("-") ? "-" : " ";
+    const num = sign === "-" ? oldLine : newLine;
+    if (sign !== "+") oldLine += 1;
+    if (sign !== "-") newLine += 1;
+    return { num: String(num), sign, parts: [{ text: line.slice(1) }] };
+  });
+  return [{ num: "", sign: " ", hunk: true, parts: [{ text: header, tone: "comment" }] }, ...rows];
+}
+
+function searchRow(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {
+  const subject = call.scope ? `"${call.text}" in ${call.scope}` : `"${call.text}"`;
+  if (status !== "done" || !result)
+    return { kind: "search", label: "Search", ...unfinished(subject, result, status) };
+  const output = linesOf(result.text);
+  const groups = groupMatches(output);
+  if (!groups) {
+    return {
+      kind: "search",
+      label: "Search",
+      summary: dotted(subject, plural(result.lineCount, "result")),
+      block: {
+        label: "Search results",
+        lines: withCutNote(
+          output.map((text) => plain(text)),
+          result,
+        ),
+        total: result.lineCount,
+        rest: plural(result.lineCount, "result"),
+      },
+    };
+  }
+  const matches = groups.reduce((sum, group) => sum + group.hits.length, 0);
+  const facts = `${plural(matches, "match", "matches")} in ${plural(groups.length, "file")}`;
+  const pattern = matcher(call.text);
+  const lines: ChatToolLine[] = [];
+  for (const { file, hits } of groups) {
+    lines.push(caption(`${file} · ${hits.length}`));
+    for (const { num, text } of hits) lines.push({ num, parts: underline(text, pattern) });
+  }
+  return {
+    kind: "search",
+    label: "Search",
+    summary: dotted(subject, facts),
+    block: { label: "Search results", lines, rest: facts, showAllLabel: "Show all" },
+  };
+}
+
+/** `path:line:text` output grouped by file; undefined when the output is not in that shape. */
+function groupMatches(
+  lines: readonly string[],
+): { file: string; hits: { num: string; text: string }[] }[] | undefined {
+  const groups: { file: string; hits: { num: string; text: string }[] }[] = [];
+  for (const line of lines) {
+    const match = /^(.+?):(\d+):(.*)$/.exec(line);
+    if (!match) return undefined;
+    const [, file = "", num = "", text = ""] = match;
+    const group = groups.at(-1);
+    if (group?.file === file) group.hits.push({ num, text });
+    else groups.push({ file, hits: [{ num, text }] });
+  }
+  return groups.length > 0 ? groups : undefined;
+}
+
+/** The search pattern as a JavaScript expression when it reads as one, else as literal text. */
+function matcher(pattern: string): RegExp | string {
+  try {
+    return new RegExp(pattern);
+  } catch {
+    return pattern;
+  }
+}
+
+function underline(text: string, pattern: RegExp | string): ChatToolSpan[] {
+  const found =
+    typeof pattern === "string"
+      ? { index: text.indexOf(pattern), length: pattern.length }
+      : ((match) =>
+          match ? { index: match.index, length: match[0].length } : { index: -1, length: 0 })(
+          pattern.exec(text),
+        );
+  if (found.index < 0 || found.length === 0) return [{ text }];
+  const end = found.index + found.length;
+  return [
+    { text: text.slice(0, found.index) },
+    { text: text.slice(found.index, end), tone: "match" },
+    { text: text.slice(end) },
+  ];
+}
+
+function otherRow(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {
+  // MCP tools are named `mcp__<server>__<tool>`; the tool part says what it does.
+  const label = call.name.split("__").at(-1) || call.name;
+  const input = (call.input ?? []).map(({ key, value }): ChatToolLine => ({
+    parts: [
+      { text: key, tone: "key" },
+      { text: ": ", tone: "operator" },
+      { text: JSON.stringify(value), tone: "string" },
+    ],
+  }));
+  const output = linesOf(result?.text);
+  const lines = [
+    ...(input.length > 0 ? [caption("Input"), ...input] : []),
+    ...(output.length > 0
+      ? [
+          caption("Output"),
+          ...withCutNote(
+            output.map((text) => plain(text)),
+            result,
+          ),
+        ]
+      : []),
+  ];
+  const ending = status === "done" ? undefined : unfinished(call.text, result, status);
+  return {
+    kind: "other",
+    label,
+    summary: ending?.summary ?? call.text,
+    ...(lines.length > 0 && {
+      block: {
+        label: "Tool input and output",
+        lines,
+        ...(ending?.block ?? { rest: duration(call.at, result?.at) }),
+      },
+    }),
+  };
+}
+
+/** Row ending and footer for a file, edit or search that did not finish (decision 0088). */
+function unfinished(
+  subject: string,
+  result: ToolResult | undefined,
+  status: Status,
+): { summary: string; block?: Block } {
+  if (status === "running") return { summary: subject };
+  if (status === "interrupted") {
+    return {
+      summary: dotted(subject, "Interrupted"),
+      block: { label: "Tool output", lines: [], lead: "Interrupted" },
+    };
+  }
+  const reason =
+    linesOf(result?.text)
+      .find((line) => line.trim() !== "")
+      ?.trim() ?? "Failed";
+  return {
+    summary: dotted(subject, reason),
+    block: {
+      label: "Tool output",
+      lines: linesOf(result?.text).map((text) => plain(text)),
+      lead: "Failed",
+      rest: ` · ${reason}`,
+    },
+  };
+}
+
+/** A sans heading line inside a code surface, such as a file name or `Input`. */
+function caption(text: string): ChatToolLine {
+  return { parts: [{ text, tone: "caption" }] };
+}
+
+function linesOf(text: string | undefined): string[] {
+  return text ? text.split("\n") : [];
+}
+
+function plain(text: string): ChatToolLine {
+  return { parts: [{ text }] };
+}
+
+/** Says how many lines Chat did not keep, at the end of a body cut on the computer. */
+function withCutNote(lines: ChatToolLine[], result: ToolResult | undefined): ChatToolLine[] {
+  const missing = (result?.lineCount ?? 0) - lines.length;
+  if (missing <= 0) return lines;
+  return [
+    ...lines,
+    { parts: [{ text: `… ${plural(missing, "more line")} in the terminal`, tone: "comment" }] },
+  ];
+}
+
+/** ` · 21 s` after a footer lead, or nothing when the time is unknown. */
+function since(call: ToolCall, result: ToolResult | undefined): string {
+  const took = duration(call.at, result?.at);
+  return took ? ` · ${took}` : "";
+}
+
+/** How long a tool ran, from its call to its result: `1.2 s`, `21 s`, `3 min`. */
+function duration(from: string | undefined, to: string | undefined): string | undefined {
+  if (!from || !to) return undefined;
+  const ms = Date.parse(to) - Date.parse(from);
+  if (!Number.isFinite(ms) || ms < 100) return undefined;
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`;
+  if (ms < 60_000) return `${Math.round(ms / 1000)} s`;
+  return `${Math.round(ms / 60_000)} min`;
+}
+
+/** Parts joined with ` · `, skipping empty ones (a call can lack its subject). */
+function dotted(...parts: readonly string[]): string {
+  return parts.filter((part) => part !== "").join(" · ");
+}
+
+function plural(count: number, word: string, many = `${word}s`): string {
+  return `${count} ${count === 1 ? word : many}`;
+}

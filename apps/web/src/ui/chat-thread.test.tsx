@@ -16,10 +16,10 @@ const ENTRIES: readonly ChatEntry[] = [
         kind: "command",
         label: "pnpm check",
         summary: "412 passed",
-        done: true,
-        detail: "lint ✓",
+        status: "done",
+        block: { label: "Command output", lines: [{ parts: [{ text: "lint ✓" }] }] },
       },
-      { id: "k", kind: "thinking", label: "Thinking · 12 s" },
+      { id: "k", kind: "thinking", label: "Thinking" },
     ],
   },
   {

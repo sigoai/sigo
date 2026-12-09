@@ -1,5 +1,10 @@
 export { CLAUDE_CODE_APP } from "./contract/agents.ts";
-export { conversationEntrySchema, type ConversationEntry } from "./contract/entry.ts";
+export {
+  conversationEntrySchema,
+  conversationToolKindSchema,
+  type ConversationEntry,
+  type ConversationToolKind,
+} from "./contract/entry.ts";
 export {
   conversationUnavailableReasonSchema,
   type ConversationUnavailableReason,

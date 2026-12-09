@@ -16,7 +16,7 @@ Body of a pane card switched to the `Chat` view: conversation messages, collapsi
   - `agent`: plain unboxed prose; `{ code }` spans use `fill-regular`, `radius-inner`, `accent`, monospace.
   - `markdown`: agent prose as Markdown source, drawn by `renderMarkdown` (plain text when it is omitted). The Chat view passes the shared Markdown renderer's `chat` variant, styled per [ChatBlocks](../../../../docs/design-system/components/ChatBlocks.spec.md) `markdown`.
   - `compaction`: context boundary (decision [0089](../../../../docs/design/decisions/0089-chat-message-blocks.md)) styled like `separator`: `Context compacted · time` and a 9px chevron in a `button` with `aria-expanded`, collapsed by default. Expanded, a `section` labelled `Summary kept after compaction` shows the summary through `renderMarkdown` on `fill-faint`, `radius-row`, padding 8 / 12, 12 / 18 `fg-muted`, 8px below the boundary.
-  - `tools`: collapsible tool-call row (height 28, `radius-row`): chevron, kind icon (command / file / thinking), name (monospace for commands), truncated `fg-subtle` summary, `status-done` dot; expanding reveals raw `detail`.
+  - `tools`: consecutive tool calls and thinking as [ChatToolRow](./chat-tool-row.tsx) rows (board [ChatToolRow](../../../../docs/design/ChatToolRow.dc.html), decision [0088](../../../../docs/design/decisions/0088-chat-tool-row-states.md)), 2px apart. A row is 28px (`radius-row`): chevron, kind icon (command / file / edit / search / thinking / other), name (monospace for commands, at most half the row), truncated `fg-subtle` summary, `+N −M` on edits, and a status dot (running `status-active`, done `status-done`, failed `danger`, interrupted a hollow `status-idle` ring; finished thinking has none). An open row keeps `fill-hover` and indents its body 26px under the icon: thinking as `fg-muted` prose with a hairline on the left; every other kind as one `fill-faint` code surface (12/18 mono, numbered lines, diff sign column and `fill-diff-added` / `fill-diff-removed` tints) with a caption footer (lead in `danger` when failed). Bodies show 12 lines, then `Show all N lines`. A row with nothing to open is not a button. `renderToolLines` colours file excerpts (the Chat view uses the shared highlighter).
   - `checklist`: heading plus list of done dot, 64px monospace ID, and label.
 - Request card: pinned above the composer when `request` is provided, horizontal margin 12; see [RequestCard](./request-card.spec.md) (`platform=desk`).
 - Composer: margin 10 / 12 / 12, floating capsule styled like [MessageComposer](./message-composer.spec.md) (height 44, full capsule, `surface-float` + `elevation-rest` + 0.5px `line-hair`, decision 0055) without `+` or voice buttons; auto-growing textarea (`Message claude — sending takes control`) and 36px circular `fill-primary` send button (`fg-on-primary` arrow); helper caption below (`⏎ Send · ⇧⏎ New line · Sends to the same terminal`). `⏎` sends, `⇧⏎` inserts a newline, IME composition `Enter` only commits composition, and blank drafts do not send.
@@ -62,7 +62,7 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 | `jumpToLatest` | local state       | Shown while the list is scrolled more than 16px above the bottom and entries arrived after the last one seen                                        |
 | `activity`     | —                 | Not implemented yet: `agents` while the turn or any subagent runs, `collapsed` when the user folds the strip                                        |
 
-Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and `onKey`. `renderMarkdown` draws `markdown` entries and compaction summaries, so this library stays below the Markdown stack.
+Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and `onKey`. `renderMarkdown` draws `markdown` entries and compaction summaries, and `renderToolLines` colours file excerpts in tool rows, so this library stays below the Markdown and highlighting stacks.
 
 `onSend` is optional: without it the thread is read-only and the composer (with its helper caption) is not rendered. The read-only Chat view (SIGO-490) uses this until sending lands (SIGO-491); the board always shows the composer.
 
@@ -96,7 +96,8 @@ Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and
 ## Accessibility
 
 - Session divider uses `role="separator"` with `aria-label` (`New conversation`).
-- Tool rows are `button` elements with `aria-expanded`; decorative icons and dots are `aria-hidden` while completion state is included in the accessible name.
+- Tool rows are `button` elements with `aria-expanded`; decorative icons and dots are `aria-hidden` while the status (`running`, `done`, `failed`, `interrupted`) is included in the accessible name. Code surfaces are labelled regions (`Command output`, `File excerpt`, `Changes`, `Search results`, `Tool input and output`) that take focus, since long lines scroll sideways; the message list is a focusable `Conversation` region for the same reason.
+- An open row draws its summary and line numbers in `fg-muted`: `fg-subtle` on `fill-hover` / `fill-faint` reads 4.45:1 in dark (WCAG 1.4.3).
 - Composer textarea has a visually hidden `label`; send button has `aria-label="Send"`.
 - Loading, the loading-older row and the centred states are `role="status"` (loading adds `aria-busy`), so screen readers hear the change. The jump-to-latest capsule is a `button` whose name includes the count (`3 new messages`); activating it scrolls to the bottom and hides it.
 

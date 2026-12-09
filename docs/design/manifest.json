@@ -675,68 +675,23 @@
     {
       "board": "ChatToolRow",
       "state": {
-        "kind": "command|file|thinking",
+        "kind": "command|file|edit|search|thinking|other",
         "status": "done",
         "expanded": "false"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
       },
-      "fixture": "gallery:chat-thread",
+      "fixture": "gallery:chat-tool-row",
       "status": "implemented",
       "deviations": [
         {
-          "what": "Done rows still end with a status dot",
-          "why": "Decision 0098 (status on the kind icon) lands with the Chat view",
+          "what": "Summaries come from what the transcript holds: a finished command shows its last output line, a fetch its URL, and thinking no duration",
+          "why": "Claude's transcript records no curated summary, response size or thinking time",
           "ticket": "SIGO-490"
         }
       ]
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "command|file|thinking",
-        "status": "done",
-        "expanded": "false"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
-      },
-      "fixture": "gallery:chat-thread",
-      "status": "implemented",
-      "deviations": [
-        {
-          "what": "Done rows still end with a status dot",
-          "why": "Decision 0098 (status on the kind icon) lands with the Chat view",
-          "ticket": "SIGO-490"
-        }
-      ]
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "edit|search|other",
-        "status": "done",
-        "expanded": "false"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "edit|search|other",
-        "status": "done",
-        "expanded": "false"
-      },
-      "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
     },
     {
       "board": "ChatToolRow",
@@ -746,9 +701,91 @@
         "expanded": "false"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "A running command says Running without elapsed seconds",
+          "why": "The transcript gives only the start; rows do not tick a clock",
+          "ticket": "SIGO-490"
+        }
+      ]
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command|file|edit|search|thinking|other",
+        "status": "done",
+        "expanded": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "File and edit footers have no Open file / Open diff action",
+          "why": "Opening the file peek from Chat lands with files in Chat (decision 0090)",
+          "ticket": "SIGO-490"
+        },
+        {
+          "what": "Line numbers and an open row's summary use fg-muted instead of fg-subtle",
+          "why": "fg-subtle on fill-faint / fill-hover reads 4.45:1 in dark (WCAG 1.4.3)",
+          "ticket": "SIGO-490"
+        },
+        {
+          "what": "Search shows the matches in the agent's output with no 'showing N' split, and Show all appears only when Chat holds more than 12 lines",
+          "why": "Results are cut to 200 lines before they travel; a cut body ends with '… N more lines in the terminal'",
+          "ticket": "SIGO-490"
+        }
+      ]
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command",
+        "status": "failed",
+        "expanded": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "FAIL lines in the output are not tinted danger",
+          "why": "Output is shown as the agent got it, without parsing test runner formats",
+          "ticket": "SIGO-490"
+        }
+      ]
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command|file|edit|search|thinking|other",
+        "status": "done",
+        "expanded": "false"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Summaries come from what the transcript holds: a finished command shows its last output line, a fetch its URL, and thinking no duration",
+          "why": "Claude's transcript records no curated summary, response size or thinking time",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatToolRow",
@@ -758,21 +795,18 @@
         "expanded": "false"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "command|file|edit|search|thinking|other",
-        "status": "done",
-        "expanded": "true"
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
       },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "A running command says Running without elapsed seconds",
+          "why": "The transcript gives only the start; rows do not tick a clock",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatToolRow",
@@ -782,21 +816,28 @@
         "expanded": "true"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "command",
-        "status": "failed",
-        "expanded": "true"
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
       },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "File and edit footers have no Open file / Open diff action",
+          "why": "Opening the file peek from Chat lands with files in Chat (decision 0090)",
+          "ticket": "SIGO-490"
+        },
+        {
+          "what": "Line numbers and an open row's summary use fg-muted instead of fg-subtle",
+          "why": "fg-subtle on fill-faint / fill-hover reads 4.45:1 in dark (WCAG 1.4.3)",
+          "ticket": "SIGO-490"
+        },
+        {
+          "what": "Search shows the matches in the agent's output with no 'showing N' split, and Show all appears only when Chat holds more than 12 lines",
+          "why": "Results are cut to 200 lines before they travel; a cut body ends with '… N more lines in the terminal'",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatToolRow",
@@ -806,9 +847,18 @@
         "expanded": "true"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "FAIL lines in the output are not tinted danger",
+          "why": "Output is shown as the agent got it, without parsing test runner formats",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatBlocks",

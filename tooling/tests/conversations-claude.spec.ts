@@ -120,13 +120,11 @@ test("Chat for a Claude terminal shows the latest entries, streams appends, and 
     const first = channel.frames[0]!;
     expect(first).toMatchObject({ id: 1, op: "opened", conversationId: SESSION_ID });
     if (first.op !== "opened") throw new Error("unreachable");
-    expect(first.entries.map(({ kind }) => kind)).toEqual([
-      "user",
-      "user",
-      "assistant",
-      "assistant",
-      "assistant",
-      "assistant",
+    // Counted independently from the fixture: messages, thinking, and every tool call with its result.
+    const count = (kind: string) => first.entries.filter((entry) => entry.kind === kind).length;
+    expect(first.entries).toHaveLength(82);
+    expect(["user", "assistant", "thinking", "tool_call", "tool_result"].map(count)).toEqual([
+      2, 4, 20, 28, 28,
     ]);
 
     // The agent appends to its transcript; the open Chat receives it once, with no refresh.

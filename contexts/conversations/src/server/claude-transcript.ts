@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { ConversationEntry } from "../contract/entry.ts";
+import { toolCallEntry, toolResultEntry } from "./claude-tools.ts";
 
 export interface TranscriptDropCounts {
   /** Records of a type this adapter does not know. */
@@ -15,7 +16,7 @@ export interface ParsedTranscript {
 }
 
 export type ClaudeLineResult =
-  | { readonly kind: "entry"; readonly entry: ConversationEntry }
+  | { readonly kind: "entries"; readonly entries: readonly ConversationEntry[] }
   | { readonly kind: "ignored" }
   | { readonly kind: "unknown" }
   | { readonly kind: "malformed" };
@@ -41,7 +42,21 @@ const IGNORED_TYPES: ReadonlySet<string> = new Set([
   "summary",
 ]);
 
-const blockSchema = z.looseObject({ type: z.string(), text: z.string().optional() });
+const textBlockSchema = z.looseObject({ type: z.string(), text: z.string().optional() });
+const blockSchema = z.looseObject({
+  type: z.string(),
+  text: z.string().optional(),
+  thinking: z.string().optional(),
+  // tool_use
+  id: z.string().min(1).max(256).optional(),
+  name: z.string().optional(),
+  input: z.record(z.string(), z.unknown()).optional(),
+  // tool_result
+  tool_use_id: z.string().min(1).max(256).optional(),
+  content: z.union([z.string(), z.array(textBlockSchema)]).optional(),
+  is_error: z.boolean().optional(),
+});
+type Block = z.infer<typeof blockSchema>;
 const recordSchema = z.looseObject({
   type: z.string(),
   uuid: z.string().min(1).optional(),
@@ -49,12 +64,14 @@ const recordSchema = z.looseObject({
   isMeta: z.boolean().optional(),
   isCompactSummary: z.boolean().optional(),
   timestamp: z.string().optional(),
+  cwd: z.string().optional(),
   message: z
     .looseObject({ content: z.union([z.string(), z.array(blockSchema)]).optional() })
     .optional(),
+  toolUseResult: z.unknown().optional(),
 });
 
-function textOf(content: string | readonly z.infer<typeof blockSchema>[] | undefined): string {
+function textOf(content: string | readonly z.infer<typeof textBlockSchema>[] | undefined): string {
   if (content === undefined) return "";
   if (typeof content === "string") return content;
   return content
@@ -72,16 +89,84 @@ export function parseClaudeLine(line: string): ClaudeLineResult {
   }
   const record = recordSchema.safeParse(json);
   if (!record.success) return { kind: "malformed" };
-  const { type, uuid, isSidechain, isMeta, isCompactSummary, timestamp, message } = record.data;
+  const {
+    type,
+    uuid,
+    isSidechain,
+    isMeta,
+    isCompactSummary,
+    timestamp,
+    cwd,
+    message,
+    toolUseResult,
+  } = record.data;
   if (IGNORED_TYPES.has(type)) return { kind: "ignored" };
   if (type !== "user" && type !== "assistant") return { kind: "unknown" };
   // Subagent chatter and injected meta prompts are not part of the visible conversation.
   if (isSidechain || isMeta || !uuid) return { kind: "ignored" };
-  const text = textOf(message?.content);
-  if (text === "") return { kind: "ignored" };
+  const content = message?.content;
+  const blocks: readonly Block[] =
+    typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []);
   // The auto-compaction summary is a user-role record Claude writes itself, never something the user said.
-  const kind = isCompactSummary ? "compaction" : type;
-  return { kind: "entry", entry: { id: uuid, kind, text, ...(timestamp && { at: timestamp }) } };
+  const textKind = isCompactSummary ? "compaction" : type;
+  const entries: ConversationEntry[] = [];
+  // One record is one entry almost always; any further block gets its index appended to stay unique and stable.
+  const nextId = (index: number) => (entries.length === 0 ? uuid : `${uuid}:${index}`);
+  const at = timestamp;
+  let text: string[] = [];
+  let textIndex = 0;
+  const flushText = () => {
+    const joined = text.join("\n\n");
+    if (joined !== "") {
+      entries.push({ id: nextId(textIndex), kind: textKind, text: joined, ...(at && { at }) });
+    }
+    text = [];
+  };
+  blocks.forEach((block, index) => {
+    if (block.type === "text") {
+      if (text.length === 0) textIndex = index;
+      if (block.text) text.push(block.text);
+      return;
+    }
+    flushText();
+    const entry = blockEntry(nextId(index), block, type, { toolUseResult, at, cwd });
+    if (entry) entries.push(entry);
+  });
+  flushText();
+  return entries.length > 0 ? { kind: "entries", entries } : { kind: "ignored" };
+}
+
+function blockEntry(
+  id: string,
+  block: Block,
+  role: "user" | "assistant",
+  {
+    toolUseResult,
+    at,
+    cwd,
+  }: { toolUseResult: unknown; at: string | undefined; cwd: string | undefined },
+): ConversationEntry | undefined {
+  if (role === "assistant" && block.type === "thinking") {
+    return { id, kind: "thinking", text: block.thinking ?? "", ...(at && { at }) };
+  }
+  if (role === "assistant" && block.type === "tool_use" && block.id && block.name) {
+    return toolCallEntry(
+      id,
+      { id: block.id, name: block.name, input: block.input ?? {} },
+      { at, cwd },
+    );
+  }
+  if (role === "user" && block.type === "tool_result" && block.tool_use_id) {
+    const content = textOf(block.content);
+    return toolResultEntry(
+      id,
+      { toolUseId: block.tool_use_id, content, isError: block.is_error === true },
+      toolUseResult,
+      at,
+    );
+  }
+  // Images and block types Sigo does not draw yet.
+  return undefined;
 }
 
 export function parseClaudeTranscript(source: string): ParsedTranscript {
@@ -91,7 +176,7 @@ export function parseClaudeTranscript(source: string): ParsedTranscript {
   for (const line of source.split("\n")) {
     if (line.trim() === "") continue;
     const result = parseClaudeLine(line);
-    if (result.kind === "entry") entries.push(result.entry);
+    if (result.kind === "entries") entries.push(...result.entries);
     else if (result.kind === "unknown") unknown += 1;
     else if (result.kind === "malformed") malformed += 1;
   }

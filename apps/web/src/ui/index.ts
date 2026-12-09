@@ -254,13 +254,9 @@ export {
 } from "./navigation-menu.tsx";
 export { NumberField, SuffixDivider } from "./number-field.tsx";
 export { ChatThread } from "./chat-thread.tsx";
-export type {
-  ChatEntry,
-  ChatRequest,
-  ChatSpan,
-  ChatThreadProps,
-  ChatTool,
-} from "./chat-thread.tsx";
+export type { ChatEntry, ChatRequest, ChatSpan, ChatThreadProps } from "./chat-thread.tsx";
+export { ChatToolLines, ChatToolRow } from "./chat-tool-row.tsx";
+export type { ChatTool, ChatToolLine, ChatToolSpan, RenderToolLines } from "./chat-tool-row.tsx";
 export { RequestCard } from "./request-card.tsx";
 export type { RequestCardProps, RequestOption } from "./request-card.tsx";
 export { AgentMark } from "./agent-mark.tsx";

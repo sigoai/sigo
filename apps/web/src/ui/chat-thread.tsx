@@ -1,8 +1,9 @@
-import { ArrowDown, ArrowUp, ChevronRight, Clock, FileText, SquareTerminal } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
+import { ChatToolRow, type ChatTool, type RenderToolLines } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
 import { RequestCard, type RequestCardProps } from "./request-card.tsx";
 
@@ -10,19 +11,6 @@ import { RequestCard, type RequestCardProps } from "./request-card.tsx";
 
 /** Body text span: strings are plain text; `{ code }` is inline code (monospace, subtle background, `accent` text). */
 type ChatSpan = string | { code: string };
-
-/** Tool call row: command (monospace), file read, or thinking (renders only "Thinking · N s", decision 0030). */
-interface ChatTool {
-  id: string;
-  kind: "command" | "file" | "thinking";
-  label: string;
-  /** One-line result summary; absent for thinking. */
-  summary?: string;
-  /** Completed: draws a `status-done` dot at the end. */
-  done?: boolean;
-  /** Raw text shown when expanded; when absent, expanding only flips the chevron. */
-  detail?: string;
-}
 
 type ChatEntry =
   /** Separator at conversation switches (`/clear`, resume), e.g., "New chat · 10:12". */
@@ -62,6 +50,8 @@ interface ChatThreadProps {
   onSend?: ((text: string) => void) | undefined;
   /** Renders `markdown` entries and compaction summaries; this library stays below the Markdown stack. */
   renderMarkdown?: ((text: string) => React.ReactNode) | undefined;
+  /** Colours the lines of a file excerpt in an expanded tool row; they are drawn plain without it. */
+  renderToolLines?: RenderToolLines | undefined;
   /** Key or option pressed on the Request card. */
   onKey: (key: string) => void;
   /** Request card "Handle in terminal" action: switches back to the terminal view. */
@@ -83,6 +73,7 @@ function ChatThread({
   request,
   onSend,
   renderMarkdown,
+  renderToolLines,
   onKey,
   onTerminal,
   bare = false,
@@ -98,7 +89,11 @@ function ChatThread({
       )}
     >
       {status === "open" ? (
-        <ChatMessageList entries={entries} renderMarkdown={renderMarkdown} />
+        <ChatMessageList
+          entries={entries}
+          renderMarkdown={renderMarkdown}
+          renderToolLines={renderToolLines}
+        />
       ) : status === "loading" ? (
         <ChatSkeleton />
       ) : (
@@ -129,13 +124,12 @@ const FOLLOW_SLACK = 16;
  * Messages pinned to the bottom (decision 0091): new entries follow automatically at the bottom; scrolled up, the
  * list stays put and a capsule counts what arrived below.
  */
+type EntryRenderers = Pick<ChatThreadProps, "renderMarkdown" | "renderToolLines">;
+
 function ChatMessageList({
   entries,
-  renderMarkdown,
-}: {
-  entries: readonly ChatEntry[];
-  renderMarkdown: ChatThreadProps["renderMarkdown"];
-}) {
+  ...renderers
+}: { entries: readonly ChatEntry[] } & EntryRenderers) {
   const listRef = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
   // The last entry the user had seen when they scrolled up; counting from it ignores pages loaded above.
@@ -169,14 +163,18 @@ function ChatMessageList({
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={listRef}
+        role="region"
+        aria-label="Conversation"
         data-slot="chat-thread-list"
+        // The list scrolls even when nothing in it can take focus, so keyboard users reach it directly.
+        tabIndex={0}
         onScroll={onScroll}
-        className="flex min-h-0 flex-1 flex-col overflow-auto px-5 pt-4 pb-3.5"
+        className="flex min-h-0 flex-1 flex-col overflow-auto px-5 pt-4 pb-3.5 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
       >
         {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows. */}
         <div className="mt-auto flex flex-col gap-3.5 text-body leading-5">
           {entries.map((entry) => (
-            <ChatEntryView key={entry.id} entry={entry} renderMarkdown={renderMarkdown} />
+            <ChatEntryView key={entry.id} entry={entry} {...renderers} />
           ))}
         </div>
       </div>
@@ -197,10 +195,8 @@ function ChatMessageList({
 function ChatEntryView({
   entry,
   renderMarkdown,
-}: {
-  entry: ChatEntry;
-  renderMarkdown: ChatThreadProps["renderMarkdown"];
-}) {
+  renderToolLines,
+}: { entry: ChatEntry } & EntryRenderers) {
   switch (entry.kind) {
     case "separator":
       return (
@@ -249,7 +245,7 @@ function ChatEntryView({
       return (
         <div className="flex flex-col gap-0.5">
           {entry.tools.map((tool) => (
-            <ChatToolRow key={tool.id} tool={tool} />
+            <ChatToolRow key={tool.id} tool={tool} renderLines={renderToolLines} />
           ))}
         </div>
       );
@@ -324,47 +320,6 @@ function CompactionBoundary({
   );
 }
 
-const TOOL_ICONS = { command: SquareTerminal, file: FileText, thinking: Clock } as const;
-
-function ChatToolRow({ tool }: { tool: ChatTool }) {
-  const [expanded, setExpanded] = useState(false);
-  const Icon = TOOL_ICONS[tool.kind];
-  return (
-    <>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-        className="flex h-7 w-full items-center gap-2 rounded-row px-2 text-left text-label text-fg-muted hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
-      >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn("size-2.5 flex-none text-fg-subtle", expanded && "rotate-90")}
-        />
-        <Icon aria-hidden="true" className="size-3.25 flex-none" />
-        <span className={cn("flex-none text-fg", tool.kind === "command" && "font-mono")}>
-          {tool.label}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-fg-subtle">{tool.summary}</span>
-        {tool.done && (
-          <>
-            <span
-              aria-hidden="true"
-              className="size-1.5 flex-none rounded-capsule bg-status-done"
-            />
-            <span className="sr-only">, done</span>
-          </>
-        )}
-      </button>
-      {expanded && tool.detail && (
-        <pre className="m-0 ml-7 overflow-auto font-mono text-label whitespace-pre-wrap text-fg-muted">
-          {tool.detail}
-        </pre>
-      )}
-    </>
-  );
-}
-
 /** Composer (decision 0032): Enter sends, Shift+Enter inserts a newline; Enter during IME composition only commits candidates without sending. */
 function ChatComposer({ onSend }: { onSend: (text: string) => void }) {
   const [draft, setDraft] = useState("");
@@ -413,4 +368,4 @@ function ChatComposer({ onSend }: { onSend: (text: string) => void }) {
 }
 
 export { ChatThread };
-export type { ChatEntry, ChatRequest, ChatSpan, ChatThreadProps, ChatTool };
+export type { ChatEntry, ChatRequest, ChatSpan, ChatThreadProps };

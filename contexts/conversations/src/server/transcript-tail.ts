@@ -41,9 +41,12 @@ export async function startTranscriptTail(
     const fresh: ConversationEntry[] = [];
     for (const line of chunk.subarray(0, end).toString("utf8").split("\n")) {
       const result = line.trim() === "" ? undefined : parseClaudeLine(line);
-      if (result?.kind !== "entry" || seen.has(result.entry.id)) continue;
-      seen.add(result.entry.id);
-      fresh.push(result.entry);
+      if (result?.kind !== "entries") continue;
+      for (const entry of result.entries) {
+        if (seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        fresh.push(entry);
+      }
     }
     return fresh;
   };

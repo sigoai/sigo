@@ -1,0 +1,68 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
+
+import { ChatToolRow, type ChatTool } from "./chat-tool-row.tsx";
+
+const output = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({ parts: [{ text: `line ${index + 1}` }] }));
+
+describe("ChatToolRow", () => {
+  test("reads its status to screen readers and expands in place to its output", () => {
+    const tool: ChatTool = {
+      id: "c",
+      kind: "command",
+      label: "pnpm test",
+      summary: "Exit 1 · 3 tests failed",
+      status: "failed",
+      block: { label: "Command output", lines: output(3), lead: "Exit 1", rest: " · 21 s" },
+    };
+    render(<ChatToolRow tool={tool} />);
+    const row = screen.getByRole("button", { name: /pnpm test/ });
+    expect(row).toHaveAccessibleName(/failed/);
+    expect(screen.queryByRole("region", { name: "Command output" })).toBeNull();
+    fireEvent.click(row);
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("region", { name: "Command output" }).textContent).toContain("line 3");
+    expect(screen.getByText("Exit 1")).toHaveClass("text-danger");
+  });
+
+  test("cuts a long body at twelve lines until Show all", () => {
+    const tool: ChatTool = {
+      id: "c",
+      kind: "command",
+      label: "pnpm check",
+      status: "done",
+      defaultExpanded: true,
+      block: { label: "Command output", lines: output(20), total: 412 },
+    };
+    render(<ChatToolRow tool={tool} />);
+    const region = screen.getByRole("region", { name: "Command output" });
+    expect(region.textContent).toContain("line 12");
+    expect(region.textContent).not.toContain("line 13");
+    fireEvent.click(screen.getByRole("button", { name: "Show all 412 lines" }));
+    expect(region.textContent).toContain("line 20");
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+
+  test("keeps thinking with nothing to show as a plain row without a dot", () => {
+    render(<ChatToolRow tool={{ id: "k", kind: "thinking", label: "Thinking", thoughts: [] }} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("Thinking")).toBeInTheDocument();
+    expect(document.querySelector(".rounded-capsule")).toBeNull();
+  });
+
+  test("lets the caller colour a file excerpt", () => {
+    const renderLines = vi.fn(() => <span>coloured</span>);
+    const tool: ChatTool = {
+      id: "f",
+      kind: "file",
+      label: "Read",
+      status: "done",
+      defaultExpanded: true,
+      block: { label: "File excerpt", lines: output(2), path: "a.ts" },
+    };
+    render(<ChatToolRow tool={tool} renderLines={renderLines} />);
+    expect(renderLines).toHaveBeenCalledWith(tool.block?.lines, "a.ts");
+    expect(screen.getByRole("region", { name: "File excerpt" }).textContent).toBe("coloured");
+  });
+});

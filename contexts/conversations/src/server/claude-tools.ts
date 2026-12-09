@@ -1,0 +1,190 @@
+import { z } from "zod";
+
+import type { ConversationEntry, ConversationToolKind } from "../contract/entry.ts";
+
+// Claude Code's tool calls and results, normalised into conversation entries (decision 0088). Names and result shapes
+// follow what Claude Code writes to its transcript; anything unrecognised still shows, as an `other` tool.
+
+type ToolCallEntry = Extract<ConversationEntry, { kind: "tool_call" }>;
+type ToolResultEntry = Extract<ConversationEntry, { kind: "tool_result" }>;
+
+/** Lines of output, excerpt or diff Chat keeps per result; the row says how many there were. */
+export const TOOL_OUTPUT_MAX_LINES = 200;
+/** Characters of output Chat keeps per result, for outputs with very long lines. */
+const TOOL_OUTPUT_MAX_CHARS = 32 * 1024;
+const INPUT_VALUE_MAX_CHARS = 500;
+const INPUT_MAX_KEYS = 12;
+
+const TOOL_KINDS: Readonly<Record<string, ConversationToolKind>> = {
+  Bash: "command",
+  Read: "file",
+  NotebookRead: "file",
+  Edit: "edit",
+  MultiEdit: "edit",
+  Write: "edit",
+  NotebookEdit: "edit",
+  Grep: "search",
+  Glob: "search",
+  WebSearch: "search",
+};
+
+/** The input key that holds what each known tool acts on. */
+const SUBJECT_KEYS: Readonly<Record<string, string>> = {
+  Bash: "command",
+  Read: "file_path",
+  NotebookRead: "notebook_path",
+  Edit: "file_path",
+  MultiEdit: "file_path",
+  Write: "file_path",
+  NotebookEdit: "notebook_path",
+  Grep: "pattern",
+  Glob: "pattern",
+  WebSearch: "query",
+};
+
+export function toolCallEntry(
+  id: string,
+  block: { readonly id: string; readonly name: string; readonly input: Record<string, unknown> },
+  { at, cwd }: { at: string | undefined; cwd: string | undefined },
+): ToolCallEntry {
+  const tool = TOOL_KINDS[block.name] ?? "other";
+  const subjectKey = SUBJECT_KEYS[block.name];
+  const subject = subjectKey ? block.input[subjectKey] : firstString(block.input);
+  const scope = tool === "search" ? block.input.path : undefined;
+  // Paths read relative to the project the agent runs in, as the user sees them in the terminal.
+  const path = (value: string) =>
+    cwd && value.startsWith(`${cwd}/`) ? value.slice(cwd.length + 1) : value;
+  const relative = tool === "file" || tool === "edit" || block.name === "Glob";
+  return {
+    id,
+    kind: "tool_call",
+    toolUseId: block.id,
+    tool,
+    name: block.name.slice(0, 256),
+    text:
+      typeof subject === "string"
+        ? (relative ? path(subject) : subject).slice(0, TOOL_OUTPUT_MAX_CHARS)
+        : "",
+    ...(typeof scope === "string" && { scope: path(scope).slice(0, 4096) }),
+    ...(tool === "other" && { input: inputLines(block.input) }),
+    ...(at && { at }),
+  };
+}
+
+function firstString(input: Record<string, unknown>): unknown {
+  return Object.values(input).find((value) => typeof value === "string");
+}
+
+function inputLines(input: Record<string, unknown>): { key: string; value: string }[] {
+  return Object.entries(input)
+    .slice(0, INPUT_MAX_KEYS)
+    .map(([key, value]) => ({
+      key: key.slice(0, 256),
+      value: (typeof value === "string" ? value : (JSON.stringify(value) ?? "")).slice(
+        0,
+        INPUT_VALUE_MAX_CHARS,
+      ),
+    }));
+}
+
+const readResultSchema = z.looseObject({
+  file: z.looseObject({
+    content: z.string(),
+    startLine: z.number().int().min(1),
+    totalLines: z.number().int().min(0),
+  }),
+});
+const editResultSchema = z.looseObject({
+  structuredPatch: z.array(
+    z.looseObject({
+      oldStart: z.number().int().min(0),
+      newStart: z.number().int().min(0),
+      lines: z.array(z.string()),
+    }),
+  ),
+  type: z.string().optional(),
+  content: z.string().optional(),
+});
+const interruptedResultSchema = z.looseObject({ interrupted: z.literal(true) });
+
+// Claude writes these in place of a result when the user stops or declines a tool call.
+const INTERRUPTED_PREFIXES = [
+  "[Request interrupted by user",
+  "The user doesn't want to proceed with this tool use",
+];
+
+export function toolResultEntry(
+  id: string,
+  block: { readonly toolUseId: string; readonly content: string; readonly isError: boolean },
+  toolUseResult: unknown,
+  at: string | undefined,
+): ToolResultEntry {
+  const interrupted =
+    interruptedResultSchema.safeParse(toolUseResult).success ||
+    INTERRUPTED_PREFIXES.some((prefix) => block.content.startsWith(prefix));
+  const status: ToolResultEntry["status"] = interrupted
+    ? "interrupted"
+    : block.isError
+      ? "failed"
+      : "done";
+  const base = { id, kind: "tool_result" as const, toolUseId: block.toolUseId, status };
+  const stamp = at ? { at } : {};
+
+  const read = readResultSchema.safeParse(toolUseResult);
+  if (read.success && !block.isError) {
+    const { content, startLine, totalLines } = read.data.file;
+    return { ...base, ...cut(content), firstLine: startLine, totalLines, ...stamp };
+  }
+  const edit = editResultSchema.safeParse(toolUseResult);
+  if (edit.success && !block.isError) {
+    return { ...base, text: "", lineCount: 0, ...editChange(edit.data), ...stamp };
+  }
+  // Failed commands start with the exit code; validation errors come wrapped in a tag.
+  const exit = /^Exit code (\d+)\n?/.exec(block.content);
+  const text = (exit ? block.content.slice(exit[0].length) : block.content)
+    .replace(/^<tool_use_error>/, "")
+    .replace(/<\/tool_use_error>$/, "");
+  return { ...base, ...cut(text), ...(exit && { exitCode: Number(exit[1]) }), ...stamp };
+}
+
+function cut(text: string): { text: string; lineCount: number } {
+  const lines = text === "" ? [] : text.replace(/\n$/, "").split("\n");
+  return {
+    text: lines.slice(0, TOOL_OUTPUT_MAX_LINES).join("\n").slice(0, TOOL_OUTPUT_MAX_CHARS),
+    lineCount: lines.length,
+  };
+}
+
+/** Hunks of an edit (a new file is one hunk of added lines), cut to the kept lines, with counts of the whole change. */
+function editChange(
+  result: z.infer<typeof editResultSchema>,
+): Pick<ToolResultEntry, "hunks" | "added" | "removed"> {
+  const all =
+    result.structuredPatch.length === 0 && result.type === "create" && result.content
+      ? [
+          {
+            oldStart: 0,
+            newStart: 1,
+            lines: cut(result.content)
+              .text.split("\n")
+              .map((line) => `+${line}`),
+          },
+        ]
+      : result.structuredPatch;
+  let added = 0;
+  let removed = 0;
+  let budget = TOOL_OUTPUT_MAX_LINES;
+  const hunks: { oldStart: number; newStart: number; lines: string[] }[] = [];
+  for (const hunk of all) {
+    for (const line of hunk.lines) {
+      if (line.startsWith("+")) added += 1;
+      else if (line.startsWith("-")) removed += 1;
+    }
+    if (budget > 0) {
+      const lines = hunk.lines.slice(0, budget).map((line) => line.slice(0, TOOL_OUTPUT_MAX_CHARS));
+      budget -= lines.length;
+      hunks.push({ oldStart: hunk.oldStart, newStart: hunk.newStart, lines });
+    }
+  }
+  return { hunks, added, removed };
+}

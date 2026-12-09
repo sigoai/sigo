@@ -40,6 +40,75 @@ const MARKDOWN_RECORDS = [
       content: [{ type: "text", text: "## Result\n\n- **done**\n\n```ts\nconst x = 1;\n```" }],
     },
   },
+  // A failed command and a file read, as Claude writes tool calls and their results (decision 0088).
+  {
+    type: "assistant",
+    uuid: "tool-call-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:10.000Z",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "tool_use", id: "toolu_e2e_1", name: "Bash", input: { command: "pnpm test" } },
+      ],
+    },
+  },
+  {
+    type: "user",
+    uuid: "tool-result-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:31.000Z",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_e2e_1",
+          content: "Exit code 1\n FAIL  a.test.ts › keeps rows\n3 tests failed",
+          is_error: true,
+        },
+      ],
+    },
+    toolUseResult: "Error: Exit code 1",
+  },
+  {
+    type: "assistant",
+    uuid: "tool-call-2",
+    isSidechain: false,
+    cwd: "/w",
+    timestamp: "2026-12-09T04:41:40.000Z",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "tool_use",
+          id: "toolu_e2e_2",
+          name: "Read",
+          input: { file_path: "/w/apps/web/a.ts" },
+        },
+      ],
+    },
+  },
+  {
+    type: "user",
+    uuid: "tool-result-2",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:41.000Z",
+    message: {
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "toolu_e2e_2", content: "12\tconst x = 1;" }],
+    },
+    toolUseResult: {
+      type: "text",
+      file: {
+        filePath: "/w/apps/web/a.ts",
+        content: "const x = 1;\n",
+        numLines: 1,
+        startLine: 12,
+        totalLines: 40,
+      },
+    },
+  },
   {
     type: "assistant",
     uuid: "long-1",
@@ -216,6 +285,24 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(
       chatLayer.getByRole("region", { name: "Summary kept after compaction" }).locator("strong"),
     ).toHaveText("earlier work");
+    // Tool calls show as rows with their result; each opens in place to its output.
+    const failed = chatLayer.getByRole("button", {
+      name: /^pnpm test\s*Exit 1 · 3 tests failed\s*, failed$/,
+    });
+    await failed.click();
+    await expect(chatLayer.getByRole("region", { name: "Command output" })).toContainText(
+      "FAIL  a.test.ts",
+    );
+    await expect(chatLayer.getByText("· 21 s")).toBeVisible();
+    const read = chatLayer.getByRole("button", {
+      name: /^Read\s*apps\/web\/a\.ts · 40 lines\s*, done$/,
+    });
+    await read.click();
+    await expect(chatLayer.getByRole("region", { name: "File excerpt" })).toContainText(
+      "12const x = 1;",
+    );
+    await expect(chatLayer.getByText("Lines 12\u201312 of 40")).toBeVisible();
+    await chatLayer.screenshot({ path: test.info().outputPath("chat-tool-rows.png") });
     // Read-only: no composer in the Chat layer (the inert terminal underneath keeps its own input).
     await expect(
       claudePane.locator('[data-slot="pane-card-chat"]').getByRole("textbox"),

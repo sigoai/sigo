@@ -13,7 +13,8 @@ export const CONVERSATIONS_CHANNEL_CONTENT_TYPE: string = "application/vnd.sigo.
 /** Max size of one channel message (1 MiB, aligned with the Relay stream tunnel default). */
 export const MAX_CONVERSATIONS_MESSAGE_BYTES: number = 1024 * 1024;
 /** Entries returned when a conversation is opened. */
-export const CONVERSATIONS_OPEN_LATEST_COUNT: number = 50;
+// Tool calls, their results and thinking are entries too, so a page holds fewer turns than its count suggests.
+export const CONVERSATIONS_OPEN_LATEST_COUNT: number = 200;
 /** Max simultaneously open conversations per channel. */
 export const CONVERSATIONS_MAX_SUBSCRIPTIONS: number = 8;
 
