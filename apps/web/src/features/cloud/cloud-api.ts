@@ -23,6 +23,7 @@ import {
   fetchBotReadArchivePage,
   fetchBotReadSnapshot,
   fetchEncryptedMigrationBundle,
+  openSealedSnapshot,
   repointWebhookRouteClient,
   stageEncryptedMigrationBundle,
   type CloudClientOptions,
@@ -33,7 +34,6 @@ import {
   botMigrationSnapshotAad,
   botPresenceSnapshotAad,
   botReadSnapshotAad,
-  decryptE2eJson,
   encryptE2eJson,
   generateSnapshotKey,
   sha256Hex,
@@ -62,6 +62,7 @@ import {
   getWebAccessLease,
   loadSnapshotKey,
   saveSnapshotKey,
+  type WebAccessLease,
 } from "../security/access-scopes.ts";
 import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts";
 
@@ -72,6 +73,11 @@ const desktopCloudResponseSchema = z.object({
 
 function snapshotLease(service: URL | undefined, environmentId: string) {
   return service && getWebAccessLease({ origin: service.origin, environmentId });
+}
+
+/** Access fence for snapshot reads: true while the Web access lease is still usable. */
+function leaseLive(lease: WebAccessLease): () => boolean {
+  return () => canUseWebLease(lease);
 }
 
 /** Build `CloudClientOptions` for either browser (Bearer token) or Desktop (main-process IPC proxy via router context bridge). */
@@ -210,6 +216,7 @@ export interface DecryptedPresenceResult {
 /**
  * Fetch and decrypt `BotPresenceSnapshot` from Relay with ZERO container wake.
  * Returns `null` if no snapshot exists or the account is not signed in.
+ * A missing key or decrypt failure keeps the envelope counts with `plaintext: null`.
  */
 export async function fetchDecryptedBotPresence(
   workbench: Workbench,
@@ -217,46 +224,24 @@ export async function fetchDecryptedBotPresence(
   bridge?: DesktopWorkbench,
 ): Promise<DecryptedPresenceResult | null> {
   const lease = snapshotLease(workbench.service, environmentId);
-  if (!lease || !canUseWebLease(lease)) return null;
   const options = resolveCloudClientOptions(workbench, bridge);
-  if (!options) return null;
-  const envelope = await fetchBotPresenceSnapshot(options, environmentId);
-  if (!envelope || !canUseWebLease(lease)) return null;
-  const keyBase64Url = loadSnapshotKey(lease);
-  if (!keyBase64Url) {
-    return {
-      environmentId,
-      queuedCount: envelope.queuedCount,
-      quotaExhausted: envelope.quotaExhausted,
-      updatedAt: envelope.updatedAt,
-      plaintext: null,
-    };
-  }
-  try {
-    const decrypted = await decryptE2eJson({
-      keyBase64Url,
-      aad: botPresenceSnapshotAad(environmentId, envelope.snapshotSeq),
-      ciphertext: envelope.ciphertext,
-    });
-    if (!canUseWebLease(lease)) return null;
-    const parsed = botPresenceSnapshotPlaintextSchema.parse(decrypted);
-    return {
-      environmentId,
-      queuedCount: envelope.queuedCount,
-      quotaExhausted: envelope.quotaExhausted,
-      updatedAt: envelope.updatedAt,
-      plaintext: parsed,
-    };
-  } catch {
-    if (!canUseWebLease(lease)) return null;
-    return {
-      environmentId,
-      queuedCount: envelope.queuedCount,
-      quotaExhausted: envelope.quotaExhausted,
-      updatedAt: envelope.updatedAt,
-      plaintext: null,
-    };
-  }
+  if (!lease || !options) return null;
+  const opened = await openSealedSnapshot({
+    live: leaseLive(lease),
+    loadKey: () => loadSnapshotKey(lease),
+    fetchEnvelope: () => fetchBotPresenceSnapshot(options, environmentId),
+    aad: (envelope) => botPresenceSnapshotAad(environmentId, envelope.snapshotSeq),
+    schema: botPresenceSnapshotPlaintextSchema,
+  });
+  if (!opened) return null;
+  const { envelope, plaintext } = opened;
+  return {
+    environmentId,
+    queuedCount: envelope.queuedCount,
+    quotaExhausted: envelope.quotaExhausted,
+    updatedAt: envelope.updatedAt,
+    plaintext,
+  };
 }
 
 /**
@@ -270,19 +255,16 @@ export async function fetchDecryptedBotReadSnapshot(
   bridge?: DesktopWorkbench,
 ): Promise<BotReadSnapshotPlaintext | null> {
   const lease = snapshotLease(workbench.service, environmentId);
-  if (!lease || !canUseWebLease(lease)) return null;
   const options = resolveCloudClientOptions(workbench, bridge);
-  if (!options) return null;
-  const envelope = await fetchBotReadSnapshot(options, environmentId, botId);
-  if (!envelope || !canUseWebLease(lease)) return null;
-  const keyBase64Url = loadSnapshotKey(lease);
-  if (!keyBase64Url) return null;
-  const decrypted = await decryptE2eJson({
-    keyBase64Url,
-    aad: botReadSnapshotAad(environmentId, botId, envelope.snapshotSeq),
-    ciphertext: envelope.ciphertext,
+  if (!lease || !options) return null;
+  const opened = await openSealedSnapshot({
+    live: leaseLive(lease),
+    loadKey: () => loadSnapshotKey(lease),
+    fetchEnvelope: () => fetchBotReadSnapshot(options, environmentId, botId),
+    aad: (envelope) => botReadSnapshotAad(environmentId, botId, envelope.snapshotSeq),
+    schema: botReadSnapshotPlaintextSchema,
   });
-  return !canUseWebLease(lease) ? null : botReadSnapshotPlaintextSchema.parse(decrypted);
+  return opened?.plaintext ?? null;
 }
 
 /**
@@ -296,19 +278,16 @@ export async function fetchDecryptedArchivePage(
   bridge?: DesktopWorkbench,
 ): Promise<BotReadArchivePagePlaintext | null> {
   const lease = snapshotLease(workbench.service, environmentId);
-  if (!lease || !canUseWebLease(lease)) return null;
   const options = resolveCloudClientOptions(workbench, bridge);
-  if (!options) return null;
-  const envelope = await fetchBotReadArchivePage(options, environmentId, botId, pageId);
-  if (!envelope || !canUseWebLease(lease)) return null;
-  const keyBase64Url = loadSnapshotKey(lease);
-  if (!keyBase64Url) return null;
-  const decrypted = await decryptE2eJson({
-    keyBase64Url,
-    aad: botArchivePageAad(environmentId, botId, pageId),
-    ciphertext: envelope.ciphertext,
+  if (!lease || !options) return null;
+  const opened = await openSealedSnapshot({
+    live: leaseLive(lease),
+    loadKey: () => loadSnapshotKey(lease),
+    fetchEnvelope: () => fetchBotReadArchivePage(options, environmentId, botId, pageId),
+    aad: () => botArchivePageAad(environmentId, botId, pageId),
+    schema: botReadArchivePagePlaintextSchema,
   });
-  return !canUseWebLease(lease) ? null : botReadArchivePagePlaintextSchema.parse(decrypted);
+  return opened?.plaintext ?? null;
 }
 
 export type BotMigrationResult =
@@ -388,21 +367,19 @@ export async function executeBotMigration(input: {
     // and re-encrypt under a fresh ephemeral migration key bound to the destination environment.
     if (!cloudOptions) throw liveExportError;
     const access = snapshotLease(input.workbench.service, input.sourceEnvironmentId);
-    const snapshotKey = access && loadSnapshotKey(access);
-    if (!snapshotKey) throw liveExportError;
-    const offlineSnap = await fetchBotMigrationSnapshot(
-      cloudOptions,
-      input.sourceEnvironmentId,
-      input.botId,
-    );
-    if (!offlineSnap) throw liveExportError;
-
-    const decryptedBundle = await decryptE2eJson({
-      keyBase64Url: snapshotKey,
-      aad: botMigrationSnapshotAad(input.sourceEnvironmentId, input.botId, offlineSnap.snapshotSeq),
-      ciphertext: offlineSnap.ciphertext,
+    if (!access) throw liveExportError;
+    const offlineSnap = await openSealedSnapshot({
+      live: () => !access.signal.aborted,
+      loadKey: () => loadSnapshotKey(access),
+      fetchEnvelope: () =>
+        fetchBotMigrationSnapshot(cloudOptions, input.sourceEnvironmentId, input.botId),
+      aad: (envelope) =>
+        botMigrationSnapshotAad(input.sourceEnvironmentId, input.botId, envelope.snapshotSeq),
+      schema: { parse: (value: unknown) => value },
     });
-    access?.signal.throwIfAborted();
+    access.signal.throwIfAborted();
+    if (!offlineSnap || offlineSnap.plaintext === null) throw liveExportError;
+    const decryptedBundle = offlineSnap.plaintext;
     migrationId = crypto.randomUUID();
     exportedKeyBase64Url = generateSnapshotKey().keyBase64Url;
     exportedCiphertext = await encryptE2eJson({
