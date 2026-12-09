@@ -58,38 +58,32 @@ if [[ "${SIGO_DESKTOP_SIGNED:-false}" == true ]]; then
 fi
 
 executable="$app/Contents/MacOS/Sigo"
-test_options=()
 if [[ "${SIGO_TEST_MAC_INTEL_ROSETTA:-0}" == 1 ]]; then
-  # Start the x64 runtime explicitly and allow time for first-launch translation.
+  : "${SIGO_TEST_HC:?The Rosetta terminal check requires an isolated Core}"
   executable="$root/launch-intel"
   printf '#!/bin/bash\nexec /usr/bin/arch -x86_64 %q "$@"\n' "$app/Contents/MacOS/Sigo" > "$executable"
   chmod +x "$executable"
-  (
-    sleep 35
-    pid=$(pgrep -f "^$app/Contents/MacOS/Sigo --inspect" | head -1)
-    if [[ -n "$pid" ]]; then
-      sample "$pid" 1 10 -file "$root/sigo-sample.txt" >/dev/null 2>&1 || true
-      sed -n '1,105p' "$root/sigo-sample.txt"
-    fi
-  ) &
-  DEBUG_MONITOR=$!
+  # Populate Rosetta's translation cache before starting Playwright's launch timer.
   node --input-type=module - "$executable" <<'JS'
 import { spawnSync } from "node:child_process";
-const start = Date.now();
-const probe = spawnSync(process.argv[2], ["-p", "process.arch"], {
+const result = spawnSync(process.argv[2], ["-p", "process.arch"], {
   env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-  timeout: 120_000,
   encoding: "utf8",
+  timeout: 180_000,
 });
-console.log("Rosetta Node probe", Date.now() - start, probe.status, probe.signal, probe.error?.code, probe.stdout, probe.stderr);
+if (result.error) throw result.error;
+if (result.status !== 0 || result.stdout.trim() !== "x64") {
+  throw new Error(`Could not warm the x64 Electron runtime (${result.status}): ${result.stderr}`);
+}
 JS
+else
+  SIGO_TEST_DESKTOP=1 SIGO_TEST_DESKTOP_EXECUTABLE="$executable" \
+    pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop \
+    tooling/tests/desktop-hosting.spec.ts -g 'desktop protocol serves built web assets directly'
 fi
-SIGO_TEST_DESKTOP=1 SIGO_TEST_DESKTOP_EXECUTABLE="$executable" \
-  pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop \
-  ${test_options[@]+"${test_options[@]}"} tooling/tests/desktop-hosting.spec.ts -g 'desktop protocol serves built web assets directly'
 
 if [[ -n "${SIGO_TEST_HC:-}" ]]; then
   SIGO_TEST_DESKTOP=1 SIGO_TEST_DESKTOP_EXECUTABLE="$executable" \
     pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop \
-    ${test_options[@]+"${test_options[@]}"} tooling/tests/desktop-package.spec.ts
+    tooling/tests/desktop-package.spec.ts
 fi

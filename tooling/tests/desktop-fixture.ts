@@ -85,7 +85,7 @@ export async function launchDesktop(
         ...env,
       }).filter((entry): entry is [string, string] => entry[1] !== undefined),
     ),
-    timeout: intelUnderRosetta ? 180_000 : installedDesktop ? 30_000 : 10_000,
+    timeout: intelUnderRosetta ? 90_000 : installedDesktop ? 30_000 : 10_000,
   });
   // Stub system browser: record sign-in URLs desktop tries to open without altering OS deep-link handlers.
   await app.evaluate(({ app: electronApp, dialog, shell }) => {
