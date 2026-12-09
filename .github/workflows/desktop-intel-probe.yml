@@ -7,7 +7,11 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -20,11 +24,19 @@ jobs:
           version=$(jq -er .devDependencies.electron "$GITHUB_WORKSPACE/apps/desktop/package.json")
           curl -fsSL --retry 3 "https://github.com/electron/electron/releases/download/v$version/electron-v$version-darwin-x64.zip" -o electron.zip
           unzip -q electron.zip
+          if [[ "$(uname -m)" == arm64 ]]; then
+            arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          system_profiler SPDisplaysDataType
+          framework="Electron.app/Contents/Frameworks/Electron Framework.framework/Versions/A"
+          file "$framework"/Libraries/*swiftshader*
+          otool -L "$framework/Libraries/libvk_swiftshader.dylib"
           cat > probe.cjs <<'JS'
           const { app, BrowserWindow } = require("electron");
+          console.log("ELECTRON", process.arch, process.versions.chrome);
           app.whenReady().then(async () => {
-            const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
-            win.webContents.on("console-message", (_event, details) => {
+            const win = new BrowserWindow({ show: true, webPreferences: { sandbox: true } });
+            win.webContents.on("console-message", (details) => {
               console.log("RENDERER", details.message);
             });
             await win.loadURL("data:text/html,<html></html>");
@@ -67,7 +79,7 @@ jobs:
               print(f"== {name} ==", flush=True)
               try:
                   result = subprocess.run(
-                      ["./Electron.app/Contents/MacOS/Electron", "probe.cjs", "--enable-logging=stderr",
+                      ["arch", "-x86_64", "./Electron.app/Contents/MacOS/Electron", "probe.cjs", "--enable-logging=stderr",
                        f"--user-data-dir=probe-{index}", *flags],
                       timeout=25, capture_output=True, text=True,
                   )
