@@ -415,6 +415,8 @@ function handle(message: ToChannel) {
               history: tiers.tier(mountId) ?? "recent",
               trackOutputCwd: message.trackOutputCwd,
               ...(message.sizeHint && { sizeHint: message.sizeHint }),
+              // Hidden and not presized yet: skip captures at the core's unheld grid (SIGO-524 follow-up M1).
+              deferCapture: !mount.visible && !mount.sized,
             });
             const cell = cells.get(mountId);
             if (cell) engine?.setCellSize(id, cell.width, cell.height);
@@ -439,6 +441,7 @@ function handle(message: ToChannel) {
       const mount = mounts.get(message.mountId);
       if (!mount) return;
       mount.setVisible(message.visible);
+      if (message.visible && mount.engineMounted) engine?.capture(String(message.mountId));
       if (!message.visible && focusedMountId === message.mountId) {
         focusedMountId = undefined;
         engine?.setPriority(undefined);
@@ -455,11 +458,15 @@ function handle(message: ToChannel) {
       if (!mount) return;
       if (mount.visible) prioritize(message.mountId);
       mount.take(message.takeId, { cols: message.cols, rows: message.rows });
+      if (mount.engineMounted) engine?.capture(String(message.mountId));
       return;
     }
-    case "resize":
-      mounts.get(message.mountId)?.resize({ cols: message.cols, rows: message.rows });
+    case "resize": {
+      const mount = mounts.get(message.mountId);
+      if (mount?.resize({ cols: message.cols, rows: message.rows }) && mount.engineMounted)
+        engine?.capture(String(message.mountId));
       return;
+    }
     case "cell": {
       const mount = mounts.get(message.mountId);
       if (!mount) return;

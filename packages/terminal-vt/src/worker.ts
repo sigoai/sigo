@@ -54,7 +54,16 @@ interface Mounted {
    * SAB only grows once real output needs the larger grid (ADR-0047 decision 4).
    */
   pristine: boolean;
+  /**
+   * Hidden mount not yet at its pane's grid (the core's unheld 200x120 before Presize): captures wait for the first resize, an
+   * explicit `capture`, or {@link DEFERRED_CAPTURE_MAX_MS}. A capture at that grid leaves about 2.5 MiB of wasm pages per terminal
+   * that wasm memory never returns (SIGO-524 follow-up M1). Bytes are still parsed and events still flow.
+   */
+  deferred: ReturnType<typeof setTimeout> | undefined;
 }
+
+/** Longest a hidden mount's capture is deferred when neither Presize nor showing the pane releases it. */
+export const DEFERRED_CAPTURE_MAX_MS = 30_000;
 
 /** Image id -> generation referenced by packed placements. */
 function placedImages(placements: Uint32Array): Map<number, number> {
@@ -162,6 +171,11 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
   function publish(id: string, entry: Mounted, force = false, stampPublishTime = true) {
     if (!entry.dirty && !force) return;
     entry.dirty = false;
+    if (entry.deferred) {
+      entry.needsFull = true;
+      postEvents(id, entry);
+      return;
+    }
     const frame = entry.vt.capture(force || entry.needsFull);
     const held = (frame.info[INFO.modes] ?? 0) & modeBit(2026);
     if (held && !force) {
@@ -201,11 +215,24 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
       entry.traces = undefined;
     }
     sendImages(id, entry, placed, published);
+    postEvents(id, entry, events);
+  }
+
+  function postEvents(id: string, entry: Mounted, events = entry.vt.takeEvents()) {
     for (const event of events) {
       if (event.kind === "bell") post({ t: "bell", id });
       else if (event.kind === "title") post({ t: "title", id, title: event.title });
       else post({ t: "clipboard", id, target: event.target, text: event.text });
     }
+  }
+
+  /** End a deferred capture: publish the whole screen at the current grid. */
+  function release(id: string, entry: Mounted) {
+    if (entry.deferred === undefined) return;
+    clearTimeout(entry.deferred);
+    entry.deferred = undefined;
+    entry.dirty = true;
+    publish(id, entry, true);
   }
 
   /** Send pixels for placed images the reader does not have yet; forget images no longer placed so a later placement resends them. */
@@ -378,6 +405,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
       case "init":
         return;
       case "mount": {
+        clearTimeout(terminals.get(message.id)?.deferred);
         terminals.get(message.id)?.vt.free();
         const vt = runtime.createTerminal(
           message.cols,
@@ -400,7 +428,13 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
           publishedAt: Number.NEGATIVE_INFINITY,
           images: new Map(),
           pristine: true,
+          deferred: undefined,
         };
+        const { hint } = message;
+        if (message.deferCapture && (!hint || message.cols > hint.cols || message.rows > hint.rows))
+          entry.deferred = setTimeout(() => {
+            if (terminals.get(message.id) === entry) release(message.id, entry);
+          }, DEFERRED_CAPTURE_MAX_MS);
         terminals.set(message.id, entry);
         post({ t: "screen", id: message.id, buffer: screen.buffer });
         publish(message.id, entry, true, false);
@@ -408,6 +442,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
       }
       case "unmount":
         if (priorityId === message.id) priorityId = undefined;
+        clearTimeout(terminals.get(message.id)?.deferred);
         terminals.get(message.id)?.vt.free();
         terminals.delete(message.id);
         return;
@@ -445,7 +480,13 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
         if (!entry) return;
         entry.vt.resize(message.cols, message.rows);
         entry.dirty = true;
-        publish(message.id, entry);
+        if (entry.deferred) release(message.id, entry);
+        else publish(message.id, entry);
+        return;
+      }
+      case "capture": {
+        const entry = terminals.get(message.id);
+        if (entry) release(message.id, entry);
         return;
       }
       case "cell": {
@@ -462,6 +503,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
       case "history":
         return reply(message.req, () => {
           const entry = mounted(message.id);
+          release(message.id, entry);
           // Feed and publish previously delivered bytes first: reading history consumes terminal dirty flags, and results must align with the same SAB frame.
           feed(message.id, entry, entry.queued);
           publish(message.id, entry);
@@ -470,6 +512,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
       case "search":
         return reply(message.req, () => {
           const entry = mounted(message.id);
+          release(message.id, entry);
           // Matches cover all previously delivered bytes; coordinates reflect current terminal state, so publish first for the caller to align with the same frame (SIGO-287).
           feed(message.id, entry, entry.queued);
           publish(message.id, entry);

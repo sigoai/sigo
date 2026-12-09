@@ -101,6 +101,12 @@ export interface MountOptions {
    * shrinks below half of its capacity.
    */
   readonly sizeHint?: GridSize | undefined;
+  /**
+   * Hidden pane whose grid is not the pane's yet (SIGO-524 follow-up M1): unless the grid fits `sizeHint`, output is parsed but the
+   * screen is not captured until the first resize (Presize), {@link TerminalEngine.capture}, or a 30 s fallback. A capture at the
+   * core's unheld 200x120 grid keeps about 2.5 MiB of wasm memory per terminal for good.
+   */
+  readonly deferCapture?: boolean | undefined;
 }
 
 export interface WriteOptions {
@@ -441,7 +447,7 @@ export class TerminalEngine {
   /** Mount a terminal (restarts at new dimensions if already mounted). Screen SAB arrives via `screen` event or `screen(id)`. */
   mount(
     id: string,
-    { cols, rows, history = "recent", trackOutputCwd, sizeHint }: MountOptions,
+    { cols, rows, history = "recent", trackOutputCwd, sizeHint, deferCapture }: MountOptions,
   ): void {
     if (this.#disposed) throw new Error("Terminal engine has been disposed.");
     this.#drainWrites();
@@ -475,9 +481,18 @@ export class TerminalEngine {
       scrollbackBytes: budget.maxBytes,
       ...(trackOutputCwd && { trackOutputCwd }),
       ...(sizeHint && { hint: { cols: sizeHint.cols, rows: sizeHint.rows } }),
+      ...(deferCapture && { deferCapture }),
     });
     if (cellWidth > 0 || cellHeight > 0)
       send(slot.port, { t: "cell", id, width: cellWidth, height: cellHeight });
+  }
+
+  /** End a deferred capture now (the pane is shown, or its layout size was applied at the current grid). */
+  capture(id: string): void {
+    const state = this.#terminals.get(id);
+    if (!state) return;
+    this.#drainWrites();
+    send(state.slot.port, { t: "capture", id });
   }
 
   unmount(id: string): void {

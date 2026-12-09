@@ -168,3 +168,122 @@ describe.runIf(available)("size-hinted compact screen buffers", () => {
     expect(target.screen("padded")).toBe(padded);
   });
 });
+
+// Hidden mounts at the unheld 200x120 grid (SIGO-524 follow-up M1): a capture at that grid leaves about 2.5 MiB of dirty wasm
+// pages per terminal (render state + pack buffers), which never shrink. Measured per terminal in Node: 0.93 MiB when the first
+// capture runs at a 96x40 pane grid, 3.00 MiB when it runs at 200x120 first.
+describe.runIf(available)("hidden mounts defer the capture at the unheld grid", () => {
+  beforeAll(async () => {
+    module = await loadVtModule();
+  });
+
+  afterEach(() => {
+    engine?.dispose();
+    engine = undefined;
+  });
+
+  const MIB = 1024 * 1024;
+  const snapshot = encoder.encode(
+    `\x1b]2;agent\x07${Array.from({ length: 30 }, (_, row) => `line ${row} ${"x".repeat(60)}`).join("\r\n")}`,
+  );
+
+  async function memory(target: TerminalEngine): Promise<number> {
+    const stats = await target.stats();
+    return stats.reduce((total, stat) => total + stat.memoryBytes, 0);
+  }
+
+  it("keeps hidden terminals presized after output near the cost of a pane-sized capture", async () => {
+    const terminals = 24;
+    const target = start();
+    await target.flush();
+    const empty = await memory(target);
+    for (let index = 0; index < terminals; index += 1) {
+      const id = `t${index}`;
+      target.mount(id, {
+        cols: 200,
+        rows: 120,
+        sizeHint: { cols: 96, rows: 40 },
+        deferCapture: true,
+      });
+      target.write(id, snapshot);
+    }
+    await target.flush();
+    for (let index = 0; index < terminals; index += 1) target.resize(`t${index}`, 96, 40);
+    await target.flush();
+    const perTerminal = ((await memory(target)) - empty) / terminals;
+    expect(perTerminal).toBeLessThan(1.5 * MIB);
+  });
+
+  it("publishes output written before Presize into the hinted SAB once Presize lands", async () => {
+    const events: EngineEvent[] = [];
+    const target = start(events);
+    target.mount("pane", {
+      cols: 200,
+      rows: 120,
+      sizeHint: { cols: 96, rows: 40 },
+      deferCapture: true,
+    });
+    target.write("pane", encoder.encode("\x1b]2;build\x07hello\r\nworld"));
+    await target.flush();
+    const hinted = target.screen("pane");
+    expect(events.filter((event) => event.kind === "title")).toEqual([
+      { kind: "title", id: "pane", title: "build" },
+    ]);
+    target.resize("pane", 96, 40);
+    await target.flush();
+    expect(target.screen("pane")).toBe(hinted);
+    if (!hinted) throw new Error("No hinted buffer.");
+    const read = new ScreenRows(hinted).readAll();
+    if (!read) throw new Error("Torn read on an idle screen.");
+    expect([read.cols, read.rows]).toEqual([96, 40]);
+    expect([read.text(0), read.text(1)]).toEqual(["hello", "world"]);
+  });
+
+  it("captures the unheld grid on request when a hidden terminal is shown before Presize", async () => {
+    const target = start();
+    target.mount("pane", {
+      cols: 200,
+      rows: 120,
+      sizeHint: { cols: 96, rows: 40 },
+      deferCapture: true,
+    });
+    target.write("pane", encoder.encode("top\x1b[100;151Hfar"));
+    await target.flush();
+    target.capture("pane");
+    await target.flush();
+    const shown = target.screen("pane");
+    if (!shown) throw new Error("No screen buffer.");
+    const read = new ScreenRows(shown).readAll();
+    if (!read) throw new Error("Torn read on an idle screen.");
+    expect([read.cols, read.rows]).toEqual([200, 120]);
+    expect(read.text(0)).toBe("top");
+    expect(read.text(99)).toBe(`${" ".repeat(150)}far`);
+  });
+});
+
+describe.runIf(available)("hidden mounts without a size hint", () => {
+  beforeAll(async () => {
+    module = await loadVtModule();
+  });
+
+  afterEach(() => {
+    engine?.dispose();
+    engine = undefined;
+  });
+
+  it("captures nothing until Presize lands, even at an unchanged grid", async () => {
+    const events: EngineEvent[] = [];
+    const target = start(events);
+    target.mount("pane", { cols: 96, rows: 40, deferCapture: true });
+    target.write("pane", encoder.encode("hello"));
+    await target.flush();
+    const buffer = target.screen("pane");
+    if (!buffer) throw new Error("No screen buffer.");
+    expect(new Uint32Array(buffer)[HEADER.frame]).toBe(0);
+    target.resize("pane", 96, 40);
+    await target.flush();
+    const read = new ScreenRows(buffer).readAll();
+    if (!read) throw new Error("Torn read on an idle screen.");
+    expect(read.text(0)).toBe("hello");
+  });
+});

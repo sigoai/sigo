@@ -84,6 +84,8 @@ export class ChannelMount {
   #local: TerminalGrid | undefined;
   /** Current local engine grid (undefined before mounting). */
   #drawn: TerminalGrid | undefined;
+  /** A layout size (take or Presize resize) was applied: the engine grid is the one the pane draws. */
+  #sized = false;
   /** Stream restart in progress: waiting for unmount reply from the old stream. */
   #restarting = false;
   /** Held by this client before stream restart: ask main thread to retake once new stream control arrives. */
@@ -113,6 +115,11 @@ export class ChannelMount {
 
   get visible(): boolean {
     return this.#visible;
+  }
+
+  /** Whether a take or Presize resize applied the pane's layout size (SIGO-524 follow-up M1: hidden captures wait for it). */
+  get sized(): boolean {
+    return this.#sized;
   }
 
   get #holding(): boolean {
@@ -237,17 +244,22 @@ export class ChannelMount {
     this.#stopTakeTimer();
     this.#takeTimer = setTimeout(() => this.#takeTimedOut(), TAKE_RECEIPT_TIMEOUT_MS);
     this.#local = same(grid, this.#pty) ? undefined : grid;
+    this.#sized = true;
     this.#apply();
   }
 
-  resize(grid: TerminalGrid) {
+  /** Returns whether the resize was sent (the pane's layout size now drives this terminal). */
+  resize(grid: TerminalGrid): boolean {
     // Resizing without control requires taking control (main thread sends take). Exception for panes in background tabs: local terminal leases are suspended,
     // so resize is sent anyway and Companion honors only the suspended local lease (ADR-0016 rev), ignoring it if another client holds control.
     const background = this.#owner === "none" && !this.#visible;
-    if ((this.#owner !== "self" && !background) || this.#uplink.pendingTake !== undefined) return;
+    if ((this.#owner !== "self" && !background) || this.#uplink.pendingTake !== undefined)
+      return false;
     this.#ports.send({ kind: "resize", mountId: this.id, epoch: this.#uplink.epoch, ...grid });
     this.#local = same(grid, this.#pty) ? undefined : grid;
+    this.#sized = true;
     this.#apply();
+    return true;
   }
 
   input(data: Uint8Array, trace?: number, local?: true) {

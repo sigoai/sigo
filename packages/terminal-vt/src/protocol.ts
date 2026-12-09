@@ -16,8 +16,11 @@ export type ToWorker =
       readonly trackOutputCwd?: boolean | undefined;
       /** Layout-predicted grid (ADR-0047): sizes the first screen SAB compactly instead of padding the mount grid. */
       readonly hint?: { readonly cols: number; readonly rows: number } | undefined;
+      /** Hidden pane not yet at its grid: no capture until the first resize or `capture` (see `MountOptions.deferCapture`). */
+      readonly deferCapture?: boolean | undefined;
     }
   | { readonly t: "unmount"; readonly id: string }
+  | { readonly t: "capture"; readonly id: string }
   | {
       readonly t: "write";
       readonly id: string;
@@ -129,8 +132,10 @@ const toWorkerSchema: z.ZodType<ToWorker> = z.discriminatedUnion("t", [
     scrollbackBytes: u32.optional(),
     trackOutputCwd: z.boolean().optional(),
     hint: z.object({ cols: size, rows: size }).optional(),
+    deferCapture: z.boolean().optional(),
   }),
   z.object({ t: z.literal("unmount"), id }),
+  z.object({ t: z.literal("capture"), id }),
   z
     .object({
       t: z.literal("write"),
