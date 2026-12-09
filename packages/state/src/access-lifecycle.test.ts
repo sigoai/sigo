@@ -112,22 +112,25 @@ describe("createAccessFenceLifecycle", () => {
     expect(fences.list()).toEqual([]);
   });
 
-  it("does not clear a marker written by a close that raced the authorize", async () => {
+  it("does not clear a marker written by a same-scope close that raced the authorize", async () => {
     const pendingErase = Promise.withResolvers<undefined>();
     const erase = vi
       .fn<(scope: AccessScopeCleanup) => Promise<void>>()
       .mockReturnValueOnce(pendingErase.promise)
       .mockResolvedValue(undefined);
     const { fences, coordinator, lifecycle } = setup(erase);
+    const stop = lifecycle.restore();
     void lifecycle.closeEnvironment(coordinator.lease(environment));
 
     const authorized = lifecycle.authorizeEnvironment(environment);
-    await lifecycle.closeService(origin);
+    // Another tab closes the same Environment while this authorization waits for the erase.
+    fences.changeExternally(environmentScope, "closed");
     pendingErase.resolve(undefined);
     await authorized;
 
-    expect(fences.list()).toContainEqual({ scope: service });
+    expect(fences.list()).toEqual([{ scope: environmentScope }]);
     expect(coordinator.isClosed(environment)).toBe(true);
+    stop();
   });
 
   it("re-runs the cleanup for every listed scope on restore", async () => {
