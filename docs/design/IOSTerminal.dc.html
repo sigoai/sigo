@@ -24,8 +24,10 @@ a{color:var(--accent)}a:hover{opacity:.8}
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
       </a>
       <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center">
-        <span style="font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap">SIGO-13 wrap-up</span>
-        <span style="font-size: 12px; line-height: 15px; color: var(--fg-subtle)">sigo · sigo-13</span>
+        <button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="SIGO-13 wrap-up, Terminal view. Switch view" style="min-height: 44px; max-width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2px 8px; border: 0; background: transparent; font: inherit; color: var(--fg)">
+          <span style="font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">SIGO-13 wrap-up</span>
+          <span style="display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 15px; color: var(--fg-subtle); white-space: nowrap"><span style="color: var(--fg-muted); font-weight: 600">Terminal</span>· sigo · sigo-13<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg></span>
+        </button>
         <span aria-label="Pane 1 of 3" style="display: flex; gap: 4px; padding-top: 3px">
           <span style="width: 5px; height: 5px; border-radius: 999px; background: var(--fg)"></span>
           <span style="width: 5px; height: 5px; border-radius: 999px; background: var(--fill-key-active)"></span>
@@ -46,15 +48,12 @@ a{color:var(--accent)}a:hover{opacity:.8}
         </button>
       </div>
     </div>
-    <div style="display: flex; justify-content: center; align-items: center; gap: 8px; padding: 4px 0 10px">
-      <div role="group" aria-label="View" style="height: 30px; display: flex; padding: 2px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); box-sizing: border-box; flex: none">
-        <span aria-current="page" style="width: 52px; height: 24px; display: grid; place-items: center; border-radius: 999px; background: var(--fill-key); font-size: 12px; font-weight: 600; color: var(--fg)">Terminal</span>
-        <a href="IOSChat.dc.html" style="width: 52px; height: 24px; display: grid; place-items: center; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--fg-muted); text-decoration: none">Chat</a>
-      </div>
-      <sc-if value="{{showPeerNote}}" hint-placeholder-val="{{ true }}">
+    <!-- Another device's typing shows here; view switching lives in the title menu (decision 0095) -->
+    <sc-if value="{{showPeerNote}}" hint-placeholder-val="{{ true }}">
+    <div style="display: flex; justify-content: center; padding: 4px 0 10px">
         <span style="height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 999px; background: var(--fill-key); font-size: 12px; font-weight: 500; color: var(--fg-muted)">MacBook Pro typed just now</span>
-      </sc-if>
     </div>
+    </sc-if>
   </div>
 
   <sc-if value="{{observing}}" hint-placeholder-val="{{ true }}">
@@ -81,7 +80,7 @@ observing / take control / input untested on device.
     </div>
   </sc-if>
   <sc-if value="{{agentFrame}}" hint-placeholder-val="{{ false }}">
-    <pre style="position: absolute; left: 0; right: 0; top: 156px; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre-wrap">  <span style="color: var(--fg-terminal-dim)">SIGO-21  display    done</span>
+    <pre style="position: absolute; left: 0; right: 0; top: {{termTop}}; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre-wrap">  <span style="color: var(--fg-terminal-dim)">SIGO-21  display    done</span>
   <span style="color: var(--fg-terminal-dim)">SIGO-22  complete   done</span>
 
 Ready to tick SIGO-13 in the issue tracker
@@ -99,7 +98,7 @@ for acceptance. Android only verified to the pairing page, observing
   </sc-if>
   <sc-if value="{{shellFrame}}" hint-placeholder-val="{{ false }}">
     <!-- Command prompt jump: when the shell reports command positions (e.g. OSC 133), the jumped-to line briefly gets a faint accent highlight -->
-    <pre style="position: absolute; left: 0; right: 0; top: 156px; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre-wrap"><sc-for list="{{shellLines}}" as="l" hint-placeholder-count="12"><span aria-current="{{l.current}}" style="{{l.style}}"><span style="{{l.promptStyle}}">{{l.prompt}}</span>{{l.text}}</span></sc-for></pre>
+    <pre style="position: absolute; left: 0; right: 0; top: {{termTop}}; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre-wrap"><sc-for list="{{shellLines}}" as="l" hint-placeholder-count="12"><span aria-current="{{l.current}}" style="{{l.style}}"><span style="{{l.promptStyle}}">{{l.prompt}}</span>{{l.text}}</span></sc-for></pre>
   </sc-if>
 
   <sc-if value="{{showPinch}}" hint-placeholder-val="{{ false }}">
@@ -246,7 +245,9 @@ class Component extends DCLogic {
         promptStyle: 'color: var(--accent);',
         style: 'display: block; margin: 0 -14px; padding: 0 14px;' + (l[0] ? ' color: var(--fg);' : ' color: var(--fg-terminal-dim);') + (hit ? ' background: var(--accent-dim); box-shadow: inset 2px 0 0 var(--accent);' : '') };
     });
-    const termFrame = "position: absolute; left: 0; right: 0; top: 156px; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre";
+    // The terminal starts under the header; the peer-typing note adds one row
+    const termTop = observing && !down ? 148 : 110;
+    const termFrame = "position: absolute; left: 0; right: 0; top: " + termTop + "px; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre";
     const dim = down ? '; opacity: .38; filter: saturate(0)' : '';
     return {
       themeClass: theme === 'light' ? 'si-light' : 'si-dark',
@@ -256,7 +257,8 @@ class Component extends DCLogic {
       shellFrame: promptOn, shellLines,
       frameStyle: termFrame + dim,
       frameLabel: down ? 'Last terminal frame (interrupted)' : 'Terminal frame',
-      viewportStyle: 'position: absolute; right: 16px; top: 162px; z-index: 2; width: 58px; height: 22px; border-radius: 5px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(16px); box-sizing: border-box; padding: 3px' + dim,
+      termTop: termTop + 'px',
+      viewportStyle: 'position: absolute; right: 16px; top: ' + (termTop + 6) + 'px; z-index: 2; width: 58px; height: 22px; border-radius: 5px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(16px); box-sizing: border-box; padding: 3px' + dim,
       showBar: !down,
       showKeysPage1: !promptOn,
       showKeysPage2: promptOn,

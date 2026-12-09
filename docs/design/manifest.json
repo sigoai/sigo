@@ -48,7 +48,9 @@
     {
       "board": "ChatThread",
       "state": {
-        "requestMode": "options|terminal"
+        "requestMode": "options|terminal",
+        "status": "open",
+        "activity": "none"
       },
       "platform": "desktop",
       "target": {
@@ -61,7 +63,9 @@
     {
       "board": "ChatThread",
       "state": {
-        "requestMode": "options|terminal"
+        "requestMode": "options|terminal",
+        "status": "open",
+        "activity": "none"
       },
       "platform": "web",
       "target": {
@@ -69,6 +73,68 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "status": "loading|notStarted|unavailable|error"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "loadingOlder": "true|false",
+        "jumpToLatest": "true|false"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "status": "loading|notStarted|unavailable|error"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "loadingOlder": "true|false",
+        "jumpToLatest": "true|false"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "activity": "agents|collapsed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "activity": "agents|collapsed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
       "deviations": []
     },
     {
@@ -490,7 +556,8 @@
       "board": "RequestCard",
       "state": {
         "platform": "desk",
-        "requestMode": "options|terminal"
+        "requestMode": "options|terminal",
+        "settled": "false"
       },
       "platform": "desktop",
       "target": {
@@ -510,7 +577,8 @@
       "board": "RequestCard",
       "state": {
         "platform": "ios",
-        "requestMode": "options|terminal"
+        "requestMode": "options|terminal",
+        "settled": "false"
       },
       "platform": "ios",
       "target": {
@@ -525,6 +593,222 @@
           "ticket": "SIGO-319"
         }
       ]
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "desk",
+        "requestMode": "options",
+        "settled": "true"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "ios",
+        "settled": "true",
+        "requestMode": "options"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command|file|thinking",
+        "status": "done",
+        "expanded": "false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command|file|thinking",
+        "status": "done",
+        "expanded": "false"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "edit|search|other",
+        "status": "done",
+        "expanded": "false"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "edit|search|other",
+        "status": "done",
+        "expanded": "false"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command",
+        "status": "running|failed|interrupted",
+        "expanded": "false"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command",
+        "status": "running|failed|interrupted",
+        "expanded": "false"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command|file|edit|search|thinking|other",
+        "status": "done",
+        "expanded": "true"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command|file|edit|search|thinking|other",
+        "status": "done",
+        "expanded": "true"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command",
+        "status": "failed",
+        "expanded": "true"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command",
+        "status": "failed",
+        "expanded": "true"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "markdown|attachments|notices|subagent|background|messages"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "markdown|attachments|notices|subagent|background|messages"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "idle"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "typing|mention|image"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "idle"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "typing|mention|image"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
     },
     {
       "board": "DeskSettingsNav",
@@ -1521,7 +1805,11 @@
     {
       "board": "IOSChat",
       "state": {
-        "requestMode": "options|terminal"
+        "requestMode": "options|terminal",
+        "status": "open",
+        "scene": "turn",
+        "composer": "idle",
+        "activity": "none"
       },
       "platform": "ios",
       "target": {
@@ -1539,8 +1827,74 @@
           "what": "The input box reuses ChatComposer: there is no 'Dictation' key from the board, the capsule is surface-float solid rather than glass, and the send key is greyed out when the draft is empty (the board shows accent always on)",
           "why": "The system keyboard has built-in dictation, which RN cannot trigger from a button; chat-composer is the shared mobile input bar and its material is not changed for a single screen",
           "ticket": "SIGO-142"
+        },
+        {
+          "what": "The component still renders the glass `Terminal | Chat` segmented control under the header; the board removed it and switches views from the title menu (Terminal / Chat / Changes)",
+          "why": "SIGO-142 built the segmented control per decision 0034; decision 0095 later moved view switching into the screen header, which belongs to the screen shell and has not been wired yet",
+          "ticket": "SIGO-142"
         }
       ]
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "status": "loading|notStarted|unavailable|error"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "scene": "tools|subagents|blocks"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "composer": "typing|mention|image"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "activity": "agents|collapsed"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "loadingOlder": "true|false",
+        "jumpToLatest": "true|false"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "viewMenu": "true|false"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
     },
     {
       "board": "IOSQueue",

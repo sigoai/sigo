@@ -9,7 +9,7 @@ Mobile Chat view body for an agent terminal: glass `Terminal | Chat` segmented t
 
 ## Structure
 
-- Top toggle: centered glass capsule segmented control (height 34, `GlassBackdrop` + `line-glass`), two 68 × 28 segments (`Terminal` in `fg-muted` invoking `onTerminal`, and active `Chat` on `fill-selected` at weight 600).
+- Top toggle (code only; the board moved view switching into the screen header's title menu, decision [0095](../../../../../../docs/design/decisions/0095-ios-view-switch-in-title-menu.md)): centered glass capsule segmented control (height 34, `GlassBackdrop` + `line-glass`), two 68 × 28 segments (`Terminal` in `fg-muted` invoking `onTerminal`, and active `Chat` on `fill-selected` at weight 600).
 - Message list: `ScrollView`, horizontal padding 16, gap 14, 16pt body, bottom-anchored with earlier messages scrolling upward; bottom inset matches measured footer height. `entries` render by `kind`:
   - `separator`: e.g. `New conversation · 10:12` flanked by 0.5pt `line-hair` rules, 12pt `fg-subtle`.
   - `user`: right-aligned bubble on `surface-card-plain`, radius 18, max width 80%.
@@ -25,14 +25,42 @@ None. Desktop chat is Web [ChatThread](../../../../../web/src/ui/chat-thread.spe
 ## States
 
 - `requestMode`: options / terminal
+- `status`: open / loading / notStarted / unavailable / error
+- `scene`: turn / tools / subagents / blocks
+- `composer`: idle / typing / mention / image
+- `activity`: none / agents / collapsed
+- `loadingOlder`: true / false
+- `jumpToLatest`: true / false
+- `viewMenu`: true / false
 
 `requestMode` forwards to `RequestCard`: `options` when `request.options` is provided, otherwise `terminal`; omitting `request` hides the request card.
 
+The other axes are the desktop Chat states at phone size (decision [0094](../../../../../../docs/design/decisions/0094-ios-chat-states.md)). The board draws the request card only on the plain turn, so each state shows what it changes:
+
+- Status follows decision [0091](../../../../../../docs/design/decisions/0091-chat-view-states.md): skeleton while loading; a centered notice (52px icon, 17px title, 15px body, 44px capsule buttons) for not started, unavailable and error. `Open in terminal` switches to the Terminal segment.
+- Scenes:
+  - Tools: command output expands inline in a `fill-faint` box (mono 12 / 17, scrolls sideways, `Show all N lines`). Edit rows show `+N −N` and open the file's diff in Changes instead of expanding.
+  - Subagents: groups on `fill-faint` at 15px with 13px meta lines. The background finish notice previews the result in two lines.
+  - Blocks: chat-size headings at 17px, code blocks and tables that scroll sideways, file chips and pasted images in the user message, and the `Context compacted` divider.
+- Composer:
+  - Typing: the capsule grows into a 22px-radius box with the buttons on the last line, the system keyboard up, and a waiting request folded to one `Waiting for reply` line.
+  - Mention: an `@` suggestion list above the composer, with 44px rows and the first row on `fill-selected`. Tapping a row inserts it.
+  - Image: 64px thumbnails inside the composer, each with a remove button. One shows an upload ring, and a caption says Send waits for the upload.
+- Running strip (decision [0093](../../../../../../docs/design/decisions/0093-chat-running-strip.md)): a glass card above the composer. Agent rows wrap to two lines: type and task, then `elapsed · tokens · tools`.
+- Loading older messages shows a glass pill under the header. `3 new messages` floats above the composer.
+
 ## Props mapping
 
-| Board         | Code              | Notes                                                                                |
-| ------------- | ----------------- | ------------------------------------------------------------------------------------ |
-| `requestMode` | `request.options` | Present selects `options`; omitted selects `terminal`; omitting `request` hides card |
+| Board          | Code              | Notes                                                                                                                                    |
+| -------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `requestMode`  | `request.options` | Present selects `options`; omitted selects `terminal`; omitting `request` hides card                                                     |
+| `status`       | —                 | Not implemented yet: loading skeleton and the not-started, unavailable and error notices                                                 |
+| `scene`        | —                 | Not implemented yet: board-only content sets for tool rows, subagents and message blocks; the component renders whatever `entries` holds |
+| `composer`     | —                 | Not implemented yet: typing, `@` suggestions and image attachments                                                                       |
+| `activity`     | —                 | Not implemented yet: running strip above the composer                                                                                    |
+| `loadingOlder` | —                 | Not implemented yet: top pill while older messages load                                                                                  |
+| `jumpToLatest` | —                 | Not implemented yet: `3 new messages` pill when scrolled up                                                                              |
+| `viewMenu`     | —                 | Screen shell, not this component: the title opens a menu of `Terminal` / `Chat` / `Changes` (decision 0095)                              |
 
 Code also accepts `entries`, `request`, `onSend`, `onKey`, `onTerminal` (for `Terminal` segment and `Handle in terminal`), `onInbox` (`N more`), and optional `onAttach`.
 
@@ -48,7 +76,19 @@ Code also accepts `entries`, `request`, `onSend`, `onKey`, `onTerminal` (for `Te
 - `fg-muted`: inactive segment, tool icons, checklist text
 - `fg-subtle`: separator label and tool summaries
 - `accent`: inline code text
-- `status-done`: completion dots
+- `status-done`: completion dots, finish notice check
+- `status-active`: running tool, subagent and strip dots
+- `status-attention`: folded request dot
+- `danger`: failed command dot, `Exit 1`, error notice icon
+- `fill-faint`: code boxes, subagent groups, skeleton bars, notice icon disc
+- `fill-strong`: file chips and image thumbnails
+- `fill-primary`: `Try again`
+- `fg-diff-added`: edit row added count
+- `fg-diff-removed`: edit row removed count
+- `syntax-keyword`: code block keywords
+- `syntax-string`: code block strings
+- `surface-float`: image remove button
+- `surface-grouped`: keyboard backdrop (drawn for scale)
 - `font-mono`: inline code, commands, IDs
 
 ## Accessibility
@@ -57,6 +97,11 @@ Code also accepts `entries`, `request`, `onSend`, `onKey`, `onTerminal` (for `Te
 - Session separator announces `New conversation`.
 - Tool rows are `button` elements exposing `accessibilityState.expanded`, combining summary and `Done` in their accessible label.
 - Input uses its placeholder as accessibility label; Send button announces `Send`.
+- Edit rows are links that announce the counts and `Open in Changes`.
+- The running strip is a labelled `Running` region; its header exposes `expanded`, and each agent row announces type, elapsed time, tokens and tools.
+- The folded request announces `Waiting for reply` with the question; the `@` list is a `listbox` of file options.
+- Image thumbnails announce their upload progress; each remove button names its image.
+- Loading and loading-older states are `status` regions.
 
 ## Do not
 
@@ -67,4 +112,4 @@ Code also accepts `entries`, `request`, `onSend`, `onKey`, `onTerminal` (for `Te
 
 ## Deviations
 
-Recorded under `IOSChat` in the manifest: the screen header (Back, title, pane dots, pane map, More) belongs to the screen shell so this component starts at the segmented control; the composer reuses `ChatComposer`, omitting the board's dictation button (handled by OS keyboard), using opaque `surface-float` rather than glass, and disabling Send on empty drafts (SIGO-142).
+Recorded under `IOSChat` in the manifest: the screen header (Back, title, pane dots, pane map, More) belongs to the screen shell so this component starts at the segmented control. The board has since removed that control and switches views from the title menu, but the component still renders it; the composer reuses `ChatComposer`, omitting the board's dictation button (handled by OS keyboard), using opaque `surface-float` rather than glass, and disabling Send on empty drafts (SIGO-142).

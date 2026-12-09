@@ -23,8 +23,11 @@ Amber card pinned above the Chat view composer whenever an agent is blocked wait
 
 - `platform`: desk / ios
 - `requestMode`: options / terminal
+- `settled`: true / false
 
 `requestMode=terminal` is used when option text is unavailable; `options` is used once structured options are available (SIGO-320). Code derives the mode from whether `options` is passed and sets `data-request-mode` on the root.
+
+`settled` turns the card neutral (`fill-faint`, `line-hair` ring) and replaces the options with who answered and the chosen answer, for example `Answered on iPhone · just now` with a `status-done` check; the card then leaves (decision [0092](../../../../docs/design/decisions/0092-request-card-answered-elsewhere.md)).
 
 ## Props mapping
 
@@ -32,6 +35,7 @@ Amber card pinned above the Chat view composer whenever an agent is blocked wait
 | ------------- | --------------------- | ------------------------------------------------------------------------------------- |
 | `platform`    | —                     | Separate Web and Mobile components; this component is always `desk`                   |
 | `requestMode` | `options`             | Present selects `options`; omitted selects `terminal`                                 |
+| `settled`     | —                     | Not implemented yet: answered on another device or in the terminal (decision 0092)    |
 | `waited`      | `waitedSince` + `now` | Passes start and current timestamps; formats `Waiting for reply · N min` (`just now`) |
 | `question`    | `question`            | Same name                                                                             |
 | `more`        | `others`              | Passes remaining count; hidden when 0                                                 |
@@ -57,6 +61,8 @@ Code also accepts `onKey` to emit the selected option key in `options` mode (exi
 - `accent`: `Handle in terminal` text
 - `radius-card`: card corner radius
 - `font-mono`: option keys
+- `fill-faint`: settled card background
+- `status-done`: settled check
 
 ## Accessibility
 

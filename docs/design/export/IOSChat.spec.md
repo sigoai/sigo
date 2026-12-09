@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:d5c0a4b097eec39e`
+- Source hash: `sha256:8c71817e8643668f`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,21 +17,70 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `requestMode` | enum | options / terminal | "options" |
+| `status` | enum | open / loading / notStarted / unavailable / error | "open" |
+| `scene` | enum | turn / tools / subagents / blocks | "turn" |
+| `composer` | enum | idle / typing / mention / image | "idle" |
+| `activity` | enum | none / agents / collapsed | "none" |
+| `loadingOlder` | boolean | true / false | false |
+| `jumpToLatest` | boolean | true / false | false |
+| `viewMenu` | boolean | true / false | false |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| requestMode=options / terminal | ios | partial | 2 |
+| requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | partial | 3 |
+| status=loading / notStarted / unavailable / error | ios | not-started | 0 |
+| scene=tools / subagents / blocks | ios | not-started | 0 |
+| composer=typing / mention / image | ios | not-started | 0 |
+| activity=agents / collapsed | ios | not-started | 0 |
+| loadingOlder=true / false, jumpToLatest=true / false | ios | not-started | 0 |
+| viewMenu=true / false | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOSChat/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| requestMode=options | dark | `IOSChat/requestMode-options.dark.png` |
-| requestMode=options | light | `IOSChat/requestMode-options.light.png` |
-| requestMode=terminal | dark | `IOSChat/requestMode-terminal.dark.png` |
-| requestMode=terminal | light | `IOSChat/requestMode-terminal.light.png` |
+| requestMode=options, status=open, scene=turn, composer=idle, activity=none | dark | `IOSChat/requestMode-options__status-open__scene-turn__composer-idle__activity-none.dark.png` |
+| requestMode=options, status=open, scene=turn, composer=idle, activity=none | light | `IOSChat/requestMode-options__status-open__scene-turn__composer-idle__activity-none.light.png` |
+| requestMode=terminal, status=open, scene=turn, composer=idle, activity=none | dark | `IOSChat/requestMode-terminal__status-open__scene-turn__composer-idle__activity-none.dark.png` |
+| requestMode=terminal, status=open, scene=turn, composer=idle, activity=none | light | `IOSChat/requestMode-terminal__status-open__scene-turn__composer-idle__activity-none.light.png` |
+| status=loading | dark | `IOSChat/status-loading.dark.png` |
+| status=loading | light | `IOSChat/status-loading.light.png` |
+| status=notStarted | dark | `IOSChat/status-notStarted.dark.png` |
+| status=notStarted | light | `IOSChat/status-notStarted.light.png` |
+| status=unavailable | dark | `IOSChat/status-unavailable.dark.png` |
+| status=unavailable | light | `IOSChat/status-unavailable.light.png` |
+| status=error | dark | `IOSChat/status-error.dark.png` |
+| status=error | light | `IOSChat/status-error.light.png` |
+| scene=tools | dark | `IOSChat/scene-tools.dark.png` |
+| scene=tools | light | `IOSChat/scene-tools.light.png` |
+| scene=subagents | dark | `IOSChat/scene-subagents.dark.png` |
+| scene=subagents | light | `IOSChat/scene-subagents.light.png` |
+| scene=blocks | dark | `IOSChat/scene-blocks.dark.png` |
+| scene=blocks | light | `IOSChat/scene-blocks.light.png` |
+| composer=typing | dark | `IOSChat/composer-typing.dark.png` |
+| composer=typing | light | `IOSChat/composer-typing.light.png` |
+| composer=mention | dark | `IOSChat/composer-mention.dark.png` |
+| composer=mention | light | `IOSChat/composer-mention.light.png` |
+| composer=image | dark | `IOSChat/composer-image.dark.png` |
+| composer=image | light | `IOSChat/composer-image.light.png` |
+| activity=agents | dark | `IOSChat/activity-agents.dark.png` |
+| activity=agents | light | `IOSChat/activity-agents.light.png` |
+| activity=collapsed | dark | `IOSChat/activity-collapsed.dark.png` |
+| activity=collapsed | light | `IOSChat/activity-collapsed.light.png` |
+| loadingOlder=true, jumpToLatest=true | dark | `IOSChat/loadingOlder-true__jumpToLatest-true.dark.png` |
+| loadingOlder=true, jumpToLatest=true | light | `IOSChat/loadingOlder-true__jumpToLatest-true.light.png` |
+| loadingOlder=true, jumpToLatest=false | dark | `IOSChat/loadingOlder-true__jumpToLatest-false.dark.png` |
+| loadingOlder=true, jumpToLatest=false | light | `IOSChat/loadingOlder-true__jumpToLatest-false.light.png` |
+| loadingOlder=false, jumpToLatest=true | dark | `IOSChat/loadingOlder-false__jumpToLatest-true.dark.png` |
+| loadingOlder=false, jumpToLatest=true | light | `IOSChat/loadingOlder-false__jumpToLatest-true.light.png` |
+| loadingOlder=false, jumpToLatest=false | dark | `IOSChat/loadingOlder-false__jumpToLatest-false.dark.png` |
+| loadingOlder=false, jumpToLatest=false | light | `IOSChat/loadingOlder-false__jumpToLatest-false.light.png` |
+| viewMenu=true | dark | `IOSChat/viewMenu-true.dark.png` |
+| viewMenu=true | light | `IOSChat/viewMenu-true.light.png` |
+| viewMenu=false | dark | `IOSChat/viewMenu-false.dark.png` |
+| viewMenu=false | light | `IOSChat/viewMenu-false.light.png` |
 
 ## Shared components
 
@@ -39,7 +88,7 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-key`, `--fill-key-active`, `--fill-selected`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card-plain`, `--surface-glass`
+`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-card-plain`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--syntax-keyword`, `--syntax-string`
 
 ## Structure
 
@@ -47,59 +96,238 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - a aria-label=“Back to Inbox” → IOSInbox
   - svg
-- “SIGO-13 wrap-up”
-- “claude · sigo-13”
+- button aria-label=“SIGO-13 wrap-up, Chat view. Switch view” aria-expanded=“{{viewMenuAttr}}” type=“button”
+  - “SIGO-13 wrap-up”
+  - “Chat”
+  - “· claude · sigo-13”
+  - svg
 - span aria-label=“Pane 1 of 3”
 - a aria-label=“Panes in tab: 3, current is left” → IOSPaneMap
 - button aria-label=“More” type=“button”
   - svg
-- div role=“group” aria-label=“View”
-  - a → IOSTerminal “Terminal”
-  - “Chat”
-- div role=“separator” aria-label=“New conversation” “New conversation · 10:12”
-- “Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance in the issue tracker.”
-- p
-  - “SIGO-22 merged into the integration branch”
-  - code “5a993123”
-  - “, two reviews running in parallel.”
-- button aria-expanded=“false” type=“button”
-  - svg
-  - svg
-  - “pnpm check”
-  - “412 passed · 0 failed”
-- button aria-expanded=“false” type=“button”
-  - svg
-  - svg
-  - “Read”
-  - “acceptance.md”
-- button aria-expanded=“false” type=“button”
-  - svg
-  - svg
-  - “Thinking · 12 s”
-- p “All four sub-tickets are done. Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not tested on a real device.”
-- component **RequestCard**
-- button aria-label=“Attach image or paste screenshot” type=“button”
-  - svg
-- label “Message claude”
-- input type=“text” placeholder=“Message claude”
-- button aria-label=“Dictate” type=“button”
-  - svg
-- button aria-label=“Send” type=“button”
-  - svg
+- if `{{viewMenu}}`
+  - div role=“menu” aria-label=“View”
+    - a role=“menuitemradio” aria-checked=“false” → IOSTerminal
+      - svg
+      - “Terminal”
+    - span role=“menuitemradio” aria-checked=“true”
+      - svg
+      - “Chat”
+      - svg
+    - a role=“menuitemradio” aria-checked=“false” → IOSChanges
+      - svg
+      - “Changes”
+      - “4 files”
+- if `{{showLoadingOlder}}`
+  - div role=“status”
+    - svg
+    - “Loading earlier messages”
+- if `{{isOpen}}`
+  - if `{{isTurn}}`
+    - div role=“separator” aria-label=“New conversation” “New conversation · 10:12”
+    - “Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance in the issue tracker.”
+    - p
+      - “SIGO-22 merged into the integration branch”
+      - code “5a993123”
+      - “, two reviews running in parallel.”
+    - button aria-expanded=“false” type=“button”
+      - svg
+      - svg
+      - “pnpm check”
+      - “412 passed · 0 failed”
+    - button aria-expanded=“false” type=“button”
+      - svg
+      - svg
+      - “Read”
+      - “acceptance.md”
+    - button aria-expanded=“false” type=“button”
+      - svg
+      - svg
+      - “Thinking · 12 s”
+    - p “All four sub-tickets are done. Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not tested on a real device.”
+  - if `{{isTools}}`
+    - “Run the Codex rollout tests and fix whatever fails.”
+    - p “One test failed. Fixing the fixture and running it again.”
+    - button aria-expanded=“true” type=“button”
+      - svg
+      - svg
+      - “pnpm vitest run”
+      - “1 failed · 411 passed”
+    - “FAIL src/codex-rollout.test.ts > reads spawn_agent calls AssertionError: expected 2 to be 3 ❯ src/codex-rollout.test.ts:48:21”
+    - “Exit 1”
+    - button type=“button” “Show all 48 lines”
+    - a aria-label=“Edit codex-rollout.ts, 4 lines added, 2 removed. Open in Changes” → IOSChanges
+      - svg
+      - “Edit”
+      - “codex-rollout.ts”
+      - “+4”
+      - “−2”
+    - button aria-expanded=“false” type=“button”
+      - svg
+      - svg
+      - “Search”
+      - “spawn_agent · 6 files”
+    - button aria-expanded=“false” type=“button”
+      - svg
+      - svg
+      - “pnpm vitest run”
+      - “12 s”
+  - if `{{isSubagents}}`
+    - “Map the transcript records and review ChatThread against its board, in the background.”
+    - p “Both checks run in the background. I'll merge once they report.”
+    - section aria-label=“Background subagent Explore, running”
+      - button aria-expanded=“false” type=“button”
+        - svg
+        - “Explore”
+        - “Find every record kind in transcripts”
+      - “Background · 9 tools · 2 m”
+      - “Read …/subagents/agent-a3f.jsonl”
+    - section aria-label=“Background subagent Review, done”
+      - button aria-expanded=“false” type=“button”
+        - svg
+        - “Review”
+        - “Check ChatThread against its board”
+      - “Background · 4 tools · 1 m 12 s”
+      - a “Finished at 12:48 · Result below”
+    - p “Meanwhile, the composer spec is updated.”
+    - section aria-label=“Review finished”
+      - svg
+      - “Review finished”
+      - “in the background, 1 m 12 s · 12:48”
+      - p “No mismatches in the tool rows. The composer keeps the capsule radius after it grows past two lines; see ChatComposer.tsx line 88.”
+  - if `{{isBlocks}}`
+    - div role=“separator” aria-label=“Context compacted” “Context compacted · 11:40”
+    - div role=“img” aria-label=“Pasted image 1”
+      - svg
+    - “Make”
+    - svg
+    - “RequestCard.dc.html”
+    - “match this screenshot.”
+    - h3 “Settled state”
+    - p “The card keeps the question and says where it was answered:”
+    - “tsx”
+    - button type=“button” “Copy”
+    - “if”
+    - “(settled)”
+    - “return”
+    - “<SettledHeader by=”
+    - “"iPhone"”
+    - “at={answeredAt} />;”
+    - “return”
+    - “<Options options={options} />;”
+    - table
+      - “State”
+      - “Header”
+      - “Body”
+      - “Waiting”
+      - “Needs you”
+      - “Options”
+      - “Answered”
+      - “Answered on iPhone”
+      - “Chosen option”
+- if `{{isLoading}}`
+  - div role=“status” aria-label=“Loading conversation”
+    - each `{{skeleton}}` as `b`
+- if `{{hasNotice}}`
+  - if `{{isNotStarted}}`
+    - svg
+  - if `{{isUnavailable}}`
+    - svg
+  - if `{{isError}}`
+    - svg
+  - h2 “{{notice.title}}”
+  - p “{{notice.body}}”
+  - if `{{notice.hasActions}}`
+    - if `{{isError}}`
+      - button type=“button” “Try again”
+    - a → IOSTerminal “Open in terminal”
+- if `{{showJump}}`
+  - button type=“button”
+    - svg
+    - “3 new messages”
+- if `{{hasActivity}}`
+  - section aria-label=“Running”
+    - button aria-expanded=“{{activityOpenAttr}}” type=“button”
+      - “Working”
+      - “1 m 02 s · 3.2k tokens”
+      - “{{agentsLabel}}”
+      - svg
+    - if `{{activityOpen}}`
+      - each `{{agents}}` as `a`
+        - button aria-label=“{{a.label}}” type=“button”
+          - svg
+          - “{{a.type}}”
+          - “{{a.task}}”
+          - “{{a.meta}}”
+- if `{{showRequest}}`
+  - component **RequestCard**
+- if `{{showFoldedRequest}}`
+  - button aria-label=“Waiting for reply: {{question}} Show request” type=“button”
+    - “Waiting for reply”
+    - “{{question}}”
+    - svg
+- if `{{isMention}}`
+  - div role=“listbox” aria-label=“Files”
+    - each `{{mentions}}` as `m`
+      - div role=“option” aria-selected=“{{m.sel}}”
+        - svg
+        - “{{m.name}}”
+        - “{{m.dir}}”
+- if `{{hasComposer}}`
+  - if `{{isIdle}}`
+    - button aria-label=“Attach image or paste screenshot” type=“button”
+      - svg
+    - label “Message claude”
+    - input type=“text” placeholder=“Message claude”
+    - button aria-label=“Dictate” type=“button”
+      - svg
+    - button aria-label=“Send” type=“button”
+      - svg
+  - if `{{isTyped}}`
+    - button aria-label=“Attach image or paste screenshot” type=“button”
+      - svg
+    - div role=“textbox” aria-label=“Message claude”
+      - “{{draft}}”
+      - if `{{isMention}}` “@chat-th”
+    - button aria-label=“Send” type=“button”
+      - svg
+  - if `{{isImage}}`
+    - div role=“group” aria-label=“Images”
+      - div role=“img” aria-label=“Image 1”
+        - svg
+      - button aria-label=“Remove image 1” type=“button”
+        - svg
+      - div role=“img” aria-label=“Image 2, uploading 60%”
+        - svg
+      - button aria-label=“Remove image 2” type=“button”
+        - svg
+    - button aria-label=“Attach image or paste screenshot” type=“button”
+      - svg
+    - “Make the card match this”
+    - button aria-label=“Send” type=“button”
+      - svg
+    - p “Uploading 1 image · sends when it finishes”
+- if `{{keyboardUp}}`
+  - each `{{kbRows}}` as `r`
+    - each `{{r.keys}}` as `k` “{{k.label}}”
 
 ## Copy
 
 ### Template
 
 - “Back to Inbox”
+- “SIGO-13 wrap-up, Chat view. Switch view”
 - “SIGO-13 wrap-up”
-- “claude · sigo-13”
+- “Chat”
+- “· claude · sigo-13”
 - “Pane 1 of 3”
 - “Panes in tab: 3, current is left”
 - “More”
 - “View”
 - “Terminal”
-- “Chat”
+- “Changes”
+- “4 files”
+- “Loading earlier messages”
 - “New conversation”
 - “New conversation · 10:12”
 - “Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance in the issue tracker.”
@@ -112,11 +340,102 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “acceptance.md”
 - “Thinking · 12 s”
 - “All four sub-tickets are done. Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not tested on a real device.”
+- “Run the Codex rollout tests and fix whatever fails.”
+- “One test failed. Fixing the fixture and running it again.”
+- “pnpm vitest run”
+- “1 failed · 411 passed”
+- “FAIL src/codex-rollout.test.ts > reads spawn_agent calls AssertionError: expected 2 to be 3 ❯ src/codex-rollout.test.ts:48:21”
+- “Exit 1”
+- “Show all 48 lines”
+- “Edit codex-rollout.ts, 4 lines added, 2 removed. Open in Changes”
+- “Edit”
+- “codex-rollout.ts”
+- “+4”
+- “−2”
+- “Search”
+- “spawn_agent · 6 files”
+- “12 s”
+- “Map the transcript records and review ChatThread against its board, in the background.”
+- “Both checks run in the background. I'll merge once they report.”
+- “Background subagent Explore, running”
+- “Explore”
+- “Find every record kind in transcripts”
+- “Background · 9 tools · 2 m”
+- “Read …/subagents/agent-a3f.jsonl”
+- “Background subagent Review, done”
+- “Review”
+- “Check ChatThread against its board”
+- “Background · 4 tools · 1 m 12 s”
+- “Finished at 12:48 · Result below”
+- “Meanwhile, the composer spec is updated.”
+- “Review finished”
+- “in the background, 1 m 12 s · 12:48”
+- “No mismatches in the tool rows. The composer keeps the capsule radius after it grows past two lines; see ChatComposer.tsx line 88.”
+- “Context compacted”
+- “Context compacted · 11:40”
+- “Pasted image 1”
+- “Make”
+- “RequestCard.dc.html”
+- “match this screenshot.”
+- “Settled state”
+- “The card keeps the question and says where it was answered:”
+- “tsx”
+- “Copy”
+- “if”
+- “(settled)”
+- “return”
+- “<SettledHeader by=”
+- “"iPhone"”
+- “at={answeredAt} />;”
+- “<Options options={options} />;”
+- “State”
+- “Header”
+- “Body”
+- “Waiting”
+- “Needs you”
+- “Options”
+- “Answered”
+- “Answered on iPhone”
+- “Chosen option”
+- “Loading conversation”
+- “Try again”
+- “Open in terminal”
+- “3 new messages”
+- “Running”
+- “Working”
+- “1 m 02 s · 3.2k tokens”
+- “Waiting for reply: {{question}} Show request”
+- “Waiting for reply”
+- “Files”
 - “Attach image or paste screenshot”
 - “Message claude”
 - “Dictate”
 - “Send”
+- “@chat-th”
+- “Images”
+- “Image 1”
+- “Remove image 1”
+- “Image 2, uploading 60%”
+- “Remove image 2”
+- “Make the card match this”
+- “Uploading 1 image · sends when it finishes”
 
 ### Script (default data and state-switched copy)
 
-The script has no copy.
+- “No conversation yet”
+- “Messages you send here start one in this terminal.”
+- “Chat isn't available for this terminal”
+- “Claude Code 2.3.0 is newer than this version of Sigo supports. The terminal view still works.”
+- “Couldn't load this conversation”
+- “Reading the transcript failed. The terminal is unaffected.”
+- “Use the settled state from the board, run design:check, then send me the renders before committing.”
+- “Make the running strip match”
+- “Mark them as "unverified items" and advance to done?”
+- “Explore”
+- “Find every record kind in transcripts”
+- “Explore, running 2 minutes 14 seconds, 18.4k tokens, 9 tools”
+- “Review”
+- “Check ChatThread against its board”
+- “Review, running 48 seconds, 6.1k tokens, 4 tools”
+- “ChatThread.tsx”
+- “ABC”

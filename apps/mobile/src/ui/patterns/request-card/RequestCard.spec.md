@@ -23,8 +23,11 @@ Amber card pinned above the mobile Chat composer whenever an agent is blocked wa
 
 - `platform`: desk / ios
 - `requestMode`: options / terminal
+- `settled`: true / false
 
 Derived from whether `options` is passed: `terminal` when option text is unavailable, `options` once structured options arrive (SIGO-320).
+
+`settled` turns the card neutral (`fill-faint`, `line-hair` ring) and replaces the options with who answered and the chosen answer, for example `Answered on iPhone · just now` with a `status-done` check; the card then leaves (decision [0092](../../../../../../docs/design/decisions/0092-request-card-answered-elsewhere.md)).
 
 ## Props mapping
 
@@ -32,6 +35,7 @@ Derived from whether `options` is passed: `terminal` when option text is unavail
 | ------------- | --------------------- | ----------------------------------------------------------------------------------- |
 | `platform`    | —                     | Separate Web and Mobile components; this component is always `ios`                  |
 | `requestMode` | `options`             | Present selects `options`; omitted selects `terminal`                               |
+| `settled`     | —                     | Not implemented yet: answered on another device or in the terminal (decision 0092)  |
 | `waited`      | `waitedSince` + `now` | Passes start and current timestamps; formats wait duration (`just now` under 1 min) |
 | `question`    | `question`            | Same name                                                                           |
 | `more`        | `others` + `onInbox`  | Remaining count; tapping invokes `onInbox` to return to Inbox                       |
@@ -52,6 +56,9 @@ Code also accepts `onKey` to emit the selected option key in `options` mode (exi
 - `fill-key-active`: pressed option fill
 - `accent`: `Handle in terminal` link
 - `font-mono`: option keys
+- `fill-faint`: settled card background
+- `line-hair`: settled card ring
+- `status-done`: settled check
 
 ## Accessibility
 

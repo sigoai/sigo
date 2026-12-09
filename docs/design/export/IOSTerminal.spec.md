@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:b5c82b19c103ffd5`
+- Source hash: `sha256:47fec48cd423deeb`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -63,15 +63,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - a aria-label=“Back to Inbox” → IOSInbox
   - svg
-- “SIGO-13 wrap-up”
-- “sigo · sigo-13”
+- button aria-label=“SIGO-13 wrap-up, Terminal view. Switch view” aria-expanded=“false” type=“button”
+  - “SIGO-13 wrap-up”
+  - “Terminal”
+  - “· sigo · sigo-13”
+  - svg
 - span aria-label=“Pane 1 of 3”
 - button aria-label=“Panes in tab: 3, current is left” type=“button”
 - button aria-label=“More” type=“button”
   - svg
-- div role=“group” aria-label=“View”
-  - “Terminal”
-  - a → IOSChat “Chat”
 - if `{{showPeerNote}}` “MacBook Pro typed just now”
 - if `{{observing}}`
   - pre aria-label=“{{frameLabel}}”
@@ -157,14 +157,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Back to Inbox”
+- “SIGO-13 wrap-up, Terminal view. Switch view”
 - “SIGO-13 wrap-up”
-- “sigo · sigo-13”
+- “Terminal”
+- “· sigo · sigo-13”
 - “Pane 1 of 3”
 - “Panes in tab: 3, current is left”
 - “More”
-- “View”
-- “Terminal”
-- “Chat”
 - “MacBook Pro typed just now”
 - “SIGO-22 merged into integration branch”
 - “5a993123”

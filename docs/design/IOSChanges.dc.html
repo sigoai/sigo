@@ -22,20 +22,19 @@ body{margin:0}
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
       </a>
       <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center">
+        <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+        <button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="{{navTitle}}, Changes view. Switch view" style="min-height: 44px; max-width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2px 8px; border: 0; background: transparent; font: inherit; color: var(--fg)">
+          <span style="font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">{{navTitle}}</span>
+          <span style="display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 15px; color: var(--fg-subtle); white-space: nowrap"><span style="color: var(--fg-muted); font-weight: 600">Changes</span>· {{navSub}}<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg></span>
+        </button>
+        </sc-if>
+        <sc-if value="{{isFile}}" hint-placeholder-val="{{ false }}">
         <span style="font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">{{navTitle}}</span>
         <span style="font-size: 12px; line-height: 15px; color: var(--fg-subtle)">{{navSub}}</span>
+        </sc-if>
       </div>
       <span style="width: 44px; flex: none"></span>
     </div>
-    <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
-      <div style="display: flex; justify-content: center; padding: 6px 0 12px">
-        <div role="group" aria-label="View" style="{{segTrack}}">
-          <a href="IOSTerminal.dc.html" style="{{segOff}}">Terminal</a>
-          <a href="IOSChat.dc.html" style="{{segOff}}">Chat</a>
-          <span aria-current="page" style="{{segOn}}">Changes</span>
-        </div>
-      </div>
-    </sc-if>
   </div>
 
   <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
@@ -176,7 +175,6 @@ class Component extends DCLogic {
         textStyle: 'min-width: 0; overflow: hidden; text-overflow: ellipsis;' + (k === '@@' ? ' color: var(--fg-subtle);' : '') };
     });
     const glass = 'border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)';
-    const seg = 'width: 68px; height: 28px; display: grid; place-items: center; border-radius: 999px; font-size: 13px; text-decoration: none;';
     return {
       themeClass: theme === 'light' ? 'si-light' : 'si-dark',
       isList: list, isFile: !list, files, diffLines,
@@ -190,10 +188,7 @@ class Component extends DCLogic {
       navTitle: list ? 'SIGO-13 wrap-up' : (odd ? 'pnpm-lock.yaml' : 'workspace-layout.tsx'),
       navSub: list ? 'claude · sigo-13' : (odd ? '5 / 6 · repo root' : '1 / 4 · apps/web/…/workbench'),
       backHref: list ? 'IOSInbox.dc.html' : '#', backLabel: list ? 'Back to Inbox' : 'Back to file list',
-      glassRound: 'width: 44px; height: 44px; flex: none; border-radius: 999px; ' + glass + '; color: var(--fg); display: grid; place-items: center;',
-      segTrack: 'height: 34px; display: flex; padding: 2px; border-radius: 999px; box-sizing: border-box; ' + glass + ';',
-      segOn: seg + ' background: var(--fill-selected); font-weight: 600; color: var(--fg);',
-      segOff: seg + ' font-weight: 500; color: var(--fg-muted);'
+      glassRound: 'width: 44px; height: 44px; flex: none; border-radius: 999px; ' + glass + '; color: var(--fg); display: grid; place-items: center;'
     };
   }
 }

@@ -7,6 +7,8 @@ date: 2026-11-27
 
 # 0034 iOS chat view
 
+> Partly superseded by [0095](./0095-ios-view-switch-in-title-menu.md) (2026-12-09): the `Terminal | Chat` segmented control below the navigation bar is gone; the title opens a view menu.
+
 ## Background
 
 Board [MainChat](../MainChat.dc.html): when the claude card switches to chat, it shows the same conversation as the terminal view. The data source and boundaries are in [ADR-0012](../../adr/0012-chat-view-from-agent-transcripts.md). The `Terminal | Chat` switch in the card header is also clickable in MainCards.
