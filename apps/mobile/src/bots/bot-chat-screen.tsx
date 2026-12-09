@@ -333,7 +333,9 @@ export function BotChatScreen({
   }
 
   function scrollToTask(taskId: string) {
-    const matchingCard = [...state.decisionCards].reverse().find((card) => card.taskId === taskId);
+    const matchingCard = state.decisionCards.reduce<
+      (typeof state.decisionCards)[number] | undefined
+    >((latest, card) => (card.taskId === taskId ? card : latest), undefined);
     if (matchingCard) {
       const y = cardOffsetsRef.current.get(matchingCard.id);
       if (y !== undefined) {
