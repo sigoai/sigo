@@ -14,7 +14,6 @@ on:
 permissions:
   contents: read
 env:
-  SIGO_TERMINAL_VT_PREBUILT: "1"
   TURBO_FORCE: ${{ inputs.force }}
   TURBO_API: ${{ secrets.TURBO_TOKEN != '' && 'https://turbo-cache.sigo.sh' || '' }}
   TURBO_TEAM: sigo

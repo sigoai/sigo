@@ -22,8 +22,6 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  # Terminal engine wasm (ADR-0028) uses the release artifact pinned in wasm.json and verifies sha256.
-  SIGO_TERMINAL_VT_PREBUILT: "1"
   # Sigo turbo remote cache (apps/turbo-cache). PRs from forks and Dependabot get no token and build locally.
   TURBO_API: ${{ secrets.TURBO_TOKEN != '' && 'https://turbo-cache.sigo.sh' || '' }}
   TURBO_TEAM: sigo
@@ -63,6 +61,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           rust: ${{ env.DOCS_CHECK != 'true' }}
+          terminal-vt: ${{ env.DOCS_CHECK != 'true' }}
           playwright-cache: "false"
       - run: pnpm format:check
       - if: env.DOCS_CHECK == 'true'
@@ -104,6 +103,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           rust-components: rustfmt, clippy
+          terminal-vt: "false"
           playwright-cache: "false"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

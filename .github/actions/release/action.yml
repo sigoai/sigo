@@ -32,6 +32,7 @@ runs:
     - uses: dtolnay/rust-toolchain@stable
       with:
         targets: wasm32-unknown-unknown
+    - uses: ./.github/actions/setup-terminal-vt
     - uses: actions/cache@v4
       with:
         path: ~/.cache/sigo/wasm-bindgen
@@ -40,7 +41,6 @@ runs:
     - name: Build
       shell: bash
       env:
-        SIGO_TERMINAL_VT_PREBUILT: "1"
         VITE_SIGO_OFFICIAL_SERVICE: ${{ inputs.api-origin }}
         SIGO_RELEASE_SHA: ${{ inputs.sha }}
       run: pnpm exec turbo run build --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...

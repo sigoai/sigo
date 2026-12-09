@@ -9,6 +9,9 @@ inputs:
   rust-components:
     description: Extra rustup components (for example "rustfmt, clippy").
     default: ""
+  terminal-vt:
+    description: Install Zig for the terminal VT Wasm build.
+    default: "true"
   playwright-cache:
     description: Cache Playwright browser downloads (off inside the Playwright image, which ships them).
     default: "true"
@@ -22,6 +25,8 @@ runs:
         cache: pnpm
     - run: pnpm install --frozen-lockfile
       shell: bash
+    - if: inputs.terminal-vt == 'true'
+      uses: ./.github/actions/setup-terminal-vt
     - if: inputs.rust == 'true'
       uses: dtolnay/rust-toolchain@stable
       with:
