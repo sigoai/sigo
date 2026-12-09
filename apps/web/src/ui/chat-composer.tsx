@@ -34,6 +34,17 @@ type SearchChatFiles = (query: string, signal: AbortSignal) => Promise<readonly 
 // `@` at the start or after a space, then the typed part up to the caret.
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
 const SEARCH_DELAY_MS = 120;
+// A paste this long stands in the draft as `[Pasted text #1 +42 lines]`, like Claude Code's own input, and goes out
+// in full. shortcut: thresholds picked by feel, not taken from Claude Code; tune if they feel off.
+const PASTE_COLLAPSE_CHARS = 800;
+const PASTE_COLLAPSE_LINES = 10;
+const PASTED = /\[Pasted text #(\d+)[^\]]*\]/g;
+
+/** The draft's stand-in for a long paste. */
+function pastedLabel(id: number, text: string): string {
+  const lines = text.split("\n").length;
+  return `[Pasted text #${id} ${lines > 1 ? `+${lines} lines` : `${text.length} chars`}]`;
+}
 
 /**
  * Two rows (decision 0097): images and the draft on top, a toolbar with `+`, status and Send below. `@` opens a file
@@ -60,6 +71,8 @@ function ChatComposer({
   const nextCaret = useRef<number | undefined>(undefined);
   const listId = useId();
   const images = useComposerImages(attachImage);
+  // Long pastes by number, while their stand-ins sit in the draft.
+  const pastes = useRef(new Map<number, string>());
 
   const typed = searchFiles ? MENTION.exec(draft.slice(0, caret))?.[1] : undefined;
   const start = typed === undefined ? -1 : caret - typed.length - 1;
@@ -110,8 +123,11 @@ function ChatComposer({
   }
 
   function send() {
-    const typed = draft.trim();
+    const typed = draft
+      .trim()
+      .replace(PASTED, (label, id) => pastes.current.get(Number(id)) ?? label);
     if (!typed && images.images.length === 0) return;
+    pastes.current.clear();
     setDraft("");
     setCaret(0);
     const deliver = (text: string) => {
@@ -202,7 +218,21 @@ function ChatComposer({
           }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onPaste={(event) => {
-            if (images.add([...event.clipboardData.files])) event.preventDefault();
+            if (images.add([...event.clipboardData.files])) return event.preventDefault();
+            const text = event.clipboardData.getData("text/plain");
+            if (
+              text.length <= PASTE_COLLAPSE_CHARS &&
+              text.split("\n").length <= PASTE_COLLAPSE_LINES
+            )
+              return;
+            event.preventDefault();
+            const id = Math.max(0, ...pastes.current.keys()) + 1;
+            pastes.current.set(id, text);
+            const label = pastedLabel(id, text);
+            const { selectionStart, selectionEnd } = event.currentTarget;
+            setDraft(draft.slice(0, selectionStart) + label + draft.slice(selectionEnd));
+            setCaret(selectionStart + label.length);
+            nextCaret.current = selectionStart + label.length;
           }}
           onKeyDown={onKeyDown}
           aria-autocomplete={searchFiles ? "list" : undefined}

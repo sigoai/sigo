@@ -160,7 +160,7 @@ describe("ChatComposer images", () => {
   test("text and other files paste as usual", () => {
     const { input, attachImage } = renderWithImages();
     const pdf = new File(["%PDF"], "a.pdf", { type: "application/pdf" });
-    const event = fireEvent.paste(input, { clipboardData: { files: [pdf] } });
+    const event = fireEvent.paste(input, { clipboardData: { files: [pdf], getData: () => "" } });
     expect(event).toBe(true);
     expect(attachImage).not.toHaveBeenCalled();
   });
@@ -179,5 +179,28 @@ describe("ChatComposer images", () => {
   test("has no + when it can neither take images nor search files", () => {
     render(<ChatComposer onSend={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Add image or file" })).toBeNull();
+  });
+});
+
+describe("ChatComposer long pastes", () => {
+  test("a long paste stands in the draft as [Pasted text #n] and goes out in full", () => {
+    const { onSend, input } = renderComposer();
+    const log = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`).join("\n");
+    fireEvent.change(input, { target: { value: "Why does this fail? " } });
+    input.setSelectionRange(20, 20);
+    const pasted = fireEvent.paste(input, { clipboardData: { files: [], getData: () => log } });
+    expect(pasted).toBe(false);
+    expect(input.value).toBe("Why does this fail? [Pasted text #1 +12 lines]");
+    const wide = "x".repeat(900);
+    fireEvent.paste(input, { clipboardData: { files: [], getData: () => wide } });
+    expect(input.value).toContain("[Pasted text #2 900 chars]");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith(`Why does this fail? ${log}${wide}`);
+  });
+
+  test("a short paste goes into the draft as it is", () => {
+    const { input } = renderComposer();
+    const pasted = fireEvent.paste(input, { clipboardData: { files: [], getData: () => "a\nb" } });
+    expect(pasted).toBe(true);
   });
 });
