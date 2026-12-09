@@ -1,0 +1,119 @@
+import { z } from "zod";
+
+import { readRuntimeSha, type ReleaseEnvironment, TARGETS, type TargetName } from "./plan.ts";
+
+export function accountId() {
+  return z
+    .string()
+    .regex(/^[0-9a-f]{32}$/u)
+    .parse(process.env["CLOUDFLARE_ACCOUNT_ID"]);
+}
+
+export function accountRequest(
+  path: string,
+  method: "GET" | "PUT" = "GET",
+  body?: string,
+  token = process.env["CLOUDFLARE_API_TOKEN"],
+) {
+  if (!token) throw new Error("A Cloudflare API token is required");
+  return fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId()}/${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body && { "Content-Type": "application/octet-stream" }),
+    },
+    ...(body && { body }),
+    redirect: "error",
+    signal: AbortSignal.timeout(20_000),
+  });
+}
+
+export function workerName(target: TargetName, env: ReleaseEnvironment): string {
+  return `sigo-${target}${env === "staging" ? "-staging" : ""}`;
+}
+
+const deployment = z.object({ id: z.string().min(1), version: z.string().min(1) });
+export const deploymentsSchema = z.object({
+  relay: deployment,
+  server: deployment,
+  web: deployment,
+});
+export type Deployments = z.infer<typeof deploymentsSchema>;
+
+const deploymentsResponse = z.object({
+  success: z.literal(true),
+  result: z.object({
+    deployments: z.array(
+      z.object({
+        id: z.string().min(1),
+        versions: z.array(z.object({ version_id: z.string().min(1), percentage: z.number() })),
+      }),
+    ),
+  }),
+});
+const scriptsResponse = z.object({
+  success: z.literal(true),
+  result: z.array(z.object({ id: z.string().min(1) })),
+});
+
+export async function readDeployments(
+  env: ReleaseEnvironment,
+  token?: string,
+): Promise<Deployments | null> {
+  const names = new Set(TARGETS.map(({ name }) => workerName(name, env)));
+  const results = await Promise.all(
+    TARGETS.map(async ({ name }) => {
+      const response = await accountRequest(
+        `workers/scripts/${workerName(name, env)}/deployments`,
+        "GET",
+        undefined,
+        token,
+      );
+      if (response.status === 404) return [name, null] as const;
+      if (!response.ok)
+        throw new Error(`Reading ${env} ${name} deployments failed (HTTP ${response.status})`);
+      const { result } = deploymentsResponse.parse(await response.json());
+      const current = result.deployments[0];
+      if (!current) return [name, null] as const;
+      const [active] = current.versions;
+      if (current.versions.length !== 1 || active?.percentage !== 100) {
+        throw new Error(`${env} ${name} does not serve a single Worker version`);
+      }
+      return [name, { id: current.id, version: active.version_id }] as const;
+    }),
+  );
+  const complete = deploymentsSchema.safeParse(Object.fromEntries(results));
+  if (complete.success) return complete.data;
+  if (results.some(([, active]) => active)) {
+    throw new Error(`${env} has only a partial Worker deployment`);
+  }
+
+  // An unauthenticated or wrong endpoint response alone is insufficient evidence of empty production.
+  const inventory = await accountRequest("workers/scripts", "GET", undefined, token);
+  if (!inventory.ok)
+    throw new Error(`Reading the Worker inventory failed (HTTP ${inventory.status})`);
+  const { result } = scriptsResponse.parse(await inventory.json());
+  if (result.some(({ id }) => names.has(id))) {
+    throw new Error(`Could not identify active deployments for existing ${env} Workers`);
+  }
+  return null;
+}
+
+const versionResponse = z.object({ success: z.literal(true), result: z.unknown() });
+
+export async function workerSha(
+  env: ReleaseEnvironment,
+  target: TargetName,
+  version: string,
+  token?: string,
+): Promise<string> {
+  const response = await accountRequest(
+    `workers/scripts/${workerName(target, env)}/versions/${encodeURIComponent(version)}`,
+    "GET",
+    undefined,
+    token,
+  );
+  if (!response.ok)
+    throw new Error(`Reading ${env} ${target} release metadata failed (HTTP ${response.status})`);
+  return readRuntimeSha(versionResponse.parse(await response.json()).result);
+}

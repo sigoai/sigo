@@ -21,17 +21,32 @@ import { z } from "zod";
 
 import { digestSchema, githubIdSchema, packArtifact, withVerifiedArtifact } from "./artifact.ts";
 import {
+  authorize,
+  fingerprint,
+  readAuthorization,
+  type Authorization,
+  type BaselineSnapshot,
+} from "./authorization.ts";
+import {
   readBaseline,
+  sameDeployments,
   sameVersions,
+  versionsOf,
   writeBaseline,
   type Baseline,
-  type BaselineQuery,
+  type Versions,
 } from "./baseline.ts";
+import {
+  accountId,
+  readDeployments,
+  workerName,
+  workerSha,
+  type Deployments,
+} from "./cloudflare.ts";
 import {
   MIGRATIONS_DIRECTORY,
   ORIGINS,
   readActiveVersion,
-  readRuntimeSha,
   releaseEnvironmentSchema,
   reportsSha,
   shaSchema,
@@ -70,7 +85,7 @@ function activeVersion(target: Target, env: ReleaseEnvironment): string | undefi
     return readActiveVersion(
       wrangler(
         target.directory,
-        ["deployments", "status", "--json", "--env", env, "--name", workerName(target, env)],
+        ["deployments", "status", "--json", "--env", env, "--name", workerName(target.name, env)],
         true,
       ),
     );
@@ -80,15 +95,11 @@ function activeVersion(target: Target, env: ReleaseEnvironment): string | undefi
   }
 }
 
-function workerName(target: Target, env: ReleaseEnvironment): string {
-  return `sigo-${target.name}${env === "staging" ? "-staging" : ""}`;
-}
-
 function activeVersions(env: ReleaseEnvironment): Partial<Record<TargetName, string>> {
   return Object.fromEntries(TARGETS.map((target) => [target.name, activeVersion(target, env)]));
 }
 
-function completeVersions(env: ReleaseEnvironment): Baseline["versions"] {
+function completeVersions(env: ReleaseEnvironment): Versions {
   const { relay, server, web } = activeVersions(env);
   if (!relay || !server || !web) {
     throw new Error(`Could not identify one active version for each Worker in ${env}`);
@@ -125,40 +136,120 @@ async function waitForSha(url: string, sha: string) {
   );
 }
 
-async function productionBaseline(): Promise<BaselineQuery> {
-  const baseline = await readBaseline();
-  if (baseline.status !== "verified") return baseline;
-  const { record } = baseline;
-  if (!sameVersions(record.versions, activeVersions("production"))) {
-    return { status: "inconsistent", reason: "Production Worker versions differ from the record" };
-  }
+async function probesMatch(env: ReleaseEnvironment, sha: string) {
   const matches = await Promise.all(
-    TARGETS.map((target) =>
-      probeSha(target.probe(ORIGINS.production), record.sha).catch(() => false),
-    ),
+    TARGETS.map((target) => probeSha(target.probe(ORIGINS[env]), sha)),
   );
-  if (!matches.every(Boolean) || !sameVersions(record.versions, activeVersions("production"))) {
-    return {
-      status: "inconsistent",
-      reason: "Could not confirm the recorded version set in production",
-    };
+  return matches.every(Boolean);
+}
+
+async function verifyPublic(env: ReleaseEnvironment, sha: string) {
+  if (!(await probesMatch(env, sha))) {
+    throw new Error(`Public ${env} probes disagree with Worker release metadata`);
   }
-  return baseline;
+}
+
+async function productionSnapshot(
+  token?: string,
+): Promise<{ snapshot: BaselineSnapshot; deployments: Deployments | null }> {
+  const [baseline, deployments] = await Promise.all([
+    readBaseline(token),
+    readDeployments("production", token),
+  ]);
+  const identity = fingerprint({ account: accountId(), record: baseline.revision, deployments });
+  let snapshot: BaselineSnapshot;
+  if (!deployments) {
+    if (baseline.status !== "missing") {
+      throw new Error("Production Workers are absent but a baseline record exists");
+    }
+    const statuses = await Promise.all(
+      TARGETS.map(async (target) => {
+        const response = await requestPublic(target.probe(ORIGINS.production));
+        await response.body?.cancel();
+        return response.status;
+      }),
+    );
+    if (!statuses.every((status) => status === 404)) {
+      throw new Error("Could not confirm empty production from the public origins");
+    }
+    snapshot = { status: "empty", sha: null, token: identity };
+  } else if (
+    baseline.status === "verified" &&
+    sameDeployments(baseline.record.deployments, deployments) &&
+    (await probesMatch("production", baseline.record.sha))
+  ) {
+    snapshot = { status: "verified", sha: baseline.record.sha, token: identity };
+  } else {
+    const sha = await workerReleaseSha("production", versionsOf(deployments), token);
+    await verifyPublic("production", sha);
+    await smoke(ORIGINS.production);
+    snapshot = { status: "reconcile", sha, token: identity };
+  }
+
+  const [recordAfter, deploymentsAfter] = await Promise.all([
+    readBaseline(token),
+    readDeployments("production", token),
+  ]);
+  if (
+    baseline.revision !== recordAfter.revision ||
+    !sameDeployments(deployments, deploymentsAfter)
+  ) {
+    throw new Error("Production changed while its baseline was being observed");
+  }
+  return { snapshot, deployments };
+}
+
+async function requireDeployments(env: ReleaseEnvironment, token?: string): Promise<Deployments> {
+  const deployments = await readDeployments(env, token);
+  if (!deployments) throw new Error(`Could not identify active Worker deployments in ${env}`);
+  return deployments;
 }
 
 async function verifyRelease(
   env: ReleaseEnvironment,
   sha: string,
-  versions = completeVersions(env),
+  deployments: Deployments,
 ): Promise<Baseline> {
   const origins = ORIGINS[env];
   await Promise.all(TARGETS.map((target) => waitForSha(target.probe(origins), sha)));
   await smoke(origins);
-  if (!sameVersions(versions, completeVersions(env))) {
-    throw new Error(`Active Worker versions changed during ${env} verification`);
+  if (!sameDeployments(deployments, await requireDeployments(env))) {
+    throw new Error(`Active Worker deployments changed during ${env} verification`);
   }
   summary(`- ${env} smoke passed`);
-  return { schema: 1, sha, versions };
+  return { schema: 2, sha, deployments };
+}
+
+async function verifyPromotion(
+  env: ReleaseEnvironment,
+  authorization: Authorization,
+  stagedToken?: string,
+): Promise<Deployments | null> {
+  const token = process.env["CLOUDFLARE_RELEASE_READ_TOKEN"];
+  if (!token)
+    throw new Error("A read-only Cloudflare release token is required to recheck production");
+  if (env === "production") {
+    const initial = await requireDeployments("staging", token);
+    await verifyPublic("staging", authorization.plan.candidate);
+    if (
+      stagedToken !== fingerprint({ authorization, deployments: initial }) ||
+      !sameDeployments(initial, await requireDeployments("staging", token))
+    ) {
+      throw new Error("The verified staging deployment changed. Run a fresh release.");
+    }
+  }
+  const { snapshot, deployments } = await productionSnapshot(token);
+  if (fingerprint(snapshot) !== fingerprint(authorization.plan.baseline)) {
+    throw new Error("The production baseline changed. Run a fresh release plan.");
+  }
+  if (env === "production" && snapshot.status === "reconcile" && deployments) {
+    await recordProduction(env, { schema: 2, sha: snapshot.sha, deployments });
+    if (!sameDeployments(deployments, await requireDeployments(env, token))) {
+      throw new Error("Production changed during reconciliation. Run a fresh release plan.");
+    }
+  }
+  summary(`- Production baseline confirmed: ${snapshot.status} at ${snapshot.sha ?? "empty"}`);
+  return deployments;
 }
 
 async function recordProduction(env: ReleaseEnvironment, verified: Baseline) {
@@ -188,7 +279,7 @@ async function restoreWorkers(
         "--env",
         env,
         "--name",
-        workerName(target, env),
+        workerName(target.name, env),
         "--yes",
         "--message",
         message,
@@ -209,12 +300,14 @@ async function restoreWorkers(
     if (!relay || !server || !web || !sameVersions({ relay, server, web }, restored)) {
       throw new Error("Previous Worker version set is unavailable or only partially restored");
     }
-    const sha = rollbackSha(env, restored);
-    await Promise.all(TARGETS.map((target) => waitForSha(target.probe(ORIGINS[env]), sha)));
-    if (!sameVersions(restored, completeVersions(env))) {
+    const sha = await workerReleaseSha(env, restored);
+    const deployments = await requireDeployments(env);
+    if (!sameVersions(restored, versionsOf(deployments))) {
       throw new Error("Active Worker versions changed during restoration verification");
     }
+    const verified = await verifyRelease(env, sha, deployments);
     summary(`- ${env} restoration verified at ${sha}`);
+    await recordProduction(env, verified);
   } catch (error) {
     summary(
       `- ${env} restoration could not be verified: ${error instanceof Error ? error.message : String(error)}`,
@@ -227,11 +320,15 @@ async function deploy(
   sha: string,
   release: string,
   artifact: string,
-  identity: { id: string; digest: string },
+  authorization: Authorization,
+  stagedToken?: string,
 ) {
   const origins = ORIGINS[env];
-  if (env === "production") summary(`- Starting baseline: ${(await productionBaseline()).status}`);
-  const previous = activeVersions(env);
+  const identity = authorization.artifact;
+  const priorStagingVersions = env === "staging" ? activeVersions(env) : {};
+  const production = await verifyPromotion(env, authorization, stagedToken);
+  const previous =
+    env === "production" && production ? versionsOf(production) : priorStagingVersions;
   summary(`## Release ${release} of ${sha} to ${env}`);
   summary(`- Verified artifact ${identity.id} (SHA-256 ${identity.digest})`);
   for (const [name, version] of Object.entries(previous))
@@ -265,7 +362,7 @@ async function deploy(
           "--env",
           env,
           "--name",
-          workerName(target, env),
+          workerName(target.name, env),
           ...vars,
         ],
         false,
@@ -274,9 +371,9 @@ async function deploy(
       await waitForSha(target.probe(origins), sha);
       summary(`- ${target.name} live at ${target.probe(origins)}`);
     }
-    verified = await verifyRelease(env, sha);
-    for (const [target, version] of Object.entries(verified.versions)) {
-      summary(`- ${target} verified version: ${version}`);
+    verified = await verifyRelease(env, sha, await requireDeployments(env));
+    for (const [target, deployment] of Object.entries(verified.deployments)) {
+      summary(`- ${target} verified deployment: ${deployment.id} (version ${deployment.version})`);
     }
   } catch (error) {
     summary(`- FAILED: ${error instanceof Error ? error.message : String(error)}`);
@@ -284,32 +381,21 @@ async function deploy(
     throw error;
   }
   await recordProduction(env, verified);
+  if (env === "staging") {
+    const staged = fingerprint({ authorization, deployments: verified.deployments });
+    setOutput("staged", staged);
+  }
 }
 
-function rollbackSha(env: ReleaseEnvironment, versions: Baseline["versions"]): string {
-  const commits = TARGETS.filter((target) => target.runtimeVars).map((target) =>
-    readRuntimeSha(
-      wrangler(
-        target.directory,
-        [
-          "versions",
-          "view",
-          versions[target.name],
-          "--json",
-          "--env",
-          env,
-          "--name",
-          workerName(target, env),
-        ],
-        true,
-      ),
-    ),
-  );
-  const [sha] = commits;
-  if (!sha || !commits.every((commit) => commit === sha)) {
-    throw new Error("Rolled-back Relay and API versions do not belong to the same release");
+async function workerReleaseSha(env: ReleaseEnvironment, versions: Versions, token?: string) {
+  const [relay, server] = await Promise.all([
+    workerSha(env, "relay", versions.relay, token),
+    workerSha(env, "server", versions.server, token),
+  ]);
+  if (relay !== server) {
+    throw new Error("Active Relay and API Worker versions do not belong to the same release");
   }
-  return sha;
+  return relay;
 }
 
 async function rollback(env: ReleaseEnvironment) {
@@ -324,15 +410,19 @@ async function rollback(env: ReleaseEnvironment) {
         "--env",
         env,
         "--name",
-        workerName(target, env),
+        workerName(target.name, env),
         "--yes",
         "--message",
         "Manual rollback",
       ]);
       summary(`- ${target.name} rolled back to its previous version in ${env}`);
     }
-    const versions = completeVersions(env);
-    verified = await verifyRelease(env, rollbackSha(env, versions), versions);
+    const deployments = await requireDeployments(env);
+    verified = await verifyRelease(
+      env,
+      await workerReleaseSha(env, versionsOf(deployments)),
+      deployments,
+    );
   } catch (error) {
     await restoreWorkers(
       env,
@@ -351,6 +441,12 @@ async function rollback(env: ReleaseEnvironment) {
   }
 }
 
+function setOutput(name: string, value: string) {
+  const file = process.env["GITHUB_OUTPUT"];
+  if (file) appendFileSync(file, `${name}=${value}\n`);
+  else console.log(value);
+}
+
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -363,11 +459,25 @@ async function main() {
       digest: { type: "string" },
       "artifact-id": { type: "string" },
       "build-attempt": { type: "string" },
+      authorization: { type: "string" },
+      staged: { type: "string" },
     },
   });
   const command = positionals[0];
   const path = z.string().min(1);
   switch (command) {
+    case "authorize": {
+      // Inputs come from the release workflow's plan, build, and native job results.
+      const plan: unknown = JSON.parse(process.env["RELEASE_PLAN"] ?? "null");
+      const jobs: unknown = JSON.parse(process.env["RELEASE_CHECK_RESULTS"] ?? "null");
+      const authorization = authorize(plan, jobs, {
+        id: githubIdSchema.parse(values["artifact-id"]),
+        digest: digestSchema.parse(values.digest),
+        attempt: githubIdSchema.parse(values["build-attempt"]),
+      });
+      setOutput("authorization", JSON.stringify(authorization));
+      return;
+    }
     case "pack-artifact": {
       const artifact = await packArtifact(
         resolve(path.parse(values.workspace)),
@@ -392,9 +502,14 @@ async function main() {
       const env = releaseEnvironmentSchema.parse(values.env);
       const id = githubIdSchema.parse(values["artifact-id"]);
       const release = githubIdSchema.parse(values.release);
-      await withVerifiedArtifact(archive, digest, sha, attempt, (directory) =>
-        deploy(env, sha, release, directory, { id, digest }),
-      );
+      await withVerifiedArtifact(archive, digest, sha, attempt, (directory) => {
+        const authorization = readAuthorization(values.authorization, sha, release, {
+          id,
+          digest,
+          attempt,
+        });
+        return deploy(env, sha, release, directory, authorization, values.staged);
+      });
       return;
     }
     case "rollback":
@@ -402,10 +517,12 @@ async function main() {
       return;
     case "baseline":
       if (values.env !== "production") throw new Error("The baseline query is for production");
-      console.log(JSON.stringify(await productionBaseline()));
+      console.log(JSON.stringify((await productionSnapshot()).snapshot));
       return;
     default:
-      throw new Error("usage: cli.ts <pack-artifact|verify-artifact|deploy|rollback|baseline>");
+      throw new Error(
+        "usage: cli.ts <authorize|pack-artifact|verify-artifact|deploy|rollback|baseline>",
+      );
   }
 }
 
