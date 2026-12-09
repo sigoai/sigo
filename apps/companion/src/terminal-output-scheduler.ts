@@ -21,6 +21,10 @@ import {
 //    streams without blocking focused small packets or Relay-budgeted `immediate` items.
 // 3. Strictly preserves order per `mountId`, supporting synchronous flush before `size`/`unmounted`, drop on `unmount`,
 //    and cleanup on `dispose`.
+// 4. Hidden mounts coalesce output for `HIDDEN_FLUSH_MS` (SIGO-524 follow-up C1): a hidden agent's spinner then costs one record per
+//    window instead of one per tick. Showing the mount flushes at once; a full chunk, `immediate` items, and `flushMount` never wait.
+//    Output right after a mount or a size change is not held either: it is the attach snapshot or the program's redraw, which the
+//    client's first-screen and redraw waits time (<= 150 ms) before a switch.
 
 const DEFAULT_BATCH_WINDOW_MS = 1;
 const DEFAULT_BURST_IDLE_MS = 4;
@@ -32,6 +36,10 @@ const INTERACTIVE_BYTES = 4 * 1024;
 const BULK_COMPETING_PACE_MS = 4;
 const INTERACTIVE_YIELD_MS = 16;
 const FOCUSED_BULK_WINDOW_MS = 50;
+/** How long output of a hidden mount may wait so ticks coalesce into one record. */
+export const HIDDEN_FLUSH_MS = 500;
+/** After a mount or size change, hidden output flows unheld this long (attach snapshot, SIGWINCH redraw). */
+export const HIDDEN_SETTLE_MS = 1000;
 
 export interface OutputSchedulerOptions {
   send(bytes: Uint8Array): number;
@@ -62,6 +70,10 @@ export class TerminalOutputScheduler {
   readonly #queues = new Map<number, MountQueue>();
   /** Underlying terminal key for each registered mount (duplicate mounts of the same terminal in background Spaces do not throttle each other). */
   readonly #knownMounts = new Map<number, string>();
+  /** Mounts whose pane is hidden on the client. */
+  readonly #hidden = new Set<number>();
+  /** Hidden mounts whose output flows unheld until this time (Date.now). */
+  readonly #unheldUntil = new Map<number, number>();
   #focusedMountId: number | undefined;
   #focusedLastBulkAt = Number.NEGATIVE_INFINITY;
   #pendingBytes = 0;
@@ -104,6 +116,22 @@ export class TerminalOutputScheduler {
     if (queue.bytes > 0) this.#pump(false);
   }
 
+  /** The client's pane for this mount was hidden or shown; showing it sends held output at once. */
+  setHidden(mountId: number, hidden: boolean): void {
+    if (hidden) {
+      this.#hidden.add(mountId);
+      return;
+    }
+    this.#unheldUntil.delete(mountId);
+    if (!this.#hidden.delete(mountId)) return;
+    this.flushMount(mountId);
+  }
+
+  /** The stream (re)started or the PTY changed size: the following snapshot or redraw is not held (see HIDDEN_SETTLE_MS). */
+  settle(mountId: number): void {
+    if (this.#hidden.has(mountId)) this.#unheldUntil.set(mountId, Date.now() + HIDDEN_SETTLE_MS);
+  }
+
   clearFocus(mountId: number): void {
     if (this.#focusedMountId === mountId) this.#focusedMountId = undefined;
   }
@@ -123,6 +151,7 @@ export class TerminalOutputScheduler {
   ): Promise<void> | undefined {
     if (this.#disposed || signal.aborted || data.byteLength === 0) return undefined;
     const queue = this.#queueOf(mountId);
+    if (queue.bytes === 0) queue.queuedAt = Date.now();
     queue.chunks.push(data);
     queue.bytes += data.byteLength;
     if (options?.immediate) queue.immediate = true;
@@ -147,6 +176,8 @@ export class TerminalOutputScheduler {
   /** Client explicitly unmounted: discard unsent buffered output for this mount and clear focus. */
   dropMount(mountId: number): void {
     this.#knownMounts.delete(mountId);
+    this.#hidden.delete(mountId);
+    this.#unheldUntil.delete(mountId);
     this.clearFocus(mountId);
     const queue = this.#queues.get(mountId);
     if (!queue) return;
@@ -163,6 +194,8 @@ export class TerminalOutputScheduler {
     for (const queue of this.#queues.values()) clearMountQueue(queue, this.#mountQueueLimitBytes);
     this.#queues.clear();
     this.#knownMounts.clear();
+    this.#hidden.clear();
+    this.#unheldUntil.clear();
     this.#focusedMountId = undefined;
   }
 
@@ -233,11 +266,35 @@ export class TerminalOutputScheduler {
     return focusedKey !== undefined && focusedKey === this.#knownMounts.get(mountId);
   }
 
-  #partitionQueues(now: number): { priority: MountQueue[]; normal: MountQueue[] } {
+  /** Milliseconds a hidden mount's queue still coalesces, or undefined when it may be sent now. */
+  #holdFor(queue: MountQueue, now: number): number | undefined {
+    if (!this.#hidden.has(queue.mountId) || queue.immediate || queue.interactivePending)
+      return undefined;
+    if (queue.bytes >= this.#maxChunkBytes) return undefined;
+    const unheldUntil = this.#unheldUntil.get(queue.mountId);
+    if (unheldUntil !== undefined) {
+      if (now < unheldUntil) return undefined;
+      this.#unheldUntil.delete(queue.mountId);
+    }
+    const left = queue.queuedAt + HIDDEN_FLUSH_MS - now;
+    return left > 0 ? left : undefined;
+  }
+
+  #partitionQueues(now: number): {
+    priority: MountQueue[];
+    normal: MountQueue[];
+    heldMs: number | undefined;
+  } {
     const nonEmpty: MountQueue[] = [];
     let hasBulkBacklog = false;
+    let heldMs: number | undefined;
     for (const queue of this.#queues.values()) {
       if (queue.bytes === 0) continue;
+      const hold = this.#holdFor(queue, now);
+      if (hold !== undefined) {
+        heldMs = minDelay(heldMs, hold);
+        continue;
+      }
       nonEmpty.push(queue);
       if (queue.bytes >= this.#maxChunkBytes && queue.mountId !== this.#focusedMountId)
         hasBulkBacklog = true;
@@ -253,7 +310,7 @@ export class TerminalOutputScheduler {
           now - queue.lastFlushAt >= this.#burstIdleMs);
       (isPriority ? priority : normal).push(queue);
     }
-    return { priority, normal };
+    return { priority, normal, heldMs };
   }
 
   /** Dequeue focused and small-packet mounts first; small packets bypass bulk watermarks and micro-batch independently of bulk backpressure. */
@@ -359,11 +416,18 @@ export class TerminalOutputScheduler {
     let blockedByWater = false;
     let bypassDelayMs: number | undefined;
     let waterDelayMs: number | undefined;
+    let heldMs: number | undefined;
 
     while (!this.#disposed) {
       const now = Date.now();
-      const { priority, normal } = this.#partitionQueues(now);
-      if (priority.length === 0 && normal.length === 0) return this.#clearTimer();
+      const partition = this.#partitionQueues(now);
+      const { priority, normal } = partition;
+      heldMs = partition.heldMs;
+      if (priority.length === 0 && normal.length === 0) {
+        this.#clearTimer();
+        if (heldMs !== undefined) this.#armTimer(heldMs);
+        return;
+      }
       const prioWait = this.#pumpPriority(priority, now, timerFired);
       if (!prioWait) continue;
       ({ blockedByWater, bypassDelayMs, waterDelayMs } = prioWait);
@@ -379,7 +443,10 @@ export class TerminalOutputScheduler {
     if (this.#disposed) return;
     if (blockedByWater) this.#waitDrain();
     // Even when normal bulk is blocked by watermarks, keep the timer armed if a focused small packet is in the micro-batch window so `drained()` cannot starve it.
-    const timerDelay = blockedByWater ? bypassDelayMs : minDelay(bypassDelayMs, waterDelayMs);
+    const timerDelay = minDelay(
+      blockedByWater ? bypassDelayMs : minDelay(bypassDelayMs, waterDelayMs),
+      heldMs,
+    );
     if (timerDelay !== undefined) this.#armTimer(timerDelay);
     else this.#clearTimerIfEmpty();
   }

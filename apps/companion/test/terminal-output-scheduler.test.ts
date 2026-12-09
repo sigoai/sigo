@@ -5,7 +5,11 @@ import {
 } from "@sigo/terminals/contract";
 import { describe, expect, test, vi } from "vitest";
 
-import { TerminalOutputScheduler } from "../src/terminal-output-scheduler.ts";
+import {
+  HIDDEN_FLUSH_MS,
+  HIDDEN_SETTLE_MS,
+  TerminalOutputScheduler,
+} from "../src/terminal-output-scheduler.ts";
 
 const CHUNK = 64 * 1024;
 const HIGH_WATER = 1024 * 1024;
@@ -250,6 +254,120 @@ describe("TerminalOutputScheduler 边界与公平性（SIGO-323）", () => {
       h.scheduler.markInteractive(3, false);
       expect(h.scheduler.push(3, Uint8Array.of(0x79), controller.signal)).toBeUndefined();
       expect(h.outputHex(3)).toBe("79");
+      h.scheduler.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+// Hidden mounts (SIGO-524 follow-up C1): a hidden agent's 10 Hz spinner title costs one record per tick across Companion, the
+// renderer channel worker, and the parser worker. Hidden output coalesces for HIDDEN_FLUSH_MS and flushes at once when shown.
+describe("TerminalOutputScheduler hidden mounts", () => {
+  const spinner = (index: number) => Uint8Array.of(0x1b, 0x5d, 0x30, 0x3b, 0x61 + index, 0x07);
+
+  test("coalesces hidden output into one record per window, byte-exact and in order", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const h = createHarness();
+      const controller = new AbortController();
+      h.scheduler.registerMount(1, "agent");
+      h.scheduler.registerMount(2, "foreground");
+      h.scheduler.setHidden(1, true);
+      for (let tick = 0; tick < 4; tick += 1) {
+        h.scheduler.push(1, spinner(tick), controller.signal);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(h.outputBytes(1)).toBe(0);
+      await vi.advanceTimersByTimeAsync(HIDDEN_FLUSH_MS);
+      const outputs = h.records.filter((record) => record.kind === "output");
+      expect(outputs).toHaveLength(1);
+      expect(h.outputHex(1)).toBe(
+        Buffer.concat([0, 1, 2, 3].map((tick) => Buffer.from(spinner(tick)))).toString("hex"),
+      );
+      h.scheduler.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("does not hold visible output while a hidden mount coalesces", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const h = createHarness();
+      const controller = new AbortController();
+      h.scheduler.registerMount(1, "agent");
+      h.scheduler.registerMount(2, "foreground");
+      h.scheduler.setHidden(1, true);
+      h.scheduler.push(1, spinner(0), controller.signal);
+      h.scheduler.push(2, Uint8Array.of(0x78), controller.signal);
+      await vi.advanceTimersByTimeAsync(5);
+      expect(h.outputHex(2)).toBe("78");
+      expect(h.outputBytes(1)).toBe(0);
+      h.scheduler.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("flushes held output as soon as the mount is shown", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const h = createHarness();
+      const controller = new AbortController();
+      h.scheduler.registerMount(1, "agent");
+      h.scheduler.setHidden(1, true);
+      h.scheduler.push(1, spinner(0), controller.signal);
+      h.scheduler.push(1, spinner(1), controller.signal);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(h.outputBytes(1)).toBe(0);
+      h.scheduler.setHidden(1, false);
+      expect(h.outputBytes(1)).toBe(12);
+      // Shown again: later output flushes on the normal micro-batch window.
+      h.scheduler.push(1, spinner(2), controller.signal);
+      await vi.advanceTimersByTimeAsync(5);
+      expect(h.outputBytes(1)).toBe(18);
+      h.scheduler.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("sends a hidden backlog of a full chunk without waiting for the window", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const h = createHarness();
+      const controller = new AbortController();
+      h.scheduler.registerMount(1, "agent");
+      h.scheduler.setHidden(1, true);
+      h.scheduler.push(1, new Uint8Array(CHUNK).fill(0x41), controller.signal);
+      await vi.advanceTimersByTimeAsync(5);
+      expect(h.outputBytes(1)).toBe(CHUNK);
+      h.scheduler.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("TerminalOutputScheduler hidden mounts after a size change", () => {
+  test("does not hold the redraw that follows a size change, then coalesces again", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const h = createHarness();
+      const controller = new AbortController();
+      h.scheduler.registerMount(1, "agent");
+      h.scheduler.setHidden(1, true);
+      h.scheduler.settle(1);
+      h.scheduler.push(1, Uint8Array.of(0x61), controller.signal);
+      await vi.advanceTimersByTimeAsync(5);
+      expect(h.outputHex(1)).toBe("61");
+      await vi.advanceTimersByTimeAsync(HIDDEN_SETTLE_MS);
+      h.scheduler.push(1, Uint8Array.of(0x62), controller.signal);
+      await vi.advanceTimersByTimeAsync(5);
+      expect(h.outputHex(1)).toBe("61");
+      await vi.advanceTimersByTimeAsync(HIDDEN_FLUSH_MS);
+      expect(h.outputHex(1)).toBe("6162");
       h.scheduler.dispose();
     } finally {
       vi.useRealTimers();

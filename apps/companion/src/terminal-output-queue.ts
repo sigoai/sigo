@@ -16,6 +16,8 @@ export interface MountQueue {
   interactivePending: boolean;
   /** Explicitly requires immediate delivery (e.g., Relay budget rate-limiting mode). */
   immediate: boolean;
+  /** When the oldest queued byte arrived (ms, Date.now); hidden mounts coalesce from here (SIGO-524 follow-up C1). */
+  queuedAt: number;
   readonly waiters: Waiter[];
 }
 
@@ -28,6 +30,7 @@ export function createMountQueue(mountId: number, interactivePending: boolean): 
     lastFlushAt: Number.NEGATIVE_INFINITY,
     interactivePending,
     immediate: false,
+    queuedAt: 0,
     waiters: [],
   };
 }

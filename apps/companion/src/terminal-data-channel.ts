@@ -513,6 +513,10 @@ class DataChannel implements OpenChannel {
       id,
       `${reference.environmentId}\0${reference.coreId}\0${reference.address}`,
     );
+    if (!visible) {
+      this.#outputScheduler.setHidden(id, true);
+      this.#outputScheduler.settle(id);
+    }
     void this.#run(mount);
   }
 
@@ -558,6 +562,7 @@ class DataChannel implements OpenChannel {
         if (event.kind === "resize") {
           // Flush buffered output for this mount before size change so relative order between `size` and `output` is preserved.
           this.#outputScheduler.flushMount(mount.id);
+          this.#outputScheduler.settle(mount.id);
           this.#send({ kind: "size", mountId: mount.id, cols: event.cols, rows: event.rows });
         } else {
           const wait = this.#output(mount.id, event.data, signal);
@@ -620,6 +625,7 @@ class DataChannel implements OpenChannel {
     if (mount.visible === visible) return;
     mount.visible = visible;
     if (!visible) this.#outputScheduler.clearFocus(mount.id);
+    this.#outputScheduler.setHidden(mount.id, !visible);
     if (mount.streamId)
       this.#options.terminalControl.setVisibility(
         this.#access.controlScopeId,
