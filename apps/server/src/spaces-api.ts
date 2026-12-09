@@ -5,12 +5,7 @@ import {
   type AccountServiceConfig,
   type RateLimitRule,
 } from "@sigo/accounts/server";
-import {
-  alwaysAllowSpaceEntitlement,
-  denySpaceEntitlement,
-  handleSpacesRequest,
-  type SpaceEntitlement,
-} from "@sigo/spaces/server";
+import { handleSpacesRequest, type SpaceEntitlement } from "@sigo/spaces/server";
 
 import type { Database } from "./database.ts";
 
@@ -20,14 +15,6 @@ import type { Database } from "./database.ts";
 export const SPACES_RATE_LIMIT: RateLimitRule = { bucket: "spaces", max: 120, windowSeconds: 60 };
 
 const PREFLIGHT = { methods: "GET, POST, PUT, DELETE", headers: "Authorization, Content-Type" };
-
-/**
- * `SIGO_SPACE_ENTITLEMENT=deny` is a test-only switch that refuses every Space write with `ENTITLEMENT_REQUIRED`.
- * Any other value (or none) uses the always-allow entitlement the official Service and self-hosting ship today.
- */
-export function readSpaceEntitlement(value: string | undefined): SpaceEntitlement {
-  return value === "deny" ? denySpaceEntitlement : alwaysAllowSpaceEntitlement;
-}
 
 export async function handleSpacesApi(
   request: Request,

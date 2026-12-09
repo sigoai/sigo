@@ -9,8 +9,3 @@ export interface SpaceEntitlement {
 export const alwaysAllowSpaceEntitlement: SpaceEntitlement = {
   allowsWrites: () => Promise.resolve(true),
 };
-
-/** Test-only implementation that refuses every write, to exercise `ENTITLEMENT_REQUIRED`. */
-export const denySpaceEntitlement: SpaceEntitlement = {
-  allowsWrites: () => Promise.resolve(false),
-};

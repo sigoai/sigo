@@ -7,7 +7,7 @@
     "./api": "./src/api.ts"
   },
   "scripts": {
-    "build": "wrangler deploy --env '' --dry-run --outdir dist",
+    "build": "wrangler deploy --env '' --dry-run --outdir dist && wrangler deploy --env '' --dry-run --outdir dist/test test/workers/space-entitlement-denied.ts",
     "types:check": "tsc --noEmit && tsc -p tsconfig.test.json",
     "db:generate": "drizzle-kit generate",
     "db:check": "node scripts/check-migrations.mjs",

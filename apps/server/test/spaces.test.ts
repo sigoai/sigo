@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
-import { startService, type TestService } from "./service.ts";
+import { startService, type ServiceOptions, type TestService } from "./service.ts";
 
 // Space API (ADR-0043, ADR-0044) through the built API Worker on miniflare D1 with committed migrations.
 // Members and rows the API cannot create yet are seeded directly in D1.
@@ -57,8 +57,8 @@ describe("Space API: create, list, get", () => {
     service = undefined;
   });
 
-  async function start(bindings?: Record<string, string>) {
-    service = await startService(bindings ? { bindings } : {});
+  async function start(options: ServiceOptions = {}) {
+    service = await startService(options);
     return service;
   }
 
@@ -242,12 +242,19 @@ describe("Space API: create, list, get", () => {
   });
 
   test("a denying entitlement refuses writes with ENTITLEMENT_REQUIRED", async () => {
-    const svc = await start({ SIGO_SPACE_ENTITLEMENT: "deny" });
+    const svc = await start({ spaceEntitlement: "deny" });
     const owner = await createTestAccount(await svc.d1());
     const response = await createSpace(svc, owner, { name: "Pay", key: "PAY", color: "tile-1" });
     assert.equal(response.status, 402);
     assert.equal(await errorCode(response), "ENTITLEMENT_REQUIRED");
     assert.deepEqual(await list(svc, owner), []);
+  });
+
+  test("no binding can switch the production Worker to a denying entitlement", async () => {
+    const svc = await start({ bindings: { SIGO_SPACE_ENTITLEMENT: "deny" } });
+    const owner = await createTestAccount(await svc.d1());
+    const response = await createSpace(svc, owner, { name: "Pay", key: "PAY", color: "tile-1" });
+    assert.equal(response.status, 201);
   });
 
   test("calls without a session are unauthorized and preflight allows the Web origin", async () => {
@@ -276,8 +283,8 @@ describe("Space API: update", () => {
     service = undefined;
   });
 
-  async function start(bindings?: Record<string, string>) {
-    service = await startService(bindings ? { bindings } : {});
+  async function start(options: ServiceOptions = {}) {
+    service = await startService(options);
     return service;
   }
 
@@ -504,7 +511,7 @@ describe("Space API: update", () => {
       assert.equal(response.status, 400, JSON.stringify(body));
     }
 
-    const denied = await startService({ bindings: { SIGO_SPACE_ENTITLEMENT: "deny" } });
+    const denied = await startService({ spaceEntitlement: "deny" });
     try {
       const d1 = await denied.d1();
       const deniedOwner = await createTestAccount(d1);

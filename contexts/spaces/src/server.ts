@@ -1,6 +1,5 @@
 export {
   alwaysAllowSpaceEntitlement,
-  denySpaceEntitlement,
   type SpaceEntitlement,
 } from "./application/space-entitlement.ts";
 export {

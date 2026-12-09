@@ -36,7 +36,12 @@ import { sweepLiveActivities } from "@sigo/notifications/gateway";
 import { ENVIRONMENT_LINK_STATUS_PATH, readBootstrapGrantPath } from "@sigo/relay/contract";
 import { readEnvironmentQuota, unlinkAccountEnvironments } from "@sigo/relay/server";
 import { isSpacesPath } from "@sigo/spaces/contract";
-import { purgeAccountSpaces, purgeExpiredSpaces } from "@sigo/spaces/server";
+import {
+  alwaysAllowSpaceEntitlement,
+  purgeAccountSpaces,
+  purgeExpiredSpaces,
+  type SpaceEntitlement,
+} from "@sigo/spaces/server";
 
 import { forgetAccountServiceState } from "./account-cleanup.ts";
 import { handleEnvironmentLinkStatus } from "./account-environments.ts";
@@ -66,7 +71,7 @@ import {
 } from "./push-gateway.ts";
 import type { RelayControlPort } from "./relay-control.ts";
 import { versionResponse, withResourcePolicy } from "./responses.ts";
-import { handleSpacesApi, readSpaceEntitlement } from "./spaces-api.ts";
+import { handleSpacesApi } from "./spaces-api.ts";
 import {
   handleEnvironmentWebhookMailbox,
   handleOAuthCallback,
@@ -103,10 +108,14 @@ export interface ApiEnv extends ApnsBindings {
   EXPO_ACCESS_TOKEN?: string;
   // Server-side billing/admin secret required to call `PUT /v1/cloud/plan` (fails closed with 403 when unset).
   SIGO_CLOUD_ADMIN_SECRET?: string;
-  /** Test-only: `deny` refuses every Space write with `ENTITLEMENT_REQUIRED`; unset means always allow. */
-  SIGO_SPACE_ENTITLEMENT?: string;
   SIGO_RELEASE_SHA?: string;
   SIGO_RELEASE?: string;
+}
+
+/** Ports the Worker entry injects; production entries pass none and get the defaults. */
+export interface ApiOptions {
+  /** Space write entitlement (ADR-0043); the official Service and self-hosting always allow until subscriptions exist. */
+  spaceEntitlement?: SpaceEntitlement;
 }
 
 interface ApiContext {
@@ -117,6 +126,7 @@ interface ApiContext {
   cloud: CloudApiDeps;
   accounts: AccountService | undefined;
   config: AccountServiceConfig | undefined;
+  spaceEntitlement: SpaceEntitlement;
 }
 
 /** Same IP exceeded quota: 429, while still allowing Web to read the error code. */
@@ -138,7 +148,7 @@ async function rateLimited(
 
 /** Account, Environment link, and BootstrapGrant routes plus the Account-session-only routes. */
 async function routeAccount(
-  { request, url, env, db, cloud, accounts, config }: ApiContext,
+  { request, url, env, db, cloud, accounts, config, spaceEntitlement }: ApiContext,
   relay: RelayControlPort,
 ): Promise<Response | undefined> {
   if (!accounts || !config) return;
@@ -160,7 +170,7 @@ async function routeAccount(
       db,
       accounts,
       config,
-      entitlement: readSpaceEntitlement(env.SIGO_SPACE_ENTITLEMENT),
+      entitlement: spaceEntitlement,
     });
   }
   const installation = readLiveActivityInstallationPath(url.pathname);
@@ -250,7 +260,12 @@ function routePush({ request, url, env, db, accounts }: ApiContext): Promise<Res
   }
 }
 
-async function route(request: Request, env: ApiEnv, relay: RelayControlPort): Promise<Response> {
+async function route(
+  request: Request,
+  env: ApiEnv,
+  relay: RelayControlPort,
+  options: ApiOptions,
+): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/version") return versionResponse("sigo-server", env);
 
@@ -282,7 +297,16 @@ async function route(request: Request, env: ApiEnv, relay: RelayControlPort): Pr
         },
       })
     : undefined;
-  const context: ApiContext = { request, url, env, db, cloud, accounts, config };
+  const context: ApiContext = {
+    request,
+    url,
+    env,
+    db,
+    cloud,
+    accounts,
+    config,
+    spaceEntitlement: options.spaceEntitlement ?? alwaysAllowSpaceEntitlement,
+  };
   return (
     (await routeAccount(context, relay)) ??
     (await routeEnvironmentSigned(context)) ??
@@ -294,13 +318,15 @@ async function route(request: Request, env: ApiEnv, relay: RelayControlPort): Pr
 /**
  * Public API entry (ADR-0040): every HTTP route of the Service except the Relay WebSockets and Live Preview.
  * `relay` is the private `RelayControl` binding in the official deployment and an in-process object in the self-host Worker.
+ * `options` swaps injected ports; only test Worker entries (`apps/server/test/workers/`) pass any.
  */
 export async function handleApiRequest(
   request: Request,
   env: ApiEnv,
   relay: RelayControlPort,
+  options: ApiOptions = {},
 ): Promise<Response> {
-  return withResourcePolicy(await route(request, env, relay));
+  return withResourcePolicy(await route(request, env, relay, options));
 }
 
 /**

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
-import { startService, type TestService } from "./service.ts";
+import { startService, type ServiceOptions, type TestService } from "./service.ts";
 
 // Deleting and restoring Spaces (ADR-0043) through the built API Worker on miniflare D1. There are no fake timers:
 // tests move a deletion into the past by backdating `deleted_at` in D1, like the Live Activity sweep tests.
@@ -45,8 +45,8 @@ describe("Space API: delete, listDeleted, restore", () => {
     service = undefined;
   });
 
-  async function start(bindings?: Record<string, string>) {
-    service = await startService(bindings ? { bindings } : {});
+  async function start(options: ServiceOptions = {}) {
+    service = await startService(options);
     return service;
   }
 
@@ -301,7 +301,7 @@ describe("Space API: delete, listDeleted, restore", () => {
   });
 
   test("a denying entitlement refuses delete and restore with ENTITLEMENT_REQUIRED", async () => {
-    const svc = await start({ SIGO_SPACE_ENTITLEMENT: "deny" });
+    const svc = await start({ spaceEntitlement: "deny" });
     const d1 = await svc.d1();
     const owner = await createTestAccount(d1);
     const now = Date.now();
