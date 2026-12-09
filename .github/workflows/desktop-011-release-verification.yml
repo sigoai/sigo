@@ -1,0 +1,63 @@
+name: Verify Linux release artifacts for Desktop 0.1.1
+on:
+  push:
+    branches: [chore/desktop-011-release-verification]
+    paths: [.github/workflows/desktop-011-release-verification.yml]
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+  attestations: write
+  artifact-metadata: write
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BUILD_RUN: "48283904075"
+      RELEASE_TAG: desktop-v0.1.1
+      RELEASE_COMMIT: c79f0e19db3bdf1565d062a8f357392e59f4f9e7
+    steps:
+      - name: Verify the tagged workflow and installer jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" = "$RELEASE_COMMIT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --arg ref "$RELEASE_TAG" --arg sha "$RELEASE_COMMIT" '
+              .path == ".github/workflows/desktop-package.yml" and .event == "push"
+              and .head_branch == $ref and .head_sha == $sha
+            ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/jobs?filter=latest&per_page=100" > build-jobs.json
+          jq -e '
+            ([.jobs[] | select(.name | startswith("package ("))]
+              | length == 5 and all(.[]; .conclusion == "success")) and
+            any(.jobs[]; .name == "release-tag" and .conclusion == "success") and
+            any(.jobs[]; .name == "verify-intel-mac" and .conclusion == "success")
+          ' build-jobs.json >/dev/null
+          jq --arg repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --arg run "$BUILD_RUN" --arg tag "$RELEASE_TAG" --arg commit "$RELEASE_COMMIT" '
+              {
+                source: {repository: $repository, tag: $tag, commit: $commit},
+                buildRun: ($repository + "/actions/runs/" + $run),
+                verification: [.jobs[]
+                  | select((.name | startswith("package (linux,")) and .conclusion == "success")
+                  | {name, evidence: .html_url}]
+              }
+            ' build-jobs.json > release-verification.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48283904075
+          pattern: desktop-installer-linux-*
+          merge-multiple: true
+          path: installers
+      - name: Sign the recovery verification for the two Linux AppImages
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: |
+            installers/Sigo-0.1.1-linux-x64.AppImage
+            installers/Sigo-0.1.1-linux-arm64.AppImage
+          predicate-type: https://sigo.sh/attestations/desktop-release-verification/v1
+          predicate-path: release-verification.json
