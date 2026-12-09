@@ -2,3 +2,6 @@
 if (typeof document !== "undefined") {
   await import("./setup.ts");
 }
+
+// oxlint-disable-next-line unicorn/require-module-specifiers -- TypeScript needs a module marker for top-level await.
+export {};
