@@ -313,7 +313,10 @@ jobs:
 
   attest-linux:
     needs: [plan, package]
-    if: github.event_name == 'push' && needs.plan.outputs.has-linux == 'true'
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          needs.plan.result == 'success' && needs.package.result == 'success' &&
+          needs.plan.outputs.has-linux == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
