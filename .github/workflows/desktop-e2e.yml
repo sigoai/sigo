@@ -4,6 +4,10 @@ name: Desktop E2E
 on:
   workflow_call:
     inputs:
+      coverage:
+        description: Discovery digests when called by the CI workflow.
+        type: string
+        default: ""
       force:
         description: Execute Turbo tasks without restoring cached results.
         type: boolean
@@ -18,6 +22,7 @@ on:
 permissions:
   contents: read
 env:
+  CI_TEST_COVERAGE: ${{ inputs.coverage }}
   TURBO_FORCE: ${{ inputs.force }}
   TURBO_API: ${{ secrets.TURBO_TOKEN != '' && 'https://turbo-cache.sigo.sh' || '' }}
   TURBO_TEAM: sigo
@@ -37,7 +42,7 @@ jobs:
       # Pre-install Electron runtime so first path resolution does not interleave download logs.
       - run: pnpm --filter @sigo/desktop exec install-electron
       - run: pnpm build:test
-      - run: xvfb-run -a pnpm test:e2e --project=desktop desktop --grep-invert @package
+      - run: xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-fixture
         env:
           SIGO_TEST_DESKTOP: "1"
       - name: Install isolated herdr-core for real PTY regressions
@@ -45,18 +50,14 @@ jobs:
       - name: Verify local and trusted-relay web image paste
         run: |
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-image-paste-web.json"
-          pnpm test:e2e --project=web --workers=1 --forbid-only --reporter=line,json \
-            terminal-clipboard.spec.ts relay-image-paste.spec.ts \
-            --grep @image-paste-web
+          node tooling/check/run-ci-test-suite.mjs desktop-web-paste
           jq -e '.stats | .skipped == 0 and .expected == 3' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - name: Verify desktop native key and menu image paste
         env:
           SIGO_TEST_DESKTOP: "1"
         run: |
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-image-paste-desktop.json"
-          xvfb-run -a pnpm test:e2e --project=desktop --forbid-only --reporter=line,json \
-            desktop-terminal-paste-key.spec.ts terminal-clipboard.spec.ts \
-            --grep @image-paste-desktop
+          xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-native-paste
           jq -e '.stats | .skipped == 0 and .expected == 3' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - name: Verify full-window switch continuity with real PTY
         env:
@@ -64,7 +65,7 @@ jobs:
           SIGO_EVIDENCE_DIR: test-results/desktop-switch-evidence
         run: |
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-desktop-switch.json"
-          xvfb-run -a pnpm test:desktop:switch --grep-invert @switch-control --forbid-only --reporter=line,json
+          xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-switch
           jq -e '.stats | if .skipped == 0 and .expected > 0 then . else error("Desktop switch tests did not run or had skipped tests") end' \
             "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - name: Verify real PTY resize composited frames
@@ -72,7 +73,7 @@ jobs:
           SIGO_TEST_DESKTOP: "1"
         run: |
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-desktop-resize.json"
-          xvfb-run -a pnpm test:e2e --project=desktop desktop-terminal-resize.spec.ts --forbid-only --reporter=line,json
+          xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-resize
           jq -e '.stats | .skipped == 0 and .expected == 1' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - if: inputs.release-wasm
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

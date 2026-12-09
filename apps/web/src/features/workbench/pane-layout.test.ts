@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { LayoutNode } from "@sigo/layout/contract";
 import { describe, expect, it } from "vitest";
 

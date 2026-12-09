@@ -10,7 +10,18 @@ import { test } from "vitest";
 
 import { isDocsOnly, planCi } from "./ci-scope.mjs";
 
-const requiredJobs = ["static", "types", "rust", "test", "mobile-bundle", "gallery-linux"];
+const requiredJobs = [
+  "static",
+  "types",
+  "rust",
+  "test",
+  "test-discovery",
+  "test-web",
+  "test-integration",
+  "test-browser",
+  "mobile-bundle",
+  "gallery-linux",
+];
 const planner = fileURLToPath(new URL("./ci-scope.mjs", import.meta.url));
 
 test("uses the existing push base even without a fetchable origin", () => {
@@ -43,7 +54,10 @@ test("uses the existing push base even without a fetchable origin", () => {
       encoding: "utf8",
       env: { ...process.env, EVENT: "push", BEFORE: before, PR_LABELS: "null", GITHUB_OUTPUT: "" },
     });
-    assert.equal(output, 'jobs=["static"]\nforce=false\ndocs-only=true\n');
+    assert.equal(
+      output,
+      'jobs=["static"]\nforce=false\ndocs-only=true\ntest-web-shards=[1]\ne2e-shards=[1,2,3]\ne2e-real-core-shards=[1,2,3,4,5]\n',
+    );
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

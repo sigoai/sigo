@@ -25,7 +25,7 @@ Render missing board PNGs with `pnpm design:render <Board>`. Note that only `enu
 ## 2. Gallery Regression & Axe
 
 ```sh
-pnpm exec playwright test --config tooling/tests/playwright.config.ts tooling/tests/gallery.spec.ts
+pnpm exec playwright test --config tooling/tests/playwright-gallery.config.ts tooling/tests/gallery.spec.ts
 ```
 
 - Must be green before continuing. Inspect `test-results/*-diff.png` on failure: if every change is intentional, update baselines (both macOS and Linux) per `design-system`; otherwise fix the regression.

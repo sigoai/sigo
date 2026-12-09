@@ -75,7 +75,7 @@ test("retains the baseline's reverse dependency after a workspace edge is remove
       "@sigo/server": ["apps/server/package.json", "packages/state/src/index.ts"],
       "@sigo/state": ["packages/state/src/index.ts"],
     },
-    jobs: ["static", "types", "test", "e2e", "desktop"],
+    jobs: ["static", "types", "test", "test-discovery", "test-integration", "e2e", "desktop"],
   });
 });
 
@@ -106,6 +106,10 @@ test("reports failures outside the plan when the full matrix executed", () => {
     types: { result: "success" },
     rust: { result: "success" },
     test: { result: "success" },
+    "test-discovery": { result: "success" },
+    "test-web": { result: "success" },
+    "test-integration": { result: "success" },
+    "test-browser": { result: "success" },
     "mobile-bundle": { result: "success" },
     "gallery-linux": { result: "success" },
     e2e: { result: "success" },
@@ -124,7 +128,11 @@ test("reports failures outside the plan when the full matrix executed", () => {
     },
   });
   expect(JSON.parse(output)).toMatchObject({
-    plan: { base, candidate, jobs: ["static", "types", "test", "desktop"] },
+    plan: {
+      base,
+      candidate,
+      jobs: ["static", "types", "test", "test-discovery", "test-integration", "desktop"],
+    },
     comparison: {
       fullMatrix: true,
       selectedFailures: ["desktop"],
@@ -140,35 +148,54 @@ test.each([
     "apps/web",
     "@sigo/web",
     "src/settings.ts",
-    ["static", "types", "test", "gallery-linux", "e2e", "desktop"],
+    [
+      "static",
+      "types",
+      "test",
+      "test-discovery",
+      "test-web",
+      "test-integration",
+      "gallery-linux",
+      "e2e",
+      "desktop",
+    ],
   ],
   [
     "Server",
     "apps/server",
     "@sigo/server",
     "src/routes.ts",
-    ["static", "types", "test", "e2e", "desktop"],
+    ["static", "types", "test", "test-discovery", "test-integration", "e2e", "desktop"],
   ],
   [
     "Terminal",
     "packages/terminal-renderer",
     "@sigo/terminal-renderer",
     "src/frame-budget.test.ts",
-    ["static", "types", "rust", "test", "renderer-gpu", "e2e-real-core"],
+    [
+      "static",
+      "types",
+      "rust",
+      "test",
+      "test-discovery",
+      "test-browser",
+      "renderer-gpu",
+      "e2e-real-core",
+    ],
   ],
   [
     "Desktop",
     "apps/desktop",
     "@sigo/desktop",
     "src/clipboard-image.ts",
-    ["static", "types", "test", "desktop"],
+    ["static", "types", "test", "test-discovery", "test-integration", "desktop"],
   ],
   [
     "Mobile",
     "apps/mobile",
     "@sigo/mobile",
     "index.js",
-    ["static", "types", "test", "mobile-bundle"],
+    ["static", "types", "test", "test-discovery", "mobile-bundle"],
   ],
 ])("selects the expected checks for %s changes", (_, workspace, name, path, jobs) => {
   const repo = repository();
@@ -227,6 +254,10 @@ const matrix = [
   "types",
   "rust",
   "test",
+  "test-discovery",
+  "test-web",
+  "test-integration",
+  "test-browser",
   "mobile-bundle",
   "gallery-linux",
   "e2e",
@@ -302,7 +333,17 @@ test("compares the tested PR merge tree with its target base", () => {
     plan: { base, candidate, files: ["apps/web/src/copy.ts"] },
     comparison: {
       fullMatrix: false,
-      selectedWithoutResult: ["static", "types", "test", "gallery-linux", "e2e", "desktop"],
+      selectedWithoutResult: [
+        "static",
+        "types",
+        "test",
+        "test-discovery",
+        "test-web",
+        "test-integration",
+        "gallery-linux",
+        "e2e",
+        "desktop",
+      ],
     },
   });
 });
@@ -318,3 +359,14 @@ test("selects Web and Desktop checks for a fixture imported in both projects", (
     desktop: { reasons: [fixture] },
   });
 });
+
+test.each(["tooling/tests/server-state-purity.test.mjs", "tooling/tests/web-bundle.test.mjs"])(
+  "selects the integration lane when only %s changes",
+  (file) => {
+    const repo = repository();
+    const base = repo.commit({ [file]: "baseline" });
+    const candidate = repo.commit({ [file]: "test edit" });
+    const { checks } = planVerification({ cwd: repo.cwd, base, candidate });
+    expect(checks["test-integration"]?.reasons).toEqual([file]);
+  },
+);

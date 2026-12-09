@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { nodeTerminals, type LayoutNode } from "@sigo/layout/contract";
 import { shownTitle, tabLabel as label, type TabLabelTerminal } from "@sigo/terminals/contract";
 import { describe, expect, it } from "vitest";

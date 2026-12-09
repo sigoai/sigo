@@ -1,0 +1,23 @@
+name: Configure the pinned Playwright image
+description: Validate the preinstalled Chromium and WebKit and provision the native linker for Wasm builds.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        node --input-type=module -e '
+          import { accessSync, constants, readFileSync } from "node:fs";
+          import { createRequire } from "node:module";
+          import { chromium, webkit } from "@playwright/test";
+          if (process.env.PLAYWRIGHT_BROWSERS_PATH !== "/ms-playwright") {
+            throw new Error("Use the version-matched Playwright image");
+          }
+          const { driverVersion } = JSON.parse(readFileSync("/ms-playwright/.docker-info", "utf8"));
+          const { version } = createRequire(import.meta.url)("@playwright/test/package.json");
+          if (driverVersion !== version) {
+            throw new Error(`Playwright image v${driverVersion} does not match @playwright/test v${version}`);
+          }
+          for (const browser of [chromium, webkit]) accessSync(browser.executablePath(), constants.X_OK);
+        '
+        apt-get update
+        apt-get install -y --no-install-recommends build-essential

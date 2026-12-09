@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { BACKGROUND_SCROLLBACK_LINES, RECENT_SCROLLBACK_LINES } from "@sigo/terminal-vt/vt";
 import { TERMINAL_HISTORY_LINES } from "@sigo/terminals/contract";
 import { expect, test } from "vitest";

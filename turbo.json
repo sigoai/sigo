@@ -50,6 +50,20 @@
       ]
     },
     "//#test:tooling": {
+      "dependsOn": ["@sigo/state#build"],
+      "inputs": ["$TURBO_DEFAULT$", "pnpm-lock.yaml"],
+      "outputs": [],
+      "env": [
+        "CI",
+        "SIGO_TEST_RUNTIME",
+        "VITEST_MAX_WORKERS",
+        "SIGO_TRACKED_TEST_PATHS",
+        "TZ",
+        "LANG",
+        "LC_ALL"
+      ]
+    },
+    "//#test:artifacts": {
       "dependsOn": [
         "@sigo/web#build",
         "@sigo/server#build",

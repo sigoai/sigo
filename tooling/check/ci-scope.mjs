@@ -4,6 +4,8 @@ import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { plannedShardIds } from "./ci-shard-plan.mjs";
+
 // Only Markdown counts as documentation, and only outside the folders pnpm check reads: design boards (docs/design)
 // feed design:check, docs/design-system holds generated token outputs, and component *.spec.md files live under apps.
 // Documentation-only changes still run the Markdown link and tracker checks (tooling/tests/docs.test.mjs).
@@ -21,7 +23,18 @@ export function planCi({ event, labels, files }) {
     event === "workflow_dispatch" ||
     (event === "pull_request" && files !== null && labels.includes("ci:full"));
   const jobs = ["static"];
-  if (fullTier || !docsOnly) jobs.push("types", "rust", "test", "mobile-bundle", "gallery-linux");
+  if (fullTier || !docsOnly)
+    jobs.push(
+      "types",
+      "rust",
+      "test",
+      "test-discovery",
+      "test-web",
+      "test-integration",
+      "test-browser",
+      "mobile-bundle",
+      "gallery-linux",
+    );
   if (fullTier) jobs.push("e2e", "renderer-gpu", "e2e-real-core", "desktop");
   return { jobs, force: fullTier, docsOnly };
 }
@@ -73,7 +86,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const files = changedFiles(EVENT, BEFORE);
   const { jobs, force, docsOnly } = planCi({ event: EVENT, labels, files });
-  const outputs = `jobs=${JSON.stringify(jobs)}\nforce=${force}\ndocs-only=${docsOnly}\n`;
+  const shards = plannedShardIds(process.env.CI_WEB_SHARDS ?? "1");
+  const matrix = Object.entries(shards).map(
+    ([name, ids]) => `${name}-shards=${JSON.stringify(ids)}\n`,
+  );
+  const outputs = `jobs=${JSON.stringify(jobs)}\nforce=${force}\ndocs-only=${docsOnly}\n${matrix.join("")}`;
   process.stdout.write(outputs);
   if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, outputs);
 }

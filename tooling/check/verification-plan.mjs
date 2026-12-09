@@ -1,6 +1,7 @@
 import { dirname } from "node:path/posix";
 import process from "node:process";
 
+import { artifactTestFiles } from "./artifact-test-files.ts";
 import { isDocsOnly } from "./ci-scope.mjs";
 import { git } from "./git.mjs";
 
@@ -21,7 +22,8 @@ const WEB_PROCESSES = [
 
 const SHARED_INPUT =
   /^(?:\.github\/|patches\/|tooling\/check\/|tooling\/typescript-config\/|tooling\/(?:state-test-setup|boundaries|oxlint-plugin-sigo)\.|(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json)$)/;
-const DESIGN_INPUT = /^docs\/(?:design|design-system)\/|^tooling\/tests\/gallery[.-]/;
+const DESIGN_INPUT =
+  /^docs\/(?:design|design-system)\/|^tooling\/tests\/(?:playwright-)?gallery[.-]/;
 // Playwright partitions tests by tag. Specs and helpers can be loaded in multiple projects.
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
@@ -44,7 +46,18 @@ const CHECKS = {
   static: { prerequisites: ["static:prepare"] },
   types: { prerequisites: ["static:prepare"] },
   rust: { prerequisites: ["rustfmt", "clippy"], packages: ["@sigo/terminal-renderer"] },
-  test: { prerequisites: ["turbo:^build", "playwright:chromium", "playwright:webkit"] },
+  test: { prerequisites: ["turbo:test:ordinary"] },
+  "test-discovery": { prerequisites: ["static:prepare"] },
+  "test-web": { prerequisites: ["turbo:build --filter=@sigo/web^..."], packages: ["@sigo/web"] },
+  "test-integration": {
+    prerequisites: ["turbo:test:integration"],
+    matches: (file) => artifactTestFiles.includes(file),
+    packages: [...WEB_PROCESSES, "@sigo/turbo-cache", "@sigo/desktop", "@sigo/dev"],
+  },
+  "test-browser": {
+    prerequisites: ["turbo:terminal-browser-build", "playwright:chromium", "playwright:webkit"],
+    packages: ["@sigo/terminal-renderer", "@sigo/terminal-view", "@sigo/terminal-vt"],
+  },
   "mobile-bundle": {
     prerequisites: ["turbo:build --filter=@sigo/mobile^..."],
     packages: ["@sigo/mobile"],

@@ -60,7 +60,7 @@ fi
 export PATH="/opt/sigo-gallery-tools/node_modules/.bin:$PATH"
 pnpm install --frozen-lockfile --ignore-scripts
 set +e
-pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=web \
+pnpm exec playwright test --config tooling/tests/playwright-gallery.config.ts --project=web \
   tooling/tests/gallery.spec.ts ${extraArgs.map((arg) => JSON.stringify(arg)).join(" ")}
 status=$?
 set -e
