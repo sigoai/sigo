@@ -33,7 +33,7 @@ function statusLabel(status: Status) {
 interface StatusDotProps extends Omit<React.ComponentProps<"span">, "children"> {
   status: Status;
   /**
-   * `glyph`: uniform 6px solid circle in Inbox rows and PaneCard headers (red for Needs you, amber-yellow with concentric ping wave for In progress, green for Done, omitted for Idle);
+   * `glyph`: uniform 6px solid circle in Inbox rows and PaneCard headers (red for Needs you, amber-yellow with a 3-pulse concentric ping wave on entering In progress, green for Done, omitted for Idle);
    * `dot`: 6px solid dot (tabs, worktrees, computer online/offline indicators — renders Idle as well).
    */
   variant?: "glyph" | "dot";
@@ -61,12 +61,13 @@ function StatusDot({ status, variant = "glyph", className, ...props }: StatusDot
       {...props}
     >
       {status === "active" ? (
-        // In progress: 6px solid amber-yellow dot with a concentric 6px -> ~15.6px ping wave; Reduce Motion hides the wave and keeps the solid dot.
+        // In progress: 6px solid amber-yellow dot with a concentric 6px -> ~15.6px ping wave that pulses 3 times whenever this branch mounts
+        // (entering In progress, or first render in it) and then rests invisible (ADR-0047); Reduce Motion hides the wave and keeps the solid dot.
         // `data-chrome-paint` marks static ink a single canvas may paint (pane title bars, SIGO-303); the ping animation stays in the DOM.
         <span className="relative grid size-[6px] place-items-center">
           <span
             data-slot="status-ping"
-            className="animate-status-ping absolute inset-0 rounded-capsule bg-current opacity-85 motion-reduce:hidden"
+            className="animate-status-ping absolute inset-0 rounded-capsule bg-current motion-reduce:hidden"
           />
           <span data-chrome-paint="" className="relative size-[6px] rounded-capsule bg-current" />
         </span>

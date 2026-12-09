@@ -52,4 +52,22 @@ describe("StatusBadge", () => {
     expect(pings[0]).toHaveClass("animate-status-ping", "motion-reduce:hidden");
     expect(container.querySelector('[data-tone="idle"]')).toBeNull();
   });
+
+  test("re-entering In progress mounts a fresh ping node so the 3-pulse ripple replays", () => {
+    const { container, rerender } = render(<StatusDot status="active" />);
+    const first = container.querySelector('[data-slot="status-ping"]');
+    expect(first).not.toBeNull();
+
+    rerender(<StatusDot status="active" />);
+    // Staying In progress keeps the settled node: no replay on unrelated re-renders.
+    expect(container.querySelector('[data-slot="status-ping"]')).toBe(first);
+
+    rerender(<StatusDot status="attention" />);
+    expect(container.querySelector('[data-slot="status-ping"]')).toBeNull();
+
+    rerender(<StatusDot status="active" />);
+    const replayed = container.querySelector('[data-slot="status-ping"]');
+    expect(replayed).not.toBeNull();
+    expect(replayed).not.toBe(first);
+  });
 });
