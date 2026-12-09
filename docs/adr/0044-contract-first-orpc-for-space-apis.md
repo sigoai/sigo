@@ -16,3 +16,4 @@ Date: 2026-12-09. Space APIs in `apps/server` are defined as an oRPC contract in
 
 - Existing endpoints keep their current pattern; this ADR does not require migrating them. Spaces is the trial context; extending oRPC to other contexts needs its own decision after Spaces ships.
 - Non-members receive `NOT_FOUND` for any Space, so existence is never disclosed.
+- The OpenAPI description is generated at runtime from the contract (`OpenAPIGenerator` from `@orpc/openapi` with the `@orpc/zod` converter) and served as `GET /v1/spaces/openapi.json`. Like every Space route it needs an Account session and shares the Space rate limit and CORS policy. It is never checked in, so it cannot drift from the routes.

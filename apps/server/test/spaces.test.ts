@@ -276,6 +276,48 @@ describe("Space API: create, list, get", () => {
   });
 });
 
+describe("Space API: OpenAPI document", () => {
+  let service: TestService | undefined;
+  afterEach(async () => {
+    await service?.dispose();
+    service = undefined;
+  });
+
+  test("a signed-in Account reads an OpenAPI document that lists every Space route", async () => {
+    service = await startService();
+    const owner = await createTestAccount(await service.d1());
+    const anonymous = await service.fetch("/v1/spaces/openapi.json", {
+      headers: headers(undefined),
+    });
+    assert.equal(anonymous.status, 401);
+
+    const response = await service.fetch("/v1/spaces/openapi.json", {
+      headers: headers(owner.sessionToken),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), WEB);
+    const document = await json(response);
+    assert.match(String(document.openapi), /^3\.1\./);
+    assert.deepEqual(document.servers, [{ url: "/v1" }]);
+    const paths = document.paths;
+    assert.ok(paths && typeof paths === "object");
+    const routes = Object.entries(paths)
+      .flatMap(([path, operations]: [string, object]) =>
+        Object.keys(operations).map((method) => `${method.toUpperCase()} ${path}`),
+      )
+      .toSorted();
+    assert.deepEqual(routes, [
+      "DELETE /spaces/{id}",
+      "GET /spaces",
+      "GET /spaces/deleted",
+      "GET /spaces/{id}",
+      "POST /spaces",
+      "POST /spaces/{id}/restore",
+      "PUT /spaces/{id}",
+    ]);
+  });
+});
+
 describe("Space API: update", () => {
   let service: TestService | undefined;
   afterEach(async () => {

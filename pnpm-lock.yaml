@@ -1173,6 +1173,9 @@ importers:
       '@orpc/tanstack-query':
         specifier: 1.17.3
         version: 1.17.3(@orpc/client@1.17.3)(@tanstack/query-core@5.108.3)
+      '@orpc/zod':
+        specifier: 1.17.3
+        version: 1.17.3(@orpc/contract@1.17.3)(@orpc/server@1.17.3(ws@8.23.0))(ws@8.23.0)(zod@4.6.7)
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -3634,6 +3637,9 @@ packages:
   '@orpc/interop@1.17.3':
     resolution: {integrity: sha512-96imTWU5/bCmLJtK4cdJ0k7i9ZHGu4tX/yWAOhNG6m+LKGqUUUQGif6s0X1+xob57ZVfcMhLcgS947yLGWtvHw==}
 
+  '@orpc/json-schema@1.17.3':
+    resolution: {integrity: sha512-QBqtB/GjzMansytoUr7UoVVq2O6Q/50Y2jeSQmIFIxb5w/uI7I7nVJNt4WavYROuhyU538UBgK5F0kFcReXoag==}
+
   '@orpc/openapi-client@1.17.3':
     resolution: {integrity: sha512-7ht9SPP1RglLyJ7hV3YJES66k9LypaGCsng+UiXTQm4k2fuiH/YVW+qnyIwcMt+S0PRV71cd62AdQpVVxpmOFw==}
 
@@ -3687,6 +3693,13 @@ packages:
     peerDependencies:
       '@orpc/client': 1.17.3
       '@tanstack/query-core': '>=5.80.2'
+
+  '@orpc/zod@1.17.3':
+    resolution: {integrity: sha512-LsJ7a/AfYLOgXmVWZ2SOY8Q+boxYk+E4eNavy9enm2tEHye9a9D5xG+Ed76VK5RBxZx1ZF8/JiVVhdRk+xuHfg==}
+    peerDependencies:
+      '@orpc/contract': 1.17.3
+      '@orpc/server': 1.17.3
+      zod: '>=3.25.0'
 
   '@oxc-project/types@0.154.0':
     resolution: {integrity: sha512-KYOUGQFlLWR+s4QMV2Q9ko38TZm7EdO87Qm7rvZLqk/webse/cDjtyxKhg/47l0byCbs/k46LT8qc4PKjAikzA==}
@@ -10398,6 +10411,9 @@ packages:
     engines: {node: '>=20.11'}
     hasBin: true
 
+  wildcard-match@5.1.6:
+    resolution: {integrity: sha512-Dh5N543my42ynFsbT0v6iPpaqJt95MOK1n/lhojVTe/hS3gpP6e938bbzsfaS0goLlJbhEOCIJPe/Tc3hckoaQ==}
+
   word-wrap@1.2.5:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
     engines: {node: '>=0.10.0'}
@@ -12875,6 +12891,20 @@ snapshots:
 
   '@orpc/interop@1.17.3': {}
 
+  '@orpc/json-schema@1.17.3(ws@8.23.0)':
+    dependencies:
+      '@orpc/contract': 1.17.3
+      '@orpc/interop': 1.17.3
+      '@orpc/openapi': 1.17.3(ws@8.23.0)
+      '@orpc/server': 1.17.3(ws@8.23.0)
+      '@orpc/shared': 1.17.3
+      json-schema-typed: 8.0.2
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+      - crossws
+      - fastify
+      - ws
+
   '@orpc/openapi-client@1.17.3':
     dependencies:
       '@orpc/client': 1.17.3
@@ -12977,6 +13007,22 @@ snapshots:
       '@tanstack/query-core': 5.108.3
     transitivePeerDependencies:
       - '@opentelemetry/api'
+
+  '@orpc/zod@1.17.3(@orpc/contract@1.17.3)(@orpc/server@1.17.3(ws@8.23.0))(ws@8.23.0)(zod@4.6.7)':
+    dependencies:
+      '@orpc/contract': 1.17.3
+      '@orpc/json-schema': 1.17.3(ws@8.23.0)
+      '@orpc/openapi': 1.17.3(ws@8.23.0)
+      '@orpc/server': 1.17.3(ws@8.23.0)
+      '@orpc/shared': 1.17.3
+      escape-string-regexp: 5.0.0
+      wildcard-match: 5.1.6
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+      - crossws
+      - fastify
+      - ws
 
   '@oxc-project/types@0.154.0': {}
 
@@ -21161,6 +21207,8 @@ snapshots:
       isexe: 4.0.0
 
   why-is-node-running@3.2.1: {}
+
+  wildcard-match@5.1.6: {}
 
   word-wrap@1.2.5: {}
 

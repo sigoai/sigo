@@ -1,5 +1,5 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
-import { implement, ORPCError, type Router } from "@orpc/server";
+import { implement, ORPCError, os as plain, type Router } from "@orpc/server";
 import type { SQL } from "drizzle-orm";
 
 import { SPACES_API_BASE_PATH, spacesContract, type SpacesContract } from "../contract.ts";
@@ -14,6 +14,7 @@ import {
   type SpacesDatabase,
 } from "../infrastructure/space-store.ts";
 import type { SpaceEntitlement } from "./space-entitlement.ts";
+import { SPACES_OPENAPI_PATH, spacesOpenAPIDocument } from "./spaces-openapi.ts";
 
 // oRPC implementation of the Space contract (ADR-0044). The API Worker authenticates the Account, applies CORS and
 // rate limits, and passes the result in; this module never imports the accounts context.
@@ -30,11 +31,13 @@ export interface SpacesContext {
 
 const os = implement(spacesContract).$context<SpacesContext>();
 
-const authed = os.use(({ context, next }) => {
+const requireAccount = plain.$context<SpacesContext>().middleware(({ context, next }) => {
   const { accountId } = context;
   if (!accountId) throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
   return next({ context: { accountId } });
 });
+
+const authed = os.use(requireAccount);
 
 export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
   create: authed.create.handler(async ({ input, context, errors }) => {
@@ -131,14 +134,24 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
 
 const handler = new OpenAPIHandler(spacesRouter);
 
+// The OpenAPI document is not part of the client contract; it is served by its own handler, tried first so the static
+// path wins over `GET /spaces/{id}`.
+const documentHandler = new OpenAPIHandler({
+  openapi: plain
+    .$context<SpacesContext>()
+    .use(requireAccount)
+    .route({ method: "GET", path: SPACES_OPENAPI_PATH })
+    .handler(() => spacesOpenAPIDocument()),
+});
+
 /** Serves one Space API request, or returns undefined when no Space route matches so the caller can answer 404. */
 export async function handleSpacesRequest(
   request: Request,
   context: SpacesContext,
 ): Promise<Response | undefined> {
-  const { matched, response } = await handler.handle(request, {
-    prefix: SPACES_API_BASE_PATH,
-    context,
-  });
+  const options = { prefix: SPACES_API_BASE_PATH, context } as const;
+  const document = await documentHandler.handle(request, options);
+  if (document.matched) return document.response;
+  const { matched, response } = await handler.handle(request, options);
   return matched ? response : undefined;
 }
