@@ -13,10 +13,15 @@ export const searchId = z
   .optional()
   .catch(undefined);
 
-/** `space` + `core`: active Space in the main area and its core. Drop invalid values and fall back to the default workbench view instead of blanking. */
+/**
+ * `space` + `core`: active Project ("Space" in legacy layout code) in the main area and its core. `spaces` opens the shared
+ * Spaces view over the main area: a Space id, or `open` for the first Space (see ../spaces/spaces-links.ts).
+ * Drop invalid values and fall back to the default workbench view instead of blanking.
+ */
 export const workbenchSearchSchema = z.object({
   space: searchId,
   core: searchId,
+  spaces: searchId,
 });
 export type WorkbenchSearch = z.infer<typeof workbenchSearchSchema>;
 

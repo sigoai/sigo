@@ -1,0 +1,133 @@
+import {
+  oc,
+  type ContractProcedure,
+  type ErrorMapItem,
+  type Meta,
+  type Schema,
+} from "@orpc/contract";
+import { z } from "zod";
+
+// Space API contract (ADR-0044, ADR-0043): Zod wire schemas, typed errors, REST routes, and pure helpers.
+// Routes are relative to the `/v1` prefix the API Worker mounts; React-free and safe for client import.
+
+/** Path prefix the API Worker serves the Space contract under. */
+export const SPACES_API_PREFIX = "/v1";
+/** Path every Space route starts with (after the prefix). */
+export const SPACES_PATH = "/v1/spaces";
+
+/** Live (not deleted) Spaces one Owner may have at once. */
+export const MAX_SPACES_PER_OWNER = 100;
+/** Days a deleted Space can be restored before the purge removes it. */
+export const SPACE_RESTORE_DAYS = 7;
+
+export const SPACE_COLORS = ["tile-1", "tile-2", "tile-3", "tile-4"] as const;
+
+/** Space name: 1-64 characters after trimming surrounding whitespace. */
+export const spaceNameSchema: z.ZodString = z.string().trim().min(1).max(64);
+/** Space key: 2-5 uppercase ASCII letters, shown as the Task number prefix. */
+export const spaceKeySchema: z.ZodString = z.string().regex(/^[A-Z]{2,5}$/);
+/** Space color: one of the four Space tile tones; design tokens map it to real colors. */
+export const spaceColorSchema: z.ZodEnum<{
+  "tile-1": "tile-1";
+  "tile-2": "tile-2";
+  "tile-3": "tile-3";
+  "tile-4": "tile-4";
+}> = z.enum(SPACE_COLORS);
+export const spaceRoleSchema: z.ZodEnum<{ owner: "owner"; member: "member" }> = z.enum([
+  "owner",
+  "member",
+]);
+export const spaceIdSchema: z.ZodString = z.string().min(1).max(64);
+
+export type SpaceColor = z.infer<typeof spaceColorSchema>;
+export type SpaceRole = z.infer<typeof spaceRoleSchema>;
+
+/** Space as seen by the requesting Account; timestamps are epoch milliseconds. */
+export const spaceSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  key: z.ZodString;
+  color: typeof spaceColorSchema;
+  version: z.ZodNumber;
+  role: typeof spaceRoleSchema;
+  memberCount: z.ZodNumber;
+  createdAt: z.ZodNumber;
+  updatedAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  name: z.string(),
+  key: z.string(),
+  color: spaceColorSchema,
+  version: z.number().int(),
+  role: spaceRoleSchema,
+  memberCount: z.number().int(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+});
+export type Space = z.infer<typeof spaceSchema>;
+
+export const createSpaceInputSchema: z.ZodObject<{
+  name: z.ZodString;
+  key: z.ZodString;
+  color: typeof spaceColorSchema;
+}> = z.object({ name: spaceNameSchema, key: spaceKeySchema, color: spaceColorSchema });
+export type CreateSpaceInput = z.infer<typeof createSpaceInputSchema>;
+
+export const getSpaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+
+export const spaceListSchema: z.ZodArray<typeof spaceSchema> = z.array(spaceSchema);
+
+/**
+ * Typed Space errors. `NOT_FOUND` covers non-members, deleted Spaces, and unknown ids alike so existence is never disclosed.
+ * Later tickets add `OWNER_ONLY`, `VERSION_CONFLICT` (with the latest Space), and `RESTORE_EXPIRED` here.
+ */
+export const SPACE_ERROR_CODES = {
+  notFound: "NOT_FOUND",
+  keyTaken: "SPACE_KEY_TAKEN",
+  limitReached: "SPACE_LIMIT_REACHED",
+  entitlementRequired: "ENTITLEMENT_REQUIRED",
+} as const;
+
+type SpaceErrorMap = {
+  NOT_FOUND: ErrorMapItem<Schema<unknown, unknown>>;
+  SPACE_KEY_TAKEN: ErrorMapItem<Schema<unknown, unknown>>;
+  SPACE_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
+  ENTITLEMENT_REQUIRED: ErrorMapItem<Schema<unknown, unknown>>;
+};
+
+const spaceErrors: SpaceErrorMap = {
+  NOT_FOUND: { status: 404, message: "Space not found" },
+  SPACE_KEY_TAKEN: { status: 409, message: "Space key is already used by another of your Spaces" },
+  SPACE_LIMIT_REACHED: { status: 409, message: "Space limit reached" },
+  ENTITLEMENT_REQUIRED: { status: 402, message: "A Space entitlement is required" },
+};
+
+export type SpacesContract = {
+  create: ContractProcedure<typeof createSpaceInputSchema, typeof spaceSchema, SpaceErrorMap, Meta>;
+  list: ContractProcedure<Schema<unknown, unknown>, typeof spaceListSchema, SpaceErrorMap, Meta>;
+  get: ContractProcedure<typeof getSpaceInputSchema, typeof spaceSchema, SpaceErrorMap, Meta>;
+};
+
+const base = oc.errors(spaceErrors);
+
+/** The Space oRPC contract; the server implements it and clients derive typed calls and React Query options from it. */
+export const spacesContract: SpacesContract = {
+  create: base
+    .route({ method: "POST", path: "/spaces", successStatus: 201 })
+    .input(createSpaceInputSchema)
+    .output(spaceSchema),
+  list: base.route({ method: "GET", path: "/spaces" }).output(spaceListSchema),
+  get: base
+    .route({ method: "GET", path: "/spaces/{id}" })
+    .input(getSpaceInputSchema)
+    .output(spaceSchema),
+};
+
+/** True when `pathname` belongs to the Space API (the API Worker mounts the oRPC handler only for these). */
+export function isSpacesPath(pathname: string): boolean {
+  return pathname === SPACES_PATH || pathname.startsWith(`${SPACES_PATH}/`);
+}
+
+export { suggestSpaceKey, isValidSpaceKey, defaultSpaceColor } from "./domain/space-key.ts";

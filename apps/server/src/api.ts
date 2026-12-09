@@ -35,6 +35,7 @@ import {
 import { sweepLiveActivities } from "@sigo/notifications/gateway";
 import { ENVIRONMENT_LINK_STATUS_PATH, readBootstrapGrantPath } from "@sigo/relay/contract";
 import { readEnvironmentQuota, unlinkAccountEnvironments } from "@sigo/relay/server";
+import { isSpacesPath } from "@sigo/spaces/contract";
 
 import { forgetAccountServiceState } from "./account-cleanup.ts";
 import { handleEnvironmentLinkStatus } from "./account-environments.ts";
@@ -64,6 +65,7 @@ import {
 } from "./push-gateway.ts";
 import type { RelayControlPort } from "./relay-control.ts";
 import { versionResponse, withResourcePolicy } from "./responses.ts";
+import { handleSpacesApi, readSpaceEntitlement } from "./spaces-api.ts";
 import {
   handleEnvironmentWebhookMailbox,
   handleOAuthCallback,
@@ -100,6 +102,8 @@ export interface ApiEnv extends ApnsBindings {
   EXPO_ACCESS_TOKEN?: string;
   // Server-side billing/admin secret required to call `PUT /v1/cloud/plan` (fails closed with 403 when unset).
   SIGO_CLOUD_ADMIN_SECRET?: string;
+  /** Test-only: `deny` refuses every Space write with `ENTITLEMENT_REQUIRED`; unset means always allow. */
+  SIGO_SPACE_ENTITLEMENT?: string;
   SIGO_RELEASE_SHA?: string;
   SIGO_RELEASE?: string;
 }
@@ -150,6 +154,14 @@ async function routeAccount(
   }
   if (url.pathname === ENVIRONMENT_LINK_STATUS_PATH)
     return handleEnvironmentLinkStatus(request, db);
+  if (isSpacesPath(url.pathname)) {
+    return handleSpacesApi(request, {
+      db,
+      accounts,
+      config,
+      entitlement: readSpaceEntitlement(env.SIGO_SPACE_ENTITLEMENT),
+    });
+  }
   const installation = readLiveActivityInstallationPath(url.pathname);
   if (installation) {
     const cors = new WebCors(config.webOrigin);

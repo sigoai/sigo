@@ -1,0 +1,38 @@
+{
+  "name": "@sigo/spaces",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contract": "./dist/contract.js",
+    "./headless": "./dist/headless/index.js",
+    "./schema": "./dist/schema.js",
+    "./server": "./dist/server.js"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@orpc/client": "1.17.3",
+    "@orpc/contract": "1.17.3",
+    "@orpc/openapi": "1.17.3",
+    "@orpc/openapi-client": "1.17.3",
+    "@orpc/server": "1.17.3",
+    "@orpc/tanstack-query": "1.17.3",
+    "@sigo/state": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*",
+    "@tanstack/react-query": "^5.108.3",
+    "@types/react": "^19.3.0",
+    "react": "19.3.0"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.3",
+    "react": "^19.3.0"
+  }
+}

@@ -85,6 +85,13 @@
       "when": 1796576776154,
       "tag": "0011_account_deletion_objects",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796785362533,
+      "tag": "0012_spaces",
+      "breakpoints": true
     }
   ]
 }

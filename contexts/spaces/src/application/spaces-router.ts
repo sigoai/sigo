@@ -1,0 +1,70 @@
+import { OpenAPIHandler } from "@orpc/openapi/fetch";
+import { implement, ORPCError, type Router } from "@orpc/server";
+import type { SQL } from "drizzle-orm";
+
+import { SPACES_API_PREFIX, spacesContract, type SpacesContract } from "../contract.ts";
+import {
+  createSpace,
+  findSpace,
+  listSpaces,
+  type SpacesDatabase,
+} from "../infrastructure/space-store.ts";
+import type { SpaceEntitlement } from "./space-entitlement.ts";
+
+// oRPC implementation of the Space contract (ADR-0044). The API Worker authenticates the Account, applies CORS and
+// rate limits, and passes the result in; this module never imports the accounts context.
+
+export interface SpacesContext {
+  db: SpacesDatabase;
+  /** Account resolved from the Bearer session; undefined answers every call with `UNAUTHORIZED`. */
+  accountId: string | undefined;
+  entitlement: SpaceEntitlement;
+  now: () => number;
+  /** SQL predicate that is false while the Account is being deleted, so no Space is created during deletion. */
+  accountCanWrite?: (accountId: string) => SQL<boolean>;
+}
+
+const os = implement(spacesContract).$context<SpacesContext>();
+
+const authed = os.use(({ context, next }) => {
+  const { accountId } = context;
+  if (!accountId) throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
+  return next({ context: { accountId } });
+});
+
+export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
+  create: authed.create.handler(async ({ input, context, errors }) => {
+    const { accountId, db, entitlement } = context;
+    if (!(await entitlement.allowsWrites(accountId))) throw errors.ENTITLEMENT_REQUIRED();
+    const result = await createSpace(db, {
+      accountId,
+      space: input,
+      now: context.now(),
+      ...(context.accountCanWrite && { accountCanWrite: context.accountCanWrite(accountId) }),
+    });
+    if (result.ok) return result.space;
+    if (result.reason === "key_taken") throw errors.SPACE_KEY_TAKEN();
+    if (result.reason === "limit_reached") throw errors.SPACE_LIMIT_REACHED();
+    throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
+  }),
+  list: authed.list.handler(({ context }) => listSpaces(context.db, context.accountId)),
+  get: authed.get.handler(async ({ input, context, errors }) => {
+    const space = await findSpace(context.db, context.accountId, input.id);
+    if (!space) throw errors.NOT_FOUND();
+    return space;
+  }),
+});
+
+const handler = new OpenAPIHandler(spacesRouter);
+
+/** Serves one Space API request, or returns undefined when no Space route matches so the caller can answer 404. */
+export async function handleSpacesRequest(
+  request: Request,
+  context: SpacesContext,
+): Promise<Response | undefined> {
+  const { matched, response } = await handler.handle(request, {
+    prefix: SPACES_API_PREFIX,
+    context,
+  });
+  return matched ? response : undefined;
+}

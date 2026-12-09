@@ -19,6 +19,7 @@
     "@sigo/cloud-environments": "workspace:*",
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
+    "@sigo/spaces": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
     "drizzle-orm": "0.45.4",
     "zod": "^4.6.7"

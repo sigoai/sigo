@@ -1,8 +1,8 @@
 import { shouldShowPlanBadge } from "@sigo/cloud-environments/headless";
 import { sidebarActionLabel } from "@sigo/keymap";
 import { useStore } from "@sigo/state/react";
-import { Link } from "@tanstack/react-router";
-import { PanelLeft, Plus, Search, Settings } from "lucide-react";
+import { Link, useSearch } from "@tanstack/react-router";
+import { Layers, PanelLeft, Plus, Search, Settings } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
 import { AccountIcon } from "../account/account-chrome.tsx";
@@ -11,6 +11,7 @@ import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { AddPhoneFooterButton } from "../devices/desktop-add-phone.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
+import { spacesLink } from "../spaces/spaces-links.ts";
 import { rememberSidebarCollapsed } from "./chrome-preferences.ts";
 import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
 import { runShortcut, useShortcutHint, useShortcutTargets } from "./shortcuts.ts";
@@ -152,6 +153,23 @@ function useFooterAccountName(): string | undefined {
   return user ? user.name || user.email || undefined : undefined;
 }
 
+/** Labs entry to the shared Spaces view (decision 0069): a layers glyph that stays highlighted while the view is open. */
+function SpacesFooterButton() {
+  const open = useSearch({ strict: false, select: (search) => Boolean(search.spaces) });
+  return (
+    <Link
+      {...spacesLink()}
+      aria-label="Spaces"
+      aria-current={open ? "page" : undefined}
+      title="Spaces"
+      data-slot="spaces-footer-button"
+      className={cn(HEADER_ICON_BUTTON, "no-underline", open && "bg-fill-selected text-fg!")}
+    >
+      <Layers aria-hidden="true" className="size-4" />
+    </Link>
+  );
+}
+
 /** Sidebar footer (DeskShell board, 60px, borderless): signed-in account row or Add phone + Account and devices + Settings. */
 export function WorkbenchFooter({
   noticeCount,
@@ -185,6 +203,7 @@ export function WorkbenchFooter({
     >
       {accountName ? (
         <>
+          <SpacesFooterButton />
           <div className="flex min-w-0 flex-1 items-center gap-1">
             <Link
               {...account}

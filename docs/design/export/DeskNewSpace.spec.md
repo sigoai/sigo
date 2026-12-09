@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| state=blank / suggested / keyTaken / keyInvalid / submitting, platform=desktop | desktop | not-started | 0 |
-| state=blank / suggested / keyTaken / keyInvalid / submitting, platform=web | web | not-started | 0 |
+| state=blank / suggested / keyTaken / keyInvalid / submitting, platform=desktop | desktop | implemented | 1 |
+| state=blank / suggested / keyTaken / keyInvalid / submitting, platform=web | web | implemented | 1 |
 
 State screenshots (run `pnpm design:render DeskNewSpace` into `docs/design/export/DeskNewSpace/`, 2×, not committed):
 
