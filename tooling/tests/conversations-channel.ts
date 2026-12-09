@@ -20,7 +20,7 @@ export const FAKE_CLAUDE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
  * real program reports) and `no-pid-file` to skip the PID file, like an agent that has not started a session.
  */
 export const FAKE_CLAUDE = String.raw`
-import json, os, shutil, sys
+import base64, json, os, shutil, sys
 home, fixture, session = sys.argv[1], sys.argv[2], sys.argv[3]
 app = sys.argv[4] if len(sys.argv) > 4 else 'claude-code'
 os.makedirs(home + '/.claude/sessions', exist_ok=True)
@@ -30,8 +30,15 @@ shutil.copy(fixture, transcript)
 if 'no-pid-file' not in sys.argv[5:]:
     with open(home + '/.claude/sessions/' + str(os.getpid()) + '.json', 'w') as f:
         json.dump({'pid': os.getpid(), 'sessionId': session, 'cwd': '/work/app'}, f)
-print('\x1b]7501;state=idle:app=' + app + '\x1b\\', end='', flush=True)
+def report(state):
+    print('\x1b]7501;state=' + state + ':app=' + app + '\x1b\\', end='', flush=True)
+report('idle')
 for line in sys.stdin:
+    if line.strip() == 'b':
+        report('blocked:kind=question:msg=' + base64.b64encode('Push to origin?'.encode()).decode())
+    elif line.strip() not in ('a', 'x'):
+        # Any other line answers the request.
+        report('idle')
     if line.strip() == 'a':
         record = {'type': 'assistant', 'uuid': 'appended-1', 'isSidechain': False,
                   'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'appended reply'}]}}

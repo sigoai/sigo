@@ -9,7 +9,14 @@ vi.mock("../desktop/use-desktop-bridge.ts", () => ({
 }));
 
 function renderBody(state: ConversationState, onTerminal = vi.fn(), onRetry = vi.fn()) {
-  render(<PaneChatBody state={state} onTerminal={onTerminal} onRetry={onRetry} />);
+  render(
+    <PaneChatBody
+      state={state}
+      request={{ request: undefined, onKey: vi.fn() }}
+      onTerminal={onTerminal}
+      onRetry={onRetry}
+    />,
+  );
   return { onTerminal, onRetry };
 }
 

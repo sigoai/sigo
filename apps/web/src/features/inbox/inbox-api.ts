@@ -3,10 +3,14 @@ import { useInboxProjections } from "@sigo/environment/headless";
 import {
   applyInboxEvent,
   inboxEntryIdentity,
+  inboxPreviewSchema,
+  inboxReplyResultSchema,
   readInboxEvents,
   terminalInboxSchema,
   type InboxEntry,
   type InboxMarkAction,
+  type InboxRequest,
+  type QuickReplyInput,
   type TerminalInbox,
 } from "@sigo/terminals/contract";
 import { HTTPError } from "ky";
@@ -148,4 +152,34 @@ export async function markInbox(
     json: { ...proof, mark: { action, entry: inboxEntryIdentity(entry) } },
     ...(signal && { signal }),
   });
+}
+
+/**
+ * Quick reply (ADR-0007): the computer checks the request is still current, then takes control as this device and sends
+ * the input; a stale request sends nothing and says who handled it. Never retried: an unknown outcome is the caller's to show.
+ */
+export async function replyToRequest(
+  client: EnvironmentClient,
+  request: InboxRequest,
+  input: QuickReplyInput,
+  signal?: AbortSignal,
+) {
+  const { proof, lease } = await workbenchProof(client, "inbox", signal);
+  const reply = await lease.api
+    .post("/api/inbox/reply", { json: { ...proof, request, input }, ...(signal && { signal }) })
+    .json();
+  return inboxReplyResultSchema.parse(reply);
+}
+
+/** Checks a request without sending: still current, or stale with who handled it and how. */
+export async function previewRequest(
+  client: EnvironmentClient,
+  request: InboxRequest,
+  signal?: AbortSignal,
+) {
+  const { proof, lease } = await workbenchProof(client, "inbox", signal);
+  const preview = await lease.api
+    .post("/api/inbox/preview", { json: { ...proof, request }, ...(signal && { signal }) })
+    .json();
+  return inboxPreviewSchema.parse(preview);
 }

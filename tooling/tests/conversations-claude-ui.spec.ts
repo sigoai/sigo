@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { terminalInboxSchema, type InboxRequest } from "../../contexts/terminals/src/contract.ts";
 import { FAKE_CLAUDE, FAKE_CLAUDE_SESSION_ID } from "./conversations-channel.ts";
 import { layoutRpc } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -18,6 +19,7 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 // Chat view in the workbench (SIGO-490): a Claude terminal's pane switches to Chat and shows the
 // transcript read-only, streaming new entries; plain terminals and other agents keep Chat disabled with a reason.
 // Switching to Chat and back never resizes or re-claims the terminal (ADR-0012).
+// A blocked request shows as a card answered through Quick reply; answered elsewhere, it settles first (decision 0092).
 // Assistant text renders as chat-sized Markdown and a compaction summary as a collapsed boundary (decision 0089).
 
 // Claude's own record shapes: the auto-compaction summary is a user-role record flagged `isCompactSummary`.
@@ -336,6 +338,41 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       "inert",
     );
     await page.waitForTimeout(1500);
+    expect(ptySize()).toBe(sizeBeforeChat);
+
+    // A request waiting on the user shows as a card in Chat; its keys go through Quick reply (ADR-0012, ADR-0007).
+    await claudePane.getByRole("button", { name: "Pane menu" }).click();
+    await page.getByRole("menuitemradio", { name: /Chat/ }).click();
+    core("keys", claude, "b", "enter");
+    const card = chatLayer.getByRole("region", { name: "Waiting for reply" });
+    await expect(card).toContainText("Push to origin?", { timeout: 15_000 });
+    // The card carries the wait, so the pane's reply bar steps aside.
+    await expect(claudePane.locator('[data-slot="pane-attention"]')).toHaveCount(0);
+    await card.getByRole("button", { name: "Send Enter" }).click();
+    await expect(card).toHaveCount(0, { timeout: 15_000 });
+    // Answered here: the card just leaves, with no settled card.
+    await expect(chatLayer.getByRole("region", { name: "Answered" })).toHaveCount(0);
+
+    // Answered somewhere else first: the card turns neutral, says who answered and what, then leaves (decision 0092).
+    core("keys", claude, "b", "enter");
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    const owner = await local.owner();
+    let request: InboxRequest | null | undefined;
+    await expect(async () => {
+      const inbox = terminalInboxSchema.parse(await (await owner("/api/inbox")).json());
+      const blocked = inbox.entries.find(({ reference }) => reference.address === claude);
+      request = blocked?.state === "blocked" ? blocked.request : undefined;
+      expect(request).toBeTruthy();
+    }).toPass({ timeout: 10_000 });
+    const reply = await owner("/api/inbox/reply", { request, input: { kind: "text", text: "go" } });
+    expect(await reply.json()).toMatchObject({ status: "sent" });
+    const answered = chatLayer.getByRole("region", { name: "Answered" });
+    await expect(answered.getByRole("status")).toHaveText("Answered on this computer · just now", {
+      timeout: 15_000,
+    });
+    await expect(answered).toContainText("go");
+    await answered.screenshot({ path: test.info().outputPath("chat-request-settled.png") });
+    await expect(answered).toHaveCount(0, { timeout: 10_000 });
     expect(ptySize()).toBe(sizeBeforeChat);
   } finally {
     await local?.dispose();

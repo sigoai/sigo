@@ -7,6 +7,7 @@ import { copyFileText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
 import { toChatEntries } from "./chat-entries.ts";
 import { HighlightedToolLines } from "./chat-tool-lines.tsx";
+import type { ChatRequestState } from "./use-chat-request.ts";
 
 const UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
   not_agent_terminal: "Regular terminals have no chat history",
@@ -48,13 +49,15 @@ function threadStatus(
   }
 }
 
-/** Chat view body for a pane: the read-only conversation, or why Chat cannot show one. */
+/** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
   state,
+  request,
   onTerminal,
   onRetry,
 }: {
   readonly state: ConversationState;
+  readonly request: ChatRequestState;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
 }) {
@@ -73,7 +76,8 @@ export function PaneChatBody({
         />
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
-      onKey={() => undefined}
+      request={request.request}
+      onKey={request.onKey}
       onTerminal={onTerminal}
     />
   );

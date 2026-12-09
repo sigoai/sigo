@@ -93,7 +93,7 @@ describe("ChatThread", () => {
     const input = screen.getByRole("textbox", { name: "Message claude" });
     expect(card.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send Esc" }));
-    expect(onKey).toHaveBeenCalledWith("escape");
+    expect(onKey).toHaveBeenCalledWith("esc");
     fireEvent.click(screen.getByRole("button", { name: "Handle in terminal" }));
     expect(onTerminal).toHaveBeenCalledOnce();
   });

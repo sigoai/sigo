@@ -5,6 +5,7 @@ import type * as React from "react";
 import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
 import { ChatToolRow, type ChatTool, type RenderToolLines } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
+import { AnimatePresence, m, presence } from "./motion/index.ts";
 import { RequestCard, type RequestCardProps } from "./request-card.tsx";
 
 // Presentation shape for the chat view: describes only what the UI renders; callers map it from conversation logs (ADR-0012 data layer) or fixtures.
@@ -107,9 +108,14 @@ function ChatThread({
       {/* Nobody types into, or answers for, a conversation they cannot see. */}
       {status !== "unavailable" && status !== "error" && (
         <>
-          {request && (
-            <RequestCard {...request} onKey={onKey} onTerminal={onTerminal} className="mx-3" />
-          )}
+          {/* A request rises in and, once answered or settled elsewhere, leaves with the standard exit (decision 0092). */}
+          <AnimatePresence initial={false}>
+            {request && (
+              <m.div key="request" {...presence.rise} className="mx-3">
+                <RequestCard {...request} onKey={onKey} onTerminal={onTerminal} />
+              </m.div>
+            )}
+          </AnimatePresence>
           {onSend && <ChatComposer onSend={onSend} />}
         </>
       )}

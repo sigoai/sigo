@@ -19,6 +19,7 @@ import {
 
 import { PaneCard, toast } from "../../ui/index.ts";
 import { PaneChatBody } from "../conversations/pane-chat.tsx";
+import { useChatRequest } from "../conversations/use-chat-request.ts";
 import { usePaneChat } from "../conversations/use-pane-chat.ts";
 import { rerunTerminal } from "../environment/environment-api.ts";
 import { useEnvironmentTerminal } from "../environment/environment-terminal-store.ts";
@@ -410,6 +411,7 @@ const WorkspacePane = memo(function WorkspacePane({
   // Inbox entry: titlebar status icon, agent name, and Needs-you bar come from here; subscribes only to this terminal.
   const { entry: reported, attention } = usePaneInbox(reference);
   const chat = usePaneChat(client, reference, live, reported?.agent);
+  const chatRequest = useChatRequest(client, reported, attention, chat.view === "chat");
   // Reported terminals use the foreground cwd from Inbox (tracks cd); regular terminals fall back to cwd from the directory.
   const worktreeInfo = worktreeInfoAt(repository, reported?.cwd ?? entry?.cwd);
   const metaParts = [agentLabel(reported?.agent ?? null), worktreeInfo?.name];
@@ -560,6 +562,7 @@ const WorkspacePane = memo(function WorkspacePane({
           chat={
             <PaneChatBody
               state={chat.conversation}
+              request={chatRequest}
               onTerminal={() => chat.setView("terminal")}
               onRetry={chat.retry}
             />
@@ -579,7 +582,10 @@ const WorkspacePane = memo(function WorkspacePane({
               />
             ) : (
               chrome?.footer ||
-              (attention && <PaneAttentionBar {...attention} presented={presented} />)
+              // In Chat the request card carries the wait, so the reply bar steps aside (PaneCard `footer`).
+              (attention && !chatRequest.request && (
+                <PaneAttentionBar {...attention} presented={presented} />
+              ))
             )
           }
         >

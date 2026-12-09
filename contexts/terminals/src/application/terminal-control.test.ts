@@ -76,6 +76,38 @@ describe("TerminalControl 只把 core 故障当成不可用", () => {
   });
 });
 
+describe("TerminalControl credits a Quick reply", () => {
+  const PHONE = { kind: "device", name: "Phone" } as const;
+  const KEY = { kind: "key", key: "1" } as const;
+
+  // The agent can leave blocked as soon as the bytes land, before the write call returns (decision 0092 names who answered).
+  test("before the write resolves, so a stale check in between names the replier", async () => {
+    let seenDuringWrite: unknown;
+    let control: TerminalControl;
+    const core = {
+      coreId: "core-1",
+      directory: { terminals: [{ address: "t1", state: "live" }] },
+      async input() {
+        seenDuringWrite = control.handlerSince(REFERENCE, 0);
+      },
+    };
+    control = new TerminalControl({ find: async () => core } as unknown as CoreSessions, "env-1");
+    await expect(control.reply(REFERENCE, PHONE, KEY, AbortSignal.timeout(1000))).resolves.toBe(
+      "sent",
+    );
+    expect(seenDuringWrite).toMatchObject({ holder: PHONE, input: KEY });
+    expect(control.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE, input: KEY });
+  });
+
+  test("and takes the credit back when nothing was delivered", async () => {
+    const control = new TerminalControl(failingCore(new TerminalUnavailable()), "env-1");
+    await expect(control.reply(REFERENCE, PHONE, KEY, AbortSignal.timeout(1000))).resolves.toBe(
+      "unavailable",
+    );
+    expect(control.handlerSince(REFERENCE, 0)).toBeNull();
+  });
+});
+
 describe("TerminalControl takeover from another holder", () => {
   // hc sizes a terminal to its last active viewer and falls back to 200x120 when none is attached:
   // detaching the previous holder before the taker attaches walks the PTY through that fallback, so the program sees two SIGWINCHes (SIGO-355).

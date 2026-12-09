@@ -157,6 +157,28 @@ function RequestCardGallery() {
           </div>
         </GalleryState>
       ))}
+      {/* Decision 0092: answered elsewhere, the card turns neutral and shows who answered and what, then leaves. */}
+      <GalleryState title="Answered on another device" code="requestMode=options settled">
+        <div className="w-140 bg-surface-card p-3">
+          <RequestCard
+            {...GALLERY_REQUEST}
+            options={GALLERY_REQUEST_OPTIONS}
+            settled={{ device: "iPhone", answer: { key: "1" } }}
+            onKey={noop}
+            onTerminal={noop}
+          />
+        </div>
+      </GalleryState>
+      <GalleryState title="Answered in the terminal" code="settled device=null">
+        <div className="w-140 bg-surface-card p-3">
+          <RequestCard
+            {...GALLERY_REQUEST}
+            settled={{ device: null }}
+            onKey={noop}
+            onTerminal={noop}
+          />
+        </div>
+      </GalleryState>
       <GalleryState title="Only request waiting, just started" code="others=0">
         <div className="w-140 bg-surface-card p-3">
           <RequestCard
