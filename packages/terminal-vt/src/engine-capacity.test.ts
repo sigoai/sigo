@@ -1,0 +1,123 @@
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+
+import { createTerminalEngine, type EngineEvent, type TerminalEngine } from "./engine.ts";
+import { INFO, decodePlacements } from "./layout.ts";
+import { loadVtModule, nodeWorkerPort, vtWasmPath } from "./node.ts";
+import { HEADER, ScreenRows, screenBytes } from "./screen.ts";
+
+// Size-hinted, self-shrinking screen SAB (ADR-0047 decision 4). Expected capacities are literal grid sizes from the ticket
+// (100x35 hint, 200x120 unheld grid) and the documented 5/4 headroom rounded up to multiples of 8.
+const available = vtWasmPath() !== undefined || process.env.CI !== undefined;
+const encoder = new TextEncoder();
+let module: WebAssembly.Module;
+let engine: TerminalEngine | undefined;
+
+/** 2x2 raw RGBA (f=32): red, green / blue, white, all opaque. */
+const RGBA_2X2 = Buffer.from([
+  255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+]).toString("base64");
+
+function start(events: EngineEvent[] = []): TerminalEngine {
+  engine = createTerminalEngine({
+    module,
+    spawn: () => nodeWorkerPort(),
+    onEvent: (event) => events.push(event),
+  });
+  return engine;
+}
+
+function capacityOf(buffer: SharedArrayBuffer | undefined): [number, number] {
+  if (!buffer) throw new Error("No screen buffer yet.");
+  const words = new Uint32Array(buffer);
+  return [words[HEADER.capCols] ?? 0, words[HEADER.capRows] ?? 0];
+}
+
+describe.runIf(available)("size-hinted compact screen buffers", () => {
+  beforeAll(async () => {
+    module = await loadVtModule();
+  });
+
+  afterEach(() => {
+    engine?.dispose();
+    engine = undefined;
+  });
+
+  it("allocates the first SAB at the hinted grid instead of padding the mount grid", async () => {
+    const target = start();
+    target.mount("hinted", { cols: 100, rows: 35, sizeHint: { cols: 100, rows: 35 } });
+    target.mount("plain", { cols: 100, rows: 35 });
+    await target.flush();
+    expect(capacityOf(target.screen("hinted"))).toEqual([100, 35]);
+    expect(target.screen("hinted")?.byteLength).toBe(screenBytes(100, 35));
+    expect(capacityOf(target.screen("plain"))).toEqual([128, 48]);
+  });
+
+  it("sizes the first SAB to the hint when it is larger than the mount grid, and exactly to the grid when smaller", async () => {
+    const target = start();
+    target.mount("grows", { cols: 80, rows: 24, sizeHint: { cols: 100, rows: 35 } });
+    target.mount("unheld", { cols: 200, rows: 120, sizeHint: { cols: 100, rows: 35 } });
+    await target.flush();
+    expect(capacityOf(target.screen("grows"))).toEqual([100, 35]);
+    expect(capacityOf(target.screen("unheld"))).toEqual([200, 120]);
+  });
+
+  it("publishes a compact SAB when a 200x120 terminal shrinks below half its capacity, keeping text, title, and kitty placements", async () => {
+    const events: EngineEvent[] = [];
+    const target = start(events);
+    target.mount("pane", { cols: 200, rows: 120 });
+    target.setCellSize("pane", 10, 20);
+    target.write(
+      "pane",
+      encoder.encode(
+        `\x1b]2;build logs\x07first line\r\nsecond line\r\n\x1b_Ga=T,f=32,s=2,v=2,i=9,q=2;${RGBA_2X2}\x1b\\`,
+      ),
+    );
+    await target.flush();
+    const large = target.screen("pane");
+    expect(capacityOf(large)).toEqual([256, 152]);
+    const imagesBefore = events.filter((event) => event.kind === "image").length;
+
+    target.resize("pane", 100, 35);
+    await target.flush();
+    const compact = target.screen("pane");
+    expect(compact).not.toBe(large);
+    expect(capacityOf(compact)).toEqual([128, 48]);
+    expect(events.findLast((event) => event.kind === "screen")).toEqual({
+      kind: "screen",
+      id: "pane",
+      buffer: compact,
+    });
+
+    if (!compact) throw new Error("No compact buffer.");
+    const read = new ScreenRows(compact).readAll();
+    if (!read) throw new Error("Torn read on an idle screen.");
+    expect([read.cols, read.rows]).toEqual([100, 35]);
+    expect(read.title).toBe("build logs");
+    expect([read.text(0), read.text(1)]).toEqual(["first line", "second line"]);
+    const placements = decodePlacements(read.placements, read.info[INFO.placements] ?? 0);
+    expect(placements.map(({ image, col, row }) => ({ image, col, row }))).toEqual([
+      { image: 9, col: 0, row: 2 },
+    ]);
+    // The reader of the new SAB has no pixels yet: they are sent again with it.
+    expect(events.filter((event) => event.kind === "image").length).toBe(imagesBefore + 1);
+  });
+
+  it("keeps the SAB when the shrunk grid still covers half the capacity or the capacity is already compact", async () => {
+    const target = start();
+    target.mount("big", { cols: 200, rows: 120 });
+    target.mount("small", { cols: 40, rows: 12 });
+    // 60x20 pads to 80x32: under half of its own fresh capacity, which must not reallocate on every publish.
+    target.mount("padded", { cols: 60, rows: 20 });
+    await target.flush();
+    const big = target.screen("big");
+    const small = target.screen("small");
+    const padded = target.screen("padded");
+    target.resize("big", 180, 120);
+    target.resize("small", 10, 3);
+    target.write("padded", encoder.encode("one\r\ntwo\r\n"));
+    await target.flush();
+    expect(target.screen("big")).toBe(big);
+    expect(target.screen("small")).toBe(small);
+    expect(target.screen("padded")).toBe(padded);
+  });
+});

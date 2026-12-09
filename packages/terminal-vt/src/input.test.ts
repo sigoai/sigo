@@ -1,20 +1,12 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { createKeyEncoder, type KeyEncoder } from "./input.ts";
-import { loadVtModule, vtWasmPath } from "./node.ts";
+import { inputEncoders, keyEncoder as encoder } from "./input.ts";
 
 // Expected bytes are known literals from terminal specs (legacy xterm encoding, DECCKM, kitty keyboard protocol CSI u), not derived from the implementation.
-const available = vtWasmPath() !== undefined || process.env.CI !== undefined;
-let encoder: KeyEncoder;
-
 const legacy = { cursorKeys: false, keypad: false, kittyFlags: 0 };
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
-describe.skipIf(!available)("主线程按键编码（SIGO-285）", () => {
-  beforeAll(async () => {
-    encoder = await createKeyEncoder(await loadVtModule());
-  });
-
+describe("主线程按键编码（SIGO-285）", () => {
   it("可打印字符原样、回车 0d、Ctrl+C 03、Backspace 7f", () => {
     expect(hex(encoder.encode({ action: "press", code: "KeyA", mods: 0, text: "a" }, legacy))).toBe(
       "61",
@@ -73,5 +65,25 @@ describe.skipIf(!available)("主线程按键编码（SIGO-285）", () => {
     expect(
       hex(encoder.encode({ action: "press", code: "KeyN", mods: 0, text: "你" }, legacy)),
     ).toBe("e4bda0");
+  });
+});
+
+describe("main-thread input encoders without wasm (ADR-0047)", () => {
+  it("encodes keys and mouse reports while WebAssembly is unavailable", () => {
+    vi.stubGlobal("WebAssembly", undefined);
+    try {
+      const keys = inputEncoders.keys.encode(
+        { action: "press", code: "ArrowUp", mods: 0, text: "" },
+        { cursorKeys: true, keypad: false, kittyFlags: 0 },
+      );
+      const mouse = inputEncoders.mouse.encode(
+        { action: "press", button: "left", mods: 0, x: 1, y: 1, cellWidth: 8, cellHeight: 16 },
+        { tracking: "normal", format: "sgr", cols: 80, rows: 24 },
+      );
+      expect(hex(keys)).toBe("1b4f41");
+      expect(new TextDecoder().decode(mouse)).toBe("\x1b[<0;1;1M");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -2,7 +2,7 @@ import wasmUrl from "@sigo/terminal-vt/ghostty-vt.wasm?url";
 // Main-thread side of the local presentation path (ADR-0028, SIGO-285): one data channel worker per page;
 // the main thread compiles wasm libghostty-vt once, passes it to the worker's parse engine, and keeps a small
 // instance solely for key encoding. The main thread never receives raw terminal bytes: the worker returns only screen SAB, PTY size, and control state.
-import { createInputEncoders, type KeyEncoder, type MouseEncoder } from "@sigo/terminal-vt/input";
+import { inputEncoders, type KeyEncoder, type MouseEncoder } from "@sigo/terminal-vt/input";
 import {
   TERMINAL_RECORDS_PATH,
   type TerminalImageType,
@@ -120,7 +120,8 @@ export function localChannel(): Promise<LocalChannel> {
 
 async function createLocalChannel(): Promise<LocalChannel> {
   const module = await WebAssembly.compileStreaming(fetch(wasmUrl));
-  const { keys, mouse } = await createInputEncoders(module);
+  // Key/mouse encoding is pure TypeScript (ADR-0047): the main thread compiles the module only to hand it to the channel worker.
+  const { keys, mouse } = inputEncoders;
   const worker = new Worker(new URL("./channel-worker.ts", import.meta.url), {
     type: "module",
     name: "sigo-terminal-channel",

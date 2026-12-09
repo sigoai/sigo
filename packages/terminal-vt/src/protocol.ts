@@ -14,6 +14,8 @@ export type ToWorker =
       readonly scrollback: number;
       readonly scrollbackBytes?: number | undefined;
       readonly trackOutputCwd?: boolean | undefined;
+      /** Layout-predicted grid (ADR-0047): sizes the first screen SAB compactly instead of padding the mount grid. */
+      readonly hint?: { readonly cols: number; readonly rows: number } | undefined;
     }
   | { readonly t: "unmount"; readonly id: string }
   | {
@@ -126,6 +128,7 @@ const toWorkerSchema: z.ZodType<ToWorker> = z.discriminatedUnion("t", [
     scrollback: count,
     scrollbackBytes: u32.optional(),
     trackOutputCwd: z.boolean().optional(),
+    hint: z.object({ cols: size, rows: size }).optional(),
   }),
   z.object({ t: z.literal("unmount"), id }),
   z

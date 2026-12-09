@@ -1,7 +1,8 @@
-// Main-thread mouse reporting encoder (ADR-0028, SIGO-288): shares the main-thread wasm instance with the key encoder and uses libghostty-vt's
-// mouse encoder. Current reporting mode and format are read from the screen SAB mode bits (converted to `MouseModes` by the caller) without cross-thread waiting.
-// Pixel conversion follows the legacy terminal host rules (SIGO-295 removed): cell dimensions are rounded, and position scales as cell index plus intra-cell fraction.
-// React-free, WebAssembly-only.
+// Main-thread mouse reporting encoder (ADR-0047 decision 5): a stateless TypeScript port of libghostty-vt's mouse encoder
+// (src/input/mouse_encode.zig at the pinned commit, without motion de-duplication, as the wasm encoder was configured). Reporting mode
+// and format come from the screen SAB mode bits (`mouseModesFromInfo`). Pixel conversion follows the legacy terminal host rules
+// (SIGO-295 removed): cell dimensions are rounded, and position scales as cell index plus intra-cell fraction. Byte parity with the
+// wasm encoder is pinned by `input-parity.test.ts`. React-free.
 
 /** Semantic mouse event: position is in CSS pixels relative to the grid's top-left corner, along with current renderer cell size. */
 export interface MouseInput {
@@ -31,115 +32,98 @@ export interface MouseEncoder {
   encode(input: MouseInput, modes: MouseModes): Uint8Array;
 }
 
-/** Wasm exports used for mouse encoding (same instance as key encoding). */
-export interface MouseExports {
-  readonly memory: WebAssembly.Memory;
-  ghostty_wasm_alloc(len: number): number;
-  ghostty_mouse_encoder_new(allocator: number, out: number): number;
-  ghostty_mouse_encoder_setopt(encoder: number, option: number, value: number): void;
-  ghostty_mouse_encoder_encode(
-    encoder: number,
-    event: number,
-    buf: number,
-    len: number,
-    written: number,
-  ): number;
-  ghostty_mouse_event_new(allocator: number, out: number): number;
-  ghostty_mouse_event_set_action(event: number, action: number): void;
-  ghostty_mouse_event_set_button(event: number, button: number): void;
-  ghostty_mouse_event_clear_button(event: number): void;
-  ghostty_mouse_event_set_mods(event: number, mods: number): void;
-  /** Struct-by-value parameters are passed as pointers in the wasm32 C ABI. */
-  ghostty_mouse_event_set_position(event: number, position: number): void;
-}
+const EMPTY = new Uint8Array(0);
+const BUTTON_CODES = { left: 0, middle: 1, right: 2, wheelUp: 64, wheelDown: 65 } as const;
+const SHIFT = 1;
+const CTRL = 2;
+const ALT = 4;
+const textEncoder = new TextEncoder();
 
-export const MOUSE_FUNCTIONS = [
-  "ghostty_mouse_encoder_new",
-  "ghostty_mouse_encoder_setopt",
-  "ghostty_mouse_encoder_encode",
-  "ghostty_mouse_event_new",
-  "ghostty_mouse_event_set_action",
-  "ghostty_mouse_event_set_button",
-  "ghostty_mouse_event_clear_button",
-  "ghostty_mouse_event_set_mods",
-  "ghostty_mouse_event_set_position",
-] as const;
-
-// Enum values from include/ghostty/vt/mouse/encoder.h and mouse/event.h (pinned commit).
-const OPT = { event: 0, format: 1, size: 2, anyButtonPressed: 3 } as const;
-const TRACKING = { none: 0, x10: 1, normal: 2, button: 3, any: 4 } as const;
-const FORMAT = { x10: 0, utf8: 1, sgr: 2, urxvt: 3, sgrPixels: 4 } as const;
-const ACTIONS = { press: 0, release: 1, motion: 2 } as const;
-const BUTTONS = { left: 1, right: 2, middle: 3, wheelUp: 4, wheelDown: 5 } as const;
-const MODS_MASK = 0x0f;
-/** GhosttyMouseEncoderSize: 4-byte size_t on wasm32 plus 8 u32s. */
-const SIZE_BYTES = 36;
-const OUT_BYTES = 128;
-
-function roundCell(size: number): number {
+/** Rounded cell size the host reports to the encoder (`u32`, at least 1). */
+export function roundCell(size: number): number {
   return Number.isFinite(size) && size >= 1 ? Math.min(Math.round(size), 0xffff) : 1;
 }
 
+/** CSS pixels -> encoder pixels: cell index plus intra-cell fraction at the rounded cell size, stored as `f32`. */
 function scale(position: number, cell: number, rounded: number): number {
   if (!Number.isFinite(position) || !Number.isFinite(cell) || cell <= 0) return 0;
-  return (position / cell) * rounded;
+  return Math.fround((position / cell) * rounded);
 }
 
-function handle(wasm: MouseExports, slot: number, create: (out: number) => number): number {
-  if (create(slot) !== 0) throw new Error("Failed to create mouse encoder.");
-  return new DataView(wasm.memory.buffer).getUint32(slot, true);
+/** Zig `@round`: half away from zero. */
+function roundHalfAway(value: number): number {
+  return value < 0 ? -Math.round(-value) : Math.round(value);
 }
 
-/** Create a mouse encoder on an instantiated wasm module (`slot` is 4-byte scratch; encoder is reusable once created). */
-export function mouseEncoderFor(wasm: MouseExports, slot: number): MouseEncoder {
-  const encoder = handle(wasm, slot, (out) => wasm.ghostty_mouse_encoder_new(0, out));
-  const event = handle(wasm, slot, (out) => wasm.ghostty_mouse_event_new(0, out));
-  const option = wasm.ghostty_wasm_alloc(SIZE_BYTES);
-  const position = wasm.ghostty_wasm_alloc(8);
-  const written = wasm.ghostty_wasm_alloc(4);
-  const out = wasm.ghostty_wasm_alloc(OUT_BYTES);
-
-  const setInt = (name: number, value: number) => {
-    new DataView(wasm.memory.buffer).setInt32(option, value, true);
-    wasm.ghostty_mouse_encoder_setopt(encoder, name, option);
-  };
-
-  return {
-    encode(input, modes) {
-      if (modes.tracking === "none") return new Uint8Array(0);
-      const cellWidth = roundCell(input.cellWidth);
-      const cellHeight = roundCell(input.cellHeight);
-      setInt(OPT.event, TRACKING[modes.tracking]);
-      setInt(OPT.format, FORMAT[modes.format]);
-      let view = new DataView(wasm.memory.buffer);
-      const size = [
-        SIZE_BYTES,
-        cellWidth * Math.max(1, modes.cols),
-        cellHeight * Math.max(1, modes.rows),
-        cellWidth,
-        cellHeight,
-        0,
-        0,
-        0,
-        0,
-      ];
-      size.forEach((value, index) => view.setUint32(option + index * 4, value, true));
-      wasm.ghostty_mouse_encoder_setopt(encoder, OPT.size, option);
-      view.setUint8(option, input.button !== undefined && input.action !== "release" ? 1 : 0);
-      wasm.ghostty_mouse_encoder_setopt(encoder, OPT.anyButtonPressed, option);
-      wasm.ghostty_mouse_event_set_action(event, ACTIONS[input.action]);
-      if (input.button) wasm.ghostty_mouse_event_set_button(event, BUTTONS[input.button]);
-      else wasm.ghostty_mouse_event_clear_button(event);
-      wasm.ghostty_mouse_event_set_mods(event, input.mods & MODS_MASK);
-      view = new DataView(wasm.memory.buffer);
-      view.setFloat32(position, scale(input.x, input.cellWidth, cellWidth), true);
-      view.setFloat32(position + 4, scale(input.y, input.cellHeight, cellHeight), true);
-      wasm.ghostty_mouse_event_set_position(event, position);
-      const result = wasm.ghostty_mouse_encoder_encode(encoder, event, out, OUT_BYTES, written);
-      // Mouse sequences are at most a few dozen bytes and fit in 128 bytes; treat encoding failure as no output.
-      if (result !== 0) return new Uint8Array(0);
-      const length = new DataView(wasm.memory.buffer).getUint32(written, true);
-      return new Uint8Array(wasm.memory.buffer, out, length).slice();
-    },
-  };
+function shouldReport(input: MouseInput, tracking: MouseModes["tracking"]): boolean {
+  switch (tracking) {
+    case "none":
+      return false;
+    case "x10":
+      return (
+        input.action === "press" &&
+        (input.button === "left" || input.button === "middle" || input.button === "right")
+      );
+    case "normal":
+      return input.action !== "motion";
+    case "button":
+      return input.button !== undefined;
+    case "any":
+      return true;
+  }
 }
+
+function buttonCode(input: MouseInput, modes: MouseModes): number {
+  const sgr = modes.format === "sgr" || modes.format === "sgrPixels";
+  let code =
+    input.button === undefined || (input.action === "release" && !sgr)
+      ? 3
+      : BUTTON_CODES[input.button];
+  if (modes.tracking !== "x10") {
+    if ((input.mods & SHIFT) !== 0) code += 4;
+    if ((input.mods & ALT) !== 0) code += 8;
+    if ((input.mods & CTRL) !== 0) code += 16;
+  }
+  if (input.action === "motion") code += 32;
+  return code;
+}
+
+/** Encode one mouse event (stateless; same bytes as libghostty-vt's mouse encoder for these modes). */
+export function encodeMouse(input: MouseInput, modes: MouseModes): Uint8Array {
+  if (!shouldReport(input, modes.tracking)) return EMPTY;
+  const cellWidth = roundCell(input.cellWidth);
+  const cellHeight = roundCell(input.cellHeight);
+  // Screen size is a u32 in the encoder's size struct.
+  const width = (cellWidth * Math.max(1, modes.cols)) >>> 0;
+  const height = (cellHeight * Math.max(1, modes.rows)) >>> 0;
+  const x = scale(input.x, input.cellWidth, cellWidth);
+  const y = scale(input.y, input.cellHeight, cellHeight);
+  const pressed = input.button !== undefined && input.action !== "release";
+  if (input.action !== "release" && (x < 0 || y < 0 || x > width || y > height)) {
+    // Outside the viewport only motion-tracking modes report, and only while a button is held (drag out of the surface).
+    if (modes.tracking !== "button" && modes.tracking !== "any") return EMPTY;
+    if (!pressed) return EMPTY;
+  }
+  const columns = Math.max(1, Math.trunc(width / cellWidth));
+  const rows = Math.max(1, Math.trunc(height / cellHeight));
+  const col = Math.min(Math.trunc(Math.max(0, x) / cellWidth), columns - 1);
+  const row = Math.min(Math.trunc(Math.max(0, y) / cellHeight), rows - 1);
+  const code = buttonCode(input, modes);
+  const final = input.action === "release" ? "m" : "M";
+  switch (modes.format) {
+    case "x10":
+      if (col > 222 || row > 222) return EMPTY;
+      return Uint8Array.of(0x1b, 0x5b, 0x4d, 32 + code, 33 + col, 33 + row);
+    case "utf8":
+      return textEncoder.encode(`\x1b[M${String.fromCodePoint(32 + code, col + 33, row + 33)}`);
+    case "sgr":
+      return textEncoder.encode(`\x1b[<${code};${col + 1};${row + 1}${final}`);
+    case "urxvt":
+      return textEncoder.encode(`\x1b[${32 + code};${col + 1};${row + 1}M`);
+    case "sgrPixels":
+      return textEncoder.encode(`\x1b[<${code};${roundHalfAway(x)};${roundHalfAway(y)}${final}`);
+  }
+}
+
+/** Stateless mouse encoder object (for callers that take a `MouseEncoder`). */
+export const mouseEncoder: MouseEncoder = { encode: encodeMouse };
