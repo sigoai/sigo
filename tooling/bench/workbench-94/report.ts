@@ -505,8 +505,12 @@ export function formatReportK2pDriverSummary(report: Workbench94Report): string 
 export function formatVerifiedDomSummary(
   dom: Workbench94Report["topology"]["verifiedDom"],
 ): string {
+  const runtime =
+    dom.runtimeMounted === null || dom.runtimeMounted === undefined
+      ? ""
+      : `; runtime-mounted terminals: ${dom.runtimeMounted}`;
   if (dom.mountedPaneCards !== undefined && dom.mountedExitBars !== undefined) {
-    return `${dom.mountedTabPanels} Tabs / ${dom.mountedPaneCards} pane cards (${dom.mountedSurfaceCanvases} surface canvases + ${dom.mountedExitBars} finished exit bars)`;
+    return `${dom.mountedTabPanels} Tabs / ${dom.mountedPaneCards} pane cards (${dom.mountedSurfaceCanvases} surface canvases + ${dom.mountedExitBars} finished exit bars)${runtime}`;
   }
   return `${dom.mountedTabPanels} Tabs / ${dom.mountedSurfaceCanvases} surface canvases`;
 }

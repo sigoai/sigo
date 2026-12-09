@@ -458,6 +458,68 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
     expect(md).toContain("60 / 0 / 0");
   });
 
+  it("compares attach channels per mounted terminal when both reports carry them", () => {
+    const base = makeWorkload({
+      id: "idle",
+      rendererCpuMean: 1,
+      rendererCpuPeak: 1,
+      gpuCpuMean: 0,
+      companionCpuMean: 0,
+      mainCpuMean: 0,
+      totalCpuMean: 1,
+      totalCpuPeak: 1,
+      rendererFpMiB: 800,
+      gpuFpMiB: 250,
+      companionFpMiB: 120,
+      totalFpMiB: 1270,
+      sockets: 2,
+      panelCommitsPerSec: 0,
+      panelsCommitted: 0,
+      longTasksOver50: 0,
+      longTaskMaxMs: 0,
+      rafOver16: 0,
+      rafOver33: 0,
+      submitsPerSec: 0,
+      keySubmitP95: 10,
+      k2p120P50: 20,
+      k2p120P95: 30,
+      k2p60P50: 35,
+      k2p60P95: 45,
+    });
+    const before = makeReport("SIGO-531-baseline", "2f80b87", [
+      {
+        ...base,
+        attach: {
+          channels: 173,
+          observe: 88,
+          active: 85,
+          terminals: 88,
+          duplicated: 85,
+          opened: 180,
+          mountedTerminals: 88,
+        },
+      },
+    ]);
+    const after = makeReport("SIGO-531", "abc1234", [
+      {
+        ...base,
+        attach: {
+          channels: 88,
+          observe: 3,
+          active: 85,
+          terminals: 88,
+          duplicated: 0,
+          opened: 95,
+          mountedTerminals: 88,
+        },
+      },
+    ]);
+    const markdown = renderWorkbench94ComparisonMarkdown(before, after);
+    expect(markdown).toContain(
+      "| `idle` | 173 (88 / 85) -> 88 (3 / 85) | 85 -> 0 | 88 -> 88 | 1.97 -> 1.00 |",
+    );
+  });
+
   it("rejects mismatched window dimensions, mounted pane counts, or missing baseline workloads", () => {
     const idleWorkload = makeWorkload({
       id: "idle",
