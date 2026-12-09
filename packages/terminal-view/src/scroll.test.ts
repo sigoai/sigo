@@ -86,7 +86,7 @@ describe("滚动历史", () => {
     expect(mounted.view.getScroll().offset).toBe(3);
   });
 
-  test("外部滚动换行时同一任务推送历史行，与宿主平移同帧上屏", async () => {
+  test("external scroll publishes history rows in the same task as the host shift", async () => {
     mounted = await mountForTest({ externalScroll: true });
     await fillHistory(mounted);
     await nextFrame();
