@@ -114,7 +114,7 @@ export interface ApiEnv extends ApnsBindings {
 
 /** Ports the Worker entry injects; production entries pass none and get the defaults. */
 export interface ApiOptions {
-  /** Space write entitlement (ADR-0043); the official Service and self-hosting always allow until subscriptions exist. */
+  /** Space write entitlement (ADR-0045); the official Service and self-hosting always allow until subscriptions exist. */
   spaceEntitlement?: SpaceEntitlement;
 }
 
@@ -340,7 +340,7 @@ async function logFailure(job: string, run: Promise<void>): Promise<void> {
 
 /**
  * Periodic sweep: zeroed Live Activities ending after 30 minutes, 8-hour expirations, and stale reports do not generate
- * requests on their own, and Spaces past their 7-day restore window are purged for good (ADR-0043).
+ * requests on their own, and Spaces past their 7-day restore window are purged for good (ADR-0045).
  */
 export async function sweepApi(env: ApiEnv): Promise<void> {
   const db = openDatabase(env.DB);

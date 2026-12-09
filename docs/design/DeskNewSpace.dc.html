@@ -22,7 +22,7 @@ body{margin:0}
   </div>
   <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
 
-  <!-- New Space dialog (decision 0087, ADR-0043): name, suggested Space key, color. The new Space is private (only its Owner) until someone is invited; Create opens its Task list -->
+  <!-- New Space dialog (decision 0087, ADR-0045): name, suggested Space key, color. The new Space is private (only its Owner) until someone is invited; Create opens its Task list -->
   <section role="dialog" aria-modal="true" aria-labelledby="new-space-title" aria-busy="{{busy}}" style="position: absolute; left: 50%; top: 160px; width: min(480px, calc(100% - 32px)); transform: translateX(-50%); display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
     <header style="display: flex; align-items: center; gap: 8px; padding: 14px 14px 0 20px">
       <h2 id="new-space-title" style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">New Space</h2>

@@ -3,7 +3,7 @@
 # Desktop · New Space (DeskNewSpace)
 
 - Source: [DeskNewSpace.dc.html](../DeskNewSpace.dc.html)
-- Source hash: `sha256:0a316e2de6f04570`
+- Source hash: `sha256:9eb401c582b5bcda`
 - Page title: Desktop · New Space
 - Group: Desktop / Web
 - Preview size: 1440 × 900

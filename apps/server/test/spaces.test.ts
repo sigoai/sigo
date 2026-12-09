@@ -5,7 +5,7 @@ import { afterEach, describe, test } from "vitest";
 import { createTestAccount, type TestAccount } from "./accounts.ts";
 import { startService, type ServiceOptions, type TestService } from "./service.ts";
 
-// Space API (ADR-0043, ADR-0044) through the built API Worker on miniflare D1 with committed migrations.
+// Space API (ADR-0045, ADR-0044) through the built API Worker on miniflare D1 with committed migrations.
 // Members and rows the API cannot create yet are seeded directly in D1.
 
 const WEB = "https://web.test";

@@ -17,7 +17,7 @@ import {
 } from "../../ui/index.ts";
 import { spaceFailureMessage } from "./space-copy.ts";
 
-// Delete Space confirmation (board DeskBoardGeneral state `delete`, decision 0074, ADR-0043). Deleting is reversible for
+// Delete Space confirmation (board DeskBoardGeneral state `delete`, decision 0074, ADR-0045). Deleting is reversible for
 // 7 days, so there is no type-the-name step; the dialog names the restore deadline instead.
 
 /** Restore deadline as the board writes it, for example `Dec 16`. */

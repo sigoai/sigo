@@ -70,7 +70,7 @@ body{margin:0}
                     <span style="color: var(--fg-muted)">Payments</span>
                   </sc-if>
                 </div>
-                <!-- Space key (ADR-0033, ADR-0043): 2-5 uppercase letters, unique among the Owner's Spaces including deleted Spaces and former keys. Changing it changes the prefix Tasks show; Task numbers stay, and the former key is kept as an alias so old numbers keep resolving. keyTaken shows the inline conflict error; the key is not saved until it is valid -->
+                <!-- Space key (ADR-0033, ADR-0045): 2-5 uppercase letters, unique among the Owner's Spaces including deleted Spaces and former keys. Changing it changes the prefix Tasks show; Task numbers stay, and the former key is kept as an alias so old numbers keep resolving. keyTaken shows the inline conflict error; the key is not saved until it is valid -->
                 <div style="{{row}} {{sep}} min-height: 66px; align-items: flex-start; padding-top: 12px; padding-bottom: 12px;">
                   <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
                     <span style="font-weight: 500">Space key</span>
@@ -117,7 +117,7 @@ body{margin:0}
               </div>
             </section>
 
-            <!-- Leave (ADR-0036, ADR-0043): every Space has exactly one Owner, so the Owner's Leave Space… is always disabled and the note says why; Members can leave -->
+            <!-- Leave (ADR-0036, ADR-0045): every Space has exactly one Owner, so the Owner's Leave Space… is always disabled and the note says why; Members can leave -->
             <section aria-label="Membership" style="display: flex; flex-direction: column; gap: 8px">
               <h2 style="{{sectionTitle}}">Membership</h2>
               <div style="{{group}}">
@@ -137,7 +137,7 @@ body{margin:0}
               </sc-if>
             </section>
 
-            <!-- Danger zone: the Owner only; deletion has a 7-day restore window (ADR-0033, ADR-0043) -->
+            <!-- Danger zone: the Owner only; deletion has a 7-day restore window (ADR-0033, ADR-0045) -->
             <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
               <section aria-label="Danger zone" style="display: flex; flex-direction: column; gap: 8px">
                 <h2 style="{{sectionTitle}}">Danger zone</h2>

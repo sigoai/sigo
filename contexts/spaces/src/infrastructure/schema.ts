@@ -17,7 +17,7 @@ import {
   type SQLiteTextBuilderInitial,
 } from "drizzle-orm/sqlite-core";
 
-// Tables owned by `@sigo/spaces` in the shared Cloud D1 database (ADR-0043).
+// Tables owned by `@sigo/spaces` in the shared Cloud D1 database (ADR-0045).
 // Explicit snake_case columns; timestamps are epoch-millisecond integers; explicit types satisfy isolatedDeclarations.
 
 type Text<N extends string> = SQLiteTextBuilderInitial<

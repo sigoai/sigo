@@ -5,7 +5,7 @@ import { afterEach, describe, test } from "vitest";
 import { createTestAccount, type TestAccount } from "./accounts.ts";
 import { startService, type TestService } from "./service.ts";
 
-// Purging Spaces for good (ADR-0043) through the built API Worker on miniflare D1: the cron sweep removes Spaces deleted
+// Purging Spaces for good (ADR-0045) through the built API Worker on miniflare D1: the cron sweep removes Spaces deleted
 // more than 7 days ago, and deleting an Account removes the Spaces it owns plus its memberships elsewhere.
 // There are no fake timers: tests backdate `deleted_at` in D1 and then fire the scheduled handler.
 

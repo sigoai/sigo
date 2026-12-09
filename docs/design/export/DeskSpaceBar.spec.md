@@ -3,7 +3,7 @@
 # Component · DeskSpaceBar Space top bar (DeskSpaceBar)
 
 - Source: [DeskSpaceBar.dc.html](../DeskSpaceBar.dc.html)
-- Source hash: `sha256:a3bc1b706fc7a666`
+- Source hash: `sha256:2266dfdaacc9b904`
 - Page title: Component · Space top bar
 - Group: Shared components
 - Preview size: 1440 × 120

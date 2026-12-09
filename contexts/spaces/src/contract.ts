@@ -7,7 +7,7 @@ import {
 } from "@orpc/contract";
 import { z } from "zod";
 
-// Space API contract (ADR-0044, ADR-0043): Zod wire schemas, typed errors, REST routes, and pure helpers.
+// Space API contract (ADR-0044, ADR-0045): Zod wire schemas, typed errors, REST routes, and pure helpers.
 // Routes are relative to the `/v1` prefix the API Worker mounts; React-free and safe for client import.
 
 /** API version base path the contract routes are relative to (`/v1` + `/spaces/...`); not the Space path itself. */
@@ -80,7 +80,7 @@ export const getSpaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
 });
 
 /**
- * Partial update of a Space's editable fields, guarded by the version the client last saw (ADR-0043). Omitted fields
+ * Partial update of a Space's editable fields, guarded by the version the client last saw (ADR-0045). Omitted fields
  * keep their value; an update that names none of `name`, `key`, and `color` is rejected as invalid input.
  */
 export const updateSpaceInputSchema: z.ZodObject<{

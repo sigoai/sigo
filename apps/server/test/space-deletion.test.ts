@@ -5,7 +5,7 @@ import { afterEach, describe, test } from "vitest";
 import { createTestAccount, type TestAccount } from "./accounts.ts";
 import { startService, type ServiceOptions, type TestService } from "./service.ts";
 
-// Deleting and restoring Spaces (ADR-0043) through the built API Worker on miniflare D1. There are no fake timers:
+// Deleting and restoring Spaces (ADR-0045) through the built API Worker on miniflare D1. There are no fake timers:
 // tests move a deletion into the past by backdating `deleted_at` in D1, like the Live Activity sweep tests.
 
 const WEB = "https://web.test";

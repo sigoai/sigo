@@ -78,7 +78,7 @@ body{margin:0}
           </span>
         </button>
       </sc-for>
-      <!-- Recently deleted (ADR-0043, glossary Deleted Space): only the Spaces you own that you deleted in the last 7 days, so Members never see this group; it is absent when there are none. Rows are not selectable: the tile is faded, the row shows the time left to restore and a Restore button. Restoring puts the Space back in the list above for every member -->
+      <!-- Recently deleted (ADR-0045, glossary Deleted Space): only the Spaces you own that you deleted in the last 7 days, so Members never see this group; it is absent when there are none. Rows are not selectable: the tile is faded, the row shows the time left to restore and a Restore button. Restoring puts the Space back in the list above for every member -->
       <sc-if value="{{showDeleted}}" hint-placeholder-val="{{ false }}">
         <div role="separator" style="height: 1px; margin: 6px 4px; background: var(--line-overlay)"></div>
         <div role="group" aria-labelledby="recently-deleted-heading">

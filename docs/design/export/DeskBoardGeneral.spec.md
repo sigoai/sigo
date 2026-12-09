@@ -3,7 +3,7 @@
 # Desktop · Space settings · General (DeskBoardGeneral)
 
 - Source: [DeskBoardGeneral.dc.html](../DeskBoardGeneral.dc.html)
-- Source hash: `sha256:ed9afe0efe03ab61`
+- Source hash: `sha256:f359b28eb2b8ea73`
 - Page title: Desktop · Space settings · General
 - Group: Desktop / Web
 - Preview size: 1440 × 900
