@@ -8,6 +8,8 @@ status: accepted
 
 > [ADR-0036](./0036-personal-space-entitlement-and-service-split.md) revises the Space Owner and billing rules and replaces the SIGO-391 rescoping plan.
 
+> **Billing revised 2026-12-09 by [ADR-0044](./0044-feature-plans-own-models-and-one-billing-channel.md).** The platform allowance is gone: plans unlock features, and model access (Sigo's free model, your own key, or a coding plan) is separate from the plan.
+
 Date: 2026-12-06. Decided by the owner. This ADR supersedes the Workspace model of [Design Decisions 0064-0068](../design/decisions/README.md) (SIGO-391).
 
 Sigo is a personal tool first: a person's computers, terminals, Bots, and Bot conversations belong to that person. SIGO-391 added a Workspace as the collaboration and ownership boundary. Every new account started in a one-member Workspace, and Workspaces owned Tasks, Projects, Bots, integrations, and cloud usage. That made Sigo feel like Notion or Slack: an organization is created at sign-up whether or not the person ever collaborates, and Bots, billing, and GitHub become organization property.

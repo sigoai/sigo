@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Desktop · Plan and usage</title>
+<title>Desktop · Plan</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -16,83 +16,82 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Settings overlays the workbench: DeskShell (Bots section open, account row bottom-left) plus fill-scrim, same as DeskAppearance -->
+  <!-- Settings overlays the workbench, same as DeskAppearance -->
   <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="{{shellBots}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import>
   </div>
   <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
 
   <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Settings" style="width: 100%; max-width: 960px; height: 680px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+    <section role="dialog" aria-modal="true" aria-label="Settings" style="width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
       <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
         <h2 style="margin: 0; padding: 0 18px; font-size: 14px; line-height: 20px; font-weight: 600">Settings</h2>
         <div style="flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-          <dc-import name="DeskSettingsNav" theme="{{theme}}" page="plan" platform="{{platform}}" hint-size="100%,100%"></dc-import>
+          <dc-import name="DeskSettingsNav" theme="{{theme}}" page="plan" platform="{{platform}}" plan-tag="{{navPlanTag}}" hint-size="100%,100%"></dc-import>
         </div>
       </aside>
       <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
         <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
-          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">Plan and usage</h3>
-          <button type="button" aria-label="Close settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
+          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">Plan</h3>
+          <button type="button" aria-label="Close settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
           </button>
         </header>
         <main style="flex: 1; min-height: 0; overflow: hidden">
           <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 22px">
 
+            <!-- Current plan: name, status tag, billing line; Free shows Upgrade, paid shows Manage billing (Stripe Customer Portal) -->
             <section style="display: flex; flex-direction: column; gap: 8px">
-              <h2 style="margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Current plan</h2>
+              <h2 style="{{sectionTitle}}">Current plan</h2>
               <div style="{{group}}">
-                <div style="{{row}}">
-                  <span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
-                    <span style="display: flex; align-items: center; gap: 8px; font-weight: 600">{{planName}}<span style="{{planTagStyle}}">{{planTag}}</span></span>
-                    <span style="font-size: 12px; color: var(--fg-subtle)">{{planDesc}}</span>
+                <div style="{{row}} min-height: 64px;">
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <span style="display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 20px; font-weight: 600">{{planName}}<span style="{{planTagStyle}}">{{planTag}}</span></span>
+                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{planDesc}}</span>
                   </span>
-                  <button type="button" style="{{planBtnStyle}}">{{planBtn}}</button>
+                  <a href="DeskPlans.dc.html" style="{{secondaryBtn}}">Compare plans</a>
+                  <button type="button" style="{{mainBtnStyle}}">{{mainBtn}}</button>
                 </div>
-                <div style="{{rowSep}}">
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" aria-hidden="true" style="flex: none"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
-                  <span style="flex: 1; color: var(--fg-muted)">Local environment is free forever: Bots, terminals and Inbox on this computer don’t count toward usage time</span>
-                </div>
-              </div>
-            </section>
-
-            <section style="display: flex; flex-direction: column; gap: 8px">
-              <h2 style="margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{usageTitle}}</h2>
-              <div style="{{groupPad}}">
-                <div style="display: flex; align-items: baseline; gap: 8px">
-                  <span style="font-size: 20px; line-height: 26px; font-weight: 600; font-variant-numeric: tabular-nums">{{used}}</span>
-                  <span style="color: var(--fg-muted)">/ {{total}}</span>
-                  <span style="flex: 1"></span>
-                  <span style="font-size: 12px; color: var(--fg-subtle)">{{resetNote}}</span>
-                </div>
-                <div role="progressbar" aria-label="{{usageTitle}}" aria-valuenow="{{pct}}" aria-valuemin="0" aria-valuemax="100" style="margin-top: 10px; height: 6px; border-radius: var(--radius-capsule); background: var(--fill-strong); overflow: hidden">
-                  <div style="{{barStyle}}"></div>
-                </div>
-                <sc-if value="{{isExhausted}}" hint-placeholder-val="{{ false }}">
-                  <p style="margin: 12px 0 0; display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true" style="flex: none; margin-top: 2px"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg>
-                    Bots on the cloud environment are paused and new events are queued. History, tasks, delivery evidence and terminals stay viewable; you can also move the Bot back to this computer to keep it running.
-                  </p>
+                <sc-if value="{{showNote}}" hint-placeholder-val="{{ false }}">
+                  <div style="{{rowSep}}">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2 1.6"></path></svg>
+                    <span style="flex: 1; font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{noteText}}</span>
+                  </div>
                 </sc-if>
               </div>
             </section>
 
+            <!-- Limits: plain counts; a meter appears only at 80% or more of a limit (billing stays quiet until it matters) -->
             <section style="display: flex; flex-direction: column; gap: 8px">
-              <h2 style="margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Cloud environment</h2>
+              <h2 style="{{sectionTitle}}">What you’re using</h2>
               <div style="{{group}}">
-                <sc-for list="{{envs}}" as="e" hint-placeholder-count="2">
-                  <div style="{{e.rowStyle}}">
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4.5 12.5h7a3 3 0 0 0 .4-6 4 4 0 0 0-7.7-.9A3.5 3.5 0 0 0 4.5 12.5z"></path></svg>
-                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-                      <span style="font-weight: 500">{{e.name}}</span>
-                      <span style="font-size: 12px; color: var(--fg-subtle)">{{e.bots}}</span>
+                <sc-for list="{{limits}}" as="l" hint-placeholder-count="8">
+                  <div style="{{l.rowStyle}}">
+                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+                      <span style="font-weight: 500">{{l.name}}</span>
+                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{l.sub}}</span>
                     </span>
-                    <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-muted)"><span style="{{e.dotStyle}}"></span>{{e.status}}</span>
+                    <span style="{{l.valueStyle}}">{{l.value}}</span>
+                    <span role="meter" aria-label="{{l.name}}" aria-valuemin="0" aria-valuemax="{{l.max}}" aria-valuenow="{{l.now}}" aria-valuetext="{{l.value}}" style="{{l.trackStyle}}"><span style="{{l.barStyle}}"></span></span>
                   </div>
                 </sc-for>
               </div>
-              <span style="margin-left: 12px; font-size: 12px; color: var(--fg-subtle)">Sleep and wake are automatic: it sleeps after 30 min of no use and wakes within seconds when an event arrives.</span>
+            </section>
+
+            <!-- What a plan is not: members are free, models are not sold -->
+            <section style="display: flex; flex-direction: column; gap: 8px">
+              <h2 style="{{sectionTitle}}">Good to know</h2>
+              <div style="{{group}}">
+                <div style="{{row}}">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="6" cy="5.5" r="2.3"></circle><path d="M1.8 13c.7-2 2.2-3 4.2-3s3.5 1 4.2 3"></path><circle cx="11.5" cy="6" r="1.8"></circle><path d="M11.2 9.6c1.6.1 2.6.9 3.1 2.4"></path></svg>
+                  <span style="flex: 1; color: var(--fg-muted)">People you invite never pay. Spaces you own run on your plan; Spaces others own run on theirs.</span>
+                </div>
+                <div style="{{rowSep}}">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M8 1.8l1.6 3.6 3.6 1.6-3.6 1.6L8 12.2 6.4 8.6 2.8 7l3.6-1.6z"></path><path d="M12.5 11.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"></path></svg>
+                  <span style="flex: 1; color: var(--fg-muted)">AI models aren’t part of a plan. You’re on {{modelSource}}.</span>
+                  <button type="button" style="{{secondaryBtn}}">Models</button>
+                </div>
+              </div>
             </section>
 
           </div>
@@ -102,38 +101,97 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"plan":{"editor":"enum","options":["freeTrial","pro","quotaExhausted"],"default":"pro"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"plan":{"editor":"enum","options":["free","pro","proYearly","max","canceling","pastDue","appStore"],"default":"free"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const plan = this.props.plan ?? 'pro';
-    // Settings group = inset grouped (same spec as DeskAppearance, decision 0055): fill-regular background, card radius 12; 0.5px line-hair between rows, 16 left inset
+    const plan = this.props.plan ?? 'free';
+    const free = plan === 'free';
+
+    // Inset grouped settings list (decision 0055): fill-regular, card radius, hairline separators inset 16
     const group = 'background: var(--fill-regular); border-radius: var(--radius-card); overflow: hidden;';
     const sep = ' margin-left: 16px; padding-left: 0; border-top: .5px solid var(--line-hair);';
-    const row = 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 12px 16px;';
-    const dot = (c) => 'width: 6px; height: 6px; border-radius: var(--radius-capsule); background: ' + c + ';';
-    const btn = (primary) => 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: ' + (primary ? '600; background: var(--accent); color: var(--fg-on-accent);' : '500; background: var(--fill-regular); color: var(--fg);');
-    const trial = plan === 'freeTrial', out = plan === 'quotaExhausted';
-    const data = trial ? { name: 'Free', tag: 'Cloud trial', desc: 'Try 5 hours of cloud environment first: close your computer and the Bot keeps working', btn: 'Upgrade to Pro', primary: true,
-        title: 'Cloud trial', used: '0.8 hours', total: '5 hours', reset: 'Trial quota is one-time and does not reset', pct: 16 }
-      : out ? { name: 'Pro', tag: 'Used up this month', desc: 'Includes 200 cloud hours per month, up to 3 cloud environments', btn: 'Buy more hours', primary: true,
-        title: 'Cloud hours this month', used: '200 hours', total: '200 hours', reset: 'Restores Jan 1', pct: 100 }
-      : { name: 'Pro', tag: '', desc: 'Includes 200 cloud hours per month, up to 3 cloud environments', btn: 'Manage subscription', primary: false,
-        title: 'Cloud hours this month', used: '162 hours', total: '200 hours', reset: 'Resets Jan 1', pct: 81 };
-    const env = (name, bots, status, c, first) => ({ name, bots, status, dotStyle: dot(c), rowStyle: row + (first ? '' : sep) });
-    const envs = trial ? [env('cloud-1', 'Nova', 'Running', 'var(--status-done)', true)]
-      : out ? [env('cloud-1', 'Iris, Sentry on-call', 'Paused', 'var(--fg-subtle)', true), env('cloud-2', 'No Bot in use', 'Asleep', 'var(--fg-subtle)', false)]
-      : [env('cloud-1', 'Iris, Sentry on-call', 'Running', 'var(--status-done)', true), env('cloud-2', 'Dependency check', 'Asleep', 'var(--fg-subtle)', false)];
+    const row = 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 10px 16px;';
+    const capsule = 'height: 28px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; text-decoration: none;';
+    const primaryBtn = capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);';
+    const secondaryBtn = capsule + ' font-weight: 500; background: var(--fill-strong); color: var(--fg);';
+
+    // [name, sub, used, limit (null = unlimited, 0 = not on this plan), unit]
+    const freeRows = [
+      ['Spaces you own', 'Ops, Payments, Side project', 3, 3, ''],
+      ['Members per Space', 'Largest: Payments', 3, 3, ''],
+      ['Active Tasks', 'Across Spaces you own', 212, 250, ''],
+      ['Bots', 'Iris', 1, 1, ''],
+      ['Routines', 'Need your own model · connect one in Models', 0, 5, ''],
+      ['Custom MCP servers', 'None added', 0, 1, ''],
+      ['Storage', 'Docs, Designs and attachments', 0.3, 1, ' GB'],
+      ['Cloud computer', 'Run Bots while this Mac sleeps', 0, 0, '']
+    ];
+    const proRows = [
+      ['Spaces you own', 'Ops, Payments, Side project and 4 more', 7, null, ''],
+      ['Members per Space', 'Largest: Payments', 8, 10, ''],
+      ['Active Tasks', 'Across Spaces you own', 1284, null, ''],
+      ['Bots', 'Iris, PR acceptance, Sentry on-call', 3, 5, ''],
+      ['Routines', 'Running on your Anthropic key', 18, 50, ''],
+      ['Custom MCP servers', 'Linear, Postgres (staging)', 2, 10, ''],
+      ['Storage', 'Docs, Designs and attachments', 6.4, 50, ' GB'],
+      ['Cloud computer today', 'Resets at 8:00 · fair use, not sold separately', 0.4, 1, ' h']
+    ];
+    const maxRows = [
+      ['Spaces you own', 'Ops, Payments, Platform and 9 more', 12, null, ''],
+      ['Members per Space', 'Largest: Platform', 23, null, ''],
+      ['Guests', 'In Payments and Platform', 4, null, ''],
+      ['Bots', 'Iris, PR acceptance and 5 more', 7, 20, ''],
+      ['Routines', 'Running on your Anthropic key', 164, 200, ''],
+      ['Custom MCP servers', 'Linear, Postgres and 4 more', 6, 50, ''],
+      ['Storage', 'Docs, Designs and attachments', 41, 250, ' GB'],
+      ['Cloud computer today', 'Resets at 8:00 · fair use, not sold separately', 1.2, 4, ' h']
+    ];
+    const isMax = plan === 'max';
+    const rows = free ? freeRows : isMax ? maxRows : proRows;
+    const fmt = (n) => (n >= 1000 ? n.toLocaleString('en-US') : String(n));
+    const limits = rows.map(([name, sub, used, limit, unit], i) => {
+      const notIncluded = limit === 0, unlimited = limit === null;
+      const ratio = unlimited || notIncluded ? 0 : Math.min(1, used / limit);
+      const full = ratio >= 1, near = ratio >= 0.8;
+      const value = notIncluded ? 'Not on Free' : unlimited ? fmt(used) + unit + ' · Unlimited' : fmt(used) + unit + ' of ' + fmt(limit) + unit;
+      return {
+        name, sub, value, now: String(used), max: String(limit ?? used),
+        rowStyle: 'min-height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 7px 16px;' + (i ? sep : ''),
+        valueStyle: 'flex: none; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: ' + (near ? '600; color: var(--status-attention);' : '500; color: ' + (notIncluded ? 'var(--fg-subtle);' : 'var(--fg-muted);')),
+        // Meter only near or at the limit; below that a plain count is enough
+        trackStyle: near ? 'width: 64px; height: 4px; flex: none; border-radius: var(--radius-capsule); background: var(--fill-strong); overflow: hidden;' : 'display: none;',
+        barStyle: 'display: block; height: 100%; width: ' + Math.round(ratio * 100) + '%; border-radius: var(--radius-capsule); background: var(--status-attention);'
+      };
+    });
+
+    const card = 'Visa ending 4242';
+    const states = {
+      free: { name: 'Free', tag: '', desc: 'For one person getting started. Spaces fit up to 3 people.', btn: 'Upgrade to Pro', primary: true, note: '' },
+      pro: { name: 'Pro', tag: '', desc: '$10 per month · renews Jan 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
+      proYearly: { name: 'Pro', tag: '', desc: '$96 per year · renews Dec 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
+      max: { name: 'Max', tag: '', desc: '$25 per month · renews Jan 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
+      canceling: { name: 'Pro', tag: 'Ends Jan 9', desc: '$10 per month · canceled, no further charges', btn: 'Keep Pro', primary: true,
+        note: 'Pro stays on until Jan 9, 2027, then this account moves to Free. Nothing is deleted: anything over Free limits turns read-only, and you choose what stays active.' },
+      pastDue: { name: 'Pro', tag: 'Payment failed', desc: '$10 per month · ' + card + ' was declined on Dec 9', btn: 'Update payment', primary: true,
+        note: 'Pro stays on until Dec 16 while we retry. If payment still fails, this account moves to Free; nothing is deleted.' },
+      appStore: { name: 'Pro', tag: '', desc: 'Billed through the App Store · renews Jan 9, 2027', btn: 'Manage in App Store', primary: false,
+        note: 'You subscribed on iPhone, so change or cancel it in your Apple Account. Web billing stays off, so you’re never charged twice.' }
+    };
+    const data = states[plan] ?? states.free;
+
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform: this.props.platform ?? 'desktop',
-      shellBots: out ? 'quotaExhausted' : 'populated',
-      group, groupPad: group + ' padding: 16px;', row, rowSep: row + sep,
-      planName: data.name, planTag: data.tag, planDesc: data.desc, planBtn: data.btn, planBtnStyle: btn(data.primary),
-      planTagStyle: data.tag ? 'height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); font-size: 11px; font-weight: 600; background: var(--fill-strong); color: var(--fg-muted);' : 'display: none;',
-      usageTitle: data.title, used: data.used, total: data.total, resetNote: data.reset, pct: String(data.pct),
-      barStyle: 'height: 100%; width: ' + data.pct + '%; border-radius: var(--radius-capsule); background: ' + (out ? 'var(--fg-muted)' : 'var(--accent)') + ';',
-      isExhausted: out, envs
+      group, row, rowSep: row + sep, secondaryBtn,
+      sectionTitle: 'margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-muted);',
+      planName: data.name, planTag: data.tag, planDesc: data.desc,
+      planTagStyle: data.tag ? 'height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); font-size: 11px; font-weight: 600; background: var(--fill-strong); color: var(--status-attention);' : 'display: none;',
+      mainBtn: data.btn, mainBtnStyle: data.primary ? primaryBtn : secondaryBtn,
+      showNote: !!data.note, noteText: data.note,
+      navPlanTag: free ? 'Free' : isMax ? 'Max' : 'Pro',
+      limits,
+      modelSource: free ? 'Sigo’s free model' : 'your own Anthropic key'
     };
   }
 }

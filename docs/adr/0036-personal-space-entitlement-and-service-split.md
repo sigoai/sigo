@@ -8,6 +8,8 @@ Date: 2026-12-06. Sigo serves individuals. The team SaaS milestone in SIGO-391 a
 
 ## Space ownership and entitlement
 
+> **Revised 2026-12-09 by [ADR-0044](./0044-feature-plans-own-models-and-one-billing-channel.md).** A Space runs on its Owner's plan (Free, Pro, or Max). Free accounts can create up to 3 Spaces, so creating Spaces no longer needs a paid entitlement. Losing a plan freezes only what is over the new limits, with the Owner choosing what stays active. The single Owner and the transfer lifecycle below are unchanged, and the recipient's plan must fit the Space.
+
 - Every Space has exactly one Owner. An Account with an active paid Space entitlement can create and operate its Spaces. Billing belongs to the Account and is independent of Space membership count.
 - Invited Accounts can participate as Members according to their permissions, including on the free plan. The Owner's entitlement governs the Space's write access. Membership still governs who may access its contents.
 - When the Owner loses the entitlement, the Space becomes read-only. Existing members can view its content, and the Owner can export it. Content changes and new invitations pause until the Owner regains the entitlement.

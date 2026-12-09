@@ -27,7 +27,7 @@ body{margin:0}
       <span style="font-size: 11px; line-height: 14px; color: var(--fg-subtle)">Account</span>
     </span>
     <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
-      <span style="flex: none; height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); background: var(--accent-dim); color: var(--accent); font-size: 11px; font-weight: 600">Pro</span>
+      <span style="flex: none; height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); {{planTagStyle}} font-size: 11px; font-weight: 600">{{planTag}}</span>
     </sc-if>
   </a>
   <sc-for list="{{nav}}" as="n" hint-placeholder-count="5">
@@ -35,7 +35,7 @@ body{margin:0}
   </sc-for>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","account","plan"],"default":"appearance"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"$preview":{"width":208,"height":300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","account","plan"],"default":"appearance"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"planTag":{"editor":"enum","options":["Free","Pro","Max"],"default":"Pro"},"$preview":{"width":208,"height":300}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -56,13 +56,18 @@ class Component extends DCLogic {
       item('general', 'General'),
       item('appearance', 'Appearance', 'DeskAppearance.dc.html'),
       item('shortcuts', 'Shortcuts'),
-      item('plan', 'Plan and usage', 'DeskPlanUsage.dc.html'),
+      item('plan', 'Plan', 'DeskPlanUsage.dc.html'),
+      // Models (pricing decision 2026-12-09): model access is separate from the plan: Sigo free model or your own key
+      item('models', 'Models', 'DeskModels.dc.html'),
       item('notifications', 'Notifications'),
       // Labs (decision 0069): experimental features such as Spaces; on by default, each adds an entry to the left of the sidebar footer
       item('labs', 'Labs')
     ].filter((n) => desktop || n.name !== 'General');
     const accountOn = page === 'account';
-    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', nav, signedIn, signedOut: !signedIn, accountName: signedIn ? 'zio-314' : 'Not Signed In',
+    // Plan tag on the account card: paid plans in accent, Free neutral
+    const planTag = this.props.planTag ?? 'Pro';
+    const planTagStyle = planTag === 'Free' ? 'background: var(--fill-strong); color: var(--fg-muted);' : 'background: var(--accent-dim); color: var(--accent);';
+    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', nav, signedIn, planTag, planTagStyle, signedOut: !signedIn, accountName: signedIn ? 'zio-314' : 'Not Signed In',
       accountCurrent: accountOn ? 'page' : 'false',
       accountCard: 'height: 46px; flex: none; display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 0 10px 0 8px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg); background: ' + (accountOn ? 'var(--fill-selected)' : 'var(--fill-faint)') + ';' };
   }

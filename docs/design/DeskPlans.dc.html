@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Compare plans</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <!-- One sheet for every Upgrade entry (Plan settings, limit notices); opens over the workbench -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
+    <section role="dialog" aria-modal="true" aria-labelledby="plans-title" style="width: 100%; max-width: 1000px; height: 836px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; padding: 24px 32px 24px; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+
+      <header style="flex: none; display: flex; align-items: flex-start; gap: 16px">
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+          <h2 id="plans-title" style="margin: 0; font-size: 20px; line-height: 26px; font-weight: 700">Choose a plan</h2>
+          <span style="color: var(--fg-muted)">Plans unlock what Sigo can do. AI models aren’t sold: chat runs on Sigo’s free model or your own key.</span>
+        </span>
+        <!-- Billing period: segmented control -->
+        <span role="radiogroup" aria-label="Billing period" style="flex: none; display: inline-flex; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-strong)">
+          <button type="button" role="radio" aria-checked="{{monthlyOn}}" style="{{monthlyStyle}}">Monthly</button>
+          <button type="button" role="radio" aria-checked="{{yearlyOn}}" style="{{yearlyStyle}}">Yearly<span style="font-size: 11px; font-weight: 600; color: var(--status-done)">Save 20%</span></button>
+        </span>
+        <button type="button" aria-label="Close" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+        </button>
+      </header>
+
+      <!-- Comparison grid: label column + 3 plan columns; Pro column tinted top to bottom -->
+      <div role="table" aria-label="Plan comparison" style="display: flex; flex-direction: column">
+        <div role="row" style="{{gridRow}}">
+          <span role="cell" style="align-self: end; padding: 0 12px 12px 0; font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{headNote}}</span>
+          <sc-for list="{{plans}}" as="p" hint-placeholder-count="3">
+            <div role="columnheader" style="{{p.headStyle}}">
+              <span style="display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 20px; font-weight: 600">{{p.name}}<span style="{{p.badgeStyle}}">{{p.badge}}</span></span>
+              <span style="display: flex; align-items: baseline; gap: 4px">
+                <span style="font-size: 28px; line-height: 34px; font-weight: 700; font-variant-numeric: tabular-nums">{{p.price}}</span>
+                <span style="font-size: 12px; color: var(--fg-muted)">{{p.per}}</span>
+              </span>
+              <span style="min-height: 16px; font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{p.billed}}</span>
+              <span style="min-height: 36px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{p.pitch}}</span>
+              <button type="button" aria-disabled="{{p.isCurrent}}" style="{{p.ctaStyle}}">{{p.cta}}</button>
+            </div>
+          </sc-for>
+        </div>
+        <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+          <div role="rowgroup" style="display: flex; flex-direction: column">
+            <div role="row" style="{{gridRow}}">
+              <span role="rowheader" style="padding: 16px 0 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-muted)">{{g.name}}</span>
+              <span aria-hidden="true"></span>
+              <span aria-hidden="true" style="background: var(--fill-faint)"></span>
+              <span aria-hidden="true"></span>
+            </div>
+            <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="5">
+              <div role="row" style="{{gridRow}}">
+                <span role="rowheader" style="height: 34px; display: flex; align-items: center; padding-right: 12px; border-top: .5px solid var(--line-hair); font-weight: 500">{{r.name}}</span>
+                <sc-for list="{{r.cells}}" as="c" hint-placeholder-count="3">
+                  <span role="cell" style="{{c.style}}">
+                    <sc-if value="{{c.isCheck}}" hint-placeholder-val="{{ false }}">
+                      <svg role="img" aria-label="Included" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>
+                    </sc-if>
+                    <sc-if value="{{c.isDash}}" hint-placeholder-val="{{ false }}">
+                      <span role="img" aria-label="Not included" style="color: var(--fg-disabled)">—</span>
+                    </sc-if>
+                    <sc-if value="{{c.isText}}" hint-placeholder-val="{{ true }}">{{c.text}}</sc-if>
+                  </span>
+                </sc-for>
+              </div>
+            </sc-for>
+          </div>
+        </sc-for>
+      </div>
+
+      <footer style="margin-top: auto; flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: var(--radius-card); background: var(--fill-regular)">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.5 8.5l3 3 6-7"></path></svg>
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px; color: var(--fg-muted)"><span><span style="font-weight: 600; color: var(--fg)">On every plan:</span> Sigo’s free model, your own model key, official connectors, Bots on this computer, and full export of your data.</span><span style="font-size: 12px; line-height: 16px">Upgrades start right away and you pay only the difference for this period. Moving to a smaller plan takes effect when the period ends.</span></span>
+      </footer>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"billing":{"editor":"enum","options":["monthly","yearly"],"default":"yearly"},"current":{"editor":"enum","options":["free","pro","max"],"default":"free"},"currentBilling":{"editor":"enum","options":["monthly","yearly"],"default":"monthly"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const yearly = (this.props.billing ?? 'yearly') === 'yearly';
+    const current = this.props.current ?? 'free';
+    const currentYearly = (this.props.currentBilling ?? 'monthly') === 'yearly';
+
+    const seg = (on) => 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; color: var(--fg); background: ' + (on ? 'var(--surface-card); box-shadow: var(--elevation-rest);' : 'transparent;');
+    const capsule = 'width: 100%; height: 32px; margin-top: 4px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 600;';
+    const rank = { free: 0, pro: 1, max: 2 };
+
+    // Pro is the highlighted column; each plan head sits in a tinted cell so the column reads as one unit
+    const plans = [
+      { key: 'free', name: 'Free', month: 0, year: 0, pitch: 'For one person getting started.' },
+      { key: 'pro', name: 'Pro', month: 10, year: 8, pitch: 'For small teams and Bots that work in the background.' },
+      { key: 'max', name: 'Max', month: 25, year: 20, pitch: 'For larger teams, guests and heavy automation.' }
+    ].map((p) => {
+      const isCurrent = p.key === current, lower = rank[p.key] < rank[current];
+      // Current paid plan seen with the other billing period: offer the switch instead of a dead button
+      const periodSwitch = isCurrent && p.month > 0 && yearly !== currentYearly;
+      const inactive = isCurrent && !periodSwitch;
+      const highlight = p.key === 'pro';
+      const price = '$' + (yearly ? p.year : p.month);
+      return {
+        name: p.name, price, pitch: p.pitch,
+        per: p.month ? 'per month' : 'forever',
+        billed: p.month ? (yearly ? '$' + p.year * 12 + ' billed yearly' : 'billed monthly') : '',
+        badge: isCurrent ? 'Current' : highlight ? 'Popular' : '',
+        badgeStyle: isCurrent || highlight ? 'height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); font-size: 11px; font-weight: 600; ' + (isCurrent ? 'background: var(--fill-strong); color: var(--fg-muted);' : 'background: var(--accent-dim); color: var(--accent);') : 'display: none;',
+        isCurrent: String(inactive),
+        cta: periodSwitch ? (yearly ? 'Switch to yearly' : 'Switch to monthly') : isCurrent ? 'Current plan' : lower ? 'Switch to ' + p.name : 'Upgrade to ' + p.name,
+        ctaStyle: capsule + (inactive ? ' background: var(--fill-regular); color: var(--fg-muted);' : highlight ? ' background: var(--accent); color: var(--fg-on-accent);' : ' background: var(--fill-strong); color: var(--fg);'),
+        headStyle: 'display: flex; flex-direction: column; gap: 6px; padding: 14px 14px 16px; border-top-left-radius: var(--radius-card); border-top-right-radius: var(--radius-card); background: ' + (highlight ? 'var(--fill-faint)' : 'transparent') + ';'
+      };
+    });
+
+    const C = '✓', D = '—';
+    const cell = (v, i) => ({
+      isCheck: v === C, isDash: v === D, isText: v !== C && v !== D, text: v,
+      style: 'height: 34px; box-sizing: border-box; display: flex; align-items: center; padding: 0 14px; border-top: .5px solid var(--line-hair); font-variant-numeric: tabular-nums; color: var(--fg-muted);' + (i === 1 ? ' background: var(--fill-faint);' : '')
+    });
+    const rows = (list) => list.map(([name, ...v]) => ({ name, cells: v.map(cell) }));
+    const groups = [
+      { name: 'Spaces and collaboration', rows: rows([
+        ['Spaces you own', '3', 'Unlimited', 'Unlimited'],
+        ['Members per Space', '3', '10', 'Unlimited'],
+        ['Guests', D, D, C],
+        ['Active Tasks', '250', 'Unlimited', 'Unlimited'],
+        ['Version history', '7 days', '90 days', 'Unlimited'],
+        ['Storage', '1 GB', '50 GB', '250 GB']
+      ]) },
+      { name: 'Bots', rows: rows([
+        ['Bots', '1', '5', '20'],
+        ['Routines', '5', '50', '200'],
+        ['Custom MCP servers', '1', '10', '50'],
+        ['Cloud computer', D, '1 h a day', '4 h a day']
+      ]) }
+    ];
+
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      platform: this.props.platform ?? 'desktop',
+      headNote: 'Prices in USD. Members you invite are free.',
+      monthlyOn: String(!yearly), yearlyOn: String(yearly),
+      monthlyStyle: seg(!yearly), yearlyStyle: seg(yearly),
+      plans, groups,
+      gridRow: 'display: grid; grid-template-columns: 232px repeat(3, minmax(0, 1fr));'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -71,8 +71,8 @@ body{margin:0}
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg>
               </span>
               <span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
-                <span style="font-size: 14px; font-weight: 600">Monthly cloud time used up; Iris paused</span>
-                <span style="font-size: 13px; line-height: 19px; color: var(--fg-muted)">New events are queued and resume on Jan 1. History, tasks, delivery evidence and terminals stay viewable.</span>
+                <span style="font-size: 14px; font-weight: 600">Today’s cloud computer time is used up; Iris paused</span>
+                <span style="font-size: 13px; line-height: 19px; color: var(--fg-muted)">New events are queued and resume at 8:00, or move Iris to this Mac now. History, tasks, delivery evidence and terminals stay viewable.</span>
               </span>
             </div>
             <div style="display: flex; justify-content: flex-end; gap: 8px">
@@ -117,7 +117,7 @@ body{margin:0}
           <h2 style="margin: 2px 0 0; font-size: 20px; line-height: 25px; font-weight: 700">Iris</h2>
           <span style="font-size: 13px; color: var(--fg-muted)">{{homeStatus}}</span>
           <sc-if value="{{hasUsageHint}}" hint-placeholder-val="{{ false }}">
-            <span style="font-size: 12px; color: var(--fg-subtle)">20% cloud time left this month</span>
+            <span style="font-size: 12px; color: var(--fg-subtle)">12 min of cloud computer left today</span>
           </sc-if>
           <div role="tablist" aria-label="Home" style="margin-top: 8px; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-regular)">
             <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2">
@@ -226,15 +226,15 @@ class Component extends DCLogic {
     const rows = (list, h) => list.map((x, i) => Object.assign(x, { rowStyle: row(h, i === 0) }));
     const task = (k, id, title, tag) => ({ id, title, tag: tag || '', hasTag: !!tag, needs: k === 'needs', work: k === 'work', wait: k === 'wait', plan: k === 'plan' });
     const homeStatus = env === 'localOffline' ? 'MacBook offline · 2 events queued'
-      : env === 'quotaExhausted' ? 'Paused · cloud time used up'
-      : '1 task in progress · cloud environment';
+      : env === 'quotaExhausted' ? 'Paused · cloud time used up today'
+      : '1 task in progress · cloud computer';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform: this.props.platform ?? 'desktop',
       shellBots: env === 'online' ? 'populated' : env,
       avatarSmall: botDots(1), avatarLarge: botDots(1, 11),
       panelOpen: open ? 'true' : 'false', hasPanel: open,
-      pillNote: env === 'localOffline' ? 'Local · offline' : env === 'quotaExhausted' ? 'Cloud environment · paused' : 'Cloud environment',
+      pillNote: env === 'localOffline' ? 'Local · offline' : env === 'quotaExhausted' ? 'Cloud computer · paused' : 'Cloud computer',
       pillStyle: 'height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 14px; color: var(--fg); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
       toolBtn: 'width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); color: ' + (open ? 'var(--fg)' : 'var(--fg-muted)') + '; background: ' + (open ? 'var(--fill-strong)' : 'var(--surface-float)') + '; box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
       roundBtn: 'width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted);',
@@ -252,7 +252,7 @@ class Component extends DCLogic {
       ],
       deliverables: rows([
         { title: 'PR #10812 fixes Safari pay click', meta: 'ZIO-41 · 18 min ago', isPr: true, isShot: false, isPreview: false },
-        { title: 'Live preview zio-41', meta: 'ZIO-41 · cloud environment', isPr: false, isShot: false, isPreview: true },
+        { title: 'Live preview zio-41', meta: 'ZIO-41 · cloud computer', isPr: false, isShot: false, isPreview: true },
         { title: 'QA screenshots (3), recording (1)', meta: 'ZIO-41 · 18 min ago', isPr: false, isShot: true, isPreview: false },
         { title: 'PR #10806 coupon stacking', meta: 'ZIO-40 · yesterday', isPr: true, isShot: false, isPreview: false }
       ], 48),

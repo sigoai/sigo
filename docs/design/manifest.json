@@ -3032,40 +3032,6 @@
       ]
     },
     {
-      "board": "DeskPlanUsage",
-      "state": {
-        "platform": "desktop",
-        "plan": "freeTrial|pro|quotaExhausted"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
-      },
-      "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#renders Plan and usage states, Spaces cloud status, DeskBotNew cloud auto-provision & lock, 80% notice, zero-wake offline/quota browsing, and Bot migration UI",
-      "status": "implemented",
-      "deviations": [
-        {
-          "what": "Plan description hour limits reflect the live Relay monthly limit (e.g. 10 hours trial / 100 hours Pro) rather than static board sample numbers (5h / 200h)",
-          "why": "CloudRuntimeLedger DEFAULT_PLAN_LIMITS_SECONDS is the single source of truth for plan limits",
-          "ticket": "SIGO-379"
-        }
-      ]
-    },
-    {
-      "board": "DeskPlanUsage",
-      "state": {
-        "platform": "web",
-        "plan": "pro"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
-      },
-      "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#renders Plan and usage states, Spaces cloud status, DeskBotNew cloud auto-provision & lock, 80% notice, zero-wake offline/quota browsing, and Bot migration UI",
-      "status": "implemented",
-      "deviations": []
-    },
-    {
       "board": "IOSBotsList",
       "state": {
         "platform": "ios",
@@ -4029,6 +3995,252 @@
       },
       "platform": "web",
       "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskPlanUsage",
+      "state": {
+        "platform": "desktop",
+        "plan": "free|pro|proYearly|max|canceling|pastDue|appStore"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
+      },
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskPlanUsage",
+      "state": {
+        "platform": "web",
+        "plan": "free|pro|proYearly|max|canceling|pastDue|appStore"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
+      },
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskPlans",
+      "state": {
+        "platform": "desktop",
+        "billing": "monthly|yearly",
+        "current": "free|pro|max",
+        "currentBilling": "monthly|yearly"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskPlans",
+      "state": {
+        "platform": "web",
+        "billing": "monthly|yearly",
+        "current": "free|pro|max",
+        "currentBilling": "monthly|yearly"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskCheckout",
+      "state": {
+        "platform": "desktop",
+        "state": "all|waiting|success|canceled",
+        "plan": "pro|max",
+        "returning": "true|false"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskCheckout",
+      "state": {
+        "platform": "web",
+        "state": "all|waiting|success|canceled",
+        "plan": "pro|max",
+        "returning": "true|false"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskDowngrade",
+      "state": {
+        "platform": "desktop",
+        "from": "pro|max"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskDowngrade",
+      "state": {
+        "platform": "web",
+        "from": "pro|max"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskModels",
+      "state": {
+        "platform": "desktop",
+        "source": "free|freeUsedUp|ownKey|keyRejected"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskModels",
+      "state": {
+        "platform": "web",
+        "source": "free|freeUsedUp|ownKey|keyRejected"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskSpaceTransfer",
+      "state": {
+        "platform": "desktop",
+        "state": "all|send|receive|followUps"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskSpaceTransfer",
+      "state": {
+        "platform": "web",
+        "state": "all|send|receive|followUps"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "LimitNotice",
+      "state": {
+        "kind": "all|members|spaces|bots|needsMax|guests|storage|history|tasksMember"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "LimitNotice",
+      "state": {
+        "kind": "all|members|spaces|bots|needsMax|guests|storage|history|tasksMember"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ModelNeededCard",
+      "state": {
+        "kind": "all|dailyUsedUp|routineNeedsKey|keyRejected|outOfCredit"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "ModelNeededCard",
+      "state": {
+        "kind": "all|dailyUsedUp|routineNeedsKey|keyRejected|outOfCredit"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "PlanBanner",
+      "state": {
+        "kind": "all|pastDue|pastDueApple|ending|frozenHolder|frozenMember"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "PlanBanner",
+      "state": {
+        "kind": "all|pastDue|pastDueApple|ending|frozenHolder|frozenMember"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "IOSPaywall",
+      "state": {
+        "state": "buy|onWeb",
+        "plan": "pro|max",
+        "period": "yearly|monthly"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskSettingsNav",
+      "state": {
+        "page": "plan",
+        "platform": "desktop",
+        "signedIn": "true",
+        "planTag": "Free|Pro|Max"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+      },
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskSettingsNav",
+      "state": {
+        "page": "plan",
+        "platform": "web",
+        "signedIn": "true",
+        "planTag": "Free|Pro|Max"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+      },
       "status": "not-started",
       "deviations": []
     }

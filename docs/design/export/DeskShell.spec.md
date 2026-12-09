@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:6fab9b74c5f0a499`
+- Source hash: `sha256:667b134e4b655a9b`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -460,7 +460,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Dependency check”
 - “Paused”
 - “MacBook offline · 1 queued”
-- “Paused · cloud hours used up”
+- “Paused · cloud time used up today”
 - “PR #10806 verified, all good”
 - “Collapse paused”
 - “Claude Code”
@@ -484,7 +484,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei requested your review of revision r2”
 - “PAY-44 Reconcile failed payouts”
 - “Delegate”
-- “Mei asked Iris to work on this. Runs use your allowance.”
+- “Mei asked Iris to work on this. Runs use your own model setup.”
 - “PAY-38 Update pricing copy”
 - “Payments”
 - “Changes”
