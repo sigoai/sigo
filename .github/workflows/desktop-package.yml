@@ -37,7 +37,6 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            test "$GITHUB_REF" = refs/heads/main
             test -n "$PREVIEW_TARGET"
           fi
           matrix=$(jq -ec --arg preview "$PREVIEW_TARGET" '

@@ -69,10 +69,24 @@ test("installed package discovers a local core and delivers terminal input @desk
       .toContain("Ready:");
     app = await launchDesktop(root, undefined, { env });
     const page = await app.firstWindow({ timeout: 15_000 });
+    const rendererMessages: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "warning" || message.type() === "error") {
+        rendererMessages.push(message.text());
+      }
+    });
     expect(new URL(page.url()).protocol).toBe("sigo-local:");
     await page.getByRole("link", { name: "release-probe", exact: true }).click();
     const terminal = page.getByRole("region", { name: "Terminal screen" });
-    await expect(terminal).toBeVisible({ timeout: 20_000 });
+    try {
+      await expect(terminal).toBeVisible({ timeout: 20_000 });
+    } catch (error) {
+      await test.info().attach("renderer-console", {
+        body: rendererMessages.join("\n"),
+        contentType: "text/plain",
+      });
+      throw error;
+    }
     await terminal.press("Enter");
     await page.keyboard.type("sigo release probe");
     await page.keyboard.press("Enter");

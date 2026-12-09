@@ -55,7 +55,8 @@ export async function launchDesktop(
       "--use-mock-keychain",
       // Select the keyring-free backend that the test preload enables for safeStorage.
       ...(process.platform === "linux" ? ["--password-store=basic"] : []),
-      // Allow the software WebGL2 fallback in offline tests on GPU-limited runners.
+      // Select SwiftShader explicitly on GPU-limited runners. Linux already uses its default fallback.
+      ...(softwareWebGl ? ["--use-gl=angle", "--use-angle=swiftshader-webgl"] : []),
       ...(softwareWebGl || process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
       ...args,
     ],
