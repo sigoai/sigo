@@ -8,7 +8,7 @@ status: accepted
 
 > [ADR-0036](./0036-personal-space-entitlement-and-service-split.md) revises the Space Owner and billing rules and replaces the SIGO-391 rescoping plan.
 
-> **Billing revised 2026-12-09 by [ADR-0044](./0044-feature-plans-own-models-and-one-billing-channel.md).** The platform allowance is gone: plans unlock features, and model access (Sigo's free model, your own key, or a coding plan) is separate from the plan.
+> **Billing revised 2026-12-09 by [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md).** The platform allowance is gone: plans unlock features, and model access (Sigo's free model, your own key, or a coding plan) is separate from the plan.
 
 Date: 2026-12-06. Decided by the owner. This ADR supersedes the Workspace model of [Design Decisions 0064-0068](../design/decisions/README.md) (SIGO-391).
 

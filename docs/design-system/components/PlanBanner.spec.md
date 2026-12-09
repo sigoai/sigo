@@ -4,7 +4,7 @@ board: PlanBanner
 
 # PlanBanner (Pending Implementation)
 
-The account-level or Space-level banner at the top of the main area, shown only when a plan state needs action or warns of a change. Board [PlanBanner](../../design/PlanBanner.dc.html), [ADR-0044](../../adr/0044-feature-plans-own-models-and-one-billing-channel.md). Move next to the component and add `component:` once implemented.
+The account-level or Space-level banner at the top of the main area, shown only when a plan state needs action or warns of a change. Board [PlanBanner](../../design/PlanBanner.dc.html), [ADR-0046](../../adr/0046-feature-plans-own-models-and-one-billing-channel.md). Move next to the component and add `component:` once implemented.
 
 ## Structure
 

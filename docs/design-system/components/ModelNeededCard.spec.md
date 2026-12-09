@@ -4,7 +4,7 @@ board: ModelNeededCard
 
 # ModelNeededCard (Pending Implementation)
 
-The in-thread card shown when a Bot cannot reach a model. Every case points to `Models`, never to `Upgrade`, because a plan does not add model usage. Board [ModelNeededCard](../../design/ModelNeededCard.dc.html), [ADR-0044](../../adr/0044-feature-plans-own-models-and-one-billing-channel.md). Move next to the component and add `component:` once implemented.
+The in-thread card shown when a Bot cannot reach a model. Every case points to `Models`, never to `Upgrade`, because a plan does not add model usage. Board [ModelNeededCard](../../design/ModelNeededCard.dc.html), [ADR-0046](../../adr/0046-feature-plans-own-models-and-one-billing-channel.md). Move next to the component and add `component:` once implemented.
 
 ## Structure
 
