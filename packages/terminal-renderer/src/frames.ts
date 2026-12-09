@@ -212,6 +212,50 @@ function catchUpStaleSurfacePanes(entry: PreparedSurface): boolean {
   return atlasReset;
 }
 
+/** Queue this frame's title bars, divider accent lines, and drag dims on the surface target (defining icons it has not seen yet). */
+function drawChrome(surface: Surface, target: WebSurface) {
+  if (surface.clearChrome) {
+    target.clearChrome();
+    surface.clearChrome = false;
+  }
+  for (const draw of surface.chrome) {
+    if (draw.kind === "rect") {
+      const [tl, tr, br, bl] = draw.radius;
+      target.chromeRect(
+        draw.x,
+        draw.y,
+        draw.width,
+        draw.height,
+        tl,
+        tr,
+        br,
+        bl,
+        draw.fill,
+        draw.stroke,
+        draw.strokeWidth,
+      );
+    } else if (draw.kind === "text") {
+      target.chromeText(
+        draw.text,
+        draw.font,
+        draw.color,
+        draw.x,
+        draw.baseline,
+        draw.clipLeft,
+        draw.clipRight,
+      );
+    } else {
+      const icon = surface.icons.get(draw.icon);
+      if (!icon) continue;
+      if (!surface.definedIcons.has(draw.icon)) {
+        target.defineIcon(draw.icon, icon);
+        surface.definedIcons.add(draw.icon);
+      }
+      target.chromeIcon(draw.icon, draw.x, draw.y, draw.size, draw.tint);
+    }
+  }
+}
+
 /** Record and submit the current layout of a single surface; returns false if WebGL2 context is stale (next frame scheduled), or marks surface and affected panes failed on error. */
 function presentSurface(
   surface: Surface,
@@ -246,8 +290,8 @@ function presentSurface(
         scale?.y ?? 1,
       );
     }
-    // Pane title bars (SIGO-303): in the same pass as the panes, so they move on the same frame.
-    for (const { image, x, y } of surface.images) target.drawImage(image, x, y);
+    // Native pane chrome (SIGO-529): in the same pass as the panes, so title bars and divider lines move on the same frame.
+    drawChrome(surface, target);
     target.finish();
     surface.presentedSeq = surface.seq;
     return true;

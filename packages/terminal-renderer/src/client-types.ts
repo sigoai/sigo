@@ -9,7 +9,7 @@ import type {
   RendererLocalFont,
   RendererLook,
   RendererOverlay,
-  SurfaceImagePlacement,
+  SurfaceChromeFrame,
   SurfacePlacement,
 } from "./contract.ts";
 import type { RendererPoolStats } from "./pool.ts";
@@ -67,21 +67,9 @@ export interface RendererCore {
     surface: number,
     seq: number,
     placements: readonly SurfacePlacement[],
-    images: readonly SurfaceImagePlacement[],
+    chrome: SurfaceChromeFrame,
   ): void;
   closeSurface(surface: number): void;
-  /**
-   * Copy the top-left `width` x `height` device pixels of a Canvas 2D `<canvas>` into chrome image `image` on the surface (SIGO-303).
-   * The copy happens now (or once the surface is ready, from the same canvas); the image is drawn where the next layout places it.
-   */
-  setSurfaceImage(
-    surface: number,
-    image: number,
-    canvas: HTMLCanvasElement,
-    width: number,
-    height: number,
-  ): void;
-  dropSurfaceImage(surface: number, image: number): void;
   openPane(pane: number, surface: number, report: boolean): void;
   setLook(pane: number, look: RendererLook): void;
   /** Attach (or detach with null) the parser worker's screen SAB. */

@@ -23,13 +23,11 @@ import {
 } from "./frames.ts";
 import {
   closeSurface,
-  dropSurfaceImage,
   layoutSurface,
   openSurface,
   parkSurface,
   resizeSurface,
   setPlacementListener,
-  setSurfaceImage,
   surfaceReady,
   swapSurfaceCanvas,
 } from "./gpu-surfaces.ts";
@@ -249,8 +247,6 @@ export const renderer: RendererCore = {
   parkSurface,
   layoutSurface,
   closeSurface,
-  setSurfaceImage,
-  dropSurfaceImage,
   observePresented(id, observer) {
     const pane = panes.get(id);
     if (pane) pane.presentation = observer;

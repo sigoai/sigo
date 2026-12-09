@@ -14,22 +14,22 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
-
 use js_sys::{Function, Object, Promise, Reflect};
 use wasm_bindgen::prelude::*;
 use web_sys::{HtmlCanvasElement, OffscreenCanvas, OffscreenCanvasRenderingContext2d};
 
 use crate::atlas::{Atlas, Bitmap, GlyphStyle, Rasterizer};
+use crate::chrome::ChromeOp;
 use crate::color::{Rgb, Theme};
 use crate::font::{FontStack, premultiply};
 use crate::gpu::{GpuRenderer, GpuShared, request_device, sanitize_scale};
+use crate::gpu_chrome::{ChromeDraw, ChromeLayer};
 use crate::gpu_glyphs::GlyphPages;
-use crate::gpu_images::{GpuImage, ImageDraw};
 use crate::gpu_kitty::ImageStamp;
 use crate::grid::Grid;
 use crate::overlay::{LinkSpan, Overlay, Scrollbar, SelectionColors, Span};
 use crate::scene::{CursorLook, CursorStyle, Inputs, Metrics, Scene};
+use crate::web_chrome::{CanvasText, rgba, vector_icon};
 
 fn js_error(message: impl std::fmt::Display) -> JsError {
     JsError::new(&message.to_string())
@@ -314,7 +314,8 @@ impl WebDevice {
             registry: Rc::clone(&self.registry),
             frame: None,
             pending_submits: Some(Rc::clone(&self.pending_submits)),
-            images: FxHashMap::default(),
+            chrome: self.shared.chrome(),
+            text: CanvasText::new().map_err(js_value_error)?,
         })
     }
 
@@ -1008,8 +1009,8 @@ struct SurfaceFrame {
     /// WebGL2: must be presented after drawing; WebGPU canvases present automatically when the task yields.
     present: Option<wgpu::SurfaceTexture>,
     draws: Vec<PendingDraw>,
-    /// Chrome images (pane title bars, SIGO-303) recorded after the panes in the same pass.
-    images: Vec<ImageDraw>,
+    /// Native pane chrome (title bars, divider accent lines, SIGO-529) recorded after the panes in the same pass.
+    chrome: Option<ChromeDraw>,
     cleared: bool,
 }
 
@@ -1041,8 +1042,8 @@ impl SurfaceFrame {
         for draw in self.draws.drain(..) {
             draw.gpu.borrow().record_pane(&mut pass, draw.clip);
         }
-        for image in self.images.drain(..) {
-            image.record(&mut pass, self.size);
+        if let Some(chrome) = self.chrome.take() {
+            chrome.record(&mut pass, self.size);
         }
     }
 
@@ -1072,8 +1073,10 @@ pub struct WebSurface {
     registry: Rc<RefCell<Registry>>,
     frame: Option<SurfaceFrame>,
     pending_submits: Option<Rc<RefCell<Option<Vec<wgpu::CommandBuffer>>>>>,
-    /// Chrome images by caller-assigned ID (SIGO-303).
-    images: FxHashMap<u32, GpuImage>,
+    /// Native pane chrome: icon definitions, sprite page, and this frame's ops (SIGO-529).
+    chrome: ChromeLayer,
+    /// Browser rasterizer for title bar text runs.
+    text: CanvasText,
 }
 
 #[wasm_bindgen]
@@ -1118,13 +1121,15 @@ impl WebSurface {
             config.alpha_mode = wgpu::CompositeAlphaMode::PreMultiplied;
         }
         surface.configure(&device, &config);
+        let shared = GpuShared::new(device, queue, format);
         Ok(WebSurface {
-            shared: GpuShared::new(device, queue, format),
+            chrome: shared.chrome(),
+            text: CanvasText::new().map_err(js_value_error)?,
+            shared,
             target: SurfaceTarget::Gl { surface, config },
             registry: Rc::default(),
             frame: None,
             pending_submits: None,
-            images: FxHashMap::default(),
         })
     }
 
@@ -1198,9 +1203,10 @@ impl WebSurface {
             size: (texture.width(), texture.height()),
             present,
             draws: Vec::new(),
-            images: Vec::new(),
+            chrome: None,
             cleared: false,
         });
+        self.chrome.discard();
         Ok(true)
     }
 
@@ -1304,78 +1310,94 @@ impl WebSurface {
         Ok(())
     }
 
-    /// Copy the top-left `width` x `height` device pixels of a Canvas 2D `<canvas>` into chrome image `id` (created on first use; SIGO-303).
-    /// The copy snapshots the canvas now, so the caller may reuse it for the next image right away. Alpha is premultiplied during the copy.
-    #[wasm_bindgen(js_name = setImage)]
-    pub fn set_image(
+    /// Define (or replace) vector icon `id` for title bar chrome (SIGO-529); see [`crate::web_chrome::vector_icon`] for the shape.
+    #[wasm_bindgen(js_name = defineIcon)]
+    pub fn define_icon(&mut self, id: u32, icon: JsValue) -> Result<(), JsError> {
+        self.chrome.define_icon(id, vector_icon(&icon)?);
+        Ok(())
+    }
+
+    /// Drop all cached chrome sprites (design tokens, UI font, or DPR changed).
+    #[wasm_bindgen(js_name = clearChrome)]
+    pub fn clear_chrome(&mut self) {
+        self.chrome.clear_sprites();
+    }
+
+    /// Draw a rounded rect above the panes this frame (device pixels): corner radii `tl, tr, br, bl`, `0xRRGGBBAA` fill, and an inside stroke.
+    #[wasm_bindgen(js_name = chromeRect)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn chrome_rect(
         &mut self,
-        id: u32,
-        canvas: HtmlCanvasElement,
-        width: u32,
-        height: u32,
-    ) -> Result<(), JsError> {
-        let limit = self.shared.device().limits().max_texture_dimension_2d;
-        let width = width.min(canvas.width()).min(limit);
-        let height = height.min(canvas.height()).min(limit);
-        let image = self
-            .images
-            .entry(id)
-            .or_insert_with(|| self.shared.image(width, height));
-        if width == 0 || height == 0 {
-            image.reserve(self.shared.device(), 0, 0);
-            return Ok(());
-        }
-        let texture = image.reserve(self.shared.device(), width, height);
-        self.shared.queue().copy_external_image_to_texture(
-            &wgpu::CopyExternalImageSourceInfo {
-                source: wgpu::ExternalImageSource::HTMLCanvasElement(canvas),
-                origin: wgpu::Origin2d::ZERO,
-                flip_y: false,
-            },
-            wgpu::CopyExternalImageDestInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-                color_space: wgpu::PredefinedColorSpace::Srgb,
-                premultiplied_alpha: true,
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        Ok(())
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        radius_tl: f32,
+        radius_tr: f32,
+        radius_br: f32,
+        radius_bl: f32,
+        fill: u32,
+        stroke: u32,
+        stroke_width: f32,
+    ) {
+        self.chrome.push(ChromeOp::Rect {
+            rect: [x, y, width, height],
+            radius: [radius_tl, radius_tr, radius_br, radius_bl],
+            fill: rgba(fill),
+            stroke: rgba(stroke),
+            stroke_width,
+        });
     }
 
-    /// Release chrome image `id`.
-    #[wasm_bindgen(js_name = dropImage)]
-    pub fn drop_image(&mut self, id: u32) {
-        self.images.remove(&id);
+    /// Draw a text run above the panes this frame: CSS `font` in device pixels, `0xRRGGBBAA` color, pen at `x` / `baseline`, clipped to
+    /// `[clip_left, clip_right)` (device pixels).
+    #[wasm_bindgen(js_name = chromeText)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn chrome_text(
+        &mut self,
+        text: String,
+        font: String,
+        color: u32,
+        x: f32,
+        baseline: f32,
+        clip_left: f32,
+        clip_right: f32,
+    ) {
+        self.chrome.push(ChromeOp::Text {
+            text,
+            font,
+            color: rgba(color),
+            x,
+            baseline,
+            clip: [clip_left, clip_right],
+        });
     }
 
-    /// Draw chrome image `id` this frame with its top-left at `x, y` (device pixels), above the panes. Unknown or empty images are skipped.
-    #[wasm_bindgen(js_name = drawImage)]
-    pub fn draw_image(&mut self, id: u32, x: i32, y: i32) -> Result<(), JsError> {
-        let Some(frame) = &mut self.frame else {
-            return Err(js_error("画面还没开始这一帧"));
-        };
-        let Some(image) = self.images.get_mut(&id) else {
-            return Ok(());
-        };
-        if let Some(draw) = image.place(self.shared.queue(), frame.size, (x, y)) {
-            frame.images.push(draw);
-        }
-        Ok(())
+    /// Draw defined icon `id` above the panes this frame: `size` device pixels square at `x, y`, `currentColor` = `tint` (`0xRRGGBBAA`).
+    #[wasm_bindgen(js_name = chromeIcon)]
+    pub fn chrome_icon(&mut self, id: u32, x: f32, y: f32, size: u32, tint: u32) {
+        self.chrome.push(ChromeOp::Icon {
+            icon: id,
+            x,
+            y,
+            size,
+            tint: rgba(tint),
+        });
     }
 
     /// Record the merged single `RenderPass` and submit this frame (in WebGPU batch mode, stages until `endBatch`; WebGL2 submits and presents immediately).
     pub fn finish(&mut self) {
         let Some(mut frame) = self.frame.take() else {
+            self.chrome.discard();
             return;
         };
-        if !frame.cleared || !frame.draws.is_empty() || !frame.images.is_empty() {
+        frame.chrome = self.chrome.prepare(
+            self.shared.device(),
+            self.shared.queue(),
+            frame.size,
+            &mut self.text,
+        );
+        if !frame.cleared || !frame.draws.is_empty() || frame.chrome.is_some() {
             frame.flush();
         }
         let command = frame.encoder.finish();

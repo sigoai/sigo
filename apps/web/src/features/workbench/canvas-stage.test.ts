@@ -1,5 +1,6 @@
 import type { LayoutNode } from "@sigo/layout/contract";
 import type {
+  PaneChrome,
   SurfaceLayout,
   TerminalRenderer,
   TerminalRendererSurface,
@@ -58,10 +59,27 @@ function createMockRenderer(): TerminalRenderer {
   };
 }
 
+const SHELL_ICON: PaneChrome["icon"] = {
+  vector: { key: "shell", viewBox: [0, 0, 24, 24], layers: [] },
+  tone: "muted",
+};
+
+/** Title bar content as a card publishes it (shell mark, idle). */
+function paneChrome(title: string): PaneChrome {
+  return {
+    focused: true,
+    title,
+    icon: SHELL_ICON,
+    status: "idle",
+    muted: false,
+    menu: true,
+  };
+}
+
 function createMockSurface(defaultRenderer: TerminalRenderer) {
   const frames: SurfaceLayout[] = [];
   const parkedHistory: boolean[] = [];
-  const images: Array<{ update: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }> = [];
+  const tokens: unknown[] = [];
   let parked = false;
   let seq = 0;
   const surface: TerminalRendererSurface = {
@@ -71,11 +89,7 @@ function createMockSurface(defaultRenderer: TerminalRenderer) {
       parkedHistory.push(next);
     },
     createRenderer: () => defaultRenderer,
-    createImage: () => {
-      const image = { update: vi.fn(), dispose: vi.fn() };
-      images.push(image);
-      return image;
-    },
+    setChromeTokens: (next) => tokens.push(next),
     layout: (frame) => {
       frames.push(frame);
       seq += 1;
@@ -87,7 +101,7 @@ function createMockSurface(defaultRenderer: TerminalRenderer) {
   return {
     surface,
     frames,
-    images,
+    tokens,
     parkedHistory,
     isParked: () => parked,
   };
@@ -538,6 +552,8 @@ function createTwoPaneFixture(width: number, height: number) {
   stage.setTab(key, { element: tree, root: initialRoot, expanded: undefined, presented: true });
   stage.registerLeaf(key, "pane-a", a.leaf);
   stage.registerLeaf(key, "pane-b", b.leaf);
+  stage.setPaneChrome(key, "pane-a", paneChrome("A"));
+  stage.setPaneChrome(key, "pane-b", paneChrome("B"));
   for (const pane of [a, b]) {
     stage.registerPane({
       renderer: pane.renderer,
@@ -645,7 +661,7 @@ describe("CanvasStage.transitionPanes", () => {
     expect(midPaneA.scale?.x).toBeGreaterThan(1);
     expect(midPaneB.scale?.x).toBeLessThan(1);
     // Header chrome moves with the interpolated pane rects.
-    expect(midFrame.chrome?.map((item) => item.x)).toEqual(
+    expect(midFrame.titleBars?.map((bar) => bar.rect.x)).toEqual(
       expect.arrayContaining([midPaneA.clip.x, midPaneB.clip.x]),
     );
     expect(a.grids).toEqual([]);
@@ -1034,15 +1050,16 @@ describe("CanvasStage foreground-scoped DOM observers", () => {
     await vi.advanceTimersByTimeAsync(1_500);
     expect(bgPresizes).toEqual([{ cols: 77, rows: 27 }]);
 
-    // Background header mutations must NOT trigger foreground chrome repaints.
+    // Background title bar changes must NOT trigger foreground chrome repaints.
     frames.length = 0;
-    bgTitle.textContent = "Background mutated";
-    await Promise.resolve();
+    stage.setPaneChrome(keyBg, "pane-bg", paneChrome("Background mutated"));
     expect(frames).toHaveLength(0);
 
-    // Foreground header mutations DO trigger a chrome repaint.
-    fgTitle.textContent = "Foreground mutated";
-    await Promise.resolve();
+    // Foreground title bar changes DO trigger a chrome repaint; republishing identical content does not.
+    stage.setPaneChrome(keyFg, "pane-fg", paneChrome("Foreground mutated"));
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.titleBars?.map((bar) => bar.chrome.title)).toEqual(["Foreground mutated"]);
+    stage.setPaneChrome(keyFg, "pane-fg", paneChrome("Foreground mutated"));
     expect(frames).toHaveLength(1);
 
     // Live DOM measurement during relayout(true) visits only the presented tab's viewport.
@@ -1062,15 +1079,13 @@ describe("CanvasStage foreground-scoped DOM observers", () => {
     expect(frames).toHaveLength(1);
     expect(frames[0]?.panes[0]?.renderer).toBe(bgRenderer);
 
-    // Old foreground tab (now background) no longer triggers chrome repaints on DOM mutation.
+    // Old foreground tab (now background) no longer triggers chrome repaints.
     frames.length = 0;
-    fgTitle.textContent = "Old foreground mutated in background";
-    await Promise.resolve();
+    stage.setPaneChrome(keyFg, "pane-fg", paneChrome("Old foreground mutated in background"));
     expect(frames).toHaveLength(0);
 
-    // Newly presented tab triggers chrome repaints on header mutation and owns live relayout measurement.
-    bgTitle.textContent = "New foreground mutated";
-    await Promise.resolve();
+    // Newly presented tab triggers chrome repaints on title bar changes and owns live relayout measurement.
+    stage.setPaneChrome(keyBg, "pane-bg", paneChrome("New foreground mutated"));
     expect(frames).toHaveLength(1);
 
     fgViewportBoxSpy.mockClear();
@@ -1115,7 +1130,7 @@ describe("CanvasStage hidden-layer parking and synchronous unpark (SIGO-462)", (
     document.body.append(host);
 
     const renderer = createMockRenderer();
-    const { surface, frames, images, parkedHistory, isParked } = createMockSurface(renderer);
+    const { surface, frames, parkedHistory, isParked } = createMockSurface(renderer);
 
     // Mount initially in a hidden workspace layer (`windowRole === "hidden"`).
     const stage = new CanvasStage(host, surface, { active: false });
@@ -1135,7 +1150,7 @@ describe("CanvasStage hidden-layer parking and synchronous unpark (SIGO-462)", (
     const origLayout = surface.layout.bind(surface);
     surface.layout = (frame) => {
       callOrder.push(
-        `layout:${frame.width}x${frame.height}:panes=${frame.panes.length}:chrome=${frame.chrome?.length ?? 0}`,
+        `layout:${frame.width}x${frame.height}:panes=${frame.panes.length}:chrome=${frame.titleBars?.length ?? 0}`,
       );
       return origLayout(frame);
     };
@@ -1147,6 +1162,7 @@ describe("CanvasStage hidden-layer parking and synchronous unpark (SIGO-462)", (
       presented: true,
     });
     stage.registerLeaf(key, "machine-pane", leaf);
+    stage.setPaneChrome(key, "machine-pane", paneChrome("Remote shell"));
     stage.registerPane({
       renderer,
       viewport,
@@ -1161,15 +1177,12 @@ describe("CanvasStage hidden-layer parking and synchronous unpark (SIGO-462)", (
     // Hidden layer computes initial grid for local-vt without presenting to surface or snapshotting chrome.
     expect(grids.at(-1)).toEqual({ cols: 77, rows: 27 });
     expect(frames).toHaveLength(0);
-    expect(images).toHaveLength(0);
 
     // Window expands and header mutates while layer stays hidden: zero surface layouts or chrome snapshots.
     stageWidth = 1000;
     window.dispatchEvent(new Event("resize"));
-    title.textContent = "Remote shell ready";
-    await Promise.resolve();
+    stage.setPaneChrome(key, "machine-pane", paneChrome("Remote shell ready"));
     expect(frames).toHaveLength(0);
-    expect(images).toHaveLength(0);
     expect(isParked()).toBe(true);
 
     // Clicking the Machine target Space calls `stage.present(key)` synchronously BEFORE React updates `windowRole` to `"active"`.
@@ -1180,8 +1193,7 @@ describe("CanvasStage hidden-layer parking and synchronous unpark (SIGO-462)", (
     expect(frames).toHaveLength(1);
     expect(frames[0]?.width).toBe(1000);
     expect(frames[0]?.panes).toHaveLength(1);
-    expect(frames[0]?.chrome).toHaveLength(1);
-    expect(images).toHaveLength(1);
+    expect(frames[0]?.titleBars?.map((bar) => bar.chrome.title)).toEqual(["Remote shell ready"]);
     expect(callOrder).toEqual([
       "setParked:false",
       "onPresented:true",
@@ -1192,18 +1204,16 @@ describe("CanvasStage hidden-layer parking and synchronous unpark (SIGO-462)", (
     stage.setActive(true);
     expect(frames).toHaveLength(1);
 
-    // Switching back to another core calls `stage.setActive(false)`: disposes cached chrome images, drops foreground presentation, and parks surface.
+    // Switching back to another core calls `stage.setActive(false)`: drops foreground presentation and parks surface.
     stage.setActive(false);
     expect(isParked()).toBe(true);
-    expect(images[0]?.dispose).toHaveBeenCalledTimes(1);
     expect(presentedEvents).toEqual([true, false]);
 
     // Window resizes and header mutates while parked again: zero surface layouts.
     frames.length = 0;
     stageWidth = 1120;
     window.dispatchEvent(new Event("resize"));
-    title.textContent = "Remote shell background";
-    await Promise.resolve();
+    stage.setPaneChrome(key, "machine-pane", paneChrome("Remote shell background"));
     expect(frames).toHaveLength(0);
 
     // Returning via `setActive(true)` (e.g. closing standalone terminal page via Back navigation) unparks and draws fresh chrome synchronously.
@@ -1212,8 +1222,7 @@ describe("CanvasStage hidden-layer parking and synchronous unpark (SIGO-462)", (
     expect(frames).toHaveLength(1);
     expect(frames[0]?.width).toBe(1120);
     expect(frames[0]?.panes).toHaveLength(1);
-    expect(frames[0]?.chrome).toHaveLength(1);
-    expect(images).toHaveLength(2);
+    expect(frames[0]?.titleBars).toHaveLength(1);
 
     stage.dispose();
   });

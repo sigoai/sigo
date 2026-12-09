@@ -517,7 +517,7 @@
       "status": "implemented",
       "deviations": [
         {
-          "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage / ChromeImage (snapshotDragDim) rather than as a DOM overlay inside PaneCard.",
+          "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage.setDimmedPane (renderer-drawn dims, SIGO-529) rather than as a DOM overlay inside PaneCard.",
           "why": "Decision 0082 and ADR-0028: painting the dim wash in the single canvas keeps it pixel-aligned with canvas-rendered terminal content and title bars without adding an extra stacking context or DOM repaint lag.",
           "ticket": "SIGO-439"
         },
@@ -541,7 +541,7 @@
       "status": "implemented",
       "deviations": [
         {
-          "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage / ChromeImage (snapshotDragDim) rather than as a DOM overlay inside PaneCard.",
+          "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage.setDimmedPane (renderer-drawn dims, SIGO-529) rather than as a DOM overlay inside PaneCard.",
           "why": "Decision 0082 and ADR-0028: painting the dim wash in the single canvas keeps it pixel-aligned with canvas-rendered terminal content and title bars without adding an extra stacking context or DOM repaint lag.",
           "ticket": "SIGO-439"
         },

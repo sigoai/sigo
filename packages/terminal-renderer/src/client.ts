@@ -25,8 +25,18 @@ export type {
   RendererOverlay,
 } from "./contract.ts";
 export type {
-  SurfaceChrome,
-  SurfaceImage,
+  ChromeColor,
+  ChromeFont,
+  ChromeGradient,
+  ChromePaint,
+  ChromeTokens,
+  ChromeVector,
+  ChromeVectorLayer,
+  PaneChrome,
+  PaneChromeStatus,
+} from "./chrome.ts";
+export type { SurfaceDivider, SurfaceTitleBar } from "./chrome-paint.ts";
+export type {
   SurfaceLayout,
   SurfacePane,
   SurfaceRadius,

@@ -6,7 +6,6 @@ import type {
 } from "@sigo/terminal-renderer/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { snapshotDragDim } from "./canvas-chrome.ts";
 import { CanvasStage, tabKey } from "./canvas-stage.ts";
 
 function createMockRenderer(): TerminalRenderer {
@@ -27,17 +26,12 @@ function createMockRenderer(): TerminalRenderer {
 
 function createMockSurface(defaultRenderer: TerminalRenderer) {
   const frames: SurfaceLayout[] = [];
-  const images: Array<{ update: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }> = [];
   let seq = 0;
   const surface: TerminalRendererSurface = {
     attach: vi.fn(),
     setParked: vi.fn(),
     createRenderer: () => defaultRenderer,
-    createImage: () => {
-      const image = { update: vi.fn(), dispose: vi.fn() };
-      images.push(image);
-      return image;
-    },
+    setChromeTokens: vi.fn(),
     layout: (frame) => {
       frames.push(frame);
       seq += 1;
@@ -46,13 +40,12 @@ function createMockSurface(defaultRenderer: TerminalRenderer) {
     whenPresented: () => Promise.resolve({ seq, drawMs: 0 }),
     dispose: vi.fn(),
   };
-  return { surface, frames, images };
+  return { surface, frames };
 }
 
 describe("CanvasStage drag geometry and dim wash (SIGO-436)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    document.documentElement.style.removeProperty("--surface-ground");
     document.body.innerHTML = "";
   });
 
@@ -86,40 +79,7 @@ describe("CanvasStage drag geometry and dim wash (SIGO-436)", () => {
     stage.dispose();
   });
 
-  test("snapshotDragDim builds a 55% surface-ground wash using card corner radius", () => {
-    document.documentElement.style.setProperty("--surface-ground", "rgb(5, 5, 7)");
-    const leaf = document.createElement("div");
-    const card = document.createElement("section");
-    card.dataset.slot = "pane-card";
-    card.style.borderRadius = "16px";
-    leaf.append(card);
-    document.body.append(leaf);
-
-    const snapshot = snapshotDragDim({ width: 391, height: 588 }, leaf);
-    expect(snapshot).toEqual({
-      width: 391,
-      height: 588,
-      offsetX: 0,
-      offsetY: 0,
-      ops: [
-        {
-          kind: "box",
-          x: 0,
-          y: 0,
-          width: 391,
-          height: 588,
-          radius: 16,
-          fill: "rgb(5, 5, 7)",
-          stroke: undefined,
-          strokeWidth: 0,
-          alpha: 0.55,
-        },
-      ],
-    });
-  });
-
-  test("setDimmedPane paints a ChromeImage over the dimmed pane and disposes it when cleared", () => {
-    document.documentElement.style.setProperty("--surface-ground", "rgb(5, 5, 7)");
+  test("setDimmedPane hands the dimmed pane rect to the renderer and drops it when cleared", () => {
     const host = document.createElement("div");
     vi.spyOn(host, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, 800, 600));
     const tree = document.createElement("div");
@@ -133,7 +93,7 @@ describe("CanvasStage drag geometry and dim wash (SIGO-436)", () => {
     host.append(tree);
     document.body.append(host);
 
-    const { surface, frames, images } = createMockSurface(createMockRenderer());
+    const { surface, frames } = createMockSurface(createMockRenderer());
     const stage = new CanvasStage(host, surface);
     const key = tabKey("sp-1", "tb-1");
     stage.setTab(key, {
@@ -154,18 +114,16 @@ describe("CanvasStage drag geometry and dim wash (SIGO-436)", () => {
     frames.length = 0;
     stage.setDimmedPane(key, "p-left");
     expect(frames).toHaveLength(1);
-    expect(frames[0]?.chrome).toHaveLength(1);
-    expect(images).toHaveLength(1);
+    expect(frames[0]?.dims).toEqual([stage.paneRect(key, "p-left")]);
 
     // Repeating with same pane is a no-op.
     stage.setDimmedPane(key, "p-left");
     expect(frames).toHaveLength(1);
 
-    // Clearing removes and disposes the dim ChromeImage.
+    // Clearing removes the dim wash.
     stage.setDimmedPane(key, undefined);
     expect(frames).toHaveLength(2);
-    expect(frames[1]?.chrome).toHaveLength(0);
-    expect(images[0]?.dispose).toHaveBeenCalledTimes(1);
+    expect(frames[1]?.dims).toEqual([]);
 
     stage.dispose();
   });

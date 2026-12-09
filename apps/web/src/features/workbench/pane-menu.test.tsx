@@ -3,39 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { PaneCard } from "../../ui/index.ts";
-import { CHROME_HEADER_SELECTOR, snapshotChrome } from "./canvas-chrome.ts";
+import { PaneCardChromeContext, type PaneCardChrome } from "../../ui/pane-card.tsx";
 import { PaneContextMenu, PaneMenuButton, type PaneMenuProps } from "./pane-menu.tsx";
 import { isInteractiveHeaderControl } from "./use-pane-drag.ts";
-
-function stubHeaderBoxes(leaf: HTMLElement) {
-  Range.prototype.getClientRects = () => [new DOMRect(36, 8, 220, 16)] as unknown as DOMRectList;
-  Range.prototype.getBoundingClientRect = () => new DOMRect(36, 8, 220, 16);
-  vi.spyOn(leaf, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, 400, 300));
-  const card = leaf.querySelector<HTMLElement>('[data-slot="pane-card"]');
-  if (card) {
-    vi.spyOn(card, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, 400, 300));
-  }
-  const header = leaf.querySelector<HTMLElement>(CHROME_HEADER_SELECTOR);
-  if (header) {
-    vi.spyOn(header, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, 400, 32));
-  }
-  const title = leaf.querySelector<HTMLElement>('[data-slot="pane-title"]');
-  if (title) {
-    vi.spyOn(title, "getBoundingClientRect").mockImplementation(() => new DOMRect(36, 8, 220, 16));
-  }
-  const menuBtn = leaf.querySelector<HTMLElement>("[data-pane-menu]");
-  if (menuBtn) {
-    vi.spyOn(menuBtn, "getBoundingClientRect").mockImplementation(
-      () => new DOMRect(368, 4, 24, 24),
-    );
-  }
-  const menuIcon = menuBtn?.querySelector<SVGElement>("svg[data-chrome-paint]");
-  if (menuIcon) {
-    vi.spyOn(menuIcon, "getBoundingClientRect").mockImplementation(
-      () => new DOMRect(373, 9, 14, 14),
-    );
-  }
-}
 
 function makeMenuProps(overrides: Partial<PaneMenuProps> = {}): PaneMenuProps {
   return {
@@ -70,23 +40,26 @@ describe("Lazy PaneMenuButton and PaneContextMenu", () => {
     vi.restoreAllMocks();
   });
 
-  test("mounts zero Radix menu listeners while closed and preserves exact 24x24 header chrome snapshot parity", () => {
+  test("mounts zero Radix menu listeners while closed and keeps the published title bar content unchanged across open and close", () => {
+    const published: (PaneCardChrome | undefined)[] = [];
     const addListenerSpy = vi.spyOn(document, "addEventListener");
     const props = makeMenuProps();
 
     const { container } = render(
       <div data-layout-pane="pane-1">
-        <PaneContextMenu {...props}>
-          <PaneCard
-            status="active"
-            focused
-            title="Long agent task title for frame-0 truncation parity"
-            agent="claude"
-            menu={<PaneMenuButton {...props} />}
-          >
-            <div>terminal body</div>
-          </PaneCard>
-        </PaneContextMenu>
+        <PaneCardChromeContext value={(chrome) => published.push(chrome)}>
+          <PaneContextMenu {...props}>
+            <PaneCard
+              status="active"
+              focused
+              title="Long agent task title for frame-0 truncation parity"
+              agent="claude"
+              menu={<PaneMenuButton {...props} />}
+            >
+              <div>terminal body</div>
+            </PaneCard>
+          </PaneContextMenu>
+        </PaneCardChromeContext>
       </div>,
     );
 
@@ -114,20 +87,28 @@ describe("Lazy PaneMenuButton and PaneContextMenu", () => {
     const icon = trigger.querySelector("svg[data-chrome-paint]");
     expect(icon).not.toBeNull();
 
-    stubHeaderBoxes(leaf);
-    const header = leaf.querySelector<HTMLElement>(CHROME_HEADER_SELECTOR)!;
-    const beforeOpenSnapshot = snapshotChrome(header, leaf);
-    expect(beforeOpenSnapshot).not.toBeNull();
+    expect(published).toEqual([
+      {
+        focused: true,
+        title: "Long agent task title for frame-0 truncation parity",
+        subtitle: undefined,
+        agent: "claude",
+        status: "active",
+        offline: false,
+        caption: undefined,
+        menu: true,
+        grid: undefined,
+      },
+    ]);
 
-    // Open and close the menu: chrome snapshot after closing matches frame-0 idle snapshot identically.
+    // Open and close the menu: the natively drawn title bar content is not republished.
     fireEvent.click(trigger);
     expect(screen.getByRole("menu", { name: "Pane menu" })).toBeInTheDocument();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
     return waitFor(() => {
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-      const afterCloseSnapshot = snapshotChrome(header, leaf);
-      expect(afterCloseSnapshot).toEqual(beforeOpenSnapshot);
+      expect(published).toHaveLength(1);
     });
   });
 

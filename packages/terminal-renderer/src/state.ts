@@ -10,7 +10,8 @@ import type {
   RendererEvent,
   RendererLook,
   RendererOverlay,
-  SurfaceImagePlacement,
+  SurfaceChromeDraw,
+  SurfaceIcon,
   SurfacePlacement,
 } from "./contract.ts";
 import type { PaneScreen } from "./screen-source.ts";
@@ -63,13 +64,13 @@ export interface Surface {
   pendingSize: { width: number; height: number } | undefined;
   /** Panes to draw this frame, in the order given by layout. */
   placements: readonly SurfacePlacement[];
-  /** Chrome images to draw above the panes this frame (SIGO-303). */
-  images: readonly SurfaceImagePlacement[];
-  /** Chrome image copies received before the surface target was ready: latest source per image. */
-  readonly pendingImages: Map<
-    number,
-    { readonly canvas: HTMLCanvasElement; readonly width: number; readonly height: number }
-  >;
+  /** Native pane chrome drawn above the panes this frame (title bars, divider accent lines, drag dims; SIGO-529). */
+  chrome: readonly SurfaceChromeDraw[];
+  /** Icon definitions received for this surface, and those already defined on its target. */
+  readonly icons: Map<number, SurfaceIcon>;
+  readonly definedIcons: Set<number>;
+  /** Cached chrome sprites are stale (tokens or UI font changed): cleared before the next draw. */
+  clearChrome: boolean;
   /** Sequence number of the latest layout (reported back by presented). */
   seq: number;
   /** Sequence number of the latest layout committed to screen. */

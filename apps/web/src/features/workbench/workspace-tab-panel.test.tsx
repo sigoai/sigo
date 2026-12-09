@@ -47,7 +47,7 @@ function createMockStage(): CanvasStage {
     attach: vi.fn(),
     setParked: vi.fn(),
     createRenderer: () => renderer,
-    createImage: () => ({ update: vi.fn(), dispose: vi.fn() }),
+    setChromeTokens: vi.fn(),
     layout: () => {
       seq += 1;
       return seq;

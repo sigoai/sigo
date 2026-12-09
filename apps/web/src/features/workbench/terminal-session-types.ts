@@ -103,6 +103,10 @@ export interface TerminalChrome {
   control: ReactNode;
   /** "<Device> just typed" notice placed in the pane subtitle slot (DeskShell board). */
   otherInput?: ReactNode;
+  /** Plain-text forms of the title bar items above for the canvas title bar (SIGO-529): other-input label, trailing caption, core grid. */
+  otherInputText?: string | undefined;
+  caption?: string | undefined;
+  gridSize?: TerminalGrid | undefined;
   /** Takeover notice when another client took control, placed below the header bar. */
   banner: ReactNode;
   footer: ReactNode;

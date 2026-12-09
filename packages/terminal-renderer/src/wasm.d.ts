@@ -147,12 +147,36 @@ export class WebSurface {
     scaleX: number,
     scaleY: number,
   ): void;
-  /** Copy the top-left width x height device pixels of a Canvas 2D canvas into chrome image `id` (SIGO-303; alpha premultiplied during the copy). */
-  setImage(id: number, canvas: HTMLCanvasElement, width: number, height: number): void;
-  /** Release chrome image `id`. */
-  dropImage(id: number): void;
-  /** Draw chrome image `id` this frame with its top-left at x / y (device pixels), above the panes. */
-  drawImage(id: number, x: number, y: number): void;
+  /** Define (or replace) vector icon `id` for native pane chrome (SIGO-529). */
+  defineIcon(id: number, icon: import("./contract.ts").SurfaceIcon): void;
+  /** Drop cached chrome sprites (tokens, UI font, or DPR changed). */
+  clearChrome(): void;
+  /** Rounded rect above the panes this frame (device pixels; radii tl, tr, br, bl; colors 0xRRGGBBAA; inside stroke). */
+  chromeRect(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    radiusTl: number,
+    radiusTr: number,
+    radiusBr: number,
+    radiusBl: number,
+    fill: number,
+    stroke: number,
+    strokeWidth: number,
+  ): void;
+  /** Text run above the panes this frame: CSS font in device pixels, pen at x / baseline, clipped to [clipLeft, clipRight). */
+  chromeText(
+    text: string,
+    font: string,
+    color: number,
+    x: number,
+    baseline: number,
+    clipLeft: number,
+    clipRight: number,
+  ): void;
+  /** Defined icon `id` above the panes this frame: size x size device pixels at x / y, currentColor = tint. */
+  chromeIcon(id: number, x: number, y: number, size: number, tint: number): void;
   /** Submit this frame. */
   finish(): void;
   takeError(): string | undefined;

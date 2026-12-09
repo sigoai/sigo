@@ -67,7 +67,7 @@ export { TERMINAL_SCHEME_NAMES, terminalPalette, terminalPaletteName } from "./t
 export type { TerminalPaletteName, TerminalScheme } from "./terminal.ts";
 export type { AnsiPalette, TerminalPalette } from "./primitives.ts";
 export type { SpaceTileTone } from "./tile.ts";
-export { renderWebThemeCss } from "./css.ts";
+export { FONT_SANS, renderWebThemeCss } from "./css.ts";
 export { renderBoardStylesheets } from "./board.ts";
 export type { BoardStylesheet } from "./board.ts";
 export {

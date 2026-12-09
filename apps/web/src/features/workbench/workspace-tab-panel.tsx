@@ -527,6 +527,13 @@ const WorkspacePane = memo(function WorkspacePane({
               ? (targetLoss?.name ?? coreLink.computer?.name ?? "")
               : (chrome?.otherInput ?? baseMeta)
           }
+          metaText={
+            offline
+              ? (targetLoss?.name ?? coreLink.computer?.name ?? "")
+              : (chrome?.otherInputText ?? baseMeta)
+          }
+          caption={chrome?.caption}
+          grid={chrome?.gridSize}
           offline={offline}
           draggable={paneDraggable}
           dragging={dragging}

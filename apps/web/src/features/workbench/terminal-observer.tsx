@@ -29,7 +29,9 @@ import {
   PaneLostBar,
   PaneOtherInput,
   TakeoverBanner,
+  paneControlCaption,
 } from "./pane-chrome.tsx";
+import { holderName, otherInputLabel } from "./pane-status.ts";
 import { useLoadingPeekInput } from "./peek/use-loading-peek-input.ts";
 import { useShortcut, useShortcutHint } from "./shortcuts.ts";
 import { TerminalHistoryBoundary } from "./terminal-history-boundary.tsx";
@@ -49,7 +51,7 @@ import { useTerminalKeyboardAccess } from "./use-terminal-keyboard-access.ts";
 import { useTerminalSearch } from "./use-terminal-search.ts";
 import { useTerminalViewport } from "./use-terminal-viewport.tsx";
 import { WindowSceneRole } from "./window-scene.ts";
-import { useComputerClient } from "./workbench-context.ts";
+import { useComputerClient, useWorkbench } from "./workbench-context.ts";
 import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 import type { PanePosition } from "./workspace-position.ts";
 
@@ -135,6 +137,7 @@ export function TerminalObserver({
   const [notice, setNotice] = useState<TakeoverNotice>();
   // Local core disconnected: keep last frame visible (dimmed by the workbench) and suppress this Pane's disconnect notice. Parent swaps key on recovery to remount and reconnect.
   const coreLink = useCoreLink();
+  const onThisComputer = useWorkbench().localEnvironmentId !== undefined;
 
   const reportViewers = useEffectEvent((viewers: readonly ControlHolder[]) => onViewers?.(viewers));
 
@@ -337,6 +340,7 @@ export function TerminalObserver({
   const banner = notice?.banner && !exited && !lostFrame && (
     <TakeoverBanner holder={notice.holder} />
   );
+  const showOtherInput = !exited && !lostFrame && status === "viewing";
   const chrome: TerminalChrome = {
     grid: grid && <PaneGrid grid={grid} />,
     banner,
@@ -370,10 +374,13 @@ export function TerminalObserver({
         )
       ),
     control: !exited && !lostFrame && <PaneControl connection={status} onRetry={retry} />,
-    otherInput:
-      !exited && !lostFrame && status === "viewing" && notice ? (
-        <PaneOtherInput holder={notice.holder} />
-      ) : undefined,
+    otherInput: showOtherInput && notice ? <PaneOtherInput holder={notice.holder} /> : undefined,
+    otherInputText:
+      showOtherInput && notice
+        ? otherInputLabel(holderName(notice.holder, onThisComputer))
+        : undefined,
+    caption: !exited && !lostFrame ? paneControlCaption(status) : undefined,
+    gridSize: grid,
   };
 
   const view = (

@@ -5,12 +5,13 @@
 //! ([`web`], single-canvas: rendered on the main thread) and native Metal (to be wired in the SIGO-190 prototype).
 
 pub mod atlas;
+pub mod chrome;
 pub mod color;
 pub mod font;
 pub mod glyphs;
 pub mod gpu;
+pub mod gpu_chrome;
 mod gpu_glyphs;
-pub mod gpu_images;
 pub mod gpu_kitty;
 pub mod grid;
 pub mod overlay;
@@ -20,3 +21,5 @@ pub mod scene;
 mod test_screen;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
+#[cfg(target_arch = "wasm32")]
+mod web_chrome;

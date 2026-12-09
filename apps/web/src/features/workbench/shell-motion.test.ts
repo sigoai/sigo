@@ -1,7 +1,6 @@
 import { MOTION_SPRING } from "@sigo/design-tokens";
 import { describe, expect, test, vi } from "vitest";
 
-import { resizeChromeSnapshot, type ChromeSnapshot } from "./canvas-chrome.ts";
 import {
   FILES_DEFAULT_WIDTH,
   FILES_MIN_WIDTH,
@@ -278,55 +277,5 @@ describe("ShellMotionController physics and choreography", () => {
     writeStoredFilesRailWidth(100);
     expect(readStoredFilesRailWidth()).toBe(FILES_MIN_WIDTH);
     window.localStorage.removeItem("sigo:files-rail-width");
-  });
-});
-
-describe("resizeChromeSnapshot", () => {
-  test("shifts right-anchored chrome by width delta while preserving left-anchored ink", () => {
-    const base: ChromeSnapshot = {
-      width: 600,
-      height: 32,
-      offsetX: 0,
-      offsetY: 0,
-      ops: [
-        {
-          kind: "backdrop",
-          width: 600,
-          height: 32,
-          radius: 10,
-          fill: "#111",
-          rule: "#222",
-          ruleWidth: 1,
-        },
-        {
-          kind: "text",
-          text: "agy",
-          x: 32,
-          top: 8,
-          right: 520,
-          ellipsis: true,
-          font: "13px sans-serif",
-          letterSpacing: "0px",
-          color: "#fff",
-          alpha: 1,
-          anchor: "left",
-        },
-        {
-          kind: "svg",
-          x: 572,
-          y: 8,
-          scale: 1,
-          shapes: [],
-          alpha: 1,
-          anchor: "right",
-        },
-      ],
-    };
-
-    const shrunk = resizeChromeSnapshot(base, 450);
-    expect(shrunk.width).toBe(450);
-    expect(shrunk.ops[0]).toMatchObject({ kind: "backdrop", width: 450 });
-    expect(shrunk.ops[1]).toMatchObject({ kind: "text", x: 32, right: 370 });
-    expect(shrunk.ops[2]).toMatchObject({ kind: "svg", x: 422 });
   });
 });

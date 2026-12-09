@@ -130,11 +130,71 @@ export interface SurfacePlacement {
   readonly scale?: SurfaceScale;
 }
 
-/** Where a chrome image (pane title bar, SIGO-303) is drawn on the single canvas this frame: top-left in device pixels; drawn above the panes. */
-export interface SurfaceImagePlacement {
-  readonly image: number;
-  readonly x: number;
-  readonly y: number;
+/** Paint of a vector icon layer on the wire to the renderer: `0xRRGGBBAA`, the icon tint, or a user-space linear gradient. */
+export type SurfaceIconPaint =
+  | number
+  | "current"
+  | {
+      readonly from: readonly [number, number];
+      readonly to: readonly [number, number];
+      readonly stops: readonly (readonly [number, number])[];
+    };
+
+/** A vector icon definition for native pane chrome (SIGO-529): viewBox and SVG path layers. */
+export interface SurfaceIcon {
+  readonly viewBox: readonly [number, number, number, number];
+  readonly layers: readonly {
+    readonly path: string;
+    readonly fill?: SurfaceIconPaint;
+    readonly evenOdd?: boolean;
+    readonly stroke?: SurfaceIconPaint;
+    readonly strokeWidth?: number;
+    readonly cap?: "butt" | "round" | "square";
+    readonly join?: "miter" | "round" | "bevel";
+    readonly blur?: number;
+    readonly clip?: string;
+  }[];
+}
+
+/** One native chrome draw above the panes this frame (SIGO-529): device pixels, colors `0xRRGGBBAA`. */
+export type SurfaceChromeDraw =
+  | {
+      readonly kind: "rect";
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+      readonly radius: readonly [number, number, number, number];
+      readonly fill: number;
+      readonly stroke: number;
+      readonly strokeWidth: number;
+    }
+  | {
+      readonly kind: "text";
+      readonly text: string;
+      /** CSS font shorthand in device pixels. */
+      readonly font: string;
+      readonly color: number;
+      readonly x: number;
+      readonly baseline: number;
+      readonly clipLeft: number;
+      readonly clipRight: number;
+    }
+  | {
+      readonly kind: "icon";
+      readonly icon: number;
+      readonly x: number;
+      readonly y: number;
+      readonly size: number;
+      readonly tint: number;
+    };
+
+/** Native chrome of one layout: draws in paint order, icon definitions first seen by this surface, and whether cached sprites are stale. */
+export interface SurfaceChromeFrame {
+  readonly draws: readonly SurfaceChromeDraw[];
+  readonly icons: readonly { readonly id: number; readonly icon: SurfaceIcon }[];
+  /** Tokens or the UI font changed: drop cached text and icon sprites before drawing. */
+  readonly clear: boolean;
 }
 
 /** Events reported by the renderer module. */

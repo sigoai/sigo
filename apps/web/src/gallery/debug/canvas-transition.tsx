@@ -114,7 +114,7 @@ interface PaneStats {
 
 /**
  * Lightweight Canvas 2D surface for manual visual inspection of CanvasStage.transitionPanes:
- * paints each pane's clip rect with visual content scaling (`pane.scale`) and chrome bitmaps
+ * paints each pane's clip rect with visual content scaling (`pane.scale`) and a plain title bar label
  * without requiring WebGPU or cross-origin isolated SharedArrayBuffer headers.
  */
 function createPreviewSurface(
@@ -124,11 +124,6 @@ function createPreviewSurface(
   let host: HTMLElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
   let seq = 0;
-  const images = new WeakMap<
-    ReturnType<TerminalRendererSurface["createImage"]>,
-    { source?: HTMLCanvasElement; width: number; height: number }
-  >();
-
   const drawFrame = (frame: SurfaceLayout) => {
     if (!host || !canvas) return;
     const dpr = window.devicePixelRatio || 1;
@@ -175,20 +170,11 @@ function createPreviewSurface(
       });
       ctx.restore();
     }
-    for (const item of frame.chrome ?? []) {
-      const entry = images.get(item.image);
-      if (!entry?.source || !entry.width || !entry.height) continue;
-      ctx.drawImage(
-        entry.source,
-        0,
-        0,
-        entry.width,
-        entry.height,
-        item.x,
-        item.y,
-        entry.width / dpr,
-        entry.height / dpr,
-      );
+    for (const bar of frame.titleBars ?? []) {
+      ctx.fillStyle = fg;
+      ctx.font = `12px ${font}`;
+      ctx.textBaseline = "middle";
+      ctx.fillText(bar.chrome.title, bar.rect.x + 14, bar.rect.y + 16);
     }
     onScaleSample(scaleSummary.length ? scaleSummary.join(" / ") : "1.00x1.00 (settled)");
   };
@@ -221,24 +207,7 @@ function createPreviewSurface(
         dispose: () => undefined,
       };
     },
-    createImage() {
-      const record: { source?: HTMLCanvasElement; width: number; height: number } = {
-        width: 0,
-        height: 0,
-      };
-      const image = {
-        update(source: HTMLCanvasElement, width: number, height: number) {
-          record.source = source;
-          record.width = width;
-          record.height = height;
-        },
-        dispose() {
-          delete record.source;
-        },
-      };
-      images.set(image, record);
-      return image;
-    },
+    setChromeTokens() {},
     layout(frame) {
       seq += 1;
       drawFrame(frame);

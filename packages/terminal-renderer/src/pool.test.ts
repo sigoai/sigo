@@ -159,7 +159,7 @@ function placements(ids: readonly number[]): SurfacePlacement[] {
 function present(ids: readonly number[]): string[] | undefined {
   const before = log.frames.length;
   seq += 1;
-  renderer.layoutSurface(SURFACE, seq, placements(ids), []);
+  renderer.layoutSurface(SURFACE, seq, placements(ids), { draws: [], icons: [], clear: false });
   return log.frames.length > before ? log.frames.at(-1) : undefined;
 }
 
@@ -188,8 +188,10 @@ beforeEach(() => {
     pendingCanvas: undefined,
     pendingSize: undefined,
     placements: [],
-    images: [],
-    pendingImages: new Map(),
+    chrome: [],
+    icons: new Map(),
+    definedIcons: new Set(),
+    clearChrome: false,
     seq: 0,
     presentedSeq: 0,
     dirty: false,

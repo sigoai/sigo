@@ -20,6 +20,18 @@ const LABEL = {
   idle: "Idle",
 } satisfies Record<Status, string>;
 
+/** Design token name of a status color (for surfaces drawn outside CSS, e.g. natively drawn pane title bars, SIGO-529). */
+const TOKEN = {
+  attention: "status-attention",
+  active: "status-active",
+  done: "status-done",
+  idle: "status-idle",
+} satisfies Record<Status, string>;
+
+function statusToken(status: Status) {
+  return TOKEN[status];
+}
+
 /** Text color class for a status; shared by dots and badges using `bg-current`. */
 function statusTone(status: Status) {
   return TONE[status];
@@ -63,7 +75,7 @@ function StatusDot({ status, variant = "glyph", className, ...props }: StatusDot
       {status === "active" ? (
         // In progress: 6px solid amber-yellow dot with a concentric 6px -> ~15.6px ping wave that pulses 3 times whenever this branch mounts
         // (entering In progress, or first render in it) and then rests invisible (ADR-0047); Reduce Motion hides the wave and keeps the solid dot.
-        // `data-chrome-paint` marks static ink a single canvas may paint (pane title bars, SIGO-303); the ping animation stays in the DOM.
+        // `data-chrome-paint` marks static ink a single canvas may paint (pane title bars, SIGO-303 / SIGO-529); the ping animation stays in the DOM.
         <span className="relative grid size-[6px] place-items-center">
           <span
             data-slot="status-ping"
@@ -96,5 +108,5 @@ function StatusLabel({ status, className, children, ...props }: StatusLabelProps
   );
 }
 
-export { StatusDot, StatusLabel, statusLabel, statusTone };
+export { StatusDot, StatusLabel, statusLabel, statusTone, statusToken };
 export type { Status, StatusDotProps, StatusLabelProps };
