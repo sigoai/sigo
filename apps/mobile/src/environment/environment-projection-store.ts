@@ -1,6 +1,7 @@
 import type { ApprovalStatus } from "@sigo/access/contract";
 import {
   createEnvironmentProjectionStore,
+  createProjectionRegistry,
   DEFAULT_APPROVAL_POLL_MS,
   type EnvironmentProjectionStore,
   type EnvironmentProjectionStoreState,
@@ -140,48 +141,25 @@ export function createMobileProjectionStore(
   });
 }
 
-const stores = new Map<string, EnvironmentProjectionStore>();
-let candidates = new WeakMap<EnvironmentConnection, EnvironmentProjectionStore>();
+const registry = createProjectionRegistry({
+  keyOf: (connection: EnvironmentConnection) => connection.id,
+  accessOf: (connection) => connection.access,
+  track: (access, onEnd) => mobileAccess.track(access, onEnd),
+  refusalOf: (failure) =>
+    failure instanceof AccessRefused || failure instanceof ProjectionScopeRefused
+      ? failure.reason
+      : undefined,
+  create: (connection, hooks) => createMobileProjectionStore(connection, hooks),
+});
 
 /** Share the warm projection for a connection. Only a retained observer can commit its replacement. */
 export function getEnvironmentProjectionStore(
   connection: EnvironmentConnection,
 ): EnvironmentProjectionStore {
-  const current = candidates.get(connection);
-  if (current) return current;
-  const access = connection.access;
-  let stopAccess: (() => void) | undefined;
-  function signOut() {
-    const failure: unknown = access?.signal.reason;
-    if (store.getSnapshot().status !== "refused") {
-      store.signOut(
-        failure instanceof AccessRefused || failure instanceof ProjectionScopeRefused
-          ? failure.reason
-          : undefined,
-      );
-    }
-  }
-  const store = createMobileProjectionStore(connection, {
-    onFirstRetain() {
-      if (access?.signal.aborted) {
-        signOut();
-        return;
-      }
-      const previous = stores.get(connection.id);
-      stores.set(connection.id, store);
-      if (access) stopAccess = mobileAccess.track(access, signOut);
-      previous?.retire();
-    },
-    onDispose: () => stopAccess?.(),
-  });
-  candidates.set(connection, store);
-  if (access?.signal.aborted) signOut();
-  return store;
+  return registry.get(connection);
 }
 
 /** Sign-out or unit test cleanup: dispose shared projection streams. */
 export function resetEnvironmentProjectionStores(): void {
-  for (const store of stores.values()) store.dispose();
-  stores.clear();
-  candidates = new WeakMap();
+  registry.reset();
 }

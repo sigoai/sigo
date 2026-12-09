@@ -1,5 +1,6 @@
 import {
   createEnvironmentProjectionStore,
+  createProjectionRegistry,
   INITIAL_ENVIRONMENT_PROJECTION,
   isLocalCoreDisconnected,
   type EnvironmentProjectionStore,
@@ -30,14 +31,43 @@ export type {
 } from "@sigo/environment/client";
 
 const RELEASE_MS = 2_000;
-const stores = new Map<string, EnvironmentProjectionStore>();
-let candidates = new WeakMap<EnvironmentClient, EnvironmentProjectionStore>();
 const signedOut = new Set<string>();
 const renewing = createStore((): boolean => false);
 
+const registry = createProjectionRegistry({
+  keyOf: (client: EnvironmentClient) => environmentKey(client.target),
+  accessOf: (client) => client.access,
+  track: (access, onEnd) => webAccess.track(access, onEnd),
+  refusalOf: remoteRefusal,
+  create(client, hooks, host: boolean) {
+    let stopRenewing: (() => void) | undefined;
+    const store = createEnvironmentProjectionStore({
+      transport: webProjectionTransport(client.target.via, () => client),
+      ...(client.target.via === "local" &&
+        !host &&
+        supportsLocalStreamCoordinator() && {
+          coordinator: coordinatorFor(client),
+        }),
+      retention: { graceMs: RELEASE_MS },
+      onFirstRetain() {
+        hooks.onFirstRetain();
+        stopRenewing = store.view.subscribe(updateRenewing);
+        updateRenewing();
+      },
+      onDispose() {
+        stopRenewing?.();
+        hooks.onDispose();
+      },
+    });
+    if (signedOut.has(environmentKey(client.target)))
+      store.signOut(remoteRefusal(client.access?.signal.reason));
+    return store;
+  },
+});
+
 function updateRenewing(): void {
   renewing.setState(
-    [...stores.values()].some((store) => store.getSnapshot().renewing),
+    [...registry.committed()].some((store) => store.getSnapshot().renewing),
     true,
   );
 }
@@ -46,47 +76,7 @@ export function getEnvironmentProjectionStore(
   client: EnvironmentClient,
   host = false,
 ): EnvironmentProjectionStore {
-  const key = environmentKey(client.target);
-  const local = client.target.via === "local";
-  const existing = candidates.get(client);
-  if (existing) return existing;
-  let stopRenewing: (() => void) | undefined;
-  let stopAccess: (() => void) | undefined;
-  const store = createEnvironmentProjectionStore({
-    transport: webProjectionTransport(client.target.via, () => client),
-    ...(local &&
-      !host &&
-      supportsLocalStreamCoordinator() && {
-        coordinator: coordinatorFor(client),
-      }),
-    retention: { graceMs: RELEASE_MS },
-    onFirstRetain() {
-      if (client.access?.signal.aborted) {
-        store.signOut(remoteRefusal(client.access.signal.reason));
-        return;
-      }
-      const previous = stores.get(key);
-      stores.set(key, store);
-      stopRenewing = store.view.subscribe(updateRenewing);
-      if (client.access) {
-        const access = client.access;
-        stopAccess = webAccess.track(access, () => {
-          if (store.getSnapshot().status !== "refused")
-            store.signOut(remoteRefusal(access.signal.reason));
-        });
-      }
-      previous?.retire();
-      updateRenewing();
-    },
-    onDispose() {
-      stopRenewing?.();
-      stopAccess?.();
-    },
-  });
-  candidates.set(client, store);
-  if (signedOut.has(key) || client.access?.signal.aborted)
-    store.signOut(remoteRefusal(client.access?.signal.reason));
-  return store;
+  return registry.get(client, host);
 }
 
 function toSharedLocalState(
@@ -151,7 +141,7 @@ export function isEnvironmentSignedOut(client: EnvironmentClient): boolean {
 export function peekEnvironmentProjectionStore(
   client: EnvironmentClient,
 ): EnvironmentProjectionStore | undefined {
-  return candidates.get(client);
+  return registry.peek(client);
 }
 
 /** Pure read used by navigation prewarming and terminal fallback before the first stream frame. */
@@ -242,9 +232,7 @@ export function useEnvironmentTopologies(
 }
 
 export function resetEnvironmentProjectionStores(): void {
-  for (const store of stores.values()) store.dispose();
-  candidates = new WeakMap();
-  stores.clear();
+  registry.reset();
   signedOut.clear();
   updateRenewing();
 }

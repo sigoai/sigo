@@ -12,6 +12,13 @@ export {
   type ProjectionTransport,
   type StreamCoordinatorPort,
 } from "./client/projection-store.ts";
+export {
+  createProjectionRegistry,
+  type ProjectionRegistry,
+  type ProjectionRegistryAccess,
+  type ProjectionRegistryHooks,
+  type ProjectionRegistryOptions,
+} from "./client/projection-registry.ts";
 export { terminalStoreKey, type SpaceTabDescriptor } from "./client/projection-index.ts";
 export {
   AccountInboxStore,
