@@ -1,31 +1,14 @@
-name: CI
-# The compatibility tier remains the default during plan validation (ADR-0047).
-# SIGO_CI_PLAN=incremental enables the dependency plan on regular PR and main runs.
-# Nightly, manual dispatch, and PRs labeled ci:full execute the full matrix.
-# `ci-ok` gates release. A green code push to main releases to staging, then production (ADR-0040).
+name: CI benchmark
+# Temporary benchmark for pull requests against the isolated benchmark base.
 on:
   pull_request:
-    # `labeled` lets maintainers request full CI on an existing PR.
-    types: [opened, synchronize, reopened, labeled]
-  push:
-    branches: [main]
-  schedule:
-    # Nightly full tier at 03:17 Asia/Shanghai.
-    - cron: "17 19 * * *"
-  workflow_dispatch:
-    inputs:
-      web-shards:
-        description: Web unit shard count for hosted timing experiments
-        type: choice
-        default: "1"
-        options: ["1", "2", "3", "4"]
+    branches: [bench/sigo-513-base]
+    types: [opened, synchronize, reopened]
 permissions:
   contents: read
-# A new push to a PR cancels its older run. Runs on main and nightly runs are never cancelled: each main run ends
-# in a release.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ format('ci-bench-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: true
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -52,8 +35,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          CI_PLAN_MODE: ${{ vars.SIGO_CI_PLAN }}
-          CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
+          CI_PLAN_MODE: incremental
+          CI_WEB_SHARDS: "1"
         run: node tooling/check/ci-scope.mjs
   static:
     needs: plan
@@ -161,28 +144,37 @@ jobs:
           rust: "false"
           terminal-vt: "false"
           playwright-cache: "false"
-      - name: Restore Turbo task cache (experiment)
-        id: turbo-cache
-        if: >-
-          vars.SIGO_CI_TASK_CACHE == 'true' && needs.plan.outputs.force != 'true' &&
-          (github.event_name == 'pull_request' ||
-          (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+      - name: Select exact Turbo task archive
+        id: turbo-cache-key
+        if: needs.plan.outputs.force != 'true'
+        env:
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          pair=$(( (RUN_ATTEMPT + 1) / 2 ))
+          key="sigo-ci-test-bench-v1-${RUNNER_OS}-${RUNNER_ARCH}-${GITHUB_SHA}-${RUN_ID}-${pair}"
+          printf 'key=%s\nrestore=%s\n' "$key" "$((RUN_ATTEMPT % 2 == 0))" >> "$GITHUB_OUTPUT"
+          printf 'Turbo archive key %s (attempt %s)\n' "$key" "$RUN_ATTEMPT"
+          printf 'Task runtime %s\n' "$SIGO_CI_RUNTIME"
+          test ! -e .turbo/ci-test-cache
+      - name: Restore exact Turbo task archive (even attempts)
+        if: steps.turbo-cache-key.outputs.restore == '1'
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo/ci-test-cache
-          key: sigo-ci-test-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          restore-keys: ${{ github.event_name == 'pull_request' && format('sigo-ci-test-v1-{0}-{1}-{2}', runner.os, runner.arch, github.event.pull_request.base.sha) || '' }}
+          key: ${{ steps.turbo-cache-key.outputs.key }}
       - run: pnpm test:unit:run --lane=ordinary
         env:
+          TURBO_CACHE: "local:rw,remote:"
           TURBO_CACHE_DIR: .turbo/ci-test-cache
-      - name: Save Turbo task cache (experiment)
-        if: steps.turbo-cache.outcome == 'success' && steps.turbo-cache.outputs.cache-hit != 'true'
+      - name: Save exact Turbo task archive (odd attempts)
+        if: steps.turbo-cache-key.outputs.restore == '0'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo/ci-test-cache
-          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+          key: ${{ steps.turbo-cache-key.outputs.key }}
   test-discovery:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test-discovery')
@@ -214,7 +206,7 @@ jobs:
         name: Audit selected suite and shard coverage
         env:
           CI_TEST_JOBS: ${{ needs.plan.outputs.jobs }}
-          CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
+          CI_WEB_SHARDS: "1"
         run: node tooling/check/ci-test-discovery.mjs
   test-web:
     needs: [plan, test-discovery]
@@ -480,7 +472,7 @@ jobs:
         env:
           CI_RESULTS: ${{ toJSON(needs) }}
           PLANNED_JOBS: ${{ needs.plan.outputs.jobs }}
-          CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
+          CI_WEB_SHARDS: "1"
           CI_SHARD_PROOFS: ${{ runner.temp }}/sigo-ci-proofs
         run: node tooling/check/ci-ok.mjs
   verification-shadow:
@@ -526,48 +518,3 @@ jobs:
           name: verification-shadow
           path: verification-shadow.json
           if-no-files-found: error
-  release:
-    # Continuous deployment: a green push to main releases to staging, then production (ADR-0040, ADR-0041).
-    # Documentation-only pushes do not release. Set the repository variable RELEASE_PAUSED=true to hold releases.
-    # The explicit `!cancelled()` replaces the implicit `success()`, which would also see the skipped full-tier jobs
-    # behind ci-ok and skip every release; ci-ok's own result is what gates.
-    if: >-
-      ${{ !cancelled() && needs.ci-ok.result == 'success' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.plan.outputs.docs-only != 'true' && vars.RELEASE_PAUSED != 'true' }}
-    needs: [plan, ci-ok]
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/release.yml
-    with:
-      sha: ${{ github.sha }}
-    secrets: inherit
-  nightly-report:
-    # A failed nightly opens or updates one `ci-nightly` issue; a green nightly closes it. Releases are not blocked.
-    if: always() && github.event_name == 'schedule'
-    needs: ci-ok
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      issues: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RESULT: ${{ needs.ci-ok.result }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SHA: ${{ github.sha }}
-        run: |
-          open=$(gh issue list --label ci-nightly --state open --json number --jq '.[0].number // empty')
-          if [ "$RESULT" = "success" ]; then
-            if [ -n "$open" ]; then gh issue close "$open" --comment "Nightly is green again at $SHA: $RUN_URL"; fi
-            exit 0
-          fi
-          body="Nightly full tier failed at $SHA: $RUN_URL"
-          if [ -n "$open" ]; then
-            gh issue comment "$open" --body "$body"
-          else
-            gh label create ci-nightly --color B60205 --description "Nightly full-tier CI failure" 2>/dev/null || true
-            gh issue create --title "Nightly CI is failing" --label ci-nightly --body "$body"
-          fi
