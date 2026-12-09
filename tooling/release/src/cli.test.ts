@@ -93,6 +93,24 @@ it("records the previous version set after a verified manual rollback", () => {
   expect(JSON.parse(query.stdout)).toEqual({ status: "verified", record: oldRecord });
 });
 
+it("restores and records production during a baseline read outage", () => {
+  const deploy = runRelease("deploy", "--sha", NEW_SHA, "--release", "42");
+  expect(deploy).toMatchObject({ status: 0, stderr: "" });
+  const outage = join(directory, "baseline-read-unavailable");
+  writeFileSync(outage, "");
+  const unavailable = runRelease("baseline");
+  expect(unavailable.status).toBe(1);
+  expect(unavailable.stderr).toContain("Reading the production baseline failed (HTTP 503)");
+
+  const rollback = runRelease("rollback");
+  expect(rollback).toMatchObject({ status: 0, stderr: "" });
+
+  rmSync(outage);
+  const query = runRelease("baseline");
+  expect(query).toMatchObject({ status: 0, stderr: "" });
+  expect(JSON.parse(query.stdout)).toEqual({ status: "verified", record: oldRecord });
+});
+
 it("restores the prior production set if the manual rollback fails smoke", () => {
   const deploy = runRelease("deploy", "--sha", NEW_SHA, "--release", "42");
   expect(deploy).toMatchObject({ status: 0, stderr: "" });

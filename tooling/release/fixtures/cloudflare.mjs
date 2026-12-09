@@ -63,6 +63,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         writeFileSync(baselinePath, options.body);
         return Response.json({ success: true, result: { key: "production.json" } });
       }
+      if (existsSync(join(directory, "baseline-read-unavailable"))) {
+        return new Response(null, { status: 503 });
+      }
       return existsSync(baselinePath)
         ? new Response(readFileSync(baselinePath))
         : new Response(null, { status: 404 });

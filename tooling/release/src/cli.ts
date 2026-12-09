@@ -258,7 +258,6 @@ function rollbackSha(env: ReleaseEnvironment, versions: Baseline["versions"]): s
 }
 
 async function rollback(env: ReleaseEnvironment) {
-  if (env === "production") summary(`- Starting baseline: ${(await productionBaseline()).status}`);
   const previous = completeVersions(env);
   const attempted: Target[] = [];
   let verified: Baseline;
