@@ -31,6 +31,15 @@ describe("desktopSpacesFetch", () => {
     expect(response.status).toBe(401);
   });
 
+  it("answers a stable 502 when the Desktop proxy reply is malformed", async () => {
+    const fetch = desktopSpacesFetch({
+      request: () => Promise.resolve({ status: "200", body: 42 }),
+    });
+    const response = await fetch(new Request("https://service.test/v1/spaces"));
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "invalid_proxy_reply" });
+  });
+
   it("refuses methods the proxy does not allow", async () => {
     const fetch = desktopSpacesFetch({
       request: () => Promise.reject(new Error("must not be called")),

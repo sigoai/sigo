@@ -36,9 +36,11 @@ export function desktopSpacesFetch(
       ...(body && { body }),
     });
     if (!reply) return Response.json({ error: "session_required" }, { status: 401 });
-    const parsed = desktopReplySchema.parse(reply);
-    return new Response(parsed.status === 204 ? null : parsed.body, {
-      status: parsed.status,
+    const parsed = desktopReplySchema.safeParse(reply);
+    if (!parsed.success) return Response.json({ error: "invalid_proxy_reply" }, { status: 502 });
+    const { status, body: replyBody } = parsed.data;
+    return new Response(status === 204 ? null : replyBody, {
+      status,
       headers: { "Content-Type": "application/json" },
     });
   };
