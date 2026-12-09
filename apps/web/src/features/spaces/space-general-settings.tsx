@@ -5,13 +5,13 @@ import { useId, useState, type ComponentProps, type KeyboardEvent } from "react"
 
 import { Button, cn, Input, SettingsGroup, SettingsRow, SettingsSection } from "../../ui/index.ts";
 import { SPACE_SWATCH, SpaceColorRadios } from "./space-color-radios.tsx";
+import { DeleteSpaceDialog } from "./space-delete-dialog.tsx";
 
 // Space settings > General (board DeskBoardGeneral, decision 0074). The Owner edits the name, Space key, and color in
 // place: text fields save on Enter or when they lose focus, a color saves on click, and each save carries the version
 // last seen so a concurrent change answers VERSION_CONFLICT and the page shows the latest values instead of overwriting
-// them. Members read the same page without edit controls.
-// Transitional: Members, Leave Space, and Delete Space have no API yet (Delete arrives with SIGO-478), so those
-// buttons render disabled.
+// them. Members read the same page without edit controls. The Owner deletes the Space from the Danger zone.
+// Transitional: Members and Leave Space have no API yet, so those buttons render disabled.
 
 const FAILURES: Record<string, string> = {
   ENTITLEMENT_REQUIRED: "Changing Spaces needs a subscription on this Service.",
@@ -30,10 +30,13 @@ export function SpaceGeneralSettings({
   api,
   space,
   spaces,
+  onDeleted,
 }: {
   api: SpacesApi;
   space: Space;
   spaces: readonly Space[];
+  /** Runs after the Owner deleted this Space. */
+  onDeleted: () => void;
 }) {
   const owner = space.role === "owner";
   const leaveReason = useId();
@@ -104,9 +107,9 @@ export function SpaceGeneralSettings({
               label="Delete Space"
               description={`Hides ${space.name} from every member at once. You can restore it for 7 days.`}
             >
-              <CapsuleButton variant="destructive" disabled>
-                Delete Space…
-              </CapsuleButton>
+              <DeleteSpaceDialog api={api} space={space} onDeleted={onDeleted}>
+                <CapsuleButton variant="destructive">Delete Space…</CapsuleButton>
+              </DeleteSpaceDialog>
             </SettingsRow>
           </SettingsGroup>
         </SettingsSection>

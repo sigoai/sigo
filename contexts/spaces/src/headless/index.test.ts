@@ -71,6 +71,35 @@ describe("createSpacesApi", () => {
     expect(spaceConflict(new Error("offline"))).toBeUndefined();
   });
 
+  it("deletes with the version in a DELETE body, lists deleted Spaces, and restores with POST", async () => {
+    const deleted = {
+      id: SPACE.id,
+      name: "Payments",
+      key: "PAY",
+      color: "tile-2",
+      memberCount: 1,
+      deletedAt: 10,
+      restoreUntil: 10 + 7 * 24 * 60 * 60 * 1000,
+    };
+    const replies = [Response.json(deleted), Response.json([deleted]), Response.json(SPACE)];
+    const { requests, fetch } = recordingFetch(() => replies.shift() ?? Response.error());
+    const api = createSpacesApi({ origin: ORIGIN, fetch });
+
+    expect(await api.client.delete({ id: SPACE.id, version: 4 })).toEqual(deleted);
+    expect(await api.client.listDeleted()).toEqual([deleted]);
+    expect(await api.client.restore({ id: SPACE.id })).toEqual(SPACE);
+
+    const [remove, listed, restored] = requests;
+    expect(remove?.method).toBe("DELETE");
+    expect(remove?.url).toBe(`${ORIGIN}/v1/spaces/${SPACE.id}`);
+    expect(await remove?.json()).toEqual({ version: 4 });
+    expect([listed?.method, listed?.url]).toEqual(["GET", `${ORIGIN}/v1/spaces/deleted`]);
+    expect([restored?.method, restored?.url]).toEqual([
+      "POST",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/restore`,
+    ]);
+  });
+
   it("rejects responses that do not match the contract", async () => {
     const { fetch } = recordingFetch(() => Response.json([{ ...SPACE, color: "#fff" }]));
     const api = createSpacesApi({ origin: ORIGIN, fetch });

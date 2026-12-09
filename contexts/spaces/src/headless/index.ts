@@ -18,6 +18,8 @@ import {
   spaceSchema,
   spacesContract,
   type CreateSpaceInput,
+  type DeletedSpace,
+  type DeleteSpaceInput,
   type Space,
   type SpacesContract,
   type UpdateSpaceInput,
@@ -41,10 +43,12 @@ export const spacesQueryKeys: {
   scope(origin: string): SpacesKey;
   list(origin: string): readonly [...SpacesKey, "list"];
   detail(origin: string, id: string): readonly [...SpacesKey, "detail", string];
+  deleted(origin: string): readonly [...SpacesKey, "deleted"];
 } = {
   scope: (origin) => queryKeys.service(origin, "spaces"),
   list: (origin) => queryKeys.service(origin, "spaces", "list"),
   detail: (origin, id) => queryKeys.service(origin, "spaces", "detail", id),
+  deleted: (origin) => queryKeys.service(origin, "spaces", "deleted"),
 };
 
 /** Builds the Space API client for one Service origin; `fetch` attaches credentials and performs the request. */
@@ -124,6 +128,67 @@ export function useUpdateSpace(api: SpacesApi): UseMutationResult<Space, Error, 
       onError: async (error) => {
         const latest = spaceConflict(error);
         if (latest) await remember(latest);
+      },
+    }),
+  );
+}
+
+/** Spaces the signed-in Account owns and deleted that can still be restored, most recently deleted first. */
+export function useDeletedSpaces(api: SpacesApi): UseQueryResult<DeletedSpace[]> {
+  return useQuery(
+    api.utils.listDeleted.queryOptions({ queryKey: spacesQueryKeys.deleted(api.origin) }),
+  );
+}
+
+/**
+ * Deletes a Space at the version the caller last saw. On success the Space leaves the cached list at once and joins
+ * Recently deleted; a `VERSION_CONFLICT` writes the latest Space into the cache like an update conflict does.
+ */
+export function useDeleteSpace(
+  api: SpacesApi,
+): UseMutationResult<DeletedSpace, Error, DeleteSpaceInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.delete.mutationOptions({
+      onSuccess: (deleted) => {
+        queryClient.setQueryData<Space[]>(spacesQueryKeys.list(api.origin), (list) =>
+          list?.filter(({ id }) => id !== deleted.id),
+        );
+        queryClient.setQueryData<DeletedSpace[]>(spacesQueryKeys.deleted(api.origin), (list) =>
+          list ? [deleted, ...list.filter(({ id }) => id !== deleted.id)] : undefined,
+        );
+        queryClient.removeQueries({ queryKey: spacesQueryKeys.detail(api.origin, deleted.id) });
+        // Not awaited: the caller navigates away from the deleted Space as soon as the mutation resolves.
+        void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.scope(api.origin) });
+      },
+      onError: async (error) => {
+        const latest = spaceConflict(error);
+        if (!latest) return;
+        queryClient.setQueryData(spacesQueryKeys.detail(api.origin, latest.id), latest);
+        queryClient.setQueryData<Space[]>(spacesQueryKeys.list(api.origin), (list) =>
+          list?.map((item) => (item.id === latest.id ? latest : item)),
+        );
+        await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) });
+      },
+    }),
+  );
+}
+
+/** Restores a deleted Space; it leaves Recently deleted and is back in the list for every member. */
+export function useRestoreSpace(api: SpacesApi): UseMutationResult<Space, Error, { id: string }> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.restore.mutationOptions({
+      onSuccess: async (space) => {
+        queryClient.setQueryData(spacesQueryKeys.detail(api.origin, space.id), space);
+        queryClient.setQueryData<DeletedSpace[]>(spacesQueryKeys.deleted(api.origin), (list) =>
+          list?.filter(({ id }) => id !== space.id),
+        );
+        await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.scope(api.origin) });
+      },
+      onError: async () => {
+        // An expired or purged Space no longer belongs in Recently deleted.
+        await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.deleted(api.origin) });
       },
     }),
   );

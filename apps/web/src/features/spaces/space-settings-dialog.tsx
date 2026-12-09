@@ -5,7 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "../../ui/index.ts";
 import { SPACE_SWATCH } from "./space-color-radios.tsx";
 import { SpaceGeneralSettings } from "./space-general-settings.tsx";
-import { closeSpaceSettingsLink, type SpaceSettingsPage } from "./spaces-links.ts";
+import { closeSpaceSettingsLink, spacesLink, type SpaceSettingsPage } from "./spaces-links.ts";
 
 // Space settings (board DeskBoardGeneral, decision 0074): the same modal frame as account Settings, over the Spaces
 // view, for one Space. The nav column is headed by the Space's tile and name. Only General exists so far; Members,
@@ -125,7 +125,12 @@ export function SpaceSettingsDialog({
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex max-w-180 flex-col gap-4.5 px-8 pt-1 pb-6 max-sm:px-4">
-              <SpaceGeneralSettings api={api} space={space} spaces={spaces} />
+              <SpaceGeneralSettings
+                api={api}
+                space={space}
+                spaces={spaces}
+                onDeleted={() => void navigate(spacesLink())}
+              />
             </div>
           </div>
         </div>

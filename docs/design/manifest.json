@@ -3298,8 +3298,8 @@
           "ticket": "SIGO-477"
         },
         {
-          "what": "`Delete Space…` renders disabled and state `delete` (the confirmation) is not built; a Member's `Leave Space…` renders disabled instead of the danger-colored enabled button.",
-          "why": "Delete and restore come with SIGO-478; leaving has no API yet.",
+          "what": "A Member's `Leave Space…` renders disabled instead of the danger-colored enabled button.",
+          "why": "Leaving has no API yet.",
           "ticket": "SIGO-477"
         },
         {
@@ -3311,6 +3311,11 @@
           "what": "A Member sees the Space color as a single swatch image (`Color N`) instead of a disabled one-item radio group, and a one-member Space reads `Only you` in Visibility.",
           "why": "A read-only value is not a control; the board only draws the shared state.",
           "ticket": "SIGO-477"
+        },
+        {
+          "what": "The delete confirmation drops `and its 49 Tasks` and the Bots sentence (it reads `Payments disappears for all 3 members right away.`, or `Payments disappears right away.` for a Space with one member), and the restore deadline is computed when the dialog opens.",
+          "why": "Spaces have no Tasks or Bots yet (SIGO-474 scope); the copy names only what is actually hidden.",
+          "ticket": "SIGO-478"
         }
       ],
       "fixture": "e2e:tooling/tests/spaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change"
@@ -3333,8 +3338,8 @@
           "ticket": "SIGO-477"
         },
         {
-          "what": "`Delete Space…` renders disabled and state `delete` (the confirmation) is not built; a Member's `Leave Space…` renders disabled instead of the danger-colored enabled button.",
-          "why": "Delete and restore come with SIGO-478; leaving has no API yet.",
+          "what": "A Member's `Leave Space…` renders disabled instead of the danger-colored enabled button.",
+          "why": "Leaving has no API yet.",
           "ticket": "SIGO-477"
         },
         {
@@ -3346,6 +3351,11 @@
           "what": "A Member sees the Space color as a single swatch image (`Color N`) instead of a disabled one-item radio group, and a one-member Space reads `Only you` in Visibility.",
           "why": "A read-only value is not a control; the board only draws the shared state.",
           "ticket": "SIGO-477"
+        },
+        {
+          "what": "The delete confirmation drops `and its 49 Tasks` and the Bots sentence (it reads `Payments disappears for all 3 members right away.`, or `Payments disappears right away.` for a Space with one member), and the restore deadline is computed when the dialog opens.",
+          "why": "Spaces have no Tasks or Bots yet (SIGO-474 scope); the copy names only what is actually hidden.",
+          "ticket": "SIGO-478"
         }
       ],
       "fixture": "e2e:tooling/tests/spaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change"
@@ -3389,9 +3399,14 @@
       "status": "partial",
       "deviations": [
         {
-          "what": "Only the Space switcher (Space list with keys, New Space…, Space settings disabled) and the Only you hint are built. Tabs, members, Invite, the primary button, All Spaces and Recently deleted are not.",
-          "why": "SIGO-476 is the create/list tracer bullet; the General page (SIGO-477) and Recently deleted (SIGO-478) follow, and Tasks, Pages and members are later milestones.",
-          "ticket": "SIGO-476"
+          "what": "Only the Space switcher (Space list with keys, Recently deleted with time left and Restore, New Space…, Space settings) and the Only you hint are built. Tabs, members, Invite, the primary button, and All Spaces are not.",
+          "why": "SIGO-476 built the create/list tracer bullet and SIGO-478 Recently deleted; Tasks, Pages, and members are later milestones.",
+          "ticket": "SIGO-478"
+        },
+        {
+          "what": "`Restore` is a menu item (role menuitem) inside the Recently deleted row instead of a bare button, and the menu stays open after restoring so the Space is seen moving back into the list.",
+          "why": "Radix menus move focus only between menu items; a bare button would be unreachable with the arrow keys.",
+          "ticket": "SIGO-478"
         }
       ]
     },
@@ -3412,9 +3427,14 @@
       "status": "partial",
       "deviations": [
         {
-          "what": "Only the Space switcher (Space list with keys, New Space…, Space settings disabled) and the Only you hint are built. Tabs, members, Invite, the primary button, All Spaces and Recently deleted are not.",
-          "why": "SIGO-476 is the create/list tracer bullet; the General page (SIGO-477) and Recently deleted (SIGO-478) follow, and Tasks, Pages and members are later milestones.",
-          "ticket": "SIGO-476"
+          "what": "Only the Space switcher (Space list with keys, Recently deleted with time left and Restore, New Space…, Space settings) and the Only you hint are built. Tabs, members, Invite, the primary button, and All Spaces are not.",
+          "why": "SIGO-476 built the create/list tracer bullet and SIGO-478 Recently deleted; Tasks, Pages, and members are later milestones.",
+          "ticket": "SIGO-478"
+        },
+        {
+          "what": "`Restore` is a menu item (role menuitem) inside the Recently deleted row instead of a bare button, and the menu stays open after restoring so the Space is seen moving back into the list.",
+          "why": "Radix menus move focus only between menu items; a bare button would be unreachable with the arrow keys.",
+          "ticket": "SIGO-478"
         }
       ]
     },

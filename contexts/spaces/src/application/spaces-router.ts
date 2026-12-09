@@ -5,8 +5,11 @@ import type { SQL } from "drizzle-orm";
 import { SPACES_API_PREFIX, spacesContract, type SpacesContract } from "../contract.ts";
 import {
   createSpace,
+  deleteSpace,
   findSpace,
+  listDeletedSpaces,
   listSpaces,
+  restoreSpace,
   updateSpace,
   type SpacesDatabase,
 } from "../infrastructure/space-store.ts";
@@ -73,6 +76,53 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
         throw errors.VERSION_CONFLICT({ data: result.latest });
       case "key_taken":
         throw errors.SPACE_KEY_TAKEN();
+      case "account_unavailable":
+        throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
+    }
+  }),
+  delete: authed.delete.handler(async ({ input, context, errors }) => {
+    const { accountId, db, entitlement } = context;
+    if (!(await entitlement.allowsWrites(accountId))) throw errors.ENTITLEMENT_REQUIRED();
+    const result = await deleteSpace(db, {
+      accountId,
+      remove: input,
+      now: context.now(),
+      ...(context.accountCanWrite && { accountCanWrite: context.accountCanWrite(accountId) }),
+    });
+    if (result.ok) return result.space;
+    switch (result.reason) {
+      case "not_found":
+        throw errors.NOT_FOUND();
+      case "owner_only":
+        throw errors.OWNER_ONLY();
+      case "version_conflict":
+        throw errors.VERSION_CONFLICT({ data: result.latest });
+      case "account_unavailable":
+        throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
+    }
+  }),
+  listDeleted: authed.listDeleted.handler(({ context }) =>
+    listDeletedSpaces(context.db, context.accountId, context.now()),
+  ),
+  restore: authed.restore.handler(async ({ input, context, errors }) => {
+    const { accountId, db, entitlement } = context;
+    if (!(await entitlement.allowsWrites(accountId))) throw errors.ENTITLEMENT_REQUIRED();
+    const result = await restoreSpace(db, {
+      accountId,
+      spaceId: input.id,
+      now: context.now(),
+      ...(context.accountCanWrite && { accountCanWrite: context.accountCanWrite(accountId) }),
+    });
+    if (result.ok) return result.space;
+    switch (result.reason) {
+      case "not_found":
+        throw errors.NOT_FOUND();
+      case "owner_only":
+        throw errors.OWNER_ONLY();
+      case "restore_expired":
+        throw errors.RESTORE_EXPIRED();
+      case "limit_reached":
+        throw errors.SPACE_LIMIT_REACHED();
       case "account_unavailable":
         throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
     }

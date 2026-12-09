@@ -19,6 +19,8 @@ export const SPACES_PATH = "/v1/spaces";
 export const MAX_SPACES_PER_OWNER = 100;
 /** Days a deleted Space can be restored before the purge removes it. */
 export const SPACE_RESTORE_DAYS = 7;
+/** The restore window in milliseconds. */
+export const SPACE_RESTORE_WINDOW_MS: number = SPACE_RESTORE_DAYS * 24 * 60 * 60 * 1000;
 
 export const SPACE_COLORS = ["tile-1", "tile-2", "tile-3", "tile-4"] as const;
 
@@ -95,10 +97,50 @@ export type UpdateSpaceInput = z.infer<typeof updateSpaceInputSchema>;
 
 export const spaceListSchema: z.ZodArray<typeof spaceSchema> = z.array(spaceSchema);
 
+/** Deletes a Space at the version the client last saw; sent as the JSON body of `DELETE /spaces/{id}`. */
+export const deleteSpaceInputSchema: z.ZodObject<{ id: z.ZodString; version: z.ZodNumber }> =
+  z.object({ id: spaceIdSchema, version: z.number().int().min(1) });
+export type DeleteSpaceInput = z.infer<typeof deleteSpaceInputSchema>;
+
+export const restoreSpaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+
+/**
+ * A Space its Owner deleted and can still restore; `restoreUntil` is `deletedAt` plus the restore window, after which
+ * the purge removes it. Only the Owner ever sees this shape.
+ */
+export const deletedSpaceSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  key: z.ZodString;
+  color: typeof spaceColorSchema;
+  memberCount: z.ZodNumber;
+  deletedAt: z.ZodNumber;
+  restoreUntil: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  name: z.string(),
+  key: z.string(),
+  color: spaceColorSchema,
+  memberCount: z.number().int(),
+  deletedAt: z.number().int(),
+  restoreUntil: z.number().int(),
+});
+export type DeletedSpace = z.infer<typeof deletedSpaceSchema>;
+
+export const deletedSpaceListSchema: z.ZodArray<typeof deletedSpaceSchema> =
+  z.array(deletedSpaceSchema);
+
+/** Epoch milliseconds until which a Space deleted at `deletedAt` can be restored. */
+export function spaceRestoreUntil(deletedAt: number): number {
+  return deletedAt + SPACE_RESTORE_WINDOW_MS;
+}
+
 /**
  * Typed Space errors. `NOT_FOUND` covers non-members, deleted Spaces, and unknown ids alike so existence is never disclosed.
  * `VERSION_CONFLICT` carries the latest Space as `data` so the client can show it instead of overwriting it.
- * Later tickets add `RESTORE_EXPIRED` here.
+ * `RESTORE_EXPIRED` answers a restore after the restore window, until the purge removes the Space (then `NOT_FOUND`).
  */
 export const SPACE_ERROR_CODES = {
   notFound: "NOT_FOUND",
@@ -107,6 +149,7 @@ export const SPACE_ERROR_CODES = {
   entitlementRequired: "ENTITLEMENT_REQUIRED",
   ownerOnly: "OWNER_ONLY",
   versionConflict: "VERSION_CONFLICT",
+  restoreExpired: "RESTORE_EXPIRED",
 } as const;
 
 type SpaceErrorMap = {
@@ -116,6 +159,7 @@ type SpaceErrorMap = {
   ENTITLEMENT_REQUIRED: ErrorMapItem<Schema<unknown, unknown>>;
   OWNER_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
   VERSION_CONFLICT: ErrorMapItem<typeof spaceSchema>;
+  RESTORE_EXPIRED: ErrorMapItem<Schema<unknown, unknown>>;
 };
 
 const spaceErrors: SpaceErrorMap = {
@@ -129,6 +173,7 @@ const spaceErrors: SpaceErrorMap = {
     message: "The Space changed since you last loaded it",
     data: spaceSchema,
   },
+  RESTORE_EXPIRED: { status: 410, message: "The restore window for this Space has ended" },
 };
 
 export type SpacesContract = {
@@ -136,6 +181,24 @@ export type SpacesContract = {
   list: ContractProcedure<Schema<unknown, unknown>, typeof spaceListSchema, SpaceErrorMap, Meta>;
   get: ContractProcedure<typeof getSpaceInputSchema, typeof spaceSchema, SpaceErrorMap, Meta>;
   update: ContractProcedure<typeof updateSpaceInputSchema, typeof spaceSchema, SpaceErrorMap, Meta>;
+  delete: ContractProcedure<
+    typeof deleteSpaceInputSchema,
+    typeof deletedSpaceSchema,
+    SpaceErrorMap,
+    Meta
+  >;
+  listDeleted: ContractProcedure<
+    Schema<unknown, unknown>,
+    typeof deletedSpaceListSchema,
+    SpaceErrorMap,
+    Meta
+  >;
+  restore: ContractProcedure<
+    typeof restoreSpaceInputSchema,
+    typeof spaceSchema,
+    SpaceErrorMap,
+    Meta
+  >;
 };
 
 const base = oc.errors(spaceErrors);
@@ -154,6 +217,20 @@ export const spacesContract: SpacesContract = {
   update: base
     .route({ method: "PUT", path: "/spaces/{id}" })
     .input(updateSpaceInputSchema)
+    .output(spaceSchema),
+  // `version` travels in the JSON body: the oRPC OpenAPI link sends a body for every non-GET method, the server decodes
+  // it, and the Desktop IPC proxy forwards it (verified by SIGO-478 tests).
+  delete: base
+    .route({ method: "DELETE", path: "/spaces/{id}" })
+    .input(deleteSpaceInputSchema)
+    .output(deletedSpaceSchema),
+  // Static `/spaces/deleted` wins over `/spaces/{id}` in the router (covered by the HTTP tests).
+  listDeleted: base
+    .route({ method: "GET", path: "/spaces/deleted" })
+    .output(deletedSpaceListSchema),
+  restore: base
+    .route({ method: "POST", path: "/spaces/{id}/restore" })
+    .input(restoreSpaceInputSchema)
     .output(spaceSchema),
 };
 

@@ -1,12 +1,14 @@
-import type { Space, SpaceColor } from "@sigo/spaces/contract";
+import type { DeletedSpace, Space, SpaceColor } from "@sigo/spaces/contract";
 import { ChevronDown, Lock } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import {
   cn,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -15,8 +17,21 @@ import {
 } from "../../ui/index.ts";
 
 // Space switcher on the Space top bar (board DeskSpaceBar, decisions 0069 / 0076 / 0087): the open Space's tile and name,
-// and a menu of every Space with its key, then `New Space…` and `Space settings` (for the open Space).
-// `All Spaces` and `Recently deleted` arrive with the tickets that build them.
+// and a menu of every Space with its key, then `Recently deleted` (only Spaces the Account owns and deleted, with the
+// time left to restore and `Restore`), then `New Space…` and `Space settings` (for the open Space).
+// `All Spaces` arrives with the ticket that builds it.
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Time left to restore a deleted Space, in whole days; the last day is urgent (board DeskSpaceBar, decision 0074). */
+export function restoreTimeLeft(
+  restoreUntil: number,
+  now: number,
+): { label: string; urgent: boolean } {
+  const days = Math.floor((restoreUntil - now) / DAY_MS);
+  if (days < 1) return { label: "Less than 1 day left", urgent: true };
+  return { label: days === 1 ? "1 day left" : `${days} days left`, urgent: false };
+}
 
 const TONE = { "tile-1": 1, "tile-2": 2, "tile-3": 3, "tile-4": 4 } as const satisfies Record<
   SpaceColor,
@@ -37,20 +52,27 @@ export function spaceTone(color: SpaceColor): 1 | 2 | 3 | 4 {
 export function SpaceSwitcher({
   spaces,
   current,
+  deleted,
   onSelect,
   onNewSpace,
   onOpenSettings,
+  onRestore,
 }: {
   spaces: readonly Space[];
   current: Space | undefined;
+  /** Spaces the Account owns and deleted that can still be restored; empty for everyone else. */
+  deleted: readonly DeletedSpace[];
   onSelect: (spaceId: string) => void;
   onNewSpace: () => void;
   onOpenSettings: () => void;
+  onRestore: (spaceId: string) => void;
 }) {
   // `New Space…` opens a dialog that takes focus; the menu must not pull focus back to its trigger as it closes.
   const handingOff = useRef(false);
+  // Time left is measured when the menu opens, so render stays pure.
+  const [openedAt, setOpenedAt] = useState(0);
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => open && setOpenedAt(Date.now())}>
       <DropdownMenuTrigger
         aria-label={current ? `${current.name}, switch Space` : "Spaces, switch Space"}
         data-slot="space-switcher"
@@ -101,6 +123,12 @@ export function SpaceSwitcher({
             <DropdownMenuSeparator />
           </>
         )}
+        {deleted.length > 0 && (
+          <>
+            <RecentlyDeleted deleted={deleted} now={openedAt} onRestore={onRestore} />
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem
           className="h-7.5 rounded-inner px-2 text-body"
           onSelect={() => {
@@ -122,5 +150,66 @@ export function SpaceSwitcher({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function RecentlyDeleted({
+  deleted,
+  now,
+  onRestore,
+}: {
+  deleted: readonly DeletedSpace[];
+  now: number;
+  onRestore: (spaceId: string) => void;
+}) {
+  return (
+    <DropdownMenuGroup aria-labelledby="recently-deleted-heading">
+      <DropdownMenuLabel
+        id="recently-deleted-heading"
+        className="px-2 pt-1 pb-0.5 text-label font-semibold text-fg-subtle"
+      >
+        Recently deleted
+      </DropdownMenuLabel>
+      {deleted.map((space) => {
+        const left = restoreTimeLeft(space.restoreUntil, now);
+        return (
+          <div
+            key={space.id}
+            aria-label={`${space.name}, deleted, ${left.label}`}
+            className="flex h-9 items-center gap-2.5 rounded-inner pr-1 pl-2 text-body"
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "mx-0.5 size-3 flex-none rounded-tile opacity-45",
+                MENU_TILE[space.color],
+              )}
+            />
+            <span className="flex min-w-0 flex-1 flex-col leading-4">
+              <span className="truncate text-fg-muted">{space.name}</span>
+              <span
+                className={cn(
+                  "text-caption",
+                  left.urgent ? "text-status-attention" : "text-fg-subtle",
+                )}
+              >
+                {left.label}
+              </span>
+            </span>
+            {/* A menu item, not a bare button, so arrow keys reach it; the menu stays open as the Space moves up. */}
+            <DropdownMenuItem
+              aria-label={`Restore ${space.name}`}
+              className="h-6 flex-none rounded-capsule bg-fill-strong px-2.5 py-0 text-label font-medium"
+              onSelect={(event) => {
+                event.preventDefault();
+                onRestore(space.id);
+              }}
+            >
+              Restore
+            </DropdownMenuItem>
+          </div>
+        );
+      })}
+    </DropdownMenuGroup>
   );
 }

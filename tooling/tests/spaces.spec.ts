@@ -319,6 +319,106 @@ test.describe("Spaces: settings General", () => {
     );
   });
 
+  test("the Owner deletes a Space and restores it from Recently deleted", async ({ page }) => {
+    await withWorkbench(
+      "space-delete",
+      async ({ service, open }) => {
+        const d1 = await service.d1();
+        const owner = await createTestAccount(d1, { name: "Zio", email: "zio@example.com" });
+        const member = await createTestAccount(d1, { name: "Ada", email: "ada@example.com" });
+        const post = async (body: unknown) =>
+          (await (
+            await api(service, owner.sessionToken, "/v1/spaces", { method: "POST", body })
+          ).json()) as { id: string; version: number };
+        const space = await post({ name: "Payments", key: "PAY", color: "tile-2" });
+        await post({ name: "Platform", key: "PLT", color: "tile-1" });
+        const launch = await post({ name: "Launch", key: "LCH", color: "tile-3" });
+        await d1
+          .prepare(
+            "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+          )
+          .bind(space.id, member.accountId, Date.now())
+          .run();
+        // Launch was deleted six and a half days ago, so it is in its last restorable day.
+        const removed = await api(service, owner.sessionToken, `/v1/spaces/${launch.id}`, {
+          method: "DELETE",
+          body: { version: launch.version },
+        });
+        expect(removed.status).toBe(200);
+        await d1
+          .prepare("UPDATE spaces SET deleted_at = ? WHERE id = ?")
+          .bind(Date.now() - 6.5 * 24 * 60 * 60 * 1000, launch.id)
+          .run();
+        const memberSpaces = async () =>
+          (
+            (await (await api(service, member.sessionToken, "/v1/spaces")).json()) as {
+              name: string;
+            }[]
+          ).map(({ name }) => name);
+
+        await open(owner.sessionToken);
+        await page.getByRole("button", { name: "Payments, switch Space" }).click();
+        await page.getByRole("menuitem", { name: "Space settings" }).click();
+        const settings = page.getByRole("dialog", { name: "Space settings: Payments" });
+        await settings.getByRole("button", { name: "Delete Space…" }).click();
+        const confirm = page.getByRole("alertdialog", { name: "Delete Payments?" });
+        await expect(confirm).toBeVisible();
+        await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+        const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString(
+          "en-US",
+          { month: "short", day: "numeric" },
+        );
+        await expect(confirm).toContainText("Payments disappears for all 2 members right away.");
+        await expect(confirm).toContainText(
+          `You can restore it from Recently deleted in the Space switcher until ${deadline}.`,
+        );
+        await expect(confirm.getByRole("textbox")).toHaveCount(0);
+        if (reviewOut) {
+          mkdirSync(reviewOut, { recursive: true });
+          await page.screenshot({
+            path: join(reviewOut, "space-delete-confirm.png"),
+            animations: "disabled",
+          });
+        }
+        await confirm.getByRole("button", { name: "Delete Space" }).click();
+
+        await expect(confirm).toBeHidden();
+        await expect(page).not.toHaveURL(/spaceSettings=/);
+        await expect(page.getByRole("button", { name: "Platform, switch Space" })).toBeVisible();
+        expect(await memberSpaces()).toEqual([]);
+
+        await page.getByRole("button", { name: "Platform, switch Space" }).click();
+        const menu = page.getByRole("menu", { name: "Spaces" });
+        const recent = menu.getByRole("group", { name: "Recently deleted" });
+        await expect(recent.getByLabel("Payments, deleted, 6 days left")).toBeVisible();
+        const urgent = recent.getByLabel("Launch, deleted, Less than 1 day left");
+        await expect(urgent).toBeVisible();
+        await expect(menu.getByRole("menuitemradio", { name: "Payments" })).toHaveCount(0);
+        if (reviewOut)
+          await page.screenshot({
+            path: join(reviewOut, "space-recently-deleted.png"),
+            animations: "disabled",
+          });
+
+        await recent.getByRole("menuitem", { name: "Restore Payments" }).click();
+        await expect(menu.getByRole("menuitemradio", { name: "Payments" })).toBeVisible();
+        await expect(recent.getByLabel(/^Payments, deleted/)).toHaveCount(0);
+        await expect(urgent).toBeVisible();
+        const restored = (await (
+          await api(service, owner.sessionToken, `/v1/spaces/${space.id}`)
+        ).json()) as Record<string, unknown>;
+        expect(restored).toMatchObject({
+          name: "Payments",
+          key: "PAY",
+          color: "tile-2",
+          memberCount: 2,
+        });
+        expect(await memberSpaces()).toEqual(["Payments"]);
+      },
+      page,
+    );
+  });
+
   test("a Member reads General without edit controls", async ({ page }) => {
     await withWorkbench(
       "space-general-member",

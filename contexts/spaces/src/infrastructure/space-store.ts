@@ -1,10 +1,15 @@
-import { and, asc, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import {
+  deletedSpaceSchema,
   MAX_SPACES_PER_OWNER,
+  SPACE_RESTORE_WINDOW_MS,
+  spaceRestoreUntil,
   spaceSchema,
   type CreateSpaceInput,
+  type DeletedSpace,
+  type DeleteSpaceInput,
   type Space,
   type UpdateSpaceInput,
 } from "../contract.ts";
@@ -22,6 +27,9 @@ export type CreateSpaceResult =
 
 const ALWAYS = sql<boolean>`1`;
 
+/** Members of the Space in the current row, the Owner included. */
+const memberCount = sql<number>`(select count(*) from ${spaceMemberships} where ${spaceMemberships.spaceId} = ${spaces.id})`;
+
 /** Space columns as the requesting Account sees them (role from its membership, member count across all members). */
 function spaceView(db: SpacesDatabase, accountId: string) {
   return db
@@ -32,7 +40,7 @@ function spaceView(db: SpacesDatabase, accountId: string) {
       color: spaces.color,
       version: spaces.version,
       role: spaceMemberships.role,
-      memberCount: sql<number>`(select count(*) from ${spaceMemberships} where ${spaceMemberships.spaceId} = ${spaces.id})`,
+      memberCount,
       createdAt: spaces.createdAt,
       updatedAt: spaces.updatedAt,
     })
@@ -185,11 +193,14 @@ export type UpdateSpaceResult =
     }
   | { readonly ok: false; readonly reason: "version_conflict"; readonly latest: Space };
 
-/** Why an update of a Space the Account can see did not apply, judged from its current row. */
+/** Why a versioned write (update or delete) of a Space the Account can see did not apply, judged from its current row. */
 function refusal(
   current: Space | undefined,
-  input: UpdateSpaceInput,
-): UpdateSpaceResult | undefined {
+  input: { readonly version: number },
+):
+  | { readonly ok: false; readonly reason: "not_found" | "owner_only" }
+  | { readonly ok: false; readonly reason: "version_conflict"; readonly latest: Space }
+  | undefined {
   if (!current) return { ok: false, reason: "not_found" };
   if (current.role !== "owner") return { ok: false, reason: "owner_only" };
   if (current.version !== input.version)
@@ -270,5 +281,164 @@ export async function updateSpace(
   const [state] = await diagnose;
   return state?.taken
     ? { ok: false, reason: "key_taken" }
+    : { ok: false, reason: "account_unavailable" };
+}
+
+/** Deleted Spaces `ownerAccountId` owns that also match `where`, as the Owner sees them in Recently deleted. */
+function deletedView(db: SpacesDatabase, ownerAccountId: string, where: SQL | undefined) {
+  return db
+    .select({
+      id: spaces.id,
+      name: spaces.name,
+      key: spaces.key,
+      color: spaces.color,
+      memberCount,
+      deletedAt: spaces.deletedAt,
+    })
+    .from(spaces)
+    .where(and(eq(spaces.ownerAccountId, ownerAccountId), isNotNull(spaces.deletedAt), where));
+}
+
+function toDeletedSpace(row: Record<string, unknown> & { deletedAt: number | null }): DeletedSpace {
+  const deletedAt = row.deletedAt ?? 0;
+  return deletedSpaceSchema.parse({
+    ...row,
+    deletedAt,
+    restoreUntil: spaceRestoreUntil(deletedAt),
+  });
+}
+
+/** Oldest `deleted_at` that is still inside the restore window at `now`. */
+function restorableSince(now: number): number {
+  return now - SPACE_RESTORE_WINDOW_MS;
+}
+
+/** Spaces the Account owns and deleted that can still be restored at `now`, most recently deleted first. */
+export async function listDeletedSpaces(
+  db: SpacesDatabase,
+  accountId: string,
+  now: number,
+): Promise<DeletedSpace[]> {
+  const rows = await deletedView(db, accountId, gt(spaces.deletedAt, restorableSince(now))).orderBy(
+    desc(spaces.deletedAt),
+    desc(spaces.id),
+  );
+  return rows.map(toDeletedSpace);
+}
+
+export type DeleteSpaceResult =
+  | { readonly ok: true; readonly space: DeletedSpace }
+  | { readonly ok: false; readonly reason: "not_found" | "owner_only" | "account_unavailable" }
+  | { readonly ok: false; readonly reason: "version_conflict"; readonly latest: Space };
+
+/**
+ * Soft-deletes a Space when the Account is its Owner and `version` still matches: sets `deleted_at` and bumps the
+ * version. The key and former keys stay reserved, and memberships are kept so a restore is lossless.
+ */
+export async function deleteSpace(
+  db: SpacesDatabase,
+  input: {
+    accountId: string;
+    remove: DeleteSpaceInput;
+    now: number;
+    /** SQL predicate that is false while the Account is being deleted; defaults to always true. */
+    accountCanWrite?: SQL<boolean>;
+  },
+): Promise<DeleteSpaceResult> {
+  const { accountId, remove, now, accountCanWrite = ALWAYS } = input;
+  const before = refusal(await findSpace(db, accountId, remove.id), remove);
+  if (before) return before;
+  const [written] = await db
+    .update(spaces)
+    .set({ deletedAt: now, version: sql`${spaces.version} + 1`, updatedAt: now })
+    .where(
+      and(
+        eq(spaces.id, remove.id),
+        eq(spaces.ownerAccountId, accountId),
+        isNull(spaces.deletedAt),
+        eq(spaces.version, remove.version),
+        accountCanWrite,
+      ),
+    )
+    .returning({ id: spaces.id });
+  if (written) {
+    const [row] = await deletedView(db, accountId, eq(spaces.id, remove.id));
+    if (row) return { ok: true, space: toDeletedSpace(row) };
+  }
+  const raced = refusal(await findSpace(db, accountId, remove.id), remove);
+  return raced ?? { ok: false, reason: "account_unavailable" };
+}
+
+export type RestoreSpaceResult =
+  | { readonly ok: true; readonly space: Space }
+  | {
+      readonly ok: false;
+      readonly reason:
+        | "not_found"
+        | "owner_only"
+        | "restore_expired"
+        | "limit_reached"
+        | "account_unavailable";
+    };
+
+/** Why restoring a deleted Space did not apply, judged from its row and the requester's membership. */
+async function restoreRefusal(
+  db: SpacesDatabase,
+  accountId: string,
+  spaceId: string,
+  now: number,
+): Promise<RestoreSpaceResult | undefined> {
+  const [row] = await db
+    .select({ role: spaceMemberships.role, deletedAt: spaces.deletedAt })
+    .from(spaces)
+    .innerJoin(
+      spaceMemberships,
+      and(eq(spaceMemberships.spaceId, spaces.id), eq(spaceMemberships.accountId, accountId)),
+    )
+    .where(and(eq(spaces.id, spaceId), isNotNull(spaces.deletedAt)));
+  if (!row || row.deletedAt === null) return { ok: false, reason: "not_found" };
+  if (row.role !== "owner") return { ok: false, reason: "owner_only" };
+  if (row.deletedAt <= restorableSince(now)) return { ok: false, reason: "restore_expired" };
+  return undefined;
+}
+
+/**
+ * Restores a deleted Space inside the restore window: clears `deleted_at` and bumps the version, leaving name, key,
+ * color, and memberships as they were. The live-Space limit applies as it does to create.
+ */
+export async function restoreSpace(
+  db: SpacesDatabase,
+  input: {
+    accountId: string;
+    spaceId: string;
+    now: number;
+    /** SQL predicate that is false while the Account is being deleted; defaults to always true. */
+    accountCanWrite?: SQL<boolean>;
+  },
+): Promise<RestoreSpaceResult> {
+  const { accountId, spaceId, now, accountCanWrite = ALWAYS } = input;
+  const before = await restoreRefusal(db, accountId, spaceId, now);
+  if (before) return before;
+  const live = liveOwnedCount(db, accountId);
+  const [written] = await db
+    .update(spaces)
+    .set({ deletedAt: null, version: sql`${spaces.version} + 1`, updatedAt: now })
+    .where(
+      and(
+        eq(spaces.id, spaceId),
+        eq(spaces.ownerAccountId, accountId),
+        gt(spaces.deletedAt, restorableSince(now)),
+        sql`(${live}) < ${MAX_SPACES_PER_OWNER}`,
+        accountCanWrite,
+      ),
+    )
+    .returning({ id: spaces.id });
+  const after = written ? await findSpace(db, accountId, spaceId) : undefined;
+  if (after) return { ok: true, space: after };
+  const raced = await restoreRefusal(db, accountId, spaceId, now);
+  if (raced) return raced;
+  const [state] = await live;
+  return (state?.value ?? 0) >= MAX_SPACES_PER_OWNER
+    ? { ok: false, reason: "limit_reached" }
     : { ok: false, reason: "account_unavailable" };
 }

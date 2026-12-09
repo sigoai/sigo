@@ -1,4 +1,9 @@
-import { useSpaces } from "@sigo/spaces/headless";
+import {
+  spaceErrorCode,
+  useDeletedSpaces,
+  useRestoreSpace,
+  useSpaces,
+} from "@sigo/spaces/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useState } from "react";
@@ -17,6 +22,18 @@ import {
 
 // Spaces view over the workbench main area (decisions 0069 / 0076): the Space top bar on the window ground and the inset
 // card below it. This first slice shows the switcher and an empty Task list; tabs, members, and Tasks come later.
+
+const RESTORE_FAILURES: Record<string, string> = {
+  RESTORE_EXPIRED: "The restore window for this Space has ended.",
+  SPACE_LIMIT_REACHED: "You already have 100 Spaces. Delete one before restoring another.",
+  ENTITLEMENT_REQUIRED: "Restoring Spaces needs a subscription on this Service.",
+  NOT_FOUND: "This Space no longer exists.",
+};
+
+function restoreFailure(error: unknown): string {
+  const code = spaceErrorCode(error);
+  return (code && RESTORE_FAILURES[code]) ?? "Could not restore the Space. Try again.";
+}
 
 export function SpacesView({
   requested,
@@ -42,6 +59,8 @@ function SignedInSpacesView({
 }) {
   const navigate = useNavigate();
   const spaces = useSpaces(api);
+  const deleted = useDeletedSpaces(api);
+  const restore = useRestoreSpace(api);
   const [creating, setCreating] = useState(false);
   const list = spaces.data ?? [];
   const currentId = shownSpaceId(requested, list);
@@ -52,7 +71,9 @@ function SignedInSpacesView({
         <SpaceSwitcher
           spaces={list}
           current={current}
+          deleted={deleted.data ?? []}
           onSelect={(id) => void navigate(spacesLink(id))}
+          onRestore={(id) => restore.mutate({ id })}
           onNewSpace={() => setCreating(true)}
           onOpenSettings={() => void navigate(spaceSettingsLink())}
         />
@@ -61,6 +82,11 @@ function SignedInSpacesView({
             <Lock aria-hidden="true" className="size-3" />
             Only you
           </span>
+        )}
+        {restore.isError && (
+          <p role="alert" className="m-0 truncate text-label text-danger">
+            {restoreFailure(restore.error)}
+          </p>
         )}
       </header>
       <section

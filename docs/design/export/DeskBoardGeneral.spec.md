@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| state=owner / member / keyTaken / delete, platform=desktop | desktop | partial | 4 |
-| state=owner / member / keyTaken / delete, platform=web | web | partial | 4 |
+| state=owner / member / keyTaken / delete, platform=desktop | desktop | partial | 5 |
+| state=owner / member / keyTaken / delete, platform=web | web | partial | 5 |
 
 State screenshots (run `pnpm design:render DeskBoardGeneral` into `docs/design/export/DeskBoardGeneral/`, 2×, not committed):
 
