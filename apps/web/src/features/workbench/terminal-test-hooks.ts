@@ -70,6 +70,19 @@ export function countPanelCommit(key: string): void {
   panelCommits.set(key, (panelCommits.get(key) ?? 0) + 1);
 }
 
+/**
+ * Acceptance hook `window.sigoViewRefreshes`: follow-pass view refreshes per terminal address (ADR-0047 decision 6). A terminal that is
+ * not drawn (hidden Tab) must not refresh its view however much it outputs. Present only in dev server and test builds.
+ */
+const viewRefreshes = new Map<string, number>();
+
+export function countViewRefresh(address: string): void {
+  if (!hooksEnabled()) return;
+  if (!Reflect.has(window, "sigoViewRefreshes"))
+    Reflect.set(window, "sigoViewRefreshes", viewRefreshes);
+  viewRefreshes.set(address, (viewRefreshes.get(address) ?? 0) + 1);
+}
+
 /** A runtime-mounted terminal as seen by acceptance hooks. */
 export interface RuntimeTerminalProbe {
   readonly address: string;

@@ -12,6 +12,7 @@ import { currentTerminalLook } from "../../settings/terminal-appearance.ts";
 import { isForwardedHostKey, terminalKeyPolicy } from "../shortcuts.ts";
 import { terminalClipboardWrite } from "../terminal-clipboard.ts";
 import { cardSurface } from "../terminal-session-types.ts";
+import { countViewRefresh } from "../terminal-test-hooks.ts";
 import type { AttachTerminalViewport } from "../terminal-viewport.ts";
 import { LatencyPresentation } from "./latency-presentation.ts";
 import {
@@ -494,6 +495,7 @@ export class LocalVtStream {
     const model = this.#model;
     if (model?.sync()) {
       this.#parts.ports.viewer.terminal?.refresh();
+      countViewRefresh(this.#parts.ports.reference.address);
       this.#parts.ports.onFrame?.(Date.now());
       this.#detachViewport?.historySynced();
       const restore = this.#restoreReflow;
