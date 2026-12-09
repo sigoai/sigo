@@ -43,6 +43,23 @@ const CORE_PACKAGES = [
   "@sigo/terminal-vt",
 ];
 
+// Desktop embeds Web assets, so reverse workspace impact includes ordinary Web changes.
+const DESKTOP_INPUTS = [
+  /^apps\/desktop\//,
+  /^apps\/companion\/(?:package\.json$|tsdown\.config\.)/,
+  /^apps\/companion\/src\/(?:api-context|daemon|http(?:-io)?|instance-lock|loopback|main|owner-(?:access|api)|web-assets|workbench)\./,
+  /^apps\/companion\/src\/(?:environment-stream|files-channel|stream-socket|terminal-data-[^/]+|terminal-image-[^/]+|terminal-records-socket|websocket-server)\./,
+  /^apps\/web\/(?:package\.json$|vite\.config\.|src\/vite-env\.d\.ts$)/,
+  /^apps\/web\/src\/features\/(?:desktop\/|(?:devices|settings)\/desktop-|settings\/clipboard-settings\.)/,
+  /^apps\/web\/src\/features\/workbench\/(?:local-vt\/|(?:core-link|desktop-shortcuts|shortcuts|(?:user-|use-)?terminal-clipboard|use-terminal-(?:connection|keyboard-access))\.)/,
+  /^contexts\/access\/src\/infrastructure\/local-owner\./,
+  /^contexts\/environment\/src\/(?:contract\.|environment-stream-contract\.|server\.|infrastructure\/(?:core-|local-core-))/,
+  /^contexts\/terminals\/src\/(?:contract\.|image-paste-contract\.|mount-uplink\.|record-port\.|records\/)/,
+  /^packages\/(?:hc-rpc|keymap)\//,
+  /^packages\/terminal-view\/src\/(?:input\/|pointer\/(?:context-menu|controller)\.|view(?:-api|-input)?\.)/,
+  /^tooling\/test-fixtures\//,
+];
+
 const CHECKS = {
   static: { prerequisites: ["static:prepare"] },
   types: { prerequisites: ["static:prepare"] },
@@ -92,8 +109,9 @@ const CHECKS = {
   },
   desktop: {
     prerequisites: ["build:test", "playwright:chromium", "electron", "herdr-core"],
-    packages: [...WEB_PROCESSES, "@sigo/desktop", "@sigo/test-fixtures"],
-    matches: (file) => BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file),
+    matches: (file) =>
+      DESKTOP_INPUTS.some((input) => input.test(file)) ||
+      (BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file)),
     releaseRisk: true,
   },
 };

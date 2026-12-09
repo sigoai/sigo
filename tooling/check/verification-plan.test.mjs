@@ -75,7 +75,7 @@ test("retains the baseline's reverse dependency after a workspace edge is remove
       "@sigo/server": ["apps/server/package.json", "packages/state/src/index.ts"],
       "@sigo/state": ["packages/state/src/index.ts"],
     },
-    jobs: ["static", "types", "test", "test-discovery", "test-integration", "e2e", "desktop"],
+    jobs: ["static", "types", "test", "test-discovery", "test-integration", "e2e"],
   });
 });
 
@@ -93,7 +93,7 @@ test.each([
         prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
       },
     },
-    releaseRisk: ["e2e-real-core", "desktop"],
+    releaseRisk: ["e2e-real-core"],
   });
 });
 
@@ -146,10 +146,7 @@ test("reports failures outside the plan when the full matrix executed", () => {
 
 test.each([
   [
-    "Web",
-    "apps/web",
-    "@sigo/web",
-    "src/settings.ts",
+    "apps/web/src/settings.ts",
     [
       "static",
       "types",
@@ -159,16 +156,32 @@ test.each([
       "test-integration",
       "gallery-linux",
       "e2e",
-      "desktop",
     ],
+    ["apps/web/src/settings.ts"],
   ],
   [
-    "Server",
-    "apps/server",
-    "@sigo/server",
-    "src/routes.ts",
-    ["static", "types", "test", "test-discovery", "test-integration", "e2e", "desktop"],
+    "apps/server/src/routes.ts",
+    ["static", "types", "test", "test-discovery", "test-integration", "e2e"],
+    undefined,
   ],
+])("selects ordinary verification for %s", (file, jobs, desktopImpact) => {
+  const repo = repository();
+  const base = repo.commit({
+    "apps/web/package.json": { name: "@sigo/web" },
+    "apps/server/package.json": { name: "@sigo/server" },
+    "apps/desktop/package.json": {
+      name: "@sigo/desktop",
+      dependencies: { "@sigo/web": "workspace:*" },
+    },
+  });
+  const candidate = repo.commit({ [file]: "source change" });
+  const plan = planVerification({ cwd: repo.cwd, base, candidate });
+  expect(plan.jobs).toEqual(jobs);
+  expect(plan.releaseRisk).toEqual([]);
+  expect(plan.affectedPackages["@sigo/desktop"]).toEqual(desktopImpact);
+});
+
+test.each([
   [
     "Terminal",
     "packages/terminal-renderer",
@@ -204,6 +217,27 @@ test.each([
   const base = repo.commit({ [`${workspace}/package.json`]: { name } });
   const candidate = repo.commit({ [`${workspace}/${path}`]: "source change" });
   expect(planVerification({ cwd: repo.cwd, base, candidate }).jobs).toEqual(jobs);
+});
+
+test.each([
+  ["apps/companion/src/daemon.ts", "@sigo/companion", true],
+  ["apps/companion/src/stream-socket.ts", "@sigo/companion", true],
+  ["apps/companion/src/terminal-data-images.ts", "@sigo/companion", true],
+  ["apps/web/src/features/desktop/use-desktop-bridge.ts", "@sigo/web", false],
+  ["apps/web/src/features/workbench/user-terminal-clipboard.ts", "@sigo/web", true],
+  ["contexts/environment/src/infrastructure/local-core-sockets.ts", "@sigo/environment", true],
+  ["contexts/terminals/src/image-paste-contract.ts", "@sigo/terminals", true],
+  ["packages/keymap/src/desktop-defaults.ts", "@sigo/keymap", true],
+  ["packages/hc-rpc/src/session.ts", "@sigo/hc-rpc", true],
+  ["tooling/test-fixtures/keymap.ts", "@sigo/test-fixtures", true],
+])("selects native verification for %s", (file, name, realCore) => {
+  const repo = repository();
+  const workspace = file.split("/").slice(0, 2).join("/");
+  const base = repo.commit({ [`${workspace}/package.json`]: { name } });
+  const candidate = repo.commit({ [file]: "source change" });
+  const plan = planVerification({ cwd: repo.cwd, base, candidate });
+  expect(plan.checks.desktop?.reasons).toEqual([file]);
+  expect(plan.releaseRisk).toEqual(realCore ? ["e2e-real-core", "desktop"] : ["desktop"]);
 });
 
 test("retains both owners when a file is renamed across workspaces", () => {
@@ -245,10 +279,10 @@ test("recomputes release risk for the exact baseline and each candidate without 
           prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
         },
       },
-      releaseRisk: ["e2e-real-core", "desktop"],
+      releaseRisk: ["e2e-real-core"],
     });
   }
-  expect(infer(unpromoted, candidate).releaseRisk).toEqual(["desktop"]);
+  expect(infer(unpromoted, candidate).releaseRisk).toEqual([]);
 });
 
 const matrix = [
@@ -344,7 +378,6 @@ test("compares the tested PR merge tree with its target base", () => {
         "test-integration",
         "gallery-linux",
         "e2e",
-        "desktop",
       ],
     },
   });
