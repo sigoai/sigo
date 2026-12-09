@@ -24,7 +24,11 @@ export interface AccessFenceStore {
   markOpen(scope: AccessScopeCleanup): void;
   /** Closed scopes whose cleanup may still be pending. */
   list(): AccessFenceEntry[];
-  /** Reports fence changes made outside this process (e.g. another browser tab). */
+  /**
+   * Reports fence changes made outside this process (e.g. another browser tab). Must not fire for
+   * this store's own `markClosed`/`markOpen` writes: the lifecycle calls them while it handles a
+   * change, so echoing them back would re-enter it.
+   */
   subscribe?(
     onExternalChange: (scope: AccessScopeCleanup, state: AccessFenceState) => void,
   ): () => void;
@@ -44,7 +48,10 @@ export interface AccessLifecycle {
   authorizeService(origin: string): Promise<void>;
   /** Replays a pending close, waits for its erasure, then clears the marker. */
   authorizeEnvironment(scope: RemoteAccessScope): Promise<void>;
-  /** Replays every listed close and follows external fence changes until the returned stop. */
+  /**
+   * Replays every listed close and follows external fence changes until the returned stop. Calling
+   * it again before that stop returns the same stop without subscribing twice.
+   */
   restore(): () => void;
 }
 
@@ -58,10 +65,23 @@ function sameScope(left: AccessScopeCleanup, right: AccessScopeCleanup): boolean
   return fenceKey(left) === fenceKey(right);
 }
 
+const noop = (): void => undefined;
+
+interface CloseRecord {
+  /** Increments on every close of the scope, so an authorization can detect a close that raced it. */
+  sequence: number;
+  reason: unknown;
+  /** The lifecycle knows the scope is closed and has not reopened it. */
+  closed: boolean;
+}
+
 export function createAccessLifecycle(
   coordinator: AccessLifecycleCoordinator,
   fences: AccessFenceStore,
 ): AccessLifecycle {
+  const closes = new Map<string, CloseRecord>();
+  let stopRestore: (() => void) | undefined;
+
   function listed(): AccessFenceEntry[] {
     try {
       return fences.list();
@@ -75,6 +95,15 @@ export function createAccessLifecycle(
     return listed().find((entry) => sameScope(entry.scope, scope));
   }
 
+  function noteClosed(scope: AccessScopeCleanup, reason: unknown): void {
+    const record = closes.get(fenceKey(scope));
+    closes.set(fenceKey(scope), { sequence: (record?.sequence ?? 0) + 1, reason, closed: true });
+  }
+
+  function sequence(scope: AccessScopeCleanup): number {
+    return closes.get(fenceKey(scope))?.sequence ?? 0;
+  }
+
   function markClosed(scope: AccessScopeCleanup, reason: unknown): void {
     try {
       fences.markClosed(scope, reason);
@@ -84,25 +113,36 @@ export function createAccessLifecycle(
   }
 
   function clear(scope: AccessScopeCleanup, reason: unknown): Promise<void> {
-    const cleanup =
-      scope.kind === "service"
-        ? coordinator.clearService(scope.origin)
-        : coordinator.clearEnvironment(scope, reason);
+    let cleanup: Promise<void>;
+    try {
+      cleanup =
+        scope.kind === "service"
+          ? coordinator.clearService(scope.origin)
+          : coordinator.clearEnvironment(scope, reason);
+    } catch {
+      // A synchronous coordinator failure must not escape a close; the durable marker remains.
+      return Promise.resolve();
+    }
     return cleanup.catch(() => {
       // The closed scope stays unreadable and cleanup retries before authorization.
     });
   }
 
   function close(scope: AccessScopeCleanup, reason?: unknown): Promise<void> {
+    noteClosed(scope, reason);
     markClosed(scope, reason);
     return clear(scope, reason);
   }
 
   async function authorize(scope: AccessScopeCleanup): Promise<void> {
+    const started = sequence(scope);
     const pending = pendingClose(scope);
     if (pending) void clear(pending.scope, pending.reason);
-    // The marker clears only if no newer close replaced the one this authorization erased.
     const open = () => {
+      // A close that landed while this authorization waited owns the marker now.
+      if (sequence(scope) !== started) return;
+      const record = closes.get(fenceKey(scope));
+      if (record) record.closed = false;
       try {
         fences.markOpen(scope);
       } catch {
@@ -112,13 +152,20 @@ export function createAccessLifecycle(
     await (scope.kind === "service"
       ? coordinator.authorizeService(scope.origin, open)
       : coordinator.authorizeEnvironment(scope, open));
+    if (sequence(scope) === started) return;
+    // The coordinator reopened the scope although it was closed again meanwhile; close it again.
+    await clear(scope, closes.get(fenceKey(scope))?.reason);
   }
 
   function onExternalChange(scope: AccessScopeCleanup, state: AccessFenceState): void {
     if (state === "closed") {
-      void clear(scope, pendingClose(scope)?.reason);
+      const reason = pendingClose(scope)?.reason;
+      noteClosed(scope, reason);
+      void clear(scope, reason);
       return;
     }
+    // Only a closure this lifecycle owns needs reopening; others would echo writes across tabs.
+    if (!closes.get(fenceKey(scope))?.closed) return;
     authorize(scope).catch(() => {
       // The scope stays closed until a later authorization erases it.
     });
@@ -127,14 +174,35 @@ export function createAccessLifecycle(
   return {
     closeService: (origin) => close({ kind: "service", origin }),
     closeEnvironment(lease, reason) {
-      if (lease.signal.aborted) return Promise.resolve();
-      return close({ kind: "environment", ...lease.scope }, reason);
+      try {
+        if (lease.signal.aborted) return Promise.resolve();
+        return close({ kind: "environment", ...lease.scope }, reason);
+      } catch {
+        // An unreadable lease must not escape a close.
+        return Promise.resolve();
+      }
     },
     authorizeService: (origin) => authorize({ kind: "service", origin }),
     authorizeEnvironment: (scope) => authorize({ kind: "environment", ...scope }),
     restore() {
-      for (const { scope, reason } of listed()) void clear(scope, reason);
-      return fences.subscribe?.(onExternalChange) ?? (() => undefined);
+      if (stopRestore) return stopRestore;
+      for (const { scope, reason } of listed()) {
+        noteClosed(scope, reason);
+        void clear(scope, reason);
+      }
+      let unsubscribe = noop;
+      try {
+        unsubscribe = fences.subscribe?.(onExternalChange) ?? unsubscribe;
+      } catch {
+        // Without external notifications, this process still applies its own closes.
+      }
+      const stop = () => {
+        if (stopRestore !== stop) return;
+        stopRestore = undefined;
+        unsubscribe();
+      };
+      stopRestore = stop;
+      return stop;
     },
   };
 }

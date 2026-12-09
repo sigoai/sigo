@@ -203,7 +203,95 @@ describe("createAccessLifecycle", () => {
     expect(client.getQueryData(queryKeys.service(origin, "account"))).toBeUndefined();
     expect(client.getQueryData(queryKeys.host("preferences"))).toBe("preferences");
     expect(keep).toHaveBeenCalled();
+
     unbind();
+    client.setQueryData(queryKeys.service(origin, "account"), "account");
+    await lifecycle.closeService(origin);
+    await lifecycle.authorizeService(origin);
+    await lifecycle.closeService(origin);
+    expect(client.getQueryData(queryKeys.service(origin, "account"))).toBe("account");
     client.clear();
+  });
+
+  it("keeps a scope closed when the same scope closes again during an authorize", async () => {
+    const pendingErase = Promise.withResolvers<undefined>();
+    const erase = vi
+      .fn<(scope: AccessScopeCleanup) => Promise<void>>()
+      .mockRejectedValueOnce(new Error("Storage is locked."))
+      .mockReturnValueOnce(pendingErase.promise)
+      .mockResolvedValue(undefined);
+    const { fences, coordinator, lifecycle } = setup(erase);
+    await lifecycle.closeService(origin);
+
+    const authorized = lifecycle.authorizeService(origin);
+    await vi.waitFor(() => expect(erase).toHaveBeenCalledTimes(2));
+    void lifecycle.closeService(origin);
+    pendingErase.resolve(undefined);
+    await authorized;
+
+    expect(fences.list()).toEqual([{ scope: service }]);
+    expect(coordinator.isClosed(environment)).toBe(true);
+    expect(coordinator.lease(environment).signal.aborted).toBe(true);
+    await vi.waitFor(() => expect(erase).toHaveBeenCalledTimes(3));
+
+    await lifecycle.authorizeService(origin);
+    expect(fences.list()).toEqual([]);
+    expect(coordinator.isClosed(environment)).toBe(false);
+  });
+
+  it("ignores an external open for a scope this lifecycle does not know is closed", async () => {
+    const { fences, coordinator, lifecycle } = setup();
+    const stop = lifecycle.restore();
+    const authorizeService = vi.spyOn(coordinator, "authorizeService");
+    const markOpen = vi.spyOn(fences, "markOpen");
+
+    fences.changeExternally(service, "open");
+    await lifecycle.closeService(origin);
+    await lifecycle.authorizeService(origin);
+    authorizeService.mockClear();
+    markOpen.mockClear();
+    fences.changeExternally(service, "open");
+    await Promise.resolve();
+
+    expect(authorizeService).not.toHaveBeenCalled();
+    expect(markOpen).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("subscribes once however often restore is called", () => {
+    const { fences, coordinator, lifecycle } = setup();
+    const subscribe = vi.spyOn(fences, "subscribe");
+
+    const stop = lifecycle.restore();
+    expect(lifecycle.restore()).toBe(stop);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+
+    stop();
+    fences.changeExternally(service, "closed");
+    expect(coordinator.isClosed(environment)).toBe(false);
+    const restarted = lifecycle.restore();
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    restarted();
+  });
+
+  it("never throws synchronously from a close when the coordinator throws", async () => {
+    const fences = createMemoryAccessFenceStore();
+    const fail = () => {
+      throw new Error("Coordinator unavailable.");
+    };
+    const lifecycle = createAccessLifecycle(
+      {
+        clearService: fail,
+        clearEnvironment: fail,
+        authorizeService: async () => undefined,
+        authorizeEnvironment: async () => undefined,
+      },
+      fences,
+    );
+    const lease = { scope: environment, signal: new AbortController().signal };
+
+    await expect(lifecycle.closeService(origin)).resolves.toBeUndefined();
+    await expect(lifecycle.closeEnvironment(lease)).resolves.toBeUndefined();
+    expect(fences.list()).toEqual([{ scope: service }, { scope: environmentScope }]);
   });
 });
