@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Models</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
+    <section role="dialog" aria-modal="true" aria-label="Settings" style="width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+      <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
+        <h2 style="margin: 0; padding: 0 18px; font-size: 14px; line-height: 20px; font-weight: 600">Settings</h2>
+        <div style="flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
+          <dc-import name="DeskSettingsNav" theme="{{theme}}" page="models" platform="{{platform}}" plan-tag="Free" hint-size="100%,100%"></dc-import>
+        </div>
+      </aside>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
+          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">Models</h3>
+          <button type="button" aria-label="Close settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+          </button>
+        </header>
+        <main style="flex: 1; min-height: 0; overflow: hidden">
+          <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 22px">
+            <p style="margin: 0; color: var(--fg-muted); line-height: 19px">Models aren’t part of your plan: Sigo doesn’t sell model usage. Start on Sigo’s free model, or connect your own and your provider bills you directly.</p>
+
+            <!-- Source picker: radio rows; the chosen one drives chat with your Bots -->
+            <section style="display: flex; flex-direction: column; gap: 8px">
+              <h2 style="{{sectionTitle}}">Your Bots chat with</h2>
+              <div role="radiogroup" aria-label="Model source" style="{{group}}">
+                <!-- Native radios inside labels; action buttons and key details sit beside the label, never inside the radio -->
+                <sc-for list="{{sources}}" as="s" hint-placeholder-count="3">
+                  <div style="{{s.rowStyle}}">
+                    <span style="display: flex; align-items: flex-start; gap: 12px">
+                      <label style="flex: 1; min-width: 0; position: relative; display: flex; align-items: flex-start; gap: 12px; cursor: pointer">
+                        <sc-if value="{{s.on}}" hint-placeholder-val="{{ true }}"><input type="radio" name="model-source" checked style="position: absolute; opacity: 0; width: 1px; height: 1px"></sc-if>
+                        <sc-if value="{{s.off}}" hint-placeholder-val="{{ false }}"><input type="radio" name="model-source" style="position: absolute; opacity: 0; width: 1px; height: 1px"></sc-if>
+                        <span aria-hidden="true" style="{{s.radioStyle}}"><span style="{{s.radioDot}}"></span></span>
+                        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                          <span style="display: flex; align-items: center; gap: 8px; font-weight: 600">{{s.name}}<span style="{{s.tagStyle}}">{{s.tag}}</span></span>
+                          <span style="font-size: 12px; line-height: 17px; color: var(--fg-muted)">{{s.desc}}</span>
+                        </span>
+                      </label>
+                      <sc-if value="{{s.hasAction}}" hint-placeholder-val="{{ true }}">
+                        <button type="button" style="{{s.actionStyle}}">{{s.action}}</button>
+                      </sc-if>
+                    </span>
+                    <sc-if value="{{s.hasDetail}}" hint-placeholder-val="{{ false }}">
+                      <span style="margin: 8px 0 0 28px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-inner); background: var(--surface-card)">
+                        <span aria-hidden="true" style="width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); background: var(--fill-strong); font-size: 11px; font-weight: 700">{{s.providerLetter}}</span>
+                        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                          <span style="font-weight: 500">{{s.provider}}</span>
+                          <span style="font-family: var(--font-mono); font-size: 11px; line-height: 15px; color: var(--fg-muted)">{{s.keyLine}}</span>
+                        </span>
+                        <span style="{{s.statusStyle}}"><span aria-hidden="true" style="{{s.statusDot}}"></span>{{s.status}}</span>
+                        <button type="button" style="{{s.replaceStyle}}">Replace key</button>
+                      </span>
+                    </sc-if>
+                  </div>
+                </sc-for>
+              </div>
+            </section>
+
+            <!-- Who uses what: makes the Routine rule and background chores visible -->
+            <section style="display: flex; flex-direction: column; gap: 8px">
+              <h2 style="{{sectionTitle}}">What runs on what</h2>
+              <div style="{{group}}">
+                <sc-for list="{{uses}}" as="u" hint-placeholder-count="3">
+                  <div style="{{u.rowStyle}}">
+                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+                      <span style="font-weight: 500">{{u.name}}</span>
+                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{u.sub}}</span>
+                    </span>
+                    <span style="{{u.valueStyle}}">{{u.value}}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </section>
+
+            <sc-if value="{{isFree}}" hint-placeholder-val="{{ true }}">
+              <p style="margin: -10px 0 0 12px; font-size: 12px; line-height: 17px; color: var(--fg-muted)">The free model has a small daily allowance. When it runs out, chat pauses until 8:00 or until you connect your own model. Upgrading your plan doesn’t change it.</p>
+            </sc-if>
+          </div>
+        </main>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"source":{"editor":"enum","options":["free","freeUsedUp","ownKey","keyRejected"],"default":"free"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const source = this.props.source ?? 'free';
+    const own = source === 'ownKey' || source === 'keyRejected', rejected = source === 'keyRejected', usedUp = source === 'freeUsedUp';
+
+    const group = 'background: var(--fill-regular); border-radius: var(--radius-card); overflow: hidden;';
+    const sep = ' margin-left: 16px; padding-left: 0; border-top: .5px solid var(--line-hair);';
+    const capsule = 'height: 28px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px;';
+    const secondary = capsule + ' font-weight: 500; background: var(--fill-strong); color: var(--fg);';
+    const primary = capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);';
+    const tag = (on, warn) => on ? 'height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); font-size: 11px; font-weight: 600; background: var(--fill-strong); color: ' + (warn ? 'var(--status-attention)' : 'var(--fg-muted)') + ';' : 'display: none;';
+
+    const list = [
+      { id: 'free', name: 'Sigo free model', desc: 'Ready to use, no setup. A small daily allowance, the same on every plan.',
+        tag: own ? 'For titles and summaries' : usedUp ? 'Used up · back at 8:00' : 'Available today', warn: usedUp, action: '', hasDetail: false },
+      { id: 'own', name: 'Your own key', desc: 'Anthropic, OpenAI, DeepSeek or OpenRouter. No daily limit; your provider bills you.',
+        tag: '', action: own ? '' : 'Add key', hasDetail: own, provider: 'Anthropic', providerLetter: 'A', keyLine: rejected ? 'sk-ant-•••• 4f2a · rejected 5 min ago' : 'sk-ant-•••• 4f2a · checked 2 min ago' },
+      { id: 'plan', name: 'Coding plan', desc: 'Use a subscription you already pay for, such as OpenCode Go.',
+        tag: '', action: 'Connect plan', hasDetail: false }
+    ];
+    const chosen = own ? 'own' : 'free';
+    const sources = list.map((s, i) => {
+      const on = s.id === chosen;
+      return Object.assign({}, s, {
+        on, off: !on, tagStyle: tag(!!s.tag, s.warn),
+        status: rejected ? 'Rejected' : 'Working',
+        statusStyle: 'display: flex; align-items: center; gap: 6px; font-size: 12px; color: ' + (rejected ? 'var(--status-attention); font-weight: 600;' : 'var(--fg-muted);'),
+        statusDot: 'width: 6px; height: 6px; border-radius: var(--radius-capsule); background: ' + (rejected ? 'var(--status-attention)' : 'var(--status-done)') + ';',
+        replaceStyle: (rejected ? primary : secondary).replace('height: 28px', 'height: 24px'),
+        hasAction: !!s.action, actionStyle: s.id === 'own' ? primary : secondary,
+        rowStyle: 'min-height: 64px; box-sizing: border-box; display: flex; flex-direction: column; padding: 13px 16px;' + (i ? sep : ''),
+        radioStyle: 'width: 16px; height: 16px; flex: none; margin-top: 1px; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-capsule); ' + (on ? 'background: var(--accent);' : 'box-shadow: inset 0 0 0 1.5px var(--line-well);'),
+        radioDot: on ? 'width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--fg-on-accent);' : 'display: none;'
+      });
+    });
+
+    const useRow = 'min-height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 7px 16px;';
+    const uses = [
+      ['Chat with your Bots', 'Includes Bots working in your Spaces', rejected ? 'Paused · key rejected' : own ? 'Your Anthropic key' : usedUp ? 'Paused until 8:00' : 'Sigo free model', rejected || usedUp],
+      ['Routines', 'Bots that run on a schedule or trigger', rejected ? 'Paused · key rejected' : own ? 'Your Anthropic key' : 'Needs your own model', !own || rejected],
+      ['Titles and summaries', 'Small background chores', 'Sigo free model', false]
+    ].map(([name, sub, value, warn], i) => ({ name, sub, value,
+      rowStyle: useRow + (i ? sep : ''),
+      valueStyle: 'flex: none; font-size: 12px; white-space: nowrap; font-weight: 500; color: ' + (warn ? 'var(--status-attention)' : 'var(--fg-muted)') + ';' }));
+
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      platform: this.props.platform ?? 'desktop',
+      group, sources, uses, isFree: !own,
+      sectionTitle: 'margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-muted);'
+    };
+  }
+}
+</script>
+</body>
+</html>

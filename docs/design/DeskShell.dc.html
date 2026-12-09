@@ -500,7 +500,7 @@ class Component extends DCLogic {
     const botFill = (tone) => botFills[tone];
     const botRow = (seed, tone, name, last, time, o) => {
       o = o || {};
-      // state: paused (manually paused; with no pending work, folds into ‘Paused N’) / quota (cloud hours used up) / offline (queued while this machine is offline)
+      // state: paused (manually paused; with no pending work, folds into ‘Paused N’) / quota (today's cloud computer time used up) / offline (queued while this machine is offline)
       const state = o.state || '';
       const grey = !!state;
       const sel = this.props.botSelected === name;
@@ -533,10 +533,10 @@ class Component extends DCLogic {
         botRow(2, 2, 'PR acceptance', 'MacBook offline · 1 queued', '1h', { state: 'offline' }),
         botRow(4, 4, 'Dependency check', 'Paused', 'yesterday', { state: 'paused' })
       ],
-      // Quota used up: cloud Bots turn gray with a pause icon, tooltip ‘Paused · cloud hours used up’; the waiting-for-you count stays (only blocks continuing work, not observing)
+      // Quota used up: cloud Bots turn gray with a pause icon, tooltip ‘Paused · cloud computer time used up for today’; the waiting-for-you count stays (only blocks continuing work, not observing)
       quotaExhausted: [
-        botRow(1, 1, 'Iris', 'Paused · cloud hours used up', 'just', { count: 2, state: 'quota' }),
-        botRow(3, 3, 'Sentry on-call', 'Paused · cloud hours used up', '3m', { state: 'quota' }),
+        botRow(1, 1, 'Iris', 'Paused · cloud time used up today', 'just', { count: 2, state: 'quota' }),
+        botRow(3, 3, 'Sentry on-call', 'Paused · cloud time used up today', '3m', { state: 'quota' }),
         botRow(2, 2, 'PR acceptance', 'PR #10806 verified, all good', '1h'),
         botRow(4, 4, 'Dependency check', 'Paused', 'yesterday', { state: 'paused' })
       ]
@@ -601,7 +601,7 @@ class Component extends DCLogic {
       ] : []).concat(boardsShared ? [
         // Space Task rows (decision 0067, ADR-0033): numbered with the Space key; delegated Tasks lead with the Bot avatar (Ada is Leen's Bot, Iris is yours), Tasks without a Bot lead with the Task glyph; the trailing label names why it needs you
         agent('needs', 'PAY-41 Fix Safari pay click', 'Ada', '8m', { unread: true, bot: [5, 5], trail: 'Review', ask: 'Mei requested your review of revision r2' }),
-        agent('needs', 'PAY-44 Reconcile failed payouts', 'Iris', '20m', { unread: true, bot: [1, 1], trail: 'Delegate', ask: 'Mei asked Iris to work on this. Runs use your allowance.' }),
+        agent('needs', 'PAY-44 Reconcile failed payouts', 'Iris', '20m', { unread: true, bot: [1, 1], trail: 'Delegate', ask: 'Mei asked Iris to work on this. Runs use your own model setup.' }),
         agent('needs', 'PAY-38 Update pricing copy', 'Payments', '1h', { unread: true, task: true, trail: 'Changes', ask: 'Mei requested changes on revision r1' })
       ] : [])},
       { label: 'Done', count: 1, items: [

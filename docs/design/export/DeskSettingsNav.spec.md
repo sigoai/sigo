@@ -3,7 +3,7 @@
 # Component · DeskSettingsNav settings nav (DeskSettingsNav)
 
 - Source: [DeskSettingsNav.dc.html](../DeskSettingsNav.dc.html)
-- Source hash: `sha256:ca3660275ac04337`
+- Source hash: `sha256:44ea01e0cfd3dbd8`
 - Page title: Component · Settings nav
 - Group: Shared components
 - Preview size: 208 × 300
@@ -19,6 +19,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `page` | enum | general / appearance / account / plan | "appearance" |
 | `signedIn` | boolean | true / false | true |
 | `platform` | enum | desktop / web | "desktop" |
+| `planTag` | enum | Free / Pro / Max | "Pro" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -28,6 +29,8 @@ Manifest records (`docs/design/manifest.json`):
 | page=appearance / account, platform=web, signedIn=true | web | implemented | 5 |
 | page=plan, platform=desktop / web, signedIn=true | desktop | implemented | 1 |
 | page=account, signedIn=false, platform=desktop | desktop | implemented | 0 |
+| page=plan, platform=desktop, signedIn=true, planTag=Free / Pro / Max | desktop | not-started | 0 |
+| page=plan, platform=web, signedIn=true, planTag=Free / Pro / Max | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsNav` into `docs/design/export/DeskSettingsNav/`, 2×, not committed):
 
@@ -49,6 +52,18 @@ State screenshots (run `pnpm design:render DeskSettingsNav` into `docs/design/ex
 | page=plan, signedIn=true, platform=web | light | `DeskSettingsNav/page-plan__signedIn-true__platform-web.light.png` |
 | page=account, signedIn=false, platform=desktop | dark | `DeskSettingsNav/page-account__signedIn-false__platform-desktop.dark.png` |
 | page=account, signedIn=false, platform=desktop | light | `DeskSettingsNav/page-account__signedIn-false__platform-desktop.light.png` |
+| page=plan, signedIn=true, platform=desktop, planTag=Free | dark | `DeskSettingsNav/page-plan__signedIn-true__platform-desktop__planTag-Free.dark.png` |
+| page=plan, signedIn=true, platform=desktop, planTag=Free | light | `DeskSettingsNav/page-plan__signedIn-true__platform-desktop__planTag-Free.light.png` |
+| page=plan, signedIn=true, platform=desktop, planTag=Pro | dark | `DeskSettingsNav/page-plan__signedIn-true__platform-desktop__planTag-Pro.dark.png` |
+| page=plan, signedIn=true, platform=desktop, planTag=Pro | light | `DeskSettingsNav/page-plan__signedIn-true__platform-desktop__planTag-Pro.light.png` |
+| page=plan, signedIn=true, platform=desktop, planTag=Max | dark | `DeskSettingsNav/page-plan__signedIn-true__platform-desktop__planTag-Max.dark.png` |
+| page=plan, signedIn=true, platform=desktop, planTag=Max | light | `DeskSettingsNav/page-plan__signedIn-true__platform-desktop__planTag-Max.light.png` |
+| page=plan, signedIn=true, platform=web, planTag=Free | dark | `DeskSettingsNav/page-plan__signedIn-true__platform-web__planTag-Free.dark.png` |
+| page=plan, signedIn=true, platform=web, planTag=Free | light | `DeskSettingsNav/page-plan__signedIn-true__platform-web__planTag-Free.light.png` |
+| page=plan, signedIn=true, platform=web, planTag=Pro | dark | `DeskSettingsNav/page-plan__signedIn-true__platform-web__planTag-Pro.dark.png` |
+| page=plan, signedIn=true, platform=web, planTag=Pro | light | `DeskSettingsNav/page-plan__signedIn-true__platform-web__planTag-Pro.light.png` |
+| page=plan, signedIn=true, platform=web, planTag=Max | dark | `DeskSettingsNav/page-plan__signedIn-true__platform-web__planTag-Max.dark.png` |
+| page=plan, signedIn=true, platform=web, planTag=Max | light | `DeskSettingsNav/page-plan__signedIn-true__platform-web__planTag-Max.light.png` |
 
 ## Shared components
 
@@ -69,7 +84,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
     - “{{accountName}}”
     - “Account”
-    - if `{{signedIn}}` “Pro”
+    - if `{{signedIn}}` “{{planTag}}”
   - each `{{nav}}` as `n`
     - a aria-current=“{{n.current}}” “{{n.name}}”
 
@@ -81,14 +96,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “{{accountName}}, Account”
 - “Z”
 - “Account”
-- “Pro”
 
 ### Script (default data and state-switched copy)
 
 - “General”
 - “Appearance”
 - “Shortcuts”
-- “Plan and usage”
+- “Plan”
+- “Models”
 - “Notifications”
 - “Labs”
+- “Pro”
+- “Free”
 - “Not Signed In”

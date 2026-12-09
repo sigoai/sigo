@@ -3,7 +3,7 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:b83b84a6e6341365`
+- Source hash: `sha256:5213c82fc4a55909`
 - Page title: iOS · Bots
 - Group: iOS
 - Preview size: 390 × 844
@@ -113,7 +113,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Paused”
 - “Yesterday”
 - “MacBook offline · 1 queued”
-- “Paused · cloud time used up”
+- “Paused · cloud time used up today”
 - “PR #10806 verified, all good”
 - “Inbox”
 - “Bots”

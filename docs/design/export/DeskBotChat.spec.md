@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:04917f7cdf9b84db`
+- Source hash: `sha256:5442fb68d2622817`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -90,8 +90,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{isLocked}}`
     - section aria-label=“Iris paused”
       - svg
-      - “Monthly cloud time used up; Iris paused”
-      - “New events are queued and resume on Jan 1. History, tasks, delivery evidence and terminals stay viewable.”
+      - “Today’s cloud computer time is used up; Iris paused”
+      - “New events are queued and resume at 8:00, or move Iris to this Mac now. History, tasks, delivery evidence and terminals stay viewable.”
       - button type=“button” “View plan”
       - button type=“button” “Move back to local”
   - if `{{hasInput}}`
@@ -113,7 +113,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - h2 “Iris”
       - “{{homeStatus}}”
-      - if `{{hasUsageHint}}` “20% cloud time left this month”
+      - if `{{hasUsageHint}}` “12 min of cloud computer left today”
       - div role=“tablist” aria-label=“Home”
         - each `{{tabs}}` as `t`
           - button role=“tab” aria-selected=“{{t.selected}}” type=“button” “{{t.label}}”
@@ -179,8 +179,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “MacBook offline · 2 events queued; resumes when back online”
 - “Move to cloud”
 - “Iris paused”
-- “Monthly cloud time used up; Iris paused”
-- “New events are queued and resume on Jan 1. History, tasks, delivery evidence and terminals stay viewable.”
+- “Today’s cloud computer time is used up; Iris paused”
+- “New events are queued and resume at 8:00, or move Iris to this Mac now. History, tasks, delivery evidence and terminals stay viewable.”
 - “View plan”
 - “Move back to local”
 - “Add attachment”
@@ -191,7 +191,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris home”
 - “Bot settings”
 - “Collapse home”
-- “20% cloud time left this month”
+- “12 min of cloud computer left today”
 - “Done 12”
 - “Delivery evidence”
 - “Rules and memory”
@@ -200,10 +200,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “M”
 - “MacBook offline · 2 events queued”
-- “Paused · cloud time used up”
+- “Paused · cloud time used up today”
 - “Local · offline”
-- “Cloud environment · paused”
-- “Cloud environment”
+- “Cloud computer · paused”
+- “Cloud computer”
 - “Tasks”
 - “Library”
 - “Needs you”
@@ -225,7 +225,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “PR #10812 fixes Safari pay click”
 - “ZIO-41 · 18 min ago”
 - “Live preview zio-41”
-- “ZIO-41 · cloud environment”
+- “ZIO-41 · cloud computer”
 - “QA screenshots (3), recording (1)”
 - “PR #10806 coupon stacking”
 - “ZIO-40 · yesterday”

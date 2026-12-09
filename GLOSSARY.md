@@ -15,7 +15,7 @@ The user-facing name for an environment in the UI (`My computers`, `This compute
 _Avoid_: Machine (as the primary user-facing name for a host computer)
 
 **Cloud environment**:
-A 24/7 isolated environment hosted by Sigo for a user (`Running`, `Hibernated`, or `Waking`). In both the domain model and UI it behaves like any other environment, with automatic hibernation/wake and metered cloud runtime drawn from the owning account's platform allowance ([Design Decision 0054](./docs/design/decisions/0054-cloud-environment-quota.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A 24/7 isolated environment hosted by Sigo for a user (`Running`, `Hibernated`, or `Waking`). In both the domain model and UI it behaves like any other environment, with automatic hibernation/wake. It runs within the owning account's daily **cloud computer time** ([Design Decision 0054](./docs/design/decisions/0054-cloud-environment-quota.md), [ADR-0044](./docs/adr/0044-feature-plans-own-models-and-one-billing-channel.md)). UI calls it the `Cloud computer`.
 _Avoid_: Cloud VM, cloud sandbox, cloud bot, standby, dormant
 
 **Account**:
@@ -168,8 +168,17 @@ _Avoid_: Workspace, organization, team, project (a Space has no Task grouping la
 A Space its Owner deleted: hidden from every member at once and listed under `Recently deleted` for its Owner, who can restore it for 7 days before it and its content are permanently deleted.
 _Avoid_: Archived Space, trashed Space
 
-**Space entitlement**:
-A paid Account benefit that allows a person to create Spaces and enables writes in the Spaces they own. A Space whose Owner loses the entitlement is read-only for its existing members ([ADR-0036](./docs/adr/0036-personal-space-entitlement-and-service-split.md)).
+**Plan**:
+The tier an Account pays for: `Free`, `Pro`, or `Max`. A plan unlocks features and sets limits: Spaces owned, members and guests per Space, active Tasks, version history, storage, Bots, Routines, custom MCP servers, and cloud computer time. A Space runs on its Owner's plan, and members never pay. Going over a limit freezes items (read-only, paused, or off) and never deletes them. Members are never shown the Owner's plan. An Account pays through exactly one billing channel, Stripe or the App Store ([ADR-0044](./docs/adr/0044-feature-plans-own-models-and-one-billing-channel.md)).
+_Avoid_: Space entitlement, seat, subscription tier (in UI), credits
+
+**Free model**:
+Sigo's hosted model, with a small daily allowance that is the same on every plan and is never sold or enlarged. When it runs out, Bots pause until the daily reset or until the person connects their own model (an API key or a coding plan) in `Models`. Routines always need the person's own model ([ADR-0044](./docs/adr/0044-feature-plans-own-models-and-one-billing-channel.md)).
+_Avoid_: Credits, AI usage, model allowance (as something a plan grants)
+
+**Cloud computer time**:
+The daily cloud environment runtime a paid plan includes (Pro 1 hour, Max 4 hours), resetting each day. It is fair use, never sold separately, and not available on Free ([ADR-0044](./docs/adr/0044-feature-plans-own-models-and-one-billing-channel.md)).
+_Avoid_: Cloud hours (monthly), quota top-up
 
 **Space member**:
 An Account with active membership in a Space and one **Space role**, `Owner` or `Member`; every Space has exactly one Owner. Active membership is required for shared reads and writes. Invited Accounts can join as Members on any plan. After a member leaves, their name stays on past comments and decisions with the label `Former member`, and their bots leave the Space.
@@ -188,7 +197,7 @@ The state of a Task's latest execution attempt, shown separately from Task statu
 _Avoid_: Run status (in UI), Error (as a Task status)
 
 **Delegation**:
-Handing a Task to a bot that its owner has added to the Task's Space. Delegation is independent of the Task owner. When someone other than the bot's owner delegates, the bot's owner gets a **delegation request** (`Accept` / `Decline`) unless they turned on `Accept delegations automatically` for that Space, because runs draw on the bot owner's platform allowance.
+Handing a Task to a bot that its owner has added to the Task's Space. Delegation is independent of the Task owner. When someone other than the bot's owner delegates, the bot's owner gets a **delegation request** (`Accept` / `Decline`) unless they turned on `Accept delegations automatically` for that Space, because runs use the bot owner's model setup and cloud computer time.
 _Avoid_: Assignment (reserved for the human Task owner)
 
 **Delivery revision**:
@@ -202,10 +211,6 @@ _Avoid_: Shared logs, artifacts (as the whole package)
 **Review request**:
 A request for one named Space member to decide on one delivery revision. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-boards-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge; GitHub keeps merge and branch protection.
 _Avoid_: Approval, approve merge, sign-off
-
-**Platform allowance**:
-The single usage pool an account's plan grants, covering hosted model usage and cloud environment runtime. Runs draw on the bot owner's allowance whichever Space the Task is on. Sigo never charges for Spaces, members, or invitations ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
-_Avoid_: Seats, Workspace plan, model allowance (as the whole pool)
 
 **Page**:
 A shared, nestable set of blocks on one Space that members edit asynchronously and Bots added to the Space can read. Pages can nest under a parent Page and are live: everyone sees the latest **Page revision** ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)). The Space's Pages tab is its knowledge base, not a separate product.

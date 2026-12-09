@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:cd26c083655b9ab5`
+- Source hash: `sha256:25528f92492aec63`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 640 × 1000
@@ -207,7 +207,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{previewAsleep}}`
           - svg
           - “Preview asleep”
-          - “Cloud environment idle for 30 min; wakes in about 5 s”
+          - “Cloud computer idle for 30 min; wakes in about 5 s”
           - button type=“button” “Wake and preview”
       - section aria-label=“Changes”
         - h4
@@ -288,7 +288,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Not previewable”
 - “This change only touches build scripts; no runnable web service”
 - “Preview asleep”
-- “Cloud environment idle for 30 min; wakes in about 5 s”
+- “Cloud computer idle for 30 min; wakes in about 5 s”
 - “Wake and preview”
 - “Changes”
 - “6 files”

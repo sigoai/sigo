@@ -58,7 +58,7 @@ body{margin:0}
                     </sc-if>
                     <span style="flex: 1; font-weight: 600">{{e.name}}</span>
                     <sc-if value="{{e.hasUpgrade}}" hint-placeholder-val="{{ false }}">
-                      <a href="DeskSettingsNav.dc.html" style="font-size: 12px; font-weight: 500; color: var(--accent); text-decoration: none">Upgrade to Pro</a>
+                      <a href="DeskPlans.dc.html" style="font-size: 12px; font-weight: 500; color: var(--accent); text-decoration: none">Upgrade to Pro</a>
                     </sc-if>
                   </span>
                   <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{e.desc}}</span>
@@ -150,15 +150,15 @@ class Component extends DCLogic {
       return out.join(' ');
     };
     const dialog = step === 'dialog';
-    // Run environment defaults (decision 0054): default to local when a computer is online; when all computers are offline, default to cloud and show the remaining trial quota; when quota is used up, show "Upgrade to Pro" next to cloud
+    // Run environment defaults (decision 0054): default to local when a computer is online; when all computers are offline, default to cloud and show today's remaining cloud computer time (paid plans, pricing decision 2026-12-09); on Free the cloud computer is not included, so show "Upgrade to Pro" next to it
     const cloudDefault = env === 'cloudTrial';
     const card = (on, locked) => 'display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 0; border-radius: var(--radius-card); font: inherit; text-align: left; color: ' + (locked ? 'var(--fg-muted)' : 'var(--fg)') + '; background: ' + (on ? 'var(--fill-selected)' : 'var(--fill-regular)') + '; box-shadow: ' + (on ? '0 0 0 2px var(--accent)' : 'none') + ';';
     const envs = [
       { isLocal: true, isCloud: false, name: 'Local', on: !cloudDefault ? 'true' : 'false', locked: 'false', hasUpgrade: false,
         desc: 'Pauses when the computer sleeps', note: env === 'cloudTrial' ? 'MacBook Pro offline · Claude Code' : 'MacBook Pro online · Claude Code',
         noteStyle: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);', style: card(!cloudDefault, false) },
-      { isLocal: false, isCloud: true, name: 'Cloud environment', on: cloudDefault ? 'true' : 'false', locked: env === 'cloudExhausted' ? 'true' : 'false', hasUpgrade: env === 'cloudExhausted',
-        desc: 'Runs 24/7, even with the computer closed', note: env === 'cloudExhausted' ? 'Free trial used up' : 'Free trial: 4 h 12 min left',
+      { isLocal: false, isCloud: true, name: 'Cloud computer', on: cloudDefault ? 'true' : 'false', locked: env === 'cloudExhausted' ? 'true' : 'false', hasUpgrade: env === 'cloudExhausted',
+        desc: env === 'cloudExhausted' ? 'Keeps working while the computer sleeps' : 'Keeps working while the computer sleeps · 1 h a day', note: env === 'cloudExhausted' ? 'Not on Free' : 'Pro · 48 min left today',
         noteStyle: 'font-size: 12px; line-height: 16px; color: ' + (env === 'cloudExhausted' ? 'var(--fg-subtle)' : 'var(--fg-muted)') + ';', style: card(cloudDefault, env === 'cloudExhausted') }
     ];
     const cloud = env === 'cloudTrial';
@@ -175,8 +175,8 @@ class Component extends DCLogic {
       starters: ['Take issues assigned to me and open PRs with evidence', 'Watch Sentry and fix new errors on a branch', 'Review PRs against their checklist'],
       envs,
       avatar: botDots(5, 9), avatarSmall: botDots(5),
-      pillNote: cloud ? 'Cloud environment' : 'Local',
-      createdNote: cloud ? 'Just created · running on cloud environment cloud-1' : 'Just created · running on MacBook Pro'
+      pillNote: cloud ? 'Cloud computer' : 'Local',
+      createdNote: cloud ? 'Just created · running on the cloud computer' : 'Just created · running on MacBook Pro'
     };
   }
 }

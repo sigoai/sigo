@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Upgrade</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent)}a:hover{opacity:.8}
+</style>
+</helmet>
+<!-- iOS buys through Apple In-App Purchase only (App Review 3.1.1). Same plans and copy as Compare plans.
+     Prices come from StoreKit (Product.displayPrice), so each storefront shows its own currency; the USD values here are samples.
+     One billing channel per account: someone already paying on the web sees state="onWeb" and no buy button. -->
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <div style="position: absolute; inset: 0; overflow-y: auto; padding-bottom: {{scrollPad}}">
+    <div style="height: 54px"></div>
+    <div style="height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
+      <button type="button" aria-label="Close" style="width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg)">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+      </button>
+      <sc-if value="{{canBuy}}" hint-placeholder-val="{{ true }}">
+        <button type="button" style="height: 44px; padding: 0 16px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--accent); font: inherit; font-size: 15px; font-weight: 600">Restore</button>
+      </sc-if>
+    </div>
+
+    <div style="padding: 4px 20px 0; display: flex; flex-direction: column; gap: 16px">
+      <span style="display: flex; flex-direction: column; gap: 6px">
+        <h1 style="margin: 0; font-size: 34px; line-height: 41px; font-weight: 700">Choose a plan</h1>
+        <p style="margin: 0; font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{intro}}</p>
+      </span>
+
+      <sc-if value="{{canBuy}}" hint-placeholder-val="{{ true }}">
+        <span role="radiogroup" aria-label="Plan" style="display: flex; padding: 2px; border-radius: 9px; background: var(--fill-segment)">
+          <button type="button" role="radio" aria-checked="{{proOn}}" tabindex="{{proTab}}" style="{{proSeg}}">Pro</button>
+          <button type="button" role="radio" aria-checked="{{maxOn}}" tabindex="{{maxTab}}" style="{{maxSeg}}">Max</button>
+        </span>
+      </sc-if>
+
+      <ul aria-label="{{featuresLabel}}" style="margin: 0; padding: 14px 16px; list-style: none; display: flex; flex-direction: column; gap: 10px; border-radius: 22px; background: var(--surface-card)">
+        <sc-for list="{{features}}" as="f" hint-placeholder-count="5">
+          <li style="display: flex; align-items: center; gap: 10px; font-size: 15px; line-height: 20px">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.5 8.5l3 3 6-7"></path></svg>
+            <span>{{f}}</span>
+          </li>
+        </sc-for>
+      </ul>
+
+      <sc-if value="{{canBuy}}" hint-placeholder-val="{{ true }}">
+        <div role="radiogroup" aria-label="Billing period" style="display: flex; flex-direction: column; gap: 10px">
+          <sc-for list="{{periods}}" as="p" hint-placeholder-count="2">
+            <div role="radio" aria-checked="{{p.checked}}" tabindex="{{p.tab}}" style="{{p.style}}">
+              <span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+                <span style="display: flex; align-items: center; gap: 8px; font-size: 17px; line-height: 22px; font-weight: 600">{{p.name}}<span style="{{p.badgeStyle}}">Save 20%</span></span>
+                <span style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">{{p.sub}}</span>
+              </span>
+              <span style="font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums">{{p.price}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{onWeb}}" hint-placeholder-val="{{ false }}">
+        <div role="note" style="display: flex; gap: 12px; padding: 14px 16px; border-radius: 22px; background: var(--surface-card); font-size: 15px; line-height: 20px">
+          <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-top: 1px"><rect x="1.8" y="3" width="12.4" height="8.4" rx="1.4"></rect><path d="M5.5 13.6h5"></path></svg>
+          <span style="color: var(--fg-muted)">You pay for Pro on the web. To change or cancel it, open Settings › Plan in Sigo on your Mac. Buying here would charge you twice, so it’s turned off.</span>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 20px 34px; display: flex; flex-direction: column; gap: 10px; background: var(--surface-canvas)">
+    <button type="button" style="height: 52px; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 17px; font-weight: 600">{{cta}}</button>
+    <sc-if value="{{canBuy}}" hint-placeholder-val="{{ true }}">
+      <p style="margin: 0; font-size: 11px; line-height: 15px; color: var(--fg-muted); text-align: center">{{legal}} <a href="#">Terms</a> · <a href="#">Privacy</a></p>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["buy","onWeb"],"default":"buy"},"plan":{"editor":"enum","options":["pro","max"],"default":"pro"},"period":{"editor":"enum","options":["yearly","monthly"],"default":"yearly"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const onWeb = (this.props.state ?? 'buy') === 'onWeb';
+    const max = !onWeb && (this.props.plan ?? 'pro') === 'max';
+    const yearly = (this.props.period ?? 'yearly') === 'yearly';
+    const seg = (on) => 'flex: 1; height: 32px; border: 0; border-radius: 7px; font: inherit; font-size: 15px; font-weight: 600; color: var(--fg); background: ' + (on ? 'var(--fill-segment-on); box-shadow: var(--elevation-rest);' : 'transparent;');
+
+    // Same lines as the desktop Compare plans table
+    const features = max
+      ? ['Unlimited Spaces and members', 'Guests in your Spaces', 'Up to 20 Bots and 200 Routines', 'Cloud computer, 4 hours a day', '250 GB storage, unlimited history']
+      : ['Unlimited Spaces, 10 people each', 'Up to 5 Bots and 50 Routines', 'Cloud computer, 1 hour a day', '50 GB storage, 90-day history', 'Members you invite never pay'];
+    // Sample StoreKit displayPrice values (US storefront)
+    const m = max ? '$25' : '$10', y = max ? '$240' : '$96', ym = max ? '$20' : '$8';
+    const periods = [
+      { id: 'yearly', name: 'Yearly', sub: ym + ' a month, billed once a year', price: y, save: true },
+      { id: 'monthly', name: 'Monthly', sub: 'Cancel any time', price: m, save: false }
+    ].map((p) => {
+      const on = (p.id === 'yearly') === yearly;
+      return { name: p.name, sub: p.sub, price: p.price, checked: String(on), tab: on ? '0' : '-1',
+        badgeStyle: p.save ? 'height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--accent-dim); color: var(--accent);' : 'display: none;',
+        style: 'min-height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 18px; background: var(--surface-card); box-shadow: inset 0 0 0 ' + (on ? '2px var(--accent)' : '.5px var(--line-hair)') + ';' };
+    });
+    const name = max ? 'Max' : 'Pro';
+    return {
+      themeClass: theme === 'light' ? 'si-light' : 'si-dark',
+      canBuy: !onWeb, onWeb,
+      intro: onWeb ? 'You’re on Pro.' : 'You’re on Free. Plans unlock what Sigo can do; AI models aren’t sold, so use Sigo’s free model or your own key.',
+      featuresLabel: onWeb ? 'Included in your plan' : 'Included in ' + name,
+      proOn: String(!max), maxOn: String(max), proSeg: seg(!max), maxSeg: seg(max),
+      proTab: max ? '-1' : '0', maxTab: max ? '0' : '-1',
+      features, periods,
+      scrollPad: onWeb ? '110px' : '150px',
+      cta: onWeb ? 'Done' : 'Get ' + name + ' for ' + (yearly ? y + ' a year' : m + ' a month'),
+      legal: 'Renews automatically until canceled in Settings › Apple Account › Subscriptions. Payment is charged to your Apple Account.'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:4be90a3b14f92916`
+- Source hash: `sha256:037b935ea9aa3074`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -80,7 +80,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - svg
           - “{{e.name}}”
           - if `{{e.hasUpgrade}}`
-            - a → DeskSettingsNav “Upgrade to Pro”
+            - a → DeskPlans “Upgrade to Pro”
           - “{{e.desc}}”
           - “{{e.note}}”
     - footer
@@ -145,10 +145,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pauses when the computer sleeps”
 - “MacBook Pro offline · Claude Code”
 - “MacBook Pro online · Claude Code”
-- “Cloud environment”
-- “Runs 24/7, even with the computer closed”
-- “Free trial used up”
-- “Free trial: 4 h 12 min left”
+- “Cloud computer”
+- “Keeps working while the computer sleeps”
+- “Keeps working while the computer sleeps · 1 h a day”
+- “Not on Free”
+- “Pro · 48 min left today”
 - “Nova”
 - “Two things left before starting”
 - “just now”
@@ -157,5 +158,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Take issues assigned to me and open PRs with evidence”
 - “Watch Sentry and fix new errors on a branch”
 - “Review PRs against their checklist”
-- “Just created · running on cloud environment cloud-1”
+- “Just created · running on the cloud computer”
 - “Just created · running on MacBook Pro”

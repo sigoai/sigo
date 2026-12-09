@@ -84,7 +84,9 @@ class Component extends DCLogic {
       look: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 3v18M12 8h5M12 12h6M12 16h5',
       term: 'M3 5h18v14H3zM7 10l3 2-3 2M12 15h4',
       font: 'M3 19l5-14 5 14M5 14h6M14 19l3.5-9 3.5 9M15.2 16h4.6',
-      out: 'M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l4-4-4-4M14 12H4'
+      out: 'M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l4-4-4-4M14 12H4',
+      plan: 'M12 3l2.6 5.5 6 .8-4.4 4.2 1.1 6L12 16.6l-5.3 2.9 1.1-6-4.4-4.2 6-.8z',
+      model: 'M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z'
     };
     const box = (bg) => 'width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; background: ' + bg + ';';
     const base = { isLink: true, isSwitch: false, href: '#', isDot: false, isIcon: false, dotStyle: '', path: '', sub: '', hasSub: false, value: '', isNav: true, labelStyle: 'font-size: 17px; line-height: 22px;' };
@@ -99,7 +101,10 @@ class Component extends DCLogic {
     const seps = (rows) => rows.map((r, i) => Object.assign(r, { sep: i === rows.length - 1 ? '0' : '0.5px solid var(--line-hair)' }));
     const groups = [
       { label: 'Account', hasFoot: false, foot: '', rows: seps([
-        row({ label: 'alex-chen', sub: 'GitHub sign-in · official server', isDot: true, leadStyle: 'width: 30px; height: 30px; flex: none; border-radius: 999px; display: grid; place-items: center; background: var(--accent-dim);', dotStyle: 'width: 12px; height: 12px; border-radius: 999px; background: var(--accent);' })
+        row({ label: 'alex-chen', sub: 'GitHub sign-in · official server', isDot: true, leadStyle: 'width: 30px; height: 30px; flex: none; border-radius: 999px; display: grid; place-items: center; background: var(--accent-dim);', dotStyle: 'width: 12px; height: 12px; border-radius: 999px; background: var(--accent);' }),
+        // Plan opens the In-App Purchase sheet; Models matches desktop Settings › Models
+        icon('plan', 'var(--accent)', 'Plan', 'Free', { href: 'IOSPaywall.dc.html' }),
+        icon('model', 'var(--fg-subtle)', 'Models', 'Sigo free model')
       ])},
       { label: 'Computers', hasFoot: true, foot: 'Install Sigo on a computer and sign in with the same account to add it. Connects directly when on the same network, which is faster.', rows: seps([
         machine('MacBook Pro', 'Online · LAN direct · 14 terminals', 'var(--status-done)'),

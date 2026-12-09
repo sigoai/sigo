@@ -3,7 +3,7 @@
 # iOS · Settings (IOSSettings)
 
 - Source: [IOSSettings.dc.html](../IOSSettings.dc.html)
-- Source hash: `sha256:4b215add537aaf3f`
+- Source hash: `sha256:ddbe4447a6107a95`
 - Page title: Sigo iOS Settings
 - Group: iOS
 - Preview size: 390 × 844
@@ -90,8 +90,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M3 5h18v14H3zM7 10l3 2-3 2M12 15h4”
 - “M3 19l5-14 5 14M5 14h6M14 19l3.5-9 3.5 9M15.2 16h4.6”
 - “M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l4-4-4-4M14 12H4”
+- “M12 3l2.6 5.5 6 .8-4.4 4.2 1.1 6L12 16.6l-5.3 2.9 1.1-6-4.4-4.2 6-.8z”
+- “M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z”
 - “Account”
 - “GitHub sign-in · official server”
+- “Plan”
+- “Free”
+- “Models”
+- “Sigo free model”
 - “Computers”
 - “Install Sigo on a computer and sign in with the same account to add it. Connects directly when on the same network, which is faster.”
 - “MacBook Pro”

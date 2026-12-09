@@ -3,7 +3,7 @@
 # Desktop · Space settings · Members (DeskBoardMembers)
 
 - Source: [DeskBoardMembers.dc.html](../DeskBoardMembers.dc.html)
-- Source hash: `sha256:a46e3373de5fa8b7`
+- Source hash: `sha256:df7ad5ebb5cf2e1b`
 - Page title: Desktop · Space settings · Members
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -238,5 +238,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “MacBook Pro · Online”
 - “Sentry on-call”
 - “Cloud computer · Online”
-- “On: when another member delegates to your Bots here, work starts without asking you. It draws on your platform allowance.”
-- “Off: you get a Needs you request to accept or decline. Work your Bots do here draws on your platform allowance.”
+- “On: when another member delegates to your Bots here, work starts without asking you. It runs on your own model setup.”
+- “Off: you get a Needs you request to accept or decline. Work your Bots do here runs on your own model setup.”
