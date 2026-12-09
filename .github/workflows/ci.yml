@@ -6,6 +6,8 @@ on:
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
+env:
+  CI_WEB_SHARDS: ${{ fromJSON(github.run_attempt) >= 3 && '3' || '1' }}
 concurrency:
   group: ${{ format('ci-bench-pr-{0}', github.event.pull_request.number) }}
   cancel-in-progress: true
@@ -36,7 +38,6 @@ jobs:
           BEFORE: ${{ github.event.before }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           CI_PLAN_MODE: incremental
-          CI_WEB_SHARDS: "1"
         run: node tooling/check/ci-scope.mjs
   static:
     needs: plan
@@ -152,12 +153,12 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           pair=$(( (RUN_ATTEMPT + 1) / 2 ))
-          key="sigo-ci-test-bench-v1-${RUNNER_OS}-${RUNNER_ARCH}-${GITHUB_SHA}-${RUN_ID}-${pair}"
+          key="sigo-ci-test-bench-v1-${RUNNER_OS}-${RUNNER_ARCH}-${GITHUB_SHA}-${RUN_ID}-${pair}-exact"
           printf 'key=%s\nrestore=%s\n' "$key" "$((RUN_ATTEMPT % 2 == 0))" >> "$GITHUB_OUTPUT"
           printf 'Turbo archive key %s (attempt %s)\n' "$key" "$RUN_ATTEMPT"
           printf 'Task runtime %s\n' "$SIGO_CI_RUNTIME"
           test ! -e .turbo/ci-test-cache
-      - name: Restore exact Turbo task archive (even attempts)
+      - name: Restore Turbo task cache (experiment)
         if: steps.turbo-cache-key.outputs.restore == '1'
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -168,7 +169,7 @@ jobs:
         env:
           TURBO_CACHE: "local:rw,remote:"
           TURBO_CACHE_DIR: .turbo/ci-test-cache
-      - name: Save exact Turbo task archive (odd attempts)
+      - name: Save Turbo task cache (experiment)
         if: steps.turbo-cache-key.outputs.restore == '0'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -206,7 +207,6 @@ jobs:
         name: Audit selected suite and shard coverage
         env:
           CI_TEST_JOBS: ${{ needs.plan.outputs.jobs }}
-          CI_WEB_SHARDS: "1"
         run: node tooling/check/ci-test-discovery.mjs
   test-web:
     needs: [plan, test-discovery]
@@ -472,7 +472,6 @@ jobs:
         env:
           CI_RESULTS: ${{ toJSON(needs) }}
           PLANNED_JOBS: ${{ needs.plan.outputs.jobs }}
-          CI_WEB_SHARDS: "1"
           CI_SHARD_PROOFS: ${{ runner.temp }}/sigo-ci-proofs
         run: node tooling/check/ci-ok.mjs
   verification-shadow:
@@ -518,3 +517,4 @@ jobs:
           name: verification-shadow
           path: verification-shadow.json
           if-no-files-found: error
+          overwrite: true
