@@ -28,6 +28,11 @@ export interface PaneScreen {
 /** info slot indices (must match @sigo/terminal-vt layout.ts INFO). */
 const INFO = { cursorX: 4, cursorY: 5, cursorFlags: 6, cursorStyle: 7, modes: 8 } as const;
 const EMPTY_U32 = new Uint32Array(0);
+/**
+ * Seqlock attempts per pull: one. Under a flood the writer publishes continuously, so extra attempts mostly copy rows that are
+ * thrown away; a failed pull retries on the output clock instead (frames.ts).
+ */
+const PULL_ATTEMPTS = 1;
 
 /** Reusable buffers for batch-uploading dirty rows across FFI (grown on demand to avoid per-frame TypedArray allocations). */
 let batchRows = new Uint16Array(0);
@@ -94,12 +99,12 @@ export function screenText(screen: PaneScreen): string {
 }
 
 /**
- * Forward rows written since the last pull (every row after a slot was bound, which overwrites whatever a previous pane left in it) to the renderer. Returns undefined if the writer kept the lock (caller retries next frame),
+ * Forward rows written since the last pull (every row after a slot was bound, which overwrites whatever a previous pane left in it) to the renderer. Returns undefined if the writer kept the lock or published mid-read (caller retries on the output clock),
  * or the kitty placements read with the frame once applied.
  * Row data lives in shared memory written by another thread: wasm validates length and row index per row, throwing on malformed rows so the caller fails the pane.
  */
 export function pullScreen(screen: PaneScreen, target: WebRenderer): Uint32Array | undefined {
-  const read = screen.rows.readDirty(screen.stamp);
+  const read = screen.rows.readDirty(screen.stamp, PULL_ATTEMPTS);
   if (!read) return undefined;
   const { info, rowIndexes } = read;
   const cols = Math.max(1, read.cols);

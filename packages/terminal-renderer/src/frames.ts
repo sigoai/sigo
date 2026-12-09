@@ -11,19 +11,29 @@ import { fail, messageOf, panes, post, surfaces } from "./state.ts";
 import type { Pane, Surface } from "./state.ts";
 
 /**
- * When elapsed time since the last draw exceeds this threshold (one 120Hz frame), new content draws immediately (next macrotask to coalesce messages in the same batch) without waiting for rAF:
- * waiting for rAF when content arrives mid-frame adds nearly a full extra frame of latency. During continuous output, intervals below this threshold fall back to rAF coalescing (at most one draw per frame).
+ * When elapsed time since the last draw exceeds this threshold (one 120Hz frame), a redraw (overlay, layout, blink) draws immediately (next macrotask to coalesce messages in the same batch) without waiting for rAF:
+ * waiting for rAF when content arrives mid-frame adds nearly a full extra frame of latency. Back-to-back redraws below this threshold fall back to rAF coalescing (at most one draw per frame).
+ * Interactive output never waits for rAF: sustained output is already paced by the output tick.
  */
 const IMMEDIATE_AFTER_MS = 1000 / 120;
 
 const NONE = new Uint32Array(0);
 const NONE_F32 = new Float32Array(0);
 
-let scheduled = false;
+/** Pending immediate batch: on the next macrotask, or on the next animation frame. */
+let scheduled: "task" | "frame" | undefined;
+/** Start of the last draw batch of any kind (rAF coalescing of redraws). */
 let lastDraw = Number.NEGATIVE_INFINITY;
+/** Start of the last batch the output tick is phased from: tick batches, and immediate batches while no tick is pending. */
+let lastTick = Number.NEGATIVE_INFINITY;
 /** Shared output tick (ADR-0047 decision 6): pending timer and when it fires. */
 let tick: { timer: ReturnType<typeof setTimeout>; due: number } | undefined;
 const clock = new OutputClock();
+/**
+ * Panes dirty only with streaming output that waits for the tick (SIGO-528). Immediate batches (interactive output, redraws) leave them
+ * dirty and draw them with their last prepared content, so a neighbor flood is never pulled or prepared off its tick.
+ */
+const streaming = new WeakSet<Pane>();
 /** Whether an async GPU error watch for non-report frames is already in flight (deduplicated to avoid stacking onSubmittedWorkDone every frame). */
 let errorWatchInFlight = false;
 /** Another non-report frame was submitted while a watch was in flight: run a follow-up check after gpuIdle() completes so tail-frame async errors are not missed. */
@@ -98,10 +108,8 @@ function pullContent(pane: Pane, target: WebRenderer) {
         pane.applyMs += performance.now() - begin;
         screen.resume?.();
       } else {
-        // Writer is mid-update: draw stale content this frame and re-read next frame.
-        nextFrame(() => {
-          if (panes.get(pane.id) === pane) markDirty(pane);
-        });
+        // Writer is mid-update: draw stale content this frame and re-read on the output clock (the next tick while streaming).
+        markOutput(pane);
       }
     } else {
       screen.resume?.();
@@ -164,7 +172,12 @@ interface PreparedSurface {
  * Bind renderer slots for placed panes (pool.ts; a cold slot is filled from the screen SAB right here), then pull screen and prepare only
  * placed panes that have new content, are uninitialized, or have a stale atlas; panes off the stage are never prepared.
  */
-function prepareSurfacePanes(surface: Surface, target: WebSurface, dirtySet: ReadonlySet<Pane>) {
+function prepareSurfacePanes(
+  surface: Surface,
+  target: WebSurface,
+  dirtySet: ReadonlySet<Pane>,
+  deferred: ReadonlySet<Pane>,
+) {
   const prepared: Pane[] = [];
   const preparedSet = new Set<Pane>();
   let atlasReset = false;
@@ -174,6 +187,13 @@ function prepareSurfacePanes(surface: Surface, target: WebSurface, dirtySet: Rea
     if (!pane || pane.failed || pane.surface !== surface.id || preparedSet.has(pane)) continue;
     try {
       const renderer = bindSlot(pane, target);
+      if (deferred.has(pane) && pane.prepared) {
+        // Streaming output waits for its tick: keep the last pulled content, only rebuild glyph slots a shared atlas reset invalidated.
+        if (!renderer.glyphsStale()) continue;
+        if (renderer.prepare()) atlasReset = true;
+        placedPrepared = true;
+        continue;
+      }
       if (!paneNeedsPrepare(pane, renderer, dirtySet.has(pane))) continue;
       pullContent(pane, renderer);
       if (renderer.prepare()) atlasReset = true;
@@ -347,19 +367,30 @@ function finishSurface(
   return presentations;
 }
 
-/** One draw batch: prepare all dirty surfaces (catching up cross-surface shared atlas resets), present them together, then settle errors and timings. */
-function drawAll() {
-  scheduled = false;
-  if (tick) clearTimeout(tick.timer);
-  tick = undefined;
+/**
+ * One draw batch: prepare all dirty surfaces (catching up cross-surface shared atlas resets), present them together, then settle errors and timings.
+ * A tick batch (`onTick`) draws every dirty pane; an immediate batch leaves panes that only stream to the pending tick and keeps its phase.
+ */
+function drawAll(onTick: boolean) {
   const begin = performance.now();
   lastDraw = begin;
+  if (onTick) {
+    if (tick) clearTimeout(tick.timer);
+    tick = undefined;
+  }
+  if (!tick) lastTick = begin;
   const drawn: Drawn[] = [];
   let presentations: Drawn[] | undefined;
   const onSurfaces = new Map<number, Pane[]>();
   const answered: Pane[] = [];
+  const deferred = new Set<Pane>();
   for (const pane of panes.values()) {
+    if (onTick) streaming.delete(pane);
     if (!pane.dirty || !pane.placed) continue;
+    if (streaming.has(pane)) {
+      deferred.add(pane);
+      continue;
+    }
     pane.dirty = false;
     const list = onSurfaces.get(pane.surface) ?? [];
     list.push(pane);
@@ -382,6 +413,7 @@ function drawAll() {
       surface,
       target,
       dirtySet,
+      deferred,
     );
     if (atlasReset) anyAtlasReset = true;
     entries.push({
@@ -480,12 +512,12 @@ function checkNoReportErrors(drawn: readonly Drawn[]) {
 /** Single surface layout changed: redraw the entire surface. */
 export function markSurfaceDirty(surface: Surface): void {
   surface.dirty = true;
-  schedule();
+  schedule(false);
 }
 
 /** Draw a batch immediately (single surface received new layout: reflow in the same frame as DOM without waiting for rAF). */
 export function drawNow(): void {
-  drawAll();
+  drawAll(false);
 }
 
 async function settleBatch(drawn: readonly Drawn[], begin: number) {
@@ -526,26 +558,43 @@ async function settleBatch(drawn: readonly Drawn[], begin: number) {
   }
 }
 
-function schedule() {
-  if (scheduled) return;
-  scheduled = true;
-  if (performance.now() - lastDraw >= IMMEDIATE_AFTER_MS) setTimeout(drawAll, 0);
-  else nextFrame(drawAll);
+function runScheduled() {
+  // A frame callback superseded by an earlier macrotask batch finds nothing scheduled.
+  if (!scheduled) return;
+  scheduled = undefined;
+  drawAll(false);
+}
+
+/** Schedule an immediate batch: interactive output on the next macrotask; redraws too unless one just drew (then on rAF). */
+function schedule(interactive: boolean) {
+  if (scheduled === "task") return;
+  if (interactive || performance.now() - lastDraw >= IMMEDIATE_AFTER_MS) {
+    scheduled = "task";
+    setTimeout(runScheduled, 0);
+  } else if (!scheduled) {
+    scheduled = "frame";
+    nextFrame(runScheduled);
+  }
 }
 
 /** Pane has new content: schedule in the next draw batch. Panes off the stage only remember it (no wakeup). */
 export function markDirty(pane: Pane): void {
+  streaming.delete(pane);
   pane.dirty = true;
-  if (pane.placed) schedule();
+  if (pane.placed) schedule(false);
 }
 
-/** Run the next draw batch on the shared output tick, `delay` ms after the last draw (coalesces every streaming pane). */
+function runTick() {
+  tick = undefined;
+  drawAll(true);
+}
+
+/** Run the next draw batch on the shared output tick, `delay` ms after the last tick-phased draw (coalesces every streaming pane). */
 function scheduleTick(delay: number) {
-  if (scheduled) return;
-  const due = Math.max(performance.now(), lastDraw + delay);
+  const due = Math.max(performance.now(), lastTick + delay);
   if (tick && tick.due <= due) return;
   if (tick) clearTimeout(tick.timer);
-  tick = { timer: setTimeout(drawAll, due - performance.now()), due };
+  tick = { timer: setTimeout(runTick, due - performance.now()), due };
 }
 
 /**
@@ -553,11 +602,18 @@ function scheduleTick(delay: number) {
  * quiet, draws immediately; sustained output waits for the shared 16 ms tick (32 ms under concurrent streams or a flood).
  */
 export function markOutput(pane: Pane): void {
+  // Already waiting for an immediate batch (overlay, interactive output): streaming output joins it.
+  const urgent = pane.dirty && !streaming.has(pane);
   pane.dirty = true;
   if (!pane.placed) return;
   const delay = clock.output(pane.id, performance.now(), pane.screen?.rows.bytes ?? 0);
-  if (delay === 0) schedule();
-  else scheduleTick(delay);
+  if (delay === 0) {
+    streaming.delete(pane);
+    schedule(true);
+    return;
+  }
+  if (!urgent) streaming.add(pane);
+  scheduleTick(delay);
 }
 
 /** Local input was sent from this pane: its output in the next 200 ms passes straight through. */
@@ -568,4 +624,5 @@ export function noteInput(pane: Pane): void {
 /** Pane closed: it no longer counts as an output stream. */
 export function forgetOutput(pane: Pane): void {
   clock.forget(pane.id);
+  streaming.delete(pane);
 }
