@@ -96,3 +96,23 @@ Raw data: `sigo-531-workbench-94-{baseline,after}{,-repeat}.json`, `sigo-531-wor
 | `agent-title-churn`  | `window` (CDP key) | 60Hz  | DELL U2421E (2) (60Hz)          | 40 / 0 / 0 -> 40 / 0 / 0                   | 20.0 ms -> 19.5 ms (-0.5 ms (-2.4%))   | 36.4 ms -> 35.6 ms (-0.8 ms (-2.1%))   | 39.7 ms -> 43.9 ms    |
 | `neighbor-cjk-flood` | `window` (CDP key) | 120Hz | Built-in Retina Display (120Hz) | 40 / 0 / 0 -> 40 / 0 / 0                   | 13.7 ms -> 19.5 ms (+5.8 ms (+42.5%))  | 33.4 ms -> 31.5 ms (-1.9 ms (-5.8%))   | 67.4 ms -> 60.3 ms    |
 | `neighbor-cjk-flood` | `window` (CDP key) | 60Hz  | DELL U2421E (2) (60Hz)          | 40 / 0 / 0 -> 40 / 0 / 0                   | 33.4 ms -> 63.0 ms (+29.6 ms (+88.7%)) | 47.8 ms -> 75.5 ms (+27.7 ms (+57.8%)) | 80.6 ms -> 79.3 ms    |
+
+## Review Fixes Re-run (`feat/sigo-524-review`)
+
+Re-run of `neighbor-cjk-flood` only after the SIGO-524 review fixes: interactive output draws immediately, and immediate batches skip streaming panes without rephasing their tick (diagnosis item 3). Torn seqlock reads retry through the output clock with one attempt (item 4). Command: `node tooling/bench/workbench-94/run-bench.ts --workloads neighbor-cjk-flood` (second run with `--skip-k2p`). Thresholds are unchanged.
+
+| Metric                               | Baseline `2f80b87` | After SIGO-531 | Review fixes (run 1 / run 2) |
+| ------------------------------------ | ------------------ | -------------- | ---------------------------- |
+| key-to-pixel 60 Hz p50 / p95         | 34.3 / 62.0 ms     | 57.3 / 71.2 ms | 47.1 / 63.3 ms (run 1)       |
+| key-to-pixel 120 Hz p50 / p95        | 17.5 / 54.3 ms     | 14.1 / 29.5 ms | 22.0 / 33.0 ms (run 1)       |
+| Renderer CPU mean                    | 47.0%              | 63.7%          | 46.4% / 42.5%                |
+| GPU submits/s                        | 105.2              | 116.3          | 31.6 / 30.8                  |
+| Effective flood rate                 | 36.9 MiB/s         | 40.1 MiB/s     | 22.5 / 27.0 MiB/s            |
+| Attach channels (terminals with > 1) | 173 (85)           | 88 (0)         | 88 (0)                       |
+
+Reading:
+
+- **Submits:** GPU submits drop to the busy-tick rate (about 31/s), as the retry fix intended.
+- **60 Hz key-to-pixel:** p50 improves by about 10 ms over the SIGO-531 result but is still about 13 ms above the baseline. The 60 Hz target is therefore still missed. Phase-locking the busy tick to rAF (diagnosis item 3c) was not done.
+- **Renderer CPU:** back near the baseline. This is not a clean comparison, because the effective flood rate also fell to 22.5 to 27.0 MiB/s from 40.1 MiB/s. Lower throughput lowers CPU by itself.
+- **Open regression:** the flood throughput drop. The suspects are the stream changes (fastest-observer pacing, the splice log) or the deferred streaming-pane pulls. It is not yet bisected.
