@@ -329,14 +329,28 @@ export async function handleApiRequest(
   return withResourcePolicy(await route(request, env, relay, options));
 }
 
+async function logFailure(job: string, run: Promise<void>): Promise<void> {
+  try {
+    await run;
+  } catch (error) {
+    console.error(`${job} failed`, error);
+    throw error;
+  }
+}
+
 /**
  * Periodic sweep: zeroed Live Activities ending after 30 minutes, 8-hour expirations, and stale reports do not generate
  * requests on their own, and Spaces past their 7-day restore window are purged for good (ADR-0043).
  */
 export async function sweepApi(env: ApiEnv): Promise<void> {
   const db = openDatabase(env.DB);
-  await Promise.all([
-    sweepLiveActivities({ db, apns: readApns(env) }),
-    purgeExpiredSpaces(db, Date.now()),
+  // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
+  const results = await Promise.allSettled([
+    logFailure("Live Activity sweep", sweepLiveActivities({ db, apns: readApns(env) })),
+    logFailure("Space purge", purgeExpiredSpaces(db, Date.now())),
   ]);
+  const failures = results.flatMap((result) =>
+    result.status === "rejected" ? [result.reason] : [],
+  );
+  if (failures.length > 0) throw new AggregateError(failures, "API sweep failed");
 }

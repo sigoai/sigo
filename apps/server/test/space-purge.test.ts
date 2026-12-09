@@ -85,7 +85,7 @@ async function backdate(svc: TestService, spaceId: unknown, ago: number) {
 
 async function scheduled(svc: TestService) {
   const worker = await svc.miniflare.getWorker();
-  await worker.scheduled({ cron: "*/5 * * * *" });
+  return worker.scheduled({ cron: "*/5 * * * *" });
 }
 
 /** Space ids that still have any row in `spaces`, `space_memberships`, or `space_key_aliases`. */
@@ -145,6 +145,23 @@ describe("Space purge: cron sweep and Account deletion", () => {
     // A second sweep with nothing expired changes nothing.
     await scheduled(svc);
     assert.equal((await storedSpaceIds(svc)).length, 4);
+  });
+
+  test("a failing Live Activity sweep neither stops the purge nor hides the failure", async () => {
+    service = await startService();
+    const svc = service;
+    const d1 = await svc.d1();
+    const owner = await createTestAccount(d1);
+    const expired = await create(svc, owner, "PAY");
+    await remove(svc, owner, expired);
+    await backdate(svc, expired.id, 7 * DAY + 60_000);
+    // The Live Activity sweep starts by pruning this table, so without it that sweep throws at once.
+    await d1.prepare("DROP TABLE live_activity_reports").run();
+
+    const result = await scheduled(svc);
+
+    assert.equal(result.outcome, "exception");
+    assert.deepEqual(await storedSpaceIds(svc), []);
   });
 
   test("deleting an Account purges every Space it owns and removes its memberships elsewhere", async () => {
