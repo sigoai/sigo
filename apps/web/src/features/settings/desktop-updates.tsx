@@ -2,6 +2,7 @@ import {
   Alert,
   AlertDescription,
   Button,
+  Progress,
   SettingsGroup,
   SettingsRow,
   SettingsSection,
@@ -12,6 +13,7 @@ import type { DesktopUpdateSnapshot } from "../desktop/desktop-workbench.ts";
 import {
   useCheckForDesktopUpdates,
   useDesktopUpdates,
+  useDownloadDesktopUpdate,
   useInstallDesktopUpdate,
   useOpenDesktopDownloadPage,
   useOpenDesktopReleaseNotes,
@@ -19,7 +21,7 @@ import {
 } from "../desktop/use-desktop-updates.ts";
 
 // Desktop-only "Updates" section inside Settings -> General (ADR-0049).
-// No dedicated design board: reuses SettingsSection, SettingsGroup, SettingsRow, Switch, Button, and Alert.
+// No dedicated design board: reuses SettingsSection, SettingsGroup, SettingsRow, Progress, Switch, Button, and Alert.
 
 function statusDescription(snapshot: DesktopUpdateSnapshot): string {
   switch (snapshot.status) {
@@ -38,26 +40,39 @@ function statusDescription(snapshot: DesktopUpdateSnapshot): string {
           : `Version ${snapshot.targetVersion} is available.`;
       }
       return "A newer version is available.";
-    case "downloading": {
-      const percent = Math.round(snapshot.progress?.percent ?? 0);
+    case "downloading":
       return snapshot.targetVersion
-        ? `Downloading version ${snapshot.targetVersion} (${percent}%)...`
-        : `Downloading update (${percent}%)...`;
-    }
+        ? `Preparing version ${snapshot.targetVersion}...`
+        : "Preparing update...";
     case "downloaded":
       return snapshot.targetVersion
         ? `Version ${snapshot.targetVersion} is ready to install.`
         : "Update is ready to install.";
     case "installing":
-      return "Restarting Sigo to apply update...";
+      return "Restarting to update...";
     case "error":
       return "Update check failed.";
   }
 }
 
+function actionDescription(snapshot: DesktopUpdateSnapshot): string {
+  if (snapshot.status === "downloaded") {
+    return "Restart Sigo to switch to the new version. Running terminals stay untouched.";
+  }
+  if (snapshot.canAutoUpdate) {
+    return snapshot.required
+      ? "This update is required. Download and restart to continue."
+      : "Download the update in Sigo when you are ready.";
+  }
+  return snapshot.required
+    ? "This update is required. Download the latest installer to continue."
+    : "Download the latest installer from GitHub Releases.";
+}
+
 export function DesktopUpdatesSection() {
   const updates = useDesktopUpdates();
   const check = useCheckForDesktopUpdates();
+  const download = useDownloadDesktopUpdate();
   const install = useInstallDesktopUpdate();
   const setAutoDownload = useSetDesktopAutoDownload();
   const openReleaseNotes = useOpenDesktopReleaseNotes();
@@ -65,12 +80,14 @@ export function DesktopUpdatesSection() {
 
   const snapshot = updates.data;
   const checking = snapshot?.status === "checking" || check.isPending;
+  const installing = snapshot?.status === "installing" || install.isPending;
+  const downloadPercent = Math.round(snapshot?.progress?.percent ?? 0);
   const checkDisabled =
     !snapshot ||
     snapshot.status === "disabled" ||
     checking ||
     snapshot.status === "downloading" ||
-    snapshot.status === "installing";
+    installing;
 
   return (
     <SettingsSection title="Updates">
@@ -97,6 +114,23 @@ export function DesktopUpdatesSection() {
               {checking ? "Checking..." : "Check for updates"}
             </Button>
           </SettingsRow>
+          {snapshot.status === "downloading" && (
+            <SettingsRow
+              layout="stacked"
+              label={`Downloading update (${downloadPercent}%)...`}
+              description={
+                snapshot.targetVersion
+                  ? `Downloading version ${snapshot.targetVersion} in the background.`
+                  : "Downloading verified update in the background."
+              }
+            >
+              <Progress
+                value={downloadPercent}
+                aria-label="Update download progress"
+                className="bg-fill-strong"
+              />
+            </SettingsRow>
+          )}
           {snapshot.targetVersion &&
             (snapshot.status === "available_manual" || snapshot.status === "downloaded") && (
               <SettingsRow
@@ -105,13 +139,7 @@ export function DesktopUpdatesSection() {
                     ? `Version ${snapshot.targetVersion} ready to install`
                     : `Version ${snapshot.targetVersion} available`
                 }
-                description={
-                  snapshot.status === "downloaded"
-                    ? "Restart Sigo to switch to the new version. Running terminals stay untouched."
-                    : snapshot.required
-                      ? "This update is required. Download the latest installer to continue."
-                      : "Download the latest installer from GitHub Releases."
-                }
+                description={actionDescription(snapshot)}
               >
                 {snapshot.releaseNotesUrl && (
                   <Button
@@ -129,10 +157,20 @@ export function DesktopUpdatesSection() {
                     type="button"
                     variant="primary"
                     size="small"
-                    loading={install.isPending}
+                    loading={installing}
                     onClick={() => install.mutate()}
                   >
                     Restart to update
+                  </Button>
+                ) : snapshot.canAutoUpdate ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="small"
+                    loading={download.isPending}
+                    onClick={() => download.mutate()}
+                  >
+                    Download update
                   </Button>
                 ) : (
                   snapshot.downloadUrl && (
@@ -157,7 +195,7 @@ export function DesktopUpdatesSection() {
               size="md"
               aria-label="Automatically download updates"
               checked={snapshot.autoDownload}
-              disabled={snapshot.status === "disabled" || setAutoDownload.isPending}
+              disabled={snapshot.status === "disabled" || installing || setAutoDownload.isPending}
               onCheckedChange={(checked) => setAutoDownload.mutate(checked)}
             />
           </SettingsRow>

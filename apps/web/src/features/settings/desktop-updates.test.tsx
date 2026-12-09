@@ -72,6 +72,8 @@ function makeUpdatesBridge(initial: DesktopUpdateSnapshot) {
     updates,
     emit,
     check,
+    download,
+    install,
     setAutoDownload,
     openReleaseNotes,
     openDownloadPage,
@@ -146,5 +148,89 @@ describe("DesktopUpdatesSection", () => {
     expect(
       await within(section).findByText("Could not check for updates. Please try again."),
     ).toBeVisible();
+  });
+
+  test("triggers in-app download when available_manual has canAutoUpdate, renders progress bar, restart button, and installing state", async () => {
+    const user = userEvent.setup();
+    const bridge = makeUpdatesBridge({
+      status: "available_manual",
+      currentVersion: "0.1.0",
+      autoDownload: false,
+      required: false,
+      canAutoUpdate: true,
+      targetVersion: "0.2.0",
+      releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+      downloadUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+    });
+    const host = {
+      titleBar: "native" as const,
+      updates: bridge.updates,
+    } as unknown as DesktopWorkbench;
+
+    renderWithHost(<DesktopUpdatesSection />, host);
+
+    const section = await screen.findByRole("region", { name: "Updates" });
+    expect(await within(section).findByText("Version 0.2.0 available")).toBeVisible();
+
+    // When canAutoUpdate is true, Download update triggers in-app download instead of opening browser.
+    await user.click(within(section).getByRole("button", { name: "Download update" }));
+    expect(bridge.download).toHaveBeenCalledTimes(1);
+    expect(bridge.openDownloadPage).not.toHaveBeenCalled();
+
+    // Downloading state displays Progress bar and percentage label, disabling manual check.
+    bridge.emit({
+      status: "downloading",
+      currentVersion: "0.1.0",
+      autoDownload: false,
+      required: false,
+      canAutoUpdate: true,
+      targetVersion: "0.2.0",
+      releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+      downloadUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+      progress: { percent: 42.4, transferredBytes: 4240, totalBytes: 10000 },
+    });
+
+    expect(await within(section).findByText("Downloading update (42%)...")).toBeVisible();
+    const progressBar = within(section).getByRole("progressbar", {
+      name: "Update download progress",
+    });
+    expect(progressBar).toHaveAttribute("aria-valuenow", "42");
+    expect(within(section).getByRole("button", { name: "Check for updates" })).toBeDisabled();
+
+    // Downloaded state renders Restart to update button and calls install().
+    bridge.emit({
+      status: "downloaded",
+      currentVersion: "0.1.0",
+      autoDownload: false,
+      required: false,
+      canAutoUpdate: true,
+      targetVersion: "0.2.0",
+      releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+      downloadUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+    });
+
+    const restartButton = await within(section).findByRole("button", {
+      name: "Restart to update",
+    });
+    await user.click(restartButton);
+    expect(bridge.install).toHaveBeenCalledTimes(1);
+
+    // Installing state renders Restarting to update... and disables check & switch.
+    bridge.emit({
+      status: "installing",
+      currentVersion: "0.1.0",
+      autoDownload: false,
+      required: false,
+      canAutoUpdate: true,
+      targetVersion: "0.2.0",
+      releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+      downloadUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+    });
+
+    expect(await within(section).findByText("Restarting to update...")).toBeVisible();
+    expect(within(section).getByRole("button", { name: "Check for updates" })).toBeDisabled();
+    expect(
+      within(section).getByRole("switch", { name: "Automatically download updates" }),
+    ).toBeDisabled();
   });
 });

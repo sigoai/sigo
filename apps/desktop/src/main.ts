@@ -16,6 +16,7 @@ import {
   BrowserWindow,
   clipboard,
   ipcMain,
+  powerMonitor,
   protocol,
   screen,
   session,
@@ -47,6 +48,7 @@ import {
   terminalRecordsChannels,
 } from "./terminal-records.ts";
 import { SigoTray, trayStatus } from "./tray.ts";
+import { createElectronUpdaterAdapter } from "./updater-adapter.ts";
 import { DesktopUpdates, resolveStartupCheckDelayMs, updateChannels } from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
@@ -239,10 +241,14 @@ async function start() {
   }
   // Do not host a second Companion in dev mode: it would race for the state directory with the dev runner's Companion (e.g. during dev Companion restarts).
   if (!dev) void companion.launch();
-  // Unified quit paths (tray, app menu, Dock, Cmd+Q): confirm while online, then stop Companion before allowing exit.
+  // Declared early so QuitGuard can apply a verified downloaded update silently on normal exit.
+  let updates: DesktopUpdates | undefined;
+  // Unified quit paths (tray, app menu, Dock, Cmd+Q): confirm while online, stop Companion, and
+  // silently apply a downloaded update on normal (non-shutdown) exit.
   const quitGuard = new QuitGuard({
     needsConfirmation: () => tray?.status.kind === "online",
     beforeExit: () => companion.stop(),
+    beforeNormalQuit: () => updates?.applyDownloadedUpdateOnQuit() ?? false,
   });
 
   // Static assets are served directly from the web build output directory by the protocol handler (ADR-0011).
@@ -629,52 +635,59 @@ async function start() {
   });
 
   let syncUpdateMenu: (() => void) | undefined;
-  const updates = new DesktopUpdates({
+  const desktopUpdates = new DesktopUpdates({
     userData: app.getPath("userData"),
     appVersion: app.getVersion(),
     isPackaged: app.isPackaged,
+    adapter: createElectronUpdaterAdapter(),
+    quitForUpdate: (install) => quitGuard.quitForUpdate(install),
     openExternal: (url) => shell.openExternal(url),
     onChange: (snapshot) => {
       syncUpdateMenu?.();
       window?.view.webContents.send(updateChannels.changed, snapshot);
     },
   });
-  const shortcutMenu = createDesktopShortcutMenu({ updateItem: updates.menuItem() });
-  syncUpdateMenu = () => shortcutMenu.setUpdateItem(updates.menuItem());
-  const stopStartupUpdateCheck = updates.scheduleStartupCheck(
-    resolveStartupCheckDelayMs(app.isPackaged, process.env),
-  );
+  updates = desktopUpdates;
+  const shortcutMenu = createDesktopShortcutMenu({ updateItem: desktopUpdates.menuItem() });
+  syncUpdateMenu = () => shortcutMenu.setUpdateItem(desktopUpdates.menuItem());
+  const stopUpdateScheduler = desktopUpdates.startScheduler({
+    startupDelayMs: resolveStartupCheckDelayMs(app.isPackaged, process.env),
+  });
+  const onPowerResume = () => {
+    desktopUpdates.handleSystemResume();
+  };
+  powerMonitor.on("resume", onPowerResume);
   ipcMain.handle(updateChannels.state, (event) => {
     assertWorkbench(event);
-    return updates.state();
+    return desktopUpdates.state();
   });
   ipcMain.handle(updateChannels.check, (event) => {
     assertWorkbench(event);
-    return updates.check({ manual: true });
+    return desktopUpdates.check({ manual: true });
   });
   ipcMain.handle(updateChannels.download, (event) => {
     assertWorkbench(event);
-    return updates.download();
+    return desktopUpdates.download();
   });
   ipcMain.handle(updateChannels.install, (event) => {
     assertWorkbench(event);
-    return updates.install();
+    return desktopUpdates.install();
   });
   ipcMain.handle(updateChannels.setAutoDownload, (event, enabled: unknown) => {
     assertWorkbench(event);
-    return updates.setAutoDownload(enabled);
+    return desktopUpdates.setAutoDownload(enabled);
   });
   ipcMain.handle(updateChannels.dismissVersion, (event, version: unknown) => {
     assertWorkbench(event);
-    return updates.dismissVersion(version);
+    return desktopUpdates.dismissVersion(version);
   });
   ipcMain.handle(updateChannels.openReleaseNotes, (event) => {
     assertWorkbench(event);
-    return updates.openReleaseNotes();
+    return desktopUpdates.openReleaseNotes();
   });
   ipcMain.handle(updateChannels.openDownloadPage, (event) => {
     assertWorkbench(event);
-    return updates.openDownloadPage();
+    return desktopUpdates.openDownloadPage();
   });
   ipcMain.handle(shortcutChannels.snapshot, (event, raw: unknown) => {
     assertWorkbench(event);
@@ -769,7 +782,9 @@ async function start() {
   void refreshTray();
   app.once("will-quit", () => {
     stopPresence();
-    stopStartupUpdateCheck();
+    stopUpdateScheduler();
+    powerMonitor.off("resume", onPowerResume);
+    quitGuard.dispose();
   });
   // Do not open a window on login launch: only Companion runs in the background; open the workbench later from the Dock or tray.
   if (!launchedAtLogin(process.argv)) openWindow();

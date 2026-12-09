@@ -4,6 +4,8 @@ import { app, dialog, powerMonitor, type BrowserWindow } from "electron";
 // through before-quit. Prompt for confirmation when online (quitting stops Companion so phones
 // cannot reach this computer), then stop Companion before allowing quit. Skip confirmation on OS
 // shutdown, restart, or logout so we do not block the system; only stop Companion.
+// Explicit update restarts (`quitForUpdate`) skip confirmation, wait for Companion to stop,
+// release the single-instance lock, and hand off to the updater's `quitAndInstall`.
 
 /** Confirm before quitting while online. Returns whether to proceed. */
 async function confirmQuit(): Promise<boolean> {
@@ -23,10 +25,17 @@ export interface QuitGuardOptions {
   needsConfirmation(): boolean;
   /** Cleanup before allowing quit: gracefully stop Companion. */
   beforeExit(): Promise<void>;
+  /**
+   * Optional hook invoked during a normal (non-system-ending) quit after `beforeExit` finishes.
+   * Return `true` when the hook takes over quitting (for example, silent update install on exit).
+   */
+  beforeNormalQuit?(): boolean | Promise<boolean>;
 }
 
 export class QuitGuard {
   readonly #options: QuitGuardOptions;
+  readonly #onBeforeQuit: (event: Electron.Event) => void;
+  readonly #onShutdown: () => void;
   /** Cleanup completed; let the next before-quit proceed. */
   #ready = false;
   /** Prompt open or cleanup running: coalesce duplicate quit requests without stacking dialogs. */
@@ -36,15 +45,17 @@ export class QuitGuard {
 
   constructor(options: QuitGuardOptions) {
     this.#options = options;
-    app.on("before-quit", (event) => {
+    this.#onBeforeQuit = (event) => {
       if (this.#ready) return;
       event.preventDefault();
       void this.#quit();
-    });
+    };
     // macOS shutdown maps to NSWorkspaceWillPowerOff (including logout); Linux maps to logind shutdown notification.
-    powerMonitor.on("shutdown", () => {
+    this.#onShutdown = () => {
       this.#systemEnding = true;
-    });
+    };
+    app.on("before-quit", this.#onBeforeQuit);
+    powerMonitor.on("shutdown", this.#onShutdown);
   }
 
   /** Windows notifies shutdown/restart/logout via window session-end; register every new window. */
@@ -52,6 +63,38 @@ export class QuitGuard {
     window.on("session-end", () => {
       this.#systemEnding = true;
     });
+  }
+
+  /** Removes main-process listeners registered by this guard. */
+  dispose(): void {
+    app.off("before-quit", this.#onBeforeQuit);
+    powerMonitor.off("shutdown", this.#onShutdown);
+  }
+
+  /**
+   * Controlled restart path for explicit in-app update installation: skips the online quit
+   * confirmation dialog, awaits `beforeExit()` (`companion.stop()`), releases the single-instance
+   * lock so the relaunched version is not blocked, and invokes `install()`.
+   */
+  async quitForUpdate(install: () => void | Promise<void>): Promise<void> {
+    if (this.#pending || this.#ready) return;
+    this.#pending = true;
+    let lockReleased = false;
+    try {
+      await this.#options.beforeExit().catch((error: unknown) => console.error(error));
+      this.#ready = true;
+      app.releaseSingleInstanceLock();
+      lockReleased = true;
+      await install();
+    } catch (error: unknown) {
+      this.#ready = false;
+      if (lockReleased) {
+        app.requestSingleInstanceLock();
+      }
+      throw error;
+    } finally {
+      this.#pending = false;
+    }
   }
 
   async #quit() {
@@ -63,6 +106,15 @@ export class QuitGuard {
       // Still quit if cleanup fails: CompanionHost already force-kills Companion after its timeout.
       await this.#options.beforeExit().catch((error: unknown) => console.error(error));
       this.#ready = true;
+      if (!this.#systemEnding && this.#options.beforeNormalQuit) {
+        const handled = await Promise.resolve(this.#options.beforeNormalQuit()).catch(
+          (error: unknown) => {
+            console.error(error);
+            return false;
+          },
+        );
+        if (handled) return;
+      }
       app.quit();
     } finally {
       this.#pending = false;

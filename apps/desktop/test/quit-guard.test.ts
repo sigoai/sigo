@@ -1,0 +1,220 @@
+import { EventEmitter } from "node:events";
+
+import type { BrowserWindow } from "electron";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+const appEmitter = new EventEmitter();
+const powerEmitter = new EventEmitter();
+
+const quitMock = vi.fn();
+const releaseSingleInstanceLockMock = vi.fn();
+const requestSingleInstanceLockMock = vi.fn(() => true);
+const showMessageBoxMock = vi.fn(async (..._args: unknown[]) => ({
+  response: 0,
+  checkboxChecked: false,
+}));
+
+vi.mock("electron", () => ({
+  app: {
+    on: (event: string, listener: (...args: unknown[]) => void) => appEmitter.on(event, listener),
+    off: (event: string, listener: (...args: unknown[]) => void) => appEmitter.off(event, listener),
+    quit: (...args: unknown[]) => quitMock(...args),
+    releaseSingleInstanceLock: () => releaseSingleInstanceLockMock(),
+    requestSingleInstanceLock: () => requestSingleInstanceLockMock(),
+  },
+  dialog: {
+    showMessageBox: (...args: unknown[]) => showMessageBoxMock(...args),
+  },
+  powerMonitor: {
+    on: (event: string, listener: (...args: unknown[]) => void) => powerEmitter.on(event, listener),
+    off: (event: string, listener: (...args: unknown[]) => void) =>
+      powerEmitter.off(event, listener),
+  },
+}));
+
+import { QuitGuard } from "../src/quit-guard.ts";
+
+function emitBeforeQuit(): { defaultPrevented: boolean } {
+  const event = {
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+  };
+  appEmitter.emit("before-quit", event);
+  return event;
+}
+
+describe("QuitGuard", () => {
+  let guard: QuitGuard | undefined;
+
+  beforeEach(() => {
+    appEmitter.removeAllListeners();
+    powerEmitter.removeAllListeners();
+    quitMock.mockReset();
+    releaseSingleInstanceLockMock.mockReset();
+    requestSingleInstanceLockMock.mockReset().mockReturnValue(true);
+    showMessageBoxMock.mockReset().mockResolvedValue({ response: 0, checkboxChecked: false });
+  });
+
+  afterEach(() => {
+    guard?.dispose();
+    guard = undefined;
+  });
+
+  test("quitForUpdate skips online confirmation dialog, strictly awaits beforeExit, releases single-instance lock, and invokes install", async () => {
+    const order: string[] = [];
+    let finishStop!: () => void;
+    const stopDone = new Promise<void>((resolve) => {
+      finishStop = resolve;
+    });
+
+    guard = new QuitGuard({
+      needsConfirmation: () => true,
+      beforeExit: async () => {
+        order.push("companion-stop-start");
+        await stopDone;
+        order.push("companion-stop-end");
+      },
+      beforeNormalQuit: () => {
+        order.push("before-normal-quit");
+        return true;
+      },
+    });
+
+    releaseSingleInstanceLockMock.mockImplementation(() => {
+      order.push("release-lock");
+    });
+
+    const install = vi.fn(() => {
+      order.push("quit-and-install");
+      // Emulate electron-updater emitting before-quit during quitAndInstall.
+      const followUp = emitBeforeQuit();
+      expect(followUp.defaultPrevented).toBe(false);
+    });
+
+    const first = guard.quitForUpdate(install);
+    // Coalesce concurrent update-restart requests.
+    const duplicate = guard.quitForUpdate(install);
+
+    expect(showMessageBoxMock).not.toHaveBeenCalled();
+    expect(releaseSingleInstanceLockMock).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+
+    finishStop();
+    await Promise.all([first, duplicate]);
+
+    expect(showMessageBoxMock).not.toHaveBeenCalled();
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(quitMock).not.toHaveBeenCalled();
+    expect(order).toEqual([
+      "companion-stop-start",
+      "companion-stop-end",
+      "release-lock",
+      "quit-and-install",
+    ]);
+  });
+
+  test("quitForUpdate recovers guard state and re-acquires single-instance lock if install throws", async () => {
+    guard = new QuitGuard({
+      needsConfirmation: () => true,
+      beforeExit: async () => undefined,
+    });
+
+    await expect(
+      guard.quitForUpdate(() => {
+        throw new Error("installer failed");
+      }),
+    ).rejects.toThrow("installer failed");
+
+    expect(releaseSingleInstanceLockMock).toHaveBeenCalledTimes(1);
+    expect(requestSingleInstanceLockMock).toHaveBeenCalledTimes(1);
+
+    // Subsequent before-quit must still be intercepted by the guard (not left stuck in #ready).
+    showMessageBoxMock.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
+    const event = emitBeforeQuit();
+    expect(event.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(showMessageBoxMock).toHaveBeenCalledTimes(1));
+    expect(quitMock).not.toHaveBeenCalled();
+  });
+
+  test("normal quit runs confirmation and beforeExit, then delegates to beforeNormalQuit silent install without plain app.quit when handled", async () => {
+    const order: string[] = [];
+    const beforeNormalQuit = vi.fn(() => {
+      order.push("silent-install");
+      return true;
+    });
+
+    guard = new QuitGuard({
+      needsConfirmation: () => true,
+      beforeExit: async () => {
+        order.push("companion-stop");
+      },
+      beforeNormalQuit,
+    });
+
+    showMessageBoxMock.mockImplementationOnce(async () => {
+      order.push("confirm-dialog");
+      return { response: 0, checkboxChecked: false };
+    });
+
+    const event = emitBeforeQuit();
+    expect(event.defaultPrevented).toBe(true);
+
+    await vi.waitFor(() => expect(beforeNormalQuit).toHaveBeenCalledTimes(1));
+    expect(order).toEqual(["confirm-dialog", "companion-stop", "silent-install"]);
+    expect(quitMock).not.toHaveBeenCalled();
+  });
+
+  test("normal quit falls back to app.quit when beforeNormalQuit returns false or user has no pending update", async () => {
+    const beforeNormalQuit = vi.fn(() => false);
+    guard = new QuitGuard({
+      needsConfirmation: () => false,
+      beforeExit: async () => undefined,
+      beforeNormalQuit,
+    });
+
+    emitBeforeQuit();
+    await vi.waitFor(() => expect(quitMock).toHaveBeenCalledTimes(1));
+    expect(beforeNormalQuit).toHaveBeenCalledTimes(1);
+    expect(showMessageBoxMock).not.toHaveBeenCalled();
+  });
+
+  test("OS shutdown (powerMonitor shutdown) skips confirmation and skips silent update install", async () => {
+    const beforeNormalQuit = vi.fn(() => true);
+    const beforeExit = vi.fn(async () => undefined);
+    guard = new QuitGuard({
+      needsConfirmation: () => true,
+      beforeExit,
+      beforeNormalQuit,
+    });
+
+    powerEmitter.emit("shutdown");
+    emitBeforeQuit();
+
+    await vi.waitFor(() => expect(quitMock).toHaveBeenCalledTimes(1));
+    expect(showMessageBoxMock).not.toHaveBeenCalled();
+    expect(beforeExit).toHaveBeenCalledTimes(1);
+    expect(beforeNormalQuit).not.toHaveBeenCalled();
+  });
+
+  test("Windows session-end skips confirmation and skips silent update install", async () => {
+    const beforeNormalQuit = vi.fn(() => true);
+    const beforeExit = vi.fn(async () => undefined);
+    guard = new QuitGuard({
+      needsConfirmation: () => true,
+      beforeExit,
+      beforeNormalQuit,
+    });
+
+    const fakeWindow = new EventEmitter();
+    guard.watch(fakeWindow as unknown as BrowserWindow);
+    fakeWindow.emit("session-end");
+    emitBeforeQuit();
+
+    await vi.waitFor(() => expect(quitMock).toHaveBeenCalledTimes(1));
+    expect(showMessageBoxMock).not.toHaveBeenCalled();
+    expect(beforeExit).toHaveBeenCalledTimes(1);
+    expect(beforeNormalQuit).not.toHaveBeenCalled();
+  });
+});

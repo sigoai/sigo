@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
   compareSemver,
@@ -15,10 +15,14 @@ import {
   type UpdateManifest,
 } from "../src/update-manifest.ts";
 import { UPDATE_PREFERENCES_FILENAME } from "../src/update-preferences.ts";
+import type { NativeUpdaterAdapter } from "../src/updater-adapter.ts";
 import {
   buildUpdateMenuItem,
+  DEFAULT_STARTUP_CHECK_DELAY_MS,
   DESKTOP_UPDATE_MENU_ITEM_ID,
   DesktopUpdates,
+  PERIODIC_CHECK_INTERVAL_MS,
+  RESUME_CHECK_MIN_INTERVAL_MS,
   resolveAppVersion,
   type DesktopUpdateSnapshot,
 } from "../src/updates.ts";
@@ -505,5 +509,353 @@ describe("DesktopUpdates controller", () => {
     );
     expect(downloadedItem.label).toBe("Restart to Update (v0.2.0)...");
     expect(downloadedItem.enabled).toBe(true);
+
+    // When available_manual has canAutoUpdate=true (autoDownload turned off), menu click triggers in-app download.
+    const autoCapableManual = buildUpdateMenuItem(
+      { ...base, status: "available_manual", targetVersion: "0.2.0", canAutoUpdate: true },
+      actions,
+    );
+    autoCapableManual.click?.({} as never, undefined, {});
+    // When canAutoUpdate=false (Windows / Linux non-AppImage), menu click opens GitHub Releases download page.
+    const manualOnly = buildUpdateMenuItem(
+      { ...base, status: "available_manual", targetVersion: "0.2.0", canAutoUpdate: false },
+      actions,
+    );
+    manualOnly.click?.({} as never, undefined, {});
+    expect(calls).toEqual(["download", "openDownloadPage"]);
+  });
+
+  test("auto-downloads on macOS and Linux AppImage when autoDownload is enabled, syncing progress and downloaded state", async () => {
+    const snapshots: DesktopUpdateSnapshot[] = [];
+    const menuLabels: (string | undefined)[] = [];
+    let emitProgress!: (progress: {
+      percent: number;
+      transferredBytes: number;
+      totalBytes: number;
+    }) => void;
+    let finishDownload!: () => void;
+
+    const adapter: NativeUpdaterAdapter = {
+      download: vi.fn(
+        (feedUrl, options) =>
+          new Promise<void>((resolve) => {
+            expect(feedUrl.href).toBe("https://updates.sigo.sh/releases/v0.2.0/");
+            emitProgress = (progress) => options?.onProgress?.(progress);
+            finishDownload = resolve;
+          }),
+      ),
+      quitAndInstall: vi.fn(),
+    };
+
+    const controller = new DesktopUpdates({
+      userData: root,
+      appVersion: "0.1.0",
+      isPackaged: true,
+      env: { APPIMAGE: "/opt/Sigo.AppImage" },
+      platform: "linux",
+      arch: "x64",
+      adapter,
+      openExternal: async () => undefined,
+      fetchManifest: async () => ({
+        status: 200,
+        bodyText: JSON.stringify(makeManifest({ version: "0.2.0" })),
+      }),
+      onChange: (snap) => {
+        snapshots.push(snap);
+        menuLabels.push(controller.menuItem().label);
+      },
+    });
+
+    const afterCheck = await controller.check({ manual: false });
+    expect(afterCheck.status).toBe("downloading");
+    expect(afterCheck.targetVersion).toBe("0.2.0");
+    expect(afterCheck.progress).toEqual({ percent: 0, transferredBytes: 0, totalBytes: 0 });
+    expect(adapter.download).toHaveBeenCalledTimes(1);
+
+    emitProgress({ percent: 42.4, transferredBytes: 4240, totalBytes: 10000 });
+    expect(controller.state().progress).toEqual({
+      percent: 42.4,
+      transferredBytes: 4240,
+      totalBytes: 10000,
+    });
+    expect(controller.menuItem().label).toBe("Downloading Update (42%)...");
+
+    finishDownload();
+    await vi.waitFor(() => expect(controller.state().status).toBe("downloaded"));
+    expect(controller.hasDownloadedUpdate()).toBe(true);
+    expect(controller.state().progress).toBeUndefined();
+    expect(controller.menuItem().label).toBe("Restart to Update (v0.2.0)...");
+    expect(snapshots.map((item) => item.status)).toContain("downloading");
+    expect(menuLabels).toContain("Downloading Update (42%)...");
+    expect(menuLabels.at(-1)).toBe("Restart to Update (v0.2.0)...");
+  });
+
+  test("never invokes adapter on Linux non-AppImage or Windows manual mode even when autoDownload is true", async () => {
+    const adapter: NativeUpdaterAdapter = {
+      download: vi.fn(async () => undefined),
+      quitAndInstall: vi.fn(),
+    };
+    const fetchManifest = async () => ({
+      status: 200,
+      bodyText: JSON.stringify(makeManifest({ version: "0.2.0" })),
+    });
+
+    const linuxNoAppImage = new DesktopUpdates({
+      userData: root,
+      appVersion: "0.1.0",
+      isPackaged: true,
+      env: {},
+      platform: "linux",
+      arch: "x64",
+      adapter,
+      openExternal: async () => undefined,
+      fetchManifest,
+    });
+    const linuxSnap = await linuxNoAppImage.check({ manual: true });
+    expect(linuxSnap.status).toBe("available_manual");
+    expect(linuxSnap.canAutoUpdate).toBe(false);
+    await linuxNoAppImage.download();
+    expect(adapter.download).not.toHaveBeenCalled();
+
+    const windows = new DesktopUpdates({
+      userData: root,
+      appVersion: "0.1.0",
+      isPackaged: true,
+      env: {},
+      platform: "win32",
+      arch: "x64",
+      adapter,
+      openExternal: async () => undefined,
+      fetchManifest,
+    });
+    const winSnap = await windows.check({ manual: true });
+    expect(winSnap.status).toBe("available_manual");
+    expect(winSnap.canAutoUpdate).toBe(false);
+    await windows.download();
+    expect(adapter.download).not.toHaveBeenCalled();
+  });
+
+  test("autoDownload=false skips background download and allows explicit manual download with redacted errors", async () => {
+    let failDownload = true;
+    const adapter: NativeUpdaterAdapter = {
+      download: vi.fn(async (_feedUrl, options) => {
+        if (failDownload) {
+          throw new Error("ETIMEDOUT internal mirror host 10.0.0.5");
+        }
+        options?.onProgress?.({ percent: 65, transferredBytes: 650, totalBytes: 1000 });
+      }),
+      quitAndInstall: vi.fn(),
+    };
+
+    const controller = new DesktopUpdates({
+      userData: root,
+      appVersion: "0.1.0",
+      isPackaged: true,
+      env: {},
+      platform: "darwin",
+      arch: "arm64",
+      adapter,
+      openExternal: async () => undefined,
+      onError: () => undefined,
+      fetchManifest: async () => ({
+        status: 200,
+        bodyText: JSON.stringify(makeManifest({ version: "0.2.0" })),
+      }),
+    });
+
+    controller.setAutoDownload(false);
+    const checked = await controller.check({ manual: true });
+    expect(checked.status).toBe("available_manual");
+    expect(checked.canAutoUpdate).toBe(true);
+    expect(adapter.download).not.toHaveBeenCalled();
+
+    // Manual download failure surfaces concise redacted error.
+    const failed = await controller.download();
+    expect(failed.status).toBe("error");
+    expect(failed.errorMessage).toBe("Could not download the update. Please try again.");
+    expect(failed.errorMessage).not.toContain("10.0.0.5");
+    expect(failed.errorMessage).not.toContain("ETIMEDOUT");
+
+    // Retrying manual download succeeds and reaches downloaded state.
+    failDownload = false;
+    const succeeded = await controller.download();
+    expect(succeeded.status).toBe("downloaded");
+    expect(succeeded.targetVersion).toBe("0.2.0");
+    expect(succeeded.errorMessage).toBeUndefined();
+  });
+
+  test("keeps background auto-download failures silent and falls back to available_manual", async () => {
+    const errors: string[] = [];
+    const adapter: NativeUpdaterAdapter = {
+      download: vi.fn(async () => {
+        throw new Error("network reset 10.0.0.8");
+      }),
+      quitAndInstall: vi.fn(),
+    };
+
+    const controller = new DesktopUpdates({
+      userData: root,
+      appVersion: "0.1.0",
+      isPackaged: true,
+      env: {},
+      platform: "darwin",
+      arch: "arm64",
+      adapter,
+      openExternal: async () => undefined,
+      onError: (msg) => errors.push(msg),
+      fetchManifest: async () => ({
+        status: 200,
+        bodyText: JSON.stringify(makeManifest({ version: "0.2.0" })),
+      }),
+    });
+
+    await controller.check({ manual: false });
+    await vi.waitFor(() => expect(controller.state().status).toBe("available_manual"));
+    expect(controller.state().errorMessage).toBeUndefined();
+    expect(controller.state().canAutoUpdate).toBe(true);
+    expect(controller.state().targetVersion).toBe("0.2.0");
+    expect(errors.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test("schedules startup check (12s), 4h periodic polling, and 1h-throttled system resume checks", async () => {
+    vi.useFakeTimers();
+    try {
+      let nowMs = 1_700_000_000_000;
+      let fetchCalls = 0;
+      const controller = new DesktopUpdates({
+        userData: root,
+        appVersion: "0.2.0",
+        isPackaged: true,
+        env: {},
+        platform: "darwin",
+        arch: "arm64",
+        openExternal: async () => undefined,
+        now: () => nowMs,
+        fetchManifest: async () => {
+          fetchCalls += 1;
+          return { status: 200, bodyText: JSON.stringify(makeManifest({ version: "0.2.0" })) };
+        },
+      });
+
+      expect(DEFAULT_STARTUP_CHECK_DELAY_MS).toBeGreaterThanOrEqual(10_000);
+      expect(DEFAULT_STARTUP_CHECK_DELAY_MS).toBeLessThanOrEqual(15_000);
+      expect(PERIODIC_CHECK_INTERVAL_MS).toBe(4 * 60 * 60 * 1000);
+      expect(RESUME_CHECK_MIN_INTERVAL_MS).toBe(60 * 60 * 1000);
+
+      const stop = controller.startScheduler();
+
+      // Before startup delay elapses, no check has run.
+      await vi.advanceTimersByTimeAsync(DEFAULT_STARTUP_CHECK_DELAY_MS - 1);
+      expect(fetchCalls).toBe(0);
+
+      // Startup check fires at 12s.
+      nowMs += DEFAULT_STARTUP_CHECK_DELAY_MS;
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchCalls).toBe(1);
+
+      // Resume within 1 hour is throttled.
+      nowMs += RESUME_CHECK_MIN_INTERVAL_MS - 1;
+      expect(controller.handleSystemResume()).toBe(false);
+      expect(fetchCalls).toBe(1);
+
+      // Resume after >= 1 hour triggers a background check.
+      nowMs += 1;
+      expect(controller.handleSystemResume()).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchCalls).toBe(2);
+
+      // 4-hour periodic poll fires another check.
+      nowMs += PERIODIC_CHECK_INTERVAL_MS;
+      await vi.advanceTimersByTimeAsync(PERIODIC_CHECK_INTERVAL_MS);
+      expect(fetchCalls).toBe(3);
+
+      // Disposing scheduler cancels further periodic polls.
+      stop();
+      nowMs += PERIODIC_CHECK_INTERVAL_MS;
+      await vi.advanceTimersByTimeAsync(PERIODIC_CHECK_INTERVAL_MS);
+      expect(fetchCalls).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("coordinates explicit install restart, normal-quit silent install, error recovery, and paused rollout cancellation", async () => {
+    let manifest = makeManifest({ version: "0.2.0" });
+    let failQuitForUpdate = true;
+    const quitForUpdate = vi.fn(async (runInstall: () => void | Promise<void>) => {
+      if (failQuitForUpdate) throw new Error("restart failed");
+      await runInstall();
+    });
+    const adapter: NativeUpdaterAdapter = {
+      download: vi.fn(async () => undefined),
+      quitAndInstall: vi.fn(),
+    };
+
+    const controller = new DesktopUpdates({
+      userData: root,
+      appVersion: "0.1.0",
+      isPackaged: true,
+      env: {},
+      platform: "darwin",
+      arch: "arm64",
+      adapter,
+      quitForUpdate,
+      openExternal: async () => undefined,
+      onError: () => undefined,
+      fetchManifest: async () => ({ status: 200, bodyText: JSON.stringify(manifest) }),
+    });
+
+    expect(controller.hasDownloadedUpdate()).toBe(false);
+    expect(controller.applyDownloadedUpdateOnQuit()).toBe(false);
+
+    await controller.check({ manual: false });
+    await vi.waitFor(() => expect(controller.state().status).toBe("downloaded"));
+    expect(controller.hasDownloadedUpdate()).toBe(true);
+
+    // Failed quitForUpdate restores downloaded state cleanly.
+    await controller.install();
+    expect(controller.state().status).toBe("downloaded");
+    expect(adapter.quitAndInstall).not.toHaveBeenCalled();
+
+    // Successful explicit install transitions to installing and calls quitAndInstall(false, true).
+    failQuitForUpdate = false;
+    await controller.install();
+    expect(controller.state().status).toBe("installing");
+    expect(adapter.quitAndInstall).toHaveBeenCalledWith({
+      isSilent: false,
+      isForceRunAfter: true,
+    });
+
+    // Separate controller verifies normal-quit silent install (isSilent=true, isForceRunAfter=false)
+    // and emergency pause clearing downloaded state.
+    const quitAdapter: NativeUpdaterAdapter = {
+      download: vi.fn(async () => undefined),
+      quitAndInstall: vi.fn(),
+    };
+    const forQuit = new DesktopUpdates({
+      userData: root,
+      appVersion: "0.1.0",
+      isPackaged: true,
+      env: {},
+      platform: "darwin",
+      arch: "arm64",
+      adapter: quitAdapter,
+      openExternal: async () => undefined,
+      fetchManifest: async () => ({ status: 200, bodyText: JSON.stringify(manifest) }),
+    });
+    await forQuit.check({ manual: false });
+    await vi.waitFor(() => expect(forQuit.state().status).toBe("downloaded"));
+    expect(forQuit.applyDownloadedUpdateOnQuit()).toBe(true);
+    expect(quitAdapter.quitAndInstall).toHaveBeenCalledWith({
+      isSilent: true,
+      isForceRunAfter: false,
+    });
+
+    // If manifest becomes paused, downloaded update is cleared so it is not applied on quit.
+    manifest = makeManifest({ version: "0.2.0", paused: true });
+    const afterPause = await forQuit.check({ manual: false });
+    expect(afterPause.status).toBe("up_to_date");
+    expect(forQuit.hasDownloadedUpdate()).toBe(false);
+    expect(forQuit.applyDownloadedUpdateOnQuit()).toBe(false);
   });
 });

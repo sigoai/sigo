@@ -2,20 +2,23 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
-import { launchDesktop } from "./desktop-fixture.ts";
+import { launchDesktop, quitDialogs } from "./desktop-fixture.ts";
 
-// Desktop in-app auto-update tracer bullet (SIGO-542, ADR-0049): verifies anonymous manifest fetch
+// Desktop in-app auto-update E2E (SIGO-542 + SIGO-545, ADR-0049): verifies anonymous manifest fetch
 // over local mock HTTP, silent background failures vs. redacted manual errors, Settings General UI,
-// Sigo menu item synchronization across shortcut rebuilds, 0600 preference persistence in userData,
-// and redacted IPC validation errors.
+// Sigo menu item synchronization across shortcut rebuilds, 0600 preference persistence across
+// restart, redacted IPC validation errors, and auto/manual download -> restart state transitions.
 
 const workbench = "sigo-local://workbench/";
 const releaseUrl = "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0";
+const desktopEntryUrl = new URL("../../apps/desktop/package.json", import.meta.url);
+const desktopPkgPath = fileURLToPath(desktopEntryUrl);
 
-function manifestBody(version = "0.2.0") {
+function manifestBody(version = "0.2.0", mode: "auto" | "manual" = "auto") {
   const url = `https://github.com/sigoai/sigo/releases/tag/desktop-v${version}`;
   return JSON.stringify({
     schemaVersion: 1,
@@ -26,13 +29,86 @@ function manifestBody(version = "0.2.0") {
     releaseNotesUrl: url,
     feedPath: `releases/v${version}/`,
     platforms: {
-      "darwin-arm64": { mode: "auto", downloadUrl: url },
-      "darwin-x64": { mode: "auto", downloadUrl: url },
-      "linux-x64": { mode: "auto", downloadUrl: url },
-      "linux-arm64": { mode: "auto", downloadUrl: url },
+      "darwin-arm64": { mode, downloadUrl: url },
+      "darwin-x64": { mode, downloadUrl: url },
+      "linux-x64": { mode, downloadUrl: url },
+      "linux-arm64": { mode, downloadUrl: url },
       "win32-x64": { mode: "manual", downloadUrl: url },
     },
   });
+}
+
+/**
+ * Installs a controllable mock on the `electron-updater` singleton loaded by `@sigo/desktop` so
+ * unpackaged Desktop E2E can drive real `createElectronUpdaterAdapter()` -> `DesktopUpdates` ->
+ * `QuitGuard` -> IPC -> Settings UI and Sigo menu transitions without touching production code.
+ */
+async function installUpdaterHarness(electron: ElectronApplication) {
+  await electron.evaluate(({ app: electronApp }, pkgPath) => {
+    const { createRequire } = process.getBuiltinModule("node:module");
+    const desktopRequire = createRequire(pkgPath);
+    const updaterMod = desktopRequire("electron-updater") as {
+      autoUpdater: {
+        autoDownload: boolean;
+        autoInstallOnAppQuit: boolean;
+        autoRunAppAfterInstall: boolean;
+        setFeedURL: (options: unknown) => void;
+        checkForUpdates: () => Promise<unknown>;
+        downloadUpdate: () => Promise<string[]>;
+        quitAndInstall: (isSilent?: boolean, isForceRunAfter?: boolean) => void;
+        emit: (event: string, ...args: unknown[]) => boolean;
+      };
+    };
+    const updater = updaterMod.autoUpdater;
+    const state = {
+      feedCalls: [] as unknown[],
+      downloadCalls: 0,
+      installCalls: [] as {
+        isSilent: boolean | undefined;
+        isForceRunAfter: boolean | undefined;
+        autoRunAppAfterInstall: boolean;
+      }[],
+      lockReleased: 0,
+      finishDownload: null as (() => void) | null,
+      progressPercent: 45,
+    };
+
+    const originalReleaseLock = electronApp.releaseSingleInstanceLock.bind(electronApp);
+    electronApp.releaseSingleInstanceLock = () => {
+      state.lockReleased += 1;
+      originalReleaseLock();
+    };
+
+    updater.setFeedURL = (options: unknown) => {
+      state.feedCalls.push(options);
+    };
+    updater.checkForUpdates = async () => ({ isUpdateAvailable: true });
+    updater.downloadUpdate = () =>
+      new Promise<string[]>((resolve) => {
+        state.downloadCalls += 1;
+        updater.emit("download-progress", {
+          percent: state.progressPercent,
+          transferred: state.progressPercent * 100,
+          total: 10_000,
+        });
+        state.finishDownload = () => {
+          updater.emit("update-downloaded", { version: "0.2.0" });
+          resolve(["/tmp/Sigo-0.2.0.zip"]);
+        };
+      });
+    updater.quitAndInstall = (isSilent?: boolean, isForceRunAfter?: boolean) => {
+      state.installCalls.push({
+        isSilent,
+        isForceRunAfter,
+        autoRunAppAfterInstall: updater.autoRunAppAfterInstall,
+      });
+      if (isSilent) {
+        electronApp.quit();
+      }
+    };
+
+    Reflect.set(globalThis, "__sigoUpdaterHarness", state);
+  }, desktopPkgPath);
 }
 
 let root: string | undefined;
@@ -69,7 +145,7 @@ async function startMockUpdateServer(
   return { origin: `http://127.0.0.1:${port}`, requests };
 }
 
-test("Desktop updates handle silent background failure, manual error, manifest fetch, menu sync, 0600 prefs, and redacted IPC validation @desktop", async () => {
+test("Desktop updates handle silent background failure, manual error, manual download link, menu sync, 0600 prefs persistence across restart, and redacted IPC validation @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires a graphical session able to run Electron.",
@@ -82,7 +158,7 @@ test("Desktop updates handle silent background failure, manual error, manifest f
     if (mode === "error") {
       return { status: 500, body: JSON.stringify({ error: "internal_secret_backend_failure" }) };
     }
-    return { status: 200, body: manifestBody("0.2.0") };
+    return { status: 200, body: manifestBody("0.2.0", "manual") };
   });
 
   app = await launchDesktop(root, undefined, {
@@ -138,7 +214,7 @@ test("Desktop updates handle silent background failure, manual error, manifest f
   );
   await expect(updates.getByRole("alert")).not.toContainText("internal_secret_backend_failure");
 
-  // Switch server to serve a valid 0.2.0 manifest and check again.
+  // Switch server to serve a valid manual-mode 0.2.0 manifest and check again.
   mode = "available";
   await updates.getByRole("button", { name: "Check for updates" }).click();
   await expect(updates.getByText("Version 0.2.0 available")).toBeVisible();
@@ -190,7 +266,7 @@ test("Desktop updates handle silent background failure, manual error, manifest f
     .poll(() => electron.evaluate(() => Reflect.get(globalThis, "openedUrls") as string[]))
     .toEqual([releaseUrl, releaseUrl, releaseUrl]);
 
-  // Toggle Automatically download updates and confirm 0600 persistence in userData (not SIGO_STATE_DIR).
+  // Toggle Automatically download updates OFF and confirm 0600 persistence in userData (not SIGO_STATE_DIR).
   const autoSwitch = updates.getByRole("switch", { name: "Automatically download updates" });
   await expect(autoSwitch).toBeChecked();
   await autoSwitch.click();
@@ -225,6 +301,159 @@ test("Desktop updates handle silent background failure, manual error, manifest f
   );
   expect(invalidDismiss).toContain("Invalid update version.");
   expect(invalidDismiss).not.toMatch(/expected|invalid_string|invalid_format|ZodError/);
+
+  // Restart Electron against the same userData directory and verify autoDownload=false persists.
+  await app.close();
+  app = await launchDesktop(root, undefined, {
+    env: {
+      SIGO_UPDATES_URL: mock.origin,
+      SIGO_TEST_APP_VERSION: "0.1.0",
+      SIGO_TEST_UPDATE_STARTUP_DELAY_MS: "60000",
+    },
+  });
+  const restartedWindow = await app.firstWindow({ timeout: 15_000 });
+  await restartedWindow.goto(`${workbench}?settings=general`);
+  const restartedUpdates = restartedWindow.getByRole("region", { name: "Updates" });
+  await expect(
+    restartedUpdates.getByRole("switch", { name: "Automatically download updates" }),
+  ).not.toBeChecked();
+});
+
+test("Desktop auto-updates transition through downloading progress, downloaded, Restart to update, and honor autoDownload=false across restart @desktop", async () => {
+  test.skip(
+    process.env.SIGO_TEST_DESKTOP !== "1",
+    "Requires a graphical session able to run Electron.",
+  );
+  test.skip(
+    process.platform === "win32",
+    "Windows remains manual mode until Authenticode signing is configured.",
+  );
+  test.setTimeout(90_000);
+  root = mkdtempSync("/tmp/hbdu-auto-");
+
+  const mock = await startMockUpdateServer(() => ({
+    status: 200,
+    body: manifestBody("0.2.0", "auto"),
+  }));
+
+  const env: Record<string, string> = {
+    SIGO_UPDATES_URL: mock.origin,
+    SIGO_TEST_APP_VERSION: "0.1.0",
+    SIGO_TEST_UPDATE_STARTUP_DELAY_MS: "60000",
+    ...(process.platform === "linux" && { APPIMAGE: "/tmp/Sigo-0.1.0.AppImage" }),
+  };
+
+  // Launch 1 (autoDownload=true by default): checking immediately triggers background download.
+  app = await launchDesktop(root, undefined, { env });
+  await installUpdaterHarness(app);
+  const window = await app.firstWindow({ timeout: 15_000 });
+  await window.goto(`${workbench}?settings=general`);
+
+  const updates = window.getByRole("region", { name: "Updates" });
+  await updates.getByRole("button", { name: "Check for updates" }).click();
+
+  await expect(updates.getByText("Downloading update (45%)...")).toBeVisible();
+  await expect(
+    updates.getByRole("progressbar", { name: "Update download progress" }),
+  ).toHaveAttribute("aria-valuenow", "45");
+  await expect
+    .poll(() =>
+      app!.evaluate(({ Menu }) => {
+        const item = Menu.getApplicationMenu()?.getMenuItemById("desktop-update-action");
+        return { label: item?.label, enabled: item?.enabled };
+      }),
+    )
+    .toEqual({ label: "Downloading Update (45%)...", enabled: false });
+
+  // Finish the download and verify Settings + Sigo menu transition to downloaded.
+  await app.evaluate(() => {
+    const harness = Reflect.get(globalThis, "__sigoUpdaterHarness") as {
+      finishDownload: (() => void) | null;
+    };
+    harness.finishDownload?.();
+  });
+
+  await expect(updates.getByRole("button", { name: "Restart to update" })).toBeVisible();
+  await expect
+    .poll(() =>
+      app!.evaluate(({ Menu }) => {
+        const item = Menu.getApplicationMenu()?.getMenuItemById("desktop-update-action");
+        return { label: item?.label, enabled: item?.enabled };
+      }),
+    )
+    .toEqual({ label: "Restart to Update (v0.2.0)...", enabled: true });
+
+  // Turn Automatically download updates OFF, restart Electron, and verify manual-trigger flow.
+  const autoSwitch = updates.getByRole("switch", { name: "Automatically download updates" });
+  await autoSwitch.click();
+  await expect(autoSwitch).not.toBeChecked();
+
+  await app.close();
+  app = await launchDesktop(root, undefined, { env });
+  await installUpdaterHarness(app);
+  await app.evaluate(() => {
+    const harness = Reflect.get(globalThis, "__sigoUpdaterHarness") as { progressPercent: number };
+    harness.progressPercent = 72;
+  });
+
+  const secondWindow = await app.firstWindow({ timeout: 15_000 });
+  await secondWindow.goto(`${workbench}?settings=general`);
+  const secondUpdates = secondWindow.getByRole("region", { name: "Updates" });
+  await expect(
+    secondUpdates.getByRole("switch", { name: "Automatically download updates" }),
+  ).not.toBeChecked();
+
+  // Manual check with autoDownload=false stops in available_manual without calling downloadUpdate.
+  await secondUpdates.getByRole("button", { name: "Check for updates" }).click();
+  await expect(secondUpdates.getByText("Version 0.2.0 available")).toBeVisible();
+  await expect(secondUpdates.getByRole("button", { name: "Download update" })).toBeVisible();
+  const callsBeforeClick = await app.evaluate(
+    () =>
+      (Reflect.get(globalThis, "__sigoUpdaterHarness") as { downloadCalls: number }).downloadCalls,
+  );
+  expect(callsBeforeClick).toBe(0);
+
+  // Clicking Download update starts in-app download, syncs progress, then finishes to downloaded.
+  await secondUpdates.getByRole("button", { name: "Download update" }).click();
+  await expect(secondUpdates.getByText("Downloading update (72%)...")).toBeVisible();
+  await app.evaluate(() => {
+    const harness = Reflect.get(globalThis, "__sigoUpdaterHarness") as {
+      finishDownload: (() => void) | null;
+    };
+    harness.finishDownload?.();
+  });
+
+  // Clicking Restart to update skips quit confirmation, releases single-instance lock, and invokes quitAndInstall(false, true).
+  await secondUpdates.getByRole("button", { name: "Restart to update" }).click();
+  await expect(secondUpdates.getByText("Restarting to update...")).toBeVisible();
+  await expect
+    .poll(() =>
+      app!.evaluate(() => {
+        const harness = Reflect.get(globalThis, "__sigoUpdaterHarness") as {
+          lockReleased: number;
+          installCalls: {
+            isSilent: boolean | undefined;
+            isForceRunAfter: boolean | undefined;
+            autoRunAppAfterInstall: boolean;
+          }[];
+        };
+        return {
+          lockReleased: harness.lockReleased,
+          installCalls: harness.installCalls,
+        };
+      }),
+    )
+    .toEqual({
+      lockReleased: 1,
+      installCalls: [
+        {
+          isSilent: false,
+          isForceRunAfter: true,
+          autoRunAppAfterInstall: true,
+        },
+      ],
+    });
+  expect(await quitDialogs(app)).toHaveLength(0);
 });
 
 test("SIGO_DISABLE_AUTO_UPDATE=1 disables update checks and makes zero network requests @desktop", async () => {
@@ -237,7 +466,7 @@ test("SIGO_DISABLE_AUTO_UPDATE=1 disables update checks and makes zero network r
 
   const mock = await startMockUpdateServer(() => ({
     status: 200,
-    body: manifestBody("0.2.0"),
+    body: manifestBody("0.2.0", "auto"),
   }));
 
   app = await launchDesktop(root, undefined, {

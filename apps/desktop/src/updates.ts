@@ -24,6 +24,7 @@ import {
   writeUpdatePreferences,
   type UpdatePreferences,
 } from "./update-preferences.ts";
+import type { NativeUpdaterAdapter, NativeUpdaterProgress } from "./updater-adapter.ts";
 
 /** Stable application menu item ID for the dynamic update action right below "About Sigo". */
 export const DESKTOP_UPDATE_MENU_ITEM_ID = "desktop-update-action";
@@ -83,8 +84,14 @@ export type DesktopUpdateSnapshot = z.infer<typeof desktopUpdateSnapshotSchema>;
 
 const MANIFEST_TIMEOUT_MS = 15_000;
 const MAX_MANIFEST_BYTES = 64 * 1024;
-const DEFAULT_STARTUP_CHECK_DELAY_MS = 12_000;
+/** Delay before the first background startup update check (10-15s window per ADR-0049). */
+export const DEFAULT_STARTUP_CHECK_DELAY_MS = 12_000;
+/** Periodic background update polling interval (4 hours). */
+export const PERIODIC_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+/** Minimum elapsed time since the last completed check before system resume triggers a catch-up check (1 hour). */
+export const RESUME_CHECK_MIN_INTERVAL_MS = 60 * 60 * 1000;
 const GENERIC_CHECK_ERROR = "Could not check for updates. Please try again.";
+const GENERIC_DOWNLOAD_ERROR = "Could not download the update. Please try again.";
 
 export interface ManifestFetchResult {
   readonly status: number;
@@ -100,6 +107,11 @@ export interface UpdateMenuActions {
   openDownloadPage(): void;
 }
 
+export interface UpdateSchedulerOptions {
+  readonly startupDelayMs?: number;
+  readonly pollIntervalMs?: number;
+}
+
 export interface DesktopUpdatesOptions {
   readonly userData: string;
   readonly appVersion: string;
@@ -107,6 +119,8 @@ export interface DesktopUpdatesOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly arch?: string;
+  readonly adapter?: NativeUpdaterAdapter;
+  readonly quitForUpdate?: (install: () => void | Promise<void>) => Promise<void>;
   readonly openExternal: (url: string) => Promise<void>;
   readonly onChange?: (snapshot: DesktopUpdateSnapshot) => void;
   readonly onError?: (message: string, cause?: unknown) => void;
@@ -250,7 +264,7 @@ export function buildUpdateMenuItem(
           ? `Download Update (v${snapshot.targetVersion})...`
           : "Download Update...",
         enabled: true,
-        click: () => actions.openDownloadPage(),
+        click: () => (snapshot.canAutoUpdate ? actions.download() : actions.openDownloadPage()),
       };
     case "downloading": {
       const percent = Math.round(snapshot.progress?.percent ?? 0);
@@ -303,6 +317,8 @@ export class DesktopUpdates {
   readonly #origin: URL | undefined;
   readonly #platformKey: UpdatePlatformKey | undefined;
   readonly #runtimeCanAutoUpdate: boolean;
+  readonly #adapter: NativeUpdaterAdapter | undefined;
+  readonly #quitForUpdate: ((install: () => void | Promise<void>) => Promise<void>) | undefined;
   readonly #openExternal: (url: string) => Promise<void>;
   readonly #onChange: ((snapshot: DesktopUpdateSnapshot) => void) | undefined;
   readonly #onError: (message: string, cause?: unknown) => void;
@@ -312,8 +328,12 @@ export class DesktopUpdates {
   #preferences: UpdatePreferences;
   #snapshot: DesktopUpdateSnapshot;
   #resolvedFeedUrl: URL | undefined;
+  #downloadedVersion: string | undefined;
+  #lastCompletedCheckAt: number | undefined;
   #inFlightCheck: Promise<DesktopUpdateSnapshot> | undefined;
   #inFlightManual = false;
+  #inFlightDownload: Promise<DesktopUpdateSnapshot> | undefined;
+  #inFlightDownloadManual = false;
 
   constructor(options: DesktopUpdatesOptions) {
     const env = options.env ?? process.env;
@@ -324,6 +344,8 @@ export class DesktopUpdates {
     this.#preferences = readUpdatePreferences(this.#prefsFile);
     this.#platformKey = resolvePlatformKey(platform, arch);
     this.#runtimeCanAutoUpdate = runtimeSupportsAutoUpdate(this.#platformKey, env);
+    this.#adapter = options.adapter;
+    this.#quitForUpdate = options.quitForUpdate;
     this.#openExternal = options.openExternal;
     this.#onChange = options.onChange;
     this.#onError = options.onError ?? ((message, cause) => console.error(message, cause));
@@ -361,6 +383,15 @@ export class DesktopUpdates {
     return this.#resolvedFeedUrl ? new URL(this.#resolvedFeedUrl.href) : undefined;
   }
 
+  /** Returns true when a verified update has finished downloading and is ready to install. */
+  hasDownloadedUpdate(): boolean {
+    return (
+      this.#snapshot.status === "downloaded" &&
+      this.#downloadedVersion !== undefined &&
+      this.#adapter !== undefined
+    );
+  }
+
   /** Builds the current `Sigo` application menu item descriptor bound to this controller's actions. */
   menuItem(): MenuItemConstructorOptions {
     return buildUpdateMenuItem(this.#snapshot, {
@@ -382,12 +413,61 @@ export class DesktopUpdates {
   }
 
   /**
+   * Starts background startup + periodic 4-hour update checks when updates are enabled.
+   * Returns a cleanup function that cancels all timers.
+   */
+  startScheduler(options?: UpdateSchedulerOptions): () => void {
+    if (this.#snapshot.status === "disabled") return () => undefined;
+    const stopStartup = this.scheduleStartupCheck(
+      options?.startupDelayMs ?? DEFAULT_STARTUP_CHECK_DELAY_MS,
+    );
+    const pollIntervalMs = options?.pollIntervalMs ?? PERIODIC_CHECK_INTERVAL_MS;
+    const poll = setInterval(() => {
+      void this.check({ manual: false });
+    }, pollIntervalMs);
+    poll.unref();
+    return () => {
+      stopStartup();
+      clearInterval(poll);
+    };
+  }
+
+  /**
+   * Triggers a background catch-up check after system wake/resume if at least 1 hour has elapsed
+   * since the last completed check. Returns true when a check was started.
+   */
+  handleSystemResume(): boolean {
+    if (
+      this.#snapshot.status === "disabled" ||
+      this.#snapshot.status === "checking" ||
+      this.#snapshot.status === "downloading" ||
+      this.#snapshot.status === "installing" ||
+      this.#inFlightCheck !== undefined
+    ) {
+      return false;
+    }
+    if (
+      this.#lastCompletedCheckAt !== undefined &&
+      this.#now() - this.#lastCompletedCheckAt < RESUME_CHECK_MIN_INTERVAL_MS
+    ) {
+      return false;
+    }
+    void this.check({ manual: false });
+    return true;
+  }
+
+  /**
    * Checks `stable/manifest.json` for updates. Concurrent calls reuse the active check; a manual
    * caller joining a background check upgrades error visibility so manual checks never fail silently.
    */
   check(options?: { manual?: boolean }): Promise<DesktopUpdateSnapshot> {
     const manual = options?.manual ?? false;
-    if (this.#snapshot.status === "disabled" || !this.#origin) {
+    if (
+      this.#snapshot.status === "disabled" ||
+      this.#snapshot.status === "downloading" ||
+      this.#snapshot.status === "installing" ||
+      !this.#origin
+    ) {
       return Promise.resolve(this.state());
     }
     if (this.#inFlightCheck) {
@@ -415,14 +495,76 @@ export class DesktopUpdates {
     return run;
   }
 
-  /** Stub for SIGO-545 in-app `electron-updater` download execution. */
+  /** Starts an explicit user-triggered in-app download when the platform supports auto-update. */
   download(): Promise<DesktopUpdateSnapshot> {
-    return Promise.resolve(this.state());
+    if (
+      this.#snapshot.status === "disabled" ||
+      this.#snapshot.status === "downloaded" ||
+      this.#snapshot.status === "installing"
+    ) {
+      return Promise.resolve(this.state());
+    }
+    if (this.#inFlightDownload) {
+      this.#inFlightDownloadManual = true;
+      return this.#inFlightDownload;
+    }
+    if (
+      !this.#adapter ||
+      !this.#resolvedFeedUrl ||
+      !this.#snapshot.canAutoUpdate ||
+      !this.#snapshot.targetVersion
+    ) {
+      return Promise.resolve(this.state());
+    }
+    const {
+      errorMessage: _ignoredError,
+      progress: _ignoredProgress,
+      manualCheck: _ignoredManual,
+      ...rest
+    } = this.#snapshot;
+    const fallback: DesktopUpdateSnapshot = {
+      ...rest,
+      status: "available_manual",
+      autoDownload: this.#preferences.autoDownload,
+      ...(this.#preferences.dismissedVersion !== undefined && {
+        dismissedVersion: this.#preferences.dismissedVersion,
+      }),
+    };
+    return this.#startDownload(fallback, this.#resolvedFeedUrl, { manual: true });
   }
 
-  /** Stub for SIGO-545 `QuitGuard` + `quitAndInstall` restart execution. */
-  install(): Promise<void> {
-    return Promise.resolve();
+  /** Transitions to `installing` and coordinates controlled update restart via `QuitGuard`. */
+  async install(): Promise<void> {
+    if (!this.hasDownloadedUpdate() || !this.#quitForUpdate || !this.#adapter) return;
+    const previous = cloneSnapshot(this.#snapshot);
+    const adapter = this.#adapter;
+    this.#setSnapshot({
+      ...previous,
+      status: "installing",
+    });
+    try {
+      await this.#quitForUpdate(() => {
+        adapter.quitAndInstall({ isSilent: false, isForceRunAfter: true });
+      });
+    } catch (error: unknown) {
+      this.#onError("Desktop update install failed.", error);
+      this.#setSnapshot(previous);
+    }
+  }
+
+  /**
+   * Silently applies a verified downloaded update during a normal user-initiated quit (without
+   * relaunching). Returns true when the native installer took over quitting.
+   */
+  applyDownloadedUpdateOnQuit(): boolean {
+    if (!this.hasDownloadedUpdate() || !this.#adapter) return false;
+    try {
+      this.#adapter.quitAndInstall({ isSilent: true, isForceRunAfter: false });
+      return true;
+    } catch (error: unknown) {
+      this.#onError("Desktop silent update on quit failed.", error);
+      return false;
+    }
   }
 
   /** Validates and persists the `autoDownload` preference in `userData/update-preferences.json`. */
@@ -498,6 +640,7 @@ export class DesktopUpdates {
       }
 
       const checkedAt = this.#now();
+      this.#lastCompletedCheckAt = checkedAt;
       const base: DesktopUpdateSnapshot = {
         status: "up_to_date",
         currentVersion: this.#snapshot.currentVersion,
@@ -510,9 +653,10 @@ export class DesktopUpdates {
         }),
       };
 
-      // Emergency stop: paused manifest suppresses rollout immediately.
+      // Emergency stop: paused manifest suppresses rollout immediately, including any downloaded build.
       if (manifest.paused) {
         this.#resolvedFeedUrl = undefined;
+        this.#downloadedVersion = undefined;
         this.#setSnapshot(base);
         return this.state();
       }
@@ -521,6 +665,7 @@ export class DesktopUpdates {
       const currentValid = parseSemver(this.#snapshot.currentVersion) !== undefined;
       if (!currentValid || compareSemver(manifest.version, this.#snapshot.currentVersion) <= 0) {
         this.#resolvedFeedUrl = undefined;
+        this.#downloadedVersion = undefined;
         this.#setSnapshot(base);
         return this.state();
       }
@@ -533,7 +678,23 @@ export class DesktopUpdates {
       const downloadUrl = policy?.downloadUrl ?? manifest.releaseNotesUrl;
 
       this.#resolvedFeedUrl = feedUrl;
-      this.#setSnapshot({
+
+      // Preserve already-downloaded state when the same version is still latest.
+      if (this.#downloadedVersion === manifest.version && effectiveCanAutoUpdate) {
+        this.#setSnapshot({
+          ...base,
+          status: "downloaded",
+          required,
+          targetVersion: manifest.version,
+          releaseNotesUrl: manifest.releaseNotesUrl,
+          downloadUrl,
+          canAutoUpdate: true,
+        });
+        return this.state();
+      }
+
+      this.#downloadedVersion = undefined;
+      const availableSnapshot: DesktopUpdateSnapshot = {
         ...base,
         status: "available_manual",
         required,
@@ -541,7 +702,14 @@ export class DesktopUpdates {
         releaseNotesUrl: manifest.releaseNotesUrl,
         downloadUrl,
         canAutoUpdate: effectiveCanAutoUpdate,
-      });
+      };
+
+      if (effectiveCanAutoUpdate && this.#preferences.autoDownload && this.#adapter) {
+        void this.#startDownload(availableSnapshot, feedUrl, { manual: false });
+        return this.state();
+      }
+
+      this.#setSnapshot(availableSnapshot);
       return this.state();
     } catch (error: unknown) {
       this.#onError("Desktop update check failed.", error);
@@ -568,6 +736,94 @@ export class DesktopUpdates {
       }
       return this.state();
     }
+  }
+
+  #startDownload(
+    availableFallback: DesktopUpdateSnapshot,
+    feedUrl: URL,
+    options: { manual: boolean },
+  ): Promise<DesktopUpdateSnapshot> {
+    const adapter = this.#adapter;
+    const targetVersion = availableFallback.targetVersion;
+    if (!adapter || !targetVersion) {
+      this.#setSnapshot(availableFallback);
+      return Promise.resolve(this.state());
+    }
+
+    this.#inFlightDownloadManual = options.manual;
+    this.#setSnapshot({
+      ...availableFallback,
+      status: "downloading",
+      progress: { percent: 0, transferredBytes: 0, totalBytes: 0 },
+    });
+
+    const onProgress = (nextProgress: NativeUpdaterProgress) => {
+      if (this.#snapshot.status !== "downloading") return;
+      const current = this.#snapshot.progress;
+      if (
+        current &&
+        current.percent === nextProgress.percent &&
+        current.transferredBytes === nextProgress.transferredBytes &&
+        current.totalBytes === nextProgress.totalBytes
+      ) {
+        return;
+      }
+      this.#setSnapshot({
+        ...this.#snapshot,
+        progress: {
+          percent: nextProgress.percent,
+          transferredBytes: nextProgress.transferredBytes,
+          totalBytes: nextProgress.totalBytes,
+        },
+      });
+    };
+
+    const run = adapter
+      .download(feedUrl, { onProgress })
+      .then(() => {
+        this.#downloadedVersion = targetVersion;
+        const { progress: _ignoredProgress, errorMessage: _ignoredError, ...rest } = this.#snapshot;
+        this.#setSnapshot({
+          ...rest,
+          status: "downloaded",
+          autoDownload: this.#preferences.autoDownload,
+          ...(this.#preferences.dismissedVersion !== undefined && {
+            dismissedVersion: this.#preferences.dismissedVersion,
+          }),
+        });
+        return this.state();
+      })
+      .catch((error: unknown) => {
+        this.#onError("Desktop update download failed.", error);
+        if (this.#inFlightDownloadManual) {
+          this.#setSnapshot({
+            ...availableFallback,
+            status: "error",
+            autoDownload: this.#preferences.autoDownload,
+            ...(this.#preferences.dismissedVersion !== undefined && {
+              dismissedVersion: this.#preferences.dismissedVersion,
+            }),
+            errorMessage: GENERIC_DOWNLOAD_ERROR,
+          });
+        } else {
+          // Background auto-download failure stays silent and leaves the manual action available.
+          this.#setSnapshot({
+            ...availableFallback,
+            autoDownload: this.#preferences.autoDownload,
+            ...(this.#preferences.dismissedVersion !== undefined && {
+              dismissedVersion: this.#preferences.dismissedVersion,
+            }),
+          });
+        }
+        return this.state();
+      })
+      .finally(() => {
+        this.#inFlightDownload = undefined;
+        this.#inFlightDownloadManual = false;
+      });
+
+    this.#inFlightDownload = run;
+    return run;
   }
 
   #setSnapshot(next: DesktopUpdateSnapshot): void {
