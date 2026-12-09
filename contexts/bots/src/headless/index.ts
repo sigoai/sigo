@@ -17,7 +17,6 @@ export {
   type AccountBotQueries,
 } from "./use-account-bots.ts";
 export {
-  useBotConversationSelector,
   useBotConversationSubscription,
   type BotConversationSubscription,
 } from "./use-bot-conversation.ts";

@@ -675,8 +675,24 @@ function MobileStartup() {
     let incoming: string | undefined;
 
     function settle(url: string | null, notification: boolean) {
+      const launch = resolveMobileLaunch(
+        url,
+        notification,
+        loadServiceChoice(),
+        lastTerminalStore.getState(),
+      );
+      const fallback =
+        !launch.fromLink && launch.destination?.kind === "terminal"
+          ? launch.destination.link
+          : undefined;
       setLaunch(
-        resolveMobileLaunch(url, notification, loadServiceChoice(), lastTerminalStore.getState()),
+        fallback &&
+          mobileAccess.isClosed({
+            origin: fallback.service.origin,
+            environmentId: fallback.environmentId,
+          })
+          ? { destination: undefined, fromLink: false }
+          : launch,
       );
     }
 

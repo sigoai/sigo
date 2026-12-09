@@ -5,7 +5,7 @@ type SchedulePublication = (publish: () => void) => void;
 
 const EMPTY_MODAL_STACK: readonly string[] = [];
 
-interface ModalStackStore {
+export interface ModalStackStore {
   getServerSnapshot: () => readonly string[];
   getSnapshot: () => readonly string[];
   readonly view: ReturnType<typeof createStore<readonly string[]>>;
@@ -65,5 +65,3 @@ export function createModalStackStore(
     subscribe: view.subscribe,
   };
 }
-
-export const modalStackStore = createModalStackStore();

@@ -37,7 +37,7 @@ export interface SessionLease extends AccessSessionLease {
 }
 
 export interface EnvironmentConnection {
-  /** Connection identity: service and environment ID; used as the device key storage key. */
+  /** Connection identity used to scope projection and query state to a Service and Environment. */
   readonly id: string;
   readonly access?: MobileAccessLease | undefined;
   post: (

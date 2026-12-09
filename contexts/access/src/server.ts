@@ -1,5 +1,6 @@
 export {
   Access,
+  DeviceTrustRevoked,
   isSessionPurpose,
   MIN_DEVICE_PREFIX,
   type AccessOptions,

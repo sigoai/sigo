@@ -6,6 +6,7 @@ import {
   createBotConversationStore,
   type BotSnapshotReaderPort,
   type BotApiTransport,
+  type BotConversationRead,
 } from "../client.ts";
 import type { BotDecisionCardView, BotReadSnapshotPlaintext } from "../contract.ts";
 import {
@@ -148,11 +149,11 @@ test("reads encrypted fallback, pages backwards once, and never opens a live Bot
   const queryClient = createTestQueryClient();
   const target = targetForSnapshot();
   const catalog = await queryClient.fetchQuery(botCatalogQueryOptions(target, () => false));
-  const read = await queryClient.fetchQuery(
-    botDetailQueryOptions(target, botId, true, () => false),
+  const options = botDetailQueryOptions(target, botId, true, () => false);
+  await queryClient.fetchQuery(options);
+  const conversation = createBotConversationStore(botId, () =>
+    queryClient.getQueryData(options.queryKey),
   );
-  const conversation = createBotConversationStore(botId);
-  conversation.applyRead(read);
 
   expect(catalog).toMatchObject({
     source: "snapshot",
@@ -161,31 +162,29 @@ test("reads encrypted fallback, pages backwards once, and never opens a live Bot
     quotaExhausted: true,
   });
   expect(botInboxQueryOptions(target, () => false).enabled).toBe(false);
-  expect(conversation.store.getState().hasEarlierMessages).toBe(true);
+  expect(conversation.getState().hasEarlierMessages).toBe(true);
 
   await Promise.all([
     conversation.loadEarlier(target.snapshots, environmentId),
     conversation.loadEarlier(target.snapshots, environmentId),
   ]);
   expect(target.snapshots.readArchivePage).toHaveBeenCalledExactlyOnceWith(botId, "recent");
-  expect(conversation.store.getState().view.items.map(({ seq }) => seq)).toEqual([2, 3, 4, 5]);
+  expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([2, 3, 4, 5]);
 
-  conversation.applyRead({
+  queryClient.setQueryData<BotConversationRead>(options.queryKey, {
     source: "snapshot",
     snapshot: { ...snapshot, updatedAt: 101 },
     conversation: { ...snapshot, items: [item(4), item(5), item(6)], activeTurn: null },
     presence: null,
   });
-  expect(conversation.store.getState().view.items.map(({ seq }) => seq)).toEqual([2, 3, 4, 5, 6]);
+  expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([2, 3, 4, 5, 6]);
 
   await conversation.loadEarlier(target.snapshots, environmentId);
   await conversation.loadEarlier(target.snapshots, environmentId);
   expect(target.snapshots.readArchivePage).toHaveBeenLastCalledWith(botId, "old");
   expect(target.snapshots.readArchivePage).toHaveBeenCalledTimes(2);
-  expect(conversation.store.getState().view.items.map(({ seq }) => seq)).toEqual([
-    1, 2, 3, 4, 5, 6,
-  ]);
-  expect(conversation.store.getState().hasEarlierMessages).toBe(false);
+  expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(conversation.getState().hasEarlierMessages).toBe(false);
 
   await expect(
     botActions(queryClient, target, botId, conversation).reply({
@@ -207,9 +206,8 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
     card: { ...settingCard, version: 2 },
   });
   const response = { ...snapshot, decisionCards: [settingCard], activeTurn: null };
-  const conversation = createBotConversationStore(botId);
-  conversation.applyRead({ source: "live", conversation: response });
   const detailKey = [...botQueryKeys.detail(environmentKey, botId), "live"];
+  const conversation = createBotConversationStore(botId, () => queryClient.getQueryData(detailKey));
   queryClient.setQueryData(detailKey, { source: "live", conversation: response });
 
   const result = await botActions(queryClient, target, botId, conversation).answer({
@@ -219,12 +217,30 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
   });
   expect(result).toMatchObject({ ok: false, reason: "conflict" });
   expect(target.transport.postJson).toHaveBeenCalledTimes(1);
-  expect(conversation.store.getState().view.decisionCards).toMatchObject([
+  expect(conversation.getState().view.decisionCards).toMatchObject([
     { kind: "setting", id: settingCard.id, version: 2 },
   ]);
   expect(queryClient.getQueryData(detailKey)).toMatchObject({
     conversation: { decisionCards: [{ version: 2 }] },
   });
+
+  conversation.apply({
+    kind: "snapshot",
+    environmentId,
+    revision: 1,
+    bots: [response.bot],
+    conversation: response,
+  });
+  conversation.apply({
+    kind: "decision_card_updated",
+    botId,
+    revision: 2,
+    bot: response.bot,
+    card: settingCard,
+  });
+  expect(conversation.getState().view.decisionCards).toMatchObject([
+    { kind: "setting", id: settingCard.id, version: 2 },
+  ]);
 
   const otherKey = botQueryKeys.detail("other-computer", botId);
   queryClient.setQueryData(otherKey, true);
@@ -240,15 +256,15 @@ test("window focus only refreshes a Bot conversation while its stream is disconn
   const client = { ...target, transport: { ...target.transport, postJson } };
   let online = true;
   const options = botDetailQueryOptions(client, botId, false, () => online);
-  queryClient.setQueryData(options.queryKey, {
-    source: "live",
-    conversation: { ...snapshot, activeTurn: null },
-  });
-  const observer = new QueryObserver(queryClient, {
-    ...options,
-    staleTime: 0,
-    refetchOnMount: false,
-  });
+  queryClient.setQueryData(
+    options.queryKey,
+    {
+      source: "live",
+      conversation: { ...snapshot, activeTurn: null },
+    },
+    { updatedAt: Date.now() - 31_000 },
+  );
+  const observer = new QueryObserver(queryClient, options);
   queryClient.mount();
   const unsubscribe = observer.subscribe(() => undefined);
   try {

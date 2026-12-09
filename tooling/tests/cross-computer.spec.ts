@@ -1396,7 +1396,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await page.screenshot({ path: join(evidenceDir("SIGO-353"), "kitten-icat-relay.png") });
   });
 
-  test("另一台电脑看过的终端常挂在后台；撤权后挂载与画面释放，点同一入口不能再呈现它", async ({
+  test("revocation releases a retained remote screen and blocks the old terminal link", async ({
     page,
   }) => {
     test.skip(!hc, "需要隔离 core");
@@ -1410,7 +1410,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     const href = await target.getAttribute("href");
     const [, environmentId, , address] =
       /\/computers\/([^/]+)\/terminals\/([^/]+)\/([^/?]+)/.exec(href ?? "") ?? [];
-    if (!environmentId || !address) throw new Error("Inbox 行没有远程终端地址：" + href);
+    if (!href || !environmentId || !address) throw new Error("Missing remote terminal link.");
     const mounts = () => remoteMounts(page, environmentId, address);
     const remoteSocket = join(remote.root, "scene.sock");
     // Open once: remote takes control at this pane's size.
@@ -1433,15 +1433,20 @@ test.describe("桌面汇总账号下的电脑", () => {
     expect(runDevices(remote.env, "revoke", id).code).toBe(0);
     // Revocation immediately closes this computer's data channel, invalidating its background-mounted first screen.
     await expect.poll(mounts, { timeout: 20_000 }).toMatchObject({ ready: false });
-    // Click the same entry again: this computer now refuses access, so the open fails, stays on the source scene, and restores focus to the original terminal input.
-    await target.click();
-    await expect(page.getByRole("alert").filter({ hasText: "Retry" })).toBeVisible({
-      timeout: 20_000,
-    });
+    await expect(target).toHaveCount(0);
     await expect(title).toHaveAttribute("aria-label", "alpha tabs");
     await expect(page.getByRole("textbox", { name: "Terminal input" }).first()).toBeFocused();
     await page.keyboard.press("a");
     await expect.poll(async () => (await readProbe(join(localRoot, "scene.sock"))).keys).toBe("61");
+
+    const oldLink = await page.context().newPage();
+    try {
+      await oldLink.goto(new URL(href, page.url()).href);
+      await expect(oldLink.getByText("revoked on this computer")).toBeVisible({ timeout: 20_000 });
+      await expect(oldLink.locator(".terminal-viewport canvas")).toHaveCount(0);
+    } finally {
+      await oldLink.close();
+    }
     // After revocation, the remote PTY received no input and was not resized by this browser. Resetting to default 200x120
     // on stream disconnect is core-side behavior (see take-in-channel.spec), not a client resize.
     const after = await readProbe(remoteSocket);
@@ -1872,13 +1877,11 @@ test.describe("桌面汇总账号下的电脑", () => {
     );
     const approval = tokyo.locator('[data-slot="computer-approval"]');
     await expect(approval).toContainText(/Verification code [0-9A-Z]{4}-[0-9A-Z]{4}/);
-    const code = /Verification code ([0-9A-Z]{4}-[0-9A-Z]{4})/.exec(
-      (await approval.textContent()) ?? "",
-    )?.[1];
     await expect(create(home)).toBeVisible();
     await expect(create(tokyo)).toHaveCount(0);
     await window.screenshot({ path: join(evidence, "remote-create-approval.png") });
-    await nativeKey(app, "T", ["meta"]);
+    const newTerminal = window.getByRole("button", { name: "New terminal", exact: true });
+    await newTerminal.click();
     const dialog = window.getByRole("dialog", { name: "New terminal" });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Where" }).click();
@@ -1891,12 +1894,25 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(dialog).toHaveCount(0);
 
     // Approve on that computer by verification code: group header turns Online and `+` appears.
-    const listed = runDevices(remote.env).output;
-    const pending = new RegExp(`^\\s*([0-9a-f]{12})\\s.*Verification code ${code}`, "m").exec(
-      listed,
-    )?.[1];
-    expect(pending, listed).toBeDefined();
-    const approved = runDevices(remote.env, "approve", pending!);
+    let pending: string | undefined;
+    await expect
+      .poll(
+        async () => {
+          const code = /Verification code ([0-9A-Z]{4}-[0-9A-Z]{4})/.exec(
+            (await approval.textContent()) ?? "",
+          )?.[1];
+          if (!code) return;
+          const listed = runDevices(remote.env).output;
+          pending = new RegExp(`^\\s*([0-9a-f]{12})\\s.*Verification code ${code}`, "m").exec(
+            listed,
+          )?.[1];
+          return pending;
+        },
+        { message: "The remote approval must match the verification code shown by Desktop." },
+      )
+      .toBeDefined();
+    if (!pending) throw new Error("Missing matching remote approval.");
+    const approved = runDevices(remote.env, "approve", pending);
     expect(approved.code, approved.output).toBe(0);
     await expect(tokyo.locator('[data-slot="status-dot"]').first()).toHaveAttribute(
       "title",
@@ -1951,14 +1967,14 @@ test.describe("桌面汇总账号下的电脑", () => {
     ]);
     await window.screenshot({ path: join(evidence, "remote-create-space.png") });
 
-    // Return to local alpha, press Cmd+T for New terminal, choose vps-tokyo / beta / beta-feat: terminal opens in that core's worktree and main area follows.
+    // Return to local alpha, open New terminal, choose vps-tokyo / beta / beta-feat: terminal opens in that core's worktree and main area follows.
     await spaceRow(group(spaces, 0), "alpha").click();
     await expect(window).toHaveURL((url) => url.pathname === localPath, { timeout: 20_000 });
     await expect(window.locator('[data-slot="pane-card"]').first()).toContainText("alpha-agent", {
       timeout: 30_000,
     });
     const localTerminals = local.terminals();
-    await nativeKey(app, "T", ["meta"]);
+    await newTerminal.click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Where" }).click();
     const remoteTargets = window.getByRole("group", { name: "vps-tokyo" });

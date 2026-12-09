@@ -16,7 +16,7 @@ import { HTTPError } from "ky";
 
 import { disposeFilesChannelClient } from "../files/files-channel-registry.ts";
 import { clearEnvironmentFilesSnapshots } from "../files/files-snapshot-idb.ts";
-import { clearWebEnvironment } from "../security/access-scopes.ts";
+import { disconnectWebEnvironment } from "../security/access-scopes.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { getOrCreateDeviceKey } from "./device-key.ts";
 import { proveDevice } from "./device-proof.ts";
@@ -309,7 +309,7 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
         await computer.api.post("/api/logout");
       } finally {
         markEnvironmentSignedOut(computer);
-        if (computer.access) await clearWebEnvironment(computer.access);
+        if (computer.access) await disconnectWebEnvironment(computer.access);
         else {
           disposeFilesChannelClient(computer);
           await clearEnvironmentFilesSnapshots(computer.target.environmentId);

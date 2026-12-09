@@ -46,6 +46,7 @@ function applyCatalogEvent(
     event.kind === "snapshot" ||
     event.kind === "bots_updated" ||
     event.kind === "task_updated" ||
+    event.kind === "turn_finished" ||
     event.kind === "decision_card_updated" ||
     event.kind === "bot_deleted"
   ) {
@@ -96,11 +97,25 @@ function acquireCatalog(
         const previous = store.store.get(key);
         if (!previous?.online) return;
         store.disconnect(key);
-        void readBotCatalogSnapshot(target, previous.catalog).then((catalog) => {
-          if (!controller.signal.aborted && !store.store.get(key)?.online) {
-            setBotCatalog(client, key, catalog);
-          }
-        });
+        void client.invalidateQueries({ queryKey: botQueryKeys.inbox(key), exact: true });
+        const catalogKey = [...botQueryKeys.list(key), "live"];
+        const cached = client.getQueryData(catalogKey);
+        void readBotCatalogSnapshot(target, previous.catalog)
+          .then((catalog) => {
+            if (
+              !controller.signal.aborted &&
+              !store.store.get(key)?.online &&
+              client.getQueryData(catalogKey) === cached
+            ) {
+              setBotCatalog(client, key, catalog);
+              void client.invalidateQueries({
+                queryKey: catalogKey,
+                exact: true,
+                refetchType: "none",
+              });
+            }
+          })
+          .catch(() => undefined);
       },
     });
   }

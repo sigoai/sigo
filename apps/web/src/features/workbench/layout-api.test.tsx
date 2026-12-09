@@ -1,4 +1,5 @@
 import type { LayoutIntent, LayoutNode, MovePaneIntent } from "@sigo/layout/contract";
+import { remoteEnvironmentKey } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -1466,7 +1467,10 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
           value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
         }>([
           "environment",
-          "browser:https://layout.test:env-watch-flip-rollback",
+          remoteEnvironmentKey({
+            origin: "https://layout.test",
+            environmentId: "env-watch-flip-rollback",
+          }),
           "layout",
           "core-1",
         ]);

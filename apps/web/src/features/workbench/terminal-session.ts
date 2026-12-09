@@ -98,6 +98,7 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
     disconnect: endConnection,
   };
   connection.current = viewer;
+  let disposed = false;
   let releaseRenderer: (() => void) | undefined;
 
   /** Invalidate uncommitted input (IME composition, pending pasted image). */
@@ -259,6 +260,8 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
   });
 
   function dispose() {
+    if (disposed) return;
+    disposed = true;
     client.access?.signal.removeEventListener("abort", dispose);
     viewer.terminal?.cancelComposition();
     viewer.terminal?.blur();
@@ -267,6 +270,7 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
     ports.peek?.onOwnership(false);
     if (connection.current === viewer) connection.current = null;
     viewer.terminal?.dispose();
+    delete viewer.terminal;
     releaseRenderer?.();
     if (!connection.current) hostElement?.replaceChildren();
   }

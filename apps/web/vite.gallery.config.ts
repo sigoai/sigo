@@ -10,6 +10,9 @@ import { defineConfig } from "vite";
 // Tailwind and React Compiler. Playwright runs build + preview with this config to serve the static site.
 export default defineConfig({
   plugins: [tailwindcss(), react({ compiler: true })],
+  resolve: {
+    dedupe: ["react", "react-dom", "@tanstack/react-query"],
+  },
   build: {
     outDir: "node_modules/.cache/sigo-gallery",
     emptyOutDir: true,

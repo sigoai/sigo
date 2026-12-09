@@ -115,7 +115,7 @@ export class AccessStore {
       const now = Date.now();
       this.#db.prepare("DELETE FROM used_grants WHERE expires_at <= ?").run(now);
       let result: GrantRedemptionResult;
-      if (this.#db.prepare("SELECT 1 FROM revoked_devices WHERE id = ?").get(deviceId)) {
+      if (this.isDeviceRevoked(deviceId)) {
         result = "revoked";
       } else if (
         this.#db
@@ -320,6 +320,12 @@ export class AccessStore {
   }
 
   /** Devices revoked or denied locally, most recent first. */
+  isDeviceRevoked(deviceId: string): boolean {
+    return (
+      this.#db.prepare("SELECT 1 FROM revoked_devices WHERE id = ?").get(deviceId) !== undefined
+    );
+  }
+
   revokedDevices(): { id: string; revokedAt: number }[] {
     return this.#db
       .prepare("SELECT id, revoked_at FROM revoked_devices ORDER BY revoked_at DESC, id")

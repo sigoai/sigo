@@ -1,7 +1,7 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
-import { queryKeys } from "@sigo/state/react";
+import { queryKeys, remoteEnvironmentKey } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -285,14 +285,20 @@ describe("环境工作台路由", () => {
   test("a malformed legacy terminal link offers canonical workbench recovery", async () => {
     // Seed the authorized Computer so the router can render the invalid-parameter boundary.
     const queryClient = seededClient(ADA);
-    queryClient.setQueryData(queryKeys.environment(`browser:${SERVICE}:${OTHER}`, "terminals"), {
-      kind: "directory",
-      directory: {
-        environmentId: OTHER,
-        name: "Tokyo",
-        cores: [{ coreId: "c1", name: "", terminals: [] }],
+    queryClient.setQueryData(
+      queryKeys.environment(
+        remoteEnvironmentKey({ origin: SERVICE, environmentId: OTHER }),
+        "terminals",
+      ),
+      {
+        kind: "directory",
+        directory: {
+          environmentId: OTHER,
+          name: "Tokyo",
+          cores: [{ coreId: "c1", name: "", terminals: [] }],
+        },
       },
-    });
+    );
     renderAt(
       `/computers/${OTHER}/terminals/c1/${"t".repeat(300)}?service=${encodeURIComponent(SERVICE)}`,
       queryClient,
@@ -331,10 +337,16 @@ describe("设置弹窗", () => {
   /** Pre-seed this Computer's directory so the workbench renders immediately without waiting to connect. */
   function seededWorkbench() {
     const queryClient = seededClient(ADA);
-    queryClient.setQueryData(queryKeys.environment(`browser:${SERVICE}:${OTHER}`, "terminals"), {
-      kind: "directory",
-      directory: { environmentId: OTHER, name: "Tokyo", cores: [] },
-    });
+    queryClient.setQueryData(
+      queryKeys.environment(
+        remoteEnvironmentKey({ origin: SERVICE, environmentId: OTHER }),
+        "terminals",
+      ),
+      {
+        kind: "directory",
+        directory: { environmentId: OTHER, name: "Tokyo", cores: [] },
+      },
+    );
     return queryClient;
   }
 

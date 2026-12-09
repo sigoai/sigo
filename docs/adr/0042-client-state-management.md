@@ -14,8 +14,8 @@ available before first paint.
 Client stores use Zustand vanilla through `@sigo/state`. Use `createStore` for scoped reactive
 state, `createKeyedStore` for entity projections, and `createPersistedStore` for schema-validated
 synchronous preferences. Scope workbench, session, and Environment stores to the instance that
-owns them. The owner is responsible for disposing of listeners, streams, and retained data. Only
-preferences that intentionally survive Account sign-out may register as device-wide singletons.
+owns them. The owner is responsible for disposing of listeners, streams, and retained data. Device preferences that intentionally survive Account sign-out and hardware capability observations
+such as keyboard layout and physical Option state may register as device-wide singletons.
 
 Subscribe in Web, Mobile, and context headless modules via `@sigo/state/react`. Pass a selector
 and use `useShallow` when it returns a shallow composite. Read current state from the store when
@@ -32,8 +32,8 @@ network failures and HTTP 502, 503, and 504, at most twice. Mutations neither re
 dispatch until the device reconnects. Callers surface an unconfirmed write outcome.
 
 Query keys use one of the prefixes `["service", serviceOrigin]`,
-`["environment", environmentKey]`, or `["host"]`. Register scoped cleanup with the query
-scope registry. On Account sign-out clear the Service scope and its linked Environment
+`["environment", environmentKey]`, or `["host"]`. Use the access scope coordinator for remote cleanup. Its Environment keys encode the Service and
+Environment identity, so Query cleanup can match the correct scope even after observers unmount. On Account sign-out clear the Service scope and its linked Environment
 scopes. On access revocation clear the affected Environment scope, stop its streams, and erase
 its offline data. Cleanup of one Computer must preserve access to other trusted Computers.
 

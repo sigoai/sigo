@@ -4,9 +4,9 @@ import { expect, it, vi } from "vitest";
 import {
   clearAccessQueries,
   createAccessScopeCoordinator,
-  createQueryScopeRegistry,
   createSigoQueryClient,
   queryKeys,
+  remoteEnvironmentKey,
 } from "./react.ts";
 
 it("retries transient reads twice and immediately rejects deterministic failures", async () => {
@@ -60,28 +60,6 @@ it("dispatches an offline mutation once and never replays it on reconnect", asyn
   }
 });
 
-it("clears a Service and its linked Environment while preserving other query scopes", () => {
-  const client = createSigoQueryClient();
-  const registry = createQueryScopeRegistry(client);
-  const service = "https://example.test";
-  const linked = queryKeys.environment("linked");
-  const unrelated = queryKeys.environment("unrelated");
-  registry.linkEnvironment(service, "linked");
-  const dispose = vi.fn();
-  registry.register(linked, dispose);
-  client.setQueryData(queryKeys.service(service, "account"), 1);
-  client.setQueryData(queryKeys.environment("linked", "bots"), 2);
-  client.setQueryData(queryKeys.environment("unrelated", "bots"), 3);
-  registry.clear(queryKeys.service(service));
-  expect(dispose).toHaveBeenCalledTimes(1);
-  expect(client.getQueriesData({ queryKey: linked })).toEqual([]);
-  expect(client.getQueriesData({ queryKey: queryKeys.service(service) })).toEqual([]);
-  expect(client.getQueriesData({ queryKey: unrelated })).toEqual([
-    [["environment", "unrelated", "bots"], 3],
-  ]);
-  client.clear();
-});
-
 it("fences retired publications until exact durable erasure succeeds", async () => {
   const client = createSigoQueryClient();
   const first = { origin: "https://first.test", environmentId: "computer" };
@@ -89,8 +67,8 @@ it("fences retired publications until exact durable erasure succeeds", async () 
   const failed = new Error("Storage unavailable");
   const erase = vi.fn().mockRejectedValueOnce(failed).mockResolvedValue(undefined);
   const coordinator = createAccessScopeCoordinator(erase);
-  const firstKey = queryKeys.environment(`browser:${first.origin}:computer`, "bots");
-  const secondKey = queryKeys.environment(`browser:${second.origin}:computer`, "bots");
+  const firstKey = queryKeys.environment(remoteEnvironmentKey(first), "bots");
+  const secondKey = queryKeys.environment(remoteEnvironmentKey(second), "bots");
   const localKey = queryKeys.environment("local:computer", "bots");
   const remoteData = { name: "Sibling" };
   const localData = { name: "Local" };
@@ -98,11 +76,7 @@ it("fences retired publications until exact durable erasure succeeds", async () 
   client.setQueryData(secondKey, remoteData);
   client.setQueryData(localKey, localData);
   coordinator.listen((scope, affected) => {
-    clearAccessQueries(client, scope, affected, {
-      prefix: `browser:${scope.origin}:`,
-      separator: ":",
-      resetEnvironment: vi.fn(),
-    });
+    clearAccessQueries(client, scope, affected, vi.fn());
   });
   const lease = coordinator.lease(first);
   const sibling = coordinator.lease(second);
@@ -128,8 +102,8 @@ it("fences retired publications until exact durable erasure succeeds", async () 
   expect(coordinator.lease(first).signal.aborted).toBe(false);
   expect(lease.signal.aborted).toBe(true);
   expect(erase.mock.calls).toEqual([
-    [{ kind: "service", origin: first.origin }],
-    [{ kind: "service", origin: first.origin }],
+    [{ kind: "service", origin: first.origin }, [first]],
+    [{ kind: "service", origin: first.origin }, [first]],
   ]);
   client.clear();
 });
@@ -163,11 +137,7 @@ it("cancels a pending Account session result before publishing signed out", asyn
   const sessionKey = queryKeys.service(origin, "accounts", "session");
   const result = Promise.withResolvers<{ name: string }>();
   const old = client.fetchQuery({ queryKey: sessionKey, queryFn: () => result.promise });
-  clearAccessQueries(client, { kind: "service", origin }, [], {
-    prefix: `browser:${origin}:`,
-    separator: ":",
-    resetEnvironment: vi.fn(),
-  });
+  clearAccessQueries(client, { kind: "service", origin }, [], vi.fn());
   result.resolve({ name: "Previous Account" });
   expect(await old).toBeNull();
   expect(client.getQueryData(sessionKey)).toBeNull();

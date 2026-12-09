@@ -49,6 +49,8 @@ export interface EnvironmentProjectionStoreOptions {
   retryMinMs?: number;
   retryMaxMs?: number;
   probeTimeoutMs?: number;
+  onFirstRetain?: () => void;
+  onDispose?: () => void;
 }
 
 class ProjectionScopeRefused extends Error {
@@ -127,6 +129,8 @@ export function createMobileProjectionStore(
       },
     },
     retention: { preserveSnapshot: true },
+    ...(options.onFirstRetain && { onFirstRetain: options.onFirstRetain }),
+    ...(options.onDispose && { onDispose: options.onDispose }),
     retry: {
       ...(options.retryMinMs !== undefined && { minMs: options.retryMinMs }),
       ...(options.retryMaxMs !== undefined && { maxMs: options.retryMaxMs }),
@@ -136,40 +140,48 @@ export function createMobileProjectionStore(
   });
 }
 
-const stores = new Map<
-  string,
-  { connection: EnvironmentConnection; store: EnvironmentProjectionStore }
->();
+const stores = new Map<string, EnvironmentProjectionStore>();
+let candidates = new WeakMap<EnvironmentConnection, EnvironmentProjectionStore>();
 
-/** Share a single projection store per connection identity (service + environment ID), reusing one stream across Spaces and terminal views. */
+/** Share the warm projection for a connection. Only a retained observer can commit its replacement. */
 export function getEnvironmentProjectionStore(
   connection: EnvironmentConnection,
 ): EnvironmentProjectionStore {
-  const current = stores.get(connection.id);
-  if (current?.connection === connection) return current.store;
-  // During render the mounted observer can still be subscribed to the retired store.
-  if (current) queueMicrotask(() => current.store.dispose());
-  const store = createMobileProjectionStore(connection);
-  stores.set(connection.id, { connection, store });
+  const current = candidates.get(connection);
+  if (current) return current;
   const access = connection.access;
-  if (access)
-    mobileAccess.track(access, () => {
-      const failure: unknown = access.signal.reason;
-      if (store.getSnapshot().status !== "refused") {
-        store.signOut(
-          failure instanceof AccessRefused || failure instanceof ProjectionScopeRefused
-            ? failure.reason
-            : undefined,
-        );
+  let stopAccess: (() => void) | undefined;
+  function signOut() {
+    const failure: unknown = access?.signal.reason;
+    if (store.getSnapshot().status !== "refused") {
+      store.signOut(
+        failure instanceof AccessRefused || failure instanceof ProjectionScopeRefused
+          ? failure.reason
+          : undefined,
+      );
+    }
+  }
+  const store = createMobileProjectionStore(connection, {
+    onFirstRetain() {
+      if (access?.signal.aborted) {
+        signOut();
+        return;
       }
-    });
+      const previous = stores.get(connection.id);
+      stores.set(connection.id, store);
+      if (access) stopAccess = mobileAccess.track(access, signOut);
+      previous?.retire();
+    },
+    onDispose: () => stopAccess?.(),
+  });
+  candidates.set(connection, store);
+  if (access?.signal.aborted) signOut();
   return store;
 }
 
-/** Sign-out or unit test cleanup: dispose all shared projection stores and abort streams. */
+/** Sign-out or unit test cleanup: dispose shared projection streams. */
 export function resetEnvironmentProjectionStores(): void {
-  for (const { store } of stores.values()) {
-    store.dispose();
-  }
+  for (const store of stores.values()) store.dispose();
   stores.clear();
+  candidates = new WeakMap();
 }

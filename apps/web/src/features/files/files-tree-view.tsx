@@ -686,7 +686,7 @@ function FilesTreeRows({
   readonly fallbackTabbableKey: string | undefined;
   readonly offline: boolean;
 }) {
-  // Preserve handler identity when only the virtual rows or keyboard controls change.
+  // Stable action props keep mounted row subscriptions idle when the tree controls change.
   const actions = useMemo(
     () => ({
       onClickEntry(row: Extract<FilesTreeRow, { kind: "entry" }>): void {

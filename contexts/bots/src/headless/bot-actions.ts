@@ -52,7 +52,7 @@ export class BotReadOnlyError extends Error {
 }
 
 export function requireLiveBot(target: BotActionTarget, conversation?: BotConversationStore): void {
-  if (target.avoidWake || conversation?.store.getState().read?.source === "snapshot") {
+  if (target.avoidWake || conversation?.getState().read?.source === "snapshot") {
     throw new BotReadOnlyError();
   }
 }
@@ -118,10 +118,7 @@ export function applyBotWrite(
     [...botQueryKeys.detail(environmentKey, botId), "live"],
     (read) => {
       const current = read?.source === "live" ? read.conversation : undefined;
-      const updated =
-        conversation?.store.getState().read?.source === "live"
-          ? conversation.store.getState().view
-          : current && patch({ ...current, deleted: false });
+      const updated = current && patch({ ...current, deleted: false });
       const response = updated && asBotResponse(updated);
       return response ? { source: "live", conversation: response } : read;
     },
@@ -197,7 +194,7 @@ export function botActions(
       const response = await (wake
         ? wakeLivePreview(transport, botId, proofId, mutationSignal?.(30_000))
         : openLivePreview(transport, { botId, proofId }, mutationSignal?.(25_000)));
-      if (wake && !target.avoidWake && conversation?.store.getState().read?.source !== "snapshot") {
+      if (wake && !target.avoidWake && conversation?.getState().read?.source !== "snapshot") {
         if (current()) invalidateInbox(client, environmentKey);
       }
       return response;

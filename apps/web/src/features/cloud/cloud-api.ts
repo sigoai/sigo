@@ -193,8 +193,7 @@ export async function syncEnvironmentSnapshotKey(
   try {
     const res = await getBotSnapshotKey(createBotTransport(client), active);
     if (active.aborted) return undefined;
-    saveSnapshotKey(lease, res.keyBase64Url);
-    return res.keyBase64Url;
+    return await saveSnapshotKey(lease, res.keyBase64Url);
   } catch {
     return active.aborted ? undefined : loadSnapshotKey(lease);
   }

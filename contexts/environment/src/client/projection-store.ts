@@ -116,6 +116,8 @@ export interface EnvironmentProjectionStoreOptions {
     readonly graceMs?: number;
     readonly preserveSnapshot?: boolean;
   };
+  readonly onFirstRetain?: () => void;
+  readonly onDispose?: () => void;
   readonly retry?: EnvironmentStreamRetryOptions;
   readonly approvalPollMs?: number;
   readonly probeTimeoutMs?: number;
@@ -149,6 +151,8 @@ export class EnvironmentProjectionStore {
   #wakePending = false;
   #blocked = false;
   #disposed = false;
+  #retired = false;
+  #firstRetained = false;
   #forceSnapshotReset = false;
 
   readonly view: ProjectionView = this.#view;
@@ -164,6 +168,10 @@ export class EnvironmentProjectionStore {
   retain(): () => void {
     if (this.#disposed) return () => undefined;
     this.#retainers += 1;
+    if (!this.#firstRetained) {
+      this.#firstRetained = true;
+      this.#options.onFirstRetain?.();
+    }
     clearTimeout(this.#releaseTimer);
     this.#releaseTimer = undefined;
     this.#start();
@@ -172,6 +180,10 @@ export class EnvironmentProjectionStore {
       if (!retained || this.#disposed) return;
       retained = false;
       if (--this.#retainers !== 0) return;
+      if (this.#retired) {
+        this.dispose();
+        return;
+      }
       const graceMs = this.#options.retention?.graceMs ?? 0;
       if (graceMs > 0) this.#releaseTimer = setTimeout(() => this.#release(), graceMs);
       else this.#release();
@@ -218,6 +230,12 @@ export class EnvironmentProjectionStore {
     this.#publish(INITIAL_ENVIRONMENT_PROJECTION);
   }
 
+  /** A committed owner has replaced this generation. Existing readers release it on unmount. */
+  retire(): void {
+    this.#retired = true;
+    if (this.#retainers === 0) this.dispose();
+  }
+
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
@@ -226,6 +244,7 @@ export class EnvironmentProjectionStore {
     this.#publish(INITIAL_ENVIRONMENT_PROJECTION);
     this.#view.dispose();
     this.#topology.dispose();
+    this.#options.onDispose?.();
   }
 
   #release(): void {

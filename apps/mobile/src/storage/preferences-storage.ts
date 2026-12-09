@@ -1,5 +1,6 @@
 import { readRelayOrigin } from "@sigo/relay/contract";
 import { createPersistedStore, type PersistedStore, type SyncKeyValueStorage } from "@sigo/state";
+import { type AccessScopeCleanup } from "@sigo/state";
 import SQLiteStorage from "expo-sqlite/kv-store";
 import { z } from "zod";
 
@@ -75,6 +76,17 @@ export const lastTerminalStore = createPersistedStore({
   encode: (value) => value ?? "null",
   register: true,
 });
+
+export function lastTerminalInScope(scope: AccessScopeCleanup): string | undefined {
+  const service = new URL(scope.origin);
+  const matches = (value: string | null) => {
+    const link = value && openTerminalLink(value, service);
+    return link && (scope.kind === "service" || link.environmentId === scope.environmentId)
+      ? link.environmentId
+      : undefined;
+  };
+  return matches(lastTerminalStore.getState()) ?? matches(sqlite.getItem(linkKey.name));
+}
 
 const botKey = {
   name: "sigo.bots-prefs",

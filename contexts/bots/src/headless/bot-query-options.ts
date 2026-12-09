@@ -54,9 +54,10 @@ export function botCatalogQueryOptions(
 ): UseQueryOptions<BotCatalogRead> {
   return {
     queryKey: [...botQueryKeys.list(target.environmentKey), target.avoidWake ? "snapshot" : "live"],
-    staleTime: 10_000,
+    staleTime: () => (!target.avoidWake && online() ? Infinity : 10_000),
     retry: false,
     refetchOnWindowFocus: () => !online(),
+    refetchOnReconnect: () => !online(),
     async queryFn({ signal }) {
       if (!target.avoidWake) {
         try {
@@ -97,9 +98,10 @@ export function botInboxQueryOptions(
   return {
     queryKey: botQueryKeys.inbox(target.environmentKey),
     enabled: !target.avoidWake,
-    staleTime: 5_000,
+    staleTime: () => (!target.avoidWake && online() ? Infinity : 5_000),
     retry: false,
     refetchOnWindowFocus: () => !online(),
+    refetchOnReconnect: () => !online(),
     queryFn: ({ signal }) => listBotInbox(target.transport, signal),
   };
 }
@@ -116,8 +118,10 @@ export function botDetailQueryOptions(
       ...botQueryKeys.detail(client.environmentKey, botId),
       avoidWake ? "snapshot" : "live",
     ],
+    staleTime: () => (!avoidWake && online() ? Infinity : 30_000),
     retry: false,
     refetchOnWindowFocus: () => !online(),
+    refetchOnReconnect: () => !online(),
     async queryFn({ signal }) {
       if (avoidWake) return loadSnapshot();
       try {

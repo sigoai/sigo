@@ -87,7 +87,9 @@ export function applyBotConversationEvent(
     }
     case "conversation_item": {
       if (event.botId !== botId) return state;
-      const existingIndex = state.items.findIndex((existing) => existing.seq === event.item.seq);
+      const existingIndex = state.items.findIndex(
+        (existing) => existing.seq === event.item.seq || existing.id === event.item.id,
+      );
       if (existingIndex >= 0) {
         if (JSON.stringify(state.items[existingIndex]) === JSON.stringify(event.item)) return state;
         return {
@@ -139,6 +141,8 @@ export function applyBotConversationEvent(
     }
     case "decision_card_updated": {
       if (event.botId !== botId) return state;
+      const previous = state.decisionCards.find(({ id }) => id === event.card.id);
+      if (previous && previous.version > event.card.version) return state;
       return {
         ...state,
         bot: event.bot,

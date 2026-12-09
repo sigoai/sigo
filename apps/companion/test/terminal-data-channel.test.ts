@@ -1023,7 +1023,7 @@ test("另一个进程（sigo devices revoke）撤销设备：已开通道靠文�
   }
 });
 
-test("受信设备的会话到期：通道在到期那一刻以 access_revoked 结束，不靠轮询", async () => {
+test("an expired session ends the channel without revoking the device", async () => {
   vi.useFakeTimers({
     toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
   });
@@ -1039,7 +1039,7 @@ test("受信设备的会话到期：通道在到期那一刻以 access_revoked �
       vi.advanceTimersByTime(SESSION_LIFETIME_SECONDS * 1000 - 501);
       expect(client.ended).toEqual([]);
       vi.advanceTimersByTime(2);
-      expect(client.ended).toEqual(["access_revoked"]);
+      expect(client.ended).toEqual(["session_ended"]);
     } finally {
       device.access.close();
     }

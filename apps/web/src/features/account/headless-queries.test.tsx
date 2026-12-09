@@ -25,7 +25,7 @@ import {
 } from "@sigo/model-access/headless";
 import { routinesQueryOptions, useBotRoutines } from "@sigo/routines/headless";
 import { skillsListQueryOptions, useBotSkills } from "@sigo/skills/headless";
-import { createSigoQueryClient } from "@sigo/state/react";
+import { createSigoQueryClient, remoteEnvironmentKey } from "@sigo/state/react";
 import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -33,8 +33,8 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 const service = "https://first.example";
 const otherService = "https://other.example";
-const environment = `browser:${service}:same-id`;
-const otherEnvironment = `browser:${otherService}:same-id`;
+const environment = remoteEnvironmentKey({ origin: service, environmentId: "same-id" });
+const otherEnvironment = remoteEnvironmentKey({ origin: otherService, environmentId: "same-id" });
 const bot = "bot-1";
 
 function queryWrapper(client: QueryClient) {

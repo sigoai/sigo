@@ -2,6 +2,8 @@ import type { ShortcutId } from "@sigo/keymap";
 import { createStore } from "@sigo/state";
 import { createContext, use, useLayoutEffect, useRef, type ReactNode } from "react";
 
+import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
+import { createModalStackStore } from "../../ui/modal-stack-store.ts";
 import type { OpenFilePaneTarget } from "../files/file-pane-requests.ts";
 import type { FilePeekTarget } from "../files/file-peek-state.ts";
 import { readFilesRailOpen, readSidebarCollapsed } from "./chrome-preferences.ts";
@@ -114,6 +116,7 @@ export function createWorkbenchStores() {
     palette: undefined,
   }));
   const clockStore = createClockStore();
+  const modalStackStore = createModalStackStore();
   const scene = new WindowSceneHandoff(navigationStore, () => attachments.root);
   const terminalTargets = new Map<string, TerminalPaneTargetHandle>();
   const attachments: {
@@ -159,6 +162,7 @@ export function createWorkbenchStores() {
     layoutInteractionStore,
     chromeStore,
     clockStore,
+    modalStackStore,
     terminalTargets,
     attachments,
     attachRoot(root: HTMLElement) {
@@ -187,6 +191,7 @@ export function createWorkbenchStores() {
       attachments.root = undefined;
       clockStore.stop();
       clockStore.dispose();
+      modalStackStore.view.dispose();
       chromeStore.dispose();
       layoutInteractionStore.dispose();
       navigationStore.dispose();
@@ -220,7 +225,9 @@ export function WorkbenchStoresProvider({
   }, [stores]);
   return (
     <WorkbenchStoresContext value={stores}>
-      <WindowSceneContext value={stores.scene}>{children}</WindowSceneContext>
+      <ModalStackProvider store={stores.modalStackStore}>
+        <WindowSceneContext value={stores.scene}>{children}</WindowSceneContext>
+      </ModalStackProvider>
     </WorkbenchStoresContext>
   );
 }

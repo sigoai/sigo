@@ -30,16 +30,14 @@ export type {
 } from "@sigo/environment/client";
 
 const RELEASE_MS = 2_000;
-const stores = new Map<
-  string,
-  { store: EnvironmentProjectionStore; client: EnvironmentClient; stop: () => void }
->();
+const stores = new Map<string, EnvironmentProjectionStore>();
+let candidates = new WeakMap<EnvironmentClient, EnvironmentProjectionStore>();
 const signedOut = new Set<string>();
 const renewing = createStore((): boolean => false);
 
 function updateRenewing(): void {
   renewing.setState(
-    [...stores.values()].some(({ store }) => store.getSnapshot().renewing),
+    [...stores.values()].some((store) => store.getSnapshot().renewing),
     true,
   );
 }
@@ -49,34 +47,45 @@ export function getEnvironmentProjectionStore(
   host = false,
 ): EnvironmentProjectionStore {
   const key = environmentKey(client.target);
-  const existing = stores.get(key);
-  if (existing) {
-    if (!existing.client.access?.signal.aborted || client.access?.signal.aborted) {
-      existing.client = client;
-      return existing.store;
-    }
-    existing.stop();
-    // The mounted observer releases the retired projection after the current render.
-    queueMicrotask(() => existing.store.dispose());
-  }
+  const local = client.target.via === "local";
+  const existing = candidates.get(client);
+  if (existing) return existing;
+  let stopRenewing: (() => void) | undefined;
+  let stopAccess: (() => void) | undefined;
   const store = createEnvironmentProjectionStore({
-    transport: webProjectionTransport(client.target.via, () => stores.get(key)?.client ?? client),
-    ...(client.target.via === "local" &&
+    transport: webProjectionTransport(client.target.via, () => client),
+    ...(local &&
       !host &&
       supportsLocalStreamCoordinator() && {
         coordinator: coordinatorFor(client),
       }),
     retention: { graceMs: RELEASE_MS },
+    onFirstRetain() {
+      if (client.access?.signal.aborted) {
+        store.signOut(remoteRefusal(client.access.signal.reason));
+        return;
+      }
+      const previous = stores.get(key);
+      stores.set(key, store);
+      stopRenewing = store.view.subscribe(updateRenewing);
+      if (client.access) {
+        const access = client.access;
+        stopAccess = webAccess.track(access, () => {
+          if (store.getSnapshot().status !== "refused")
+            store.signOut(remoteRefusal(access.signal.reason));
+        });
+      }
+      previous?.retire();
+      updateRenewing();
+    },
+    onDispose() {
+      stopRenewing?.();
+      stopAccess?.();
+    },
   });
-  stores.set(key, { store, client, stop: store.view.subscribe(updateRenewing) });
+  candidates.set(client, store);
   if (signedOut.has(key) || client.access?.signal.aborted)
     store.signOut(remoteRefusal(client.access?.signal.reason));
-  if (client.access && !client.access.signal.aborted) {
-    webAccess.track(client.access, () => {
-      if (store.getSnapshot().status !== "refused")
-        store.signOut(remoteRefusal(client.access?.signal.reason));
-    });
-  }
   return store;
 }
 
@@ -142,33 +151,33 @@ export function isEnvironmentSignedOut(client: EnvironmentClient): boolean {
 export function peekEnvironmentProjectionStore(
   client: EnvironmentClient,
 ): EnvironmentProjectionStore | undefined {
-  return stores.get(environmentKey(client.target))?.store;
+  return candidates.get(client);
 }
 
 /** Pure read used by navigation prewarming and terminal fallback before the first stream frame. */
 export function getCachedEnvironmentProjection(
   client: EnvironmentClient,
 ): EnvironmentProjectionState | undefined {
-  return stores.get(environmentKey(client.target))?.store.getSnapshot().projection;
+  return peekEnvironmentProjectionStore(client)?.getSnapshot().projection;
 }
 
 export function markEnvironmentSignedOut(client: EnvironmentClient): void {
   const key = environmentKey(client.target);
   signedOut.add(key);
-  stores.get(key)?.store.signOut();
+  peekEnvironmentProjectionStore(client)?.signOut();
 }
 
 export function clearEnvironmentSignedOut(client: EnvironmentClient): void {
   const key = environmentKey(client.target);
   signedOut.delete(key);
-  stores.get(key)?.store.clearSignOut();
+  if (!client.access?.signal.aborted) peekEnvironmentProjectionStore(client)?.clearSignOut();
 }
 
 export async function reconnectEnvironmentProjection(
   client: EnvironmentClient,
   options: { force?: boolean } = {},
 ): Promise<void> {
-  const store = stores.get(environmentKey(client.target))?.store;
+  const store = peekEnvironmentProjectionStore(client);
   if (options.force && isEnvironmentSignedOut(client)) clearEnvironmentSignedOut(client);
   if (client.target.via === "local" && isLocalCoreDisconnected(store?.getSnapshot().projection)) {
     await client.api
@@ -179,7 +188,7 @@ export async function reconnectEnvironmentProjection(
 }
 
 export function probeEnvironmentProjection(client: EnvironmentClient): void {
-  stores.get(environmentKey(client.target))?.store.reconnect({ probe: true });
+  peekEnvironmentProjectionStore(client)?.reconnect({ probe: true });
 }
 
 export function useAnyEnvironmentRenewing(): boolean {
@@ -233,10 +242,8 @@ export function useEnvironmentTopologies(
 }
 
 export function resetEnvironmentProjectionStores(): void {
-  for (const { store, stop } of stores.values()) {
-    stop();
-    store.dispose();
-  }
+  for (const store of stores.values()) store.dispose();
+  candidates = new WeakMap();
   stores.clear();
   signedOut.clear();
   updateRenewing();

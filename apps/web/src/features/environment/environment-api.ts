@@ -6,6 +6,7 @@ import {
   type AccessSessionLease,
 } from "@sigo/access/client";
 import type { DeviceProof } from "@sigo/access/contract";
+import { remoteEnvironmentKey } from "@sigo/state";
 import {
   FINISHED_TERMINAL_SCREEN_PATH,
   finishedTerminalScreenSchema,
@@ -96,7 +97,10 @@ function relayFetch(
 /** Target identity: the same Environment on the same Service shares one client and session. */
 export function environmentKey(target: EnvironmentTarget): string {
   if (target.via === "local") return `local:${target.environmentId}`;
-  return `browser:${target.service.origin}:${target.environmentId}`;
+  return remoteEnvironmentKey({
+    origin: target.service.origin,
+    environmentId: target.environmentId,
+  });
 }
 
 function createClient(
@@ -142,15 +146,19 @@ function createClient(
       fetch: async (input, init) => {
         const request = new Request(input, init);
         const signal = AbortSignal.any([request.signal, lifetime]);
-        signal.throwIfAborted();
-        if (access && !canUseWebLease(access))
-          throw new DOMException("Access scope is closed.", "AbortError");
+        const assertActive = () => {
+          signal.throwIfAborted();
+          if (access && !canUseWebLease(access))
+            throw new DOMException("Access scope is closed.", "AbortError");
+        };
+        assertActive();
         const response = await fetchRelay(request, { signal });
         if (access && response.status === 403) {
           const body: unknown = await response
             .clone()
             .json()
             .catch(() => undefined);
+          assertActive();
           if (
             body &&
             typeof body === "object" &&
@@ -162,7 +170,7 @@ function createClient(
             throw refusal;
           }
         }
-        signal.throwIfAborted();
+        assertActive();
         return response;
       },
     });

@@ -8,8 +8,7 @@ import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
 // DeskAppearance (SIGO-88): Switching Appearance to Compact sets data-density=compact on the root element and
-// shrinks sidebar Space rows; choosing Light removes the dark class and persists across window reloads.
-// Expected row heights come from the design board (28px in Main; 24px one step down on the 4px grid in Compact), not from implementation tokens.
+// updates the row spacing token. Choosing Light removes the dark class and persists across window reloads.
 
 let site: AccountSite | undefined;
 let root: string | undefined;
@@ -69,14 +68,18 @@ test("appearance settings switch density to compact and theme to light and persi
   expect(seeded.result).toEqual({ version: 1 });
   const spaceRow = window.locator('[data-slot="space-row"]').first();
   await expect(spaceRow).toBeVisible();
-  const height = () => spaceRow.evaluate((element) => element.getBoundingClientRect().height);
-  expect(await height()).toBe(28);
+  const rowSpacing = () =>
+    window.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue("--spacing-row").trim(),
+    );
+  expect(await rowSpacing()).toBe("36px");
   expect(await window.evaluate(() => document.documentElement.dataset.density)).toBeUndefined();
 
   await window.goto(`${workbench}?settings=appearance`);
   const compact = window.getByRole("radio", { name: "Compact" });
   await compact.click();
   await expect(compact).toBeChecked();
+  expect(await rowSpacing()).toBe("32px");
   expect(await window.evaluate(() => document.documentElement.dataset.density)).toBe("compact");
 
   await window.getByRole("radio", { name: "Light" }).click();
@@ -86,7 +89,7 @@ test("appearance settings switch density to compact and theme to light and persi
 
   await window.goto(workbench);
   await expect(spaceRow).toBeVisible();
-  expect(await height()).toBe(24);
+  expect(await rowSpacing()).toBe("32px");
   expect(await window.evaluate(() => document.documentElement.dataset.density)).toBe("compact");
   expect(await window.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(
     false,

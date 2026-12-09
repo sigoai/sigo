@@ -8,6 +8,7 @@ import { devicePublicKey } from "./device-key.ts";
 import { proveDevice } from "./device-proof.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
 import { EnvironmentNotInAccountError, type RemoteEnvironment } from "./remote-connection.ts";
+import { RemoteAccessRefused, type RemoteRefusal } from "./remote-refusal.ts";
 
 // Remote environment enrollment (ADR-0002 delegated-signing flow): a Trusted device exchanges its key directly for
 // an AccessSession. A new device first asks Relay to sign a one-time BootstrapGrant for its public key, then redeems
@@ -15,24 +16,7 @@ import { EnvironmentNotInAccountError, type RemoteEnvironment } from "./remote-c
 // device approval, redemption yields PendingApproval: this device computes a verification code and waits for approval
 // on the Environment or from a Trusted device.
 
-export type RemoteRefusal =
-  /** This computer is not in the Account, or Relay refused to sign for it. */
-  | "not_in_account"
-  /** The Environment rejected the grant (expired, used, or not for this computer or device). */
-  | "grant_rejected"
-  /** This device was revoked on the computer; Account delegated signing cannot restore it. */
-  | "device_revoked"
-  /** The computer denied this device's request when new-device approval is required. */
-  | "approval_denied";
-
-export class RemoteAccessRefused extends Error {
-  override name = "RemoteAccessRefused";
-  readonly reason: RemoteRefusal;
-  constructor(reason: RemoteRefusal) {
-    super(`Remote access refused: ${reason}.`);
-    this.reason = reason;
-  }
-}
+export { RemoteAccessRefused, type RemoteRefusal } from "./remote-refusal.ts";
 
 async function errorCode(error: HTTPError) {
   const body: unknown = await error.response.json().catch(() => undefined);

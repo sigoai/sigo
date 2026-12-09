@@ -1,0 +1,137 @@
+import {
+  createSigoQueryClient,
+  queryKeys,
+  remoteAccessStorageKey,
+  remoteEnvironmentKey,
+} from "@sigo/state/react";
+import { afterEach, expect, test, vi } from "vitest";
+
+import {
+  bindWebAccessQueries,
+  canUseWebLease,
+  clearWebEnvironment,
+  getWebAccessLease,
+  loadSnapshotKey,
+  restoreWebAccessFences,
+  saveSnapshotKey,
+  webAccess,
+} from "./access-scopes.ts";
+
+const reset = vi.hoisted(() => vi.fn());
+vi.mock("@sigo/bots/headless", () => ({ resetBotClientState: reset }));
+
+afterEach(() => reset.mockClear());
+
+test("retires the old environment after a queued close overtakes the current open fence", async () => {
+  const target = { origin: "https://queued.example", environmentId: "same:computer" };
+  const neighbor = { origin: "https://queued.example:8443", environmentId: target.environmentId };
+  const old = getWebAccessLease(target);
+  const sibling = getWebAccessLease(neighbor);
+  const oldProjection = vi.fn();
+  webAccess.track(old, oldProjection);
+  const store = createSigoQueryClient();
+  const victimKey = queryKeys.environment(remoteEnvironmentKey(target), "finished-terminal-screen");
+  const peerKey = queryKeys.environment(remoteEnvironmentKey(neighbor), "worktree-catalog");
+  store.setQueryData(victimKey, "Retired terminal output");
+  store.setQueryData(peerKey, "Another Service");
+  const unbind = bindWebAccessQueries(store);
+  const stop = restoreWebAccessFences();
+  try {
+    const stamp = "sigo:environment-fence:" + remoteAccessStorageKey(target);
+    const durable = "sigo:snapshot-key-v2:" + remoteAccessStorageKey(target);
+    const freshKey = "B".repeat(43);
+    localStorage.setItem(stamp, "open:restored");
+    localStorage.setItem(durable, freshKey);
+    expect(canUseWebLease(old)).toBe(false);
+    await expect(saveSnapshotKey(old, "Z".repeat(43))).resolves.toBeUndefined();
+
+    window.dispatchEvent(new StorageEvent("storage", { key: stamp, newValue: "closed:queued" }));
+
+    expect(old.signal.aborted).toBe(true);
+    expect(oldProjection).toHaveBeenCalledOnce();
+    expect(store.getQueryData(victimKey)).toBeUndefined();
+    expect(reset).toHaveBeenCalledWith(store, remoteEnvironmentKey(target));
+    expect(store.getQueryData(peerKey)).toBe("Another Service");
+    expect(canUseWebLease(sibling)).toBe(true);
+
+    const fresh = getWebAccessLease(target);
+    expect(canUseWebLease(fresh)).toBe(true);
+    expect(loadSnapshotKey(fresh)).toBe(freshKey);
+    store.setQueryData(victimKey, "Newly authorized output");
+    window.dispatchEvent(new StorageEvent("storage", { key: stamp, newValue: "closed:queued" }));
+    expect(store.getQueryData(victimKey)).toBe("Newly authorized output");
+    expect(loadSnapshotKey(fresh)).toBe(freshKey);
+  } finally {
+    stop();
+    unbind();
+    store.clear();
+  }
+});
+
+test("revokes an exact legacy alias and preserves a scoped key for the same ID on another Service", async () => {
+  const scope = { origin: "https://legacy.example", environmentId: "same" };
+  const old = getWebAccessLease(scope);
+  const peer = getWebAccessLease({ ...scope, origin: "https://peer.example" });
+  localStorage.setItem("sigo:snapshot-key:same", "A".repeat(43));
+  localStorage.setItem("sigo:snapshot-key:unrelated", "B".repeat(43));
+  expect(loadSnapshotKey(old)).toBeUndefined();
+  expect(loadSnapshotKey(peer)).toBeUndefined();
+  await saveSnapshotKey(old, "C".repeat(43));
+  await saveSnapshotKey(peer, "D".repeat(43));
+
+  const client = createSigoQueryClient();
+  const unbind = bindWebAccessQueries(client);
+  const keys = ["worktree-catalog", "finished-terminal-screen"].map(
+    (kind) =>
+      [
+        queryKeys.environment(remoteEnvironmentKey(scope), kind),
+        queryKeys.environment(remoteEnvironmentKey(peer.scope), kind),
+      ] as const,
+  );
+  try {
+    for (const [one, two] of keys) {
+      client.setQueryData(one, true);
+      client.setQueryData(two, true);
+    }
+    await clearWebEnvironment(old);
+    for (const [one, two] of keys) {
+      expect(client.getQueryData(one)).toBeUndefined();
+      expect(client.getQueryData(two)).toBe(true);
+    }
+    expect(localStorage.getItem("sigo:snapshot-key:same")).toBeNull();
+    expect(localStorage.getItem("sigo:snapshot-key:unrelated")).toBe("B".repeat(43));
+    expect(loadSnapshotKey(peer)).toBe("D".repeat(43));
+  } finally {
+    unbind();
+    client.clear();
+  }
+});
+
+test("drops an old Service cache without an Environment lease and consumes its new epoch once", () => {
+  const origin = "https://directory-only.example";
+  const client = createSigoQueryClient();
+  const currentAccount = queryKeys.service(origin, "accounts", "session");
+  const currentCatalog = queryKeys.service(origin, "accounts", "environments");
+  const sibling = queryKeys.service("https://directory-only.example:444", "accounts", "session");
+  const stamp = "sigo:service-fence:" + encodeURIComponent(origin);
+  client.setQueryData(currentAccount, { name: "Old Account" });
+  client.setQueryData(currentCatalog, ["Previous Computer"]);
+  client.setQueryData(sibling, { name: "Other Service" });
+  const unbind = bindWebAccessQueries(client);
+  const stop = restoreWebAccessFences();
+  try {
+    localStorage.setItem(stamp, "open:restored");
+    window.dispatchEvent(new StorageEvent("storage", { key: stamp, newValue: "closed:queued" }));
+    expect(client.getQueryData(currentAccount)).toBeUndefined();
+    expect(client.getQueryData(currentCatalog)).toBeUndefined();
+    expect(client.getQueryData(sibling)).toEqual({ name: "Other Service" });
+
+    client.setQueryData(currentAccount, { name: "New Account" });
+    window.dispatchEvent(new StorageEvent("storage", { key: stamp, newValue: "open:restored" }));
+    expect(client.getQueryData(currentAccount)).toEqual({ name: "New Account" });
+  } finally {
+    stop();
+    unbind();
+    client.clear();
+  }
+});

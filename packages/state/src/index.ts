@@ -9,3 +9,4 @@ export {
   type PersistenceKey,
   type SyncKeyValueStorage,
 } from "./persisted-store.ts";
+export { remoteEnvironmentKey, type AccessScopeCleanup } from "./access-scope.ts";

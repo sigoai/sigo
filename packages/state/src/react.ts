@@ -5,12 +5,7 @@ import { shallow } from "zustand/vanilla/shallow";
 import type { KeyedStore } from "./index.ts";
 
 export { createSigoQueryClient } from "./query-client.ts";
-export {
-  clearAccessQueries,
-  createQueryScopeRegistry,
-  queryKeys,
-  type QueryScopeRegistry,
-} from "./query-scope.ts";
+export { clearAccessQueries, queryKeys } from "./query-scope.ts";
 
 type ReadStore<T> = Pick<StoreApi<T>, "getState" | "getInitialState"> & {
   subscribe: (listener: () => void) => () => void;
@@ -42,20 +37,23 @@ export function useKeyedStore<K, T, S>(
   selector: (state: T) => S,
   enabled = true,
 ): S | undefined {
+  // React resubscribes when this function changes, so keep the keyed subscription stable.
   const subscribe = useCallback(
     (notify: () => void) =>
       !enabled || key == null || key === "" ? unsubscribe : store.subscribe(key, notify),
     [store, key, enabled],
   );
-  const read = useCallback(() => {
+  const read = () => {
     if (!enabled || key == null || key === "") return undefined;
     const value = store.get(key);
     return value === undefined ? undefined : selector(value);
-  }, [store, key, selector, enabled]);
+  };
   return useSyncExternalStore(subscribe, read, read);
 }
 export {
   createAccessScopeCoordinator,
+  readRemoteAccessStorageKey,
+  remoteEnvironmentKey,
   remoteAccessStorageKey,
   remoteAccessStoragePrefix,
   type AccessScopeCleanup,

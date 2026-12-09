@@ -7,11 +7,16 @@ import {
 } from "@sigo/environment/contract";
 import { worktreeReceiptSchema } from "@sigo/layout/contract";
 import { createPersistedStore } from "@sigo/state";
+import { queryKeys } from "@sigo/state/react";
 import { queryOptions } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 import { z } from "zod";
 
-import { workbenchProof, type EnvironmentClient } from "../environment/environment-api.ts";
+import {
+  environmentKey,
+  workbenchProof,
+  type EnvironmentClient,
+} from "../environment/environment-api.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 export interface CompactWorktreeProject {
@@ -29,15 +34,15 @@ export function worktreeCatalogQuery(
   branch?: string,
 ) {
   return queryOptions({
-    queryKey: [
+    queryKey: queryKeys.environment(
+      environmentKey(client.target),
       "worktree-catalog",
-      client.target.environmentId,
       coreId,
       spaceId,
       source?.commonDir,
       source?.checkout,
       branch,
-    ],
+    ),
     enabled,
     retry: false,
     refetchOnWindowFocus: false,

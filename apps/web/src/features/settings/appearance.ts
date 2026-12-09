@@ -73,7 +73,7 @@ export function resolvedTheme(theme: ThemePreference = readAppearance().theme): 
   return darkQuery()?.matches === false ? "light" : "dark";
 }
 
-const systemThemeStore = createStore(() => resolvedTheme("system"), { register: true });
+const systemThemeStore = createStore(() => resolvedTheme("system"));
 
 /** Writes appearance attributes onto the root element: `.dark` and `data-density`. */
 export function applyAppearance(root: HTMLElement = document.documentElement) {

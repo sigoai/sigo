@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 
 import { DesktopMissingService, MissingService } from "../account/account-states.tsx";
 import { selectedService } from "../account/service-choice.ts";
+import { environmentClient } from "../environment/environment-api.ts";
 import { registerLocalWindow } from "../environment/local-projection-streams.ts";
-import { webAccess } from "../security/access-scopes.ts";
+import { useWebAccessState, webAccess } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
 import { useWindowHistory } from "./use-window-history.ts";
 import { WorkbenchContext, workbenchForRoute } from "./workbench-context.ts";
@@ -23,14 +24,24 @@ export function ComputerWorkbench() {
   useEffect(() => (localBrowser ? registerLocalWindow() : undefined), [localBrowser]);
   const [stores] = useState(createWorkbenchStores);
   const initial = useWindowHistory(stores);
-  const workbench = workbenchForRoute(context, selectedService(search), environmentId);
+  const initialWorkbench = workbenchForRoute(context, selectedService(search), environmentId);
+  const initialClient = initialWorkbench?.client;
+  const client = useWebAccessState(
+    () => initialClient && environmentClient(initialClient.target),
+    () => initialClient,
+  );
+  const workbench =
+    initialWorkbench && client && client !== initialClient
+      ? { ...initialWorkbench, client }
+      : initialWorkbench;
   const serviceOrigin = workbench?.service?.origin;
   const remote = workbench?.client.target.via === "relay";
   const localEnvironmentId = context.local?.environmentId;
   useEffect(
     () =>
-      webAccess.listen((scope) => {
+      webAccess.listen((scope, affected, staleOnly) => {
         if (scope.origin !== serviceOrigin) return;
+        if (staleOnly && !affected.some((entry) => entry.environmentId === environmentId)) return;
         if (scope.kind === "service" || (remote && scope.environmentId === environmentId))
           stores.reset(localEnvironmentId);
       }),

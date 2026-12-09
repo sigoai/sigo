@@ -240,7 +240,6 @@ export {
   MenubarSubTrigger,
   MenubarTrigger,
 } from "./menubar.tsx";
-export { createModalStackStore, modalStackStore } from "./modal-stack-store.ts";
 export { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "./native-select.tsx";
 export {
   NavigationMenu,

@@ -13,6 +13,7 @@ import {
 } from "./connection.ts";
 import {
   createMobileProjectionStore,
+  getEnvironmentProjectionStore,
   toMobileProjection,
   resetEnvironmentProjectionStores,
 } from "./environment-projection-store.ts";
@@ -629,4 +630,28 @@ describe("MobileEnvironmentProjectionStore", () => {
     ).toBe("t1");
     release();
   });
+});
+
+it("keeps the committed projection while a prospective connection is never retained", async () => {
+  const first = fakeConnection();
+  const current = getEnvironmentProjectionStore(first);
+  const stop = current.retain();
+  try {
+    await expect.poll(() => first.paths).not.toEqual([]);
+    const next = getEnvironmentProjectionStore(fakeConnection());
+    expect(next).not.toBe(current);
+    await flush();
+    const received = vi.fn();
+    const stopWatching = current.view.subscribe(received);
+    try {
+      current.signOut("device_revoked");
+      expect(received).toHaveBeenCalledOnce();
+      expect(current.getSnapshot().refusal).toBe("device_revoked");
+    } finally {
+      stopWatching();
+    }
+  } finally {
+    stop();
+  }
+  resetEnvironmentProjectionStores();
 });

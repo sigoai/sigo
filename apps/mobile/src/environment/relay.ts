@@ -4,6 +4,7 @@ import {
   requestThroughRelay,
   type RelayTunnelTarget,
 } from "@sigo/relay/client";
+import { remoteEnvironmentKey } from "@sigo/state";
 import {
   MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
   TERMINAL_RECORDS_PATH,
@@ -110,7 +111,7 @@ export function relayConnection(
   }
 
   return sessionConnection({
-    id: scope,
+    id: remoteEnvironmentKey({ origin: service.origin, environmentId }),
     access,
     transport: {
       async request(path, body, session, signal, beforeSend) {

@@ -15,6 +15,7 @@ import { DevHud } from "../features/dev-hud/dev-hud.tsx";
 import { devInstance, devLocalEnvironment } from "../features/environment/dev-instance.ts";
 import { settingsParamSchema } from "../features/settings/settings-links.ts";
 import type { RouterContext } from "../router.tsx";
+import { ModalStackProvider } from "../ui/modal-stack-provider.tsx";
 import { MotionProvider } from "../ui/motion/index.ts";
 import { Toaster } from "../ui/sonner.tsx";
 
@@ -72,7 +73,9 @@ function RootDocument({ children }: { children: ReactNode }) {
       </head>
       <body>
         {/* Styles target `body > #root` for the page header; keep this wrapper. */}
-        <div id="root">{children}</div>
+        <div id="root">
+          <ModalStackProvider>{children}</ModalStackProvider>
+        </div>
         <Scripts />
       </body>
     </html>

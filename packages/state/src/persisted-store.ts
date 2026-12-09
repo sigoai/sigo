@@ -33,7 +33,7 @@ export interface PersistedStore<T> extends Omit<StoreApi<T>, "setState"> {
   setState(value: T, replace?: true): void;
   update(write: (state: T) => T): void;
   rehydrate(): void;
-  clear(): void;
+  clear(options?: { failClosed?: boolean }): void;
   dispose(): void;
 }
 
@@ -113,10 +113,11 @@ export function createPersistedStore<T>(options: PersistedStoreOptions<T>): Pers
     setState,
     update: (write) => setState(write(store.getState())),
     rehydrate,
-    clear() {
+    clear({ failClosed = false } = {}) {
+      if (failClosed) store.setState(defaultValue, true);
       persist(() => storage.removeItem(key));
       decodedSnapshot = undefined;
-      store.setState(defaultValue, true);
+      if (!failClosed) store.setState(defaultValue, true);
     },
     dispose() {
       store.dispose();

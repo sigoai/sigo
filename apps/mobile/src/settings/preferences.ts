@@ -1,5 +1,4 @@
 import { useStore } from "@sigo/state/react";
-import { useMemo } from "react";
 
 import { pushPreferenceStore } from "../storage/preferences-storage.ts";
 
@@ -21,5 +20,5 @@ export async function setPreference(_key: keyof Preferences, value: boolean): Pr
 
 export function usePreferences(): Preferences {
   const doneOnlyWhenAway = useStore(pushPreferenceStore, (value) => value);
-  return useMemo(() => ({ doneOnlyWhenAway }), [doneOnlyWhenAway]);
+  return { doneOnlyWhenAway };
 }

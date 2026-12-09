@@ -1,5 +1,4 @@
 import { useStore } from "@sigo/state/react";
-import { useMemo } from "react";
 
 import { serviceChoiceStore } from "../storage/preferences-storage.ts";
 import { loadServiceChoice, saveServiceChoice } from "./service-choice.ts";
@@ -16,7 +15,7 @@ function chooseService(next: URL): boolean {
 /** Active Sigo Service, with a synchronous snapshot on the first render. */
 export function useServiceChoice() {
   const origin = useStore(serviceChoiceStore, (value) => value);
-  const service = useMemo(() => loadServiceChoice(origin), [origin]);
+  const service = loadServiceChoice(origin);
 
   return { service, choose: chooseService };
 }

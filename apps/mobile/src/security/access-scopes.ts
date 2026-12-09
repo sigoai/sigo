@@ -1,5 +1,6 @@
 import { AccessRefused } from "@sigo/access/client";
 import { resetBotClientState } from "@sigo/bots/headless";
+import { readRelayOrigin } from "@sigo/relay/contract";
 import {
   clearAccessQueries,
   createAccessScopeCoordinator,
@@ -12,8 +13,7 @@ import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import SQLiteStorage from "expo-sqlite/kv-store";
 import { z } from "zod";
 
-import { lastTerminalStore } from "../storage/preferences-storage.ts";
-import { openTerminalLink } from "../terminal-link.ts";
+import { lastTerminalInScope, lastTerminalStore } from "../storage/preferences-storage.ts";
 
 const snapshotKeys = z.record(z.string(), z.string().regex(/^[A-Za-z0-9_-]{43}$/));
 const pending = new Map<string, Promise<unknown>>();
@@ -50,26 +50,51 @@ async function readKeys(name: string): Promise<Record<string, string>> {
   }
 }
 
-async function eraseKeys(scope: AccessScopeCleanup) {
-  await serialized(scope.origin, async (name) => {
-    if (scope.kind === "service") {
-      await deleteItemAsync(name);
-      return;
-    }
-    const keys = await readKeys(name);
-    delete keys[scope.environmentId];
-    const results = await Promise.allSettled([
-      Object.keys(keys).length ? setItemAsync(name, JSON.stringify(keys)) : deleteItemAsync(name),
-      deleteItemAsync(`sigo.snapshot-key.${scope.environmentId}`),
-    ]);
-    for (const result of results) if (result.status === "rejected") throw result.reason;
-  });
+function legacyKey(environmentId: string): string | undefined {
+  // SecureStore v1 could only have written IDs accepted by the platform key format.
+  return /^[A-Za-z0-9_.-]+$/.test(environmentId) ? `sigo.snapshot-key.${environmentId}` : undefined;
+}
+
+async function eraseKeys(scope: AccessScopeCleanup, affected: readonly RemoteAccessScope[]) {
+  const legacyNames = new Set(
+    affected.flatMap(({ environmentId }) => legacyKey(environmentId) ?? []),
+  );
+  const results = await Promise.allSettled([
+    Promise.resolve().then(async () => {
+      const environmentId = lastTerminalInScope(scope);
+      if (!environmentId) return;
+      const name = legacyKey(environmentId);
+      if (name && !legacyNames.has(name)) await deleteItemAsync(name);
+      if (lastTerminalInScope(scope)) lastTerminalStore.clear({ failClosed: true });
+    }),
+    serialized(scope.origin, async (name) => {
+      const keys = await readKeys(name);
+      if (scope.kind === "service") {
+        for (const id of Object.keys(keys)) {
+          const legacy = legacyKey(id);
+          if (legacy) legacyNames.add(legacy);
+        }
+      } else {
+        delete keys[scope.environmentId];
+      }
+      // Keep the source of known Environment IDs until every legacy deletion succeeds.
+      await Promise.all([...legacyNames].map((key) => deleteItemAsync(key)));
+      if (scope.kind === "service" || Object.keys(keys).length === 0) await deleteItemAsync(name);
+      else await setItemAsync(name, JSON.stringify(keys));
+    }),
+  ]);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
 }
 
 const markerPrefix = "sigo.access-fence.";
+const serviceOrigin = z.string().refine((value) => readRelayOrigin(value)?.origin === value);
 const markerSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("service"), origin: z.url() }),
-  z.object({ kind: z.literal("environment"), origin: z.url(), environmentId: z.string().min(1) }),
+  z.object({ kind: z.literal("service"), origin: serviceOrigin }),
+  z.object({
+    kind: z.literal("environment"),
+    origin: serviceOrigin,
+    environmentId: z.string().min(1),
+  }),
 ]);
 
 function markerKey(scope: AccessScopeCleanup) {
@@ -89,32 +114,41 @@ function markClosed(scope: AccessScopeCleanup) {
 export const mobileAccess = createAccessScopeCoordinator(eraseKeys);
 
 export function restoreMobileAccessFences(): void {
+  let keys: string[];
   try {
-    for (const key of SQLiteStorage.getAllKeysSync()) {
-      if (!key.startsWith(markerPrefix)) continue;
+    keys = SQLiteStorage.getAllKeysSync();
+  } catch {
+    // Mobile can start when SQLite is unavailable.
+    return;
+  }
+  for (const key of keys) {
+    if (!key.startsWith(markerPrefix)) continue;
+    try {
       const raw = SQLiteStorage.getItemSync(key);
       if (!raw) continue;
       const scope = markerSchema.safeParse(JSON.parse(raw));
-      if (!scope.success) continue;
+      if (!scope.success || markerKey(scope.data) !== key) continue;
       const cleanup =
         scope.data.kind === "service"
           ? mobileAccess.clearService(scope.data.origin)
           : mobileAccess.clearEnvironment(scope.data, new AccessRefused("grant_rejected"));
       void cleanup.catch(() => undefined);
+    } catch {
+      // A malformed record must not skip the remaining fences.
     }
-  } catch {
-    // Mobile can start when SQLite is unavailable.
   }
 }
 
-export async function authorizeMobileService(origin: string): Promise<void> {
-  await mobileAccess.authorizeService(origin);
-  SQLiteStorage.removeItemSync(markerKey({ kind: "service", origin }));
+export function authorizeMobileService(origin: string): Promise<void> {
+  return mobileAccess.authorizeService(origin, () =>
+    SQLiteStorage.removeItemSync(markerKey({ kind: "service", origin })),
+  );
 }
 
-export async function authorizeMobileEnvironment(scope: RemoteAccessScope): Promise<void> {
-  await mobileAccess.authorizeEnvironment(scope);
-  SQLiteStorage.removeItemSync(markerKey({ kind: "environment", ...scope }));
+export function authorizeMobileEnvironment(scope: RemoteAccessScope): Promise<void> {
+  return mobileAccess.authorizeEnvironment(scope, () =>
+    SQLiteStorage.removeItemSync(markerKey({ kind: "environment", ...scope })),
+  );
 }
 export type MobileAccessLease = ReturnType<typeof mobileAccess.lease>;
 
@@ -125,7 +159,8 @@ export function saveMobileSnapshotKey(lease: MobileAccessLease, key: string) {
       const keys = await readKeys(name);
       lease.signal.throwIfAborted();
       await setItemAsync(name, JSON.stringify({ ...keys, [lease.scope.environmentId]: key }));
-      await deleteItemAsync(`sigo.snapshot-key.${lease.scope.environmentId}`);
+      const legacy = legacyKey(lease.scope.environmentId);
+      if (legacy) await deleteItemAsync(legacy);
     }),
   );
 }
@@ -158,19 +193,6 @@ export function clearMobileEnvironment(lease: MobileAccessLease, reason?: unknow
 
 export function bindMobileAccessQueries(client: QueryClient) {
   return mobileAccess.listen((scope, affected) => {
-    const fallback = lastTerminalStore.getState();
-    const link = fallback && openTerminalLink(fallback, new URL(scope.origin));
-    if (
-      link &&
-      link.service.origin === scope.origin &&
-      (scope.kind === "service" || link.environmentId === scope.environmentId)
-    ) {
-      lastTerminalStore.setState(null);
-    }
-    clearAccessQueries(client, scope, affected, {
-      prefix: `relay:${scope.origin}|`,
-      separator: "|",
-      resetEnvironment: (key) => resetBotClientState(client, key),
-    });
+    clearAccessQueries(client, scope, affected, (key) => resetBotClientState(client, key));
   });
 }

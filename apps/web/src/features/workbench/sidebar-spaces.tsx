@@ -1,4 +1,5 @@
 import { formatCloudEnvironmentStatusLabel } from "@sigo/cloud-environments/headless";
+import { queryKeys } from "@sigo/state/react";
 import type { InboxEntry } from "@sigo/terminals/contract";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -15,6 +16,7 @@ import {
   StatusDot,
   toast,
 } from "../../ui/index.ts";
+import { environmentKey, reconnectRemoteEnvironment } from "../environment/environment-api.ts";
 import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
 import { clearWaitingApproval } from "../environment/remote-access.ts";
 import {
@@ -93,8 +95,13 @@ export function ComputerSpaces({
   // After refusal, the group header stops polling on its own; retrying here clears the refused pending approval, reloads this Computer's directory, and reconnects.
   async function retry() {
     if (client.target.via === "relay") clearWaitingApproval(client.target);
-    await reconnectEnvironmentProjection(client, { force: true });
-    await queryClient.invalidateQueries({ queryKey: ["computer-directory", environmentId] });
+    const authorized = client.access?.signal.aborted
+      ? await reconnectRemoteEnvironment(client)
+      : client;
+    await reconnectEnvironmentProjection(authorized, { force: true });
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.environment(environmentKey(authorized.target), "terminals"),
+    });
   }
   const spaces = computerSpaces(
     cores,

@@ -1,5 +1,5 @@
 import { useStore } from "@sigo/state/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import {
@@ -25,14 +25,8 @@ import {
 
 interface ConversationLease {
   readonly key: string;
+  readonly queries: QueryClient;
   readonly conversation: BotConversationStore;
-}
-
-export function useBotConversationSelector<T>(
-  conversation: BotConversationStore,
-  selector: (state: BotConversationState) => T,
-): T {
-  return useStore(conversation.store, selector);
 }
 
 export interface BotConversationSubscription extends BotConversationState {
@@ -49,25 +43,28 @@ export function useBotConversationSubscription(
 ): BotConversationSubscription {
   const queryClient = useQueryClient();
   const identity = JSON.stringify([client.environmentKey, botId, avoidWake]);
-  const [lease, setLease] = useState<ConversationLease>(() => ({
-    key: identity,
-    conversation: createBotConversationStore(botId),
-  }));
+  function createLease(): ConversationLease {
+    const key = botDetailQueryOptions(client, botId, avoidWake, () => false).queryKey;
+    return {
+      key: identity,
+      queries: queryClient,
+      conversation: createBotConversationStore(botId, () => queryClient.getQueryData(key)),
+    };
+  }
+  const [lease, setLease] = useState(createLease);
   let current = lease;
-  if (lease.key !== identity) {
-    current = { key: identity, conversation: createBotConversationStore(botId) };
+  if (lease.key !== identity || lease.queries !== queryClient) {
+    current = createLease();
     setLease(current);
   }
   const { conversation } = current;
-  const state = useBotConversationSelector(conversation, (value) => value);
+  const updates = useStore(conversation.store, (value) => value);
   const query = useQuery({
     ...botDetailQueryOptions(client, botId, avoidWake, () => conversation.store.getState().online),
     enabled: active,
   });
 
-  useEffect(() => {
-    if (active && query.data) conversation.applyRead(query.data);
-  }, [active, conversation, query.data]);
+  const state = conversation.project(updates, active ? query.data : undefined);
 
   useEffect(() => {
     if (!active) return;
@@ -83,7 +80,6 @@ export function useBotConversationSubscription(
     });
     if (avoidWake) return unregister;
     const detailKey = [...botQueryKeys.detail(client.environmentKey, botId), "live"];
-    let fallbackGeneration = 0;
     void runBotStream(client.transport, {
       botId,
       signal: controller.signal,
@@ -94,7 +90,6 @@ export function useBotConversationSubscription(
         conversation.apply(event);
         const after = conversation.store.getState();
         if (event.kind === "snapshot" && after.online) {
-          fallbackGeneration++;
           void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
           syncBotSnapshotKey(client);
         }
@@ -113,9 +108,9 @@ export function useBotConversationSubscription(
           queryClient.removeQueries({
             queryKey: botQueryKeys.detail(client.environmentKey, botId),
           });
-        } else if (event.kind !== "turn_delta" && after.view !== before.view) {
-          const response = asBotResponse(after.view);
-          if (response && after.read?.source !== "snapshot") {
+        } else if (event.kind !== "turn_delta" && after.online && after.live !== before.live) {
+          const response = asBotResponse(after.live);
+          if (response) {
             queryClient.setQueryData<BotConversationRead>(detailKey, {
               source: "live",
               conversation: response,
@@ -124,12 +119,27 @@ export function useBotConversationSubscription(
         }
       },
       onDisconnect() {
+        const wasOnline = conversation.store.getState().online;
         conversation.disconnect();
-        const generation = ++fallbackGeneration;
+        if (!wasOnline) return;
+        const cached = queryClient.getQueryData(detailKey);
+        const invalidate = () =>
+          void queryClient.invalidateQueries({
+            queryKey: detailKey,
+            exact: true,
+            refetchType: "none",
+          });
+        invalidate();
         void readBotSnapshot(client.snapshots, client.environmentId, botId).then(
           (read) => {
-            if (!controller.signal.aborted && generation === fallbackGeneration)
-              conversation.applyRead(read);
+            if (
+              !controller.signal.aborted &&
+              !conversation.store.getState().online &&
+              queryClient.getQueryData(detailKey) === cached
+            ) {
+              queryClient.setQueryData(detailKey, read);
+              invalidate();
+            }
           },
           () => undefined,
         );
@@ -146,8 +156,7 @@ export function useBotConversationSubscription(
   return {
     ...state,
     conversation,
-    isLoading:
-      active && !state.read && !state.view.deleted && (query.isPending || query.data !== undefined),
+    isLoading: active && query.isPending && !state.read && !state.view.deleted,
     isError: active && query.isError && !state.read,
     loadEarlierMessages: () => conversation.loadEarlier(client.snapshots, client.environmentId),
   };

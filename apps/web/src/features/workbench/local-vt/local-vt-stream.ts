@@ -323,11 +323,11 @@ export class LocalVtStream {
   #ended(reason: string) {
     const { ports } = this.#parts;
     this.#input.settlePastes();
-    if (ports.remote && reason === "access_revoked") {
-      // Revocation terminates the entire channel immediately and clears the screen (ADR-0028).
+    if (ports.remote && (reason === "access_revoked" || reason === "session_ended")) {
+      // End this session's screen. Only loss of device trust retires the Environment.
       this.#clearScreen();
       ports.setStatus("closed");
-      ports.remote.revoked?.();
+      if (reason === "access_revoked") ports.remote.revoked?.();
       ports.viewer.disconnect();
       return;
     }

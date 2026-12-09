@@ -449,7 +449,7 @@ describe("IndexedDB FilesSnapshotCache", () => {
       await guardFilesCache(store, lease).save(
         makeSnapshot(remoteFilesScope(lease.scope), "h1", 10_000),
       );
-      saveSnapshotKey(lease, (lease === first ? "A" : "B").repeat(43));
+      await saveSnapshotKey(lease, (lease === first ? "A" : "B").repeat(43));
     }
     await store.save(makeSnapshot("local", "h1", 10_000));
     localStorage.setItem("sigo:snapshot-key:same", "legacy");

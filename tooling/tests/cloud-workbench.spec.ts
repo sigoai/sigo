@@ -453,9 +453,9 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
           localStorage.setItem(k2, v2);
         },
         [
-          `sigo:snapshot-key:${cloudEnv.id}`,
+          `sigo:snapshot-key-v2:${encodeURIComponent(service.origin.origin)}:${encodeURIComponent(cloudEnv.id)}`,
           cloudSnapKey.keyBase64Url,
-          `sigo:snapshot-key:${offlineLocalEnv.id}`,
+          `sigo:snapshot-key-v2:${encodeURIComponent(service.origin.origin)}:${encodeURIComponent(offlineLocalEnv.id)}`,
           offlineSnapKey.keyBase64Url,
         ] as const,
       );

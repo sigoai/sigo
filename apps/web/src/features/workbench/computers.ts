@@ -1,4 +1,5 @@
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
+import { useShallow } from "@sigo/state/react";
 import type { InboxEntry, TerminalDirectory, TerminalInbox } from "@sigo/terminals/contract";
 
 import {
@@ -14,6 +15,7 @@ import {
   type EnvironmentProjectionStoreState,
 } from "../environment/environment-projection.ts";
 import type { InboxState } from "../inbox/inbox-api.ts";
+import { useWebAccessState } from "../security/access-scopes.ts";
 import { useWorkbench } from "./workbench-context.ts";
 
 // Sidebar aggregation by computer (roadmap "Computers & core", SIGO-112 / SIGO-262): once signed in, desktop and local browser list all computers under the account.
@@ -164,17 +166,19 @@ export function useComputers(
 
   // All remote computers share the `/api/environment/stream` store with the main area with zero periodic `/api/terminals` polling.
   // Never open live projection streams to Hibernated or quota-exhausted Cloud environments (zero container wakes!).
+  const selectRemoteClients = useShallow(() =>
+    remotes.map(({ id }) => computerClient(workbench, id)),
+  );
+  const readRemoteClients = () => selectRemoteClients(undefined);
+  const remoteClients = useWebAccessState(readRemoteClients);
   const remoteStreams = useEnvironmentTopologies(
-    remotes.map(({ id }) => {
+    remoteClients.map((client) => {
+      const id = client.target.environmentId;
       const cloudEnv = cloudById.get(id);
       const avoidWake =
         cloudEnv !== undefined &&
         (cloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted));
-      return {
-        client: computerClient(workbench, id),
-        host,
-        enabled: !avoidWake && (host || id !== remoteInMain),
-      };
+      return { client, host, enabled: !avoidWake && (host || id !== remoteInMain) };
     }),
   );
 
