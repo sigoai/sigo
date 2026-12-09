@@ -134,3 +134,46 @@ Same command, run from a separate bench worktree with the shared check lock held
 | Effective flood rate          | 36.9 MiB/s         | 8.8 MiB/s                        | 13.8 MiB/s               | 30.4 MiB/s                          |
 
 **Title text in bundled Inter (SIGO-529, `9e92c9c`).** Renderer wasm grows by 146.6 KB (6,177,326 to 6,323,883 bytes): two Latin-subset Inter instances (about 124 KB) plus shaping code. At runtime the faces are copied once into the font stack (about 124 KB heap) and the chrome text atlas starts at 256 x 256 (R8 coverage and RGBA8 color pages, 320 KB GPU). `idle` renderer footprint, A/B in the same session: 552 MiB before, 534 MiB after (within run-to-run noise). The text sprite uploads it replaces are gone.
+
+## Perf Follow-up (`feat/sigo-524-perf`)
+
+Goal: close the two missed hard targets (idle footprint, `agent-title-churn` CPU) without regressing switching, key-to-pixel, or streaming. Thresholds are unchanged.
+
+**Changes.**
+
+- **Bench (B1, `1bbe062`):** Phase A no longer samples rAF intervals inside the CPU window; the 1 s rAF probe kept the renderer awake and inflated `idle` and `agent-title-churn` CPU on both sides. The baseline was rebuilt from `2f80b87` in a throwaway worktree with the same bench code.
+- **Deferred hidden capture (M1, `15a2be8`, scoped in `d0a1ceb`):** a hidden pane that the stage will presize no longer captures its screen at the unheld 200x120 grid. The parser worker keeps parsing (events, titles, and the hinted screen still flow) and publishes the first screen after Presize, a take, a resize, becoming visible, a history or search read, or a 30 s fallback. A Presize that leaves the PTY as it is (already at the grid, held by another device) captures at once. Machine target panes and panes on a hidden workbench layer never defer. This removes about 2.5 MiB of wasm pages per pane that wasm memory never returns.
+- **Hidden-mount coalescing in Companion (C1, `d2c7bd5`):** output for hidden mounts is held up to 500 ms and sent as one record (byte-exact; full chunks, interactive and visible output are not held). For 1 s after mount and after each size change nothing is held, so first screens and redraw waits are unaffected.
+- **Layout poll slows to 30 s while push is live (C6, `b9cb7ca`, typing fix `f84d6d9`).**
+- **Companion young generation capped at 2 MiB per semi-space (M2):** passed through `utilityProcess.fork` `execArgv` (`NODE_OPTIONS` does not reach a utility process). A variant that also capped renderer and main isolates through `js-flags` saved about 10 MiB more renderer footprint but was not kept: renderer CPU in `agent-title-churn` was higher in every run with it (0.64-1.10% vs 0.36-0.48%).
+- Not done: C2 (Zod on the title path parses external core input and stays), C3/C7 (no Companion or main-process hotspot left: Companion is about 1.3% busy across many small frames during churn), C4 (titles from hidden panes never reach the main thread), C5 (internal worker message Zod stays per coding standards), M3 (overlaps the Bot lazy split on `feat/sigo-524-fix2`).
+
+**Runs.** 94-pane bench, `--steady-ms 30000`, interleaved base/after, built with `pnpm build:test`, shared check lock held. Only the 120 Hz built-in display was attached, so the 60 Hz key-to-pixel tier did not run (unverified). The host input method was a non-ASCII layout in every run (bench warning, same for both sides). Load averages from parallel agents: 17-166 (1 min) during the runs.
+
+- `base-A`/`base-B`: `2f80b87`.
+- `after-A`/`after-B`: `cebe9cf` (merge of `feat/sigo-524` at `8e737db`) with M2 in all isolates, before `d0a1ceb`.
+- `after-D`: `d0a1ceb` with M2 in all isolates. `after-E`: `d0a1ceb` with M2 in Companion only (shipped). `noM2`: `d0a1ceb` without M2.
+
+| Run     | `idle` footprint (R / G / C / M) | CPU `idle` | CPU `neighbor-10hz` | CPU `agent-title-churn` | CPU `neighbor-cjk-flood` (rate)   | k2p 120 Hz p50/p95 `idle` | k2p 120 Hz p50/p95 flood | Marginal MiB/pane |
+| ------- | -------------------------------- | ---------- | ------------------- | ----------------------- | --------------------------------- | ------------------------- | ------------------------ | ----------------- |
+| base-A  | 1185 MiB (825 / 184 / 103 / 73)  | 1.20%      | 8.8%                | 5.54%                   | 99.5% (24.5 MiB/s)                | 15.5 / 21.7 ms            | 18.0 / 29.5 ms           | 2.93              |
+| base-B  | 1226 MiB (840 / 195 / 115 / 76)  | 2.16%      | 9.6%                | 5.48%                   | 103.5% (23.4 MiB/s)               | 16.2 / 22.2 ms            | 18.6 / 30.0 ms           | 2.46              |
+| after-A | 554 MiB (276 / 130 / 75 / 73)    | 1.57%      | 13.3%               | 2.04%                   | 74.5% (27.2 MiB/s)                | 17.5 / 27.2 ms            | 24.3 / 43.7 ms           | 1.49              |
+| after-B | 535 MiB (264 / 130 / 75 / 67)    | 1.90%      | 12.5%               | 2.46%                   | 75.1% (26.9 MiB/s)                | 17.6 / 20.6 ms            | 23.2 / 35.1 ms           | 1.56              |
+| after-D | 531 MiB (269 / 134 / 62 / 66)    | 1.35%      | 17.8%               | 1.95%                   | 79.0% (34.7 MiB/s)                | 17.5 / 26.8 ms            | 23.1 / 28.1 ms           | 1.50              |
+| after-E | 549 MiB (269 / 139 / 72 / 69)    | 1.13%      | 11.6%               | 1.62%                   | 118.7% (22.9 MiB/s, host outlier) | 14.5 / 26.4 ms            | 15.4 / 26.4 ms           | 1.08              |
+| noM2    | 603 MiB (284 / 135 / 108 / 77)   | 1.29%      | 11.0%               | 1.54%                   | 75.6% (35.9 MiB/s)                | 16.9 / 23.0 ms            | 24.4 / 29.7 ms           | 1.56              |
+
+**Verdict per target.**
+
+| Target                                                | Verdict                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `idle` footprint <= 650 MiB and >= 45% below baseline | **Met**: 531-603 MiB in every after run vs 1185-1226 MiB baseline (-51% to -57%). Renderer 825-840 -> 264-284 MiB, Companion 103-115 -> 62-75 MiB with M2.                                                                                                                                               |
+| `agent-title-churn` mean total CPU < 2.0%             | **Borderline**: 1.54-2.46% across 5 after runs (3 of 5 below 2.0%; final code 1.62-1.95%) vs 5.5% baseline (-55% to -72%). Not reliably met at this host load.                                                                                                                                           |
+| Marginal memory per background pane <= 2.5 MiB        | **Met**: 1.08-1.56 MiB.                                                                                                                                                                                                                                                                                  |
+| `idle` CPU < 2.0%                                     | **Met**: 1.13-1.90%.                                                                                                                                                                                                                                                                                     |
+| Switching: 0 intermediate frames                      | **Met**: `local-switch.spec.ts` (both backends), `presize`, `take-in-channel`, `cross-computer` pass on `d0a1ceb` (23/23); `idle-zero-wake` (perf lane), `workbench-dom-budget`, `workbench-contract` pass.                                                                                              |
+| No key-to-pixel regression                            | **120 Hz: open, not from this branch.** `neighbor-cjk-flood` p50 is 23-24 ms vs 18.0-18.6 ms baseline in most after runs, the same as the round-2 integration tip (23.4 ms) before these changes; M2 off does not change it. Other workloads are within noise. **60 Hz: unverified** (no 60 Hz display). |
+| Streaming byte-exact                                  | **Met**: Companion scheduler tests cover coalesced hidden output as one byte-exact record; flood throughput 22.9-35.9 MiB/s vs 23.4-24.5 MiB/s baseline.                                                                                                                                                 |
+
+**Open observation.** `neighbor-10hz` renderer CPU is higher than baseline in every after run (7.2-14.4% vs 5.3-6.2%) at the same 10 submits/s, with no panel commits. Not bisected; this branch does not touch the draw path, so the round-2 streaming tick on rAF (`669016a`) is the first suspect.
