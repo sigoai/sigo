@@ -10,14 +10,8 @@ inputs:
   release:
     description: Monotonic release id (the workflow run id)
     required: true
-  web-origin:
-    description: Public Web origin of this environment
-    required: true
   api-origin:
     description: Public API origin of this environment (the Service origin baked into the Web build)
-    required: true
-  relay-origin:
-    description: Public Relay origin the API must advertise
     required: true
 runs:
   using: composite
@@ -27,7 +21,13 @@ runs:
       with:
         node-version-file: .nvmrc
         cache: pnpm
+        cache-dependency-path: |
+          pnpm-lock.yaml
+          candidate/pnpm-lock.yaml
     - shell: bash
+      run: pnpm --filter @sigo/release... install --frozen-lockfile
+    - shell: bash
+      working-directory: candidate
       run: pnpm install --frozen-lockfile
     - uses: dtolnay/rust-toolchain@stable
       with:
@@ -36,29 +36,21 @@ runs:
     - uses: actions/cache@v4
       with:
         path: ~/.cache/sigo/wasm-bindgen
-        key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('packages/terminal-renderer/Cargo.lock') }}
+        key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('candidate/packages/terminal-renderer/Cargo.lock') }}
     # Build-time values: the Web bundle bakes in its official Service and its version.json reports the sha.
     - name: Build
       shell: bash
+      working-directory: candidate
       env:
         VITE_SIGO_OFFICIAL_SERVICE: ${{ inputs.api-origin }}
         SIGO_RELEASE_SHA: ${{ inputs.sha }}
       run: pnpm exec turbo run build --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
-    - name: Deploy
-      shell: bash
-      run: node tooling/release/src/cli.ts deploy --env "${{ inputs.environment }}" --sha "${{ inputs.sha }}" --release "${{ inputs.release }}"
-    # Public contract smoke: discovery points at this environment's Relay and Web, and Relay rejects non-WebSocket requests.
-    - name: Smoke
+    - name: Deploy and verify
       shell: bash
       env:
-        API: ${{ inputs.api-origin }}
-        RELAY: ${{ inputs.relay-origin }}
-        WEB: ${{ inputs.web-origin }}
+        RELEASE_ENVIRONMENT: ${{ inputs.environment }}
+        RELEASE_SHA: ${{ inputs.sha }}
+        RELEASE_ID: ${{ inputs.release }}
       run: |
-        set -euo pipefail
-        curl -fsS -m 20 "$API/.well-known/sigo" | jq -e --arg relay "$RELAY" --arg web "$WEB" \
-          '.service == "sigo" and .version == 2 and (.relay | rtrimstr("/")) == $relay and (.web | rtrimstr("/")) == $web'
-        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' -X POST "$API/v1/account/environments/00000000-0000-4000-8000-000000000000/grant")" = 401
-        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$RELAY/v1/environments/00000000-0000-4000-8000-000000000000/browser")" = 426
-        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$RELAY/.well-known/sigo")" = 404
-        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$WEB/")" = 200
+        node tooling/release/src/cli.ts deploy --workspace candidate \
+          --env "$RELEASE_ENVIRONMENT" --sha "$RELEASE_SHA" --release "$RELEASE_ID"
