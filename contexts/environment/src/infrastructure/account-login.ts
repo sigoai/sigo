@@ -413,3 +413,98 @@ export async function unlinkEnvironmentFromAccount(
     });
   });
 }
+
+export type TokenUnlinkOutcome =
+  | { kind: "unlinked" }
+  /** No local link, or the link is already recorded as removed: nothing to unlink. */
+  | { kind: "not_linked" }
+  /** The Service no longer has this link (unlinked elsewhere, or the computer was removed). */
+  | { kind: "gone" }
+  /** The token belongs to another Account than the one this Environment is linked to. */
+  | { kind: "wrong_account" }
+  | { kind: "link_changed" }
+  /** Rejected locally before any request: wrong shape, or a mistyped character caught by the checksum. */
+  | { kind: "invalid_token"; reason: "malformed" | "checksum" }
+  /** The Service answered 401: the token is expired, revoked, unknown, or issued by another Service. */
+  | { kind: "token_rejected" }
+  /** The Service answered 429 (ADR-0048 invalid-token rate limit or the environments limit): try again later. */
+  | { kind: "rate_limited" };
+
+export interface TokenUnlinkOptions {
+  /** Personal access token (ADR-0048) for the linked Account; used only for this request, never persisted. */
+  token: string;
+  stateDirectory: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * Unlink this Environment from its linked Account with a Personal access token (no Device code, no sign-out).
+ * Used by `worktree-manager.sh remove` so agent worktrees release their slot in the account's Environment quota.
+ * Network and unexpected Service failures throw; expected outcomes are returned.
+ */
+export async function unlinkEnvironmentWithToken(
+  options: TokenUnlinkOptions,
+): Promise<TokenUnlinkOutcome> {
+  const { stateDirectory, token, signal } = options;
+  const link = loadAccountLink(stateDirectory);
+  if (!link || link.unlinkedAt) return { kind: "not_linked" };
+  const parsed = parsePersonalAccessToken(token);
+  if (!parsed.ok) return { kind: "invalid_token", reason: parsed.error };
+  const service = readRelayOrigin(link.service);
+  if (!service) throw new LoginServiceError("Invalid linked Service address.");
+  const environmentId = loadEnvironmentId(stateDirectory);
+
+  const status = await readAccountLinkStatus(link, environmentId, signal);
+  if (!status)
+    throw new LoginServiceError(
+      "Could not confirm the account link (Service unreachable or unexpected response).",
+    );
+  /** Record the remote removal locally, unless another login replaced the link meanwhile. */
+  const markUnlinked = () => {
+    const current = loadAccountLink(stateDirectory);
+    if (current?.service === link.service && current.accountId === link.accountId)
+      markAccountLinkUnlinked(stateDirectory, current, new Date());
+  };
+  if (!status.linked) {
+    await withAccountLinkMutation(stateDirectory, signal, markUnlinked);
+    return { kind: "gone" };
+  }
+  const etag = status.etag;
+  if (!etag) throw new LoginServiceError("This Service does not support unlinking this computer.");
+
+  const session = await request(service, ACCOUNT_AUTH_PATH + "/get-session", {
+    bearer: token,
+    signal,
+  });
+  if (session.status === 401) return { kind: "token_rejected" };
+  if (session.status === 429) return { kind: "rate_limited" };
+  const account = personalAccessTokenSessionSchema.safeParse(await readJson(session));
+  if (!session.ok || !account.success)
+    throw new LoginServiceError(`Account session unavailable (HTTP ${session.status}).`);
+  if (account.data.user.id !== link.accountId) return { kind: "wrong_account" };
+
+  return withAccountLinkMutation<TokenUnlinkOutcome>(stateDirectory, signal, async () => {
+    const response = await request(service, accountEnvironmentPath(environmentId), {
+      method: "DELETE",
+      ifMatch: etag,
+      bearer: token,
+      signal,
+    });
+    switch (response.status) {
+      case 204:
+        markUnlinked();
+        return { kind: "unlinked" };
+      case 404:
+        markUnlinked();
+        return { kind: "gone" };
+      case 401:
+        return { kind: "token_rejected" };
+      case 412:
+        return { kind: "link_changed" };
+      case 429:
+        return { kind: "rate_limited" };
+      default:
+        throw new LoginServiceError(`Unlink failed with HTTP ${response.status}.`);
+    }
+  });
+}

@@ -1,6 +1,6 @@
 ---
 name: worktree
-description: Use when creating, listing, identifying, or removing isolated git worktrees for Sigo under `.worktrees/`. `create` fetches by default, branches from the primary checkout's current branch, and copies gitignored `.env*` / `.dev.vars` snapshots; `remove` keeps branches by default and rejects dirty trees; `prune` cleans stale records and `.trash`. Also covers running parallel `pnpm dev` instances across worktrees (`--dev-core` for agents).
+description: Use when creating, listing, identifying, or removing isolated git worktrees for Sigo under `.worktrees/`. `create` fetches by default, branches from the primary checkout's current branch, and copies gitignored `.env*` / `.dev.vars` snapshots; `remove` keeps branches by default, rejects dirty trees, and unlinks the worktree's computer with `SIGO_TOKEN`; `prune` cleans stale records and `.trash`. Also covers running parallel `pnpm dev` instances across worktrees (`--dev-core` for agents).
 ---
 
 # Git Worktree Management
@@ -103,6 +103,7 @@ pnpm dev:desktop --agent --dev-core
 - The token stays in the Desktop main-process memory: it is not written to the session file, logs, or the `READY` line, and Companion, Vite, and the renderer never receive it. Revoke it in Settings when done.
 - A missing, malformed, or rejected token prints an `ERROR` line and the command exits non-zero; a token expiring within 7 days prints a `WARN` line before `READY`.
 - Packaged Sigo ignores `--agent` and `SIGO_TOKEN`.
+- `worktree-manager.sh remove` unlinks this computer from the account before deleting the worktree (see Removing a Worktree), so repeated agent worktrees do not fill the account's computer quota.
 
 ## Removing a Worktree
 
@@ -121,8 +122,25 @@ Safety rules:
 
 - Accepts only registered linked worktrees under `.worktrees/`; always rejects the primary checkout and paths outside `.worktrees/`.
 - Rejects uncommitted or untracked changes by default (`git status --porcelain`).
+- Unlinks the worktree's computer before deleting it (see below).
 - Moves the directory into `.worktrees/.trash/` first, runs `git worktree prune`, and deletes asynchronously in the background (any interrupted cleanup is cleared by `prune`).
 - Never kills processes automatically; stop only processes you started (verify with `lsof +D <path>` if unsure).
+
+### Computer unlink on removal
+
+A worktree that ran `pnpm dev:desktop --agent` is linked as its own computer. Before moving the directory, `remove` reads the Environment id and account link from `<worktree>/.scratch/dev/state` and sends `DELETE /v1/account/environments/<id>` with `If-Match` (the link ETag) and `SIGO_TOKEN` from the worktree's `.env.local` (the shell wins). Removal always proceeds; the script prints one line:
+
+| Line                                                                   | Meaning                                                                                                             |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `Unlinked computer <id> on <service>.`                                 | The computer left "My computers"                                                                                    |
+| `Skipped computer unlink: no SIGO_TOKEN ...`                           | No token in `.env.local` or the shell; no request was sent                                                          |
+| `Skipped computer unlink: this worktree never linked a computer.`      | No dev state or no account link (never ran `--agent`, or already unlinked)                                          |
+| `Skipped computer unlink: the computer is no longer linked ...`        | Already removed on the Service (or DELETE returned 404)                                                             |
+| `Skipped computer unlink: SIGO_TOKEN belongs to another account ...`   | Token and link disagree; nothing was deleted                                                                        |
+| `Warning: could not unlink computer <id> on <service> (<reason>). ...` | Network failure, rejected token, rate limit (429), or Service error: remove it manually in Settings -> My computers |
+
+- The token is never printed. The helper is `tooling/dev/src/worktree-unlink.ts`; it runs from the checkout that holds the script (falling back to the removed worktree) and needs `pnpm install` there, otherwise unlink is skipped with a notice.
+- The helper never creates dev state: a worktree without `.scratch/dev/state/environment.sqlite` is skipped without any request.
 
 ## Pruning Stale Records
 

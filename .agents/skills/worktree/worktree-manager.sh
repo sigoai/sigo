@@ -13,7 +13,8 @@
 #   - `create` fetches origin by default, bases on the primary checkout's current branch, copies
 #     gitignored .env* / .dev.vars snapshots without overwriting, and never installs deps or starts processes.
 #   - `remove` rejects uncommitted changes by default, restricts deletion to registered worktrees
-#     under .worktrees/, and preserves branches unless --with-branch is given.
+#     under .worktrees/, and preserves branches unless --with-branch is given. Before deleting, it unlinks the
+#     worktree's computer (from `pnpm dev:desktop --agent`) with SIGO_TOKEN; unlink problems only warn.
 #   - The final line of stdout on `create` is always the absolute worktree path; all logs go to stderr.
 #
 set -euo pipefail
@@ -170,6 +171,26 @@ cmd_list() {
   git worktree list
 }
 
+# Unlink the computer linked from this worktree's dev state (.scratch/dev/state) using SIGO_TOKEN from its .env.local
+# or the shell. Never blocks removal: the helper prints a notice or warning, and a missing helper is skipped.
+unlink_computer() {
+  local worktree="$1" script_root candidate runner=""
+  script_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
+  for candidate in "$script_root" "$worktree"; do
+    if [ -f "$candidate/tooling/dev/src/worktree-unlink.ts" ] && [ -d "$candidate/node_modules" ]; then
+      runner="$candidate"
+      break
+    fi
+  done
+  if [ -z "$runner" ] || ! command -v node >/dev/null 2>&1; then
+    [ -d "$worktree/.scratch/dev/state" ] &&
+      info "Skipped computer unlink: helper unavailable (run pnpm install); remove the computer in Settings -> My computers if needed"
+    return 0
+  fi
+  (cd "$runner" && node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/worktree-unlink.ts "$worktree") ||
+    info "Warning: computer unlink helper failed; remove the computer in Settings -> My computers if needed"
+}
+
 cmd_remove() {
   local force=0 with_branch=0 name="" arg
   local positional=()
@@ -224,6 +245,8 @@ cmd_remove() {
     die "Worktree has uncommitted changes; refusing removal (pass --force to discard): $abs_real"
   fi
 
+  unlink_computer "$abs_real"
+
   # Move into .trash first so removal is instant, then delete in the background.
   local dir_name trash_root trash
   dir_name="${abs_real#"$main_real/$WORKTREES_REL/"}"
@@ -275,7 +298,8 @@ worktree-manager.sh — Sigo isolated git worktree management
 
   remove <name|path> [--force] [--with-branch]
       Remove a registered worktree under .worktrees/. Refuses dirty trees unless --force is passed.
-      Preserves branches unless --with-branch is passed (uses git branch -d).
+      Preserves branches unless --with-branch is passed (uses git branch -d). Unlinks the worktree's
+      computer first with SIGO_TOKEN (.env.local or shell); skips or warns without blocking removal.
 
   prune
       Prune stale worktree metadata and clear .worktrees/.trash.

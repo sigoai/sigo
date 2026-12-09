@@ -82,12 +82,15 @@ export {
   loginEnvironmentWithToken,
   LoginServiceError,
   unlinkEnvironmentFromAccount,
+  unlinkEnvironmentWithToken,
   type LinkedAccount,
   type LinkOptions,
   type LinkOutcome,
   type LoginOutcome,
   type TokenLoginOptions,
   type TokenLoginOutcome,
+  type TokenUnlinkOptions,
+  type TokenUnlinkOutcome,
   type UnlinkOutcome,
 } from "./infrastructure/account-login.ts";
 export {

@@ -1510,6 +1510,9 @@ importers:
       '@sigo/access':
         specifier: workspace:*
         version: link:../../contexts/access
+      '@sigo/accounts':
+        specifier: workspace:*
+        version: link:../../contexts/accounts
       '@sigo/companion':
         specifier: workspace:*
         version: link:../../apps/companion
