@@ -89,6 +89,14 @@
           "cache": "uncontrolled"
         },
         {
+          "id": 48215313779,
+          "attempt": 2,
+          "event": "pull_request",
+          "mode": "required",
+          "cache": "uncontrolled",
+          "queuedAt": "2026-12-09T04:54:05Z"
+        },
+        {
           "id": 48215161427,
           "attempt": 1,
           "event": "workflow_dispatch",

@@ -109,6 +109,12 @@ function measureLogs(log, activeJobs) {
   const checkouts = new Map();
   const pendingCheckouts = new Set();
   const jobNames = new Set(activeJobs.map((job) => job.name));
+  const cacheObservations = {
+    turboHits: 0,
+    turboTasks: 0,
+    dependencyRestores: 0,
+    turboArchiveRestores: 0,
+  };
   if (!log) return { checkedOutSha: null, cacheObservations: null };
   for (const line of log.split("\n")) {
     const match = /^([^\t]+)\t([^\t]+)\t\S+\s(.*)$/.exec(stripVTControlCharacters(line));
@@ -127,28 +133,27 @@ function measureLogs(log, activeJobs) {
       }
     }
     const counts = /^\s*Cached:\s+(\d+) cached,\s+(\d+) total\s*$/.exec(message);
-    const restoredDependency = message.startsWith("Cache restored from key:");
-    if (!counts && !restoredDependency) continue;
-    const summary = summaries.get(job) ?? {
-      turboHits: 0,
-      turboTasks: 0,
-      dependencyRestores: 0,
-    };
+    const restoredKey = /^Cache restored from key:\s+(\S+)/.exec(message)?.[1];
+    if (!counts && !restoredKey) continue;
+    const summary = summaries.get(job) ?? { ...cacheObservations };
     if (counts) {
       summary.turboHits += Number(counts[1]);
       summary.turboTasks += Number(counts[2]);
     }
-    if (restoredDependency) {
-      summary.dependencyRestores++;
+    if (restoredKey) {
+      const metric = restoredKey.startsWith("sigo-ci-test-")
+        ? "turboArchiveRestores"
+        : "dependencyRestores";
+      summary[metric]++;
     }
     summaries.set(job, summary);
   }
-  const cacheObservations = { turboHits: 0, turboTasks: 0, dependencyRestores: 0 };
   const cachedJobs = Object.fromEntries(summaries);
   for (const summary of summaries.values()) {
     cacheObservations.turboHits += summary.turboHits;
     cacheObservations.turboTasks += summary.turboTasks;
     cacheObservations.dependencyRestores += summary.dependencyRestores;
+    cacheObservations.turboArchiveRestores += summary.turboArchiveRestores;
   }
   return {
     checkedOutSha: checkouts.get("plan") ?? checkouts.values().next().value ?? null,

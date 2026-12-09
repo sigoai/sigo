@@ -123,6 +123,7 @@ test("separates a high-risk failure and reports observed cache work from job log
         `test\tRun actions/checkout@v4\t${timestamp(29)} [command]/usr/bin/git log -1 --format=%H`,
         `test\tRun actions/checkout@v4\t${timestamp(29)} ${headSha}`,
         `test\tRun ./.github/actions/setup\t${timestamp(38)} Cache restored from key: node-cache-key`,
+        `test\tRestore Turbo task cache (experiment)\t${timestamp(40)} Cache restored from key: sigo-ci-test-v1-Linux-X64-${baseSha}`,
         `test\tRun pnpm test:unit:run\t${timestamp(64)}  Cached:   4 cached, 10 total`,
         `test\tRun pnpm test:unit:run\t${timestamp(64)}  Cached:   1 cached, 5 total`,
         `release / production\tRun pnpm build\t${timestamp(100)} Cached: 9 cached, 9 total`,
@@ -134,7 +135,16 @@ test("separates a high-risk failure and reports observed cache work from job log
     gateSeconds: 95,
     firstFailureSeconds: 64,
     checkedOutSha: headSha,
-    cacheObservations: { turboHits: 5, turboTasks: 15, dependencyRestores: 1 },
+    cacheObservations: {
+      turboHits: 5,
+      turboTasks: 15,
+      dependencyRestores: 1,
+      turboArchiveRestores: 1,
+    },
+    jobs: [
+      { cacheObservations: { dependencyRestores: 1, turboArchiveRestores: 1 } },
+      { cacheObservations: null },
+    ],
   });
   expect(cohorts[0]).toMatchObject({
     risk: "high-risk",
