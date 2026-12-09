@@ -12,7 +12,7 @@ export function withResourcePolicy(response: Response): Response {
   });
 }
 
-/** `GET /version`: which build serves this origin, probed by the release workflow after each deploy. */
+/** The release workflow uses uncached `GET /version` responses to confirm the build serving this origin. */
 export function versionResponse(
   service: string,
   env: { SIGO_RELEASE_SHA?: string; SIGO_RELEASE?: string },
