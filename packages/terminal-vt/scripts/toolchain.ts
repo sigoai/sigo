@@ -244,7 +244,12 @@ export function compileWasm(zig: string, source: string): Uint8Array {
       "--cache-dir",
       join(packageRoot, "target", "zig-cache"),
     ],
-    { cwd: source, stdio: "inherit" },
+    {
+      cwd: source,
+      // Ghostty's source archive has no Git metadata. Do not let its version probe see Sigo tags.
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(source) },
+      stdio: "inherit",
+    },
   );
   return readFileSync(join(prefix, "bin", "ghostty-vt.wasm"));
 }
