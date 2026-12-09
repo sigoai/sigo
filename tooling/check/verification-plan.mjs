@@ -2,7 +2,7 @@ import { dirname } from "node:path/posix";
 import process from "node:process";
 
 import { artifactTestFiles } from "./artifact-test-files.ts";
-import { isDocsOnly } from "./ci-scope.mjs";
+import { ciBaseRef, isDocsOnly } from "./ci-diff.mjs";
 import { git } from "./git.mjs";
 
 const WORKSPACE_MANIFEST = /^(?:apps|contexts|packages|tooling)\/[^/]+\/package\.json$/;
@@ -254,4 +254,20 @@ export function planVerification({ cwd = process.cwd(), base, candidate }) {
     affected,
     fallbackReasons: unknown.map((file) => `Unknown input: ${file}`),
   });
+}
+
+/** Resolve the event range used by both shadow reporting and incremental execution. */
+export function planRunVerification({ event, before, candidate = "HEAD", cwd = process.cwd() }) {
+  const base =
+    event === "schedule" || event === "workflow_dispatch"
+      ? `${candidate}^1`
+      : ciBaseRef(event, before, candidate);
+  const selection = planVerification({ cwd, base, candidate });
+  if (event !== "push" || !base || selection.base !== null) return selection;
+  try {
+    git(cwd, ["fetch", "--no-tags", "--depth=1", "origin", base]);
+  } catch {
+    return selection;
+  }
+  return planVerification({ cwd, base, candidate });
 }

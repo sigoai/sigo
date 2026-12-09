@@ -8,3 +8,7 @@ export function plannedShardIds(webCount = "1") {
     "e2e-real-core": [1, 2, 3, 4, 5],
   };
 }
+
+export function plannedMatrices(webCount) {
+  return { ...plannedShardIds(webCount), "mobile-bundle": ["ios", "android"] };
+}

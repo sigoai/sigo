@@ -370,3 +370,34 @@ test.each(["tooling/tests/server-state-purity.test.mjs", "tooling/tests/web-bund
     expect(checks["test-integration"]?.reasons).toEqual([file]);
   },
 );
+
+test("uses the execution plan only after incremental CI is enabled", () => {
+  const repo = repository();
+  repo.commit({ "apps/mobile/package.json": { name: "@sigo/mobile" } });
+  repo.commit({ "apps/mobile/index.js": "mobile change" });
+  const planner = fileURLToPath(new URL("./ci-scope.mjs", import.meta.url));
+  const run = (mode, labels = []) => {
+    const output = execFileSync(process.execPath, [planner], {
+      cwd: repo.cwd,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        EVENT: "pull_request",
+        PR_LABELS: JSON.stringify(labels),
+        CI_PLAN_MODE: mode,
+        GITHUB_OUTPUT: "",
+        GITHUB_STEP_SUMMARY: "",
+      },
+    });
+    return JSON.parse(output.match(/^jobs=(.+)$/m)[1]);
+  };
+  expect(run("")).toContain("gallery-linux");
+  expect(run("incremental")).toEqual([
+    "static",
+    "types",
+    "test",
+    "test-discovery",
+    "mobile-bundle",
+  ]);
+  expect(run("incremental", ["ci:full"])).toEqual(matrix);
+});

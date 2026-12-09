@@ -1,0 +1,23 @@
+name: Record CI shard success
+description: Upload proof for a completed CI shard of the checked-out candidate.
+inputs:
+  job:
+    description: CI matrix job ID
+    required: true
+  shard:
+    description: Shard or platform
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Record candidate SHA
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/sigo-ci-shard"
+        git rev-parse HEAD > "$RUNNER_TEMP/sigo-ci-shard/sha"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ci-shard-${{ inputs.job }}-${{ inputs.shard }}
+        path: ${{ runner.temp }}/sigo-ci-shard/sha
+        if-no-files-found: error
+        overwrite: true

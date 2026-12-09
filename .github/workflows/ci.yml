@@ -1,8 +1,7 @@
 name: CI
-# Two tiers (ADR-0041):
-# - Required tier, every PR and every push to main, Ubuntu only: static, types, rust, Mobile bundles, and the unit, integration, browser and Gallery test lanes.
-#   Documentation-only changes in the required tier run formatting and docs checks.
-# - Full tier, nightly, manual, and on PRs labeled `ci:full`: fixture E2E, Desktop E2E, renderer-gpu, and real-core E2E.
+# The compatibility tier remains the default during plan validation (ADR-0047).
+# SIGO_CI_PLAN=incremental enables the dependency plan on regular PR and main runs.
+# Nightly, manual dispatch, and PRs labeled ci:full execute the full matrix.
 # `ci-ok` gates release. A green code push to main releases to staging, then production (ADR-0040).
 on:
   pull_request:
@@ -38,17 +37,22 @@ jobs:
       test-web-shards: ${{ steps.scope.outputs.test-web-shards }}
       e2e-shards: ${{ steps.scope.outputs.e2e-shards }}
       e2e-real-core-shards: ${{ steps.scope.outputs.e2e-real-core-shards }}
+      mobile-bundle-shards: ${{ steps.scope.outputs.mobile-bundle-shards }}
     steps:
       - uses: actions/checkout@v4
         with:
           # A PR checks out its merge commit, whose first parent is the base branch.
           fetch-depth: 2
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - id: scope
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          CI_PLAN_MODE: ${{ vars.SIGO_CI_PLAN }}
           CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
         run: node tooling/check/ci-scope.mjs
   static:
@@ -104,7 +108,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [ios, android]
+        platform: ${{ fromJSON(needs.plan.outputs.mobile-bundle-shards) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -119,6 +123,10 @@ jobs:
         env:
           PLATFORM: ${{ matrix.platform }}
         run: pnpm --filter @sigo/mobile bundle:check "$PLATFORM"
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: mobile-bundle
+          shard: ${{ matrix.platform }}
   rust:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'rust')
@@ -232,6 +240,10 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: node tooling/check/run-ci-test-suite.mjs test-web "$SHARD"
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: test-web
+          shard: ${{ matrix.shard }}
   test-integration:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test-integration')
@@ -269,7 +281,7 @@ jobs:
       - run: node tooling/check/run-ci-test-suite.mjs test-browser
   e2e:
     # Web E2E against protocol fixtures, sharded so each runner stays near five minutes.
-    # e2e-real-core reruns the Web project against an isolated core in the full tier.
+    # e2e-real-core runs the Web project against an isolated core when selected.
     needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e')
     runs-on: ubuntu-latest
@@ -292,6 +304,10 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: node tooling/check/run-ci-test-suite.mjs e2e "$SHARD"
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: e2e
+          shard: ${{ matrix.shard }}
       # Failed tests keep a trace under test-results/ (playwright.config.ts); upload it for diagnosis.
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -329,7 +345,7 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
   renderer-gpu:
-    # Full tier. Renderer per-frame work gate (SIGO-307) on a real GPU. On GPU-less Ubuntu runners Chromium composites
+    # Renderer per-frame work gate (SIGO-307) on a real GPU. On GPU-less Ubuntu runners Chromium composites
     # WebGL2 through SwiftShader, blocking the main thread for seconds per 240x70 frame (SIGO-358). macOS runners give
     # Chromium Metal (WebGPU or ANGLE WebGL2), the same backends as local `pnpm check`.
     needs: [plan, test-discovery]
@@ -349,7 +365,7 @@ jobs:
       # The suite fails rather than skips in CI when no backend or only a software rasterizer is available.
       - run: node tooling/check/run-ci-test-suite.mjs renderer-gpu
   e2e-real-core:
-    # Full tier. Web project with SIGO_TEST_HC: real-core specs run, fixture-only specs skip themselves.
+    # Web project with SIGO_TEST_HC: real-core specs run, fixture-only specs skip themselves.
     # Sharded by spec file; the guard script fails the shard when any test still skips for a missing isolated core
     # (SIGO-343). macOS on purpose: frame-by-frame and rendering specs need a real GPU (Metal/WebGPU).
     # One worker per runner: the hosted runner has 3 vCPUs and a paravirtual GPU, and every test already runs a
@@ -380,6 +396,10 @@ jobs:
         run: |
           node tooling/check/run-ci-test-suite.mjs e2e-real-core "$SHARD"
           node tooling/check/real-core-skips.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: e2e-real-core
+          shard: ${{ matrix.shard }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -389,15 +409,31 @@ jobs:
             ${{ runner.temp }}/sigo-real-core-web.json
           if-no-files-found: ignore
   desktop:
-    # Full tier. Desktop packaging runs the same workflow before it builds (desktop-package.yml).
+    # Desktop packaging runs the same workflow before it builds (desktop-package.yml).
     needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'desktop')
     uses: ./.github/workflows/desktop-e2e.yml
     with:
       coverage: ${{ needs.test-discovery.outputs.coverage || '{}' }}
       force: ${{ needs.plan.outputs.force == 'true' }}
+  clean-build:
+    # Fresh checkout and production build with Turbo task-result caching disabled.
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'clean-build')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TURBO_CACHE: "local:,remote:"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - run: pnpm build
   ci-ok:
-    # The planner and every selected job must succeed. A run cancelled by a newer push reports nothing.
+    # The planner and every selected job and matrix member must succeed. A run cancelled by a newer push reports nothing.
     if: ${{ !cancelled() }}
     needs:
       [
@@ -416,25 +452,34 @@ jobs:
         renderer-gpu,
         e2e-real-core,
         desktop,
+        clean-build,
       ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every planned job to succeed
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        if: >-
+          needs.plan.result == 'success' &&
+          (contains(fromJSON(needs.plan.outputs.jobs), 'test-web') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'e2e') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'mobile-bundle'))
+        with:
+          pattern: ci-shard-*
+          path: ${{ runner.temp }}/sigo-ci-proofs
+      - name: Require every planned job and shard to succeed
         env:
-          RESULTS: ${{ toJSON(needs) }}
+          CI_RESULTS: ${{ toJSON(needs) }}
           PLANNED_JOBS: ${{ needs.plan.outputs.jobs }}
-        run: |
-          jq -e --argjson jobs "$PLANNED_JOBS" '
-            . as $results
-            | ($jobs + ["plan"]) as $required
-            | ($required + keys | unique)
-            | map(. as $job
-                | ($results[$job].result // "missing") as $actual
-                | (if $required | index($job) then "success" else "skipped" end) as $expected
-                | select($actual != $expected)
-                | "\($job): \($actual), expected \($expected)")
-            | if length == 0 then true else (join("; ") | error) end' <<< "$RESULTS"
+          CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
+          CI_SHARD_PROOFS: ${{ runner.temp }}/sigo-ci-proofs
+        run: node tooling/check/ci-ok.mjs
   verification-shadow:
     # Report proposed checks while preserving the workflow conclusion used by manual release.
     if: ${{ !cancelled() }}

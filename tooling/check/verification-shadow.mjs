@@ -1,9 +1,8 @@
 import { appendFileSync } from "node:fs";
 import process from "node:process";
 
-import { ciBaseRef, planCi } from "./ci-scope.mjs";
-import { git } from "./git.mjs";
-import { planVerification } from "./verification-plan.mjs";
+import { planCi } from "./ci-scope.mjs";
+import { planRunVerification } from "./verification-plan.mjs";
 
 const OUTCOMES = new Set(["success", "failure", "skipped", "cancelled"]);
 
@@ -12,7 +11,7 @@ function executed({ result }) {
 }
 
 function compare(plan, results) {
-  const { jobs: matrix } = planCi({ event: "schedule", labels: [], files: null });
+  const { jobs: matrix } = planCi({ event: "workflow_dispatch", labels: [], files: null });
   const jobs = Object.fromEntries(
     matrix.map((job) => {
       const result = results[job]?.result;
@@ -61,22 +60,7 @@ function main() {
     CI_RESULTS = "{}",
     GITHUB_STEP_SUMMARY,
   } = process.env;
-  const cwd = process.cwd();
-  // Nightly and manual runs exercise the full matrix. Compare their candidate's first-parent
-  // change with that matrix, like a single-commit push, to surface failures outside the plan.
-  const base =
-    EVENT === "schedule" || EVENT === "workflow_dispatch"
-      ? `${CANDIDATE}^1`
-      : ciBaseRef(EVENT, BEFORE, CANDIDATE);
-  let plan = planVerification({ cwd, base, candidate: CANDIDATE });
-  if (EVENT === "push" && base && plan.base === null) {
-    try {
-      git(cwd, ["fetch", "--no-tags", "--depth=1", "origin", base]);
-    } catch {
-      // Keep the full fallback when Git cannot fetch the original push baseline.
-    }
-    plan = planVerification({ cwd, base, candidate: CANDIDATE });
-  }
+  const plan = planRunVerification({ event: EVENT, before: BEFORE, candidate: CANDIDATE });
   const results = JSON.parse(CI_RESULTS);
   if (!results || typeof results !== "object" || Array.isArray(results)) {
     throw new Error("CI_RESULTS must be an object keyed by job");
