@@ -411,12 +411,17 @@ async function main(): Promise<void> {
         `[workbench-94] Measuring marginal memory of ${options.marginalPanes} background panes...`,
       );
       wb.setWorkloadMode("idle");
+      // Footprint is not monotonic right after load (late SAB compaction, lazy GC): collect garbage on the page, let it settle,
+      // then sample, on both sides of the added panes.
+      const cdp = await page.context().newCDPSession(page);
       const sample = async () => {
+        await cdp.send("HeapProfiler.collectGarbage");
+        await page.waitForTimeout(5_000);
         const monitor = startDesktopResourceMonitor(processMap, options.cpuSampleIntervalMs);
-        await page.waitForTimeout(4_000);
+        await page.waitForTimeout(6_000);
         return monitor.stop();
       };
-      await page.waitForTimeout(3_000);
+      await page.waitForTimeout(20_000);
       const mountedBefore = await mountedTerminalCount(page);
       const before = await sample();
       await wb.addBackgroundPanes(options.marginalPanes);
@@ -428,7 +433,9 @@ async function main(): Promise<void> {
       const mountedAfter = await mountedTerminalCount(page);
       await waitForPresizeSettled(page);
       await page.waitForTimeout(5_000);
+      await page.waitForTimeout(15_000);
       const after = await sample();
+      await cdp.detach();
       marginal = {
         addedPanes: options.marginalPanes,
         mountedBefore,
