@@ -56,7 +56,8 @@ export function getEnvironmentProjectionStore(
       return existing.store;
     }
     existing.stop();
-    existing.store.dispose();
+    // The mounted observer releases the retired projection after the current render.
+    queueMicrotask(() => existing.store.dispose());
   }
   const store = createEnvironmentProjectionStore({
     transport: webProjectionTransport(client.target.via, () => stores.get(key)?.client ?? client),

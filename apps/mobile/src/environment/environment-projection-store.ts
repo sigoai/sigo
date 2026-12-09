@@ -147,7 +147,8 @@ export function getEnvironmentProjectionStore(
 ): EnvironmentProjectionStore {
   const current = stores.get(connection.id);
   if (current?.connection === connection) return current.store;
-  current?.store.dispose();
+  // During render the mounted observer can still be subscribed to the retired store.
+  if (current) queueMicrotask(() => current.store.dispose());
   const store = createMobileProjectionStore(connection);
   stores.set(connection.id, { connection, store });
   const access = connection.access;
