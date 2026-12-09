@@ -166,3 +166,53 @@ it("composes context cleanup participants for Environment revokes and Service cl
     cache.clear();
   }
 });
+
+it("skips a well-formed marker under a mismatched key and still restores both scope kinds", async () => {
+  const environment = { origin: "https://skip.test", environmentId: "kept" };
+  const service = "https://skip-service.test";
+  const environmentKey = "sigo.access-fence.environment." + remoteAccessStorageKey(environment);
+  const serviceKey = "sigo.access-fence.service." + encodeURIComponent(service);
+  const misplaced = "sigo.access-fence.environment.misplaced";
+  const invalid = "sigo.access-fence.service.invalid";
+  sqlite.set(misplaced, JSON.stringify({ kind: "environment", ...environment }));
+  sqlite.set(invalid, JSON.stringify({ kind: "service", origin: "not a url" }));
+  sqlite.set(environmentKey, JSON.stringify({ kind: "environment", ...environment }));
+  sqlite.set(serviceKey, JSON.stringify({ kind: "service", origin: service }));
+  const cache = createTestQueryClient();
+  const unbind = bindMobileAccessQueries(cache);
+  try {
+    restoreMobileAccessFences();
+    expect(mobileAccess.lease(environment).signal.aborted).toBe(true);
+    expect(mobileAccess.lease({ origin: service, environmentId: "any" }).signal.aborted).toBe(true);
+
+    await authorizeMobileEnvironment(environment);
+    expect(mobileAccess.lease(environment).signal.aborted).toBe(false);
+    expect(sqlite.has(environmentKey)).toBe(false);
+    expect(sqlite.has(misplaced)).toBe(true);
+    expect(sqlite.has(invalid)).toBe(true);
+    expect(sqlite.has(serviceKey)).toBe(true);
+  } finally {
+    sqlite.delete(misplaced);
+    sqlite.delete(invalid);
+    sqlite.delete(serviceKey);
+    unbind();
+    cache.clear();
+  }
+});
+
+it("persists closes in SQLite and keeps authorization working when marker removal fails", async () => {
+  const scope = { origin: "https://persist.test", environmentId: "closed" };
+  const key = "sigo.access-fence.environment." + remoteAccessStorageKey(scope);
+  await clearMobileEnvironment(mobileAccess.lease(scope));
+  expect(JSON.parse(sqlite.get(key) ?? "null")).toEqual({ kind: "environment", ...scope });
+
+  errors.remove = key;
+  try {
+    await authorizeMobileEnvironment(scope);
+    expect(mobileAccess.lease(scope).signal.aborted).toBe(false);
+    expect(sqlite.has(key)).toBe(true);
+  } finally {
+    errors.remove = "";
+    sqlite.delete(key);
+  }
+});

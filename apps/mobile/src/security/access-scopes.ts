@@ -4,8 +4,10 @@ import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
-  clearAccessQueries,
+  createAccessLifecycle,
   createAccessScopeCoordinator,
+  type AccessFenceEntry,
+  type AccessFenceStore,
   type AccessScopeCleanup,
   type RemoteAccessScope,
   remoteAccessStorageKey,
@@ -105,52 +107,50 @@ function markerKey(scope: AccessScopeCleanup) {
   return `${markerPrefix}${scope.kind}.${scopeId}`;
 }
 
-function markClosed(scope: AccessScopeCleanup) {
+function readMarker(key: string): AccessFenceEntry[] {
   try {
-    SQLiteStorage.setItemSync(markerKey(scope), JSON.stringify(scope));
+    const raw = key.startsWith(markerPrefix) ? SQLiteStorage.getItemSync(key) : null;
+    const scope = raw ? markerSchema.safeParse(JSON.parse(raw)) : undefined;
+    if (!scope?.success || markerKey(scope.data) !== key) return [];
+    if (scope.data.kind === "service") return [{ scope: scope.data }];
+    return [{ scope: scope.data, reason: new AccessRefused("grant_rejected") }];
   } catch {
-    // Keep the in-memory fence when local storage is unavailable.
+    // A malformed record must not skip the remaining fences.
+    return [];
   }
 }
 
+function writeMarker(scope: AccessScopeCleanup, closed: boolean): void {
+  try {
+    if (closed) SQLiteStorage.setItemSync(markerKey(scope), JSON.stringify(scope));
+    else SQLiteStorage.removeItemSync(markerKey(scope));
+  } catch {
+    // Keep the in-memory fence; a stale marker only replays an idempotent cleanup.
+  }
+}
+
+// Mobile has a single renderer, so there are no external fence changes to subscribe to.
+const mobileFences: AccessFenceStore = {
+  markClosed: (scope) => writeMarker(scope, true),
+  markOpen: (scope) => writeMarker(scope, false),
+  // Mobile can start when SQLite is unavailable; the lifecycle treats a throwing list as empty.
+  list: () => SQLiteStorage.getAllKeysSync().flatMap(readMarker),
+};
+
 export const mobileAccess = createAccessScopeCoordinator(eraseKeys);
+const mobileLifecycle = createAccessLifecycle(mobileAccess, mobileFences);
 
 export function restoreMobileAccessFences(): void {
-  let keys: string[];
-  try {
-    keys = SQLiteStorage.getAllKeysSync();
-  } catch {
-    // Mobile can start when SQLite is unavailable.
-    return;
-  }
-  for (const key of keys) {
-    if (!key.startsWith(markerPrefix)) continue;
-    try {
-      const raw = SQLiteStorage.getItemSync(key);
-      if (!raw) continue;
-      const scope = markerSchema.safeParse(JSON.parse(raw));
-      if (!scope.success || markerKey(scope.data) !== key) continue;
-      const cleanup =
-        scope.data.kind === "service"
-          ? mobileAccess.clearService(scope.data.origin)
-          : mobileAccess.clearEnvironment(scope.data, new AccessRefused("grant_rejected"));
-      void cleanup.catch(() => undefined);
-    } catch {
-      // A malformed record must not skip the remaining fences.
-    }
-  }
+  // Without `subscribe` there is nothing to follow, so stopping keeps every call a full replay.
+  mobileLifecycle.restore()();
 }
 
 export function authorizeMobileService(origin: string): Promise<void> {
-  return mobileAccess.authorizeService(origin, () =>
-    SQLiteStorage.removeItemSync(markerKey({ kind: "service", origin })),
-  );
+  return mobileLifecycle.authorizeService(origin);
 }
 
 export function authorizeMobileEnvironment(scope: RemoteAccessScope): Promise<void> {
-  return mobileAccess.authorizeEnvironment(scope, () =>
-    SQLiteStorage.removeItemSync(markerKey({ kind: "environment", ...scope })),
-  );
+  return mobileLifecycle.authorizeEnvironment(scope);
 }
 export type MobileAccessLease = ReturnType<typeof mobileAccess.lease>;
 
@@ -179,24 +179,15 @@ export function loadMobileSnapshotKey(lease: MobileAccessLease) {
 }
 
 export function clearMobileService(origin: string): Promise<void> {
-  markClosed({ kind: "service", origin });
-  return mobileAccess.clearService(origin).catch(() => {
-    // The scope remains closed until a subsequent cleanup succeeds.
-  });
+  return mobileLifecycle.closeService(origin);
 }
 
 export function clearMobileEnvironment(lease: MobileAccessLease, reason?: unknown): Promise<void> {
-  if (lease.signal.aborted) return Promise.resolve();
-  markClosed({ kind: "environment", ...lease.scope });
-  return mobileAccess.clearEnvironment(lease.scope, reason).catch(() => {
-    // The scope remains closed until a subsequent cleanup succeeds.
-  });
+  return mobileLifecycle.closeEnvironment(lease, reason);
 }
 
 const accessCleanupParticipants = [accountSessionCleanup, cloudStatusCleanup, botCleanup];
 
-export function bindMobileAccessQueries(client: QueryClient) {
-  return mobileAccess.listen((scope, affected) => {
-    clearAccessQueries(client, scope, affected, accessCleanupParticipants);
-  });
+export function bindMobileAccessQueries(client: QueryClient): () => void {
+  return mobileLifecycle.bindQueries(client, accessCleanupParticipants);
 }
