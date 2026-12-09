@@ -14,6 +14,7 @@ import { waitForProcessesExit } from "./core-fixture.ts";
 const desktop = fileURLToPath(new URL("../../apps/desktop/", import.meta.url));
 const trayProbe = fileURLToPath(new URL("./desktop-tray-probe.cjs", import.meta.url));
 const installedDesktop = process.env.SIGO_TEST_DESKTOP_EXECUTABLE;
+const softwareWebGl = process.env.SIGO_TEST_SOFTWARE_WEBGL === "1";
 
 /** Offline account service and relay: point to closed ports and route Node fetch through an unreachable proxy so real network is never touched. */
 const offline = {
@@ -54,9 +55,8 @@ export async function launchDesktop(
       "--use-mock-keychain",
       // Select the keyring-free backend that the test preload enables for safeStorage.
       ...(process.platform === "linux" ? ["--password-store=basic"] : []),
-      // Headless Linux (xvfb in CI): Chromium no longer automatically uses SwiftShader for WebGL, so the renderer's WebGL2 fallback gets no context
-      // and single-canvas initialization fails. Explicitly allow software rasterization.
-      ...(process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
+      // Allow the software WebGL2 fallback in offline tests on GPU-limited runners.
+      ...(softwareWebGl || process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
       ...args,
     ],
     env: Object.fromEntries(
@@ -77,7 +77,7 @@ export async function launchDesktop(
         ...env,
       }).filter((entry): entry is [string, string] => entry[1] !== undefined),
     ),
-    timeout: 10_000,
+    timeout: installedDesktop ? 30_000 : 10_000,
   });
   // Stub system browser: record sign-in URLs desktop tries to open without altering OS deep-link handlers.
   await app.evaluate(({ app: electronApp, dialog, shell }) => {
