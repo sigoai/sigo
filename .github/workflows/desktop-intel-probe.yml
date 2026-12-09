@@ -1,0 +1,78 @@
+name: Intel graphics probe
+on:
+  push:
+    branches: [fix/desktop-intel]
+    paths: [.github/workflows/desktop-intel-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Probe Electron graphics on Intel
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          version=$(jq -er .devDependencies.electron "$GITHUB_WORKSPACE/apps/desktop/package.json")
+          curl -fsSL --retry 3 "https://github.com/electron/electron/releases/download/v$version/electron-v$version-darwin-x64.zip" -o electron.zip
+          unzip -q electron.zip
+          cat > probe.cjs <<'JS'
+          const { app, BrowserWindow } = require("electron");
+          app.whenReady().then(async () => {
+            const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+            win.webContents.on("console-message", (_event, details) => {
+              console.log("RENDERER", details.message);
+            });
+            await win.loadURL("data:text/html,<html></html>");
+            const result = await win.webContents.executeJavaScript(`(async () => {
+              const canvas = document.createElement("canvas");
+              canvas.addEventListener("webglcontextcreationerror", event => console.log(event.statusMessage));
+              const gl = canvas.getContext("webgl2");
+              let pixel = [];
+              let backend = "";
+              if (gl) {
+                const extension = gl.getExtension("WEBGL_debug_renderer_info");
+                backend = extension ? gl.getParameter(extension.UNMASKED_RENDERER_WEBGL) : "";
+                gl.clearColor(0, 1, 0, 1);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                const color = new Uint8Array(4);
+                gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, color);
+                pixel = [...color];
+              }
+              return { webgl2: !!gl, backend, pixel, webgpu: !!(await navigator.gpu?.requestAdapter()) };
+            })()`);
+            console.log("RESULT", JSON.stringify(result), JSON.stringify(app.getGPUFeatureStatus()));
+            app.quit();
+          }).catch(error => { console.error(error); app.exit(1); });
+          JS
+          python3 - <<'PY'
+          import subprocess
+          sw = ["--use-gl=angle", "--use-angle=swiftshader-webgl", "--enable-unsafe-swiftshader"]
+          full = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+          configurations = {
+              "default": [],
+              "explicit fallback": sw,
+              "full software": full,
+              "software without GPU sandbox": [*full, "--disable-gpu-sandbox"],
+              "software with blocklist override": [*full, "--ignore-gpu-blocklist"],
+              "OpenGL": ["--use-gl=angle", "--use-angle=gl", "--ignore-gpu-blocklist"],
+              "Metal": ["--use-gl=angle", "--use-angle=metal", "--ignore-gpu-blocklist"],
+              "software WebGPU": [*full, "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader"],
+          }
+          for index, (name, flags) in enumerate(configurations.items()):
+              print(f"== {name} ==", flush=True)
+              try:
+                  result = subprocess.run(
+                      ["./Electron.app/Contents/MacOS/Electron", "probe.cjs", "--enable-logging=stderr",
+                       f"--user-data-dir=probe-{index}", *flags],
+                      timeout=25, capture_output=True, text=True,
+                  )
+                  print(result.stdout)
+                  print("\n".join(result.stderr.splitlines()[-18:]))
+              except subprocess.TimeoutExpired:
+                  print("Probe timed out")
+          PY
