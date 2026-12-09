@@ -1,4 +1,4 @@
-//! Title bar text through the glyph atlas (SIGO-529, ADR-0047 decision 2): a run of UI text is measured, shaped, and rasterized with the
+//! Title bar text through the glyph atlas (SIGO-529, ADR-0049 decision 2): a run of UI text is measured, shaped, and rasterized with the
 //! same rustybuzz / swash [`FontStack`] as terminal cells, its glyphs are rasterized once into an [`Atlas`] drawn by the glyph pipeline,
 //! and the run becomes [`GlyphInstance`]s. No per-run bitmap is rasterized or uploaded.
 //!

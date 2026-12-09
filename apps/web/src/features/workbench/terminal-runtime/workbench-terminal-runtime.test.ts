@@ -12,7 +12,7 @@ import {
   type RuntimeTerminalSpec,
 } from "./workbench-terminal-runtime.ts";
 
-// ADR-0047 decision 1: the runtime owns terminal mounts from layout topology alone, with no React or DOM.
+// ADR-0049 decision 1: the runtime owns terminal mounts from layout topology alone, with no React or DOM.
 
 const terminal = (id: string, address: string): LayoutNode => ({
   type: "block",

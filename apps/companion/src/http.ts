@@ -31,7 +31,7 @@ export type { ApiCaller, ApiOptions, LocalRuntime } from "./api-context.ts";
 // history, rerun, ...), sharing one implementation across caller kinds with different access rules (proof, holder, lifecycle).
 
 /**
- * Companion subsystems built on first use instead of at startup (ADR-0047 decision 8): the Bot runtime (Bots, Pi engine,
+ * Companion subsystems built on first use instead of at startup (ADR-0049 decision 8): the Bot runtime (Bots, Pi engine,
  * Skills sync, Connectors, Model access with CLI agent detection, Routines) and the Live Preview listener.
  */
 export type LazySubsystem = "botRuntime" | "livePreview";

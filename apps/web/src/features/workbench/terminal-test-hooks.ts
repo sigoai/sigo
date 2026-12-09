@@ -71,7 +71,7 @@ export function countPanelCommit(key: string): void {
 }
 
 /**
- * Acceptance hook `window.sigoViewRefreshes`: follow-pass view refreshes per terminal address (ADR-0047 decision 6). A terminal that is
+ * Acceptance hook `window.sigoViewRefreshes`: follow-pass view refreshes per terminal address (ADR-0049 decision 6). A terminal that is
  * not drawn (hidden Tab) must not refresh its view however much it outputs. Present only in dev server and test builds.
  */
 const viewRefreshes = new Map<string, number>();
@@ -92,7 +92,7 @@ export interface RuntimeTerminalProbe {
 }
 
 /**
- * Acceptance hook `window.sigoTerminalRuntime` (ADR-0047): terminals mounted by the workbench runtime, including those of hidden Tabs
+ * Acceptance hook `window.sigoTerminalRuntime` (ADR-0049): terminals mounted by the workbench runtime, including those of hidden Tabs
  * that have no DOM in the document. `mounted()` lists mounted addresses; `tabScreenText(tab)` reads the first terminal of a Tab from its
  * (possibly detached) view; `tabGrid(tab)` reports its core grid. Present only in dev server and test builds.
  */

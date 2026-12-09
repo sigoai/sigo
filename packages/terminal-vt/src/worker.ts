@@ -51,7 +51,7 @@ interface Mounted {
   readonly images: Map<number, number>;
   /**
    * No output fed yet. A blank grid larger than the hinted SAB (the unheld 200x120 before Presize) is not published, so the
-   * SAB only grows once real output needs the larger grid (ADR-0047 decision 4).
+   * SAB only grows once real output needs the larger grid (ADR-0049 decision 4).
    */
   pristine: boolean;
   /**
@@ -81,7 +81,7 @@ function capacity(value: number): number {
   return Math.ceil((value * 5) / 4 / 8) * 8;
 }
 
-/** A shrink to a grid covering less than this share of the SAB's cell capacity reallocates a compact SAB (ADR-0047 decision 4). */
+/** A shrink to a grid covering less than this share of the SAB's cell capacity reallocates a compact SAB (ADR-0049 decision 4). */
 export const SCREEN_SHRINK_RATIO = 0.5;
 /** SABs at or below this cell capacity are already compact and never shrink further. */
 export const SCREEN_COMPACT_FLOOR_CELLS: number = 80 * 24;

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startCompanion, type Companion } from "../src/daemon.ts";
 
-// ADR-0047 decision 8: a Desktop-hosted Companion boots only Environment, Terminals, Access (plus Inbox marks and
+// ADR-0049 decision 8: a Desktop-hosted Companion boots only Environment, Terminals, Access (plus Inbox marks and
 // notifications); Bots, the Pi engine, Skills disk sync, CLI agent detection, and the Live Preview listener start on first use.
 
 let root: string;

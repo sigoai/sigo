@@ -1,4 +1,4 @@
-// Main-thread key encoding (ADR-0047 decision 5): a stateless, table-driven TypeScript port of libghostty-vt's key encoder
+// Main-thread key encoding (ADR-0049 decision 5): a stateless, table-driven TypeScript port of libghostty-vt's key encoder
 // (src/input/key_encode.zig at the pinned commit, as built for wasm32 where no macOS-specific branches apply). The input layer reads
 // modes from the screen SAB (`keyModesFromInfo`) and encodes without any wasm instance or cross-thread wait. Byte parity with the
 // wasm encoder is pinned by `input-parity.test.ts`. React-free.

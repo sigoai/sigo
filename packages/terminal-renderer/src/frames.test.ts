@@ -314,7 +314,7 @@ describe("单画布脏窗格调度与批量行同步（SIGO-324）", () => {
     expect(visibleMock.calls.prepare).toBe(1);
     expect(hiddenMock.calls.prepare).toBe(0);
 
-    // Only background pane marked dirty: nothing is prepared off the stage (ADR-0047) and the single surface does not redraw.
+    // Only background pane marked dirty: nothing is prepared off the stage (ADR-0049) and the single surface does not redraw.
     markDirty(hiddenPane);
     drawNow();
     expect(hiddenMock.calls.prepare).toBe(0);

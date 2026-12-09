@@ -230,7 +230,7 @@ test("Inbox 条目变化只重画相关窗格，不重渲染常挂的标签面�
   inbox,
 }) => {
   const { ask, entry } = inbox;
-  // ADR-0047: the target Space is not shown, so it has no Pane DOM; its "Needs you" state is the Inbox entry's group.
+  // ADR-0049: the target Space is not shown, so it has no Pane DOM; its "Needs you" state is the Inbox entry's group.
   await expect(entry).toHaveAttribute("data-group", "attention");
   const commits = () =>
     page.evaluate(() => {
@@ -240,7 +240,7 @@ test("Inbox 条目变化只重画相关窗格，不重渲染常挂的标签面�
   // Take baseline after the initial screen settles: only the Inbox entry changes afterward.
   await page.waitForTimeout(1500);
   const before = await commits();
-  // Only the shown Tab's panel renders (ADR-0047); it must not re-render when an Inbox entry of another Space changes.
+  // Only the shown Tab's panel renders (ADR-0049); it must not re-render when an Inbox entry of another Space changes.
   expect(Object.keys(before).length).toBeGreaterThan(0);
   inbox.report(ask, "w");
   await expect(entry).not.toHaveAttribute("data-group", "attention", { timeout: 10_000 });

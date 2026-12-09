@@ -1,4 +1,4 @@
-// React glue of the WorkbenchTerminalRuntime (ADR-0047 decision 1): each core workspace opens its runtime scope, feeds it the layout
+// React glue of the WorkbenchTerminalRuntime (ADR-0049 decision 1): each core workspace opens its runtime scope, feeds it the layout
 // topology, terminal states, and active scene selection (the runtime decides which sessions are shown and, for relayed Environments,
 // which terminals stay mounted), and hands panes of the shown Tab their runtime session to adopt. Sessions themselves never depend on
 // React being mounted.

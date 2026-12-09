@@ -64,7 +64,7 @@ export type ClockPrecision = "minute" | "second";
 const PERIOD_MS = { minute: 60_000, second: 1_000 } satisfies Record<ClockPrecision, number>;
 
 /**
- * Shared relative-time clock (ADR-0047 section 7): one `setTimeout` aligned to the next minute
+ * Shared relative-time clock (ADR-0049 section 7): one `setTimeout` aligned to the next minute
  * boundary while only minute-granular labels are mounted, switching to one-second ticks only while
  * a second-precision subscriber is mounted.
  */
@@ -157,7 +157,7 @@ export function createWorkbenchStores() {
     remoteWait?: AbortController | undefined;
     shortcutHandlers: Map<ShortcutId, Set<RegisteredShortcut>>;
     peekObservers: Map<string, () => void>;
-    /** Autonomous terminal runtime of this window (ADR-0047), created on first use. */
+    /** Autonomous terminal runtime of this window (ADR-0049), created on first use. */
     terminalRuntime?: TerminalRuntimeHost | undefined;
   } = { epoch: {}, peekObservers: new Map(), shortcutHandlers: new Map() };
   function reset(localEnvironmentId?: string) {

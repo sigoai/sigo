@@ -1,4 +1,4 @@
-// Static key tables for the pure TypeScript key encoder (ADR-0047 decision 5). Ported from the pinned Ghostty commit
+// Static key tables for the pure TypeScript key encoder (ADR-0049 decision 5). Ported from the pinned Ghostty commit
 // (src/input/function_keys.zig, src/input/kitty.zig, and `Key.codepoint()` in src/input/key.zig), keyed by W3C `KeyboardEvent.code`.
 // React-free, data only.
 

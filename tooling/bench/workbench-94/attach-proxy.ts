@@ -1,6 +1,6 @@
 // Counting Unix-socket proxy between the desktop Companion and the isolated host `herdr-core` (SIGO-531).
 // Forwards every byte unchanged in both directions and keeps an AttachLedger per connection, so the benchmark can compare the
-// steady-state number of open `terminal.attach` channels with the number of mounted terminals (ADR-0047: one stream per terminal).
+// steady-state number of open `terminal.attach` channels with the number of mounted terminals (ADR-0049: one stream per terminal).
 // Runs as its own process so forwarding never competes with the Playwright driver's event loop.
 //
 // Child entry: node attach-proxy.ts <listen-socket> <core-socket> <snapshot-json>

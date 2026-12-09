@@ -1,6 +1,6 @@
 import { EXTRA_USED_MASK, HEADER, ScreenRows, type RowStamp } from "@sigo/terminal-vt/screen";
 
-// Screen SAB input (ADR-0028, ADR-0047 decisions 4 and 6): panes read directly from the shared screen written by the parser worker.
+// Screen SAB input (ADR-0028, ADR-0049 decisions 4 and 6): panes read directly from the shared screen written by the parser worker.
 // No per-pane mirror: dirty rows are copied under the seqlock into the shared staging slice and handed straight to wasm (`setScreen`
 // + `applyRows`). The writer calls `Atomics.notify` on the frame counter for each published frame; only panes placed on the stage arm
 // an `Atomics.waitAsync` watcher (the renderer pool switches it on and off), falling back to polling every animation frame when

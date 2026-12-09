@@ -1,5 +1,5 @@
 // Reference wasm key/mouse encoder (ADR-0028, SIGO-285/288): drives libghostty-vt's own encoders inside a dedicated wasm instance.
-// ADR-0047 replaced it on the main thread with the pure TypeScript encoder in `input.ts`; it stays only as the differential oracle
+// ADR-0049 replaced it on the main thread with the pure TypeScript encoder in `input.ts`; it stays only as the differential oracle
 // for `input-parity.test.ts` (not exported from the package). React-free, WebAssembly-only.
 
 import type { KeyEncoder, MouseEncoder } from "./input.ts";

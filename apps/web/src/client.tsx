@@ -17,7 +17,7 @@ startAppearance();
 if (desktop?.titleBar === "inset") document.documentElement.dataset.titlebar = "inset";
 // Unified shortcut layer: the whole page listens once for keys, and components attach handlers via useShortcut.
 startShortcuts(desktop);
-// Pause decorative CSS motion (In progress status ping) while the window is unfocused or hidden (ADR-0047).
+// Pause decorative CSS motion (In progress status ping) while the window is unfocused or hidden (ADR-0049).
 startMotionActivity();
 // Dev HUD overlay (keystroke latency tracking, long frames): enabled only when `localStorage["sigo:dev-hud"] = "1"`, off by default.
 startDevHud();

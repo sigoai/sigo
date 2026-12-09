@@ -1,4 +1,4 @@
-// ActiveRendererPool (ADR-0047 decision 3): main-thread `WebRenderer` slots (grid, scene, GPU instance buffers) are bounded by the
+// ActiveRendererPool (ADR-0049 decision 3): main-thread `WebRenderer` slots (grid, scene, GPU instance buffers) are bounded by the
 // stage, not by the number of open panes. Only panes placed on a surface layout bind a slot; the pool keeps at most
 // ACTIVE_RENDERER_SLOTS slots in least-recently-used order, growing past that only while one layout places more panes at once and
 // shrinking back as soon as those panes leave the stage. Binding runs inside the draw batch of the layout that placed the pane, so a
@@ -9,7 +9,7 @@ import { wasmMemoryBytes } from "./device.ts";
 import { resetScreenSync } from "./screen-source.ts";
 import type { Pane } from "./state.ts";
 
-/** Renderer slots kept warm across switches (ADR-0047 decision 3). */
+/** Renderer slots kept warm across switches (ADR-0049 decision 3). */
 export const ACTIVE_RENDERER_SLOTS = 12;
 
 /** Diagnostics for tests and dev instrumentation. */

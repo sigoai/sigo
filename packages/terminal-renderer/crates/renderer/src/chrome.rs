@@ -1,4 +1,4 @@
-//! Native pane chrome (SIGO-529, ADR-0047 decision 2): pane title bars, divider accent lines, and drag dims drawn by the renderer in the same
+//! Native pane chrome (SIGO-529, ADR-0049 decision 2): pane title bars, divider accent lines, and drag dims drawn by the renderer in the same
 //! surface pass as the terminal cells, from design tokens and structured metadata only (no DOM snapshot, no per-title-bar bitmap upload).
 //!
 //! The page lays a title bar out into three primitives (device pixels) and hands them to the surface each frame:

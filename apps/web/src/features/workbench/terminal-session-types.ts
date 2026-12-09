@@ -95,7 +95,7 @@ export interface ViewerConnection {
     visibilityChanged(visible: boolean): void;
     /** Font size or family changed: cell size changed while Pane size did not; reflow cols/rows to the new cell size (and resize PTY if holding control). */
     cellChanged(): void;
-    /** Shell viewport mounted or unmounted (runtime-owned session, ADR-0047): rebind the scroll viewport, stage measurement, and resize observation. */
+    /** Shell viewport mounted or unmounted (runtime-owned session, ADR-0049): rebind the scroll viewport, stage measurement, and resize observation. */
     viewportChanged(): void;
     /** Can Redraw when holding control and visible. */
     canRedraw(): boolean;
@@ -165,7 +165,7 @@ export interface TerminalObserverProps {
   /** Reconnect attach triggered by single Machine target recovery: follows first-frame/control gating and takeover arbitration. */
   recovered?: boolean | undefined;
   /**
-   * Layout panes of the workbench (ADR-0047): the terminal session is owned by the WorkbenchTerminalRuntime and this card only adopts it
+   * Layout panes of the workbench (ADR-0049): the terminal session is owned by the WorkbenchTerminalRuntime and this card only adopts it
    * while shown (`session` is undefined until the runtime opens it). Omitted for Peek and standalone terminals, which own their session.
    */
   runtime?: { readonly session: WorkbenchTerminalSession | undefined } | undefined;

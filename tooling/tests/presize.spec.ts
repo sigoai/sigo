@@ -323,7 +323,7 @@ async function openSigo(page: Page, bench: Bench) {
   await bench.local.signIn(page);
   await page.goto(bench.local.href);
   await spaceRow(page, "甲").click();
-  // Every layout terminal is mounted by the workbench runtime (ADR-0047); only the shown Tab has cards in the document.
+  // Every layout terminal is mounted by the workbench runtime (ADR-0049); only the shown Tab has cards in the document.
   await expect
     .poll(
       () =>

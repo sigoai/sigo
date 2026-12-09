@@ -39,7 +39,7 @@ export type { TerminalChrome, TerminalObserverProps } from "./terminal-session-t
 /**
  * Terminal observation Pane: connection and input flow through use-terminal-connection -> terminal-session.ts; this handles only React state, focus, and Pane chrome.
  * Layout Panes provide their own frame. Terminal Peek provides its header and displays terminal loss within the sheet.
- * Connection state comes from terminal-observer-state.ts for either ownership mode (self-owned or runtime-owned, ADR-0047).
+ * Connection state comes from terminal-observer-state.ts for either ownership mode (self-owned or runtime-owned, ADR-0049).
  */
 export function TerminalObserver({
   reference,
@@ -174,7 +174,7 @@ export function TerminalObserver({
     else viewport.current?.focus({ preventScroll: true });
   });
 
-  // Adopt the runtime session while this card is mounted (ADR-0047).
+  // Adopt the runtime session while this card is mounted (ADR-0049).
   const anchor = useShellAdoption(owned, host, (anchorElement) => {
     if (!viewport.current || !anchorElement) return undefined;
     return {

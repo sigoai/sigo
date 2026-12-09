@@ -238,7 +238,7 @@ export function createBotPushSource(
 }
 
 /**
- * Bot push source for a Companion whose Bot runtime is built on first use (ADR-0047 decision 8): reports no Bot
+ * Bot push source for a Companion whose Bot runtime is built on first use (ADR-0049 decision 8): reports no Bot
  * alerts or activity until `attach` hands it the real source, then forwards to it and wakes the push loop once.
  */
 export function deferredBotPushSource(): {

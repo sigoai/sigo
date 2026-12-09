@@ -34,7 +34,7 @@ import type { RemoteMountPolicy } from "./remote-mounts.ts";
 export interface LocalVtPorts {
   /** Single-canvas stage in the main area (SIGO-286): pane position and grid come from its layout engine. */
   readonly stage?: CanvasStage | undefined;
-  /** Stage position of a runtime-owned pane (ADR-0047): registers and predicts its grid without a mounted viewport. */
+  /** Stage position of a runtime-owned pane (ADR-0049): registers and predicts its grid without a mounted viewport. */
   readonly position?: StagePosition | undefined;
   readonly viewer: ViewerConnection;
   readonly peek?: PeekSessionPolicy;

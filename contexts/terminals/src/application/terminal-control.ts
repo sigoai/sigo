@@ -99,7 +99,7 @@ export class TerminalControl {
   private readonly coreSessions: CoreSessions;
   private readonly environmentId: string;
   private readonly options: TerminalControlOptions;
-  /** Single underlying core stream per terminal shared by observers and leases (ADR-0047 decision 8). */
+  /** Single underlying core stream per terminal shared by observers and leases (ADR-0049 decision 8). */
   readonly #streams: TerminalStreams;
 
   constructor(

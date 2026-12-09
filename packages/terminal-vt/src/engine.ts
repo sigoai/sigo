@@ -95,7 +95,7 @@ export interface MountOptions {
   readonly history?: HistoryTier;
   readonly trackOutputCwd?: boolean | undefined;
   /**
-   * Layout-predicted target grid (ADR-0047 decision 4). The first screen SAB is sized exactly to this hint, without headroom,
+   * Layout-predicted target grid (ADR-0049 decision 4). The first screen SAB is sized exactly to this hint, without headroom,
    * even when the mount grid is the larger unheld `200x120`: a blank oversized grid is not published, and the SAB grows only
    * when output arrives before Presize shrinks the grid. The worker still replaces the SAB with a compact one once the grid
    * shrinks below half of its capacity.
@@ -129,7 +129,7 @@ function writeMessage(
 
 export const DEFAULT_MEMORY_LIMIT_BYTES: number = 512 * 1024 * 1024;
 
-/** Upper bound of the elastic parser worker pool (ADR-0047 decision 5). */
+/** Upper bound of the elastic parser worker pool (ADR-0049 decision 5). */
 export const MAX_PARSER_WORKERS = 2;
 /** Mounting more terminals than this while running one worker adds the second worker. */
 export const MOUNTS_PER_WORKER_LIMIT = 32;

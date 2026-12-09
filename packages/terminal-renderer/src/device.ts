@@ -14,7 +14,7 @@ import type { RendererBackend, RendererBackendPreference } from "./contract.ts";
 import { messageOf } from "./state.ts";
 
 let loaded: Promise<unknown> | undefined;
-/** Renderer wasm linear memory (for the pool's memory diagnostics, ADR-0047 decision 3). */
+/** Renderer wasm linear memory (for the pool's memory diagnostics, ADR-0049 decision 3). */
 let wasmMemory: WebAssembly.Memory | undefined;
 
 function loadWasm(): Promise<unknown> {

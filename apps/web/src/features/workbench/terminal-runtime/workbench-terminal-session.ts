@@ -1,4 +1,4 @@
-// Runtime-owned terminal session (ADR-0047 decision 1): one per live terminal placed in a core's layout, created by the
+// Runtime-owned terminal session (ADR-0049 decision 1): one per live terminal placed in a core's layout, created by the
 // WorkbenchTerminalRuntime from topology rather than by a React pane. It keeps the full local presentation pipeline running
 // (data channel mount, parser worker screen SAB, renderer slot binding through the stage, takeover, presize, guarded input and
 // paste) with its terminal view mounted in a detached host element. While the pane's Tab is shown, the shell card adopts the

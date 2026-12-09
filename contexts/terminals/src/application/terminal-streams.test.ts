@@ -11,7 +11,7 @@ import {
   type TerminalStreamEvent,
 } from "./terminal-streams.ts";
 
-// ADR-0047 decision 8: one underlying `terminal.attach` channel per terminal, fanned out to every observer.
+// ADR-0049 decision 8: one underlying `terminal.attach` channel per terminal, fanned out to every observer.
 // The fake opener behaves like herdr-core as probed on an isolated core: every attach starts with a full-screen
 // snapshot, observe channels push RESIZE first, active channels carry raw output but never RESIZE notifications.
 

@@ -942,7 +942,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect.poll(() => page.evaluate(() => history.state.tabId)).toBe("tb-alpha-second");
     const slot = await active.elementHandle();
     if (!slot) throw new Error("缺少来源电脑的槽");
-    // ADR-0047: only the shown Tab has DOM, so the terminal's identity is the runtime's mounted session, not a viewport element.
+    // ADR-0049: only the shown Tab has DOM, so the terminal's identity is the runtime's mounted session, not a viewport element.
     const runtimeTerminal = () =>
       page.evaluate(() => {
         const runtime = Reflect.get(window, "sigoTerminalRuntime") as

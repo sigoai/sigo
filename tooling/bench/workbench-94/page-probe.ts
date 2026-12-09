@@ -664,7 +664,7 @@ export async function measureEchoPaneKeyToPixel(params: {
 }
 
 /**
- * Terminals mounted by the workbench runtime (ADR-0047 `window.sigoTerminalRuntime`, SIGO-530) and distinct background-Presized
+ * Terminals mounted by the workbench runtime (ADR-0049 `window.sigoTerminalRuntime`, SIGO-530) and distinct background-Presized
  * addresses (`window.sigoLocalPresizes`). `runtimeMounted` is null on builds before the runtime, where every mounted terminal still
  * has DOM (count `canvas[data-surface-pane]` instead).
  */

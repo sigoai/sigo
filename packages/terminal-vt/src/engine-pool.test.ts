@@ -12,7 +12,7 @@ import type { ToWorker } from "./protocol.ts";
 /** Smallest valid wasm module (magic + version): the fake workers never instantiate it. */
 const EMPTY_MODULE = new WebAssembly.Module(Uint8Array.of(0x00, 0x61, 0x73, 0x6d, 0x01, 0, 0, 0));
 
-// Elastic parser worker pool (ADR-0047 decision 5): fake worker ports record which worker each mount lands on; no wasm needed.
+// Elastic parser worker pool (ADR-0049 decision 5): fake worker ports record which worker each mount lands on; no wasm needed.
 interface FakeWorker {
   readonly messages: ToWorker[];
   terminated: boolean;

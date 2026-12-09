@@ -448,7 +448,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
             requestAnimationFrame(next);
           };
           // Click once the tab button exists, so the click resolves against a layout that has the tab. Hidden Tabs have no panel DOM
-          // (ADR-0047), so the tab button is the first sign of the new layout.
+          // (ADR-0049), so the tab button is the first sign of the new layout.
           const observer = new MutationObserver(() => {
             const tab = document.querySelector<HTMLElement>(
               '[role="tablist"] [role="tab"][data-workspace-tab="a4"]',

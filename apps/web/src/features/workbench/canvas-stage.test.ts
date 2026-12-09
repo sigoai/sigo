@@ -404,7 +404,7 @@ describe("CanvasStage.predictGrid", () => {
     document.body.innerHTML = "";
   });
 
-  test("predicts a not-yet-registered pane's grid from layout so its screen buffer is sized to fit (ADR-0047)", () => {
+  test("predicts a not-yet-registered pane's grid from layout so its screen buffer is sized to fit (ADR-0049)", () => {
     const host = document.createElement("div");
     stubBox(host, { width: 800, height: 600 });
     const visible = createCardTree({

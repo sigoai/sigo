@@ -44,7 +44,7 @@ export const HEADER = {
   titleLength: 5,
   /** Number of kitty placements in the placements region. */
   placements: 6,
-  /** Cumulative output bytes fed to this terminal's VT (u32, wraps; ADR-0047 decision 6 output clock throughput). */
+  /** Cumulative output bytes fed to this terminal's VT (u32, wraps; ADR-0049 decision 6 output clock throughput). */
   bytes: 7,
   /** info starts here, length INFO_WORDS (slots defined by INFO in layout.ts). */
   info: 8,
@@ -175,7 +175,7 @@ export class ScreenWriter {
 }
 
 /**
- * Growable staging slice that seqlock row reads copy into (ADR-0047 decision 4). Sized for the rows of one read, never for a whole
+ * Growable staging slice that seqlock row reads copy into (ADR-0049 decision 4). Sized for the rows of one read, never for a whole
  * grid mirror; one staging is shared by every {@link ScreenRows} that does not bring its own, so rows returned by a read stay valid
  * only until the next read through the same staging.
  */
@@ -251,7 +251,7 @@ export type ScreenRowsPeek = Pick<
 export const ROW_READ_ATTEMPTS = 3;
 
 /**
- * Zero-mirror reader of one screen SAB (ADR-0047 decision 4): copies only the requested or dirty rows under the seqlock into a staging
+ * Zero-mirror reader of one screen SAB (ADR-0049 decision 4): copies only the requested or dirty rows under the seqlock into a staging
  * slice and keeps no per-pane cell or extras arrays. A read retries when the writer interferes and returns undefined once its attempts
  * are spent, so callers never see rows from two different frames.
  */
@@ -310,7 +310,7 @@ export class ScreenRows {
     );
   }
 
-  /** Like {@link readDirty} but copies no rows: only which rows changed, with the frame's header (ADR-0047 decision 4). */
+  /** Like {@link readDirty} but copies no rows: only which rows changed, with the frame's header (ADR-0049 decision 4). */
   peekDirty(since?: RowStamp, attempts: number = ROW_READ_ATTEMPTS): ScreenRowsPeek | undefined {
     for (let attempt = 0; attempt < Math.max(1, attempts); attempt += 1) {
       const peek = this.#peek(since);

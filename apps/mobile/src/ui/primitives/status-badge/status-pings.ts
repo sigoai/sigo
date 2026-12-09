@@ -1,4 +1,4 @@
-// In progress ping memory (ADR-0047, SIGO-525): the 3-pulse ping plays when a terminal enters In progress or first appears in this
+// In progress ping memory (ADR-0049, SIGO-525): the 3-pulse ping plays when a terminal enters In progress or first appears in this
 // app session, not whenever its status dot remounts (list rows recycle, screens remount on revisit). Remembers the last status each
 // terminal's dot showed, keyed by terminal identity, for the life of the app process.
 // Mirrors the web module `apps/web/src/ui/lib/status-pings.ts` (the shells share no UI library).

@@ -131,7 +131,7 @@ export class LocalVtStream {
   }
 
   /**
-   * Visibility or preparation changed (ADR-0047 decision 6): a pane that is not drawn keeps no frame-counter wait and schedules no
+   * Visibility or preparation changed (ADR-0049 decision 6): a pane that is not drawn keeps no frame-counter wait and schedules no
    * follow frame, so background output costs the main thread nothing; drawing again catches the view up on the next frame.
    */
   drawingChanged(): void {
@@ -234,7 +234,7 @@ export class LocalVtStream {
   }
 
   /**
-   * The shell mounted or unmounted this pane's viewport (runtime-owned session, ADR-0047): the view keeps running detached while hidden;
+   * The shell mounted or unmounted this pane's viewport (runtime-owned session, ADR-0049): the view keeps running detached while hidden;
    * a mounted viewport gets the native scroll viewport, card surface, and stage measurement again in the same task.
    */
   viewportChanged(): void {
@@ -685,7 +685,7 @@ export class LocalVtStream {
     this.#bindViewport(view, screen);
     view.setVisible(this.drawing());
     view.on("input", (input) => {
-      // Output right after local input draws without waiting for the shared output tick (ADR-0047 decision 6).
+      // Output right after local input draws without waiting for the shared output tick (ADR-0049 decision 6).
       if (input.mouse?.action !== "motion") renderer.noteInput();
       this.#input.input(input);
     });

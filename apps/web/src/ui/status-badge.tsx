@@ -48,7 +48,7 @@ interface StatusDotProps extends Omit<React.ComponentProps<"span">, "children"> 
   variant?: "glyph" | "dot";
   /**
    * Identity of the terminal or agent this dot shows (glyph only): its In progress ping then plays only on entering In progress or on its
-   * first appearance in this window, not again when the dot remounts with an unchanged status (Tab revisits, ADR-0047). Unkeyed dots ping
+   * first appearance in this window, not again when the dot remounts with an unchanged status (Tab revisits, ADR-0049). Unkeyed dots ping
    * whenever their In progress glyph mounts.
    */
   pingKey?: string | undefined;
@@ -89,7 +89,7 @@ function StatusDot({ status, variant = "glyph", pingKey, className, ...props }: 
 
 /**
  * In progress: 6px solid amber-yellow dot with a concentric 6px -> ~15.6px ping wave that pulses 3 times when this glyph mounts on
- * entering In progress (or on the terminal's first appearance) and then rests invisible (ADR-0047); a keyed glyph remounting with an
+ * entering In progress (or on the terminal's first appearance) and then rests invisible (ADR-0049); a keyed glyph remounting with an
  * unchanged status renders no wave. Reduce Motion hides the wave and keeps the solid dot. `data-chrome-paint` marks static ink a single
  * canvas may paint (pane title bars, SIGO-303 / SIGO-529); the ping animation stays in the DOM.
  */

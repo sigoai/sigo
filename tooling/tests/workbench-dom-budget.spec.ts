@@ -11,7 +11,7 @@ import {
   type LocalEnvironment,
 } from "./local-environment.ts";
 
-// SIGO-530 (ADR-0047 decision 1): with 10 Projects, 40 Tabs, and 84 live terminals on the local core, every terminal stays mounted in
+// SIGO-530 (ADR-0049 decision 1): with 10 Projects, 40 Tabs, and 84 live terminals on the local core, every terminal stays mounted in
 // the WorkbenchTerminalRuntime while the document holds only the shown Tab's cards. The page DOM stays bounded (about 2,000 nodes)
 // and does not grow with background Tabs; switching Tabs swaps the cards without leaving any behind.
 
@@ -127,7 +127,7 @@ test("10 Projects / 40 Tabs / 84 terminals: all stay mounted in the runtime whil
       .filter({ hasText: "Project 7" })
       .click();
     const tabs = page.getByRole("region", { name: "Tab bar" });
-    // Keyboard focus lands in the target Tab's pane on the click's own frame (same-frame commit, ADR-0047).
+    // Keyboard focus lands in the target Tab's pane on the click's own frame (same-frame commit, ADR-0049).
     await page.evaluate(() => {
       addEventListener(
         "click",

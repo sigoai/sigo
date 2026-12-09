@@ -88,7 +88,7 @@ describe("ScreenModel 的 OSC 8 超链接", () => {
   });
 });
 
-describe("ScreenModel on-demand row reads (ADR-0047 decision 4)", () => {
+describe("ScreenModel on-demand row reads (ADR-0049 decision 4)", () => {
   function frameOf(lines: readonly string[]) {
     const cells = new Uint32Array(COLS * ROWS * CELL_WORDS);
     lines.forEach((line, y) =>

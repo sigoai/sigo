@@ -13,7 +13,7 @@ import {
 } from "../infrastructure/core-directory.ts";
 import { align, ByteLog, sameBytes, type Alignment } from "./stream-splice.ts";
 
-// Single underlying `herdr-core` stream per terminal (ADR-0047 decision 8). Every observer of a terminal reads one
+// Single underlying `herdr-core` stream per terminal (ADR-0049 decision 8). Every observer of a terminal reads one
 // `terminal.attach` channel: `observe: true` while no lease is held, one `observe: false` channel sized to the lease
 // grid while a presize or take lease is held. Screen bytes from that channel fan out to all observers; lease input,
 // resizes, automatic answers, and facts go up the same channel.

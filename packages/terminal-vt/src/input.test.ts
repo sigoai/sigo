@@ -68,7 +68,7 @@ describe("主线程按键编码（SIGO-285）", () => {
   });
 });
 
-describe("main-thread input encoders without wasm (ADR-0047)", () => {
+describe("main-thread input encoders without wasm (ADR-0049)", () => {
   it("encodes keys and mouse reports while WebAssembly is unavailable", () => {
     vi.stubGlobal("WebAssembly", undefined);
     try {

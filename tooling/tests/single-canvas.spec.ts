@@ -555,7 +555,7 @@ for (const backend of BACKENDS)
         if (backend === "webgl2")
           await expect(stage).toHaveAttribute("data-canvas-backend", "webgl2");
         await expect(page.locator('[data-slot="pane-card"]:visible')).toHaveCount(3);
-        // The three visible Panes render the probe's first screen. Only the shown Tab has DOM (ADR-0047): the background Tab's
+        // The three visible Panes render the probe's first screen. Only the shown Tab has DOM (ADR-0049): the background Tab's
         // terminal stays mounted in the runtime with no card or placeholder canvas in the document.
         await expect
           .poll(async () => (await screenTexts(page)).filter((text) => text?.includes("KEYS[]")))

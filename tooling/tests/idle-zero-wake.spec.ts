@@ -12,7 +12,7 @@ import {
 } from "./local-environment.ts";
 import { PERF_LANE_SKIP, perfLane } from "./perf-lane.ts";
 
-// SIGO-531 (ADR-0047 decisions 6 and 7): zero-wake regression gates for the perf lane, on a real isolated core.
+// SIGO-531 (ADR-0049 decisions 6 and 7): zero-wake regression gates for the perf lane, on a real isolated core.
 // 1. Visible settled idle: a foreground Tab holding an `In progress` agent plays its 3-pulse status ripple after each of 3 state
 //    transitions, then rests. Once the ripples settle with no terminal output, no CSS animation keeps running and the page schedules
 //    (almost) no animation frames and submits no GPU work. Catches an infinite ripple or a timer/rAF loop that keeps waking an idle page.

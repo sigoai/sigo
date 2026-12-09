@@ -12,7 +12,7 @@ import { OWNER_ROUTES } from "../src/owner-api.ts";
 import { ROUTINE_ROUTES } from "../src/routines-api.ts";
 import { SKILL_ROUTES } from "../src/skills-api.ts";
 
-// ADR-0047 decision 8: the route tables are the single source of which lazily built subsystem a path needs, so any
+// ADR-0049 decision 8: the route tables are the single source of which lazily built subsystem a path needs, so any
 // route added to a table is covered without a second list to keep in sync.
 
 const botRuntimeTables = {

@@ -403,7 +403,7 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
     expect(near(rgbAt(shot, 490, 110, container), 0xffffff)).toBe(true);
     expect(near(rgbAt(shot, 210, 250, container), BLUE)).toBe(true);
 
-    // Panes outside layout still receive content (read from the screen SAB, ADR-0047): publish a frame and read back the updated text. Since visible panes
+    // Panes outside layout still receive content (read from the screen SAB, ADR-0049): publish a frame and read back the updated text. Since visible panes
     // did not change, the surface neither redraws nor submits (SIGO-296: background streaming panes update every frame
     // without triggering full-surface redraws and presentations).
     const draws = countDraws();

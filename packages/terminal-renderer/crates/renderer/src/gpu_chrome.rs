@@ -1,4 +1,4 @@
-//! GPU side of native pane chrome (SIGO-529, ADR-0047 decision 2): one pipeline per device and one [`ChromeLayer`] per surface holding the
+//! GPU side of native pane chrome (SIGO-529, ADR-0049 decision 2): one pipeline per device and one [`ChromeLayer`] per surface holding the
 //! chrome sprite page texture (icons), the UI text glyph atlas pages, the frame's instance buffers, and the icon definitions. The surface
 //! collects [`ChromeOp`]s between `begin` and `finish`; [`ChromeLayer::prepare`] resolves shapes and icons into chrome instances and text
 //! runs into glyph instances ([`crate::chrome_text`]), and the draw is recorded after the panes in the same render pass, in op order, so

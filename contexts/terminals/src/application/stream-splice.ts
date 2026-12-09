@@ -1,4 +1,4 @@
-// Content-aligned splicing of two `terminal.attach` channels of the same terminal (ADR-0047 decision 8).
+// Content-aligned splicing of two `terminal.attach` channels of the same terminal (ADR-0049 decision 8).
 //
 // herdr-core DATA frames carry no stream offsets, but after a channel's attach snapshot every channel of a terminal carries
 // byte-identical PTY output. Two channels are aligned by finding a window of one channel's recent bytes in the other's

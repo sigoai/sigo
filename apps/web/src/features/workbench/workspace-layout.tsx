@@ -503,7 +503,7 @@ function CoreWorkspace({
   // While this layer is hidden behind a standalone terminal page, Bot page, another core, or another computer, park its surface on 1x1 and pause background presizing (SIGO-299, SIGO-462).
   const [stageElement, setStageElement] = useState<HTMLDivElement | null>(null);
   const stage = useCanvasStage(stageElement, windowRole !== "hidden");
-  // Autonomous terminal runtime (ADR-0047 decision 1): every live terminal of this core's layout stays mounted from topology alone,
+  // Autonomous terminal runtime (ADR-0049 decision 1): every live terminal of this core's layout stays mounted from topology alone,
   // while only the shown Tab mounts DOM and adopts its panes' sessions.
   const appearance = useAppearance();
   const desktopBridge = useDesktopBridge();
@@ -538,7 +538,7 @@ function CoreWorkspace({
     () => submitting.current || !!pendingPaneFocus.current,
   );
   const pageVisible = usePageVisible();
-  // Thin shell (ADR-0047 decision 1): only the shown Tab mounts DOM; terminals of every other Tab keep running in the runtime.
+  // Thin shell (ADR-0049 decision 1): only the shown Tab mounts DOM; terminals of every other Tab keep running in the runtime.
   // Hidden layers (another core or Computer in front) mount no Tab at all.
   const panels = space && tab && windowRole !== "hidden" ? [{ space, tab, visible: true }] : [];
   // In-place presentation (SIGO-290): window handoff open() calls synchronously here from the handler -- writes selection state and commands the canvas to switch scenes,
@@ -622,7 +622,7 @@ function CoreWorkspace({
             ? focusedPane
             : firstPane(nextTab.root)));
       const nextNode = nextTab && nextPane ? findPane(nextTab.root, nextPane) : undefined;
-      // Commit synchronously inside the input handler (ADR-0047 decision 1): only the shown Tab has DOM, so the target Tab's thin cards
+      // Commit synchronously inside the input handler (ADR-0049 decision 1): only the shown Tab has DOM, so the target Tab's thin cards
       // mount and adopt their runtime sessions in this task, and the stage draws the complete new scene before the next frame;
       // sidebar, Tab bar, canvas, and keyboard focus land on the same display frame.
       const commit = () => {

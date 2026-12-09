@@ -37,7 +37,7 @@ export interface TerminalSessionPorts {
   host(): HTMLDivElement | null;
   /** Hand off to the native scroll viewport once the view is attached (SIGO-195); returns undefined while no shell card is mounted. */
   attachViewport: AttachTerminalViewport;
-  /** Outer viewport (size and scroll position); null while a runtime-owned session has no shell card (ADR-0047). */
+  /** Outer viewport (size and scroll position); null while a runtime-owned session has no shell card (ADR-0049). */
   viewport(): HTMLDivElement | null;
   /** Canvas stage to draw on; omitted to locate it from the host's DOM ancestors. */
   stage?: CanvasStage | undefined;
@@ -76,7 +76,7 @@ export interface TerminalSession {
   redraw(): boolean;
   /** Whether Redraw is currently allowed (holding control and visible). */
   canRedraw(): boolean;
-  /** The shell card mounted or unmounted this pane's viewport (runtime-owned sessions, ADR-0047): rebind DOM observers and the scroll viewport. */
+  /** The shell card mounted or unmounted this pane's viewport (runtime-owned sessions, ADR-0049): rebind DOM observers and the scroll viewport. */
   viewportChanged(): void;
   dispose(): void;
 }

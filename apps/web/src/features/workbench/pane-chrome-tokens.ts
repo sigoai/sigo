@@ -1,4 +1,4 @@
-// Design tokens for natively drawn pane title bars and divider accent lines (SIGO-529, ADR-0047 decision 2): resolved from
+// Design tokens for natively drawn pane title bars and divider accent lines (SIGO-529, ADR-0049 decision 2): resolved from
 // `@sigo/design-tokens` for the active scheme (never read back from computed styles), in the PaneCard header geometry
 // (PaneCard board: `h-8` row with a hairline rule, `pl-3.5` / `pr-2`, `gap-2`, 16px mark, 6px status dot in a 16px glyph box,
 // 12px exited glyph, 8px offline ring, `size-6` menu button with a `size-3.5` glyph, `gap-1.5` trailing group; `rounded-panel` card).

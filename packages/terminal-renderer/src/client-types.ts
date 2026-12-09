@@ -82,9 +82,9 @@ export interface RendererCore {
   /** Read the text drawn on a pane; answers with a `text` event carrying `readId`. */
   readText(pane: number, readId: number): void;
   observePresented(pane: number, observer: PresentationObserver | undefined): void;
-  /** Local input was sent from this pane: its output within the interactive window draws without coalescing (ADR-0047 decision 6). */
+  /** Local input was sent from this pane: its output within the interactive window draws without coalescing (ADR-0049 decision 6). */
   noteInput(pane: number): void;
-  /** ActiveRendererPool diagnostics (ADR-0047 decision 3). */
+  /** ActiveRendererPool diagnostics (ADR-0049 decision 3). */
   poolStats(): RendererPoolStats;
   storeLocalFonts(family: string, fonts: readonly RendererLocalFont[]): void;
   /** The UI text engine that measures and draws title bar text (SIGO-529); undefined until the wasm module has loaded. */

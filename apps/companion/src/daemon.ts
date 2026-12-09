@@ -179,7 +179,7 @@ export interface CompanionOptions {
   host: CompanionHostKind;
   /**
    * Build the Bot runtime (Bots, Pi engine, Skills sync, CLI agent detection, Live Preview listener) on first use instead of
-   * during startup (ADR-0047 decision 8). Defaults to on for a Desktop-hosted Companion.
+   * during startup (ADR-0049 decision 8). Defaults to on for a Desktop-hosted Companion.
    */
   lazyBotRuntime?: boolean;
   stateDirectory: string;
@@ -377,7 +377,7 @@ interface BotRuntimeDeps {
 
 /**
  * Bot runtime (ADR-0030, ADR-0031): Bots, Skills (with disk sync), Connectors, Model access (with CLI agent detection),
- * Routines, and the Pi engine. A Desktop-hosted Companion builds it on first use (ADR-0047 decision 8); the Live Preview
+ * Routines, and the Pi engine. A Desktop-hosted Companion builds it on first use (ADR-0049 decision 8); the Live Preview
  * listener is a separate lazily built subsystem.
  */
 async function createBotRuntime(deps: BotRuntimeDeps) {
@@ -955,7 +955,7 @@ async function runCompanion(
   });
   const pendingApi = new Set<Promise<void>>();
   const shutdown = new AbortController();
-  // Bot runtime (ADR-0047 decision 8): a Desktop-hosted Companion boots without it and builds it once, on the first
+  // Bot runtime (ADR-0049 decision 8): a Desktop-hosted Companion boots without it and builds it once, on the first
   // Bot/Skills/Connectors/Model access/Routines request or Relay webhook, or right after listening when an earlier run
   // left an enabled Bot or Routine (`botRuntimeNeededAtBoot`). A CLI Companion builds it during startup as before.
   const lazyBotRuntime = options.lazyBotRuntime ?? options.host === "desktop";
@@ -1002,7 +1002,7 @@ async function runCompanion(
     if (!botRuntime) throw new Error("Bot runtime is not loaded.");
     return botRuntime;
   }
-  // Live Preview listener (ADR-0047 decision 8): built on the first Live Preview route, `/preview/` page, or tunneled
+  // Live Preview listener (ADR-0049 decision 8): built on the first Live Preview route, `/preview/` page, or tunneled
   // preview request, independently of the Bot runtime.
   let livePreview: LivePreviewBroker | undefined;
   let livePreviewLoading: Promise<LivePreviewBroker> | undefined;

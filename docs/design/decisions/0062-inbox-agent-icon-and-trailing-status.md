@@ -32,7 +32,7 @@ date: 2026-12-04
 
 - **Order.** Top-level Inbox rows follow `[Agent icon] [Title] [Space or Bot] ... [Pin?] [Elapsed time] [StatusDot]`. On hover or keyboard focus, the trailing `StatusDot` fades out in place to reveal the `⋯` action menu with zero layout shift.
 - **Sub-agent rows.** Nested sub-agent rows follow the same left-to-right rhythm: `[14px Agent icon] [Title] [Elapsed time] [StatusDot]`, aligned to the same trailing column as top-level rows.
-- **Status color and dot semantics.** Trailing status indicators follow [0008](./0008-agent-status-colors.md): uniform 6px solid circles--`Needs you` = red, `In progress` = amber-yellow (3 concentric `scale 1 -> 2.6` ping ripples on transition, then static solid circle per [ADR-0047](../../adr/0047-viewport-pooled-zero-frame-presentation.md)), `Done` = green--and **no status indicator on `Idle`** rows or idle pane headers. On hover or keyboard focus, `Idle` rows fade out elapsed time in place so the `...` action menu never collides with the timestamp.
+- **Status color and dot semantics.** Trailing status indicators follow [0008](./0008-agent-status-colors.md): uniform 6px solid circles--`Needs you` = red, `In progress` = amber-yellow (3 concentric `scale 1 -> 2.6` ping ripples on transition, then static solid circle per [ADR-0049](../../adr/0049-viewport-pooled-zero-frame-presentation.md)), `Done` = green--and **no status indicator on `Idle`** rows or idle pane headers. On hover or keyboard focus, `Idle` rows fade out elapsed time in place so the `...` action menu never collides with the timestamp.
 
 ### Scope boundary
 
@@ -55,4 +55,4 @@ date: 2026-12-04
 ## Revision
 
 - 2026-12-06: SIGO-391 replaces `Bot task` with the Workspace `Task`. Task rows with a delegated Bot keep the halftone avatar rule above; Task rows without one lead with the Task glyph ([0067](./0067-delivery-and-review.md)).
-- 2026-12-09: Per [ADR-0047](../../adr/0047-viewport-pooled-zero-frame-presentation.md) and the 2026-12-09 revision of [0008](./0008-agent-status-colors.md), the `In progress` concentric ping wave pulses 3 times on transition into `In progress` and then settles into a static 6px amber-yellow dot so the compositor sleeps at 0 FPS when terminals are quiet.
+- 2026-12-09: Per [ADR-0049](../../adr/0049-viewport-pooled-zero-frame-presentation.md) and the 2026-12-09 revision of [0008](./0008-agent-status-colors.md), the `In progress` concentric ping wave pulses 3 times on transition into `In progress` and then settles into a static 6px amber-yellow dot so the compositor sleeps at 0 FPS when terminals are quiet.

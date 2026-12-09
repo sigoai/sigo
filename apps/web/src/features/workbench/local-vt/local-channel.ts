@@ -129,7 +129,7 @@ export function localChannel(): Promise<LocalChannel> {
 
 async function createLocalChannel(): Promise<LocalChannel> {
   const module = await WebAssembly.compileStreaming(fetch(wasmUrl));
-  // Key/mouse encoding is pure TypeScript (ADR-0047): the main thread compiles the module only to hand it to the channel worker.
+  // Key/mouse encoding is pure TypeScript (ADR-0049): the main thread compiles the module only to hand it to the channel worker.
   const { keys, mouse } = inputEncoders;
   const worker = new Worker(new URL("./channel-worker.ts", import.meta.url), {
     type: "module",

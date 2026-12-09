@@ -1,4 +1,4 @@
-// ActiveRendererPool memory bound (ADR-0047 decision 3, SIGO-528): visiting 80 terminals (160x48 full screens, a large visible pane)
+// ActiveRendererPool memory bound (ADR-0049 decision 3, SIGO-528): visiting 80 terminals (160x48 full screens, a large visible pane)
 // two at a time keeps the renderer's wasm linear memory at the 12-slot level instead of growing with every terminal ever shown. Runs
 // on the real renderer module (WebGPU when available, then forced WebGL2) in its own page so the wasm high-water mark is this file's.
 // Switches are paced by presentation like real input: WebGL2 reclaims upload staging only once its GL fences signal, so a tight

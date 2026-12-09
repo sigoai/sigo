@@ -526,7 +526,7 @@ class DataChannel implements OpenChannel {
     // Local VT needs recent history from core before the first paint so scrollback and search show more than one screen (SIGO-287).
     // Replay depth follows the client engine tier: `recent` for visible mounts, `background` for background mounts (review B1);
     // herdr-core empirically retains ~2630 lines, so `recent` covers everything. Mobile requests current screen only (SIGO-294).
-    // All mounts of a terminal (on any channel) share its single core stream (ADR-0047 decision 8).
+    // All mounts of a terminal (on any channel) share its single core stream (ADR-0049 decision 8).
     const events = terminalControl.observe(
       mount.reference,
       signal,

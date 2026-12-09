@@ -179,7 +179,7 @@ export const BOT_DELIVERY_ROUTES: Readonly<Record<string, ApiRoute>> = {
   ),
 };
 
-/** Authenticated Live Preview routes for Delivery evidence; they also need the Live Preview listener (ADR-0047 decision 8). */
+/** Authenticated Live Preview routes for Delivery evidence; they also need the Live Preview listener (ADR-0049 decision 8). */
 export const LIVE_PREVIEW_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [BOT_API_PATHS.openPreview]: createBotScopeRoute((_req, res, options, body, access) =>
     handleOpenOrWakePreview(res, options, body, access.actorId, false),

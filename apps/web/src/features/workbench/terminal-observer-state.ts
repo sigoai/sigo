@@ -1,4 +1,4 @@
-// Connection state of a terminal observation pane (terminal-observer.tsx) for its two ownership modes (ADR-0047):
+// Connection state of a terminal observation pane (terminal-observer.tsx) for its two ownership modes (ADR-0049):
 // - self-owned (Peek, standalone terminals): React state written by use-terminal-connection;
 // - runtime-owned (workbench layout panes): the WorkbenchTerminalSession store, which outlives the card while its Tab is hidden.
 // Both modes are exposed through one `ObserverState`, so the pane reads and writes connection state without knowing who owns it.

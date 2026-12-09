@@ -466,7 +466,7 @@ export class EnvironmentProjection {
   }
 
   /**
-   * Subscribe to core `size` events: a terminal's PTY grid changed, whoever caused it (ADR-0047 decision 8: an active
+   * Subscribe to core `size` events: a terminal's PTY grid changed, whoever caused it (ADR-0049 decision 8: an active
    * channel carries no RESIZE frames, so the single-stream multiplexer learns other viewers' sizes here).
    */
   onTerminalSize(listener: (event: TerminalSizeChange) => void): () => void {

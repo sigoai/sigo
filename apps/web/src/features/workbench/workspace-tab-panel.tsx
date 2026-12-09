@@ -391,7 +391,7 @@ const WorkspacePane = memo(function WorkspacePane({
   const paneId = node.id;
   const reference = { environmentId, coreId, address };
   const pane: PanePosition = { spaceId, tabId, paneId };
-  // Terminal session owned by the workbench runtime (ADR-0047): this card adopts it while its Tab is shown.
+  // Terminal session owned by the workbench runtime (ADR-0049): this card adopts it while its Tab is shown.
   const runtimeOwned = useRuntimeOwned();
   const runtimeSession = useRuntimeSlot({ tab: tabKey(spaceId, tabId), pane: paneId });
   const client = useComputerClient(environmentId);

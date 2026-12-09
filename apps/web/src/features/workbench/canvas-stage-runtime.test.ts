@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { CanvasStage, tabKey } from "./canvas-stage.ts";
 
-// ADR-0047 decision 1: background Tabs are laid out from runtime topology without any DOM; only the shell Tab mounts cards.
+// ADR-0049 decision 1: background Tabs are laid out from runtime topology without any DOM; only the shell Tab mounts cards.
 
 function box(element: HTMLElement, rect: { top?: number; width: number; height: number }) {
   vi.spyOn(element, "getBoundingClientRect").mockImplementation(

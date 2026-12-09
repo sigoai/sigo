@@ -1,4 +1,4 @@
-// Dual-gear visible output clock (ADR-0047 decision 6): a pure policy driven by an injected clock, so every gear is checked
+// Dual-gear visible output clock (ADR-0049 decision 6): a pure policy driven by an injected clock, so every gear is checked
 // against literal timestamps and byte counts from the ADR (200 ms interactive window, 16 ms / 32 ms ticks, 256 KB/s flood).
 import { describe, expect, test } from "vitest";
 

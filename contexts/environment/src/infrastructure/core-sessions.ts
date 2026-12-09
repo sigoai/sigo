@@ -158,7 +158,7 @@ export interface CoreSession {
   screen(address: string, signal: AbortSignal, lines?: number): Promise<string | undefined>;
   /**
    * Opens an active (takeover/presize) channel sized to `grid`. Its screen output is the terminal's single stream while
-   * a lease is held (ADR-0047 decision 8); `history` asks core to replay history first, `onRoute` reports the attached instance.
+   * a lease is held (ADR-0049 decision 8); `history` asks core to replay history first, `onRoute` reports the attached instance.
    */
   openActive(
     address: string,

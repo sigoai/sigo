@@ -15,7 +15,7 @@ function hasTable(db: DatabaseSync, table: string): boolean {
 }
 
 /**
- * Whether persisted Bot state has work that must run without waiting for a request (ADR-0047 decision 8): a Bot that is
+ * Whether persisted Bot state has work that must run without waiting for a request (ADR-0049 decision 8): a Bot that is
  * not paused (it may hold runs to supervise, brain wakes, or quota resumes) or an enabled Routine (scheduler, webhooks).
  * A cheap read-only query; it never runs migrations or brings up the Pi engine, Skills sync, or CLI agent detection.
  * An unreadable store answers `true` so the eager build surfaces the failure as before.

@@ -551,7 +551,7 @@ const activePanes = (page: Page) =>
   page.locator(".workbench-layer:not([data-layer-hidden]) > .workbench-panes");
 const activeStage = (page: Page) => activePanes(page).locator(".workspace-stage");
 
-/** Workbench terminal runtime hook (ADR-0047): hidden Tabs have no DOM, so their terminals are read from the runtime. */
+/** Workbench terminal runtime hook (ADR-0049): hidden Tabs have no DOM, so their terminals are read from the runtime. */
 interface RuntimeHook {
   mounted(): string[];
   tabScreenText(tab: string): Promise<string | undefined>;
@@ -634,7 +634,7 @@ async function openWorkbench(page: Page, workbench: Workbench, backend: "auto" |
   if (backend === "webgl2")
     await expect(activeStage(page)).toHaveAttribute("data-canvas-backend", "webgl2");
   // All local Terminals plus the configured Machine target Terminal stay mounted on resident SABs in the runtime, while only the
-  // shown Tab has cards in the document (ADR-0047).
+  // shown Tab has cards in the document (ADR-0049).
   await expect
     .poll(
       () =>

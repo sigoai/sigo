@@ -4,7 +4,7 @@
  */
 
 /* In progress status dot ripple: concentric 6px wave expanding to ~15.6px with held mid-wave opacity so it stays visible within the 16px status slot.
-   ADR-0047 section 7: plays 3 pulses when the dot enters In progress (the ping node mounts), then settles into the static solid dot
+   ADR-0049 section 7: plays 3 pulses when the dot enters In progress (the ping node mounts), then settles into the static solid dot
    (base opacity 0, no fill) so the compositor rests at 0 FPS; pauses while the window is unfocused or hidden (`data-motion-paused`). */
 @keyframes sigo-status-ping {
   0% {

@@ -14,7 +14,7 @@ export type ToWorker =
       readonly scrollback: number;
       readonly scrollbackBytes?: number | undefined;
       readonly trackOutputCwd?: boolean | undefined;
-      /** Layout-predicted grid (ADR-0047): sizes the first screen SAB compactly instead of padding the mount grid. */
+      /** Layout-predicted grid (ADR-0049): sizes the first screen SAB compactly instead of padding the mount grid. */
       readonly hint?: { readonly cols: number; readonly rows: number } | undefined;
       /** Hidden pane not yet at its grid: no capture until the first resize or `capture` (see `MountOptions.deferCapture`). */
       readonly deferCapture?: boolean | undefined;

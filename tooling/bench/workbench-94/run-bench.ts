@@ -90,7 +90,7 @@ function verifyKeyToPixelPermissions(): void {
 }
 
 /**
- * Wait until every pane is mounted: before ADR-0047 every Tab keeps its DOM (count Tabs, cards, canvases, exit bars); with the
+ * Wait until every pane is mounted: before ADR-0049 every Tab keeps its DOM (count Tabs, cards, canvases, exit bars); with the
  * workbench runtime (SIGO-530) only the shown Tab has DOM and every live terminal is mounted in the runtime instead.
  */
 async function waitForMountedTopology(
@@ -128,7 +128,7 @@ async function waitForMountedTopology(
   return last;
 }
 
-/** Terminals mounted right now: runtime-mounted (ADR-0047) or, before the runtime, live surface canvases in the DOM. */
+/** Terminals mounted right now: runtime-mounted (ADR-0049) or, before the runtime, live surface canvases in the DOM. */
 async function mountedTerminalCount(page: Page): Promise<number> {
   const { runtimeMounted } = await readRuntimeTopology(page);
   if (runtimeMounted !== null) return runtimeMounted;

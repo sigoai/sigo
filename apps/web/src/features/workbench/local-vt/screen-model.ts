@@ -1,7 +1,7 @@
 // Reads terminal state from the screen SAB on the main thread (ADR-0028, SIGO-285) for the terminal
 // view's input, pointer, and screen-reader layers. Video frames do not pass through here (the renderer
 // reads the same SAB directly); this only reads mode flags, cursor, and visible row text on demand on
-// the main thread. No full-grid mirror (ADR-0047 decision 4): each sync only peeks which rows changed,
+// the main thread. No full-grid mirror (ADR-0049 decision 4): each sync only peeks which rows changed,
 // and selection, links, search, and accessibility copy the rows they need under the seqlock. Scrollback history is not in the SAB (SIGO-283): history line count is
 // read from the SAB, and line contents are fetched paged from the parser worker (HistoryCache, SIGO-287)
 // for the view to hand to the renderer during scrollback.

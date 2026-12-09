@@ -1,5 +1,5 @@
 // Wiring hooks of a terminal observation pane (terminal-observer.tsx):
-// - per ownership mode (ADR-0047): runtime-owned layout panes adopt their WorkbenchTerminalSession while mounted; self-owned
+// - per ownership mode (ADR-0049): runtime-owned layout panes adopt their WorkbenchTerminalSession while mounted; self-owned
 //   standalone panes register themselves as paste/focus targets (runtime-owned terminals register with the runtime, shown or not);
 // - the terminal view attachment (viewport, clipboard, search) and Terminal Peek input while loading.
 import type { TerminalView } from "@sigo/terminal-view";

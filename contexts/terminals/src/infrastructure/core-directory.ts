@@ -273,7 +273,7 @@ async function throwIfStillLive(core: CoreSession, address: string, signal: Abor
 }
 
 /**
- * Open an active channel sized to `grid` on a live terminal (ADR-0047 decision 8): its screen output replaces the
+ * Open an active channel sized to `grid` on a live terminal (ADR-0049 decision 8): its screen output replaces the
  * observe channel while a lease is held. Its `events` end like `observeTerminal`: done when the terminal finished,
  * `TerminalStreamLost` when the channel closed while the terminal is still live.
  */

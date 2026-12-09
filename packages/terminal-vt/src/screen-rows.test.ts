@@ -6,7 +6,7 @@ import { CELL_WORDS, EXTRA_WORDS, INFO, INFO_WORDS } from "./layout.ts";
 import * as screenEntry from "./screen.ts";
 import { HEADER, ScreenRows, ScreenWriter, createRowStaging, type PackedFrame } from "./screen.ts";
 
-// Seqlock row reads without full-screen mirrors (ADR-0047 decision 4). Frames are literal fixtures; the contention test uses a
+// Seqlock row reads without full-screen mirrors (ADR-0049 decision 4). Frames are literal fixtures; the contention test uses a
 // real second thread so torn reads would surface as mixed frame numbers.
 
 function frame(

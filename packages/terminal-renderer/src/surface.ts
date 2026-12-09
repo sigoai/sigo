@@ -9,7 +9,7 @@
 // - Panes: each pane gets a renderer (implementing @sigo/terminal-view's ExternalTerminalRenderer) that creates no canvas
 //   on attach, placing only a transparent placeholder canvas sized to the grid for DOM lookup and screenshot cropping.
 //   Content is read directly from the screen SAB (ADR-0028).
-// - Native chrome (SIGO-529, ADR-0047 decision 2): the caller injects design tokens once (and on theme or UI font changes) and passes each
+// - Native chrome (SIGO-529, ADR-0049 decision 2): the caller injects design tokens once (and on theme or UI font changes) and passes each
 //   visible pane's structured title bar content, divider accent lines, and drag dims with every layout; the renderer lays them out and draws
 //   them in the same pass as the panes, so title bars and terminal content move on the same frame while the DOM keeps only the accessible layer.
 import { HEADER } from "@sigo/terminal-vt/screen";

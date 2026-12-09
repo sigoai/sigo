@@ -5,7 +5,7 @@ import type { MouseInput, MouseModes } from "./mouse.ts";
 import { loadVtModule, vtWasmPath } from "./node.ts";
 import { createWasmInputEncoders, type WasmInputEncoders } from "./wasm-input.ts";
 
-// Differential matrix (ADR-0047 decision 5): the pure TypeScript encoders must emit byte-identical output to libghostty-vt's own
+// Differential matrix (ADR-0049 decision 5): the pure TypeScript encoders must emit byte-identical output to libghostty-vt's own
 // wasm encoders, which stay in the package only as this oracle. Expected bytes come from the wasm build, not from the TS code.
 const available = vtWasmPath() !== undefined || process.env.CI !== undefined;
 let wasm: WasmInputEncoders;

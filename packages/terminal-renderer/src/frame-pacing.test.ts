@@ -1,4 +1,4 @@
-// Output pacing under a neighbor flood (ADR-0047 decision 6, SIGO-528): interactive output draws on the next macrotask in a
+// Output pacing under a neighbor flood (ADR-0049 decision 6, SIGO-528): interactive output draws on the next macrotask in a
 // selective batch that leaves streaming panes to their own tick, and a torn screen read retries on the output clock.
 // Fake timers drive setTimeout, requestAnimationFrame, and performance.now; module state persists across tests, so every test
 // starts by moving the clock well past any previous tick.

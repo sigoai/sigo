@@ -1,4 +1,4 @@
-// Main-thread mouse reporting encoder (ADR-0047 decision 5): a stateless TypeScript port of libghostty-vt's mouse encoder
+// Main-thread mouse reporting encoder (ADR-0049 decision 5): a stateless TypeScript port of libghostty-vt's mouse encoder
 // (src/input/mouse_encode.zig at the pinned commit, without motion de-duplication, as the wasm encoder was configured). Reporting mode
 // and format come from the screen SAB mode bits (`mouseModesFromInfo`). Pixel conversion follows the legacy terminal host rules
 // (SIGO-295 removed): cell dimensions are rounded, and position scales as cell index plus intra-cell fraction. Byte parity with the

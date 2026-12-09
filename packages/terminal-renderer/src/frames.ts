@@ -29,7 +29,7 @@ let racing = false;
 let lastDraw = Number.NEGATIVE_INFINITY;
 /** Start of the last batch the output tick is phased from: tick batches, and immediate batches while no tick is pending. */
 let lastTick = Number.NEGATIVE_INFINITY;
-/** Shared output tick (ADR-0047 decision 6): pending timer and when it fires. */
+/** Shared output tick (ADR-0049 decision 6): pending timer and when it fires. */
 let tick: { timer: ReturnType<typeof setTimeout>; due: number } | undefined;
 const clock = new OutputClock();
 /**
@@ -633,7 +633,7 @@ function scheduleTick(delay: number) {
 }
 
 /**
- * New screen output on a placed pane (ADR-0047 decision 6): output right after local input on this pane, or the first output after
+ * New screen output on a placed pane (ADR-0049 decision 6): output right after local input on this pane, or the first output after
  * quiet, draws immediately; sustained output waits for the shared 16 ms tick (32 ms under concurrent streams or a flood).
  */
 export function markOutput(pane: Pane): void {

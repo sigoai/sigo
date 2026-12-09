@@ -45,7 +45,7 @@ const DOT_SIZE = { sm: "h-[4px] w-[4px]", md: "h-[6px] w-[6px]" } as const;
 
 /**
  * Ping matching web `animate-status-ping`: 1.25s, concentric scale 1 -> 2.6 while fading 0.85 -> 0, curve cubic-bezier(0, 0, 0.2, 1).
- * ADR-0047: plays 3 pulses when the dot enters In progress, then rests on the static solid dot so the UI thread goes idle. A keyed dot
+ * ADR-0049: plays 3 pulses when the dot enters In progress, then rests on the static solid dot so the UI thread goes idle. A keyed dot
  * (`pingKey`) remounting with an unchanged In progress status does not play again.
  */
 const PING_DURATION = 1250;

@@ -398,7 +398,7 @@ export interface OpenActiveCoreOptions {
 export interface ActiveCoreStream {
   send: SendViewerCommand;
   /**
-   * Screen output of this channel (ADR-0047 decision 8: the single channel per terminal, fanned out by the caller).
+   * Screen output of this channel (ADR-0049 decision 8: the single channel per terminal, fanned out by the caller).
    * Active channels never carry RESIZE notifications; the caller owns the grid it sends. Ends when the channel closes.
    * Callers must keep consuming it: CREDIT is returned only as frames are pulled.
    */

@@ -620,7 +620,7 @@ describe("CoreRpcSession multiplexed terminal.attach channels", () => {
       expect(p50).toBeLessThan(8);
       expect(p95).toBeLessThan(20);
 
-      // The active `flood` channel forwards its screen bytes (no discard pacing, ADR-0047 decision 8); consuming them returns CREDIT.
+      // The active `flood` channel forwards its screen bytes (no discard pacing, ADR-0049 decision 8); consuming them returns CREDIT.
       const floodActiveCh = [...channelAddr.entries()].find(
         ([ch, addr]) => addr === "flood" && channelIsObserve.get(ch) === false,
       )?.[0];

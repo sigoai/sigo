@@ -1,6 +1,6 @@
 /**
  * Marks the root with `data-motion-paused` while the window is unfocused or the page is hidden, so
- * decorative CSS animations (the In progress `status-ping` ripple, ADR-0047 section 7) pause instead
+ * decorative CSS animations (the In progress `status-ping` ripple, ADR-0049 section 7) pause instead
  * of keeping the compositor awake in the background. Returns a stop function that clears the mark.
  */
 export function startMotionActivity(root: HTMLElement = document.documentElement): () => void {

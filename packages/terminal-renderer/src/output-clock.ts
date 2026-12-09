@@ -1,4 +1,4 @@
-// Dual-gear visible output clock (ADR-0047 decision 6): decides how long new screen output on a visible pane may wait before the
+// Dual-gear visible output clock (ADR-0049 decision 6): decides how long new screen output on a visible pane may wait before the
 // renderer submits it. Output within 200 ms of local input on that pane, or the first output after quiet, submits immediately;
 // sustained streaming output coalesces onto a shared 16 ms tick, stepping down to 32 ms while two or more panes stream at once or
 // one pane exceeds 256 KB/s. Pure and clock-injected: callers pass timestamps (ms) and the screen's cumulative byte counter.

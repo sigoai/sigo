@@ -1,4 +1,4 @@
-// Test helper: follows one screen SAB through `ScreenRows` dirty-row reads and keeps only row text (ADR-0047 decision 4).
+// Test helper: follows one screen SAB through `ScreenRows` dirty-row reads and keeps only row text (ADR-0049 decision 4).
 import { ScreenRows, createRowStaging, type RowStamp } from "../src/screen.ts";
 
 /** Header state of one consistent read plus the rows it copied (rows rewritten since the previous read). */

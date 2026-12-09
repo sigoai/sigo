@@ -1,4 +1,4 @@
-// Autonomous terminal runtime of the workbench (ADR-0047 decision 1): terminal mounts follow the layout topology of each core, not the
+// Autonomous terminal runtime of the workbench (ADR-0049 decision 1): terminal mounts follow the layout topology of each core, not the
 // React tree. Every live terminal placed in a core's layout keeps one session (data channel mount, screen SAB, takeover state, guarded
 // input and paste queues) whether or not its Tab has DOM; the React shell only adopts the sessions of the panes it shows.
 // - Sessions open once the core's stage exists, sized from the layout engine's predicted grid (screen SAB sized to fit, not 200x120);

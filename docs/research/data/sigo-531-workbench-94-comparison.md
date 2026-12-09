@@ -1,8 +1,8 @@
-# Sigo 94-Pane Before/After Acceptance (SIGO-524 -> SIGO-531, ADR-0047)
+# Sigo 94-Pane Before/After Acceptance (SIGO-524 -> SIGO-531, ADR-0049)
 
 Same machine (Mac14,10, Apple M2 Pro, macOS 27.2.1, `hc 0.1.23`, Electron `45.4.1`, 1440x900 pt @ 2x, 120 Hz built-in + 60 Hz DELL U2421E), runs serialized.
 
-- **Baseline**: `2f80b87` (pre-change; `feat/sigo-524` fork point, ADR-0047 docs only), built with `pnpm build:test`.
+- **Baseline**: `2f80b87` (pre-change; `feat/sigo-524` fork point, ADR-0049 docs only), built with `pnpm build:test`.
 - **After**: `feat/sigo-531` (SIGO-525..530 integrated plus the SIGO-531 test hook `sigoViewRefreshes`). App code is identical across `84692af`/`f9ef013`/`bd2171c`, which differ only in bench tooling.
 - The same benchmark code (`tooling/bench/workbench-94` at this commit) ran against both builds. Companion reaches the host core through the counting proxy (`attach-proxy.ts`) in both runs.
 - Two full runs per side (formal + repeat). There were also 2 marginal-memory runs per side (`--workloads idle --skip-k2p --marginal-panes 40`, garbage collected and settled before each sample). `local-switch.spec.ts` CDP frame sampling ran in the perf lane for both backends.

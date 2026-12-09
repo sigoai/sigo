@@ -116,7 +116,7 @@ describe("StatusBadge", () => {
     await act(async () => idleRenderer.unmount());
   });
 
-  describe("In progress ping ripple (ADR-0047)", () => {
+  describe("In progress ping ripple (ADR-0049)", () => {
     beforeEach(() => {
       motion.appState = "active";
       motion.appStateListeners.clear();

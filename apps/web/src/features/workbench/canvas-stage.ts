@@ -3,7 +3,7 @@
 // - In the same relayout pass, it synchronously does three things: writes positions to DOM cards and dividers, hands the complete set of visible-tab pane
 //   positions plus their structured title bar content to the single canvas (renderer draws immediately on receipt), and reports each pane's rows/cols to
 //   its connection (foreground input-holding terminals resize their PTY immediately).
-// - Pane title bars are drawn natively by the renderer in the pane pass (SIGO-529, ADR-0047 decision 2) from design tokens (pane-chrome-tokens.ts) and
+// - Pane title bars are drawn natively by the renderer in the pane pass (SIGO-529, ADR-0049 decision 2) from design tokens (pane-chrome-tokens.ts) and
 //   the structured content each card publishes (`setPaneChrome`): the DOM card frame paints at least one frame after the canvas, so title bar ink left
 //   in the DOM trailed the terminal content while dragging; DOM title bars keep layout, semantics, and interaction only. No DOM style is read back.
 // - Divider accent lines (hover, drag, keyboard focus) are drawn the same way (SIGO-352): a DOM line trailed the panes by a frame while dragging and
@@ -62,11 +62,11 @@ export interface StageTab {
   readonly expanded: string | undefined;
   /** Visible in the foreground (not in the preparation slot or kept in background): only its panes draw on the canvas. */
   readonly presented: boolean;
-  /** Tab's tree element (`.workspace-tree`): used to read card gap. Absent for background Tabs laid out from runtime topology alone (ADR-0047). */
+  /** Tab's tree element (`.workspace-tree`): used to read card gap. Absent for background Tabs laid out from runtime topology alone (ADR-0049). */
   readonly element: HTMLElement | undefined;
 }
 
-/** A pane's place in the stage when it registers without DOM (runtime-owned terminals, ADR-0047 decision 1). */
+/** A pane's place in the stage when it registers without DOM (runtime-owned terminals, ADR-0049 decision 1). */
 export interface StagePosition {
   readonly tab: TabKey;
   readonly pane: string;
@@ -256,7 +256,7 @@ export class CanvasStage implements ShellStageObserver {
   readonly #leaves = new TabTable<string, HTMLElement>();
   readonly #dividers = new TabTable<string, HTMLElement>();
   readonly #panes = new TabTable<string, StagePane>();
-  /** Tab roots of the runtime topology (ADR-0047): kept laid out for grids and presize even when no shell DOM is mounted. */
+  /** Tab roots of the runtime topology (ADR-0049): kept laid out for grids and presize even when no shell DOM is mounted. */
   #background: ReadonlyMap<TabKey, LayoutNode> = new Map();
   /** Card gap last read per density tier, borrowed by background Tabs that have no tree element to read. */
   readonly #gaps = new Map<string, number>();
@@ -478,7 +478,7 @@ export class CanvasStage implements ShellStageObserver {
   }
 
   /**
-   * Runtime topology (ADR-0047 decision 1): every Tab of this stage's core with its layout root. Tabs without shell DOM are laid out in
+   * Runtime topology (ADR-0049 decision 1): every Tab of this stage's core with its layout root. Tabs without shell DOM are laid out in
    * the background from this alone; Tabs the shell mounted keep the shell's root and zoom until it unmounts them.
    */
   setBackgroundTabs(roots: ReadonlyMap<TabKey, LayoutNode>): void {
@@ -880,7 +880,7 @@ export class CanvasStage implements ShellStageObserver {
   }
 
   /**
-   * Grid the layout would give the pane around `viewport` before it registers (ADR-0047 decision 4): its parser worker sizes the first
+   * Grid the layout would give the pane around `viewport` before it registers (ADR-0049 decision 4): its parser worker sizes the first
    * screen buffer to it instead of the unheld 200x120 grid. Undefined until the pane's tab is laid out and a cell size is known.
    */
   predictGrid(at: HTMLElement | StagePosition): TerminalGrid | undefined {

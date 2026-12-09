@@ -1,4 +1,4 @@
-// Native pane chrome (SIGO-529, ADR-0047 decision 2): one instanced quad per title bar rect, text run, icon, divider accent line, or drag dim,
+// Native pane chrome (SIGO-529, ADR-0049 decision 2): one instanced quad per title bar rect, text run, icon, divider accent line, or drag dim,
 // drawn after the panes in the single-canvas pass. Shapes are analytic rounded rects (per-corner radii, fill, inside stroke); sprites are read
 // 1:1 from the chrome page (premultiplied RGBA, placed on whole device pixels). Output is premultiplied, blended over the panes in gamma space
 // on the non-sRGB surface format like the page compositor.

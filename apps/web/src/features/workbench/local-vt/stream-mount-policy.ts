@@ -1,4 +1,4 @@
-// Mount decisions of one terminal stream (ADR-0028, ADR-0047 SIGO-530): whether it leases a Relay mount, when it attaches, whether it
+// Mount decisions of one terminal stream (ADR-0028, ADR-0049 SIGO-530): whether it leases a Relay mount, when it attaches, whether it
 // keeps its screen across remounts, whether it joins background Presize, how it reacts to unmounts and stream ends, and the remount
 // backoff. DOM-free and React-free: LocalVtStream is the adapter that feeds it facts (visibility, drawn view, lease state, reasons) and
 // performs the DOM, channel, and view work each decision names.

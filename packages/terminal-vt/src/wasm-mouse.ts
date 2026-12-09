@@ -1,5 +1,5 @@
 // Reference wasm mouse encoder (ADR-0028, SIGO-288): libghostty-vt's mouse encoder, kept only as the differential oracle for the
-// pure TypeScript encoder in `mouse.ts` (ADR-0047). Pixel conversion matches `mouse.ts`. React-free, WebAssembly-only.
+// pure TypeScript encoder in `mouse.ts` (ADR-0049). Pixel conversion matches `mouse.ts`. React-free, WebAssembly-only.
 import type { MouseEncoder } from "./mouse.ts";
 
 /** Wasm exports used for mouse encoding (same instance as key encoding). */

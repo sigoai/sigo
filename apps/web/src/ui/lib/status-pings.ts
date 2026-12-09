@@ -1,4 +1,4 @@
-// In progress ping memory (ADR-0047, SIGO-525): the 3-pulse ping plays when a terminal enters In progress or first appears in this
+// In progress ping memory (ADR-0049, SIGO-525): the 3-pulse ping plays when a terminal enters In progress or first appears in this
 // window session, not whenever its status dot remounts (the thin workbench shell remounts cards on every Tab revisit, Inbox sections
 // remount on expand). Remembers the last status each terminal's dot showed, keyed by terminal identity, for the life of the window.
 // React-free: status dots read `shouldPing` when their In progress glyph mounts and report what they show through `seen`.

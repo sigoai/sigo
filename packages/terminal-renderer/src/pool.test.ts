@@ -1,4 +1,4 @@
-// ActiveRendererPool (ADR-0047 decisions 3 and 6) through the renderer module's public calls (`renderer` in core.ts): only placed
+// ActiveRendererPool (ADR-0049 decisions 3 and 6) through the renderer module's public calls (`renderer` in core.ts): only placed
 // panes hold a `WebRenderer` slot, the pool keeps at most 12 slots (elastic while one scene shows more), a switch draws the complete
 // target scene in the same call, and panes off the stage cost zero main-thread wakeups. Surfaces use fake GPU targets whose
 // pane renderers decode the rows they were given, so each presented frame's text is checked against literal screen content.

@@ -5,7 +5,7 @@ import { INFO, decodePlacements } from "./layout.ts";
 import { loadVtModule, nodeWorkerPort, vtWasmPath } from "./node.ts";
 import { HEADER, ScreenRows, screenBytes } from "./screen.ts";
 
-// Size-hinted, self-shrinking screen SAB (ADR-0047 decision 4). Expected capacities are literal grid sizes from the ticket
+// Size-hinted, self-shrinking screen SAB (ADR-0049 decision 4). Expected capacities are literal grid sizes from the ticket
 // (100x35 hint, 200x120 unheld grid) and the documented 5/4 headroom rounded up to multiples of 8.
 const available = vtWasmPath() !== undefined || process.env.CI !== undefined;
 const encoder = new TextEncoder();

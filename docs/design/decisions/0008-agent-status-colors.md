@@ -13,7 +13,7 @@ Agent status is the most important information in the interface.
 
 ## Decision
 
-Agent status is first-class and uses uniform 6px solid circular dots (revised 2026-12-04; ripple lifecycle revised 2026-12-09 per [ADR-0047](../../adr/0047-viewport-pooled-zero-frame-presentation.md)):
+Agent status is first-class and uses uniform 6px solid circular dots (revised 2026-12-04; ripple lifecycle revised 2026-12-09 per [ADR-0049](../../adr/0049-viewport-pooled-zero-frame-presentation.md)):
 
 - **`Needs you`**: red (`--status-attention`), static 6px solid circle (plus `--status-attention-ring` outline on pane cards).
 - **`In progress`**: amber-yellow (`--status-active`), 6px solid circle that plays 3 concentric ping ripples (`1.25s`, `scale 1 -> 2.6`) on transition into `In progress` (pausing when the window is hidden or unfocused) and then settles into a static 6px solid circle so idle compositing rests at 0 FPS.

@@ -68,7 +68,7 @@ export const toChannelSchema = z.discriminatedUnion("t", [
     retainScreen: z.boolean().optional(),
     retainFinalScreen: z.boolean().optional(),
     trackOutputCwd: z.boolean().optional(),
-    /** Grid the layout predicts for this pane: the first screen buffer is sized to it (ADR-0047 decision 4). */
+    /** Grid the layout predicts for this pane: the first screen buffer is sized to it (ADR-0049 decision 4). */
     sizeHint: z.strictObject({ cols: size, rows: size }).optional(),
     /** Hidden pane the stage will presize: skip screen captures until Presize or `capture` (SIGO-524 follow-up M1). */
     deferCapture: z.boolean().optional(),

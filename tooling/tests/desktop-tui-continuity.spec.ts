@@ -143,7 +143,7 @@ for (const entry of [
         if (growing) {
           // Core can report the new grid before Vim moves its status line. Wait for the hidden
           // renderer to receive the redraw at the new bottom row before measuring the switch.
-          // Hidden Tabs have no DOM (ADR-0047): read the runtime-mounted terminal of tab-1.
+          // Hidden Tabs have no DOM (ADR-0049): read the runtime-mounted terminal of tab-1.
           await expect
             .poll(() =>
               page.evaluate(async (row) => {

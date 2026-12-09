@@ -1,4 +1,4 @@
-// Native pane chrome model (SIGO-529, ADR-0047 decision 2), React-free and DOM-free: design tokens and structured pane metadata in, title bar
+// Native pane chrome model (SIGO-529, ADR-0049 decision 2), React-free and DOM-free: design tokens and structured pane metadata in, title bar
 // primitives out. The surface lays every visible title bar out with `layoutPaneChrome` and the renderer draws the primitives natively in the
 // same pass as the terminal cells, so nothing is read back from the DOM: a pane with no mounted title bar (SIGO-530 keeps only the active Tab's
 // DOM) draws exactly like one that has it.

@@ -833,7 +833,7 @@ describe("CoreRpcSession", () => {
         abort.signal,
       );
       expect(attaches).toEqual([expect.objectContaining({ observe: false })]);
-      // The single active channel forwards its own screen bytes instead of discarding them (ADR-0047 decision 8).
+      // The single active channel forwards its own screen bytes instead of discarding them (ADR-0049 decision 8).
       const first = await active.events.next();
       expect(first.done).toBe(false);
       expect(first.value).toEqual({ kind: "data", data: Buffer.from("first paint") });
