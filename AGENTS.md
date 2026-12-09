@@ -66,6 +66,7 @@ Before starting a task, load the matching `.agents/skills/<name>/SKILL.md` (`.cl
 | Deploy the static Web workbench and Relay Worker, run post-deploy verification and rollback           | `deploy`           |
 | Build Android APKs, run native iOS device builds, and evaluate iOS distribution                       | `ship-mobile`      |
 | Build and verify macOS DMG packages, Developer ID signing, and Apple notarization                     | `package-desktop`  |
+| Publish or resume a stable Desktop release                                                            | `release-desktop`  |
 
 ### Shared Engineering Reference Docs
 

@@ -209,6 +209,8 @@ The desktop main process holds no environment state. It owns only native shell r
 
 ### Releasing Desktop
 
+Use the [`release-desktop` skill](.agents/skills/release-desktop/SKILL.md) to release the next patch or supply an explicit version.
+
 The **Desktop release** workflow runs when a new `desktop-vX.Y.Z` tag is pushed. Select a commit on `main` whose `ci-ok` job passed. The tagged commit declares its installer targets in [the Desktop target list](.github/desktop-targets.json). CI runs Desktop E2E, builds and verifies every declared installer, then publishes them with `SHA256SUMS` in an immutable GitHub Release. The current list includes separate signed and notarized DMGs for Apple Silicon (arm64) and Intel (x64), an unsigned Windows x64 NSIS installer, and Linux x64 and ARM64 AppImages. Users install [herdr-core](https://herdr.dev/core/) separately. On Windows, Desktop discovers the local Core's named pipe and uses a state directory inside the current user's profile.
 
 ```sh
