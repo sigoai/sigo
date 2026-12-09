@@ -1,0 +1,185 @@
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import { FAKE_CLAUDE, FAKE_CLAUDE_SESSION_ID } from "./conversations-channel.ts";
+import { layoutRpc } from "./core-fixture.ts";
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+
+// Chat view in the workbench (SIGO-490): a Claude terminal's pane switches to Chat and shows the
+// transcript read-only, streaming new entries; plain terminals and other agents keep Chat disabled with a reason.
+// Switching to Chat and back never resizes or re-claims the terminal (ADR-0012).
+
+const FIXTURE = new URL(
+  "../../contexts/conversations/test/fixtures/claude-real-shape.jsonl",
+  import.meta.url,
+);
+
+test("Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const hc = process.env.SIGO_TEST_HC;
+  test.skip(!hc, "Requires an isolated real hc");
+  const root = mkdtempSync("/tmp/sigo-chat-ui-");
+  const environment = {
+    PATH: process.env.PATH,
+    HOME: root,
+    HC_SOCKET: join(root, "hc.sock"),
+    XDG_RUNTIME_DIR: root,
+    XDG_CONFIG_HOME: root,
+    XDG_STATE_HOME: root,
+    XDG_DATA_HOME: root,
+    XDG_CACHE_HOME: root,
+  };
+  const core = (...args: string[]) =>
+    execFileSync(hc!, args, { env: environment, cwd: root, encoding: "utf8", timeout: 15_000 });
+  let local: LocalEnvironment | undefined;
+  let coreStarted = false;
+  try {
+    core("server", "start");
+    coreStarted = true;
+    mkdirSync(join(root, "bin"));
+    writeFileSync(join(root, "bin", "fake-claude.py"), FAKE_CLAUDE);
+    copyFileSync(FIXTURE, join(root, "fixture.jsonl"));
+    const run = (...args: string[]) =>
+      (
+        JSON.parse(core("run", "--bg", "--no-parent", "--no-notify", ...args)) as {
+          address: string;
+        }
+      ).address;
+    const claude = run(
+      "--name",
+      "claude",
+      "python3",
+      "-u",
+      join(root, "bin", "fake-claude.py"),
+      root,
+      join(root, "fixture.jsonl"),
+      FAKE_CLAUDE_SESSION_ID,
+    );
+    const plain = run("--name", "plain", "python3", "-c", "import time; time.sleep(600)");
+    const codex = run(
+      "--name",
+      "codex",
+      "python3",
+      "-u",
+      join(root, "bin", "fake-claude.py"),
+      root,
+      join(root, "fixture.jsonl"),
+      FAKE_CLAUDE_SESSION_ID,
+      "codex",
+      "no-pid-file",
+    );
+    const doc = (await layoutRpc(environment.HC_SOCKET, "doc.get")).result as { version: number };
+    await layoutRpc(environment.HC_SOCKET, "doc.set", {
+      version: doc.version,
+      value: {
+        spaces: [
+          {
+            id: "space-chat",
+            name: "Chat",
+            folder: root,
+            tabs: [
+              {
+                id: "tab-chat",
+                name: "Main",
+                root: {
+                  type: "row",
+                  id: "tab-chat",
+                  children: [
+                    { id: "pane-claude", type: "block", content: { terminal: claude } },
+                    { id: "pane-plain", type: "block", content: { terminal: plain } },
+                    { id: "pane-codex", type: "block", content: { terminal: codex } },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    local = await startLocalEnvironment({ root, coreSocket: environment.HC_SOCKET });
+    await local.signIn(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(local.href);
+
+    const plainPane = page.locator('[data-layout-pane="pane-plain"]');
+    await expect(plainPane).toBeVisible({ timeout: 15_000 });
+    await plainPane.getByRole("button", { name: "Pane menu" }).click();
+    await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toBeDisabled();
+    await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toContainText(
+      "Regular terminals have no chat history",
+    );
+    await page.keyboard.press("Escape");
+
+    // Another agent: Chat stays disabled once its status arrives, with a reason that names the agent case.
+    const codexPane = page.locator('[data-layout-pane="pane-codex"]');
+    await expect(async () => {
+      await codexPane.getByRole("button", { name: "Pane menu" }).click();
+      await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toContainText(
+        "Chat is not available for this agent yet",
+        { timeout: 1000 },
+      );
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toBeDisabled();
+    await page.keyboard.press("Escape");
+
+    const claudePane = page.locator('[data-layout-pane="pane-claude"]');
+    await expect(claudePane).toBeVisible();
+    const ptySize = () => {
+      const { cols, rows } = JSON.parse(core("get", claude, "--json")) as {
+        cols: number;
+        rows: number;
+      };
+      return `${cols}x${rows}`;
+    };
+    // Opening the pane may size the terminal (size follows attention); let that settle, then Chat must not change it.
+    await page.waitForTimeout(1500);
+    const sizeBeforeChat = ptySize();
+    // The fake reports `app=claude-code` right after start; Chat enables once the status reaches the Inbox.
+    await expect(async () => {
+      await claudePane.getByRole("button", { name: "Pane menu" }).click();
+      await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toBeEnabled({
+        timeout: 1000,
+      });
+    }).toPass({ timeout: 20_000 });
+    await page.getByRole("menuitemradio", { name: /Chat/ }).click();
+
+    await expect(claudePane.getByText("[redacted user text]").first()).toBeVisible({
+      timeout: 15_000,
+    });
+    // Read-only: no composer in the Chat layer (the inert terminal underneath keeps its own input).
+    await expect(
+      claudePane.locator('[data-slot="pane-card-chat"]').getByRole("textbox"),
+    ).toHaveCount(0);
+
+    // The agent appends to its transcript; the open Chat shows it without a refresh.
+    core("keys", claude, "a", "enter");
+    await expect(claudePane.getByText("appended reply")).toBeVisible({ timeout: 10_000 });
+    // Reading Chat never resizes the PTY (ADR-0012).
+    expect(ptySize()).toBe(sizeBeforeChat);
+
+    // Back to Terminal: the terminal was never unmounted, so returning neither re-claims nor resizes it.
+    await claudePane.getByRole("button", { name: "Pane menu" }).click();
+    await page.getByRole("menuitemradio", { name: /Terminal/ }).click();
+    await expect(claudePane.locator('[data-slot="pane-card-chat"]')).toHaveCount(0);
+    await expect(claudePane.locator('[data-slot="pane-card-content"]')).not.toHaveAttribute(
+      "inert",
+    );
+    await page.waitForTimeout(1500);
+    expect(ptySize()).toBe(sizeBeforeChat);
+  } finally {
+    await local?.dispose();
+    if (coreStarted) {
+      try {
+        core("server", "stop");
+      } catch {
+        // The core may already be gone.
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});

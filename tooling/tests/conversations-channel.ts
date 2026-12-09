@@ -1,0 +1,153 @@
+import { openStreamThroughRelay } from "#test-fixtures/relay-client";
+
+import {
+  CONVERSATIONS_CHANNEL_PATH,
+  CONVERSATIONS_CHANNEL_PROTOCOL,
+  decodeConversationsResponse,
+  MAX_CONVERSATIONS_MESSAGE_BYTES,
+  type ConversationsResponse,
+} from "../../contexts/conversations/src/contract.ts";
+import type { EnvironmentTarget, TestDevice } from "./environment-client.ts";
+import { proveDevice } from "./environment-client.ts";
+
+// Node-side Chat channel helpers: Companion loopback WebSocket and the Relay streaming tunnel (ADR-0012, SIGO-490).
+
+export const FAKE_CLAUDE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
+
+/**
+ * Stand-in for Claude Code: writes the PID file and transcript like the real program, appends a record on `a`.
+ * Arguments: home, fixture, session id, then optionally the reported `status.app` (default `claude-code`, what the
+ * real program reports) and `no-pid-file` to skip the PID file, like an agent that has not started a session.
+ */
+export const FAKE_CLAUDE = String.raw`
+import json, os, shutil, sys
+home, fixture, session = sys.argv[1], sys.argv[2], sys.argv[3]
+app = sys.argv[4] if len(sys.argv) > 4 else 'claude-code'
+os.makedirs(home + '/.claude/sessions', exist_ok=True)
+os.makedirs(home + '/.claude/projects/-work-app', exist_ok=True)
+transcript = home + '/.claude/projects/-work-app/' + session + '.jsonl'
+shutil.copy(fixture, transcript)
+if 'no-pid-file' not in sys.argv[5:]:
+    with open(home + '/.claude/sessions/' + str(os.getpid()) + '.json', 'w') as f:
+        json.dump({'pid': os.getpid(), 'sessionId': session, 'cwd': '/work/app'}, f)
+print('\x1b]7501;state=idle:app=' + app + '\x1b\\', end='', flush=True)
+for line in sys.stdin:
+    if line.strip() == 'a':
+        record = {'type': 'assistant', 'uuid': 'appended-1', 'isSidechain': False,
+                  'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'appended reply'}]}}
+        with open(transcript, 'a') as f:
+            f.write(json.dumps(record) + '\n')
+    elif line.strip() == 'x':
+        break
+`;
+
+export interface TestConversationsChannel {
+  /** Every server message received so far, in order. */
+  readonly frames: readonly ConversationsResponse[];
+  send(frame: unknown): void;
+  close(): void;
+}
+
+export async function openLoopbackConversationsChannel(
+  origin: string,
+  cookie: string | undefined,
+): Promise<{ status: number; channel?: TestConversationsChannel }> {
+  const url = new URL(CONVERSATIONS_CHANNEL_PATH, origin);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(url, {
+    protocols: [CONVERSATIONS_CHANNEL_PROTOCOL],
+    headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}) },
+  } as unknown as string[]);
+  socket.binaryType = "arraybuffer";
+  const frames: ConversationsResponse[] = [];
+  socket.addEventListener("message", (event) => {
+    const data = event.data;
+    const frame = decodeConversationsResponse(
+      data instanceof ArrayBuffer ? new Uint8Array(data) : String(data),
+    );
+    if (!frame) throw new Error("Chat channel sent an invalid frame.");
+    frames.push(frame);
+  });
+  const opened = await new Promise<boolean>((resolve) => {
+    socket.addEventListener("open", () => resolve(true), { once: true });
+    socket.addEventListener("error", () => resolve(false), { once: true });
+    socket.addEventListener("close", () => resolve(false), { once: true });
+  });
+  if (!opened) return { status: 403 };
+  return {
+    status: 200,
+    channel: {
+      frames,
+      send: (frame) => socket.send(new TextEncoder().encode(JSON.stringify(frame))),
+      close: () => socket.close(),
+    },
+  };
+}
+
+/** Open the Chat channel over the Relay end-to-end encrypted streaming tunnel as a Trusted device. */
+export async function openRelayConversationsChannel(
+  target: EnvironmentTarget,
+  device: TestDevice | null,
+  session: string | null,
+  proof?: unknown,
+): Promise<{ status: number; channel?: TestConversationsChannel & { ended: Promise<void> } }> {
+  if (proof === undefined) {
+    if (!device) throw new Error("Provide either a device or an explicit proof.");
+    proof = await proveDevice(target, device, "observe", session);
+  }
+  const controller = new AbortController();
+  const tunnel = await openStreamThroughRelay(
+    {
+      relay: target.relay,
+      environmentId: target.environmentId,
+      pin: target.pin,
+      credential: target.accountToken,
+      openSocket: (url, protocols) =>
+        new WebSocket(url, {
+          protocols,
+          headers: { Origin: target.webOrigin },
+        } as unknown as string[]),
+    },
+    {
+      path: CONVERSATIONS_CHANNEL_PATH,
+      body: JSON.stringify(proof),
+      session,
+      maxMessageBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
+      downstreamFraming: "message",
+    },
+    controller.signal,
+  );
+  if (tunnel.head.status !== 200) {
+    tunnel.close();
+    return { status: tunnel.head.status };
+  }
+  const frames: ConversationsResponse[] = [];
+  const decoder = new TextDecoder();
+  const ended = (async () => {
+    try {
+      for await (const chunk of tunnel.body) {
+        const frame = decodeConversationsResponse(decoder.decode(chunk));
+        if (!frame) throw new Error("Chat channel sent an invalid frame.");
+        frames.push(frame);
+      }
+    } catch {
+      // Tunnel closed or interrupted.
+    }
+  })();
+  let sendChain = Promise.resolve();
+  return {
+    status: 200,
+    channel: {
+      frames,
+      ended,
+      send: (frame) => {
+        const bytes = new TextEncoder().encode(JSON.stringify(frame));
+        sendChain = sendChain.then(() => tunnel.send(bytes)).catch(() => undefined);
+      },
+      close: () => {
+        controller.abort();
+        tunnel.close();
+      },
+    },
+  };
+}
