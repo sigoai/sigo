@@ -1,4 +1,4 @@
-name: Recheck the existing Intel DMG
+name: Verify the notarized 0.1.1 Intel DMG
 on:
   push:
     branches: [test/desktop-intel-launch]
@@ -12,9 +12,9 @@ jobs:
       matrix:
         runner: [macos-15]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
-      INSTALLER: Sigo-0.0.1-mac-x64.dmg
+      INSTALLER: Sigo-0.1.1-mac-x64.dmg
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -29,12 +29,12 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: desktop-native-mac-x64
-          run-id: 48270195081
+          run-id: 48283904075
           github-token: ${{ github.token }}
           path: installer
       - name: Verify the packaged Intel terminal with Metal
         env:
-          SIGO_DESKTOP_SIGNED: "false"
+          SIGO_DESKTOP_SIGNED: "true"
           SIGO_TEST_MAC_INTEL_ROSETTA: "1"
           DEBUG: pw:browser
         run: |
@@ -42,7 +42,7 @@ jobs:
           bash apps/desktop/scripts/verify-dmg.sh "installer/$INSTALLER" x86_64
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: desktop-preview-mac-x64
+          name: desktop-installer-mac-x64
           path: installer/${{ env.INSTALLER }}
           if-no-files-found: error
           overwrite: true
