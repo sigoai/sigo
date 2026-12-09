@@ -178,6 +178,7 @@ jobs:
         if: matrix.platform == 'win'
         shell: pwsh
         env:
+          DEBUG: pw:browser
           SIGO_TEST_DESKTOP: "1"
         run: |
           $installer = Resolve-Path ".scratch/desktop-package/$env:INSTALLER"
