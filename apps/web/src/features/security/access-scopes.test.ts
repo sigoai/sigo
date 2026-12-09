@@ -16,6 +16,7 @@ import {
   loadSnapshotKey,
   restoreWebAccessFences,
   saveSnapshotKey,
+  subscribeWebAccessChanges,
   webAccess,
 } from "./access-scopes.ts";
 
@@ -185,5 +186,32 @@ test("fences this tab when another tab closes an Environment and reopens it on a
     expect(canUseWebLease(getWebAccessLease(scope))).toBe(true);
   } finally {
     stop();
+  }
+});
+
+test("notifies access subscribers once per authorize and once per cross-tab reopen", async () => {
+  const scope = { origin: "https://notify.example", environmentId: "computer" };
+  const stamp = "sigo:environment-fence:" + remoteAccessStorageKey(scope);
+  const listener = vi.fn();
+  const unsubscribe = subscribeWebAccessChanges(listener);
+  const stop = restoreWebAccessFences();
+  try {
+    await clearWebEnvironment(getWebAccessLease(scope));
+    listener.mockClear();
+    await authorizeWebEnvironment(scope);
+    await Promise.resolve();
+    expect(listener).toHaveBeenCalledOnce();
+
+    await clearWebEnvironment(getWebAccessLease(scope));
+    listener.mockClear();
+    const reopened = `open:${crypto.randomUUID()}`;
+    localStorage.setItem(stamp, reopened);
+    window.dispatchEvent(new StorageEvent("storage", { key: stamp, newValue: reopened }));
+    await vi.waitFor(() => expect(webAccess.isClosed(scope)).toBe(false));
+    await Promise.resolve();
+    expect(listener).toHaveBeenCalledOnce();
+  } finally {
+    stop();
+    unsubscribe();
   }
 });

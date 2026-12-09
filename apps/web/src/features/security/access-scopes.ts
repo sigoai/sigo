@@ -71,7 +71,7 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
 
 const accessSubscribers = new Set<() => void>();
 
-function subscribeWebAccessChanges(listener: () => void): () => void {
+export function subscribeWebAccessChanges(listener: () => void): () => void {
   accessSubscribers.add(listener);
   return () => accessSubscribers.delete(listener);
 }
@@ -310,14 +310,13 @@ export function restoreWebAccessFences(): () => void {
   return webLifecycle.restore();
 }
 
+// Subscribers learn about a reopen from `webFences.markOpen`, which also covers cross-tab reopens.
 export async function authorizeWebService(origin: string): Promise<void> {
   syncFence(fenceKey({ kind: "service", origin }), false);
   await webLifecycle.authorizeService(origin);
-  notifyAccessChanges();
 }
 
 export async function authorizeWebEnvironment(scope: RemoteAccessScope): Promise<void> {
   syncFence(fenceKey({ kind: "environment", ...scope }), false);
   await webLifecycle.authorizeEnvironment(scope);
-  notifyAccessChanges();
 }
