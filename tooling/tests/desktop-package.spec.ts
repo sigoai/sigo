@@ -13,7 +13,7 @@ test("installed package discovers a local core and delivers terminal input @desk
   const hc = process.env.SIGO_TEST_HC;
   if (!hc) throw new Error("SIGO_TEST_HC is required for package acceptance.");
   const intelUnderRosetta = process.env.SIGO_TEST_MAC_INTEL_ROSETTA === "1";
-  test.setTimeout(intelUnderRosetta ? 420_000 : 90_000);
+  test.setTimeout(intelUnderRosetta ? 600_000 : 90_000);
 
   const root = mkdtempSync(join(process.platform === "win32" ? homedir() : "/tmp", "sg-"));
   const session = `release-${process.pid}`;
@@ -105,9 +105,9 @@ test("installed package discovers a local core and delivers terminal input @desk
     const terminal = page.getByRole("region", { name: "Terminal screen" });
     try {
       await page.getByRole("link", { name: "release-probe", exact: true }).click({
-        timeout: intelUnderRosetta ? 120_000 : 30_000,
+        timeout: intelUnderRosetta ? 240_000 : 30_000,
       });
-      await expect(terminal).toBeVisible({ timeout: intelUnderRosetta ? 60_000 : 20_000 });
+      await expect(terminal).toBeVisible({ timeout: intelUnderRosetta ? 90_000 : 20_000 });
     } catch (error) {
       await test.info().attach("renderer-console", {
         body: rendererMessages.join("\n"),

@@ -62,6 +62,9 @@ export async function launchDesktop(
             "--use-angle=metal",
             "--ignore-gpu-blocklist",
             "--enable-logging=stderr",
+            "--disable-background-timer-throttling",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
           ]
         : []),
       ...(process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
