@@ -75,7 +75,7 @@ interface CloseRecord {
   closed: boolean;
 }
 
-export function createAccessLifecycle(
+export function createAccessFenceLifecycle(
   coordinator: AccessLifecycleCoordinator,
   fences: AccessFenceStore,
 ): AccessLifecycle {

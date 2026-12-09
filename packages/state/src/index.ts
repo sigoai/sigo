@@ -11,7 +11,7 @@ export {
 } from "./persisted-store.ts";
 export { remoteEnvironmentKey, type AccessScopeCleanup } from "./access-scope.ts";
 export {
-  createAccessLifecycle,
+  createAccessFenceLifecycle,
   type AccessFenceEntry,
   type AccessFenceState,
   type AccessFenceStore,

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createAccessLifecycle } from "./access-lifecycle.ts";
+import { createAccessFenceLifecycle } from "./access-lifecycle.ts";
 import {
   createAccessScopeCoordinator,
   type AccessScopeCleanup,
   type RemoteAccessScope,
 } from "./access-scope.ts";
-import { createAccessLifecycle as createQueryAccessLifecycle } from "./query-lifecycle.ts";
+import { createAccessLifecycle } from "./query-lifecycle.ts";
 import { queryKeys } from "./query-scope.ts";
 import { createMemoryAccessFenceStore, createTestQueryClient } from "./testing.ts";
 
@@ -20,7 +20,7 @@ function setup(
   fences = createMemoryAccessFenceStore(),
 ) {
   const coordinator = createAccessScopeCoordinator(erase);
-  return { erase, fences, coordinator, lifecycle: createAccessLifecycle(coordinator, fences) };
+  return { erase, fences, coordinator, lifecycle: createAccessFenceLifecycle(coordinator, fences) };
 }
 
 function failingOnce() {
@@ -30,7 +30,7 @@ function failingOnce() {
     .mockResolvedValue(undefined);
 }
 
-describe("createAccessLifecycle", () => {
+describe("createAccessFenceLifecycle", () => {
   it("marks the fence before the coordinator runs, even when the coordinator rejects", async () => {
     const { erase, fences, coordinator, lifecycle } = setup(
       vi.fn().mockRejectedValue(new Error("Storage is locked.")),
@@ -191,7 +191,7 @@ describe("createAccessLifecycle", () => {
 
   it("removes a closed scope's queries once bound to a query client", async () => {
     const coordinator = createAccessScopeCoordinator(async () => undefined);
-    const lifecycle = createQueryAccessLifecycle(coordinator, createMemoryAccessFenceStore());
+    const lifecycle = createAccessLifecycle(coordinator, createMemoryAccessFenceStore());
     const client = createTestQueryClient();
     const keep = vi.fn(() => false);
     const unbind = lifecycle.bindQueries(client, [{ keep }]);
@@ -279,7 +279,7 @@ describe("createAccessLifecycle", () => {
     const fail = () => {
       throw new Error("Coordinator unavailable.");
     };
-    const lifecycle = createAccessLifecycle(
+    const lifecycle = createAccessFenceLifecycle(
       {
         clearService: fail,
         clearEnvironment: fail,

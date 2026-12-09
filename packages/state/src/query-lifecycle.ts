@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import {
-  createAccessLifecycle as createCoreAccessLifecycle,
+  createAccessFenceLifecycle,
   type AccessFenceStore,
   type AccessLifecycle,
   type AccessLifecycleCoordinator,
@@ -20,7 +20,7 @@ export function createAccessLifecycle(
   fences: AccessFenceStore,
 ): QueryAccessLifecycle {
   return {
-    ...createCoreAccessLifecycle(coordinator, fences),
+    ...createAccessFenceLifecycle(coordinator, fences),
     bindQueries: (client, participants) =>
       coordinator.listen((scope, affected, staleOnly) => {
         clearAccessQueries(client, scope, affected, participants, staleOnly);
