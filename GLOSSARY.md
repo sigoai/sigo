@@ -95,6 +95,24 @@ The implicit transfer of input ownership so input goes from this device and the 
 **Redraw**:
 Triggering a full-screen repaint of the terminal program (`Redraw terminal`) when the current device holds control, fixing display corruption without clearing history or reconnecting. Unavailable while only observing.
 
+### Chat
+
+**Conversation**:
+A context thread an agent keeps under its own ID. One **Terminal** can run several conversations one after another, for example after `/clear` or a resume ([ADR-0012](./docs/adr/0012-chat-view-from-agent-transcripts.md)). Distinct from a **Bot conversation**.
+_Avoid_: Session, agent session, thread
+
+**Transcript**:
+The record of a **Conversation** that the agent itself writes on its environment. Sigo only reads it.
+_Avoid_: Chat log, history file
+
+**Chat view**:
+A view of an agent **Terminal** that shows its current **Conversation** as messages, with a composer whose input goes to that same agent. Its counterpart is the terminal view; switching between them never changes the terminal.
+_Avoid_: Chat mode, chat session, native chat
+
+**Chat bridge**:
+A Sigo program that runs inside a **Terminal** and drives an agent through the protocol its vendor supports, so that terminal's **Chat view** shows the agent's **Conversation** live. Its terminal view is a minimal text interface ([ADR-0012](./docs/adr/0012-chat-view-from-agent-transcripts.md)).
+_Avoid_: Shim, wrapper, native session, protocol session, headless agent
+
 ### Files
 
 **Files root**:

@@ -388,7 +388,11 @@ class View implements TerminalView {
     this.#assertOpen();
     if (!Number.isFinite(offset)) throw new RangeError(`Scroll offset must be finite: ${offset}`);
     this.#scroll.stop();
+    const before = this.#scroll.offset;
     this.#scroll.setOffset(Math.round(offset));
+    // The host shifts the pane origin in this same task and the surface redraws it at once; rows a frame late jump a full line.
+    if (this.#scroll.offset !== before && this.#loop.visible)
+      this.#layers.publish(this.#layerFrame());
   }
 
   async search(query: string, options?: TerminalViewSearchOptions): Promise<TerminalSearchState> {

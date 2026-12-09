@@ -1,33 +1,33 @@
-# 本机工作台标签预热原型（SIGO-174）
+# Local workbench tab prewarm prototype (SIGO-174)
 
-测量日期：2026-11-29。机器：Apple M2 Pro，macOS 26。hc 0.1.22，隔离 core。对照版本是 `da63852e` 起的热切换策略（只复用最近看过的标签，本机最多 12 个后台窗格，保留 30 秒，ADR-0015）。
+Measured on 2026-11-29. Machine: Apple M2 Pro, macOS 26. hc 0.1.22, isolated core. The baseline is the hot-switch policy from `da63852e` onward (reuse only recently viewed tabs; up to 12 background panes locally, kept for 30 seconds, ADR-0015).
 
-## 结论
+## Conclusions
 
-- 预热后切换不新增查看流，PTY 行列不变，也不接管。32 个终端、3 个 Project、四分屏为主的布局里，随机首次切入 11 个未访问的标签，查看流新增 0 次，探针行列和按键前后一致，每次 1–2 帧出画。
-- 后台已经预画过、保留了画布的标签，首次切入耗时 Chromium 20–55 ms、WebKit 42–56 ms、Electron 24–53 ms。
-- **p95 ≤ 50 ms 没有达到。** 瓶颈在画布内存：hc 0.1.22 下没有活跃控制者的终端一律是 200×120。每块画布在 dpr 1 下约 13 MB，dpr 2 下约 52 MB。保留全部 32 块画布要 0.4–1.7 GB，超出 256 MiB 预算的四分屏只保留仿真状态。切入这样的标签要重新分配画布并整屏重画，耗时 Chromium 130–230 ms、WebKit 150–210 ms、Electron 97–137 ms。
-- 预热不影响前台回显。12 个后台刷屏终端（每个 32 KB/s，5000 行历史）运行时，前台回显 p50 约 45 ms，预热与热切换一致；p95 在 47–50 ms 和 46–47 ms，三轮都没有可重复的回退；没有超过 34 ms 的帧；回显期间隐藏窗格零绘制。代价是 RSS，预热 576–935 MB，热切换 526–578 MB。
-- 决定：预热作为可开关的原型合入，默认仍是热切换（`localStorage` 的 `sigo:debug:tab-retention` 写 `prewarm` 时启用）。下面两项改进对两种策略都生效，直接合入。
+- Switching after prewarm adds no viewing streams, leaves PTY rows and columns unchanged, and does not take control. In a layout of 32 terminals, 3 Projects, and mostly four-pane splits, randomly switching into 11 never-visited tabs added 0 viewing streams, the probe rows/columns were identical before and after the keystroke, and each switch took 1-2 frames to paint.
+- For tabs that had already been painted in the background and kept their canvas, the first switch-in took 20-55 ms in Chromium, 42-56 ms in WebKit, and 24-53 ms in Electron.
+- **The p95 <= 50 ms target was not met.** The bottleneck is canvas memory: under hc 0.1.22, every terminal without an active controller is 200x120. Each canvas is about 13 MB at dpr 1 and about 52 MB at dpr 2. Keeping all 32 canvases takes 0.4-1.7 GB, so four-pane tabs that exceed the 256 MiB budget keep only emulator state. Switching into such a tab must reallocate the canvas and repaint the whole screen, taking 130-230 ms in Chromium, 150-210 ms in WebKit, and 97-137 ms in Electron.
+- Prewarm does not affect foreground echo. With 12 background flooding terminals running (32 KB/s each, 5000 lines of history), foreground echo p50 was about 45 ms, the same for prewarm and hot switch; p95 was 47-50 ms and 46-47 ms respectively, with no repeatable regression across three rounds; no frame exceeded 34 ms; hidden panes drew nothing during echo. The cost is RSS: 576-935 MB with prewarm versus 526-578 MB with hot switch.
+- Decision: prewarm is merged as a switchable prototype, and hot switch stays the default (enable prewarm by setting `sigo:debug:tab-retention` in `localStorage` to `prewarm`). The two improvements below apply to both strategies and are merged directly.
 
-## 合入的通用改进
+## General improvements merged
 
-1. **每帧只取一次视口**（`packages/terminal-view/src/frame-cells.ts`）。ghostty-web 0.4.0 的 `getLine(y)` 每行都把整屏视口拷出来解析，一帧的工作量随行数平方增长（见 [终端视图性能基线](./terminal-view-performance.md)）。修复后，200×120 的终端在 Chromium 里首次切入：单窗格从约 60 ms 降到 23–30 ms，四分屏从 230–370 ms 降到约 90 ms，之后剩下的开销主要是逐格 `fillText`。
-2. **隐藏时一次性预画**（`view.ts`）。隐藏终端停止输出 300 ms 后，排进全局空闲队列画一帧，每次空闲回调只画一个视图；之后这次隐藏期间不再绘制。切回时只需重画之后变化的行。持续有输出的终端等不到安静，就一直不画。
-3. **后台预算按实测画布字节记账**。预热标签也计入预算。预算分两轮分配：先给所有标签分配仿真状态，再按顺序把剩余字节分给画布。装不下画布的标签释放画布像素（`setRetainCanvas(false)`），查看流照常保留。
-4. 建流后 2 秒内的回放不计入隐藏窗格的后台输出阈值，长历史终端预热时不会一建流就被回收。
+1. **Fetch the viewport once per frame** (`packages/terminal-view/src/frame-cells.ts`). In ghostty-web 0.4.0, `getLine(y)` copies the whole viewport out and parses it for every row, so the work per frame grows with the square of the row count (see [Terminal view performance baseline](./terminal-view-performance.md)). After the fix, the first switch-in for a 200x120 terminal in Chromium dropped from about 60 ms to 23-30 ms for a single pane, and from 230-370 ms to about 90 ms for a four-pane split; the remaining cost is mostly per-cell `fillText`.
+2. **One-time pre-paint while hidden** (`view.ts`). After a hidden terminal has produced no output for 300 ms, a frame is queued on a global idle queue and painted, one view per idle callback; no further painting happens for the rest of that hidden period. On switching back, only rows changed since then need repainting. Terminals with continuous output never get a quiet period, so they are never painted.
+3. **The background budget accounts for measured canvas bytes.** Prewarmed tabs count toward the budget. The budget is allocated in two passes: first emulator state for all tabs, then the remaining bytes to canvases in order. Tabs whose canvas does not fit release their canvas pixels (`setRetainCanvas(false)`), while the viewing stream is kept as usual.
+4. Replay within 2 seconds after a stream is created does not count toward the hidden-pane background output threshold, so terminals with long history are not reclaimed as soon as the stream is built during prewarm.
 
-## 负载与上限
+## Load and limits
 
-| 项           | 值                                                                                       |
-| ------------ | ---------------------------------------------------------------------------------------- |
-| 预热窗格上限 | 48 个窗格（仿真状态 + 查看流）                                                           |
-| 预热字节预算 | 256 MiB：每窗格预留 4 MiB 状态，余下给画布                                               |
-| 启动预热时间 | 32 个终端 Chromium 2.0–2.6 s、WebKit 4.4 s、Electron 2.5 s（导航到全部后台窗格挂上画布） |
-| 后台输出阈值 | 隐藏窗格 256 KB/s（本机），超出即回收该标签且不再预热；建流后 2 秒的回放不计             |
-| 刷屏负载     | 12 个终端 × 32 KB/s，5000 行历史，3 个四分屏标签                                         |
+| Item                    | Value                                                                                                                                                    |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prewarm pane limit      | 48 panes (emulator state + viewing stream)                                                                                                               |
+| Prewarm byte budget     | 256 MiB: 4 MiB of state reserved per pane, the rest goes to canvases                                                                                     |
+| Startup prewarm time    | 32 terminals: Chromium 2.0-2.6 s, WebKit 4.4 s, Electron 2.5 s (from navigation until all background panes have a canvas attached)                       |
+| Background output limit | 256 KB/s per hidden pane (local); beyond that the tab is reclaimed and no longer prewarmed; replay in the 2 seconds after stream creation does not count |
+| Flooding load           | 12 terminals x 32 KB/s, 5000 lines of history, 3 four-pane tabs                                                                                          |
 
-## 复跑
+## Rerun
 
 ```sh
 pnpm build
@@ -39,9 +39,9 @@ SIGO_TEST_DESKTOP=1 SIGO_TEST_PERF=1 SIGO_TEST_HC="$(command -v hc)" pnpm exec p
   --config tooling/tests/playwright.config.ts terminal-prewarm --project desktop
 ```
 
-`SIGO_TEST_DPR=2` 按 Retina 量画布内存，`SIGO_EVIDENCE_DIR` 指定 JSON 报告目录。用例在指标超标时软失败，报告照常写出。
+`SIGO_TEST_DPR=2` measures canvas memory at Retina density, and `SIGO_EVIDENCE_DIR` sets the directory for the JSON report. Test cases fail softly when a metric is out of bounds, and the report is still written.
 
-## 下一步候选
+## Next candidates
 
-- **画布只覆盖可见视口**：200×120 的网格在 700×400 的窗格里只露出约 1/12，可是画布按整张网格分配、整张重画。改成虚拟化画布（只分配并绘制视口区域）后，画布内存和首次显示开销都会降到窗格尺寸量级，这是让全部标签都能保留画布、达到 50 ms 的前提。改动落在渲染器上，需要另开票。
-- 同一终端出现在多个窗格时合并后台状态。本原型仍是每个窗格各一份仿真状态，目前布局里这种情况很少。
+- **Canvas covering only the visible viewport**: a 200x120 grid shows only about 1/12 of itself in a 700x400 pane, yet the canvas is allocated for the whole grid and repainted in full. Switching to a virtualized canvas (allocate and draw only the viewport area) would bring canvas memory and first-display cost down to the scale of the pane size, which is the precondition for keeping a canvas for every tab and reaching 50 ms. The change lands in the renderer and needs a separate ticket.
+- Merge background state when the same terminal appears in multiple panes. This prototype still keeps one emulator state per pane; this case is rare in current layouts.

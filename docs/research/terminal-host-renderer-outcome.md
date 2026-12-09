@@ -1,52 +1,52 @@
-# 终端 Host 与 Rust 渲染器重构的收口结果
+# Terminal Host and Rust renderer refactor: closing results
 
-测量日期：2026-11-29（SIGO-194，父票 SIGO-175）。被测版本：集成分支 feat/sigo-175 `99d83525`（SIGO-176 到 SIGO-193 全部合入）。这份报告记录父票各阶段退出标准的实测结论、按键到像素的同机对比，以及剩余差距。架构决定见 [ADR-0017](../adr/0017-terminal-host-owns-terminal-state.md)（终端状态由 Host 持有）、[ADR-0018](../adr/0018-rust-wgpu-terminal-renderer.md)（Rust + wgpu 渲染器）、[ADR-0019](../adr/0019-macos-native-canvas-prototype.md)（不采用原生画布）；重构前的基线见 [terminal-view-performance.md](./terminal-view-performance.md)。
+Measured: 2026-11-29 (SIGO-194, parent ticket SIGO-175). Version under test: integration branch feat/sigo-175 `99d83525` (SIGO-176 through SIGO-193 all merged). This report records the measured conclusion for each phase exit criterion of the parent ticket, the same-machine key-to-pixel comparison, and the remaining gaps. For the architecture decisions see [ADR-0017](../adr/0017-terminal-host-owns-terminal-state.md) (the Host owns terminal state), [ADR-0018](../adr/0018-rust-wgpu-terminal-renderer.md) (Rust + wgpu renderer), and [ADR-0019](../adr/0019-macos-native-canvas-prototype.md) (native canvas not adopted); for the baseline before the refactor see [terminal-view-performance.md](./terminal-view-performance.md).
 
-## 结论摘要
+## Summary of conclusions
 
-- **结构目标全部落地。** Electron 主进程不经手终端字节，渲染端不再解析 VT，ghostty-web 已从依赖里删除；桌面、浏览器与经中继的电脑都订阅同一种屏幕差分，手机端仍收 core 字节流。
-- **按键到像素不慢于 Ghostty。** 同机、同工具（`tooling/bench/key-to-pixel`）两轮测量里，Sigo 桌面 p50 都比 Ghostty 快：本轮 60Hz 48.7 对 72.7ms、120Hz 39.2 对 106.1ms，上一轮（SIGO-190）60Hz 35.5 对 46.7ms、120Hz 38.8 对 52.6ms。本轮 Ghostty 比上一轮慢约一倍，原因没查清，所以只采信方向，不采信差值。
-- **大窗格帧耗时远低于帧预算。** 240×70 单窗格每帧 GPU 做完 p95 为 3–6.6ms，4K 单窗格（192×63@2x）为 4–8.3ms，四个大窗格同时刷屏为 3–7.3ms。重构前 240×70 是 23–24ms。这些数字来自浏览器基准，不是真 120Hz 屏上数出的掉帧。
-- **剩余差距**：刷屏时按键回显 p50 是 2 帧，不是下一帧；100MB/s 只在离线差分器上测过，真实 PTY 只能到约 50MB/s；远程每轮首字约 164ms，同屏刷屏时回显 236–352ms；输入法、读屏、Safari、kitty TUI 只有自动化验证，人工手验都还没做；与 Ghostty GUI 实机并排对照只做了字体一项。
+- **All structural goals landed.** The Electron main process no longer handles terminal bytes, the renderer no longer parses VT, and ghostty-web has been removed from the dependencies; desktop, browser, and relayed computers all subscribe to the same kind of screen diff, while mobile still receives the core byte stream.
+- **Key-to-pixel is no slower than Ghostty.** In two measurement rounds on the same machine with the same tool (`tooling/bench/key-to-pixel`), Sigo desktop p50 was faster than Ghostty both times: this round 48.7 vs 72.7ms at 60Hz and 39.2 vs 106.1ms at 120Hz; the previous round (SIGO-190) 35.5 vs 46.7ms at 60Hz and 38.8 vs 52.6ms at 120Hz. Ghostty was about twice as slow this round as in the previous one and the cause was not found, so only the direction is trusted, not the size of the difference.
+- **Large-pane frame time is far below the frame budget.** For a single 240x70 pane, per-frame GPU-done p95 is 3-6.6ms; for a single 4K pane (192x63@2x) it is 4-8.3ms; with four large panes flooding at once it is 3-7.3ms. Before the refactor, 240x70 was 23-24ms. These numbers come from a browser benchmark, not from dropped frames counted on a real 120Hz display.
+- **Remaining gaps**: during a flood, key echo p50 is 2 frames, not the next frame; 100MB/s was measured only on the offline differ, and a real PTY reaches only about 50MB/s; remote first character takes about 164ms per round, and echo is 236-352ms while the same screen is flooding; IME, screen reader, Safari, and kitty TUI have only automated verification and no manual checks yet; the side-by-side comparison against the Ghostty GUI on real hardware was done only for fonts.
 
-## 按键到像素（p50 / p95 / p99，ms）
+## Key-to-pixel (p50 / p95 / p99, ms)
 
-测量环境：M2 Pro，macOS 26.7.3。60Hz 用外接 1x 屏，120Hz 用内建 ProMotion 2x 屏。窗口 1200×800pt，每轮 120 个样本。全部连隔离 core，在 `zsh -f` 里测。延迟从注入合成按键算到 ScreenCaptureKit 报告该帧上屏，不含键盘扫描和面板响应，也没有做慢动作校准。
+Environment: M2 Pro, macOS 26.7.3. 60Hz used an external 1x display and 120Hz used the built-in ProMotion 2x display. Window 1200x800pt, 120 samples per round. All runs connected to an isolated core and were measured in `zsh -f`. Latency is counted from injecting the synthetic key to ScreenCaptureKit reporting that frame on screen; it excludes keyboard scan and panel response, and no slow-motion calibration was done.
 
-| 终端                              | 60 Hz                | 120 Hz                |
+| Terminal                          | 60 Hz                | 120 Hz                |
 | --------------------------------- | -------------------- | --------------------- |
-| Sigo 桌面（WebGPU，本轮）         | 48.7 / 64.2 / 64.9   | 39.2 / 50.7 / 55.5    |
-| Ghostty 1.4.0（本轮）             | 72.7 / 108.2 / 126.9 | 106.1 / 133.4 / 159.2 |
-| VS Code 1.148.0（本轮）           | 未测完               | 47.1 / 60.6 / 67.3    |
-| Sigo WebGPU（SIGO-190，开关路径） | 35.5 / 49.4 / 57.1   | 38.8 / 117.2 / 202.8  |
-| Ghostty 1.4.0（SIGO-190）         | 46.7 / 65.9 / 79.4   | 52.6 / 81.1 / 106.6   |
+| Sigo desktop (WebGPU, this round) | 48.7 / 64.2 / 64.9   | 39.2 / 50.7 / 55.5    |
+| Ghostty 1.4.0 (this round)        | 72.7 / 108.2 / 126.9 | 106.1 / 133.4 / 159.2 |
+| VS Code 1.148.0 (this round)      | not finished         | 47.1 / 60.6 / 67.3    |
+| Sigo WebGPU (SIGO-190, flag path) | 35.5 / 49.4 / 57.1   | 38.8 / 117.2 / 202.8  |
+| Ghostty 1.4.0 (SIGO-190)          | 46.7 / 65.9 / 79.4   | 52.6 / 81.1 / 106.6   |
 
-herdr-app 没有测，VS Code 60Hz 没测完，复跑步骤见工具的 README。原生画布原型的数据见 ADR-0019。
+herdr-app was not measured and VS Code at 60Hz was not finished; see the tool's README for the rerun steps. For the native canvas prototype data see ADR-0019.
 
-## 阶段退出标准
+## Phase exit criteria
 
-| 阶段                  | 结论             | 要点                                                                                                                             |
-| --------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| P0 测量体系           | 部分             | 逐跳追踪、开发面板和 LoAF 都已就位（SIGO-176），四跳之和与总延迟误差为 0。四方对比缺 herdr-app 和 VS Code 60Hz，也没做慢动作校准 |
-| P1 Host + 差分        | 达成             | 主进程输出 0 B（SIGO-183）；渲染端不解析 VT。100MB/s 的上界由构造保证，离线测得单帧 ≤ 150.8 KiB；刷屏时回显 p50 2 帧             |
-| P2 渲染器             | 达成（基准口径） | 240×70、4K、四窗格的帧耗时都在帧预算内（SIGO-187）；ghostty-web 已删                                                             |
-| P3 输入法、读屏、编码 | 部分             | kitty 和 DECCKM 的编码在真实 core 上逐字节核对过（SIGO-186）。输入法和读屏自动化验收通过，人工手验未做                           |
-| P4 远程               | 部分             | Host、差分、自适应节奏和预测回显都已实现（SIGO-189、191）。150ms 往返下预测字 p50 17.1ms，但首字和刷屏同屏时的回显仍慢           |
-| P5 原生画布           | 达成（不采用）   | 原生版没比 WebGPU 版快一帧，也没追平 Ghostty（SIGO-190）                                                                         |
-| P6 对齐 Ghostty       | 部分             | 字体、选区、搜索、OSC 52、焦点上报、kitty 图片都有了，有已知差异。只有字体做过 GUI 实机并排                                      |
+| Phase                           | Result                     | Key points                                                                                                                                                                                                                           |
+| ------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| P0 Measurement system           | Partial                    | Per-hop tracing, the dev panel, and LoAF are all in place (SIGO-176); the four hops sum to the total latency with 0 error. The four-way comparison lacks herdr-app and VS Code 60Hz, and no slow-motion calibration was done         |
+| P1 Host + diff                  | Achieved                   | Main process outputs 0 B (SIGO-183); the renderer does not parse VT. The 100MB/s upper bound is guaranteed by construction, with a single frame <= 150.8 KiB measured offline; echo p50 is 2 frames during a flood                   |
+| P2 Renderer                     | Achieved (benchmark basis) | Frame time for 240x70, 4K, and four panes is all within the frame budget (SIGO-187); ghostty-web has been removed                                                                                                                    |
+| P3 IME, screen reader, encoding | Partial                    | kitty and DECCKM encoding were checked byte by byte on a real core (SIGO-186). IME and screen reader automated acceptance passed; manual checks not done                                                                             |
+| P4 Remote                       | Partial                    | Host, diff, adaptive pacing, and predictive echo are all implemented (SIGO-189, 191). With a 150ms round trip, predicted-character p50 is 17.1ms, but first-character echo and echo while the same screen is flooding are still slow |
+| P5 Native canvas                | Achieved (not adopted)     | The native version was not a frame faster than the WebGPU version and did not catch up to Ghostty (SIGO-190)                                                                                                                         |
+| P6 Match Ghostty                | Partial                    | Fonts, selection, search, OSC 52, focus reporting, and kitty images are all there, with known differences. Only fonts had a side-by-side check in the GUI on real hardware                                                           |
 
-## 后续
+## Follow-ups
 
-建议的后续票：
+Suggested follow-up tickets:
 
-- 发布 Host 预编译包。发布前，没有 Zig 的机器上桌面、浏览器和中继工作台都打不开终端。
-- Companion 的控制流改为不带输出 attach。
-- 刷屏时让回显优先出帧。
-- workbench-contract 的时间戳用例改用同一时基。
-- OSC 52 写入提示和回看查找栏，两项都要先出画板。
-- 修连字在光标处断段的问题。
-- kitty 图片改进 wgpu 绘制。
-- 差分帧补上下划线样式和动态改色。
-- 清理 observer 里走不到的 HTTP 输入分支。
+- Publish a prebuilt Host package. Until then, on machines without Zig, the desktop, browser, and relay workbench cannot open a terminal.
+- Change the Companion control stream to attach without output.
+- During a flood, give echo priority when producing frames.
+- Make the workbench-contract timestamp case use the same time base.
+- OSC 52 write prompt and the scrollback find bar; both need a design board first.
+- Fix ligatures being split into segments at the cursor.
+- Move kitty images to wgpu drawing.
+- Add underline styles and dynamic color changes to diff frames.
+- Remove the unreachable HTTP input branch in the observer.
 
-完整清单、逐票证据路径和人工手验步骤在 SIGO-194 的票面证据里。
+The full list, per-ticket evidence paths, and manual check steps are in the evidence on the SIGO-194 ticket.
