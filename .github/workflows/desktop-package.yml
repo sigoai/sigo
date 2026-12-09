@@ -4,16 +4,57 @@ on:
     tags:
       - "desktop-v[0-9]+.[0-9]+.[0-9]+"
 
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Desktop target to build and test
+        required: true
+        type: choice
+        options: [mac-arm64, mac-x64, win-x64, linux-x64, linux-arm64]
+
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-release-${{ github.ref }}
+  group: desktop-release-${{ github.ref }}-${{ inputs.target || 'publish' }}
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+      targets: ${{ steps.targets.outputs.targets }}
+      has-linux: ${{ steps.targets.outputs.has-linux }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Select Desktop targets
+        id: targets
+        env:
+          PREVIEW_TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+            test -n "$PREVIEW_TARGET"
+          fi
+          matrix=$(jq -ec --arg preview "$PREVIEW_TARGET" '
+            . as $config
+            | (if $preview == "" then .release else [$preview] end) as $selected
+            | if ($selected | length) == 0 or ($selected | unique | length) != ($selected | length)
+              then error("Expected unique Desktop targets")
+              else {include: [$selected[] | . as $target | $config.targets[$target] // error("Unknown Desktop target")]}
+              end
+          ' .github/desktop-targets.json)
+          targets=$(jq -r '[.include[] | "\(.platform)-\(.arch)"] | join(",")' <<< "$matrix")
+          has_linux=$(jq -r 'any(.include[]; .platform == "linux")' <<< "$matrix")
+          printf 'matrix=%s\ntargets=%s\nhas-linux=%s\n' "$matrix" "$targets" "$has_linux" >> "$GITHUB_OUTPUT"
+
   release-tag:
-    if: github.event.created && !github.event.deleted
+    if: github.event_name == 'push' && github.event.created && !github.event.deleted
+    needs: plan
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -68,61 +109,48 @@ jobs:
     secrets:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
+  preview-wasm:
+    if: github.event_name == 'workflow_dispatch'
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: "false"
+          playwright-cache: "false"
+      - run: pnpm --filter @sigo/terminal-vt build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-release-wasm
+          path: packages/terminal-vt/dist/ghostty-vt.wasm
+          if-no-files-found: error
+
   package:
-    needs: [release-tag, desktop-e2e]
-    environment: ${{ matrix.environment }}
+    needs: [plan, release-tag, desktop-e2e, preview-wasm]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' &&
+          ((github.event_name == 'push' && needs.release-tag.result == 'success' && needs.desktop-e2e.result == 'success') ||
+           (github.event_name == 'workflow_dispatch' && needs.preview-wasm.result == 'success')) }}
+    environment: ${{ github.event_name == 'push' && matrix.environment || null }}
     permissions:
       contents: read
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {
-              runner: macos-15,
-              platform: mac,
-              arch: arm64,
-              extension: dmg,
-              environment: desktop-signing,
-            }
-          - {
-              runner: macos-15-intel,
-              platform: mac,
-              arch: x64,
-              extension: dmg,
-              environment: desktop-signing,
-            }
-          - {
-              runner: windows-2025,
-              platform: win,
-              arch: x64,
-              extension: unsigned.exe,
-              environment: desktop-windows,
-            }
-          - {
-              runner: ubuntu-24.04,
-              platform: linux,
-              arch: x64,
-              extension: AppImage,
-              environment: desktop-linux,
-            }
-          - {
-              runner: ubuntu-24.04-arm,
-              platform: linux,
-              arch: arm64,
-              extension: AppImage,
-              environment: desktop-linux,
-            }
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
-      VERSION: ${{ needs.release-tag.outputs.version }}
+      VERSION: ${{ needs.release-tag.outputs.version || '0.0.1' }}
       ARCH: ${{ matrix.arch }}
-      INSTALLER: Sigo-${{ needs.release-tag.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.extension }}
+      INSTALLER: Sigo-${{ needs.release-tag.outputs.version || '0.0.1' }}-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.extension }}
       SIGO_TERMINAL_VT_PREBUILT: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.release-tag.outputs.commit }}
+          ref: ${{ needs.release-tag.outputs.commit || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
@@ -139,7 +167,7 @@ jobs:
           VITE_SIGO_OFFICIAL_SERVICE: https://api.sigo.sh
 
       - name: Sign, notarize and verify macOS DMG
-        if: matrix.platform == 'mac'
+        if: matrix.platform == 'mac' && github.event_name == 'push'
         shell: bash
         env:
           SIGO_DESKTOP_SIGNED: "true"
@@ -158,10 +186,16 @@ jobs:
           export APPLE_API_KEY
           unset APPLE_API_KEY_BASE64
           pnpm --filter @sigo/desktop package:mac "$VERSION"
+      - name: Build the macOS preview DMG
+        if: matrix.platform == 'mac' && github.event_name == 'workflow_dispatch'
+        env:
+          SIGO_DESKTOP_SIGNED: "false"
+        run: pnpm --filter @sigo/desktop package:mac "$VERSION"
+
       - name: Test the macOS package
         if: matrix.platform == 'mac'
         env:
-          SIGO_DESKTOP_SIGNED: "true"
+          SIGO_DESKTOP_SIGNED: ${{ github.event_name == 'push' && 'true' || 'false' }}
           SIGO_TEST_SOFTWARE_WEBGL: ${{ matrix.arch == 'x64' && '1' || '0' }}
         run: bash apps/desktop/scripts/verify-dmg.sh ".scratch/desktop-package/$INSTALLER"
 
@@ -209,7 +243,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: desktop-installer-${{ matrix.platform }}-${{ matrix.arch }}
+          name: desktop-${{ github.event_name == 'push' && 'installer' || 'preview' }}-${{ matrix.platform }}-${{ matrix.arch }}
           path: .scratch/desktop-package/${{ env.INSTALLER }}
           include-hidden-files: true
           if-no-files-found: error
@@ -224,7 +258,8 @@ jobs:
           if-no-files-found: ignore
 
   attest-linux:
-    needs: package
+    needs: [plan, package]
+    if: github.event_name == 'push' && needs.plan.outputs.has-linux == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -241,7 +276,12 @@ jobs:
           subject-path: installers/*.AppImage
 
   publish:
-    needs: [release-tag, package, attest-linux]
+    needs: [plan, release-tag, package, attest-linux]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.plan.result == 'success' &&
+          needs.release-tag.result == 'success' && needs.package.result == 'success' &&
+          (needs.attest-linux.result == 'success' ||
+           (needs.plan.outputs.has-linux == 'false' && needs.attest-linux.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment: desktop-release
     permissions:
@@ -272,4 +312,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.release-tag.outputs.version }}
           COMMIT: ${{ needs.release-tag.outputs.commit }}
-        run: bash ../apps/desktop/scripts/publish-release.sh "$VERSION" "$COMMIT"
+          TARGETS: ${{ needs.plan.outputs.targets }}
+        run: bash ../apps/desktop/scripts/publish-release.sh "$VERSION" "$COMMIT" "$TARGETS"

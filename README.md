@@ -209,7 +209,7 @@ The desktop main process holds no environment state. It owns only native shell r
 
 ### Releasing Desktop
 
-The **Desktop release** workflow runs when a new `desktop-vX.Y.Z` tag is pushed. Select a commit on `main` whose `ci-ok` job passed. CI runs Desktop E2E, builds and verifies two signed and notarized macOS DMGs (Apple Silicon and Intel), an unsigned Windows x64 NSIS installer, and two Linux AppImages (x64 and ARM64). It publishes the verified installers and `SHA256SUMS` together in an immutable GitHub Release. Users install [herdr-core](https://herdr.dev/core/) separately. On Windows, Desktop discovers the local Core's named pipe and uses a state directory inside the current user's profile.
+The **Desktop release** workflow runs when a new `desktop-vX.Y.Z` tag is pushed. Select a commit on `main` whose `ci-ok` job passed. The tagged commit declares its installer targets in [the Desktop target list](.github/desktop-targets.json). CI runs Desktop E2E, builds and verifies every declared installer, then publishes them with `SHA256SUMS` in an immutable GitHub Release. The current list includes a signed and notarized Apple Silicon DMG, an unsigned Windows x64 NSIS installer, and Linux x64 and ARM64 AppImages. Users install [herdr-core](https://herdr.dev/core/) separately. On Windows, Desktop discovers the local Core's named pipe and uses a state directory inside the current user's profile.
 
 ```sh
 git fetch origin
@@ -219,7 +219,9 @@ git push origin desktop-v0.1.0
 
 Check a downloaded installer's digest against `SHA256SUMS` from the same release. To verify Linux build provenance with the GitHub CLI, run `gh attestation verify <AppImage> --repo sigoai/sigo`. Rerun a failed workflow against the same tag. After publication, ship fixes under a new version.
 
-Before the first release, enable immutable releases in GitHub settings. Restrict creation of `desktop-v*` tags to releasers and block updates and deletion. Restrict the macOS `desktop-signing` environment to those tags and configure these secrets.
+To test one installer without releasing, open **Desktop release** in **Actions**, choose **Run workflow** on `main`, and select a target. The installer is available as a workflow artifact. macOS preview DMGs are ad-hoc signed.
+
+Keep immutable releases enabled in GitHub settings. Restrict creation of `desktop-v*` tags to releasers and block updates and deletion. Restrict the macOS `desktop-signing` environment to those tags and configure these secrets.
 
 | Secret                 | Description                                                           |
 | ---------------------- | --------------------------------------------------------------------- |
