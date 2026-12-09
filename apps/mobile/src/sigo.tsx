@@ -45,7 +45,7 @@ import {
 import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
-import type { AccessRefusal } from "./environment/join.ts";
+import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { relayConnectionFor } from "./environment/relay.ts";
 import type { HomeTab } from "./home-tabs.tsx";
 import { useNow, type InboxVerification, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
@@ -55,6 +55,12 @@ import { useMobileBack } from "./mobile-back.ts";
 import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
 import { useAppFonts } from "./platform/theme/fonts.ts";
 import { ThemeProvider } from "./platform/theme/ThemeProvider.tsx";
+import {
+  bindMobileAccessQueries,
+  clearMobileEnvironment,
+  mobileAccess,
+  restoreMobileAccessFences,
+} from "./security/access-scopes.ts";
 import { SplitShell } from "./split/split-shell.tsx";
 import { NoTerminalSelected, TerminalDetailHeader } from "./split/terminal-detail-header.tsx";
 import { useSplitLayout } from "./split/use-split-layout.ts";
@@ -121,7 +127,8 @@ function TerminalScreen({
   const folder = folderName(projection.terminal?.cwd ?? null);
   const [pasteNotice, setPasteNotice] = useState("");
 
-  if (refusal)
+  const accessRefusal = refusal ?? projection.state.refusal;
+  if (accessRefusal)
     return (
       <View style={styles.screen}>
         <TerminalDetailHeader
@@ -132,7 +139,7 @@ function TerminalScreen({
         />
         <FormScrollView contentContainerClassName="p-4 gap-3">
           <Callout tone="destructive" alert testID="terminal-refused">
-            {refusalMessages[refusal]}
+            {refusalMessages[accessRefusal]}
           </Callout>
           {pasteNotice && (
             <Callout tone="warning" alert testID="terminal-paste-notice">
@@ -182,7 +189,11 @@ function TerminalScreen({
       headerHidden={headerHidden}
       visible={visible}
       // Computers sign in via account delegation; show the reason when refused.
-      onAccessRequired={(reason) => setRefusal(reason ?? "grant_rejected")}
+      onAccessRequired={(reason = "grant_rejected") => {
+        if (environment.access)
+          void clearMobileEnvironment(environment.access, new AccessRefused(reason));
+        setRefusal(reason);
+      }}
       onRetry={() => {
         projection.reconnectNow();
         setAttempt((current) => current + 1);
@@ -283,6 +294,33 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
   );
   /** Computer to open directly after QR pairing; nonce remounts "My computers" to open it. */
   const [paired, setPaired] = useState<{ computer: OpenedComputer; nonce: number }>();
+
+  const serviceOrigin = service?.origin;
+  useEffect(
+    () =>
+      mobileAccess.listen((scope) => {
+        if (scope.origin !== serviceOrigin) return;
+        if (scope.kind === "service") {
+          setSignedIn(false);
+          setLink(undefined);
+          setLinkTitle(undefined);
+          setLinkPlace(undefined);
+          setActiveBot(undefined);
+          setInlineReply(undefined);
+          setVerification(undefined);
+          setViewed(undefined);
+          setPaired(undefined);
+        } else {
+          setActiveBot((current) =>
+            current?.ref.environmentId === scope.environmentId ? undefined : current,
+          );
+          setInlineReply((current) =>
+            current?.entry.reference.environmentId === scope.environmentId ? undefined : current,
+          );
+        }
+      }),
+    [serviceOrigin],
+  );
 
   /** Sign in and connect: switch first if the QR belongs to another service, then sign in, verify public key, and redeem the ticket. */
   async function confirmPairing(code: AddDeviceCode) {
@@ -596,6 +634,8 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
 
 /** Server state cache (My computers, open computer, approve request), using React Query like Web. */
 const queryClient = createSigoQueryClient();
+bindMobileAccessQueries(queryClient);
+restoreMobileAccessFences();
 
 export function Sigo() {
   const [signals] = useState(createAppSignals);

@@ -11,6 +11,7 @@ import {
 
 import { accountApi } from "../account/account-api.ts";
 import { readServiceRelay } from "../account/service-relay.ts";
+import { mobileAccess } from "../security/access-scopes.ts";
 import type { EnvironmentConnection } from "./connection.ts";
 import { loadOrCreateDevice } from "./device-key.ts";
 import { mobileDeviceLabel } from "./device-label.ts";
@@ -48,11 +49,24 @@ export function relayConnection(
   service: URL,
   environmentId: string,
   knownPin?: string,
+  enrollment = false,
 ): EnvironmentConnection {
   let pin: Promise<string> | undefined =
     knownPin === undefined ? undefined : Promise.resolve(knownPin);
   let credential: { value: Promise<string>; issuedAt: number } | undefined;
   const scope = `relay:${service.origin}|${environmentId}`;
+  const access = mobileAccess.lease({
+    origin: service.origin,
+    environmentId: enrollment ? "" : environmentId,
+  });
+  access.signal.addEventListener(
+    "abort",
+    () => {
+      pin = undefined;
+      credential = undefined;
+    },
+    { once: true },
+  );
   const account = accountApi(service);
 
   function readPin(signal: AbortSignal) {
@@ -85,6 +99,7 @@ export function relayConnection(
       readPin(signal),
       readCredential(signal),
     ]);
+    signal.throwIfAborted();
     return {
       relay,
       environmentId,
@@ -96,6 +111,7 @@ export function relayConnection(
 
   return sessionConnection({
     id: scope,
+    access,
     transport: {
       async request(path, body, session, signal, beforeSend) {
         const response = await requestThroughRelay(
@@ -140,7 +156,11 @@ const connections = new Map<string, EnvironmentConnection>();
 export function relayConnectionFor(service: URL, environmentId: string): EnvironmentConnection {
   const key = `${service.origin}|${environmentId}`;
   let connection = connections.get(key);
-  if (!connection) {
+  if (
+    !connection ||
+    (connection.access?.signal.aborted &&
+      !mobileAccess.isClosed({ origin: service.origin, environmentId }))
+  ) {
     connection = relayConnection(service, environmentId);
     connections.set(key, connection);
   }
@@ -148,16 +168,14 @@ export function relayConnectionFor(service: URL, environmentId: string): Environ
 }
 
 /**
- * Add via QR scan: create a connection for this computer using the environment public key verified against the QR fingerprint and replace the cache, so subsequent opens in this run use this key.
+ * Create an isolated enrollment connection using the public key verified against the QR fingerprint.
  */
 export function pinnedRelayConnection(
   service: URL,
   environmentId: string,
   pin: string,
 ): EnvironmentConnection {
-  const connection = relayConnection(service, environmentId, pin);
-  connections.set(`${service.origin}|${environmentId}`, connection);
-  return connection;
+  return relayConnection(service, environmentId, pin, true);
 }
 
 /** Drop cached connections (AccessSession, account JWT) and shared environment projection streams on sign-out. Device keys are kept so the next sign-in remains the same Trusted device. */

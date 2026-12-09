@@ -45,6 +45,7 @@ function getMobileViewportServerSnapshot() {
 }
 
 function useIsMobileViewport() {
+  // oxlint-disable-next-line sigo/state -- Viewport matchMedia state is owned by the browser.
   return React.useSyncExternalStore(
     subscribeMobileViewport,
     getMobileViewportSnapshot,

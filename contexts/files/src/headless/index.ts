@@ -25,9 +25,11 @@ export {
 export interface UseFilesDirectoryLoaderOptions extends FilesQueryOptions {
   /** Whether the Files rail / tree is currently active (open). */
   readonly enabled: boolean;
+  readonly accessSignal?: AbortSignal | undefined;
   readonly client: FilesChannelClient | undefined;
   readonly model: FilesTreeModel;
   /** Focused terminal reference to follow when unpinned. */
+  readonly rootNamespace?: string | undefined;
   readonly focusedTerminal: TerminalReference | undefined;
   /** Display metadata for the focused terminal's computer (computerName shown only for remote computers). */
   readonly displayMeta?: FilesRootDisplayMeta | undefined;
@@ -44,6 +46,7 @@ export interface UseFilesDirectoryLoaderOptions extends FilesQueryOptions {
 export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions): void {
   const {
     enabled,
+    accessSignal,
     client,
     model,
     focusedTerminal,
@@ -52,6 +55,7 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     refreshToken = 0,
     queryClient,
     environmentKey,
+    rootNamespace = focusedTerminal?.environmentId,
   } = options;
   const { activeRootKey, activeHandle, changedOnly, expandedPaths } = useFilesTreeState(
     model,
@@ -74,10 +78,23 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
 
   // Effect 1: Open the focused terminal's root when enabled, online, and unpinned (or no root yet).
   useEffect(() => {
-    if (!enabled || !client || !envId || !coreId || !address || offline) return;
+    if (
+      !enabled ||
+      accessSignal?.aborted ||
+      !client ||
+      !envId ||
+      !rootNamespace ||
+      !coreId ||
+      !address ||
+      offline
+    )
+      return;
     const reference: TerminalReference = { environmentId: envId, coreId, address };
-    const terminalKey = `${envId}:${coreId}:${address}`;
+    const terminalKey = `${rootNamespace}:${coreId}:${address}`;
     const controller = new AbortController();
+    const signal = accessSignal
+      ? AbortSignal.any([accessSignal, controller.signal])
+      : controller.signal;
     const isReconnectRefresh = lastRefreshToken.current !== refreshToken;
     const sameTerminal =
       lastTerminalKey.current === terminalKey || lastTerminalKey.current === null;
@@ -85,7 +102,7 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     lastTerminalKey.current = terminalKey;
 
     const currentSnapshot = model.getSnapshot();
-    const envPrefix = `${envId}:`;
+    const envPrefix = `${rootNamespace}:`;
     const previousRootKey =
       currentSnapshot.activeRootKey && currentSnapshot.activeRootKey.startsWith(envPrefix)
         ? currentSnapshot.activeRootKey
@@ -97,15 +114,15 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
       (isReconnectRefresh || hasLoadedPrevious) && sameTerminal && previousRoot !== null;
 
     if (!preserveSameRootOnReconnect) {
-      const pendingKey = `pending:${envId}:${coreId}:${address}`;
+      const pendingKey = `pending:${rootNamespace}:${coreId}:${address}`;
       model.setRootPending(pendingKey, { computerName, isRemoteComputer });
     }
 
     void client
-      .openRoot(reference, { priority: "pane", signal: controller.signal })
+      .openRoot(reference, { priority: "pane", signal })
       .then((root) => {
-        if (controller.signal.aborted) return;
-        const rootKey = `${envId}:${root.handle}`;
+        if (signal.aborted) return;
+        const rootKey = `${rootNamespace}:${root.handle}`;
         const canPreserve =
           preserveSameRootOnReconnect &&
           previousRootKey !== null &&
@@ -133,15 +150,15 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
               client,
               root.handle,
               dirPath,
-              controller.signal,
+              signal,
               true,
             )
               .then((reply) => {
-                if (controller.signal.aborted) return;
+                if (signal.aborted) return;
                 model.setDirLoaded(rootKey, dirPath, reply.entries, reply.truncated);
               })
               .catch((error: unknown) => {
-                if (controller.signal.aborted) return;
+                if (signal.aborted) return;
                 if (
                   error instanceof FilesClientError &&
                   error.code === "not_found" &&
@@ -154,7 +171,7 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
         }
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (signal.aborted) return;
         if (error instanceof FilesClientError && error.code === "cancelled") return;
         if (
           error instanceof FilesClientError &&
@@ -173,9 +190,11 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     };
   }, [
     enabled,
+    accessSignal,
     client,
     model,
     envId,
+    rootNamespace,
     coreId,
     address,
     computerName,
@@ -190,7 +209,15 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
   // Skips listing while `changedOnly` or `offline` is active.
   useEffect(() => {
     const controllers = inFlightDirs.current;
-    if (!enabled || !client || !activeRootKey || !activeHandle || changedOnly || offline) {
+    if (
+      !enabled ||
+      accessSignal?.aborted ||
+      !client ||
+      !activeRootKey ||
+      !activeHandle ||
+      changedOnly ||
+      offline
+    ) {
       for (const ac of controllers.values()) ac.abort();
       controllers.clear();
       return;
@@ -214,25 +241,21 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
       if (controllers.has(inflightKey)) continue;
 
       const controller = new AbortController();
+      const signal = accessSignal
+        ? AbortSignal.any([accessSignal, controller.signal])
+        : controller.signal;
       controllers.set(inflightKey, controller);
       model.markDirLoading(activeRootKey, dirPath);
 
-      void fetchFilesDirectory(
-        queryClient,
-        environmentKey,
-        client,
-        activeHandle,
-        dirPath,
-        controller.signal,
-      )
+      void fetchFilesDirectory(queryClient, environmentKey, client, activeHandle, dirPath, signal)
         .then((reply) => {
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           controllers.delete(inflightKey);
           model.setDirLoaded(activeRootKey, dirPath, reply.entries, reply.truncated);
         })
         .catch((error: unknown) => {
           controllers.delete(inflightKey);
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           if (error instanceof FilesClientError && error.code === "cancelled") return;
           if (
             error instanceof FilesClientError &&
@@ -247,6 +270,7 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     }
   }, [
     enabled,
+    accessSignal,
     client,
     model,
     activeRootKey,

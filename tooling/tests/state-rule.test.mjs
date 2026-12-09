@@ -45,7 +45,11 @@ import { persist as save } from "zustand/middleware";
 import { useStore as select } from "@sigo/state/react";
 import * as Query from "@tanstack/react-query";
 import { QueryClient as Client } from "@tanstack/react-query";
+import React, { useSyncExternalStore as subscribe } from "react";
 export const bad = [make, save, select(store), new Query.QueryClient(), new Client()];
+export const raw = [subscribe(sub, read), React["useSyncExternalStore"](sub, read)];
+const { useSyncExternalStore: extracted } = React;
+export const snapshot = extracted(sub, read);
 export const good = select(store, (state) => state.count);
 `,
     );
@@ -63,7 +67,7 @@ export const good = select(store, (state) => state.count);
     );
     expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 1, stderr: "" });
     const diagnostics = JSON.parse(result.stdout).diagnostics;
-    expect(diagnostics.filter(({ code }) => code === "sigo(state)")).toHaveLength(5);
+    expect(diagnostics.filter(({ code }) => code === "sigo(state)")).toHaveLength(8);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -98,7 +98,7 @@ function webBotTarget(
       readArchivePage: (botId, pageId) =>
         fetchDecryptedArchivePage(workbench, environmentId, botId, pageId, bridge),
     },
-    syncSnapshotKey: () => syncEnvironmentSnapshotKey(client),
+    syncSnapshotKey: () => syncEnvironmentSnapshotKey(client, workbench.service),
   };
 }
 

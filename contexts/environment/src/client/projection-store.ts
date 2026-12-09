@@ -201,12 +201,13 @@ export class EnvironmentProjectionStore {
     if (this.#retainers > 0) this.#start();
   }
 
-  signOut(): void {
+  signOut(refusal?: EnvironmentRefusal): void {
     this.#blocked = true;
     this.#stop();
     this.#publish({
       ...INITIAL_ENVIRONMENT_PROJECTION,
-      status: "disconnected",
+      status: refusal ? "refused" : "disconnected",
+      refusal,
       transportScope: "unauthorized",
       streamDisconnected: true,
     });

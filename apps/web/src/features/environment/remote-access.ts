@@ -4,7 +4,6 @@ import { HTTPError } from "ky";
 import { z } from "zod";
 
 import { AccountSessionExpired, GrantRefused } from "../account/account-api.ts";
-import { clearEnvironmentFilesSnapshots } from "../files/files-snapshot-idb.ts";
 import { devicePublicKey } from "./device-key.ts";
 import { proveDevice } from "./device-proof.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
@@ -105,6 +104,7 @@ export async function joinRemoteEnvironment(
       json: await proveDevice(client, "connect", key, signal),
       ...(signal && { signal }),
     });
+    signal?.throwIfAborted();
     clearWaitingApproval(remote);
     return undefined;
   } catch (error) {
@@ -132,14 +132,12 @@ export async function joinRemoteEnvironment(
     const { pending } = grantPendingSchema.parse(await response.json());
     const code = await deviceVerificationCode(pin, proof, handshake.nonce, sha256);
     const waiting = { code, expiresAt: pending.expiresAt };
+    signal?.throwIfAborted();
     saveWaitingApproval(remote, waiting);
     return waiting;
   } catch (error) {
     if (error instanceof HTTPError && error.response.status === 403) {
       const revoked = (await errorCode(error)) === "device_revoked";
-      if (revoked) {
-        void clearEnvironmentFilesSnapshots(client.target.environmentId);
-      }
       throw new RemoteAccessRefused(revoked ? "device_revoked" : "grant_rejected");
     }
     throw error;

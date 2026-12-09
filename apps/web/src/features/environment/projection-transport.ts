@@ -6,8 +6,7 @@ import type {
 import { ENVIRONMENT_STREAM_PATH, readEnvironmentStreamEvents } from "@sigo/environment/contract";
 import { HTTPError } from "ky";
 
-import { disposeFilesChannelClient } from "../files/files-channel-registry.ts";
-import { clearEnvironmentFilesSnapshots } from "../files/files-snapshot-idb.ts";
+import { clearWebEnvironment } from "../security/access-scopes.ts";
 import { getOrCreateDeviceKey } from "./device-key.ts";
 import { proveDevice } from "./device-proof.ts";
 import {
@@ -20,6 +19,7 @@ import {
   clearWaitingApproval,
   loadWaitingApproval,
   readApprovalStatus,
+  RemoteAccessRefused,
   remoteRefusal,
   type WaitingApproval,
 } from "./remote-access.ts";
@@ -154,10 +154,9 @@ export function webProjectionTransport(
       return { kind: "transport" };
     },
     pollApproval: (signal) => pollApproval(current(), signal),
-    onRefused() {
+    onRefused(reason) {
       const client = current();
-      disposeFilesChannelClient(client);
-      void clearEnvironmentFilesSnapshots(client.target.environmentId);
+      if (client.access) void clearWebEnvironment(client.access, new RemoteAccessRefused(reason));
     },
   };
 }

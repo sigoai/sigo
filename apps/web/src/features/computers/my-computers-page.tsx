@@ -134,7 +134,10 @@ function EnvironmentList({ service }: { service: URL }) {
 }
 
 export function MyComputersPage({ service, name }: { service: URL; name: string }) {
-  const environments = useSuspenseQuery(accountEnvironmentsQuery(service));
+  const environments = useSuspenseQuery({
+    ...accountEnvironmentsQuery(service),
+    refetchOnMount: "always",
+  });
   return (
     <div className="min-h-dvh bg-surface-ground font-sans text-body text-fg antialiased [&>header]:border-b-0">
       <AccountHeader service={service} name={name} />

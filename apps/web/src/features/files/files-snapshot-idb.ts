@@ -11,11 +11,11 @@ import {
 
 // Direct browser IndexedDB implementation of `FilesSnapshotCache` (ADR-0039, ADR-0012, SIGO-426):
 // stores ONLY directory structure, Git change marks/summary, expansion state, root metadata, and timestamps
-// in database `sigo-files-snapshots` v1 (object store `snapshots`). NEVER stores file contents.
+// in database `sigo-files-snapshots` v2 (object store `snapshots`). NEVER stores file contents.
 // Enforces 20-root LRU retention and at most 20,000 rows per root, and clears immediately on sign-out or revocation.
 
 export const FILES_SNAPSHOT_IDB_NAME = "sigo-files-snapshots";
-export const FILES_SNAPSHOT_IDB_VERSION = 1;
+export const FILES_SNAPSHOT_IDB_VERSION = 2;
 export const FILES_SNAPSHOT_IDB_STORE = "snapshots";
 
 const ENVIRONMENT_INDEX = "byEnvironment";
@@ -36,15 +36,27 @@ function keyQuery(value: string): IDBValidKey | IDBKeyRange {
 function openSnapshotDatabase(idb: IDBFactory, dbName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = idb.open(dbName, FILES_SNAPSHOT_IDB_VERSION);
-    request.onupgradeneeded = () => {
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error("Files snapshot upgrade is blocked by another window."));
+    };
+    request.onupgradeneeded = (event) => {
       const db = request.result;
+      // Version 1 has no Service owner. Discard records whose provenance cannot be verified.
+      if (event.oldVersion === 1) db.deleteObjectStore(FILES_SNAPSHOT_IDB_STORE);
       if (!db.objectStoreNames.contains(FILES_SNAPSHOT_IDB_STORE)) {
         const store = db.createObjectStore(FILES_SNAPSHOT_IDB_STORE, { keyPath: "rootKey" });
         store.createIndex(ENVIRONMENT_INDEX, "environmentId", { unique: false });
         store.createIndex(ACCESSED_AT_INDEX, "accessedAt", { unique: false });
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      if (blocked) db.close();
+      else resolve(db);
+    };
     request.addEventListener("error", () =>
       reject(request.error ?? new Error("Failed to open Files snapshot IndexedDB.")),
     );
@@ -270,7 +282,7 @@ let sharedCache: FilesSnapshotCache | undefined;
 let overrideCache: FilesSnapshotCache | undefined;
 const clearListeners = new Set<(environmentId: string | null) => void>();
 
-/** Shared browser/Desktop `FilesSnapshotCache` backed by IndexedDB `sigo-files-snapshots` v1. */
+/** Shared browser/Desktop `FilesSnapshotCache` backed by IndexedDB `sigo-files-snapshots` v2. */
 export function getBrowserFilesSnapshotCache(): FilesSnapshotCache {
   if (overrideCache) return overrideCache;
   sharedCache ??= createIndexedDbFilesSnapshotCache();

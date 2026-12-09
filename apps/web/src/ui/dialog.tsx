@@ -1,3 +1,4 @@
+import { useStore } from "@sigo/state/react";
 import { XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import * as React from "react";
@@ -35,11 +36,7 @@ const DIALOG_SIZE_CLASS: Record<DialogSize, string> = {
 // ==================== Modal Stack ====================
 
 const useModalStack = (): readonly string[] => {
-  return React.useSyncExternalStore(
-    modalStackStore.subscribe,
-    modalStackStore.getSnapshot,
-    modalStackStore.getServerSnapshot,
-  );
+  return useStore(modalStackStore.view, (stack) => stack);
 };
 
 // ==================== Dialog Root ====================

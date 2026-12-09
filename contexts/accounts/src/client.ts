@@ -91,6 +91,7 @@ export class ServiceDiscoveryUnavailable extends Error {
 export interface AccountApiOptions {
   /** Locally stored account session token, or undefined when signed out. */
   bearer(): string | undefined | Promise<string | undefined>;
+  onSessionExpired?(bearer: string): void;
   /** Browser page origin: requires the service to allow it when probing (omitted on app and desktop, which do not use CORS). */
   webOrigin?: string;
   /** Browser and desktop refuse to follow redirects (RN fetch does not support this option, so mobile omits it). */
@@ -161,10 +162,15 @@ export class AccountApi {
       headers: authorized(token),
       signal,
     });
-    if (response.status === 401) return null;
+    if (response.status === 401) {
+      this.#options.onSessionExpired?.(token);
+      return null;
+    }
     if (!response.ok)
       throw new AccountRequestError("Account service unavailable.", response.status);
-    return accountSessionSchema.parse(await response.json());
+    const session = accountSessionSchema.parse(await response.json());
+    if (!session) this.#options.onSessionExpired?.(token);
+    return session;
   }
 
   /** "My computers": account computer quota and linked environments (including online status and environment public key). */
@@ -281,7 +287,10 @@ export class AccountApi {
       ...init,
       headers: authorized(token, init.body !== undefined),
     });
-    if (response.status === 401) throw new AccountSessionExpired("Account session expired.");
+    if (response.status === 401) {
+      this.#options.onSessionExpired?.(token);
+      throw new AccountSessionExpired("Account session expired.");
+    }
     return response;
   }
 

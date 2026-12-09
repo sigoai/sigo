@@ -1,5 +1,5 @@
 import { useKeyedStore, useShallow, useStore } from "@sigo/state/react";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 
 import {
   EMPTY_INBOX_PROJECTION,
@@ -88,20 +88,23 @@ export function useEnvironmentTabLabels(
       return tabLabel(tab, terminals, zoomedTabId === tab.id);
     });
   });
-  return useSyncExternalStore(
-    (listener) => {
-      if (!store || !coreId || addresses.size === 0) return noop;
-      const stops = [...addresses].map((address) =>
-        store.terminals.subscribe(terminalStoreKey(coreId, address), listener),
-      );
-      const release = store.retain();
-      return () => {
-        for (const stop of stops) stop();
-        release();
-      };
+  return useStore(
+    {
+      subscribe(listener) {
+        if (!store || !coreId || addresses.size === 0) return noop;
+        const stops = [...addresses].map((address) =>
+          store.terminals.subscribe(terminalStoreKey(coreId, address), listener),
+        );
+        const release = store.retain();
+        return () => {
+          for (const stop of stops) stop();
+          release();
+        };
+      },
+      getState: () => select(undefined),
+      getInitialState: () => emptyLabels,
     },
-    () => select(undefined),
-    () => emptyLabels,
+    (state) => state,
   );
 }
 
@@ -112,22 +115,32 @@ export function useEnvironmentProjectionList(
   const views = stores.map((store) => (topology ? store?.topology : store?.view) ?? idleView);
   const select = useShallow(() => views.map((view) => view.getState()));
   const initial = useShallow(() => views.map((view) => view.getInitialState()));
-  return useSyncExternalStore(
-    (listener) => {
-      const unsubscribe = views.map((view) => view.subscribe(listener));
-      const release = stores.map((store) => store?.retain());
-      return () => {
-        unsubscribe.forEach((stop) => stop());
-        release.forEach((stop) => stop?.());
-      };
+  return useStore(
+    {
+      subscribe(listener) {
+        const unsubscribe = views.map((view) => view.subscribe(listener));
+        const release = stores.map((store) => store?.retain());
+        return () => {
+          unsubscribe.forEach((stop) => stop());
+          release.forEach((stop) => stop?.());
+        };
+      },
+      getState: () => select(undefined),
+      getInitialState: () => initial(undefined),
     },
-    () => select(undefined),
-    () => initial(undefined),
+    (state) => state,
   );
 }
 
 export function useAccountInbox<T>(store: AccountInboxStore<T>): readonly ComputerInbox<T>[] {
-  return useSyncExternalStore(store.subscribe, store.snapshot, store.initialSnapshot);
+  return useStore(
+    {
+      subscribe: store.subscribe,
+      getState: store.snapshot,
+      getInitialState: store.initialSnapshot,
+    },
+    (state) => state,
+  );
 }
 
 /** Retain the selected Environment Inbox projections and return snapshots in display order. */
@@ -138,16 +151,19 @@ export function useInboxProjections<T>(
     stores.map((store) => store?.getState() ?? EMPTY_INBOX_PROJECTION),
   );
   const initial = useShallow(() => stores.map(() => EMPTY_INBOX_PROJECTION));
-  return useSyncExternalStore(
-    (listener) => {
-      const unsubscribe = stores.map((store) => store?.subscribe(listener));
-      const release = stores.map((store) => store?.retain());
-      return () => {
-        unsubscribe.forEach((stop) => stop?.());
-        release.forEach((stop) => stop?.());
-      };
+  return useStore(
+    {
+      subscribe(listener) {
+        const unsubscribe = stores.map((store) => store?.subscribe(listener));
+        const release = stores.map((store) => store?.retain());
+        return () => {
+          unsubscribe.forEach((stop) => stop?.());
+          release.forEach((stop) => stop?.());
+        };
+      },
+      getState: () => select(undefined),
+      getInitialState: () => initial(undefined),
     },
-    () => select(undefined),
-    () => initial(undefined),
+    (state) => state,
   );
 }

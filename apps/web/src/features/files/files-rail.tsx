@@ -26,6 +26,7 @@ import {
   type DesktopWorkbench,
 } from "../desktop/desktop-workbench.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
+import { remoteFilesScope } from "../security/access-scopes.ts";
 import { useFocusedTerminal } from "../workbench/focused-terminal.ts";
 import { useShortcutHint } from "../workbench/shortcuts.ts";
 import { getTerminalPaneTarget } from "../workbench/terminal-pane-targets.ts";
@@ -254,7 +255,9 @@ export function FilesRail({
   useFilesDirectoryLoader({
     queryClient,
     environmentKey: targetEnvironmentKey,
-    enabled: open,
+    rootNamespace: envClient.access ? remoteFilesScope(envClient.access.scope) : targetEnvId,
+    enabled: open && !envClient.access?.signal.aborted,
+    accessSignal: envClient.access?.signal,
     client: channelClient,
     model,
     offline: isOffline,

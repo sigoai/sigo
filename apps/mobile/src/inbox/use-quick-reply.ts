@@ -1,3 +1,4 @@
+import { queryKeys } from "@sigo/state/react";
 import type {
   InboxRequest,
   QuickReplyInput,
@@ -35,7 +36,7 @@ export function useQuickReply(
 ) {
   const connection = relayConnectionFor(service, reference.environmentId);
   const preview = useQuery({
-    queryKey: ["inbox-preview", connection.id, request],
+    queryKey: queryKeys.environment(connection.id, "inbox-preview", request),
     queryFn: ({ signal }) => previewInboxRequest(connection, request, signal),
     enabled: online,
     retry: false,

@@ -7,6 +7,8 @@ import type { Dispatch, SetStateAction } from "react";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { relayRecordsOffer } from "../environment/relay-records.ts";
+import { RemoteAccessRefused } from "../environment/remote-access.ts";
+import { clearWebEnvironment } from "../security/access-scopes.ts";
 import { localPresentationAvailable } from "./local-vt/local-channel.ts";
 import { observeLocalVt } from "./local-vt/local-vt-link.ts";
 import { remoteMountPolicy } from "./local-vt/remote-mounts.ts";
@@ -185,6 +187,13 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
               policy: remoteMountPolicy(reference.environmentId),
               link: () => relayRecordsOffer(client),
               dropped: () => ports.onConnectionEnd(),
+              revoked() {
+                if (client.access)
+                  void clearWebEnvironment(
+                    client.access,
+                    new RemoteAccessRefused("device_revoked"),
+                  );
+              },
             }
           : undefined,
     });
@@ -233,6 +242,9 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
     viewer.localVt?.cellChanged();
   }
 
+  if (client.access?.signal.aborted) dispose();
+  else client.access?.signal.addEventListener("abort", dispose, { once: true });
+
   void observe(hostElement).catch((error: unknown) => {
     if (signal.aborted) return;
     // Renderer or cross-origin isolation unavailable: explain why instead of making it look like the Computer is offline.
@@ -246,22 +258,25 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
     endConnection();
   });
 
+  function dispose() {
+    client.access?.signal.removeEventListener("abort", dispose);
+    viewer.terminal?.cancelComposition();
+    viewer.terminal?.blur();
+    controller.abort();
+    ports.reportViewers([]);
+    ports.peek?.onOwnership(false);
+    if (connection.current === viewer) connection.current = null;
+    viewer.terminal?.dispose();
+    releaseRenderer?.();
+    if (!connection.current) hostElement?.replaceChildren();
+  }
+
   return {
     applyVisibility,
     applyCoreLost,
     applyFont,
     redraw: () => viewer.localVt?.redraw() ?? false,
     canRedraw: () => viewer.localVt?.canRedraw() ?? false,
-    dispose() {
-      viewer.terminal?.cancelComposition();
-      viewer.terminal?.blur();
-      controller.abort();
-      ports.reportViewers([]);
-      ports.peek?.onOwnership(false);
-      connection.current = null;
-      viewer.terminal?.dispose();
-      releaseRenderer?.();
-      hostElement.replaceChildren();
-    },
+    dispose,
   };
 }

@@ -111,7 +111,7 @@ export interface DesktopWorkbench {
     }): Promise<void>;
   };
   /** Invoked when the main-process Account state changes; returns an unsubscribe function. */
-  onAccountChange(listener: () => void): () => void;
+  onAccountChange(listener: (endedOrigin?: string) => void): () => void;
 }
 
 declare global {

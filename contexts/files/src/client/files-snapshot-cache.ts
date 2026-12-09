@@ -104,8 +104,8 @@ export const filesSnapshotDirSchema: z.ZodType<FilesSnapshotDir> = z.strictObjec
 
 export const filesRootSnapshotSchema: z.ZodType<FilesRootSnapshot> = z.strictObject({
   version: z.literal(FILES_SNAPSHOT_VERSION),
-  rootKey: z.string().min(1).max(512),
-  environmentId: z.string().min(1).max(256),
+  rootKey: z.string().min(1).max(2_048),
+  environmentId: z.string().min(1).max(1_536),
   terminalKey: z.string().min(1).max(512).optional(),
   root: filesRootInfoSchema,
   computerName: z.string().min(1).max(256).optional(),

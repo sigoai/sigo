@@ -10,10 +10,10 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { forgetRelayConnections } from "../environment/relay.ts";
 import { forgetGatewayInstallation } from "../push-credential.ts";
+import { authorizeMobileService, clearMobileService } from "../security/access-scopes.ts";
 import { accountApi, type ServiceProbe } from "./account-api.ts";
-import { deleteAccount, signIn, signInWithApple, signOut } from "./account-client.ts";
+import { deleteAccount, readBearer, signIn, signInWithApple, signOut } from "./account-client.ts";
 
 export type ServiceProblem = Extract<ServiceProbe, { ok: false }>;
 
@@ -48,11 +48,15 @@ export function useAccount(service: URL) {
     setSignInFailed(false);
     setAccountDeleted(false);
     try {
+      const previous = await readBearer(service);
       // On iOS, Apple uses the native authorization sheet (idToken); other providers use the system browser.
       const signedIn =
         provider === "apple" ? await signInWithApple(service) : await signIn(service, provider);
       setSignInFailed(!signedIn);
       if (signedIn) {
+        if (previous && previous !== (await readBearer(service)))
+          await clearMobileService(service.origin);
+        await authorizeMobileService(service.origin);
         await clearServiceAccountQueries(queryClient, service.origin);
         reload();
       }
@@ -66,21 +70,19 @@ export function useAccount(service: URL) {
   }
 
   const endSession = useEndAccountSession(service.origin, async () => {
-    try {
-      // A self-hosted sign-out also revokes the push credential on the official gateway (SIGO-83).
-      await forgetGatewayInstallation(service);
-      await signOut(service);
-    } finally {
-      forgetRelayConnections();
-    }
+    // A self-hosted sign-out also revokes the push credential on the official gateway (SIGO-83).
+    await forgetGatewayInstallation(service);
+    await signOut(service);
+    await clearMobileService(service.origin);
   });
 
   const removeAccount = useEndAccountSession(
     service.origin,
     async () => {
       await deleteAccount(service);
+      const cleanup = clearMobileService(service.origin);
       await forgetGatewayInstallation(service);
-      forgetRelayConnections();
+      await cleanup;
     },
     () => setAccountDeleted(true),
   );

@@ -127,7 +127,9 @@ export function createWorkbenchStores() {
     shortcutHandlers: Map<ShortcutId, Set<RegisteredShortcut>>;
     peekObservers: Map<string, () => void>;
   } = { epoch: {}, peekObservers: new Map(), shortcutHandlers: new Map() };
-  function reset() {
+  function reset(localEnvironmentId?: string) {
+    const registration = layoutInteractionStore.getState().filePane;
+    const filePane = registration?.environmentId === localEnvironmentId ? registration : undefined;
     attachments.epoch = {};
     attachments.redraw?.abort();
     attachments.redraw = undefined;
@@ -141,7 +143,10 @@ export function createWorkbenchStores() {
     scene.selection.reset();
     navigationStore.getState().focusRequest?.navigation?.resumeSource?.();
     navigationStore.setState(navigationStore.getInitialState(), true);
-    layoutInteractionStore.setState(layoutInteractionStore.getInitialState(), true);
+    layoutInteractionStore.setState(
+      { ...layoutInteractionStore.getInitialState(), filePane },
+      true,
+    );
     chromeStore.setState({
       peek: chromeStore.getInitialState().peek,
       palette: undefined,

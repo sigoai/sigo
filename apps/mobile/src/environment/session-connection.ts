@@ -1,5 +1,6 @@
 import { accessSessionKeeper } from "@sigo/access/client";
 
+import { clearMobileEnvironment } from "../security/access-scopes.ts";
 import type {
   DeviceSigner,
   EnvironmentConnection,
@@ -8,6 +9,7 @@ import type {
   RecordsTunnel,
   SessionLease,
 } from "./connection.ts";
+import { AccessRefused } from "./join.ts";
 
 // Environment connection with AccessSession: the session is issued in the (encrypted) response header by the environment, kept only in memory, and sent on every request.
 // Transport decides how bytes travel (Relay E2E encrypted tunnel, test stub); this layer manages only the session.
@@ -33,6 +35,7 @@ export interface SessionTransport {
 
 export interface SessionConnectionOptions {
   id: string;
+  access?: EnvironmentConnection["access"];
   transport: SessionTransport;
   device(): Promise<DeviceSigner | undefined>;
   /** Establish an AccessSession via this connection's post (`/api/connect` or grant redemption). */
@@ -46,11 +49,26 @@ export interface SessionConnectionOptions {
  */
 export function sessionConnection(options: SessionConnectionOptions): EnvironmentConnection {
   const { transport } = options;
-  const keeper = accessSessionKeeper<void>({ join: (signal) => options.join(post, signal) });
+  const access = options.access;
+  const keeper = accessSessionKeeper<void>({
+    join: (signal) => options.join(post, signalFor(signal)),
+  });
+  access?.signal.addEventListener("abort", () => keeper.accept(null), { once: true });
+
+  function signalFor(signal: AbortSignal) {
+    const active = access ? AbortSignal.any([signal, access.signal]) : signal;
+    active.throwIfAborted();
+    return active;
+  }
 
   function postWith(current: () => string | null): EnvironmentConnection["post"] {
     return async (path, body, signal, beforeSend) => {
-      const response = await transport.request(path, body, current(), signal, beforeSend);
+      const active = signalFor(signal);
+      const response = await transport.request(path, body, current(), active, beforeSend);
+      if (active.aborted) {
+        response.close();
+        active.throwIfAborted();
+      }
       keeper.accept(response.session);
       return {
         status: response.status,
@@ -63,7 +81,7 @@ export function sessionConnection(options: SessionConnectionOptions): Environmen
   function recordsWith(current: () => string | null) {
     if (!transport.openRecords) return undefined;
     return (proof: string, signal: AbortSignal) =>
-      transport.openRecords?.(proof, current(), signal) ??
+      transport.openRecords?.(proof, current(), signalFor(signal)) ??
       Promise.reject(new Error("Records tunnel is not supported."));
   }
 
@@ -82,12 +100,18 @@ export function sessionConnection(options: SessionConnectionOptions): Environmen
   const openRecords = recordsWith(keeper.current);
   return {
     id: options.id,
+    access,
     post,
     ...(openRecords && { openRecords }),
     device: () => options.device(),
     lease,
     async join(signal, stale) {
-      await keeper.join(signal, stale);
+      try {
+        await keeper.join(signalFor(signal), stale);
+      } catch (error) {
+        if (access && error instanceof AccessRefused) void clearMobileEnvironment(access, error);
+        throw error;
+      }
     },
   };
 }

@@ -58,6 +58,7 @@ function useCarouselNavigation(api: CarouselApi) {
     [api],
   );
 
+  // oxlint-disable-next-line sigo/state -- Embla owns the selected snap and emits its own navigation events.
   const navigationSnapshot = React.useSyncExternalStore(
     subscribe,
     () => getCarouselNavigationSnapshot(api),

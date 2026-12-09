@@ -206,6 +206,7 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
 
     const onPinned = vi.fn();
     const binaryResult = await pinFileTargetAsPane({
+      environmentKey: "local:env",
       workspaceTarget,
       target: {
         environmentId: "env-1",
@@ -226,6 +227,7 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
     expect(onPinned).not.toHaveBeenCalled();
 
     const textResult = await pinFileTargetAsPane({
+      environmentKey: "local:env",
       workspaceTarget,
       target: {
         environmentId: "env-1",

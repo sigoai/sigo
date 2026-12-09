@@ -13,6 +13,7 @@ const SAVE_DEBOUNCE_MS = 50;
 export interface UseFilesOfflineSnapshotOptions {
   /** Whether the Files rail is currently open. */
   readonly enabled: boolean;
+  readonly accessSignal?: AbortSignal | undefined;
   /** Whether the target Computer or Files channel is currently offline. */
   readonly offline: boolean;
   /** Target Environment ID (used for snapshot lookup and isolation). */
@@ -68,7 +69,7 @@ function buildPersistSignature(model: FilesTreeModel, rootKey: string): string |
 export function useFilesOfflineSnapshot(
   options: UseFilesOfflineSnapshotOptions,
 ): UseFilesOfflineSnapshotResult {
-  const { enabled, offline, environmentId, terminalKey, model, cache, now } = options;
+  const { enabled, accessSignal, offline, environmentId, terminalKey, model, cache, now } = options;
   const snapshot = useFilesTreeState(
     model,
     useShallow((state: FilesTreeStoreState) => ({
@@ -118,6 +119,7 @@ export function useFilesOfflineSnapshot(
         pendingSaveTimerRef.current = undefined;
       }
       pendingSaveFnRef.current = null;
+      if (accessSignal?.aborted) return;
       const timestamp = nowRef.current ? nowRef.current() : Date.now();
       const built = model.exportRootSnapshot(activeRootKey, {
         environmentId,
@@ -140,6 +142,7 @@ export function useFilesOfflineSnapshot(
     pendingSaveTimerRef.current = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
   }, [
     enabled,
+    accessSignal,
     cache,
     offline,
     hasActiveRootForEnv,
@@ -190,7 +193,7 @@ export function useFilesOfflineSnapshot(
       let cancelled = false;
       if (knownSavedAt !== undefined) {
         queueMicrotask(() => {
-          if (!cancelled) setSavedAt(knownSavedAt);
+          if (!cancelled && !accessSignal?.aborted) setSavedAt(knownSavedAt);
         });
         return () => {
           cancelled = true;
@@ -200,13 +203,13 @@ export function useFilesOfflineSnapshot(
       void cache
         .loadLatestForEnvironment(environmentId, terminalKey)
         .then((loaded) => {
-          if (cancelled) return;
+          if (cancelled || accessSignal?.aborted) return;
           const ts = loaded?.savedAt ?? (nowRef.current ? nowRef.current() : Date.now());
           savedAtByEnvRef.current.set(environmentId, ts);
           setSavedAt(ts);
         })
         .catch(() => {
-          if (cancelled) return;
+          if (cancelled || accessSignal?.aborted) return;
           const ts = nowRef.current ? nowRef.current() : Date.now();
           setSavedAt(ts);
         });
@@ -220,7 +223,7 @@ export function useFilesOfflineSnapshot(
     void cache
       .loadLatestForEnvironment(environmentId, terminalKey)
       .then((loaded) => {
-        if (cancelled) return;
+        if (cancelled || accessSignal?.aborted) return;
         setSettledHydrateKey(activeHydrateKey);
         if (loaded) {
           savedAtByEnvRef.current.set(environmentId, loaded.savedAt);
@@ -232,7 +235,7 @@ export function useFilesOfflineSnapshot(
         }
       })
       .catch(() => {
-        if (cancelled) return;
+        if (cancelled || accessSignal?.aborted) return;
         setSettledHydrateKey(activeHydrateKey);
         setSavedAt(null);
       });
@@ -240,7 +243,17 @@ export function useFilesOfflineSnapshot(
     return () => {
       cancelled = true;
     };
-  }, [enabled, offline, cache, environmentId, hasLoadedInMemory, hydrateKey, terminalKey, model]);
+  }, [
+    enabled,
+    accessSignal,
+    offline,
+    cache,
+    environmentId,
+    hasLoadedInMemory,
+    hydrateKey,
+    terminalKey,
+    model,
+  ]);
 
   // Reset cached savedAt when the active environment's tree is cleared (e.g., on sign-out or device revocation).
   const displayedSavedAt = hasActiveRootForEnv || hydrating ? savedAt : offline ? null : savedAt;

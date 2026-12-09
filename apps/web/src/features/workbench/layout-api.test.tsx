@@ -32,7 +32,8 @@ import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stor
 
 const requests = vi.hoisted(() => [] as { coreId: unknown }[]);
 
-vi.mock("../environment/environment-api.ts", () => ({
+vi.mock("../environment/environment-api.ts", async (original) => ({
+  ...(await original<typeof import("../environment/environment-api.ts")>()),
   workbenchProof: async (client: { api: unknown }) => ({
     proof: {},
     lease: { client, api: client.api, session: undefined },
@@ -528,8 +529,12 @@ test("useLayoutLiveBatch 多 core 复用单条 /api/layout/watch 流并按 coreI
 
   await waitFor(() => expect(result.current).toEqual({ liveA: true, liveB: true }));
   expect(payloads).toEqual([{ coreIds: ["core-a", "core-b"] }]);
-  expect(queryClient.getQueryData(["layout", "env-batch", "core-a"])).toMatchObject({ version: 2 });
-  expect(queryClient.getQueryData(["layout", "env-batch", "core-b"])).toMatchObject({ version: 5 });
+  expect(
+    queryClient.getQueryData(["environment", "local:env-batch", "layout", "core-a"]),
+  ).toMatchObject({ version: 2 });
+  expect(
+    queryClient.getQueryData(["environment", "local:env-batch", "layout", "core-b"]),
+  ).toMatchObject({ version: 5 });
   unmount();
 });
 
@@ -664,7 +669,7 @@ test("move-pane presents an isolated prediction before the authoritative respons
       onBeforePredict: () => {
         const cached = queryClient.getQueryData<{
           value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-        }>(["layout", "env-predict-ok", "core-1"]);
+        }>(["environment", "local:env-predict-ok", "layout", "core-1"]);
         beforePredictChildIds.push(rowChildIds(cached ?? {}));
       },
     });
@@ -675,7 +680,7 @@ test("move-pane presents an isolated prediction before the authoritative respons
   const cachedImmediate = queryClient.getQueryData<{
     version?: number;
     value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-  }>(["layout", "env-predict-ok", "core-1"]);
+  }>(["environment", "local:env-predict-ok", "layout", "core-1"]);
   expect(cachedImmediate?.version).toBe(1);
   expect(rowChildIds(cachedImmediate ?? {})).toEqual(["p-a", "p-b"]);
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]));
@@ -704,7 +709,11 @@ test("watch event overwrites predicted move-pane layout and subsequent error rol
   let pushEvent!: (line: string) => void;
 
   const target = {
-    target: { via: "relay", environmentId: "env-watch-race" },
+    target: {
+      via: "relay",
+      service: new URL("https://layout.test"),
+      environmentId: "env-watch-race",
+    },
     api: {
       post: (path: string) => {
         if (path === "/api/layout/watch") {
@@ -882,7 +891,7 @@ test("move-pane rolls back to authoritative snapshot and signals obsolete when s
       onBeforeRollback: (reason) => {
         const cached = queryClient.getQueryData<{
           value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-        }>(["layout", "env-move-obsolete", "core-1"]);
+        }>(["environment", "local:env-move-obsolete", "layout", "core-1"]);
         rollbackEvents.push({ reason, cachedOrder: rowChildIds(cached ?? {}) });
       },
     });
@@ -907,7 +916,11 @@ test("move-pane HTTP 400 rolls back, marks computer unsupported for the session,
   let responseBody: Record<string, string> = { error: "unsupported_intent" };
 
   const target = {
-    target: { via: "relay", environmentId: "env-legacy-400" },
+    target: {
+      via: "relay",
+      service: new URL("https://layout.test"),
+      environmentId: "env-legacy-400",
+    },
     api: {
       post: (path: string) => {
         if (path !== "/api/layout/edit") return { json: async () => initial };
@@ -1136,7 +1149,7 @@ test("non-move-pane intents do not apply speculative predictions while in flight
   const cachedPending = queryClient.getQueryData<{
     version?: number;
     value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-  }>(["layout", "env-other-intent", "core-1"]);
+  }>(["environment", "local:env-other-intent", "layout", "core-1"]);
   expect(cachedPending?.version).toBe(1);
   expect(rowChildIds(cachedPending ?? {})).toEqual(["p-a", "p-b"]);
 
@@ -1205,7 +1218,7 @@ test("move-pane drop and rollback trigger CanvasStage.transitionPanes with pre-c
     ) => {
       const cached = queryClient.getQueryData<{
         value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-      }>(["layout", "env-flip-wire", "core-1"]);
+      }>(["environment", "local:env-flip-wire", "layout", "core-1"]);
       transitionCalls.push({
         tab,
         fromRects,
@@ -1363,14 +1376,16 @@ test("fallback poll at base version during in-flight move-pane prediction does n
   // Simulate a 5s fallback poll returning the stale pre-edit base snapshot (version 1) while move-pane is still in flight.
   await act(async () => {
     await queryClient.refetchQueries(
-      { queryKey: ["layout", "env-poll-race", "core-1"] },
+      { queryKey: ["environment", "local:env-poll-race", "layout", "core-1"] },
       { throwOnError: true },
     );
   });
   expect(readCount).toBe(2);
   expect(result.current.layout.error).toBeNull();
   expect(
-    rowChildIds(queryClient.getQueryData(["layout", "env-poll-race", "core-1"]) ?? {}),
+    rowChildIds(
+      queryClient.getQueryData(["environment", "local:env-poll-race", "layout", "core-1"]) ?? {},
+    ),
   ).toEqual(["p-a", "p-b"]);
   expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]);
 
@@ -1395,7 +1410,11 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
   let pushEvent!: (line: string) => void;
 
   const target = {
-    target: { via: "relay", environmentId: "env-watch-flip-rollback" },
+    target: {
+      via: "relay",
+      service: new URL("https://layout.test"),
+      environmentId: "env-watch-flip-rollback",
+    },
     api: {
       post: (path: string) => {
         if (path === "/api/layout/watch") {
@@ -1445,7 +1464,12 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
       onBeforeRollback: (reason, rollbackRoot) => {
         const cached = queryClient.getQueryData<{
           value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-        }>(["layout", "env-watch-flip-rollback", "core-1"]);
+        }>([
+          "environment",
+          "browser:https://layout.test:env-watch-flip-rollback",
+          "layout",
+          "core-1",
+        ]);
         rollbackCalls.push({
           reason,
           cachedBefore: rowChildIds(cached ?? {}),
@@ -1497,7 +1521,11 @@ test("watch event matching our own in-flight prediction settles without triggeri
   let pushEvent!: (line: string) => void;
 
   const target = {
-    target: { via: "relay", environmentId: "env-watch-match" },
+    target: {
+      via: "relay",
+      service: new URL("https://layout.test"),
+      environmentId: "env-watch-match",
+    },
     api: {
       post: (path: string) => {
         if (path === "/api/layout/watch") {

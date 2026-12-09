@@ -14,6 +14,7 @@ import {
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 
+import { webAccess } from "../security/access-scopes.ts";
 import { environmentKey, type EnvironmentClient } from "./environment-api.ts";
 import {
   startLocalStreamCoordinator,
@@ -21,6 +22,7 @@ import {
   type SharedLocalProjectionState,
 } from "./local-stream-leader.ts";
 import { webProjectionTransport } from "./projection-transport.ts";
+import { remoteRefusal } from "./remote-access.ts";
 
 export type {
   EnvironmentProjectionStatus,
@@ -49,8 +51,12 @@ export function getEnvironmentProjectionStore(
   const key = environmentKey(client.target);
   const existing = stores.get(key);
   if (existing) {
-    existing.client = client;
-    return existing.store;
+    if (!existing.client.access?.signal.aborted || client.access?.signal.aborted) {
+      existing.client = client;
+      return existing.store;
+    }
+    existing.stop();
+    existing.store.dispose();
   }
   const store = createEnvironmentProjectionStore({
     transport: webProjectionTransport(client.target.via, () => stores.get(key)?.client ?? client),
@@ -62,7 +68,14 @@ export function getEnvironmentProjectionStore(
     retention: { graceMs: RELEASE_MS },
   });
   stores.set(key, { store, client, stop: store.view.subscribe(updateRenewing) });
-  if (signedOut.has(key)) store.signOut();
+  if (signedOut.has(key) || client.access?.signal.aborted)
+    store.signOut(remoteRefusal(client.access?.signal.reason));
+  if (client.access && !client.access.signal.aborted) {
+    webAccess.track(client.access, () => {
+      if (store.getSnapshot().status !== "refused")
+        store.signOut(remoteRefusal(client.access?.signal.reason));
+    });
+  }
   return store;
 }
 
@@ -122,7 +135,7 @@ function coordinatorFor(client: EnvironmentClient): StreamCoordinatorPort {
 }
 
 export function isEnvironmentSignedOut(client: EnvironmentClient): boolean {
-  return signedOut.has(environmentKey(client.target));
+  return signedOut.has(environmentKey(client.target)) || (client.access?.signal.aborted ?? false);
 }
 
 export function peekEnvironmentProjectionStore(

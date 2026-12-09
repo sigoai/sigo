@@ -256,9 +256,10 @@ async function start() {
     onServiceChange: () => {
       assets = undefined;
     },
-    onChange: () => {
+    onChange: (endedOrigin) => {
       loginItem.followAccount(account.signedIn);
-      if (!switchingService) window?.view.webContents.send(accountChannels.changed);
+      if (!switchingService || endedOrigin)
+        window?.view.webContents.send(accountChannels.changed, endedOrigin);
       void refreshTray();
     },
   });

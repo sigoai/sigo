@@ -6,7 +6,7 @@ import {
   deviceReviewQueryOptions,
   resetServiceAccountQueries,
 } from "@sigo/accounts/headless";
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { isCancelledError, useQuery, type QueryClient } from "@tanstack/react-query";
 import { redirect, type ParsedLocation } from "@tanstack/react-router";
 import { z } from "zod";
 
@@ -162,7 +162,13 @@ export async function requireAccount({
       ? redirect({ href: back, replace: true })
       : redirect({ to: "/", search: {}, replace: true });
   }
-  if (!(await queryClient.ensureQueryData(session))) throw toSignIn(location);
+  try {
+    if (await queryClient.ensureQueryData(session)) return;
+  } catch (error) {
+    if (!isCancelledError(error) || queryClient.getQueryData(session.queryKey) !== null)
+      throw error;
+  }
+  throw toSignIn(location);
 }
 
 function toSignIn(location: ParsedLocation) {

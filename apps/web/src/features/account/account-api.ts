@@ -17,7 +17,7 @@ import {
 } from "@sigo/accounts/contract";
 import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
 
-import { clearAllFilesSnapshots } from "../files/files-snapshot-idb.ts";
+import { authorizeWebService, clearWebService } from "../security/access-scopes.ts";
 import { pageOrigin } from "./page-location.ts";
 
 export {
@@ -68,12 +68,13 @@ function api(service: URL) {
 
 /** Drop the local token and rethrow when the session has expired; rethrow other errors as-is. */
 async function withSession<T>(service: URL, run: (api: AccountApi) => Promise<T>): Promise<T> {
+  const bearer = loadToken(service);
   try {
     return await run(api(service));
   } catch (error) {
-    if (error instanceof AccountSessionExpired) {
+    if (error instanceof AccountSessionExpired && bearer && loadToken(service) === bearer) {
       saveToken(service, undefined);
-      void clearAllFilesSnapshots();
+      void clearWebService(service.origin);
     }
     throw error;
   }
@@ -139,7 +140,11 @@ export function redeemHandoff(service: URL, handoff: WebHandoff): Promise<boolea
   if (!result) {
     result = (async () => {
       const token = await api(service).redeemWebHandoff(handoff.token);
-      if (token) saveToken(service, token);
+      if (token) {
+        if (loadToken(service)) await clearWebService(service.origin);
+        await authorizeWebService(service.origin);
+        saveToken(service, token);
+      }
       return !token;
     })();
     handoffResults.set(handoff.token, result);
@@ -152,15 +157,19 @@ export async function readAccountSession(
   service: URL,
   signal?: AbortSignal,
 ): Promise<AccountSession> {
+  const bearer = loadToken(service);
   const account: AccountSession = await api(service).readSession(signal);
-  if (!account) saveToken(service, undefined);
+  if (!account && bearer && loadToken(service) === bearer) {
+    saveToken(service, undefined);
+    void clearWebService(service.origin);
+  }
   return account;
 }
 
 export async function signOut(service: URL): Promise<void> {
   await api(service).signOut();
   saveToken(service, undefined);
-  await clearAllFilesSnapshots();
+  await clearWebService(service.origin);
 }
 
 /** Account computer quota and linked environments ("My computers"). */
@@ -213,7 +222,7 @@ export function decideDevice(
 export async function deleteAccount(service: URL): Promise<void> {
   await withSession(service, (account) => account.deleteAccount());
   saveToken(service, undefined);
-  await clearAllFilesSnapshots();
+  await clearWebService(service.origin);
 }
 
 /** "Add phone": issue a one-time sign-in handoff credential (5 min) using this page's account session for the QR code. */

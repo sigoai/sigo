@@ -4,6 +4,7 @@ import {
   DEFAULT_APPROVAL_POLL_MS,
   type EnvironmentProjectionStore,
   type EnvironmentProjectionStoreState,
+  type EnvironmentRefusal,
   type ProjectionFailure,
 } from "@sigo/environment/client";
 import type {
@@ -13,6 +14,7 @@ import type {
 } from "@sigo/environment/contract";
 
 import { readApprovalStatus, subscribeEnvironment } from "../environment-api.ts";
+import { clearMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
 import { AccessRefused, ApprovalPending, type WaitingApproval } from "./join.ts";
 import type { ComputerRefusal } from "./open-computer.ts";
@@ -47,6 +49,14 @@ export interface EnvironmentProjectionStoreOptions {
   retryMinMs?: number;
   retryMaxMs?: number;
   probeTimeoutMs?: number;
+}
+
+class ProjectionScopeRefused extends Error {
+  readonly reason: EnvironmentRefusal;
+  constructor(reason: EnvironmentRefusal) {
+    super(reason);
+    this.reason = reason;
+  }
 }
 
 function classify(error: unknown): ProjectionFailure {
@@ -111,6 +121,10 @@ export function createMobileProjectionStore(
         }
       },
       probeAccess: (signal) => connection.join(signal),
+      onRefused: (reason) => {
+        if (connection.access)
+          void clearMobileEnvironment(connection.access, new ProjectionScopeRefused(reason));
+      },
     },
     retention: { preserveSnapshot: true },
     retry: {
@@ -122,23 +136,38 @@ export function createMobileProjectionStore(
   });
 }
 
-const stores = new Map<string, EnvironmentProjectionStore>();
+const stores = new Map<
+  string,
+  { connection: EnvironmentConnection; store: EnvironmentProjectionStore }
+>();
 
 /** Share a single projection store per connection identity (service + environment ID), reusing one stream across Spaces and terminal views. */
 export function getEnvironmentProjectionStore(
   connection: EnvironmentConnection,
 ): EnvironmentProjectionStore {
-  let store = stores.get(connection.id);
-  if (!store) {
-    store = createMobileProjectionStore(connection);
-    stores.set(connection.id, store);
-  }
+  const current = stores.get(connection.id);
+  if (current?.connection === connection) return current.store;
+  current?.store.dispose();
+  const store = createMobileProjectionStore(connection);
+  stores.set(connection.id, { connection, store });
+  const access = connection.access;
+  if (access)
+    mobileAccess.track(access, () => {
+      const failure: unknown = access.signal.reason;
+      if (store.getSnapshot().status !== "refused") {
+        store.signOut(
+          failure instanceof AccessRefused || failure instanceof ProjectionScopeRefused
+            ? failure.reason
+            : undefined,
+        );
+      }
+    });
   return store;
 }
 
 /** Sign-out or unit test cleanup: dispose all shared projection stores and abort streams. */
 export function resetEnvironmentProjectionStores(): void {
-  for (const store of stores.values()) {
+  for (const { store } of stores.values()) {
     store.dispose();
   }
   stores.clear();

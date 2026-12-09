@@ -36,17 +36,7 @@ export function useFilesChannelState<T>(
 ): T {
   return useStore<FilesChannelState, T>(
     client?.store ?? {
-      subscribe: client
-        ? (listener) => {
-            let previous = client.getState();
-            return client.subscribe(() => {
-              const next = client.getState();
-              const old = previous;
-              previous = next;
-              listener(next, old);
-            });
-          }
-        : subscribeIdleChannel,
+      subscribe: client ? (listener) => client.subscribe(listener) : subscribeIdleChannel,
       getState: client ? () => client.getState() : readIdleChannel,
       getInitialState: readIdleChannel,
     },

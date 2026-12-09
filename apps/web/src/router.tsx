@@ -1,3 +1,5 @@
+import { desktopAccountSchema } from "@sigo/accounts/contract";
+import { accountQueryKeys, hostAccountQueryOptions } from "@sigo/accounts/headless";
 import { isRelayId } from "@sigo/relay/contract";
 import { createSigoQueryClient } from "@sigo/state/react";
 import type { QueryClient } from "@tanstack/react-query";
@@ -5,7 +7,14 @@ import { createRouter, type RouterHistory } from "@tanstack/react-router";
 
 import type { AccountNotice } from "./features/account/account-session.ts";
 import { readDesktopBridge, type DesktopWorkbench } from "./features/desktop/desktop-workbench.ts";
+import { readDesktopService } from "./features/desktop/host-relay-account.ts";
 import { readLocalEnvironmentMark } from "./features/environment/local-session.ts";
+import {
+  authorizeWebService,
+  bindWebAccessQueries,
+  clearWebService,
+  restoreWebAccessFences,
+} from "./features/security/access-scopes.ts";
 import { RouteError, RouteNotFound, RoutePending } from "./route-states.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
@@ -59,7 +68,37 @@ export function detectRouterContext(queryClient: QueryClient): RouterContext {
 
 /** TanStack Start router entrypoint: creates `QueryClient` on startup, detects both dimensions, and invokes the router factory. */
 export function getRouter() {
-  return createAppRouter(detectRouterContext(createSigoQueryClient()));
+  const queryClient = createSigoQueryClient();
+  const context = detectRouterContext(queryClient);
+  const desktop = context.host;
+  if (typeof window !== "undefined") {
+    bindWebAccessQueries(queryClient);
+    restoreWebAccessFences();
+  }
+  if (desktop) {
+    let revision = 0;
+    desktop.onAccountChange((endedOrigin) => {
+      const version = ++revision;
+      const erased = endedOrigin ? clearWebService(endedOrigin) : Promise.resolve();
+      void desktop
+        .account()
+        .then(async (raw) => {
+          await erased;
+          if (version !== revision) return;
+          const account = desktopAccountSchema.parse(raw);
+          const service = readDesktopService(desktop);
+          if (account.kind === "signed_in" && service) await authorizeWebService(service.origin);
+          if (version !== revision) return;
+          queryClient.setQueryData(hostAccountQueryOptions().queryKey, account);
+          if (service)
+            void queryClient.invalidateQueries({
+              queryKey: accountQueryKeys.scope(service.origin),
+            });
+        })
+        .catch(() => undefined);
+    });
+  }
+  return createAppRouter(context);
 }
 
 declare module "@tanstack/react-router" {

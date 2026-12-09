@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { probeEnvironmentProjection } from "../environment/environment-projection.ts";
+import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
+import { guardFilesCache } from "../security/files-snapshot-scope.ts";
 import {
   getBrowserFilesSnapshotCache,
   subscribeFilesSnapshotsCleared,
@@ -41,6 +43,9 @@ export function useFilesOfflineCoordination(
   const { open, computerOffline, environmentId, terminalKey, envClient, channelClient, model } =
     options;
   const queryClient = useQueryClient();
+  const access = envClient.access;
+  const snapshotScope = access ? remoteFilesScope(access.scope) : environmentId;
+  const cache = getBrowserFilesSnapshotCache();
 
   const channelStatus = useFilesChannelState(channelClient, (state) => state.status);
   const channelOffline = channelStatus === "reconnecting" || channelStatus === "closed";
@@ -76,21 +81,27 @@ export function useFilesOfflineCoordination(
 
   // Clear in-memory tree immediately whenever snapshots are cleared by sign-out or device revocation.
   useEffect(() => {
+    if (access)
+      return webAccess.track(access, () => {
+        model.clearEnvironment(snapshotScope);
+        setOfflineBlockedFile(null);
+      });
     return subscribeFilesSnapshotsCleared((clearedEnvId) => {
       if (clearedEnvId === null || clearedEnvId === environmentId) {
         model.clearEnvironment(environmentId);
         setOfflineBlockedFile(null);
       }
     });
-  }, [environmentId, model]);
+  }, [access, snapshotScope, environmentId, model]);
 
   const { savedAt } = useFilesOfflineSnapshot({
-    enabled: open,
+    enabled: open && !access?.signal.aborted,
     offline: isOffline,
-    environmentId,
+    environmentId: snapshotScope,
+    accessSignal: access?.signal,
     terminalKey,
     model,
-    cache: getBrowserFilesSnapshotCache(),
+    cache: access ? guardFilesCache(cache, access) : cache,
   });
 
   // Update the relative age display ("Showing files from N min ago") periodically while offline.

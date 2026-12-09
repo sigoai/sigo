@@ -1,14 +1,12 @@
 import { useStore } from "@sigo/state/react";
 import { useMemo } from "react";
 
-import { forgetRelayConnections } from "../environment/relay.ts";
 import { serviceChoiceStore } from "../storage/preferences-storage.ts";
 import { loadServiceChoice, saveServiceChoice } from "./service-choice.ts";
 
 function chooseService(next: URL): boolean {
   try {
     saveServiceChoice(next);
-    forgetRelayConnections();
     return true;
   } catch {
     return false;

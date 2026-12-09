@@ -5,9 +5,16 @@ import { shallow } from "zustand/vanilla/shallow";
 import type { KeyedStore } from "./index.ts";
 
 export { createSigoQueryClient } from "./query-client.ts";
-export { createQueryScopeRegistry, queryKeys, type QueryScopeRegistry } from "./query-scope.ts";
+export {
+  clearAccessQueries,
+  createQueryScopeRegistry,
+  queryKeys,
+  type QueryScopeRegistry,
+} from "./query-scope.ts";
 
-type ReadStore<T> = Pick<StoreApi<T>, "getState" | "getInitialState" | "subscribe">;
+type ReadStore<T> = Pick<StoreApi<T>, "getState" | "getInitialState"> & {
+  subscribe: (listener: () => void) => () => void;
+};
 const unsubscribe = () => undefined;
 
 export function useStore<T, S>(store: ReadStore<T>, selector: (state: T) => S): S {
@@ -47,3 +54,10 @@ export function useKeyedStore<K, T, S>(
   }, [store, key, selector, enabled]);
   return useSyncExternalStore(subscribe, read, read);
 }
+export {
+  createAccessScopeCoordinator,
+  remoteAccessStorageKey,
+  remoteAccessStoragePrefix,
+  type AccessScopeCleanup,
+  type RemoteAccessScope,
+} from "./access-scope.ts";

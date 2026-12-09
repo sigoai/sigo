@@ -327,6 +327,7 @@ export class LocalVtStream {
       // Revocation terminates the entire channel immediately and clears the screen (ADR-0028).
       this.#clearScreen();
       ports.setStatus("closed");
+      ports.remote.revoked?.();
       ports.viewer.disconnect();
       return;
     }

@@ -5,10 +5,17 @@ import { vi } from "vitest";
 
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
+    getAllKeysSync: () => Object.keys(localStorage),
     getItemSync: (key: string) => localStorage.getItem(key),
     setItemSync: (key: string, value: string) => localStorage.setItem(key, value),
     removeItemSync: (key: string) => localStorage.removeItem(key),
   },
+}));
+
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async (key: string) => localStorage.getItem(key),
+  setItemAsync: async (key: string, value: string) => localStorage.setItem(key, value),
+  deleteItemAsync: async (key: string) => localStorage.removeItem(key),
 }));
 
 // Icon host acts as a placeholder node in tests; real @expo/vector-icons imports unmocked RN modules.

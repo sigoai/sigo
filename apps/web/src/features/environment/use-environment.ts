@@ -11,16 +11,19 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { HTTPError } from "ky";
 
 import { disposeFilesChannelClient } from "../files/files-channel-registry.ts";
 import { clearEnvironmentFilesSnapshots } from "../files/files-snapshot-idb.ts";
+import { clearWebEnvironment } from "../security/access-scopes.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { getOrCreateDeviceKey } from "./device-key.ts";
 import { proveDevice } from "./device-proof.ts";
 import {
   environmentKey,
   joinSession,
+  reconnectRemoteEnvironment,
   leaseSession,
   type EnvironmentClient,
   type EnvironmentLease,
@@ -277,6 +280,7 @@ export function environmentQuery(
   }
   return queryOptions({
     queryKey: environmentViewKey(identity, view),
+    ...(fresh && { staleTime: 0 }),
     retry: false,
     queryFn: ({ signal }) => read(signal),
   });
@@ -285,27 +289,32 @@ export function environmentQuery(
 /** Reconnect and disconnect actions for this computer: mutation state belongs to the initiating page and resets when switching computers. */
 export function useEnvironmentActions(view: "terminals" | "devices") {
   const client = useQueryClient();
+  const router = useRouter();
   const { client: computer } = useWorkbench();
   const identity = environmentKey(computer.target);
   const queryKey = environmentViewKey(identity, view);
   const authorize = useMutation({
-    mutationFn: async () => {
-      await joinSession(computer);
-    },
-    onSuccess: async () => {
-      clearEnvironmentSignedOut(computer);
+    mutationFn: () => reconnectRemoteEnvironment(computer),
+    onSuccess: async (authorized) => {
+      clearEnvironmentSignedOut(authorized);
+      await router.invalidate();
       client.removeQueries({ queryKey: environmentViewKey(identity, "terminals") });
-      await reconnectEnvironmentProjection(computer, { force: true });
+      await reconnectEnvironmentProjection(authorized, { force: true });
       await client.invalidateQueries({ queryKey });
     },
   });
   const logout = useMutation({
     mutationFn: async () => {
-      markEnvironmentSignedOut(computer);
-      disposeFilesChannelClient(computer);
-      await clearEnvironmentFilesSnapshots(computer.target.environmentId);
-      await computer.api.post("/api/logout");
-      if (computer.target.via === "relay") clearWaitingApproval(computer.target);
+      try {
+        await computer.api.post("/api/logout");
+      } finally {
+        markEnvironmentSignedOut(computer);
+        if (computer.access) await clearWebEnvironment(computer.access);
+        else {
+          disposeFilesChannelClient(computer);
+          await clearEnvironmentFilesSnapshots(computer.target.environmentId);
+        }
+      }
     },
     onSuccess: async () => {
       const keys = (["terminals", "devices"] as const).map((each) =>

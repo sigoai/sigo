@@ -1,5 +1,7 @@
 import { notifyManager, type QueryClient } from "@tanstack/react-query";
 
+import type { AccessScopeCleanup, RemoteAccessScope } from "./access-scope.ts";
+
 type ServiceScope = readonly ["service", string];
 type EnvironmentScope = readonly ["environment", string];
 type QueryScope = ServiceScope | EnvironmentScope | readonly ["host"];
@@ -92,4 +94,50 @@ export function createQueryScopeRegistry(client: QueryClient): QueryScopeRegistr
       if (failures.length > 0) throw new AggregateError(failures, "Could not clear query scope.");
     },
   };
+}
+
+export function clearAccessQueries(
+  client: QueryClient,
+  scope: AccessScopeCleanup,
+  affected: readonly RemoteAccessScope[],
+  options: {
+    readonly prefix: string;
+    readonly separator: ":" | "|";
+    resetEnvironment(key: string): void;
+  },
+): void {
+  const { prefix, separator } = options;
+  const environments = new Set(affected.map(({ environmentId }) => prefix + environmentId));
+  if (scope.kind === "environment") environments.add(prefix + scope.environmentId);
+  const matches = (key: readonly unknown[]) => {
+    if (key[0] === "environment" && typeof key[1] === "string") {
+      return scope.kind === "environment"
+        ? environments.has(key[1])
+        : key[1].slice(0, key[1].lastIndexOf(separator) + 1) === prefix;
+    }
+    if (key[0] !== "service" || key[1] !== scope.origin) return false;
+    return (
+      scope.kind === "service" ||
+      (key[2] === "cloud" && key[3] === "status" && key[4] === scope.environmentId)
+    );
+  };
+  notifyManager.batch(() => {
+    for (const key of environments) options.resetEnvironment(key);
+    client.removeQueries({
+      predicate: ({ queryKey }) =>
+        matches(queryKey) &&
+        !(queryKey[0] === "service" && queryKey[2] === "accounts" && queryKey[3] === "session"),
+    });
+    const mutations = client.getMutationCache();
+    for (const mutation of mutations.findAll({
+      predicate: ({ options: mutationOptions }) =>
+        mutationOptions.mutationKey !== undefined && matches(mutationOptions.mutationKey),
+    }))
+      mutations.remove(mutation);
+    if (scope.kind === "service") {
+      const sessionKey = queryKeys.service(scope.origin, "accounts", "session");
+      void client.cancelQueries({ queryKey: sessionKey, exact: true });
+      client.setQueryData(sessionKey, null);
+    }
+  });
 }

@@ -24,6 +24,7 @@ export type PinFilePaneOutcome = "pinned" | "rejected_binary" | "unavailable";
 
 export interface PinFileTargetOptions {
   readonly target: FilePeekTarget;
+  readonly environmentKey: string;
   readonly channelClient: FilesChannelClient;
   readonly queryClient: QueryClient;
   readonly workspaceTarget: () => OpenFilePaneTarget | undefined;
@@ -34,6 +35,7 @@ export interface PinFileTargetOptions {
 
 async function resolveFileKindForPin(
   target: FilePeekTarget,
+  environmentKey: string,
   channelClient: FilesChannelClient,
   queryClient: QueryClient,
   knownKind: FilesFileKind | undefined,
@@ -41,7 +43,7 @@ async function resolveFileKindForPin(
   if (knownKind !== undefined) return { kind: knownKind };
 
   const cachedDoc = queryClient.getQueryData<FileReadDocument>(
-    filesReadQueryKey(target.environmentId, target.rootHandle, target.path, target.revision),
+    filesReadQueryKey(environmentKey, target.rootHandle, target.path, target.revision),
   );
   if (cachedDoc) {
     if (cachedDoc.gone) return { error: "Deleted files cannot be opened as a pane." };
@@ -49,7 +51,7 @@ async function resolveFileKindForPin(
   }
 
   const cachedMeta = queryClient.getQueryData<{ readonly kind: FilesFileKind }>(
-    filesReadPreviewQueryKey(target.environmentId, target.rootHandle, target.path, target.revision),
+    filesReadPreviewQueryKey(environmentKey, target.rootHandle, target.path, target.revision),
   );
   if (cachedMeta) return { kind: cachedMeta.kind };
 
@@ -71,6 +73,7 @@ async function resolveFileKindForPin(
 /** Verify a file is non-binary and pin it into the active workspace tab as a shared File pane. */
 export async function pinFileTargetAsPane({
   target,
+  environmentKey,
   workspaceTarget: readWorkspaceTarget,
   channelClient,
   queryClient,
@@ -84,7 +87,13 @@ export async function pinFileTargetAsPane({
   }
 
   const workspaceTarget = readWorkspaceTarget();
-  const checked = await resolveFileKindForPin(target, channelClient, queryClient, knownKind);
+  const checked = await resolveFileKindForPin(
+    target,
+    environmentKey,
+    channelClient,
+    queryClient,
+    knownKind,
+  );
   if ("error" in checked) {
     toast.error(checked.error);
     return "unavailable";
@@ -109,6 +118,6 @@ export async function pinFileTargetAsPane({
     toast.error("Could not open file pane.");
     return "unavailable";
   }
-  if (workspaceTarget === readWorkspaceTarget()) onPinned?.();
+  onPinned?.();
   return "pinned";
 }

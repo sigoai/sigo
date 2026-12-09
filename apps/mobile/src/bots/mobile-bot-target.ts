@@ -22,7 +22,8 @@ export function mobileBotTarget(service: URL, environmentId: string): BotActionT
       readArchivePage: (botId, pageId) =>
         fetchMobileDecryptedArchivePage(service, environmentId, botId, pageId),
     },
-    syncSnapshotKey: () => syncMobileSnapshotKey(environmentId, transport),
+    syncSnapshotKey: async () =>
+      connection.access && syncMobileSnapshotKey(connection.access, transport),
     mutationSignal: (timeout) => AbortSignal.timeout(timeout),
   };
 }

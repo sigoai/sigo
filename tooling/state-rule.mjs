@@ -30,7 +30,9 @@ export const stateRule = {
       context.report({ node, messageId: "state", data: { reason } });
     }
     function rejectNamed(node, source, name) {
-      if (storePackages.has(source) && source.startsWith("zustand") && name === "create") {
+      if (!statePackage && source === "react" && name === "useSyncExternalStore") {
+        report(node, "Subscribe to client state through @sigo/state/react selectors.");
+      } else if (storePackages.has(source) && source.startsWith("zustand") && name === "create") {
         report(node, "Use createStore from @sigo/state for React-free Store creation.");
       } else if (!statePackage && middlewarePackages.has(source) && name === "persist") {
         report(node, "Use createPersistedStore from @sigo/state for validated persistence.");
@@ -53,8 +55,9 @@ export const stateRule = {
                 const name = specifier.imported.name ?? specifier.imported.value;
                 bindings.set(specifier.local.name, [source, name]);
                 rejectNamed(specifier, source, name);
-              } else if (specifier.type === "ImportDefaultSpecifier" && source === "zustand") {
-                rejectNamed(specifier, source, "create");
+              } else if (specifier.type === "ImportDefaultSpecifier") {
+                if (source === "zustand") rejectNamed(specifier, source, "create");
+                if (source === "react") namespaces.set(specifier.local.name, source);
               }
             }
           }
@@ -64,6 +67,17 @@ export const stateRule = {
         if (!node.source || node.exportKind === "type") return;
         for (const specifier of node.specifiers) {
           rejectNamed(specifier, node.source.value, specifier.local.name ?? specifier.local.value);
+        }
+      },
+      VariableDeclarator(node) {
+        if (node.id.type !== "ObjectPattern" || node.init?.type !== "Identifier") return;
+        if (namespaces.get(node.init.name) !== "react") return;
+        for (const property of node.id.properties) {
+          if (property.type === "Property") {
+            const name =
+              property.key.type === "Identifier" ? property.key.name : property.key.value;
+            rejectNamed(property, "react", name);
+          }
         }
       },
       MemberExpression(node) {

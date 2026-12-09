@@ -1,10 +1,11 @@
+import { useAccountInbox } from "@sigo/environment/headless";
 import type {
   InboxEntry,
   InboxMarkAction,
   InboxRequest,
   QuickReplyKey,
 } from "@sigo/terminals/contract";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -79,7 +80,7 @@ export function QuickReply({
 }) {
   const colors = useThemeColors();
   const [text, setText] = useState("");
-  const inboxes = useSyncExternalStore(feed.subscribe, feed.snapshot);
+  const inboxes = useAccountInbox(feed);
   const computer = inboxes.find(({ computer }) => computer.id === entry.reference.environmentId);
   const online = !!computer && !isOffline(computer);
   const connectionToken = () => feed.connectionToken(entry.reference.environmentId);

@@ -15,6 +15,7 @@ import {
   type EnvironmentClient,
   type WorkbenchProof,
 } from "../environment/environment-api.ts";
+import { layoutKey } from "./layout-keys.ts";
 import {
   beginMovePanePrediction,
   classifyMovePaneError,
@@ -147,8 +148,8 @@ export function layoutQuery(
   enabled = true,
 ) {
   return queryOptions({
-    queryKey: ["layout", client?.target.environmentId ?? "", coreId],
-    enabled: Boolean(client && coreId) && enabled,
+    queryKey: layoutKey(client, coreId),
+    enabled: Boolean(client && coreId && !client.access?.signal.aborted) && enabled,
     retry: false,
     refetchInterval: enabled ? 5000 : false,
     queryFn: async ({ signal }) => {
@@ -247,19 +248,23 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
   );
 
   function publish(snapshot: LayoutSnapshot) {
+    if (computer?.access?.signal.aborted) return;
     // Write receipt carries layout only; keep repository projections from the previous read until the next refresh.
     client.setQueryData<LayoutView>(queryKey, (current) => mergeLayoutView(current, snapshot));
   }
 
   const edit = useMutation({
+    mutationKey: queryKey,
     onMutate: (variables: EditVariables) => {
       variables.epoch ??= stores.attachments.epoch;
     },
     mutationFn: async (variables: EditVariables) => {
       const { intent, version, preview } = variables;
-      if (variables.epoch !== stores.attachments.epoch) throw new LayoutWriteUnsent();
+      if (computer?.access?.signal.aborted || variables.epoch !== stores.attachments.epoch)
+        throw new LayoutWriteUnsent();
       return sendLayoutEdit(computer, coreId, version, intent, async (snapshot) => {
-        if (variables.epoch !== stores.attachments.epoch) throw new LayoutWriteUnsent();
+        if (computer?.access?.signal.aborted || variables.epoch !== stores.attachments.epoch)
+          throw new LayoutWriteUnsent();
         if (preview) {
           await client.cancelQueries({ queryKey });
           publish(snapshot);
@@ -278,19 +283,19 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
       });
     },
     onSuccess: async (receipt, variables) => {
-      if (variables.epoch !== stores.attachments.epoch) return;
+      if (computer?.access?.signal.aborted || variables.epoch !== stores.attachments.epoch) return;
       const { tracker } = variables;
       if (tracker && receipt.obsolete) {
         reportMoveRollback(stores, key, tracker, "obsolete", receipt.snapshot);
       }
       await client.cancelQueries({ queryKey });
-      if (variables.epoch !== stores.attachments.epoch) return;
+      if (computer?.access?.signal.aborted || variables.epoch !== stores.attachments.epoch) return;
       tracker?.unsubscribe?.();
       publish(receipt.snapshot);
       if (tracker) clearMovePrediction(stores, key, tracker);
     },
     onError: (error, variables) => {
-      if (variables.epoch !== stores.attachments.epoch) return;
+      if (computer?.access?.signal.aborted || variables.epoch !== stores.attachments.epoch) return;
       const { tracker } = variables;
       if (!tracker) return;
       const current = client.getQueryData<LayoutView>(queryKey);
@@ -300,7 +305,8 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
       clearMovePrediction(stores, key, tracker);
     },
     onSettled: (_data, _error, variables) => {
-      if (variables.epoch === stores.attachments.epoch) void client.invalidateQueries({ queryKey });
+      if (!computer?.access?.signal.aborted && variables.epoch === stores.attachments.epoch)
+        void client.invalidateQueries({ queryKey });
     },
   });
 

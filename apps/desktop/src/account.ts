@@ -110,7 +110,7 @@ export interface DesktopAccountOptions {
   service: URL | undefined;
   environment: DesktopEnvironmentPort;
   /** Invoked on state changes to notify windows to refresh. */
-  onChange(): void;
+  onChange(endedOrigin?: string): void;
   /** Invoked when the active Account Service origin changes (so main process can reset CSP assets and reload). */
   onServiceChange?: () => void;
 }
@@ -481,10 +481,11 @@ export class DesktopAccount {
   }
 
   #forgetSession() {
+    const endedOrigin = this.#session && this.#service?.origin;
     this.#session = undefined;
     this.#link = undefined;
     rmSync(this.#sessionFile, { force: true });
-    this.#options.onChange();
+    this.#options.onChange(endedOrigin);
   }
 
   async #exchange(

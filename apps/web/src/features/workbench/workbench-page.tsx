@@ -61,6 +61,7 @@ import { getFilesChannelClient } from "../files/files-channel-registry.ts";
 import { useFilesRailOpen } from "../files/files-rail-state.ts";
 import { FilesRail, FilesRailToggleButton } from "../files/files-rail.tsx";
 import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
+import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
 import { computerSpaces } from "./computer-spaces.ts";
@@ -188,6 +189,15 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   const { open: filesOpen, toggle: toggleFiles, setOpen: setFilesOpen } = useFilesRailOpen();
   useShortcut("toggle-files", toggleFiles);
   const [filesModel] = useState<FilesTreeModel>(() => createFilesTreeModel());
+  useEffect(
+    () =>
+      webAccess.listen((scope, affected) => {
+        const environments = scope.kind === "environment" ? [scope] : affected;
+        for (const environment of environments)
+          filesModel.clearEnvironment(remoteFilesScope(environment));
+      }),
+    [filesModel],
+  );
   const peekState = useStore(chromeStore, ({ peek }) => peek);
   function setPeekState(
     next: WorkbenchPeekState | ((current: WorkbenchPeekState) => WorkbenchPeekState),
@@ -418,6 +428,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     const channelClient = getFilesChannelClient(targetClient, desktopBridge);
     void pinFileTargetAsPane({
       target,
+      environmentKey: environmentKey(targetClient.target),
       workspaceTarget: () => stores.layoutInteractionStore.getState().filePane,
       channelClient,
       queryClient: cache,

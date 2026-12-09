@@ -6,7 +6,7 @@
 // 3. Revokes device authorization on the computer (`sigo devices revoke`):
 //    verifies `/api/environment/stream` disconnects immediately, connect probe returns `device_revoked`, and subsequent protected directory reads are rejected.
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -282,6 +282,10 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let linked: LinkedEnvironment | undefined;
   let client: RelayProjectionClient | undefined;
+  let peerCore: Awaited<ReturnType<typeof startCore>> | undefined;
+  let peer: LinkedEnvironment | undefined;
+  let peerClient: RelayProjectionClient | undefined;
+  let peerObservation: Awaited<ReturnType<typeof openRelayTerminalToFirstFrame>> | undefined;
 
   try {
     core = await startCore(join(root, "core"), "mobile-probe", join(root, "core.sock"));
@@ -397,6 +401,36 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     expect(countOccurrences(probeAfter.keys, hex("RECOVERED\r"))).toBe(1);
     secondObs.abort();
 
+    // Keep a second Computer on the same account admitted through the same Relay.
+    mkdirSync(join(root, "peer"));
+    peerCore = await startCore(join(root, "peer", "core"), "peer-probe", join(root, "peer.sock"));
+    peer = await startLinkedEnvironment({
+      browser,
+      root: join(root, "peer"),
+      coreSocket: peerCore.socketPath,
+      account: { site: linked.site, owner: linked.owner },
+    });
+    const peerSession = await peer.trust(device, { name: "Mobile SIGO-263 peer", kind: "phone" });
+    peerClient = startMobileRelayProjection(peer, device, peerSession);
+    peerClient.start();
+    await expect.poll(() => peerClient?.getState().status, { timeout: 15_000 }).toBe("ready");
+    const peerDirectory = peerClient.getState().projection?.directory;
+    const peerLocalCore = peerDirectory?.cores.find(({ machine }) => !machine);
+    const peerTerminal = peerLocalCore?.terminals.find(({ name }) => name === "peer-probe");
+    if (!peerLocalCore || !peerTerminal) throw new Error("Missing peer probe.");
+    peerObservation = await openRelayTerminalToFirstFrame(
+      peer.target,
+      device,
+      peerClient.session(),
+      {
+        environmentId: peer.target.environmentId,
+        coreId: peerLocalCore.coreId,
+        address: peerTerminal.address,
+      },
+    );
+    const peerPaths = peerClient.paths.filter((path) => path === ENVIRONMENT_STREAM_PATH).length;
+    const peerPid = (await peerCore.probe()).pid;
+
     // 6. Revoke device authorization: server drops stream, client stops subscribing and clears protected directory, subsequent reads return 401/403.
     const listed = runDevices(linked.env);
     expect(listed.code, listed.output).toBe(0);
@@ -434,6 +468,14 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     );
     expect(deniedStream.status).toBe(401);
 
+    expect(peerClient.getState().projection?.directory).toBe(peerDirectory);
+    expect(peerClient.paths.filter((path) => path === ENVIRONMENT_STREAM_PATH)).toHaveLength(
+      peerPaths,
+    );
+    await takeAndSendThroughRelay(peerObservation, "PEER-KEPT\r");
+    await expect.poll(async () => (await peerCore?.probe())?.keys).toContain(hex("PEER-KEPT\r"));
+    expect((await peerCore.probe()).pid).toBe(peerPid);
+
     const deniedList = await environmentRequest(
       linked.target,
       "/api/terminals",
@@ -443,7 +485,11 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     expect(deniedList.status).toBe(401);
   } finally {
     await cleanUp(
+      () => peerObservation?.abort(),
+      () => peerClient?.dispose(),
       () => client?.dispose(),
+      () => peer?.dispose(),
+      () => peerCore?.stop(),
       () => linked?.dispose(),
       () => core?.stop(),
       () => rmSync(root, { recursive: true, force: true }),

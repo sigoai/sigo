@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { DesktopMissingService, MissingService } from "../account/account-states.tsx";
 import { selectedService } from "../account/service-choice.ts";
 import { registerLocalWindow } from "../environment/local-projection-streams.ts";
+import { webAccess } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
 import { useWindowHistory } from "./use-window-history.ts";
 import { WorkbenchContext, workbenchForRoute } from "./workbench-context.ts";
@@ -23,6 +24,18 @@ export function ComputerWorkbench() {
   const [stores] = useState(createWorkbenchStores);
   const initial = useWindowHistory(stores);
   const workbench = workbenchForRoute(context, selectedService(search), environmentId);
+  const serviceOrigin = workbench?.service?.origin;
+  const remote = workbench?.client.target.via === "relay";
+  const localEnvironmentId = context.local?.environmentId;
+  useEffect(
+    () =>
+      webAccess.listen((scope) => {
+        if (scope.origin !== serviceOrigin) return;
+        if (scope.kind === "service" || (remote && scope.environmentId === environmentId))
+          stores.reset(localEnvironmentId);
+      }),
+    [serviceOrigin, remote, environmentId, localEnvironmentId, stores],
+  );
   return (
     <WorkbenchStoresProvider stores={stores}>
       {workbench ? (

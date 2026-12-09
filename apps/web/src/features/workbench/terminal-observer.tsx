@@ -263,9 +263,10 @@ export function TerminalObserver({
   // Register this live terminal pane so Peek selection & Files rail actions can target it with guarded paste (SIGO-431).
   const stores = useOptionalWorkbenchStores();
   const paneId = pane?.paneId;
+  const accessSignal = client.access?.signal;
   useEffect(() => {
-    if (!stores || peek || exited || !address) return;
-    return registerTerminalPaneTarget(stores, {
+    if (!stores || peek || exited || !address || accessSignal?.aborted) return;
+    const unregister = registerTerminalPaneTarget(stores, {
       reference: { environmentId, coreId: reference.coreId, address },
       paneId,
       title,
@@ -278,7 +279,12 @@ export function TerminalObserver({
       },
       focus: () => enterInput(),
     });
-  }, [environmentId, reference.coreId, address, paneId, title, exited, peek, stores]);
+    accessSignal?.addEventListener("abort", unregister, { once: true });
+    return () => {
+      accessSignal?.removeEventListener("abort", unregister);
+      unregister();
+    };
+  }, [environmentId, reference.coreId, address, paneId, title, exited, peek, stores, accessSignal]);
 
   useShortcut("redraw-terminal", () => (session.current?.redraw() ? undefined : false), {
     registered: activeTerminal,
