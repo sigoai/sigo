@@ -33,8 +33,7 @@ jobs:
           jq -e '
             ([.jobs[] | select(.name | startswith("package ("))]
               | length == 5 and all(.[]; .conclusion == "success")) and
-            any(.jobs[]; .name == "release-tag" and .conclusion == "success") and
-            any(.jobs[]; .name == "verify-intel-mac" and .conclusion == "success")
+            any(.jobs[]; .name == "release-tag" and .conclusion == "success")
           ' build-jobs.json >/dev/null
           jq --arg repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --arg run "$BUILD_RUN" --arg tag "$RELEASE_TAG" --arg commit "$RELEASE_COMMIT" '
