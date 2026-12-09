@@ -3,6 +3,7 @@ import { Worker } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
 
 import { CELL_WORDS, EXTRA_WORDS, INFO, INFO_WORDS } from "./layout.ts";
+import * as screenEntry from "./screen.ts";
 import { HEADER, ScreenRows, ScreenWriter, createRowStaging, type PackedFrame } from "./screen.ts";
 
 // Seqlock row reads without full-screen mirrors (ADR-0047 decision 4). Frames are literal fixtures; the contention test uses a
@@ -29,6 +30,10 @@ function frame(
 }
 
 describe("seqlock row reads", () => {
+  it("exposes only the row reader, not the old full-grid mirror reader", () => {
+    expect(Object.keys(screenEntry)).not.toContain("ScreenReader");
+  });
+
   it("reads every row on first read, then only rows rewritten since the caller's stamp", () => {
     const writer = new ScreenWriter(10, 4);
     writer.publish(frame(10, 4, ["one", "two", "three", "four"]), "title");
@@ -91,6 +96,28 @@ describe("seqlock row reads", () => {
     writer.publish(frame(10, 2, ["x", "y"]), "");
     Atomics.add(new Int32Array(writer.buffer), HEADER.seq, 1);
     expect(new ScreenRows(writer.buffer).readAll(3)).toBeUndefined();
+  });
+
+  it("aborts before copying cells when the writer publishes while dirty rows are picked", () => {
+    const writer = new ScreenWriter(80, 24);
+    writer.publish(frame(80, 24, ["a", "b"]), "");
+    const words = new Int32Array(writer.buffer);
+    let published = false;
+    // The row pick reads the caller's stamp; the writer completes a publish (even sequence) at that moment.
+    const since = {
+      cols: 80,
+      rows: 24,
+      get frame() {
+        if (!published) {
+          published = true;
+          Atomics.add(words, HEADER.seq, 2);
+        }
+        return 0;
+      },
+    };
+    const staging = createRowStaging();
+    expect(new ScreenRows(writer.buffer, staging).readDirty(since, 1)).toBeUndefined();
+    expect(staging.cellWords).toBe(0);
   });
 
   it("never returns rows from two different frames under a concurrent writer", async () => {

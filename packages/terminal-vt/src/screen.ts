@@ -174,125 +174,6 @@ export class ScreenWriter {
   }
 }
 
-/** Consistent snapshot copied by a reader. `changedRows` lists rows rewritten since the last read. */
-export interface ScreenSnapshot {
-  readonly frame: number;
-  readonly cols: number;
-  readonly rows: number;
-  readonly info: Uint32Array;
-  readonly title: string;
-  readonly changedRows: readonly number[];
-  /** Kitty placements of this frame (copied; count x PLACEMENT_WORDS u32s, layout.ts `PLACEMENT`). */
-  readonly placements: Uint32Array;
-}
-
-/**
- * Renderer side: holds a local copy and `read()` only copies rows whose frame number changed. Returns undefined if
- * the writer is mid-write or overwrote during the read, so the caller retries next frame. Local row stride is cols (not capCols).
- */
-export class ScreenReader {
-  readonly buffer: SharedArrayBuffer;
-  readonly #words: Uint32Array;
-  readonly #seq: Int32Array;
-  readonly #regions: Regions;
-  readonly #capCols: number;
-  readonly #capRows: number;
-  #seen = 0;
-  #cols = 0;
-  #rows = 0;
-  #cells: Uint32Array;
-  #extras: Uint32Array;
-  readonly #info = new Uint32Array(INFO_WORDS);
-  #title = "";
-
-  constructor(buffer: SharedArrayBuffer) {
-    this.buffer = buffer;
-    this.#words = new Uint32Array(buffer);
-    this.#seq = new Int32Array(buffer);
-    if (this.#words[HEADER.magic] !== SCREEN_MAGIC)
-      throw new Error("Not a terminal screen buffer.");
-    this.#capCols = this.#words[HEADER.capCols] ?? 1;
-    this.#capRows = this.#words[HEADER.capRows] ?? 1;
-    this.#regions = regions(this.#capCols, this.#capRows);
-    if (buffer.byteLength < this.#regions.words * 4)
-      throw new Error("Screen buffer byte length does not match capacity.");
-    this.#cells = new Uint32Array(this.#capCols * this.#capRows * CELL_WORDS);
-    this.#extras = new Uint32Array(this.#capRows * EXTRA_WORDS);
-  }
-
-  read(): ScreenSnapshot | undefined {
-    const before = Atomics.load(this.#seq, HEADER.seq);
-    if ((before & 1) !== 0) return undefined;
-    const words = this.#words;
-    const frame = words[HEADER.frame] ?? 0;
-    const info = words.slice(HEADER.info, HEADER.info + INFO_WORDS);
-    const cols = Math.min(info[INFO.cols] ?? 0, this.#capCols);
-    const rows = Math.min(info[INFO.rows] ?? 0, this.#capRows);
-    const resized = cols !== this.#cols || rows !== this.#rows;
-    const { rowFrames, cells, extras, placements } = this.#regions;
-    const changed: number[] = [];
-    const nextCells = resized ? new Uint32Array(this.#cells.length) : this.#cells;
-    const nextExtras = resized ? new Uint32Array(this.#extras.length) : this.#extras;
-    for (let y = 0; y < rows; y += 1) {
-      if (!resized && (words[rowFrames + y] ?? 0) <= this.#seen) continue;
-      const from = cells + y * this.#capCols * CELL_WORDS;
-      nextCells.set(words.subarray(from, from + cols * CELL_WORDS), y * cols * CELL_WORDS);
-      nextExtras.set(
-        words.subarray(extras + y * EXTRA_WORDS, extras + (y + 1) * EXTRA_WORDS),
-        y * EXTRA_WORDS,
-      );
-      changed.push(y);
-    }
-    const placed = Math.min(words[HEADER.placements] ?? 0, MAX_PLACEMENTS);
-    const placementWords = words.slice(placements, placements + placed * PLACEMENT_WORDS);
-    const titleLength = Math.min(words[HEADER.titleLength] ?? 0, TITLE_BYTES);
-    const title = decoder.decode(new Uint8Array(this.buffer, TITLE_BASE * 4, titleLength).slice());
-    if (Atomics.load(this.#seq, HEADER.seq) !== before) return undefined;
-    this.#cells = nextCells;
-    this.#extras = nextExtras;
-    this.#cols = cols;
-    this.#rows = rows;
-    this.#seen = frame;
-    this.#info.set(info);
-    this.#title = title;
-    return {
-      frame,
-      cols,
-      rows,
-      info: this.#info,
-      title,
-      changedRows: changed,
-      placements: placementWords,
-    };
-  }
-
-  /** Row `y` cells in the local copy (cols * 4 u32s). */
-  rowCells(y: number): Uint32Array {
-    return this.#cells.subarray(y * this.#cols * CELL_WORDS, (y + 1) * this.#cols * CELL_WORDS);
-  }
-
-  /** Raw extra words for row `y` in the local copy (EXTRA_WORDS u32s; decoded per row by the renderer). */
-  rowExtraWords(y: number): Uint32Array {
-    return this.#extras.subarray(y * EXTRA_WORDS, (y + 1) * EXTRA_WORDS);
-  }
-
-  rowExtras(y: number): RowExtras {
-    return decodeExtras(this.#extras, y * EXTRA_WORDS);
-  }
-
-  /** Text of the local copy, one string per row (for copy, screen reads, and tests). */
-  lines(): string[] {
-    const lines: string[] = [];
-    for (let y = 0; y < this.#rows; y += 1)
-      lines.push(rowText(this.#cells, this.#cols, this.rowExtras(y), y * this.#cols * CELL_WORDS));
-    return lines;
-  }
-
-  get title(): string {
-    return this.#title;
-  }
-}
-
 /**
  * Growable staging slice that seqlock row reads copy into (ADR-0047 decision 4). Sized for the rows of one read, never for a whole
  * grid mirror; one staging is shared by every {@link ScreenRows} that does not bring its own, so rows returned by a read stay valid
@@ -486,6 +367,8 @@ export class ScreenRows {
     const cols = Math.min(info[INFO.cols] ?? 0, this.capCols);
     const rows = Math.min(info[INFO.rows] ?? 0, this.capRows);
     const picked = pick(words, cols, rows);
+    // The writer moved on while rows were picked: give up before copying cells (a flood would make that copy wasted work).
+    if (Atomics.load(this.#seq, HEADER.seq) !== before) return undefined;
     const rowWords = cols * CELL_WORDS;
     const staged = this.#staging.reserve(picked.length, cols);
     picked.forEach((y, index) => {
