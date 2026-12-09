@@ -64,27 +64,6 @@ export const TARGETS: readonly Target[] = [
 /** Workspace directory whose `wrangler.jsonc` owns the shared D1 database and its migrations. */
 export const MIGRATIONS_DIRECTORY = "apps/server";
 
-const deploymentStatusSchema = z.object({
-  versions: z.array(z.object({ version_id: z.string().min(1), percentage: z.number() })).min(1),
-});
-
-/**
- * Reads the version serving 100% of traffic from `wrangler deployments status --json`. Returns undefined when the
- * Worker has no deployment yet (first release) or traffic is split, so rollback then has nothing safe to restore.
- */
-export function readActiveVersion(json: string): string | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(json);
-  } catch {
-    return undefined;
-  }
-  const parsed = deploymentStatusSchema.safeParse(value);
-  if (!parsed.success) return undefined;
-  const [only, ...rest] = parsed.data.versions;
-  return only && rest.length === 0 && only.percentage === 100 ? only.version_id : undefined;
-}
-
 const versionBodySchema = z.object({ sha: z.string() });
 
 /** True when a probe response body reports the commit being released. */

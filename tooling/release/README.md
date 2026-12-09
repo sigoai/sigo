@@ -12,8 +12,8 @@ A manual forward release requires a candidate that supports the shared Official 
 Web build. Older commits emitted separate, environment-specific Web assets and lack the
 dual-origin mode marker. The archive check rejects them. To ship old code through the
 current release path, revert the relevant changes in a new commit on main. The
-`rollback` action can still reactivate previous Cloudflare Worker versions, including
-versions deployed before artifact promotion. D1 migrations stay forward-only.
+`rollback` action reactivates the recorded, verified Worker versions by ID. D1
+migrations stay forward-only.
 
 ## Verification and promotion
 
@@ -43,7 +43,8 @@ rerun all jobs to obtain fresh verification, build, and staging results.
 ## Cloudflare credentials and baseline recovery
 
 - Create the private, application-unbound R2 bucket `sigo-release-state` for
-  the `production.json` release record.
+  the `production.json` baseline and the `rollback-staging.json` and
+  `rollback-production.json` rollback records.
 - Set repository secrets `CLOUDFLARE_RELEASE_ACCOUNT_ID` and
   `CLOUDFLARE_RELEASE_READ_TOKEN` for the Official Service account. The token
   requires Workers Scripts Read for the staging and production Workers,
@@ -52,8 +53,9 @@ rerun all jobs to obtain fresh verification, build, and staging results.
 - Keep `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the `staging` and
   `production` GitHub Environments. Both deploy tokens need permissions to
   deploy their Workers and routes and apply their D1 migrations, including any
-  R2 bindings. The production token also needs R2 object write access to the
-  release record. Use the same account ID as the read-only planner.
+  R2 bindings. Each deploy token needs R2 object read, list, and write access
+  for its environment's rollback record. The production token also writes
+  `production.json`. Use the same account ID as the read-only planner.
 - Before switching on automated promotion, verify the new read credentials and
   the release workflow on the current definition. Avoid retrying historical
   workflow runs that predate the release gate. Dispatch from current `main`
@@ -64,8 +66,28 @@ suites. To reconcile an existing deployment, the workflow needs a stable set of
 three deployment IDs and active versions, matching Relay and API version
 metadata, valid public version probes, and successful smoke tests. It records
 that verified production set under the promotion lock before applying D1
-migrations. On a first release, the Workers must be absent from the authenticated
-account inventory and all three version URLs must return HTTP 404. A partial
-deployment or an unreadable control plane fails the plan. Confirm live production
-and repair its state before dispatching another release. A verified rollback
-updates the active record so later releases plan from the restored commit.
+migrations. Staging also establishes a complete, recoverable active set before
+changing D1 or deploying a Worker. For a first release in either environment, the
+Workers must be absent from the authenticated account inventory and all three
+version URLs must return HTTP 404. The workflow records that empty state before
+deploying. A partial deployment or an unreadable control plane blocks forward
+promotion. If an interrupted first deployment leaves Workers without a verified
+release, repair the environment before retrying.
+
+Each environment's rollback record stores the active verified set and its
+verified predecessor. The first promotion with this workflow verifies and saves
+any existing active set before applying migrations. Legacy baseline records
+describe a single production release, so a verified predecessor becomes available
+after a subsequent successful promotion. An environment with only its first
+successful release has no predecessor to roll back to.
+
+When all Workers still serve the active recorded set, `action=rollback` restores
+the recorded predecessor. If a failed or interrupted deploy left a different
+set of Worker versions serving, the action recovers the last verified active set.
+A retry after an interrupted rollback follows the same recorded target. A
+successful rollback consumes the predecessor, and production records the restored
+commit for future release planning. The rollback record can authorize recovery
+during a read outage of `production.json`. Restore access to the rollback record
+before retrying if that record cannot be read. If no verified target is available,
+recovery requires independently verified release evidence with the three exact
+Worker version IDs.

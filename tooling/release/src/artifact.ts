@@ -74,23 +74,69 @@ function json(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
-const wranglerEnvironmentSchema = z.looseObject({
-  build: z.never().optional(),
-  main: z.string().optional(),
-  assets: z.looseObject({ directory: z.literal("./dist") }).optional(),
+// Candidate configs are consumed by a privileged Wrangler process. Allow only the
+// fields used by the Official Service and restrict every file input to the archive.
+const wranglerEnvironmentSchema = z.strictObject({
+  name: z.string().optional(),
+  send_metrics: z.boolean().optional(),
+  main: z.enum(["src/index.ts", "dist/index.js"]).optional(),
+  compatibility_date: z.iso.date().optional(),
+  compatibility_flags: z.array(z.string()).optional(),
+  workers_dev: z.boolean().optional(),
+  preview_urls: z.boolean().optional(),
+  routes: z.array(z.strictObject({ pattern: z.string(), custom_domain: z.boolean() })).optional(),
+  vars: z.record(z.string(), z.string()).optional(),
+  assets: z
+    .strictObject({
+      directory: z.literal("./dist"),
+      not_found_handling: z.literal("single-page-application").optional(),
+    })
+    .optional(),
   d1_databases: z
-    .array(z.looseObject({ migrations_dir: z.literal("migrations").optional() }))
+    .array(
+      z.strictObject({
+        binding: z.string(),
+        database_name: z.string(),
+        migrations_dir: z.literal("migrations").optional(),
+      }),
+    )
+    .optional(),
+  r2_buckets: z.array(z.strictObject({ binding: z.string(), bucket_name: z.string() })).optional(),
+  triggers: z.strictObject({ crons: z.array(z.string()) }).optional(),
+  durable_objects: z
+    .strictObject({
+      bindings: z.array(z.strictObject({ name: z.string(), class_name: z.string() })),
+    })
+    .optional(),
+  migrations: z
+    .array(
+      z.strictObject({
+        tag: z.string(),
+        new_sqlite_classes: z.array(z.string()).optional(),
+        deleted_classes: z.array(z.string()).optional(),
+      }),
+    )
+    .optional(),
+  services: z
+    .array(
+      z.strictObject({
+        binding: z.string(),
+        service: z.string(),
+        entrypoint: z.string(),
+      }),
+    )
     .optional(),
 });
 
 const wranglerConfigSchema = wranglerEnvironmentSchema.extend({
-  env: z.object({ staging: wranglerEnvironmentSchema, production: wranglerEnvironmentSchema }),
+  env: z.strictObject({
+    staging: wranglerEnvironmentSchema,
+    production: wranglerEnvironmentSchema,
+  }),
 });
 
 function validateConfig(input: unknown, runtimeVars: boolean) {
   const config = wranglerConfigSchema.parse(input);
-  // Wrangler checks custom builds even for explicit entrypoints. Only the staged compiled
-  // entrypoint and fixed assets directory are available to the privileged CLI.
   for (const settings of [config, config.env.staging, config.env.production]) {
     if (runtimeVars && settings.assets) throw new Error("Unexpected Worker assets configuration");
     if (!runtimeVars && settings.main) throw new Error("The Web release must be assets-only");

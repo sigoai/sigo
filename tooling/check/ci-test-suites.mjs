@@ -1,9 +1,12 @@
+import { z } from "zod";
+
 import { plannedShardIds } from "./ci-shard-plan.mjs";
 
 const e2e = ["playwright", "test", "--config", "tooling/tests/playwright.config.ts"];
 const desktop = [...e2e, "--project=desktop"];
 const web = [...e2e, "--project=web", "--forbid-only"];
 const shards = plannedShardIds();
+const imagePasteWeb = "@image-paste-web";
 
 export const unitSuiteProjects = {
   "test-web": ["web"],
@@ -67,7 +70,7 @@ export const suites = {
       "terminal-clipboard.spec.ts",
       "relay-image-paste.spec.ts",
       "--grep",
-      "@image-paste-web",
+      imagePasteWeb,
     ],
     count: 1,
     realCore: true,
@@ -108,6 +111,19 @@ export const suites = {
     env: { SIGO_TEST_DESKTOP: "1" },
   },
 };
+
+export function readPlannedJobs(value = "[]") {
+  return z.array(z.string()).parse(JSON.parse(value));
+}
+
+export function selectSuite(name, jobs = []) {
+  if (!Object.hasOwn(suites, name)) throw new Error(`Unknown test suite ${name}`);
+  const suite = suites[name];
+  // Desktop checks the Web clipboard cases along with its native cases when both jobs run.
+  return name === "e2e-real-core" && jobs.includes("desktop")
+    ? { ...suite, command: [...suite.command, "--grep-invert", imagePasteWeb] }
+    : suite;
+}
 
 export function shardFlags(index, count) {
   return count > 1 ? [`--shard=${index}/${count}`] : [];

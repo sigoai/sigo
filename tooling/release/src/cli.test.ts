@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 
 const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("../fixtures/cloudflare.mjs", import.meta.url));
+const PRIOR_SHA = "3333333333333333333333333333333333333333";
 const OLD_SHA = "1111111111111111111111111111111111111111";
 const NEW_SHA = "2222222222222222222222222222222222222222";
 const oldRecord = {
@@ -38,7 +39,10 @@ beforeAll(() => {
   for (const target of ["relay", "server", "web"]) {
     const directory = join(artifactDirectory, "apps", target);
     mkdirSync(join(directory, "dist"), { recursive: true });
-    writeFileSync(join(directory, "wrangler.jsonc"), '{"env":{"staging":{},"production":{}}}');
+    writeFileSync(
+      join(directory, "wrangler.jsonc"),
+      readFileSync(new URL(`../../../apps/${target}/wrangler.jsonc`, import.meta.url)),
+    );
     if (target === "web") {
       writeFileSync(join(directory, "dist", "index.html"), "<!doctype html>");
       writeFileSync(
@@ -279,6 +283,37 @@ it("rejects an authorization for another artifact", () => {
   expect(() => readEvents()).toThrow(/ENOENT/u);
 });
 
+it.each(["unauthorized", "partial"])(
+  "rejects %s staging deployment reads before mutation",
+  (failure) => {
+    const authorization = authorizeArtifact();
+    if (failure === "partial") {
+      writeFileSync(
+        join(directory, "staging.json"),
+        JSON.stringify({
+          relay: { deployment: 1, version: "old-relay", sha: OLD_SHA },
+        }),
+      );
+    } else {
+      writeFileSync(join(directory, "deployment-read-unavailable-staging-web"), "");
+    }
+    const result = deployArtifact("staging", { authorization });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      failure === "partial"
+        ? "staging has only a partial Worker deployment"
+        : "staging web deployments failed (HTTP 403)",
+    );
+    expect(() => readEvents()).toThrow(/ENOENT/u);
+  },
+);
+
+it("allows staging only when the authenticated inventory and all probes confirm it is empty", () => {
+  writeFileSync(join(directory, "staging.json"), "{}");
+  expect(deployArtifact("staging", { authorization: authorizeArtifact() }).status).toBe(0);
+  expect(readEvents()).toContain("migrations staging");
+});
+
 it("restores all staging Workers after smoke failure and leaves production unrecorded", () => {
   const authorization = authorizeArtifact();
   writeFileSync(join(directory, "unhealthy-staging-new-web"), "");
@@ -288,7 +323,9 @@ it("restores all staging Workers after smoke failure and leaves production unrec
   expect(readEvents()).toMatch(
     /rollback staging web\nrollback staging server\nrollback staging relay/u,
   );
-  expect(readEvents()).not.toMatch(/production|baseline put/u);
+  expect(readEvents()).not.toMatch(
+    /migrations production|deploy production|rollback production|baseline put/u,
+  );
 });
 
 it("records a verified automatic production restoration with fresh deployment IDs", () => {
@@ -305,6 +342,112 @@ it("records a verified automatic production restoration with fresh deployment ID
     sha: OLD_SHA,
     deployments: { relay: { id: "deployment-3", version: "old-relay" } },
   });
+});
+
+it("refuses to roll back to a failed production candidate after automatic restoration", () => {
+  const options = stage();
+  const unhealthy = join(directory, "unhealthy-production-new-web");
+  writeFileSync(unhealthy, "");
+  expect(deployArtifact("production", options).status).toBe(1);
+  rmSync(unhealthy);
+  const events = readEvents();
+
+  const result = runRelease("rollback");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("No prior verified production Worker set");
+  expect(readEvents()).toBe(events);
+  expect(readRecord()).toMatchObject({ sha: OLD_SHA });
+});
+
+it("rolls back to the recorded predecessor even when automatic restoration polluted Worker history", () => {
+  const file = join(directory, "production.json");
+  const state = JSON.parse(readFileSync(file, "utf8"));
+  for (const target of ["relay", "server", "web"]) {
+    state[target].previous = { sha: PRIOR_SHA, version: `prior-${target}`, deployment: 0 };
+  }
+  writeFileSync(file, JSON.stringify(state));
+  writeFileSync(
+    join(directory, "rollback-production.json"),
+    JSON.stringify({
+      schema: 1,
+      active: {
+        sha: OLD_SHA,
+        versions: { relay: "old-relay", server: "old-server", web: "old-web" },
+      },
+      previous: {
+        sha: PRIOR_SHA,
+        versions: { relay: "prior-relay", server: "prior-server", web: "prior-web" },
+      },
+      restoring: null,
+    }),
+  );
+  const options = stage();
+  const unhealthy = join(directory, "unhealthy-production-new-web");
+  writeFileSync(unhealthy, "");
+  expect(deployArtifact("production", options).status).toBe(1);
+  rmSync(unhealthy);
+
+  const result = runRelease("rollback");
+  expect(result).toMatchObject({ status: 0, stderr: "" });
+  expect(readRecord()).toMatchObject({
+    sha: PRIOR_SHA,
+    deployments: {
+      relay: { version: "prior-relay" },
+      server: { version: "prior-server" },
+      web: { version: "prior-web" },
+    },
+  });
+});
+
+it("blocks staging migration when saving the recoverable staging set fails", () => {
+  const authorization = authorizeArtifact();
+  writeFileSync(join(directory, "record-write-blocked-staging"), "");
+  const result = deployArtifact("staging", { authorization });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("Writing the staging rollback record failed");
+  expect(readEvents()).not.toMatch(/migrations|deploy staging|rollback staging/u);
+});
+
+it("recovers the previously verified production set after an incomplete automatic restoration", () => {
+  const options = stage();
+  writeFileSync(join(directory, "unhealthy-production-new-web"), "");
+  const blocked = join(directory, "rollback-blocked-web");
+  writeFileSync(blocked, "");
+  expect(deployArtifact("production", options).status).toBe(1);
+  rmSync(blocked);
+
+  const before = readEvents();
+  expect(runRelease("rollback")).toMatchObject({ status: 0, stderr: "" });
+  expect(readEvents().slice(before.length)).toMatch(
+    /^rollback production web\nsmoke production web\nbaseline put/u,
+  );
+  expect(readRecord()).toMatchObject({ sha: OLD_SHA });
+});
+
+it("resumes the same rollback after the final state write fails", () => {
+  expect(deployArtifact("production", stage()).status).toBe(0);
+  const blocked = join(directory, "record-finalize-blocked-production");
+  writeFileSync(blocked, "");
+  const interrupted = runRelease("rollback");
+  expect(interrupted.status).toBe(1);
+  expect(interrupted.stderr).toContain(`Rollback to ${OLD_SHA} passed smoke and is live.`);
+  const before = readEvents();
+  rmSync(blocked);
+
+  expect(runRelease("rollback")).toMatchObject({ status: 0, stderr: "" });
+  expect(readEvents().slice(before.length)).toBe("smoke production web\nbaseline put\n");
+  expect(readRecord()).toMatchObject({ sha: OLD_SHA });
+});
+
+it("never reverses a completed rollback on a repeated dispatch", () => {
+  expect(deployArtifact("production", stage()).status).toBe(0);
+  expect(runRelease("rollback").status).toBe(0);
+  const events = readEvents();
+  const retry = runRelease("rollback");
+  expect(retry.status).toBe(1);
+  expect(retry.stderr).toContain("No prior verified production Worker set");
+  expect(readEvents()).toBe(events);
+  expect(readRecord()).toMatchObject({ sha: OLD_SHA });
 });
 
 it("blocks a new baseline when a production restore is only partial", () => {
@@ -398,7 +541,8 @@ it("reports the live rollback when storing its verified baseline fails", () => {
   const rollback = runRelease("rollback");
   expect(rollback.status).toBe(1);
   expect(rollback.stderr).toContain(`Rollback to ${OLD_SHA} passed smoke and is live.`);
-  expect(rollback.stderr).toContain("The production baseline write could not be confirmed.");
+  expect(rollback.stderr).toContain("The release record write could not be confirmed.");
+  expect(rollback.stderr).toContain("Writing the production baseline failed");
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "reconcile",
     sha: OLD_SHA,
@@ -425,7 +569,15 @@ it.each(["missing", "corrupt", "legacy"])(
     const record = join(directory, "baseline.json");
     if (state === "missing") rmSync(record);
     else if (state === "corrupt") writeFileSync(record, "broken");
-    else writeFileSync(record, JSON.stringify({ schema: 1, sha: OLD_SHA, versions: {} }));
+    else
+      writeFileSync(
+        record,
+        JSON.stringify({
+          schema: 1,
+          sha: OLD_SHA,
+          versions: { relay: "old-relay", server: "old-server", web: "old-web" },
+        }),
+      );
     expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
       status: "reconcile",
       sha: OLD_SHA,
@@ -467,6 +619,36 @@ it("promotes a confirmed first release after all release suites pass", () => {
     status: "verified",
     sha: NEW_SHA,
   });
+});
+
+it("blocks a second promotion when an interrupted first deployment left unverified Workers", () => {
+  const stagingFile = join(directory, "staging.json");
+  writeFileSync(stagingFile, "{}");
+  const unhealthy = join(directory, "unhealthy-staging-new-web");
+  writeFileSync(unhealthy, "");
+  const authorization = authorizeArtifact();
+  expect(deployArtifact("staging", { authorization }).status).toBe(1);
+  rmSync(unhealthy);
+  const before = readEvents();
+
+  const retry = deployArtifact("staging", { authorization });
+  expect(retry.status).toBe(1);
+  expect(retry.stderr).toContain(
+    "The first staging deployment left Worker versions without a verified release",
+  );
+  expect(readEvents()).toBe(before);
+  const rollback = runIn("staging", ["rollback"]);
+  expect(rollback.status).toBe(1);
+  expect(rollback.stderr).toContain("No prior verified staging Worker set");
+  expect(readEvents()).toBe(before);
+
+  const state = JSON.parse(readFileSync(stagingFile, "utf8"));
+  delete state.web;
+  writeFileSync(stagingFile, JSON.stringify(state));
+  const partial = deployArtifact("staging", { authorization });
+  expect(partial.status).toBe(1);
+  expect(partial.stderr).toContain("staging has only a partial Worker deployment");
+  expect(readEvents()).toBe(before);
 });
 
 it("blocks planning when a missing record is accompanied by an unreadable release bucket", () => {

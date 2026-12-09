@@ -2,10 +2,8 @@ import { execFile } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { promisify } from "node:util";
 
-import { z } from "zod";
-
 import { plannedShardIds } from "./ci-shard-plan.mjs";
-import { shardFlags, suiteEnv, suites } from "./ci-test-suites.mjs";
+import { readPlannedJobs, selectSuite, shardFlags, suiteEnv, suites } from "./ci-test-suites.mjs";
 import {
   auditShardCoverage,
   coverageDigest,
@@ -33,18 +31,17 @@ async function list(suite, flags) {
 }
 
 async function main() {
-  const jobs = z
-    .array(z.string())
-    .parse(
-      JSON.parse(
-        process.env.CI_TEST_JOBS ??
-          '["test-web","test-browser","renderer-gpu","e2e","e2e-real-core","gallery-linux","desktop"]',
-      ),
-    );
+  const jobs = readPlannedJobs(
+    process.env.CI_TEST_JOBS ??
+      '["test-web","test-browser","renderer-gpu","e2e","e2e-real-core","gallery-linux","desktop"]',
+  );
   const webCount = plannedShardIds(process.env.CI_WEB_SHARDS ?? "1")["test-web"].length;
   const selected = Object.entries(suites)
     .filter(([name, suite]) => jobs.includes(suite.job ?? name))
-    .map(([name, suite]) => ({ name, suite, count: name === "test-web" ? webCount : suite.count }));
+    .map(([name]) => {
+      const suite = selectSuite(name, jobs);
+      return { name, suite, count: name === "test-web" ? webCount : suite.count };
+    });
   const requests = selected.flatMap(({ name, suite, count }) => [
     { name, suite, index: 0, count },
     ...(count > 1

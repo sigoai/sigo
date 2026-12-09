@@ -28,6 +28,7 @@ const DESIGN_INPUT =
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
 const CORE_INPUT = /^(?:apps\/(?:companion|relay)\/|apps\/web\/src\/features\/workbench\/)/;
+const SEND_TO_TERMINAL = "apps/web/src/features/files/files-send-to-terminal.ts";
 const CORE_PACKAGES = [
   "@sigo/access",
   "@sigo/keymap",
@@ -84,7 +85,9 @@ const CHECKS = {
     prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
     packages: [...CORE_PACKAGES, "@sigo/test-fixtures"],
     matches: (file) =>
-      CORE_INPUT.test(file) || (BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file)),
+      CORE_INPUT.test(file) ||
+      file === SEND_TO_TERMINAL ||
+      (BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file)),
     releaseRisk: true,
   },
   desktop: {

@@ -5,12 +5,11 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { shardFlags, suiteEnv, suites } from "./ci-test-suites.mjs";
+import { readPlannedJobs, selectSuite, shardFlags, suiteEnv } from "./ci-test-suites.mjs";
 import { coverageDigest, playwrightEntries, vitestEntries } from "./test-shards.mjs";
 
 function main([name, shard = "1"]) {
-  const suite = Object.hasOwn(suites, name) ? suites[name] : undefined;
-  if (!suite) throw new Error(`Unknown test suite ${name}`);
+  const suite = selectSuite(name, readPlannedJobs(process.env.CI_TEST_JOBS));
   const coverage = z
     .record(z.string(), z.array(z.hash("sha256")).min(1))
     .parse(JSON.parse(process.env.CI_TEST_COVERAGE || "{}"));

@@ -79,15 +79,17 @@ test("retains the baseline's reverse dependency after a workspace edge is remove
   });
 });
 
-test("selects real-Core verification and its setup for a terminal viewport change", () => {
+test.each([
+  "apps/web/src/features/workbench/terminal-viewport.ts",
+  "apps/web/src/features/files/files-send-to-terminal.ts",
+])("selects real-Core verification and release risk for an isolated change to %s", (file) => {
   const repo = repository();
   const base = repo.commit({ "apps/web/package.json": { name: "@sigo/web" } });
-  const viewport = "apps/web/src/features/workbench/terminal-viewport.ts";
-  const candidate = repo.commit({ [viewport]: "changed" });
+  const candidate = repo.commit({ [file]: "changed" });
   expect(planVerification({ cwd: repo.cwd, base, candidate })).toMatchObject({
     checks: {
       "e2e-real-core": {
-        reasons: [viewport],
+        reasons: [file],
         prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
       },
     },

@@ -45,22 +45,20 @@ function wrangler() {
     writeFileSync(statePath(environment), JSON.stringify(state));
     return;
   }
-  if (command === "deployments" && action === "status" && args.includes("--json")) {
-    process.stdout.write(
-      JSON.stringify({
-        id: `deployment-${current.deployment}`,
-        versions: [{ version_id: current.version, percentage: 100 }],
-      }),
-    );
-    return;
-  }
-  if (command === "rollback" && (action === "--env" || action === current.previous?.version)) {
-    if (!current.previous) throw new Error("No previous version");
+  if (command === "rollback") {
+    let version = current.previous;
+    if (action !== "--env") {
+      version = current;
+      while (version && version.version !== action) {
+        version = version.previous;
+      }
+    }
+    if (!version) throw new Error("No matching version");
     if (existsSync(join(directory, `rollback-blocked-${target}`)))
       throw new Error("Rollback failed");
     record(`rollback ${environment} ${target}`);
     state[target] = {
-      ...current.previous,
+      ...version,
       deployment: current.deployment + 1,
       previous: current,
     };
@@ -101,12 +99,49 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         : new Response(null, { status: 404 });
     }
 
+    const rollback = url.pathname.match(
+      /\/sigo-release-state\/objects\/rollback-(staging|production)\.json$/,
+    );
+    if (url.hostname === "api.cloudflare.com" && rollback) {
+      const [, environment] = rollback;
+      const key = `rollback-${environment}.json`;
+      const path = join(directory, key);
+      if (
+        options?.headers.Authorization === "Bearer fixture-staging-edit" &&
+        environment !== "staging"
+      ) {
+        return new Response(null, { status: 403 });
+      }
+      if (options?.method === "PUT") {
+        if (options?.headers.Authorization === "Bearer fixture-read-only") {
+          return new Response(null, { status: 403 });
+        }
+        const update = JSON.parse(options.body);
+        if (
+          existsSync(join(directory, `record-write-blocked-${environment}`)) ||
+          (update.restoring === null &&
+            existsSync(join(directory, `record-finalize-blocked-${environment}`)))
+        ) {
+          return new Response(null, { status: 503 });
+        }
+        writeFileSync(path, options.body);
+        return Response.json({ success: true, result: { key } });
+      }
+      return existsSync(path)
+        ? new Response(readFileSync(path))
+        : new Response(null, { status: 404 });
+    }
+
     if (url.hostname === "api.cloudflare.com") {
       if (url.pathname.endsWith("/sigo-release-state/objects")) {
         if (existsSync(join(directory, "release-bucket-missing"))) {
           return new Response(null, { status: 404 });
         }
-        const result = existsSync(baselinePath) ? [{ key: "production.json" }] : [];
+        const result = ["production.json", "rollback-production.json", "rollback-staging.json"]
+          .filter((key) =>
+            existsSync(key === "production.json" ? baselinePath : join(directory, key)),
+          )
+          .map((key) => ({ key }));
         return Response.json({ success: true, result });
       }
       if (
@@ -137,7 +172,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (match) {
         const [, target, staging] = match;
         const environment = staging ? "staging" : "production";
-        if (existsSync(join(directory, "deployment-read-unavailable"))) {
+        if (
+          existsSync(join(directory, "deployment-read-unavailable")) ||
+          existsSync(join(directory, `deployment-read-unavailable-${environment}-${target}`))
+        ) {
           return new Response(null, { status: 403 });
         }
         const current = readEnvironment(environment)[target];

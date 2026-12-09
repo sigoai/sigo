@@ -66,7 +66,12 @@ function secondsBetween(start, finish) {
 
 function stepPhase(name) {
   if (/^(Post |Complete job$|Stop containers$)/.test(name)) return "overheadSeconds";
-  if (/(?:upload|download)-artifact(?:@|\b)/i.test(name)) return "transferSeconds";
+  if (
+    /(?:upload|download)-artifact(?:@|\b)/i.test(name) ||
+    /^(?:Restore|Save) Turbo task cache \(experiment\)$/.test(name)
+  ) {
+    return "transferSeconds";
+  }
   if (
     /^(?:Set up job|Initialize containers|Install native build tools)$/.test(name) ||
     /(?:actions\/(?:checkout|cache|setup-)|\.\/\.github\/actions\/setup|rust-cache@|rust-toolchain@|playwright install|pnpm install)/i.test(
@@ -188,7 +193,7 @@ function measureRun(sample, observation, data) {
     (job) =>
       job.runner_id !== null &&
       job.conclusion !== "skipped" &&
-      !/^(?:release(?: \/|$)|nightly-report$)/.test(job.name) &&
+      !/^(?:release(?: \/|$)|nightly-report$|verification-shadow$)/.test(job.name) &&
       (!gateFinish ||
         !job.created_at ||
         Date.parse(job.created_at) < Date.parse(gateFinish) ||

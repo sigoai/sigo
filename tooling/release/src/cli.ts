@@ -1,8 +1,6 @@
 // Official Service release (ADR-0040), run by `.github/workflows/release.yml`.
 //
 // Forward releases require a verified artifact from the trusted build job.
-//   node tooling/release/src/cli.ts rollback --env <staging|production>
-//   node tooling/release/src/cli.ts baseline --env production
 //
 // deploy: records each Worker's active version, applies additive D1 migrations, deploys Relay -> API -> Web with
 // `wrangler deploy --env <env>`, waits for each version probe, and verifies the public contract. Failure during
@@ -10,8 +8,7 @@
 // migrations are forward-only and are never rolled back, so every migration must stay compatible with the previous
 // release (split destructive changes across two releases).
 //
-// rollback: moves every Worker back to its previous version (`wrangler rollback`), in reverse deploy order. Rolling
-// forward is a normal release of a fixed commit.
+// Manual rollback restores a recorded set of verified Worker versions in reverse deploy order.
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -29,11 +26,15 @@ import {
 } from "./authorization.ts";
 import {
   readBaseline,
+  readRollbackRecord,
   sameDeployments,
   sameVersions,
   versionsOf,
   writeBaseline,
+  writeRollbackRecord,
   type Baseline,
+  type RollbackRecord,
+  type VerifiedVersions,
   type Versions,
 } from "./baseline.ts";
 import {
@@ -46,14 +47,12 @@ import {
 import {
   MIGRATIONS_DIRECTORY,
   ORIGINS,
-  readActiveVersion,
   releaseEnvironmentSchema,
   reportsSha,
   shaSchema,
   TARGETS,
   type ReleaseEnvironment,
   type Target,
-  type TargetName,
 } from "./plan.ts";
 import { requestPublic, smoke } from "./smoke.ts";
 
@@ -61,50 +60,16 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const PROBE_TIMEOUT_MS = 180_000;
 const PROBE_INTERVAL_MS = 5_000;
 
-function wrangler(
-  directory: string,
-  args: readonly string[],
-  capture = false,
-  artifact?: string,
-): string {
+function wrangler(directory: string, args: readonly string[], artifact?: string) {
   const config = artifact
     ? resolve(artifact, directory, "wrangler.json")
     : resolve(ROOT, directory, "wrangler.jsonc");
   const result = spawnSync("pnpm", ["exec", "wrangler", ...args, "--config", config], {
     cwd: resolve(ROOT, "tooling/release"),
-    encoding: "utf8",
-    stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
+    stdio: "inherit",
   });
   if (result.status !== 0)
     throw new Error(`wrangler ${args.join(" ")} failed in ${directory} (exit ${result.status})`);
-  return result.stdout ?? "";
-}
-
-function activeVersion(target: Target, env: ReleaseEnvironment): string | undefined {
-  try {
-    return readActiveVersion(
-      wrangler(
-        target.directory,
-        ["deployments", "status", "--json", "--env", env, "--name", workerName(target.name, env)],
-        true,
-      ),
-    );
-  } catch {
-    // The deployment may not exist yet, or its status could not be read.
-    return undefined;
-  }
-}
-
-function activeVersions(env: ReleaseEnvironment): Partial<Record<TargetName, string>> {
-  return Object.fromEntries(TARGETS.map((target) => [target.name, activeVersion(target, env)]));
-}
-
-function completeVersions(env: ReleaseEnvironment): Versions {
-  const { relay, server, web } = activeVersions(env);
-  if (!relay || !server || !web) {
-    throw new Error(`Could not identify one active version for each Worker in ${env}`);
-  }
-  return { relay, server, web };
 }
 
 function summary(line: string) {
@@ -149,6 +114,19 @@ async function verifyPublic(env: ReleaseEnvironment, sha: string) {
   }
 }
 
+async function confirmEmpty(env: ReleaseEnvironment) {
+  const statuses = await Promise.all(
+    TARGETS.map(async (target) => {
+      const response = await requestPublic(target.probe(ORIGINS[env]));
+      await response.body?.cancel();
+      return response.status;
+    }),
+  );
+  if (!statuses.every((status) => status === 404)) {
+    throw new Error(`Could not confirm empty ${env} from the public origins`);
+  }
+}
+
 async function productionSnapshot(
   token?: string,
 ): Promise<{ snapshot: BaselineSnapshot; deployments: Deployments | null }> {
@@ -162,16 +140,7 @@ async function productionSnapshot(
     if (baseline.status !== "missing") {
       throw new Error("Production Workers are absent but a baseline record exists");
     }
-    const statuses = await Promise.all(
-      TARGETS.map(async (target) => {
-        const response = await requestPublic(target.probe(ORIGINS.production));
-        await response.body?.cancel();
-        return response.status;
-      }),
-    );
-    if (!statuses.every((status) => status === 404)) {
-      throw new Error("Could not confirm empty production from the public origins");
-    }
+    await confirmEmpty("production");
     snapshot = { status: "empty", sha: null, token: identity };
   } else if (
     baseline.status === "verified" &&
@@ -224,7 +193,7 @@ async function verifyPromotion(
   env: ReleaseEnvironment,
   authorization: Authorization,
   stagedToken?: string,
-): Promise<Deployments | null> {
+) {
   const token = process.env["CLOUDFLARE_RELEASE_READ_TOKEN"];
   if (!token)
     throw new Error("A read-only Cloudflare release token is required to recheck production");
@@ -242,52 +211,56 @@ async function verifyPromotion(
   if (fingerprint(snapshot) !== fingerprint(authorization.plan.baseline)) {
     throw new Error("The production baseline changed. Run a fresh release plan.");
   }
-  if (env === "production" && snapshot.status === "reconcile" && deployments) {
-    await recordProduction(env, { schema: 2, sha: snapshot.sha, deployments });
-    if (!sameDeployments(deployments, await requireDeployments(env, token))) {
-      throw new Error("Production changed during reconciliation. Run a fresh release plan.");
-    }
-  }
   summary(`- Production baseline confirmed: ${snapshot.status} at ${snapshot.sha ?? "empty"}`);
-  return deployments;
+  return { snapshot, deployments };
 }
 
 async function recordProduction(env: ReleaseEnvironment, verified: Baseline) {
   if (env !== "production") return;
-  // The release workflow serializes production deployment and rollback. A failed write can
-  // have committed, so leave the verified deployment live and let the query reconcile it.
   await writeBaseline(verified);
   summary(`- Recorded production baseline ${verified.sha}`);
 }
 
-async function restoreWorkers(
+function activateVersion(
   env: ReleaseEnvironment,
-  deployed: readonly Target[],
-  previous: Partial<Record<TargetName, string>>,
+  target: Target,
+  version: string,
   message: string,
 ) {
-  for (const target of deployed.toReversed()) {
-    const version = previous[target.name];
-    if (!version) {
-      summary(`- ${target.name}: no known previous version to restore`);
-      continue;
-    }
+  wrangler(target.directory, [
+    "rollback",
+    version,
+    "--env",
+    env,
+    "--name",
+    workerName(target.name, env),
+    "--yes",
+    "--message",
+    message,
+  ]);
+}
+
+async function verifyVersionSet(env: ReleaseEnvironment, set: VerifiedVersions) {
+  const deployments = await requireDeployments(env);
+  if (!sameVersions(set.versions, versionsOf(deployments))) {
+    throw new Error(`The requested Worker version set is not active in ${env}`);
+  }
+  return verifyRelease(env, set.sha, deployments);
+}
+
+async function restoreWorkers(
+  env: ReleaseEnvironment,
+  attempted: readonly Target[],
+  previous: VerifiedVersions | null,
+  message: string,
+) {
+  if (!previous) {
+    summary(`- No verified ${env} Worker versions to restore`);
+    return false;
+  }
+  for (const target of attempted.toReversed()) {
     try {
-      wrangler(target.directory, [
-        "rollback",
-        version,
-        "--env",
-        env,
-        "--name",
-        workerName(target.name, env),
-        "--yes",
-        "--message",
-        message,
-      ]);
-      if (activeVersion(target, env) !== version) {
-        throw new Error(`Could not confirm ${version} is serving all traffic`);
-      }
-      summary(`- ${target.name} restored active version ${version}`);
+      activateVersion(env, target, previous.versions[target.name], message);
     } catch (error) {
       summary(
         `- ${target.name} could not be restored: ${error instanceof Error ? error.message : String(error)}`,
@@ -295,24 +268,62 @@ async function restoreWorkers(
     }
   }
   try {
-    const restored = completeVersions(env);
-    const { relay, server, web } = previous;
-    if (!relay || !server || !web || !sameVersions({ relay, server, web }, restored)) {
-      throw new Error("Previous Worker version set is unavailable or only partially restored");
-    }
-    const sha = await workerReleaseSha(env, restored);
-    const deployments = await requireDeployments(env);
-    if (!sameVersions(restored, versionsOf(deployments))) {
-      throw new Error("Active Worker versions changed during restoration verification");
-    }
-    const verified = await verifyRelease(env, sha, deployments);
-    summary(`- ${env} restoration verified at ${sha}`);
+    const verified = await verifyVersionSet(env, previous);
+    summary(`- ${env} restoration verified at ${previous.sha}`);
     await recordProduction(env, verified);
+    return true;
   } catch (error) {
     summary(
       `- ${env} restoration could not be verified: ${error instanceof Error ? error.message : String(error)}`,
     );
+    return false;
   }
+}
+
+async function prepareRollbackRecord(
+  env: ReleaseEnvironment,
+  deployments: Deployments | null,
+  token: string,
+): Promise<RollbackRecord> {
+  const record = await readRollbackRecord(env, token);
+  if (record?.restoring) throw new Error(`Complete the pending ${env} rollback before deploying`);
+  if (!deployments) {
+    if (record?.active)
+      throw new Error(`Verified ${env} Workers are missing. Recover them before deploying.`);
+    if (env === "staging") await confirmEmpty(env);
+  } else if (record && !record.active) {
+    throw new Error(
+      `The first ${env} deployment left Worker versions without a verified release. Recover them before deploying.`,
+    );
+  } else if (record?.active && !sameVersions(record.active.versions, versionsOf(deployments))) {
+    throw new Error(
+      `Active ${env} Worker versions differ from the verified rollback record. Recover them before deploying.`,
+    );
+  }
+
+  let prepared = record;
+  if (!prepared) {
+    let active: VerifiedVersions | null = null;
+    if (deployments) {
+      // Legacy records identify only the active release. Verify all three Workers before capturing it.
+      const versions = versionsOf(deployments);
+      const sha = await workerReleaseSha(env, versions, token);
+      await verifyPublic(env, sha);
+      if (env === "staging") await smoke(ORIGINS[env]);
+      active = { sha, versions };
+    }
+    const empty = { schema: 1 as const, active: null, previous: null, restoring: null };
+    prepared = active ? { ...empty, active } : empty;
+    if (!sameDeployments(deployments, await readDeployments(env, token))) {
+      throw new Error(`Active Worker deployments changed while preparing ${env} rollback`);
+    }
+    // An empty record distinguishes a first deployment interrupted before verification from legacy state.
+    await writeRollbackRecord(env, prepared);
+  }
+  if (!sameDeployments(deployments, await readDeployments(env, token))) {
+    throw new Error(`Active Worker deployments changed while preparing ${env} rollback`);
+  }
+  return prepared;
 }
 
 async function deploy(
@@ -325,19 +336,28 @@ async function deploy(
 ) {
   const origins = ORIGINS[env];
   const identity = authorization.artifact;
-  const priorStagingVersions = env === "staging" ? activeVersions(env) : {};
+  const token = process.env["CLOUDFLARE_RELEASE_READ_TOKEN"];
+  if (!token) throw new Error("A read-only Cloudflare release token is required");
   const production = await verifyPromotion(env, authorization, stagedToken);
-  const previous =
-    env === "production" && production ? versionsOf(production) : priorStagingVersions;
+  const deployments =
+    env === "production" ? production.deployments : await readDeployments(env, token);
+  const record = await prepareRollbackRecord(env, deployments, token);
+  if (env === "production" && production.snapshot.status === "reconcile" && deployments) {
+    await recordProduction(env, { schema: 2, sha: production.snapshot.sha, deployments });
+    if (!sameDeployments(deployments, await readDeployments(env, token))) {
+      throw new Error("Production changed during reconciliation. Run a fresh release plan.");
+    }
+  }
+  const previous = record.active;
   summary(`## Release ${release} of ${sha} to ${env}`);
   summary(`- Verified artifact ${identity.id} (SHA-256 ${identity.digest})`);
-  for (const [name, version] of Object.entries(previous))
-    summary(`- ${name} before: ${version ?? "unknown"}`);
+  for (const [name, version] of Object.entries(previous?.versions ?? {})) {
+    summary(`- ${name} before: ${version}`);
+  }
 
   wrangler(
     MIGRATIONS_DIRECTORY,
     ["d1", "migrations", "apply", "DB", "--remote", "--env", env],
-    false,
     artifact,
   );
   summary("- D1 migrations applied");
@@ -365,7 +385,6 @@ async function deploy(
           workerName(target.name, env),
           ...vars,
         ],
-        false,
         artifact,
       );
       await waitForSha(target.probe(origins), sha);
@@ -380,7 +399,20 @@ async function deploy(
     await restoreWorkers(env, deployed, previous, `Automatic rollback of release ${release}`);
     throw error;
   }
-  await recordProduction(env, verified);
+  try {
+    await writeRollbackRecord(env, {
+      schema: 1,
+      active: { sha, versions: versionsOf(verified.deployments) },
+      previous: previous?.sha === sha ? record.previous : previous,
+      restoring: null,
+    });
+    await recordProduction(env, verified);
+  } catch (error) {
+    throw new Error(
+      `Release ${sha} passed ${env} smoke and is live. Check the release records before retrying promotion.`,
+      { cause: error },
+    );
+  }
   if (env === "staging") {
     const staged = fingerprint({ authorization, deployments: verified.deployments });
     setOutput("staged", staged);
@@ -399,43 +431,53 @@ async function workerReleaseSha(env: ReleaseEnvironment, versions: Versions, tok
 }
 
 async function rollback(env: ReleaseEnvironment) {
-  const previous = completeVersions(env);
+  const record = await readRollbackRecord(env);
+  if (!record?.active) throw new Error(`No prior verified ${env} Worker set is recorded`);
+  const deployments = await requireDeployments(env);
+  const initial = versionsOf(deployments);
+  const active = sameVersions(record.active.versions, initial);
+  const destination = record.restoring ?? (active ? "previous" : "active");
+  const targetSet = record[destination];
+  if (!targetSet) throw new Error(`No prior verified ${env} Worker set is recorded`);
+
+  if (!record.restoring) {
+    // Save the exact intent before changing traffic. A retry after interruption follows
+    // the same target even when some or all of its Worker versions are already active.
+    await writeRollbackRecord(env, { ...record, restoring: destination });
+  }
   const attempted: Target[] = [];
   let verified: Baseline;
   try {
     for (const target of TARGETS.toReversed()) {
+      const version = targetSet.versions[target.name];
+      if (initial[target.name] === version) continue;
       attempted.push(target);
-      wrangler(target.directory, [
-        "rollback",
-        "--env",
-        env,
-        "--name",
-        workerName(target.name, env),
-        "--yes",
-        "--message",
-        "Manual rollback",
-      ]);
-      summary(`- ${target.name} rolled back to its previous version in ${env}`);
+      activateVersion(env, target, version, "Manual rollback");
+      summary(`- ${target.name} restored version ${version} in ${env}`);
     }
-    const deployments = await requireDeployments(env);
-    verified = await verifyRelease(
-      env,
-      await workerReleaseSha(env, versionsOf(deployments)),
-      deployments,
-    );
+    verified = await verifyVersionSet(env, targetSet);
   } catch (error) {
-    await restoreWorkers(
-      env,
-      attempted,
-      previous,
-      "Restoring Workers after failed manual rollback",
-    );
+    if (destination === "previous") {
+      const restored = await restoreWorkers(
+        env,
+        record.restoring ? TARGETS.toReversed() : attempted,
+        record.active,
+        "Restoring Workers after failed manual rollback",
+      );
+      if (restored) await writeRollbackRecord(env, { ...record, restoring: null });
+    }
     throw error;
   }
   try {
+    await writeRollbackRecord(env, {
+      schema: 1,
+      active: targetSet,
+      previous: destination === "previous" ? null : record.previous,
+      restoring: null,
+    });
     await recordProduction(env, verified);
   } catch (error) {
-    const message = `Rollback to ${verified.sha} passed smoke and is live. The production baseline write could not be confirmed. Reconcile the baseline before retrying rollback.`;
+    const message = `Rollback to ${verified.sha} passed smoke and is live. The release record write could not be confirmed. Check the release records before retrying rollback.`;
     summary(`- ${message}`);
     throw new Error(message, { cause: error });
   }

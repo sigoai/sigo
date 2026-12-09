@@ -377,6 +377,7 @@ jobs:
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
       CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
+      CI_TEST_JOBS: ${{ needs.plan.outputs.jobs }}
     strategy:
       fail-fast: false
       matrix:

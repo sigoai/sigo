@@ -3,11 +3,10 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { accountRequest, deploymentsSchema, type Deployments } from "./cloudflare.ts";
-import { shaSchema, type TargetName } from "./plan.ts";
+import { shaSchema, type ReleaseEnvironment } from "./plan.ts";
 
 const key = "production.json";
 const objects = "r2/buckets/sigo-release-state/objects";
-const path = `${objects}/${key}`;
 const listResponseSchema = z.object({
   success: z.literal(true),
   result: z.array(z.object({ key: z.string() })),
@@ -22,12 +21,25 @@ const baselineSchema = z.object({
   sha: shaSchema,
   deployments: deploymentsSchema,
 });
-const writeResponseSchema = z.object({
-  success: z.literal(true),
-  result: z.object({ key: z.literal(key) }),
-});
+const verifiedVersionsSchema = z.strictObject({ sha: shaSchema, versions: versionsSchema });
+const rollbackRecordSchema = z.union([
+  z.strictObject({
+    schema: z.literal(1),
+    active: verifiedVersionsSchema,
+    previous: verifiedVersionsSchema.nullable(),
+    restoring: z.enum(["active", "previous"]).nullable(),
+  }),
+  z.strictObject({
+    schema: z.literal(1),
+    active: z.null(),
+    previous: z.null(),
+    restoring: z.null(),
+  }),
+]);
 
 export type Baseline = z.infer<typeof baselineSchema>;
+export type VerifiedVersions = z.infer<typeof verifiedVersionsSchema>;
+export type RollbackRecord = z.infer<typeof rollbackRecordSchema>;
 export type Versions = z.infer<typeof versionsSchema>;
 export type BaselineQuery =
   | { status: "missing"; revision: null }
@@ -47,10 +59,7 @@ export function sameDeployments(left: Deployments | null, right: Deployments | n
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-export function sameVersions(
-  previous: Versions,
-  observed: Partial<Record<TargetName, string>>,
-): boolean {
+export function sameVersions(previous: Versions, observed: Versions): boolean {
   return (
     previous.relay === observed.relay &&
     previous.server === observed.server &&
@@ -58,24 +67,28 @@ export function sameVersions(
   );
 }
 
-export async function readBaseline(token?: string): Promise<BaselineQuery> {
-  const response = await accountRequest(path, "GET", undefined, token);
+async function readRecord(object: string, label: string, token?: string) {
+  const response = await accountRequest(`${objects}/${object}`, "GET", undefined, token);
   if (response.status === 404) {
     await response.body?.cancel();
-    const list = await accountRequest(`${objects}?prefix=${key}`, "GET", undefined, token);
+    const list = await accountRequest(`${objects}?prefix=${object}`, "GET", undefined, token);
     if (!list.ok)
       throw new Error(
         `The production release state bucket could not be read (HTTP ${list.status})`,
       );
     const { result } = listResponseSchema.parse(await list.json());
-    if (result.some((object) => object.key === key)) {
-      throw new Error("The production baseline changed during the record read");
+    if (result.some(({ key }) => key === object)) {
+      throw new Error(`The ${label} changed during the record read`);
     }
-    return { status: "missing", revision: null };
+    return null;
   }
-  if (!response.ok)
-    throw new Error(`Reading the production baseline failed (HTTP ${response.status})`);
-  const body = await response.text();
+  if (!response.ok) throw new Error(`Reading the ${label} failed (HTTP ${response.status})`);
+  return response.text();
+}
+
+export async function readBaseline(token?: string): Promise<BaselineQuery> {
+  const body = await readRecord(key, "production baseline", token);
+  if (body === null) return { status: "missing", revision: null };
   const revision = createHash("sha256").update(body).digest("hex");
   let value: unknown;
   try {
@@ -93,10 +106,27 @@ export async function readBaseline(token?: string): Promise<BaselineQuery> {
   return { status: "verified", record: parsed.data, revision };
 }
 
-export async function writeBaseline(record: Baseline): Promise<void> {
-  const response = await accountRequest(path, "PUT", JSON.stringify(record));
+async function writeRecord(object: string, label: string, record: Baseline | RollbackRecord) {
+  const response = await accountRequest(`${objects}/${object}`, "PUT", JSON.stringify(record));
+  const writeResponseSchema = z.object({
+    success: z.literal(true),
+    result: z.object({ key: z.literal(object) }),
+  });
   const body: unknown = response.ok ? await response.json() : null;
   if (!writeResponseSchema.safeParse(body).success) {
-    throw new Error(`Writing the production baseline failed (HTTP ${response.status})`);
+    throw new Error(`Writing the ${label} failed (HTTP ${response.status})`);
   }
+}
+
+export function writeBaseline(record: Baseline): Promise<void> {
+  return writeRecord(key, "production baseline", record);
+}
+
+export async function readRollbackRecord(env: ReleaseEnvironment, token?: string) {
+  const body = await readRecord(`rollback-${env}.json`, `${env} rollback record`, token);
+  return body === null ? null : rollbackRecordSchema.parse(JSON.parse(body));
+}
+
+export function writeRollbackRecord(env: ReleaseEnvironment, record: RollbackRecord) {
+  return writeRecord(`rollback-${env}.json`, `${env} rollback record`, record);
 }
