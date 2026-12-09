@@ -1,61 +1,89 @@
 ---
-status: proposed
+status: accepted
 ---
 
-# Chat View: Projected from Agent Transcripts While the Terminal Remains the Source of Truth
+# Chat View: Always a View of a Core Terminal, Fed by Transcripts or a Chat Bridge
 
-Sigo positions itself as an ADE built on Herdr. Beyond displaying the raw TUI inside a pane card, agent terminals should be able to toggle into a Chat view (message bubbles, Markdown, collapsible tool calls, and a bottom composer)—especially on mobile, where a 40-column terminal plus IME is cramped. This ADR defines where Chat view data comes from, how terminals map to conversations, which context owns it, and how users return to the terminal.
+Sigo positions itself as an ADE built on Herdr. Agent terminals can switch between the terminal view (TUI) and a [Chat view](../../GLOSSARY.md) with message bubbles, Markdown, collapsible tool calls, and a bottom composer. This matters most on mobile, where a 40-column terminal plus IME is cramped. Products like t3code and Orca get a richer chat by having the app itself run the agent through a structured protocol. This ADR decides how far Sigo follows them. The deciding constraints are each vendor's rules for third-party products, and the preference for a stable, efficient design over feature parity: gaps that follow from these physical limits are accepted.
 
-Verified on 2026-11-27 against `herdr-core` 0.1.22 (71 live local terminals; see [agent chat sources research](../research/agent-chat-sources.md)):
+Facts verified locally and against vendor docs (2026-11-27, see [agent chat sources research](../research/agent-chat-sources.md); updated 2026-12-08/09, with the [chat view prototype findings](../prototypes/chat-view/FINDINGS.md)):
 
-- **Status is already available**: terminals carry OSC 7501 `status` (`state`, `kind`, `progress`, `msg`, `title`), `turn`, and `foreground.pid`, already projected into Inbox per [ADR-0007](./0007-agent-status-inbox.md).
-- **All three agents persist structured local transcripts**:
-  - Claude Code: `~/.claude/projects/<escaped-cwd>/<id>.jsonl` (append-only JSONL with `text`, `thinking`, `tool_use`, `tool_result` blocks).
-  - Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, indexed by `threads` (`rollout_path`, `cwd`) in `~/.codex/state_5.sqlite`.
-  - opencode: `~/.local/share/opencode/opencode.db` (`session` / `message` / `part`); the TUI is an HTTP client of a local `opencode serve --service`.
-- **Core does not yet know which conversation a terminal is running**:
-  - Herdr App's Claude/Codex hooks call `pane.report_agent_session` to report conversation IDs (and `transcript_path` for Claude), visible in `herdr pane list`, but `hc`'s Terminal schema lacks a matching field.
-  - Outside core: Claude can reliably map `foreground.pid` → `~/.claude/sessions/<pid>.json` → conversation ID; Codex does not hold rollout files open and `threads` lacks a PID (requiring guesswork by directory + time); opencode shares a single service process so external mapping is impossible.
+- **Status already exists**: terminals carry OSC 7501 `status` (`state`, `kind`, `progress`, `msg`, `title`), `turn`, and `foreground.pid`, projected into Inbox per [ADR-0007](./0007-agent-status-inbox.md).
+- **Core does not know a terminal's conversation**: `herdr-core` 0.1.23 still has no `conversation` field. Herdr App's own hooks report session IDs to the Herdr App socket, not to core. A program launched as a single command is the terminal's `foreground.pid` (a compound command leaves the shell there), and core accepts OSC 7501 status from any `app` name (verified).
+- **Claude Code** writes `~/.claude/projects/<escaped-cwd>/<id>.jsonl` and maps `foreground.pid` -> `~/.claude/sessions/<pid>.json` -> session ID; that file switches within 0.2 s of `/clear` or resume (verified on 2.1.339). Anthropic forbids third-party products from driving Claude with a user's Pro/Max login (Agent SDK or `claude -p`); a user running the unmodified `claude` binary with their own login is allowed, including when a platform hosts it.
+- **Codex 0.174** writes `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` and does not keep it open. Lifecycle hooks are stable: every hook receives `session_id` and `transcript_path`. A `SessionStart` hook and its trust hash passed only with `-c` run with no review prompt and no `config.toml` write (verified). The hook fires only when a message is submitted, never while idle: on the first message (`source: "startup"`) and on the first message after `/new` (`startup`), `/clear` (`clear`), resume (`resume`, same ID), or fork (`fork`); the rollout file already exists by then (verified). `codex app-server` supports several clients on one thread, but OpenAI states "App-server authentication has never been permitted for commercial or hosted services".
+- **Antigravity (`agy` 1.5.27)** offers `agy acp`, an ACP server over stdio with one client per process; it has no supported shared server a TUI could also join. `session/load` in a fresh process replays the history and keeps the context. Two processes on one conversation see nothing of each other, and the later writer silently drops the other's turn; the TUI opens a held conversation without warning and the last writer wins there too (verified). ACP sessions start in mode `default`, which sends `session/request_permission` with Allow-once and Deny-once options before edits; replies stream as sentence-sized chunks about every 115 ms after separate thought chunks; `session/cancel` ends a turn as `cancelled` within milliseconds and keeps its partial text (verified). Account and service errors arrive as ordinary message text with `end_turn`. Google's terms (clause 6) allow wrapping the unmodified CLI in a third-party UI via ACP and running it headless, and forbid using its OAuth tokens outside the official runtime.
 
 ## Decision
 
-- **The terminal is the single source of truth; Chat view is strictly a projection**: Chat view reads the agent's own transcript files—never scraping screen text and never spawning a parallel SDK or headless process (which would split the TUI and Chat view into two separate conversations and violate "core owns terminal lifecycles").
-- **Input goes through the same terminal**: the Chat composer sends via `terminal.send` (paste + Enter), implicitly taking control just like [ADR-0004](./0004-terminal-experience.md), with zero private agent APIs. Draft preservation and unknown-outcome disconnect rules match ADR-0004.
-- **Core is the authority for terminal-to-conversation mapping**: propose upstream to `herdr-core` a `conversation: { app, id, path? }` field on `Terminal` reported via OSC 7501 sub-records or equivalent, updated on `/clear` or resume and cleared on exit. Sigo reads only this field without guessing.
-- **Transitional mapping until upstream ships**: Companion maps only Claude Code via `foreground.pid` → `~/.claude/sessions/<pid>.json` → `sessionId` → transcript file (reading an explicit mapping written by the agent, never guessing). Codex and opencode Chat views stay disabled rather than guessing by directory and timestamp—showing the wrong conversation is worse than showing none. Once core provides `conversation`, delete the PID lookup.
-- **New shared `conversations` context** (at the same shared layer as `terminals`):
+- **A Chat view is always a view of a core terminal.** Each conversation has exactly one agent process, and that process runs in a terminal whose lifecycle core owns. Layout, Inbox, takeover, and multi-device access therefore work for Chat exactly as for terminals.
+- **Vendor rules decide each agent's path.** If a vendor supports a path for third-party products, Sigo may use it; if a vendor forbids it, or its docs do not cover Sigo's case, Sigo does not.
+- **A Chat view has one of two sources:**
+  - **Transcript**: Sigo reads the agent's own transcript read-only, and the composer sends input through the same terminal (`terminal.send`, paste + Enter). It never scrapes screen text.
+  - **Chat bridge**: Sigo's own program `sigo chat <agent>` runs as the terminal's program and drives the agent through the vendor's protocol (ACP). It shows a minimal text interface in the terminal view, reports status via OSC 7501, and serves live content to Companion, which finds it by `foreground.pid`. The composer talks to the bridge.
+- **Agents in V1:**
+
+  | Agent                               | Source                     | Which terminals get Chat                                                     |
+  | ----------------------------------- | -------------------------- | ---------------------------------------------------------------------------- |
+  | Claude Code                         | Transcript                 | Any terminal running `claude` (PID lookup)                                   |
+  | Codex                               | Transcript                 | Only Codex terminals Sigo launches; a user-typed `codex` shows Chat disabled |
+  | Antigravity (`agy`)                 | Chat bridge over `agy acp` | Only bridge terminals; a user-typed `agy` shows Chat disabled                |
+  | Others (opencode, other ACP agents) | None                       | Disabled with a reason                                                       |
+
+  The bridge is a generic ACP client: adding another ACP agent takes a check of that vendor's terms and one configuration entry.
+
+- **Conversation mapping is exact or absent.** Core remains the intended authority (see the upstream request below). Until it ships:
+  - Claude: `foreground.pid` -> `~/.claude/sessions/<pid>.json`.
+  - Codex: Sigo launches Codex with a `SessionStart` hook and its trust hash passed via `-c`. The hook reports `session_id` and `transcript_path` to Companion for that terminal when the first message is submitted, and again on the first message after `/new`, `/clear`, resume, or fork. Before the first message Chat shows that no conversation has started; after a switch, Chat keeps the previous conversation until the next message.
+  - Bridge: the bridge creates its conversation with `session/new`, so it knows the ID. After a restart it reopens that conversation with `session/load`, which replays the history.
+
+  Sigo launches Codex and the bridge as a single command (no `&&`, `;`, or pipes), so core's `foreground.pid` is the program itself. Sigo never guesses by directory and time. A wrong conversation is worse than none. Both transitional mappings are deleted once core exposes `conversation`.
+
+- **One writer per agy conversation.** agy has no lock, so Companion keeps at most one bridge per conversation, and a bridge opens only conversations it created; Sigo never offers to open an agy conversation started elsewhere. If a user opens a bridge's conversation with `agy` outside Sigo, turns can still be lost, and Sigo cannot detect it.
+- **New shared `conversations` context** at the same layer as `terminals`:
   - `/contract`: wire message models and stream events.
-  - `/server`: per-agent transcript adapters plus a React-free conversation projection service (shared by Companion and local clients).
+  - `/server`: per-agent transcript adapters, the bridge's ACP client, and a React-free projection service.
   - `/client`: subscription, pagination, and merge logic.
-  - Depends on `terminals` (`TerminalAddress`, `status.app`, `foreground`) with no reverse dependency.
-- **Unified message model**: adapters normalize transcripts into ordered entries—user message, assistant text, thinking (collapsed by default), tool call + result (collapsed to a one-line summary, expandable), and system notice. Unknown records are dropped and counted rather than failing. Each entry carries a stable source ID for incremental deduplication.
-- **Streaming without polling**: opening Chat view returns the latest `N` entries, scrolling up paginates by cursor, and live updates stream incrementally (watching JSONL files from the last read offset; re-reading SQLite on `turn` changes). Streams travel as NDJSON over the end-to-end encrypted relay channel, never entering `PresenceSnapshot`, push payloads, or client disk storage.
-- **Block-by-block updates without fake streaming**: because agents append a block only when complete (verified on Claude), Chat view renders block-by-block and represents in-progress generation via core's `status=working` and `progress` instead of faking typewriter output.
-- **Follow conversation switches**: when `/clear` or resume changes the terminal's conversation ID, the projection switches to the new conversation and inserts a "New conversation" divider; older entries remain scrollable above while input targets the current conversation.
-- **Fail safe to TUI on unknown formats**: adapters declare supported agent versions; unsupported versions or repeated parse failures mark Chat view unavailable with a reason and fall back to the TUI.
-- **Requests inside Chat view**: when a terminal is `blocked`, a request card appears at the bottom showing `status.msg`. For `permission` or `question` requests, it offers the same quick-reply keys (`1`–`9`, `enter`, `esc`), verifying request identity per [ADR-0007](./0007-agent-status-inbox.md) before sending; when options cannot be inferred, it shows an "Open in terminal" action switching to TUI.
-- **View mode stored locally per device**: whether a pane shows TUI or Chat is stored locally per device and terminal address—never in `LayoutDocument`. Defaults: TUI on Desktop/Web, Chat on mobile. Terminals without a conversation (plain shells, `lazygit`, unsupported agents) show a disabled toggle with an explanation rather than hiding the control so pane headers stay consistent.
-- **Local terminals first; remote targets later**: remote `hc machine` terminals (e.g., `tx/t5`) keep their transcripts on the remote machine. Core's `file.read` already supports `on` and `offset`, but without `conversation.path` from core we do not know which remote file to read. Remote Chat view therefore waits for upstream `conversation.path` rather than attempting cross-machine PID mapping.
+
+  It depends on `terminals` (`TerminalAddress`, `status.app`, `foreground`), with no reverse dependency.
+
+- **Unified message model**: both sources normalize into ordered entries: user message, assistant text, thinking (collapsed by default), tool call + result (one-line summary, expandable), and system notice. Unknown records are dropped and counted, not fatal. Each entry has a stable source ID for incremental deduplication.
+- **Streaming without polling**: opening Chat returns the latest `N` entries, scrolling up paginates by cursor, and updates stream incrementally (transcripts are watched from the last read offset; the bridge pushes protocol events). Streams travel as NDJSON over the end-to-end encrypted relay channel, never in `PresenceSnapshot`, push payloads, or client disk storage.
+- **Fidelity follows the source**:
+  - Transcript Chat renders block by block. Agents append whole blocks, so in-progress work shows through `status=working` and `progress`, never fake typing.
+  - Bridge Chat renders message chunks as the protocol delivers them, and the protocol's structured permission requests. A request can be answered from any device; the first answer wins and settles it everywhere.
+- **V1 interface scope** (both sources): Markdown, code highlighting, collapsed tool calls and thinking, the request card, upward pagination, "New conversation" dividers, inline diffs for file edits, `@` file references, image paste ([ADR-0027](./0027-terminal-image-paste.md)), and nested subagent summaries.
+- **Follow conversation switches**: when `/clear` or resume changes the conversation, Chat switches to it and inserts a "New conversation" divider; older entries stay scrollable above.
+- **Requests in transcript Chat**: when a terminal is `blocked`, a request card shows `status.msg` with the quick-reply keys (`1`-`9`, `enter`, `esc`). It verifies request identity per [ADR-0007](./0007-agent-status-inbox.md) before sending. When options cannot be inferred, it offers "Open in terminal".
+- **Fail safe**: adapters and the bridge declare supported agent versions. Unsupported versions or repeated parse failures make Chat unavailable with a reason, and the pane falls back to the terminal view.
+- **View mode stored locally per device** (never in `LayoutDocument`):
+  - Transcript terminals default to the terminal view on Desktop/Web and to Chat on mobile.
+  - Bridge terminals default to Chat everywhere.
+  - Terminals without Chat show a disabled toggle with the reason rather than hiding it.
+- **Availability**: Chat works on every environment where Companion runs (local computers, self-hosted servers, cloud environments). Remote machine targets wait for core's `conversation.path`, since their files are on another machine.
+- **No hand-off between a bridge and the agent's own TUI in V1.** Moving a conversation from `sigo chat agy` to `agy --conversation <id>` would leave that terminal without Chat, and two runtimes on one agy conversation silently drop turns.
 
 ## Requested upstream `herdr-core` capabilities
 
-1. **Conversation reference**: `conversation: { app, id, path? }` on `Terminal` with change events—required for Codex, opencode, and remote machines.
-2. **Structured request options**: explicit choice labels and key bindings on `blocked` requests so Chat view and Quick Reply can render native buttons beyond numeric keys.
+1. **Conversation reference**: `conversation: { app, id, path? }` on `Terminal` with change events. This unlocks user-typed Codex and agy terminals and remote machines, and lets Sigo delete its transitional mappings.
+2. **Structured request options**: choice labels and key bindings on `blocked` requests, so transcript Chat and Quick Reply can render native buttons.
 
-## Terminology
+## Considered options
 
-To avoid colliding with `CoreSession`, `AccessSession`, and `AccountSession`, agent sessions are called **Conversation** rather than "session":
-
-- **Conversation**: a context thread maintained by an agent program with an agent-assigned ID; one terminal can run multiple conversations sequentially.
-- **Transcript**: the local file or database records written by an agent; Sigo reads it read-only.
-- **Chat view**: the pane view rendering a transcript as messages while sending input through the underlying terminal (as opposed to Terminal view / TUI).
+- **Sigo runs protocol sessions itself, outside core** (the t3code/Orca model). Rejected: the agent process would live in Companion, so quitting Sigo or restarting Companion would cut running turns. It could not sit in `LayoutDocument`, which takes only standard fields. Inbox would need a second source, and remote machines could not run it. A Chat bridge inside a core terminal gets all of these from existing terminal machinery.
+- **Attach Sigo to `codex app-server` as a second client beside the Codex TUI.** Technically supported, but rejected: OpenAI does not permit app-server authentication for commercial or hosted services, and Sigo's official service is paid and hosts cloud environments. Revisit through OpenAI's Sign in with ChatGPT partner program.
+- **Claude Agent SDK or `claude -p`.** Forbidden with subscription logins. With API keys it is allowed but serves few users and carries branding rules, so it is dropped.
+- **Map Codex terminals through `logs_2.sqlite` process IDs.** Rejected: it is a private, pruned schema, and a plain `codex` attaches to the shared daemon, so the process ID identifies the daemon rather than the terminal.
+- **Install hooks into users' agent configuration.** Rejected: Sigo would own their install and upgrade, and Herdr App's own hooks already occupy that place.
+- **Guess the conversation by directory and timestamp.** Rejected: showing the wrong conversation is worse than showing none.
 
 ## Consequences
 
-- Each agent needs its own adapter maintained against anonymized real transcript fixtures as formats evolve.
-- V1 supports Chat view only for Claude Code; the UI must clearly state that Codex and opencode await upstream support.
-- The transitional Claude PID lookup is explicitly tracked for deletion once core exposes `conversation`.
-- Transcripts contain code, command output, and potentially secrets, so they inherit terminal security guarantees: end-to-end encrypted in transit, invisible to the service, never persisted on clients.
-- Device-local view mode preference is a new persistence key to register in [Storage Dictionary](../agents/storage-dictionary.md).
-- Switching between TUI and Chat keeps the pane card shell (header, status, position, size) unchanged and does not count as taking control.
-- **Sending from Chat view does not resize the PTY**: Chat view has no terminal viewport; resizing the PTY to 40 columns when sending from mobile Chat would crush a TUI open on desktop. Sending from Chat acquires input ownership while keeping the current PTY dimensions; the first input after switching back to Terminal view resizes to that device's viewport per ADR-0004 (an exception to fold into ADR-0004 when finalized).
+- Each transcript format needs an adapter tested against anonymized real fixtures. New Codex rollouts use a paginated format with an `ordinal` field per line.
+- The Codex trust hash mirrors Codex's internal hook fingerprint and must be rechecked on each Codex upgrade. A mismatch shows Codex's own hook review prompt rather than failing silently. Codex launched this way runs in its own process instead of the shared app-server daemon. `codex-hook-trust.mjs selftest` checks the hash against Codex's own fixture.
+- Sigo maintains the Chat bridge: an ACP client, its minimal text interface, and a local endpoint for Companion. Because agy reports account and service errors as message text, the bridge shows them as agent messages rather than detecting them. During probing, Google once gated the account ("Verify your account to continue") after several ACP sessions in quick succession; it cleared once the user used agy normally, and the user, not Sigo, resolves such gates in a browser. Untested (see the [findings](../prototypes/chat-view/FINDINGS.md)): whether agy ever offers allow-always or reject-always options.
+- Vendor terms change; recheck the cited sources before adding an agent or changing a path.
+- Transcripts and bridge streams contain code, command output, and potentially secrets, so they inherit terminal security guarantees: end-to-end encrypted in transit, invisible to the service, never persisted on clients.
+- The device-local view mode preference is a new key to register in the [Storage Dictionary](../agents/storage-dictionary.md).
+- Switching views keeps the pane card shell (header, status, position, size) unchanged and does not count as taking control.
+- **Sending from Chat does not resize the PTY.** Chat view has no terminal viewport, and resizing to 40 columns when sending from mobile would crush a TUI open on desktop. Sending acquires input ownership but keeps the current PTY size; the first input after switching back to the terminal view resizes per [ADR-0004](./0004-terminal-experience.md). This is an exception to fold into ADR-0004 when it is finalized.
