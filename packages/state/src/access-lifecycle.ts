@@ -70,19 +70,14 @@ const noop = (): void => undefined;
 /** Thrown from the coordinator's open hook when a newer close superseded the authorization. */
 const superseded = new Error("A newer close superseded this authorization.");
 
-interface CloseRecord {
-  /** Increments on every close of the scope, so an authorization can detect a close that raced it. */
-  sequence: number;
-  reason: unknown;
-  /** The lifecycle knows the scope is closed and has not reopened it. */
-  closed: boolean;
-}
-
 export function createAccessFenceLifecycle(
   coordinator: AccessLifecycleCoordinator,
   fences: AccessFenceStore,
 ): AccessLifecycle {
-  const closes = new Map<string, CloseRecord>();
+  // Sequence of the latest close per scope this lifecycle has not reopened. The counter is global and
+  // never resets, so a pruned record cannot make an older authorization match a newer close.
+  const closes = new Map<string, number>();
+  let lastSequence = 0;
   let stopRestore: (() => void) | undefined;
 
   function listed(): AccessFenceEntry[] {
@@ -98,13 +93,13 @@ export function createAccessFenceLifecycle(
     return listed().find((entry) => sameScope(entry.scope, scope));
   }
 
-  function noteClosed(scope: AccessScopeCleanup, reason: unknown): void {
-    const record = closes.get(fenceKey(scope));
-    closes.set(fenceKey(scope), { sequence: (record?.sequence ?? 0) + 1, reason, closed: true });
+  function noteClosed(scope: AccessScopeCleanup): void {
+    lastSequence += 1;
+    closes.set(fenceKey(scope), lastSequence);
   }
 
   function sequence(scope: AccessScopeCleanup): number {
-    return closes.get(fenceKey(scope))?.sequence ?? 0;
+    return closes.get(fenceKey(scope)) ?? 0;
   }
 
   function markClosed(scope: AccessScopeCleanup, reason: unknown): void {
@@ -132,7 +127,7 @@ export function createAccessFenceLifecycle(
   }
 
   function close(scope: AccessScopeCleanup, reason?: unknown): Promise<void> {
-    noteClosed(scope, reason);
+    noteClosed(scope);
     markClosed(scope, reason);
     return clear(scope, reason);
   }
@@ -145,13 +140,12 @@ export function createAccessFenceLifecycle(
       // A close that landed while this authorization waited owns the marker now. Throwing keeps
       // the coordinator's closed entry, so the scope never becomes readable in memory.
       if (sequence(scope) !== started) throw superseded;
-      const record = closes.get(fenceKey(scope));
-      if (record) record.closed = false;
       try {
         fences.markOpen(scope);
       } catch {
         // The port must not throw; a stale marker only replays an idempotent cleanup.
       }
+      closes.delete(fenceKey(scope));
     };
     try {
       await (scope.kind === "service"
@@ -166,12 +160,12 @@ export function createAccessFenceLifecycle(
   function onExternalChange(scope: AccessScopeCleanup, state: AccessFenceState): void {
     if (state === "closed") {
       const reason = pendingClose(scope)?.reason;
-      noteClosed(scope, reason);
+      noteClosed(scope);
       void clear(scope, reason);
       return;
     }
     // Only a closure this lifecycle owns needs reopening; others would echo writes across tabs.
-    if (!closes.get(fenceKey(scope))?.closed) return;
+    if (!closes.has(fenceKey(scope))) return;
     authorize(scope).catch(() => {
       // The scope stays closed until a later authorization erases it.
     });
@@ -193,7 +187,7 @@ export function createAccessFenceLifecycle(
     restore() {
       if (stopRestore) return stopRestore;
       for (const { scope, reason } of listed()) {
-        noteClosed(scope, reason);
+        noteClosed(scope);
         void clear(scope, reason);
       }
       let unsubscribe = noop;
