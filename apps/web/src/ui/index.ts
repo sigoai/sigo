@@ -262,7 +262,13 @@ export type {
   ChatThreadProps,
 } from "./chat-thread.tsx";
 export { ChatToolLines, ChatToolRow } from "./chat-tool-row.tsx";
-export type { ChatTool, ChatToolLine, ChatToolSpan, RenderToolLines } from "./chat-tool-row.tsx";
+export type {
+  ChatTool,
+  ChatToolLine,
+  ChatToolOpen,
+  ChatToolSpan,
+  RenderToolLines,
+} from "./chat-tool-row.tsx";
 export { RequestCard } from "./request-card.tsx";
 export type { RequestCardProps, RequestOption, RequestSettled } from "./request-card.tsx";
 export { AgentMark } from "./agent-mark.tsx";

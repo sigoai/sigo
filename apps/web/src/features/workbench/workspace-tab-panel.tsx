@@ -17,20 +17,23 @@ import {
   type ReactNode,
 } from "react";
 
-import { PaneCard, toast } from "../../ui/index.ts";
+import { PaneCard, toast, type ChatToolOpen } from "../../ui/index.ts";
 import { useChatActivity } from "../conversations/chat-activity.ts";
 import { PaneChatBody } from "../conversations/pane-chat.tsx";
 import { useChatRequest } from "../conversations/use-chat-request.ts";
 import { usePaneChat } from "../conversations/use-pane-chat.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { rerunTerminal } from "../environment/environment-api.ts";
 import { useEnvironmentTerminal } from "../environment/environment-terminal-store.ts";
 import { FilePaneCard, UnknownPaneCard } from "../files/file-pane-card.tsx";
+import { requestOpenFilePeek } from "../files/file-pane-requests.ts";
 import {
   endFilesRailDrag,
   hasFilesRailDragData,
   readFilesRailDropPayload,
 } from "../files/files-drag.ts";
 import { sendTextToTerminalTarget } from "../files/files-send-to-terminal.ts";
+import { createTerminalFileLinkAction } from "../files/terminal-file-links.ts";
 import { tabKey, type CanvasStage } from "./canvas-stage.ts";
 import { useCoreLink } from "./core-link.ts";
 import {
@@ -425,6 +428,33 @@ const WorkspacePane = memo(function WorkspacePane({
     metaParts.push(worktreeInfo.branch);
   const baseMeta = metaParts.filter((part): part is string => Boolean(part)).join(" · ");
   const title = node.title || reported?.title || entry?.name || entry?.title || address || "Pane";
+  const desktopBridge = useDesktopBridge();
+  // Chat's Open file / Open diff take the terminal's own file-link path, resolved on the terminal's computer.
+  const openChatFile = (open: ChatToolOpen) => {
+    const cwd = reported?.cwd;
+    const file = open.file.startsWith("/")
+      ? open.file
+      : cwd && `${cwd.replace(/\/$/, "")}/${open.file}`;
+    if (!file) return;
+    const openLink = createTerminalFileLinkAction({
+      client,
+      desktopBridge,
+      reference,
+      computerName: coreLink.computerName,
+      terminalTitle: () => title,
+      openPeek: (target) =>
+        requestOpenFilePeek(stores, open.diff ? { ...target, defaultView: "diff" } : target),
+    });
+    const link = {
+      target: { kind: "path", value: file },
+      row: 0,
+      startCol: 0,
+      endCol: 0,
+    } as const;
+    void openLink("open", open.line ? { ...link, line: open.line } : link).then((opened) => {
+      if (!opened) toast.error("That file is not on this computer anymore");
+    });
+  };
   const onFocus = () => actions.focus(paneId);
   const onToggleExpand = () => actions.toggleZoom(paneId);
   const onSplit = (direction: "right" | "down") => actions.split(direction, paneId);
@@ -570,6 +600,7 @@ const WorkspacePane = memo(function WorkspacePane({
               state={chat.conversation}
               request={chatRequest}
               activity={chatActivity}
+              openFile={openChatFile}
               send={chat.send}
               onTerminal={() => chat.setView("terminal")}
               onRetry={chat.retry}

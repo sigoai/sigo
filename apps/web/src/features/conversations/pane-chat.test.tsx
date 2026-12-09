@@ -131,6 +131,31 @@ describe("PaneChatBody", () => {
     expect(screen.getByText("leak")).toBeTruthy();
   });
 
+  test("opens a relative file link from a reply in the file peek, and leaves it as text without an opener", () => {
+    const state: ConversationState = {
+      status: "open",
+      conversationId: "c1",
+      entries: [{ id: "a1", kind: "assistant", text: "See [the view](apps/web/a.ts)." }],
+    };
+    const openFile = vi.fn();
+    render(
+      <PaneChatBody
+        state={state}
+        request={{ request: undefined, onKey: vi.fn() }}
+        openFile={openFile}
+        send={vi.fn(async () => "sent" as const)}
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "the view" }));
+    expect(openFile).toHaveBeenCalledWith({ file: "apps/web/a.ts" });
+    cleanup();
+    renderBody(state);
+    expect(screen.queryByRole("link", { name: "the view" })).toBeNull();
+    expect(screen.getByText("the view")).toBeTruthy();
+  });
+
   test("shows a compaction as a collapsed boundary that expands to the kept summary", () => {
     renderBody({
       status: "open",

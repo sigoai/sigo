@@ -172,9 +172,12 @@ describe("parseClaudeLine tool calls", () => {
   it("shows paths inside the project relative to it, and others as they are", () => {
     const inProject = (name: string, input: Record<string, unknown>) =>
       only(call(name, input).replace('"type":"assistant"', '"type":"assistant","cwd":"/w/repo"'));
+    // The absolute path stays alongside, so Chat can open the file.
     expect(inProject("Edit", { file_path: "/w/repo/apps/a.ts" })).toMatchObject({
       text: "apps/a.ts",
+      file: "/w/repo/apps/a.ts",
     });
+    expect(inProject("Read", { file_path: "notes.md" })).not.toHaveProperty("file");
     expect(inProject("Read", { file_path: "/etc/hosts" })).toMatchObject({ text: "/etc/hosts" });
     expect(inProject("Grep", { pattern: "x", path: "/w/repo/apps" })).toMatchObject({
       scope: "apps",

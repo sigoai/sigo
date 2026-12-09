@@ -165,9 +165,19 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "bin", "fake-claude.py"), FAKE_CLAUDE);
     copyFileSync(FIXTURE, join(root, "fixture.jsonl"));
+    // The read file exists on this computer, so Chat's Open file can show it in the file peek.
+    mkdirSync(join(root, "apps", "web"), { recursive: true });
+    writeFileSync(
+      join(root, "apps", "web", "a.ts"),
+      Array.from({ length: 40 }, (_, index) =>
+        index === 11 ? "const x = 1;" : `// ${index + 1}`,
+      ).join("\n"),
+    );
     appendFileSync(
       join(root, "fixture.jsonl"),
-      MARKDOWN_RECORDS.map((record) => `${JSON.stringify(record)}\n`).join(""),
+      MARKDOWN_RECORDS.map(
+        (record) => `${JSON.stringify(record).replaceAll('"/w', `"${root}`)}\n`,
+      ).join(""),
     );
     const run = (...args: string[]) =>
       (
@@ -306,6 +316,13 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     );
     await expect(chatLayer.getByText("Lines 12\u201312 of 40")).toBeVisible();
     await chatLayer.screenshot({ path: test.info().outputPath("chat-tool-rows.png") });
+    // Open file shows the whole file in the peek, resolved on the terminal's computer (decision 0088).
+    await chatLayer.getByRole("button", { name: "Open file" }).click();
+    const peek = page.locator('[data-slot="file-peek"]');
+    await expect(peek.getByRole("heading", { name: "a.ts" })).toBeVisible({ timeout: 10_000 });
+    await expect(peek.getByRole("region", { name: "File content" })).toContainText("const x = 1;");
+    await page.keyboard.press("Escape");
+    await expect(peek).toHaveCount(0);
     // The composer types into the same terminal (paste plus Enter); the agent's transcript then shows the message (ADR-0012).
     const composer = chatLayer.getByRole("textbox", { name: "Message claude" });
     await composer.fill("hello from chat");

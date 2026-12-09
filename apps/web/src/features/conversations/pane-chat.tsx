@@ -4,7 +4,13 @@ import type {
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 
-import { ChatThread, toast, type ChatActivity, type ChatThreadProps } from "../../ui/index.ts";
+import {
+  ChatThread,
+  toast,
+  type ChatActivity,
+  type ChatThreadProps,
+  type ChatToolOpen,
+} from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyFileText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
@@ -76,6 +82,7 @@ export function PaneChatBody({
   state,
   request,
   activity,
+  openFile,
   send,
   onTerminal,
   onRetry,
@@ -83,6 +90,7 @@ export function PaneChatBody({
   readonly state: ConversationState;
   readonly request: ChatRequestState;
   readonly activity?: ChatActivity | undefined;
+  readonly openFile?: ((open: ChatToolOpen) => void) | undefined;
   readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
@@ -98,10 +106,12 @@ export function PaneChatBody({
           path=""
           text={text}
           variant="chat"
+          onOpenFileLink={openFile && ((path) => openFile({ file: path }))}
           onCopyCode={(code) => void copyFileText(code, "Copied code", desktopBridge)}
         />
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
+      onOpenFile={openFile}
       request={request.request}
       activity={activity}
       onSend={(text) => sendMessage(send, text)}

@@ -3,7 +3,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
-import { ChatToolRow, type ChatTool, type RenderToolLines } from "./chat-tool-row.tsx";
+import {
+  ChatToolRow,
+  type ChatTool,
+  type ChatToolOpen,
+  type RenderToolLines,
+} from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
 import { AnimatePresence, m, presence } from "./motion/index.ts";
 import { RequestCard, type RequestCardProps } from "./request-card.tsx";
@@ -62,6 +67,8 @@ interface ChatThreadProps {
   renderMarkdown?: ((text: string) => React.ReactNode) | undefined;
   /** Colours the lines of a file excerpt in an expanded tool row; they are drawn plain without it. */
   renderToolLines?: RenderToolLines | undefined;
+  /** Opens a tool row's file in the file peek; without it, file and edit footers have no `Open` action. */
+  onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
   /** Key or option pressed on the Request card. */
   onKey: (key: string) => void;
   /** Request card "Handle in terminal" action: switches back to the terminal view. */
@@ -85,6 +92,7 @@ function ChatThread({
   onSend,
   renderMarkdown,
   renderToolLines,
+  onOpenFile,
   onKey,
   onTerminal,
   bare = false,
@@ -107,6 +115,7 @@ function ChatThread({
           sends={sends}
           renderMarkdown={renderMarkdown}
           renderToolLines={renderToolLines}
+          onOpenFile={onOpenFile}
         />
       ) : status === "loading" ? (
         <ChatSkeleton />
@@ -152,7 +161,7 @@ const FOLLOW_SLACK = 16;
  * Messages pinned to the bottom (decision 0091): new entries follow automatically at the bottom; scrolled up, the
  * list stays put and a capsule counts what arrived below.
  */
-type EntryRenderers = Pick<ChatThreadProps, "renderMarkdown" | "renderToolLines">;
+type EntryRenderers = Pick<ChatThreadProps, "renderMarkdown" | "renderToolLines" | "onOpenFile">;
 
 function ChatMessageList({
   entries,
@@ -231,6 +240,7 @@ function ChatEntryView({
   entry,
   renderMarkdown,
   renderToolLines,
+  onOpenFile,
 }: { entry: ChatEntry } & EntryRenderers) {
   switch (entry.kind) {
     case "separator":
@@ -280,7 +290,12 @@ function ChatEntryView({
       return (
         <div className="flex flex-col gap-0.5">
           {entry.tools.map((tool) => (
-            <ChatToolRow key={tool.id} tool={tool} renderLines={renderToolLines} />
+            <ChatToolRow
+              key={tool.id}
+              tool={tool}
+              renderLines={renderToolLines}
+              onOpen={onOpenFile}
+            />
           ))}
         </div>
       );

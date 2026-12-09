@@ -64,6 +64,7 @@ const toolCallEntrySchema: z.ZodObject<{
   name: z.ZodString;
   text: z.ZodString;
   scope: z.ZodOptional<z.ZodString>;
+  file: z.ZodOptional<z.ZodString>;
   input: z.ZodOptional<z.ZodArray<z.ZodObject<{ key: z.ZodString; value: z.ZodString }>>>;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
@@ -78,6 +79,8 @@ const toolCallEntrySchema: z.ZodObject<{
   text: z.string(),
   /** Where a search looks. */
   scope: z.string().max(4096).optional(),
+  /** Absolute path of the file a file or edit tool acted on, so Chat can open it in the file peek. */
+  file: z.string().max(4096).optional(),
   /** Input of an `other` tool as key/value lines, each value cut short. */
   input: z
     .array(z.object({ key: z.string().max(256), value: z.string().max(4096) }))

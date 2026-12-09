@@ -61,6 +61,39 @@ describe("ChatToolRow", () => {
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 
+  test("offers Open file in place of Show all when the caller can open files", () => {
+    const tool: ChatTool = {
+      id: "f",
+      kind: "file",
+      label: "Read",
+      status: "done",
+      defaultExpanded: true,
+      block: { label: "File excerpt", lines: output(20), open: { file: "/w/a.ts", line: 12 } },
+    };
+    const onOpen = vi.fn();
+    const { rerender } = render(<ChatToolRow tool={tool} onOpen={onOpen} />);
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open file" }));
+    expect(onOpen).toHaveBeenCalledWith({ file: "/w/a.ts", line: 12 });
+    // Without an opener (no file peek here), the body still opens in place.
+    rerender(<ChatToolRow tool={tool} />);
+    expect(screen.queryByRole("button", { name: "Open file" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show all 20 lines" })).toBeVisible();
+  });
+
+  test("names the diff action for an edit", () => {
+    const tool: ChatTool = {
+      id: "e",
+      kind: "edit",
+      label: "Edit",
+      status: "done",
+      defaultExpanded: true,
+      block: { label: "Changes", lines: output(2), open: { file: "/w/a.ts", diff: true } },
+    };
+    render(<ChatToolRow tool={tool} onOpen={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Open diff" })).toBeVisible();
+  });
+
   test("keeps thinking with nothing to show as a plain row without a dot", () => {
     render(<ChatToolRow tool={{ id: "k", kind: "thinking", label: "Thinking", thoughts: [] }} />);
     expect(screen.queryByRole("button")).toBeNull();

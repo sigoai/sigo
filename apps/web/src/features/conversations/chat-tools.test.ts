@@ -123,6 +123,17 @@ describe("toChatEntries file, edit, search and other rows", () => {
     expect(row?.block?.lines.map((line) => line.num)).toEqual(["12", "13"]);
   });
 
+  test("opens a read file at its excerpt, and an edit at its first hunk in the diff view", () => {
+    const [read, edited] = rows([
+      call("c1", { tool: "file", name: "Read", text: "a.ts", file: "/w/a.ts" }),
+      result("c1", { text: "x\n", lineCount: 1, firstLine: 12, totalLines: 40 }),
+      call("c2", { tool: "edit", name: "Edit", text: "b.ts", file: "/w/b.ts" }),
+      result("c2", { hunks: [{ oldStart: 3, newStart: 5, lines: ["-a", "+b"] }] }),
+    ]);
+    expect(read?.block?.open).toEqual({ file: "/w/a.ts", line: 12 });
+    expect(edited?.block?.open).toEqual({ file: "/w/b.ts", line: 5, diff: true });
+  });
+
   test("leaves out a subject the call does not name instead of leading with a separator", () => {
     const [row] = rows([
       call("c1", { tool: "file", name: "Read", text: "" }),

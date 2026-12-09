@@ -66,6 +66,10 @@ export function toolCallEntry(
         ? (relative ? path(subject) : subject).slice(0, TOOL_OUTPUT_MAX_CHARS)
         : "",
     ...(typeof scope === "string" && { scope: path(scope).slice(0, 4096) }),
+    ...((tool === "file" || tool === "edit") &&
+      typeof subject === "string" &&
+      subject.startsWith("/") &&
+      subject.length <= 4096 && { file: subject }),
     ...(tool === "other" && { input: inputLines(block.input) }),
     ...(at && { at }),
   };

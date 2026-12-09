@@ -104,6 +104,7 @@ function fileRow(call: ToolCall, result: ToolResult | undefined, status: Status)
       total: lines.length,
       path,
       rest: lines.length === 0 ? "Empty file" : `Lines ${first}–${last} of ${total}`,
+      ...(call.file && { open: { file: call.file, line: first } }),
     },
   };
 }
@@ -120,7 +121,14 @@ function editRow(call: ToolCall, result: ToolResult | undefined, status: Status)
     summary: path,
     counts: { added: result.added ?? 0, removed: result.removed ?? 0 },
     ...(lines.length > 0 && {
-      block: { label: "Changes", lines, rest: plural(result.hunks.length, "hunk") },
+      block: {
+        label: "Changes",
+        lines,
+        rest: plural(result.hunks.length, "hunk"),
+        ...(call.file && {
+          open: { file: call.file, line: result.hunks[0]?.newStart, diff: true },
+        }),
+      },
     }),
   };
 }

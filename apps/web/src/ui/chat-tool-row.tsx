@@ -40,6 +40,18 @@ interface ChatToolBlock {
   /** Footer facts; `lead` is red when the tool failed. */
   lead?: string | undefined;
   rest?: string | undefined;
+  /** File the footer's `Open file` / `Open diff` action opens in the file peek (decision 0088). */
+  open?: ChatToolOpen | undefined;
+}
+
+/**
+ * A file to open in the file peek: absolute, or relative to the agent's working directory (a Markdown link); the
+ * line to show; and whether to open its changes.
+ */
+interface ChatToolOpen {
+  file: string;
+  line?: number | undefined;
+  diff?: boolean | undefined;
 }
 
 /** Tool call row data; the caller maps it from the conversation. */
@@ -85,9 +97,12 @@ const BODY_LINES = 12;
 function ChatToolRow({
   tool,
   renderLines,
+  onOpen,
 }: {
   tool: ChatTool;
   renderLines?: RenderToolLines | undefined;
+  /** Opens the block's file in the file peek (`Open file` / `Open diff`). */
+  onOpen?: ((open: ChatToolOpen) => void) | undefined;
 }) {
   const [expanded, setExpanded] = useState(tool.defaultExpanded ?? false);
   const Icon = TOOL_ICONS[tool.kind];
@@ -171,7 +186,12 @@ function ChatToolRow({
         </div>
       )}
       {expanded && tool.block && (
-        <ToolBlock block={tool.block} failed={tool.status === "failed"} renderLines={renderLines} />
+        <ToolBlock
+          block={tool.block}
+          failed={tool.status === "failed"}
+          renderLines={renderLines}
+          onOpen={onOpen}
+        />
       )}
     </div>
   );
@@ -181,16 +201,20 @@ function ToolBlock({
   block,
   failed,
   renderLines,
+  onOpen,
 }: {
   block: ChatToolBlock;
   failed: boolean;
   renderLines: RenderToolLines | undefined;
+  onOpen: ((open: ChatToolOpen) => void) | undefined;
 }) {
   const [all, setAll] = useState(false);
   const cut = !all && block.lines.length > BODY_LINES;
   const lines = cut ? block.lines.slice(0, BODY_LINES) : block.lines;
   const coloured = block.path && renderLines ? renderLines(lines, block.path) : undefined;
-  const hasFooter = block.lead || block.rest || cut;
+  // One accent action (decision 0088): opening the file beats showing more of it here.
+  const open = onOpen && block.open;
+  const hasFooter = block.lead || block.rest || cut || open;
   return (
     <>
       <div
@@ -208,20 +232,25 @@ function ToolBlock({
             {block.lead && <span className={cn(failed && "text-danger")}>{block.lead}</span>}
             {block.rest}
           </span>
-          {cut && (
-            <button
-              type="button"
-              onClick={() => setAll(true)}
-              className="h-5.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-caption font-medium text-accent focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
-            >
-              {block.showAllLabel ?? `Show all ${block.total ?? block.lines.length} lines`}
+          {open ? (
+            <button type="button" onClick={() => onOpen(open)} className={FOOTER_ACTION}>
+              {open.diff ? "Open diff" : "Open file"}
             </button>
+          ) : (
+            cut && (
+              <button type="button" onClick={() => setAll(true)} className={FOOTER_ACTION}>
+                {block.showAllLabel ?? `Show all ${block.total ?? block.lines.length} lines`}
+              </button>
+            )
           )}
         </div>
       )}
     </>
   );
 }
+
+const FOOTER_ACTION =
+  "h-5.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-caption font-medium text-accent focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
 const SPAN_TONES = {
   plain: "",
@@ -287,4 +316,4 @@ function ChatToolLines({
 }
 
 export { ChatToolLines, ChatToolRow };
-export type { ChatTool, ChatToolBlock, ChatToolLine, ChatToolSpan, RenderToolLines };
+export type { ChatTool, ChatToolBlock, ChatToolLine, ChatToolOpen, ChatToolSpan, RenderToolLines };

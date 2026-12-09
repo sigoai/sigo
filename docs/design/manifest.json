@@ -781,11 +781,6 @@
       "status": "implemented",
       "deviations": [
         {
-          "what": "File and edit footers have no Open file / Open diff action",
-          "why": "Opening the file peek from Chat lands with files in Chat (decision 0090)",
-          "ticket": "SIGO-490"
-        },
-        {
           "what": "Line numbers and an open row's summary use fg-muted instead of fg-subtle",
           "why": "fg-subtle on fill-faint / fill-hover reads 4.45:1 in dark (WCAG 1.4.3)",
           "ticket": "SIGO-490"
@@ -874,11 +869,6 @@
       "fixture": "gallery:chat-tool-row",
       "status": "implemented",
       "deviations": [
-        {
-          "what": "File and edit footers have no Open file / Open diff action",
-          "why": "Opening the file peek from Chat lands with files in Chat (decision 0090)",
-          "ticket": "SIGO-490"
-        },
         {
           "what": "Line numbers and an open row's summary use fg-muted instead of fg-subtle",
           "why": "fg-subtle on fill-faint / fill-hover reads 4.45:1 in dark (WCAG 1.4.3)",
