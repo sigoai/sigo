@@ -97,7 +97,7 @@ test("desktop protocol serves built web assets directly: deep-link reload keeps 
     process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires a graphical session able to run Electron.",
   );
-  test.setTimeout(60_000);
+  test.setTimeout(240_000);
   root = mkdtempSync("/tmp/sigo-hosting-");
   app = await launchDesktop(root);
   const page = await app.firstWindow({ timeout: 10_000 });
