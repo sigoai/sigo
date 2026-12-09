@@ -5,6 +5,7 @@ export {
   accountSessions,
   authVerifications,
   deviceAuthorizations,
+  personalAccessTokens,
   rateLimits,
   signingKeys,
 } from "./infrastructure/schema.ts";

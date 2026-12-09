@@ -21,18 +21,20 @@ import {
 } from "../contract.ts";
 import { addDeviceLogin } from "./add-device-login.ts";
 import { AppleRevokeFailed, revokeAppleTokens, type AppleConfig } from "./apple.ts";
+import { personalAccessToken } from "./personal-access-token.ts";
 import {
   accountIdentities,
   accounts,
   accountSessions,
   authVerifications,
   deviceAuthorizations,
+  personalAccessTokens,
   rateLimits,
   signingKeys,
 } from "./schema.ts";
 import { SIGNING_KEY_GRACE_SECONDS } from "./signing-keys.ts";
 
-// better-auth wiring: accounts, sessions, identities, plugins (desktop, mobile, JWT, device code, one-time handoff), and signing settings for account JWTs and typed tokens.
+// better-auth wiring: accounts, sessions, identities, plugins (personal access tokens, desktop, mobile, JWT, device code, one-time handoff), and signing settings for account JWTs and typed tokens.
 
 export type AccountsDatabase = DrizzleD1Database<Record<string, unknown>>;
 
@@ -184,6 +186,7 @@ function createAuth(
         accountIdentities,
         authVerifications,
         deviceAuthorizations,
+        personalAccessTokens,
         signingKeys,
         rateLimits,
       },
@@ -269,6 +272,8 @@ function createAuth(
         }),
     },
     plugins: [
+      // Runs before bearer(): `Bearer sigo_pat_...` becomes an in-memory account session and is limited to an allowlist (ADR-0048).
+      personalAccessToken(db),
       bearer(),
       // Desktop: after sign-in in the system browser, the plugin issues a one-time authorization code (5 min) on callback, which the desktop main process swaps for a session via PKCE verifier.
       electron({ clientID: DESKTOP_CLIENT_ID, cookiePrefix: DESKTOP_COOKIE_PREFIX }),
@@ -331,7 +336,13 @@ export function createAuthRuntime(
   return {
     handler: (request) => auth.handler(request),
     async sessionAccount(headers) {
-      return (await auth.api.getSession({ headers }))?.user.id;
+      try {
+        return (await auth.api.getSession({ headers }))?.user.id;
+      } catch (error) {
+        // An unusable personal access token is rejected with 401; callers treat it like a missing session.
+        if (error instanceof APIError && error.status === "UNAUTHORIZED") return undefined;
+        throw error;
+      }
     },
     async verifyAccountToken(token) {
       return (await auth.api.verifyJWT({ body: { token } })).payload?.sub;

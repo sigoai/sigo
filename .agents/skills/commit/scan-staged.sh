@@ -52,6 +52,7 @@ check_content() {
 
 check_content "AWS access key" 'AKIA[0-9A-Z]{16}'
 check_content "AWS temporary access key" 'ASIA[0-9A-Z]{16}'
+check_content "Sigo personal access token" 'sigo_pat_[A-Za-z0-9]{36}'
 check_content "GitHub token" 'gh[pousr]_[A-Za-z0-9]{36,}'
 check_content "Slack token" 'xox[baprs]-[A-Za-z0-9-]{10,}'
 check_content "Stripe live secret" 'sk_live_[A-Za-z0-9]{16,}'
