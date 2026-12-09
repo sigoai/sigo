@@ -5,6 +5,9 @@ import { companionMessageSchema } from "./companion-messages.ts";
 import { watchHolderExit } from "./holder-exit.ts";
 import type { CompanionDiagnosticEvent } from "./process-log.ts";
 
+/** V8 young generation cap (MiB per semi-space) for Companion; trades more frequent scavenges for footprint (SIGO-524 follow-up M2). */
+export const V8_YOUNG_GENERATION_FLAG = "--max-semi-space-size=2";
+
 const STOP_TIMEOUT_MS = 5_000;
 const MAX_RESTART_DELAY_MS = 30_000;
 /**
@@ -142,6 +145,8 @@ export class CompanionHost {
     if (this.#state.state !== "external") this.#setState({ state: "restarting" });
     const child = utilityProcess.fork(this.#entry, [], {
       serviceName: "Sigo Companion",
+      // `NODE_OPTIONS` does not reach a utility process; V8 flags must be passed here (SIGO-524 follow-up M2).
+      execArgv: [V8_YOUNG_GENERATION_FLAG],
       stdio: "pipe",
     });
     child.stdout?.pipe(process.stdout, { end: false });
