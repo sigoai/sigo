@@ -15,7 +15,7 @@ The user-facing name for an environment in the UI (`My computers`, `This compute
 _Avoid_: Machine (as the primary user-facing name for a host computer)
 
 **Cloud environment**:
-A 24/7 isolated environment hosted by Sigo for a user (`Running`, `Hibernated`, or `Waking`). In both the domain model and UI it behaves like any other environment, with automatic hibernation/wake. It runs within the owning account's daily **cloud computer time** ([Design Decision 0054](./docs/design/decisions/0054-cloud-environment-quota.md), [ADR-0044](./docs/adr/0044-feature-plans-own-models-and-one-billing-channel.md)). UI calls it the `Cloud computer`.
+A 24/7 isolated environment hosted by Sigo for a user (`Running`, `Hibernated`, or `Waking`). In both the domain model and UI it behaves like any other environment, with automatic hibernation/wake. It runs within the owning account's daily **cloud computer time** ([Design Decision 0054](./docs/design/decisions/0054-cloud-environment-quota.md), [ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)). UI calls it the `Cloud computer`.
 _Avoid_: Cloud VM, cloud sandbox, cloud bot, standby, dormant
 
 **Account**:
@@ -169,15 +169,15 @@ A Space its Owner deleted: hidden from every member at once and listed under `Re
 _Avoid_: Archived Space, trashed Space
 
 **Plan**:
-The tier an Account pays for: `Free`, `Pro`, or `Max`. A plan unlocks features and sets limits: Spaces owned, members and guests per Space, active Tasks, version history, storage, Bots, Routines, custom MCP servers, and cloud computer time. A Space runs on its Owner's plan, and members never pay. Going over a limit freezes items (read-only, paused, or off) and never deletes them. Members are never shown the Owner's plan. An Account pays through exactly one billing channel, Stripe or the App Store ([ADR-0044](./docs/adr/0044-feature-plans-own-models-and-one-billing-channel.md)).
+The tier an Account pays for: `Free`, `Pro`, or `Max`. A plan unlocks features and sets limits: Spaces owned, members and guests per Space, active Tasks, version history, storage, Bots, Routines, custom MCP servers, and cloud computer time. A Space runs on its Owner's plan, and members never pay. Going over a limit freezes items (read-only, paused, or off) and never deletes them. Members are never shown the Owner's plan. An Account pays through exactly one billing channel, Stripe or the App Store ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
 _Avoid_: Space entitlement, seat, subscription tier (in UI), credits
 
 **Free model**:
-Sigo's hosted model, with a small daily allowance that is the same on every plan and is never sold or enlarged. When it runs out, Bots pause until the daily reset or until the person connects their own model (an API key or a coding plan) in `Models`. Routines always need the person's own model ([ADR-0044](./docs/adr/0044-feature-plans-own-models-and-one-billing-channel.md)).
+Sigo's hosted model, with a small daily allowance that is the same on every plan and is never sold or enlarged. When it runs out, Bots pause until the daily reset or until the person connects their own model (an API key or a coding plan) in `Models`. Routines always need the person's own model ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
 _Avoid_: Credits, AI usage, model allowance (as something a plan grants)
 
 **Cloud computer time**:
-The daily cloud environment runtime a paid plan includes (Pro 1 hour, Max 4 hours), resetting each day. It is fair use, never sold separately, and not available on Free ([ADR-0044](./docs/adr/0044-feature-plans-own-models-and-one-billing-channel.md)).
+The daily cloud environment runtime a paid plan includes (Pro 1 hour, Max 4 hours), resetting each day. It is fair use, never sold separately, and not available on Free ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
 _Avoid_: Cloud hours (monthly), quota top-up
 
 **Space member**:

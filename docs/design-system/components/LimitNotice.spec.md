@@ -4,7 +4,7 @@ board: LimitNotice
 
 # LimitNotice (Pending Implementation)
 
-The inline notice that appears where a plan limit blocks an action: inviting people, creating a Space, Bot, Routine, MCP server or Task, inviting a guest, uploading, or opening older version history. Board [LimitNotice](../../design/LimitNotice.dc.html), [ADR-0044](../../adr/0044-feature-plans-own-models-and-one-billing-channel.md). Move next to the component and add `component:` once implemented.
+The inline notice that appears where a plan limit blocks an action: inviting people, creating a Space, Bot, Routine, MCP server or Task, inviting a guest, uploading, or opening older version history. Board [LimitNotice](../../design/LimitNotice.dc.html), [ADR-0046](../../adr/0046-feature-plans-own-models-and-one-billing-channel.md). Move next to the component and add `component:` once implemented.
 
 ## Structure
 
