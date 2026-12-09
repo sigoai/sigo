@@ -28,8 +28,9 @@ import type {
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import { animate, transitions, type AnimationPlaybackControls } from "../../ui/motion/index.ts";
+import { resolvedTheme } from "../settings/appearance.ts";
 import { DividerAccents } from "./divider-accents.ts";
-import { documentScheme, paneChromeTokens } from "./pane-chrome-tokens.ts";
+import { paneChromeTokens } from "./pane-chrome-tokens.ts";
 import {
   PaneInsetsMemory,
   cardElementFor,
@@ -269,7 +270,7 @@ export class CanvasStage implements ShellStageObserver {
   #dimmed: { readonly tab: TabKey; readonly pane: string } | undefined;
   /** Pending animation frame following a divider accent line fade. */
   #fadeFrame = 0;
-  /** Theme switches swap the chrome tokens. */
+  /** Theme switches swap the chrome tokens: `applyAppearance` toggles the root `.dark` class whenever the resolved theme changes. */
   readonly #theme: MutationObserver;
   #scheme: "dark" | "light" | undefined;
   /** Pane placements of the last relayout (reused when only title bars repaint). */
@@ -327,9 +328,9 @@ export class CanvasStage implements ShellStageObserver {
     document.fonts?.addEventListener("loadingdone", this.#onFonts);
   }
 
-  /** Inject the chrome tokens of the document's scheme (on start and theme switches; `force` re-measures text after web fonts load). */
+  /** Inject the chrome tokens of the resolved appearance theme (on start and theme switches; `force` re-measures text after web fonts load). */
   #applyTokens(force: boolean) {
-    const scheme = documentScheme();
+    const scheme = resolvedTheme();
     if (!force && scheme === this.#scheme) return;
     this.#scheme = scheme;
     this.#surface.setChromeTokens(paneChromeTokens(scheme));

@@ -1,18 +1,19 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 
-import { StatusDot, StatusLabel, statusTone } from "./status-badge.tsx";
+import { StatusDot, StatusLabel, statusToken, statusTone } from "./status-badge.tsx";
 
 const CASES = [
-  ["attention", "text-status-attention", "Needs you"],
-  ["active", "text-status-active", "In progress"],
-  ["done", "text-status-done", "Done"],
-  ["idle", "text-status-idle", "Idle"],
+  ["attention", "text-status-attention", "status-attention", "Needs you"],
+  ["active", "text-status-active", "status-active", "In progress"],
+  ["done", "text-status-done", "status-done", "Done"],
+  ["idle", "text-status-idle", "status-idle", "Idle"],
 ] as const;
 
 describe("StatusBadge", () => {
-  test.each(CASES)("%s uses %s", (status, tone, label) => {
+  test.each(CASES)("%s uses %s", (status, tone, token, label) => {
     expect(statusTone(status)).toBe(tone);
+    expect(statusToken(status)).toBe(token);
 
     const { container } = render(
       <>

@@ -1,10 +1,11 @@
 // Divider accent line state for the natively drawn chrome (SIGO-529, SIGO-352): the canvas draws the line on hover, drag, and keyboard focus
-// with the same 120ms opacity fade as the DOM line it replaces (`.layout-divider::after` in styles.css), tracked from pointer and focus
+// with the same `instant` opacity fade as the DOM line it replaces (`.layout-divider::after` in styles.css), tracked from pointer and focus
 // events and `aria-disabled` (resizing is disabled while a layout write is pending) instead of reading the pseudo-element's computed style.
 // React-free.
+import { MOTION_DURATION } from "@sigo/design-tokens";
 
-/** Fade duration of the accent line (`transition: opacity 120ms` on `.layout-divider::after`). */
-const FADE_MS = 120;
+/** Fade duration of the accent line (`transition: opacity var(--duration-instant)` on `.layout-divider::after`). */
+const FADE_MS = MOTION_DURATION.instant.value;
 
 interface Accent {
   hover: boolean;

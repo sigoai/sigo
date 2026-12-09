@@ -22,16 +22,11 @@ const LABEL = {
   idle: "Idle",
 } satisfies Record<Status, string>;
 
-/** Design token name of a status color (for surfaces drawn outside CSS, e.g. natively drawn pane title bars, SIGO-529). */
-const TOKEN = {
-  attention: "status-attention",
-  active: "status-active",
-  done: "status-done",
-  idle: "status-idle",
-} satisfies Record<Status, string>;
+const TONE_PREFIX = "text-";
 
-function statusToken(status: Status) {
-  return TOKEN[status];
+/** Design token name of a status color (for surfaces drawn outside CSS, e.g. natively drawn pane title bars, SIGO-529): the `TONE` class without its `text-` prefix. */
+function statusToken(status: Status): string {
+  return TONE[status].slice(TONE_PREFIX.length);
 }
 
 /** Text color class for a status; shared by dots and badges using `bg-current`. */

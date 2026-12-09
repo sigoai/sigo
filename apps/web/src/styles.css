@@ -250,7 +250,7 @@
 .layout-divider::after {
   content: "";
   opacity: 0;
-  transition: opacity 120ms;
+  transition: opacity var(--duration-instant);
 }
 .layout-divider[data-split="column"]::after,
 .layout-divider[data-split="column"] > .layout-divider-preview {

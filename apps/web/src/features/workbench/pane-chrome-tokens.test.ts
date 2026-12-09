@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { documentScheme, paneChromeTokens } from "./pane-chrome-tokens.ts";
+import { paneChromeTokens } from "./pane-chrome-tokens.ts";
 
 describe("pane title bar tokens (SIGO-529)", () => {
   test("match the PaneCard header geometry from the board", () => {
@@ -48,12 +48,5 @@ describe("pane title bar tokens (SIGO-529)", () => {
         expect(channel).toBeLessThanOrEqual(255);
       }
     }
-  });
-
-  test("reads the scheme from the root `.dark` class", () => {
-    const root = document.createElement("html");
-    expect(documentScheme(root)).toBe("light");
-    root.classList.add("dark");
-    expect(documentScheme(root)).toBe("dark");
   });
 });

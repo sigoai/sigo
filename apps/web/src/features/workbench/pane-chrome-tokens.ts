@@ -3,9 +3,12 @@
 // (PaneCard board: `h-8` row with a hairline rule, `pl-3.5` / `pr-2`, `gap-2`, 16px mark, 6px status dot in a 16px glyph box,
 // 12px exited glyph, 8px offline ring, `size-6` menu button with a `size-3.5` glyph, `gap-1.5` trailing group; `rounded-panel` card).
 import {
+  DRAG_SOURCE_WASH_OPACITY,
   FONT_SANS,
   SPACING_UNIT_PX,
+  WEB_FONT_WEIGHT,
   WEB_RADIUS,
+  WEB_STROKE,
   WEB_TYPE_RAMP,
   modeOf,
   tokenColor,
@@ -16,9 +19,6 @@ import type { ChromeColor, ChromeTokens } from "@sigo/terminal-renderer/client";
 import { statusToken } from "../../ui/status-badge.tsx";
 
 const space = (steps: number) => steps * SPACING_UNIT_PX;
-
-/** Font weights of the Tailwind `font-semibold` / `font-normal` utilities. */
-const WEIGHT = { regular: 400, semibold: 600 } as const;
 
 const channel = (value: number) => Math.round(Math.max(0, Math.min(1, value)) * 255);
 
@@ -40,9 +40,13 @@ export function paneChromeTokens(scheme: Scheme): ChromeTokens {
   return {
     fontFamily: FONT_SANS,
     fonts: {
-      title: { size: body.size, lineHeight: body.lineHeight, weight: WEIGHT.semibold },
-      subtitle: { size: body.size, lineHeight: body.lineHeight, weight: WEIGHT.regular },
-      caption: { size: caption.size, lineHeight: caption.lineHeight, weight: WEIGHT.regular },
+      title: { size: body.size, lineHeight: body.lineHeight, weight: WEB_FONT_WEIGHT.semibold },
+      subtitle: { size: body.size, lineHeight: body.lineHeight, weight: WEB_FONT_WEIGHT.regular },
+      caption: {
+        size: caption.size,
+        lineHeight: caption.lineHeight,
+        weight: WEB_FONT_WEIGHT.regular,
+      },
     },
     colors: {
       cardFocused: color("surface-card", scheme),
@@ -65,7 +69,7 @@ export function paneChromeTokens(scheme: Scheme): ChromeTokens {
     },
     metrics: {
       headerHeight: space(8),
-      rule: 1,
+      rule: WEB_STROKE.hairline,
       padStart: space(3.5),
       padEnd: space(2),
       gap: space(2),
@@ -78,13 +82,8 @@ export function paneChromeTokens(scheme: Scheme): ChromeTokens {
       menuBox: space(6),
       menuIcon: space(3.5),
       radius: WEB_RADIUS.panel,
-      dividerLine: 2,
-      dragDim: 0.55,
+      dividerLine: WEB_STROKE.accent,
+      dragDim: DRAG_SOURCE_WASH_OPACITY,
     },
   };
-}
-
-/** Scheme currently applied to the document (`.dark` on the root element, see settings/appearance.ts). */
-export function documentScheme(root: HTMLElement = document.documentElement): Scheme {
-  return root.classList.contains("dark") ? "dark" : "light";
 }

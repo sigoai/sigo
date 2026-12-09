@@ -16,7 +16,7 @@ describe("DividerAccents (SIGO-352, SIGO-529)", () => {
     document.body.innerHTML = "";
   });
 
-  test("fades the accent line in on hover and out on leave over 120ms", () => {
+  test("fades the accent line in on hover and out on leave over the instant duration (100ms)", () => {
     let now = 1_000;
     vi.spyOn(performance, "now").mockImplementation(() => now);
     const onChange = vi.fn();
@@ -27,17 +27,17 @@ describe("DividerAccents (SIGO-352, SIGO-529)", () => {
 
     element.dispatchEvent(new PointerEvent("pointerenter"));
     expect(onChange).toHaveBeenCalledTimes(1);
-    now += 60;
+    now += 50;
     expect(accents.opacity(element)).toBeCloseTo(0.5);
     expect(accents.fading()).toBe(true);
-    now += 60;
+    now += 50;
     expect(accents.opacity(element)).toBe(1);
     expect(accents.fading()).toBe(false);
 
     element.dispatchEvent(new PointerEvent("pointerleave"));
-    now += 30;
+    now += 25;
     expect(accents.opacity(element)).toBeCloseTo(0.75);
-    now += 90;
+    now += 75;
     expect(accents.opacity(element)).toBe(0);
     accents.dispose();
   });
