@@ -7,6 +7,7 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 
 import {
+  authorizeWebEnvironment,
   bindWebAccessQueries,
   canUseWebLease,
   clearWebEnvironment,
@@ -160,5 +161,29 @@ test("composes context cleanup participants for Environment revokes and Service 
   } finally {
     unbind();
     client.clear();
+  }
+});
+
+test("fences this tab when another tab closes an Environment and reopens it on authorization", async () => {
+  const scope = { origin: "https://cross-tab.example", environmentId: "computer" };
+  const stamp = "sigo:environment-fence:" + remoteAccessStorageKey(scope);
+  const durable = "sigo:snapshot-key-v2:" + remoteAccessStorageKey(scope);
+  const lease = getWebAccessLease(scope);
+  await saveSnapshotKey(lease, "A".repeat(43));
+  const stop = restoreWebAccessFences();
+  try {
+    localStorage.setItem(stamp, "closed:other-tab:device_revoked");
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: stamp, newValue: "closed:other-tab:device_revoked" }),
+    );
+    expect(lease.signal.aborted).toBe(true);
+    expect(canUseWebLease(getWebAccessLease(scope))).toBe(false);
+    await vi.waitFor(() => expect(localStorage.getItem(durable)).toBeNull());
+
+    await authorizeWebEnvironment(scope);
+    expect(localStorage.getItem(stamp)).toMatch(/^open:/);
+    expect(canUseWebLease(getWebAccessLease(scope))).toBe(true);
+  } finally {
+    stop();
   }
 });

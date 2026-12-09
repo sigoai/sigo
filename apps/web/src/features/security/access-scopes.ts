@@ -2,11 +2,12 @@ import { accountSessionCleanup } from "@sigo/accounts/headless";
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
 import {
+  createAccessLifecycle,
   createAccessScopeCoordinator,
-  clearAccessQueries,
   readRemoteAccessStorageKey,
   remoteAccessStorageKey,
   remoteAccessStoragePrefix,
+  type AccessFenceStore,
   type AccessScopeCleanup,
   type RemoteAccessScope,
   useStore,
@@ -143,73 +144,35 @@ export function saveSnapshotKey(lease: WebAccessLease, key: string): Promise<str
   );
 }
 
-export function clearWebService(origin: string): Promise<void> {
-  const key = serviceFence(origin);
-  durableClosures.add(key);
-  fence(key, false);
-  return webAccess.clearService(origin).catch(() => {
-    // The closed scope stays unreadable and cleanup retries before authorization.
-  });
-}
-
-export function clearWebEnvironment(lease: WebAccessLease, reason?: unknown): Promise<void> {
-  if (!canUseWebLease(lease)) return Promise.resolve();
-  const key = environmentFence(lease.scope);
-  durableClosures.add(key);
-  fence(key, false, reason);
-  return webAccess.clearEnvironment(lease.scope, reason).catch(() => {
-    // The closed scope stays unreadable and cleanup retries before authorization.
-  });
-}
-
-/** The tab ended its own AccessSession. Other tabs on this device keep their trust. */
-export function disconnectWebEnvironment(lease: WebAccessLease): Promise<void> {
-  return webAccess.clearEnvironment(lease.scope).catch(() => {
-    // This tab remains closed until a subsequent cleanup succeeds.
-  });
-}
-
-const accessCleanupParticipants = [accountSessionCleanup, cloudStatusCleanup, botCleanup];
-
-export function bindWebAccessQueries(client: QueryClient) {
-  return webAccess.listen((scope, affected, staleOnly) => {
-    clearAccessQueries(client, scope, affected, accessCleanupParticipants, staleOnly);
-  });
-}
-
 const SERVICE_FENCE = "sigo:service-fence:";
 const ENVIRONMENT_FENCE = "sigo:environment-fence:";
 const STORAGE_LOCK = "sigo:protected-snapshots";
-const durableClosures = new Set<string>();
 const observedServiceStamps = new Map<string, string>();
 const stamps = new WeakMap<WebAccessLease, readonly [string | null, string | null]>();
 
-function serviceFence(origin: string): string {
-  return SERVICE_FENCE + encodeURIComponent(origin);
+function fenceKey(scope: AccessScopeCleanup): string {
+  return scope.kind === "service"
+    ? SERVICE_FENCE + encodeURIComponent(scope.origin)
+    : ENVIRONMENT_FENCE + remoteAccessStorageKey(scope);
 }
 
-function environmentFence(scope: RemoteAccessScope): string {
-  return ENVIRONMENT_FENCE + remoteAccessStorageKey(scope);
+function readFence(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
 function restoredAuthorization(scope: AccessScopeCleanup): boolean {
-  try {
-    const key = scope.kind === "service" ? serviceFence(scope.origin) : environmentFence(scope);
-    return localStorage.getItem(key)?.startsWith("open:") ?? false;
-  } catch {
-    return false;
-  }
+  return readFence(fenceKey(scope))?.startsWith("open:") ?? false;
 }
 
 function readStamps(scope: RemoteAccessScope): readonly [string | null, string | null] {
-  try {
-    return [
-      localStorage.getItem(serviceFence(scope.origin)),
-      localStorage.getItem(environmentFence(scope)),
-    ];
-  } catch {
-    return [null, null];
-  }
+  return [
+    readFence(fenceKey({ kind: "service", origin: scope.origin })),
+    readFence(fenceKey({ kind: "environment", ...scope })),
+  ];
 }
 
 export function getWebAccessLease(scope: RemoteAccessScope): WebAccessLease {
@@ -228,10 +191,16 @@ export function canUseWebLease(lease: WebAccessLease): boolean {
   );
 }
 
-function fence(key: string, open: boolean, reason?: unknown): void {
+export function withWebSnapshotLock<T>(origin: string, work: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.locks)
+    return navigator.locks.request(STORAGE_LOCK + ":" + origin, work);
+  return work();
+}
+
+function writeFence(scope: AccessScopeCleanup, open: boolean, reason?: unknown): void {
   try {
-    const value = localStorage.getItem(key);
-    if (open !== !!value?.startsWith("closed:")) return;
+    const key = fenceKey(scope);
+    if (open !== !!localStorage.getItem(key)?.startsWith("closed:")) return;
     const refusal = reason instanceof RemoteAccessRefused ? `:${reason.reason}` : "";
     localStorage.setItem(key, `${open ? "open" : "closed"}:${crypto.randomUUID()}${refusal}`);
   } catch {
@@ -239,92 +208,116 @@ function fence(key: string, open: boolean, reason?: unknown): void {
   }
 }
 
-export function withWebSnapshotLock<T>(origin: string, work: () => Promise<T>): Promise<T> {
-  if (typeof navigator !== "undefined" && navigator.locks)
-    return navigator.locks.request(STORAGE_LOCK + ":" + origin, work);
-  return work();
-}
-
 function readFenceScope(key: string): AccessScopeCleanup | undefined {
-  if (key.startsWith(SERVICE_FENCE)) {
-    return { kind: "service", origin: decodeURIComponent(key.slice(SERVICE_FENCE.length)) };
-  }
-  if (key.startsWith(ENVIRONMENT_FENCE)) {
-    const scope = readRemoteAccessStorageKey(key.slice(ENVIRONMENT_FENCE.length));
-    if (scope?.environmentId) return { kind: "environment", ...scope };
-  }
-}
-
-function applyFence(key: string, value: string | null, initial = false) {
-  if (!value?.startsWith("closed:") && !value?.startsWith("open:")) return;
   try {
-    const scope = readFenceScope(key);
-    if (!scope) return;
-    const current = localStorage.getItem(key);
-    if (current?.startsWith("closed:")) {
-      durableClosures.add(key);
-      const cleanup =
-        scope.kind === "service"
-          ? webAccess.clearService(scope.origin)
-          : webAccess.clearEnvironment(scope, readRemoteRefusal(current.split(":")[2]));
-      void cleanup.catch(() => undefined);
-    } else if (current?.startsWith("open:")) {
-      const index = scope.kind === "service" ? 0 : 1;
-      // A suspended renderer can receive a close after another renderer completed erasure.
-      // Retire the old in-memory generation without touching new durable keys.
-      const changedService =
-        scope.kind === "service" && !initial && observedServiceStamps.get(key) !== current;
-      if (scope.kind === "service") observedServiceStamps.set(key, current);
-      webAccess.retireStale(
-        scope,
-        (lease) => stamps.get(lease)?.[index] !== current,
-        changedService,
-      );
-      if (!durableClosures.delete(key)) return;
-      const authorize =
-        scope.kind === "service"
-          ? webAccess.authorizeService(scope.origin)
-          : webAccess.authorizeEnvironment(scope);
-      void authorize.then(notifyAccessChanges, () => undefined);
+    if (key.startsWith(SERVICE_FENCE)) {
+      return { kind: "service", origin: decodeURIComponent(key.slice(SERVICE_FENCE.length)) };
+    }
+    if (key.startsWith(ENVIRONMENT_FENCE)) {
+      const scope = readRemoteAccessStorageKey(key.slice(ENVIRONMENT_FENCE.length));
+      if (scope?.environmentId) return { kind: "environment", ...scope };
     }
   } catch {
-    // A malformed or inaccessible marker has no associated storage namespace.
+    // A malformed marker has no associated storage namespace.
   }
 }
 
-function onStorage({ key, newValue }: StorageEvent): void {
-  if (key) applyFence(key, newValue);
+/** Reads a durable fence; an open fence also retires leases minted under an older open stamp. */
+function syncFence(key: string, initial: boolean) {
+  const scope = readFenceScope(key);
+  const current = readFence(key);
+  if (!scope || !current) return undefined;
+  if (current.startsWith("closed:")) return { scope, state: "closed" as const };
+  if (!current.startsWith("open:")) return undefined;
+  try {
+    const index = scope.kind === "service" ? 0 : 1;
+    // A suspended renderer can receive a close after another renderer completed erasure.
+    // Retire the old in-memory generation without touching new durable keys.
+    const changedService =
+      scope.kind === "service" && !initial && observedServiceStamps.get(key) !== current;
+    if (scope.kind === "service") observedServiceStamps.set(key, current);
+    webAccess.retireStale(scope, (lease) => stamps.get(lease)?.[index] !== current, changedService);
+  } catch {
+    // Retirement listeners report their own failures; the fence state still applies.
+  }
+  return { scope, state: "open" as const };
+}
+
+function storageKeys(): string[] {
+  try {
+    return Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at) ?? "");
+  } catch {
+    // Persistent browser storage may be unavailable.
+    return [];
+  }
+}
+
+const webFences: AccessFenceStore = {
+  markClosed: (scope, reason) => writeFence(scope, false, reason),
+  markOpen(scope) {
+    writeFence(scope, true);
+    const key = fenceKey(scope);
+    const current = readFence(key);
+    if (scope.kind === "service" && current?.startsWith("open:")) {
+      observedServiceStamps.set(key, current);
+    }
+    // The coordinator reopens the scope right after this hook returns.
+    queueMicrotask(notifyAccessChanges);
+  },
+  list() {
+    return storageKeys().flatMap((key) => {
+      const scope = readFenceScope(key);
+      const value = readFence(key);
+      if (!scope || !value?.startsWith("closed:")) return [];
+      return [{ scope, reason: readRemoteRefusal(value.split(":")[2]) }];
+    });
+  },
+  subscribe(onExternalChange) {
+    for (const key of storageKeys()) syncFence(key, true);
+    const onStorage = ({ key, newValue }: StorageEvent) => {
+      if (!key || !(newValue?.startsWith("closed:") || newValue?.startsWith("open:"))) return;
+      const change = syncFence(key, false);
+      if (change) onExternalChange(change.scope, change.state);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  },
+};
+
+const webLifecycle = createAccessLifecycle(webAccess, webFences);
+
+export function clearWebService(origin: string): Promise<void> {
+  return webLifecycle.closeService(origin);
+}
+
+export function clearWebEnvironment(lease: WebAccessLease, reason?: unknown): Promise<void> {
+  if (!canUseWebLease(lease)) return Promise.resolve();
+  return webLifecycle.closeEnvironment(lease, reason);
+}
+
+/** The tab ended its own AccessSession. Other tabs on this device keep their trust. */
+export function disconnectWebEnvironment(lease: WebAccessLease): Promise<void> {
+  return webAccess.clearEnvironment(lease.scope).catch(() => {
+    // This tab remains closed until a subsequent cleanup succeeds.
+  });
+}
+
+export function bindWebAccessQueries(client: QueryClient): () => void {
+  return webLifecycle.bindQueries(client, [accountSessionCleanup, cloudStatusCleanup, botCleanup]);
 }
 
 export function restoreWebAccessFences(): () => void {
-  try {
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (key) applyFence(key, localStorage.getItem(key), true);
-    }
-  } catch {
-    // Persistent browser storage may be unavailable.
-  }
-  window.addEventListener("storage", onStorage);
-  return () => window.removeEventListener("storage", onStorage);
+  return webLifecycle.restore();
 }
 
 export async function authorizeWebService(origin: string): Promise<void> {
-  const key = serviceFence(origin);
-  applyFence(key, readStamps({ origin, environmentId: "" })[0]);
-  await webAccess.authorizeService(origin);
-  fence(key, true);
-  const [current] = readStamps({ origin, environmentId: "" });
-  if (current?.startsWith("open:")) observedServiceStamps.set(key, current);
-  durableClosures.delete(key);
+  syncFence(fenceKey({ kind: "service", origin }), false);
+  await webLifecycle.authorizeService(origin);
   notifyAccessChanges();
 }
 
 export async function authorizeWebEnvironment(scope: RemoteAccessScope): Promise<void> {
-  const key = environmentFence(scope);
-  applyFence(key, readStamps(scope)[1]);
-  await webAccess.authorizeEnvironment(scope);
-  fence(key, true);
-  durableClosures.delete(key);
+  syncFence(fenceKey({ kind: "environment", ...scope }), false);
+  await webLifecycle.authorizeEnvironment(scope);
   notifyAccessChanges();
 }
