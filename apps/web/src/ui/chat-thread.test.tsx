@@ -16,10 +16,10 @@ const ENTRIES: readonly ChatEntry[] = [
         kind: "command",
         label: "pnpm check",
         summary: "412 passed",
-        done: true,
-        detail: "lint ✓",
+        status: "done",
+        block: { label: "Command output", lines: [{ parts: [{ text: "lint ✓" }] }] },
       },
-      { id: "k", kind: "thinking", label: "Thinking · 12 s" },
+      { id: "k", kind: "thinking", label: "Thinking" },
     ],
   },
   {
@@ -52,20 +52,34 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("region", { name: "Waiting for reply" })).toBeNull();
   });
 
-  test("renders floating single-line capsule composer with circular primary send button and no attach or mic controls", () => {
+  test("shows the running strip above the composer only while there is activity", () => {
+    renderThread({ activity: { detail: "1 m 02 s · 3.2k tokens" } });
+    const strip = screen.getByRole("region", { name: "Running" });
+    expect(strip).toHaveTextContent("Working1 m 02 s · 3.2k tokens");
+    expect(
+      strip.compareDocumentPosition(screen.getByRole("textbox", { name: "Message claude" })),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  test("has no running strip while the agent is not working", () => {
+    renderThread();
+    expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
+  });
+
+  test("renders a two-row composer: the draft above a toolbar whose Send waits until there is text", () => {
     renderThread();
     const input = screen.getByRole("textbox", { name: "Message claude" });
     expect(input).toHaveAttribute("rows", "1");
-    const capsule = input.closest('[data-slot="chat-composer-capsule"]');
-    expect(capsule).toHaveClass("min-h-11", "rounded-capsule", "bg-surface-popover", "shadow-rest");
+    const composer = input.closest('[data-slot="chat-composer"]');
+    expect(composer).toHaveClass("rounded-card", "bg-surface-popover", "shadow-rest");
     const sendButton = screen.getByRole("button", { name: "Send" });
-    expect(sendButton).toHaveClass(
-      "size-9",
-      "rounded-capsule",
-      "bg-fill-primary",
-      "text-fg-on-primary",
-    );
-    expect(screen.queryByRole("button", { name: /attach/i })).toBeNull();
+    expect(sendButton).toBeDisabled();
+    expect(sendButton).toHaveClass("size-8", "rounded-capsule", "bg-fill-regular");
+    fireEvent.change(input, { target: { value: "ship it" } });
+    expect(sendButton).toBeEnabled();
+    expect(sendButton).toHaveClass("bg-fill-primary", "text-fg-on-primary");
+    // Attachments arrive with decision 0090; there is no microphone.
+    expect(screen.queryByRole("button", { name: /add image|attach/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /speak|mic|voice/i })).toBeNull();
   });
 
@@ -93,7 +107,7 @@ describe("ChatThread", () => {
     const input = screen.getByRole("textbox", { name: "Message claude" });
     expect(card.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send Esc" }));
-    expect(onKey).toHaveBeenCalledWith("escape");
+    expect(onKey).toHaveBeenCalledWith("esc");
     fireEvent.click(screen.getByRole("button", { name: "Handle in terminal" }));
     expect(onTerminal).toHaveBeenCalledOnce();
   });
@@ -124,5 +138,111 @@ describe("ChatThread", () => {
     fireEvent.change(input, { target: { value: "again" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).toHaveBeenLastCalledWith("again");
+  });
+
+  test("draws markdown entries through renderMarkdown, or as plain text without it", () => {
+    const entries: readonly ChatEntry[] = [{ kind: "markdown", id: "m", text: "**bold** text" }];
+    const { unmount } = render(
+      <ChatThread
+        entries={entries}
+        renderMarkdown={(text) => <em data-testid="md">{text}</em>}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("md").textContent).toBe("**bold** text");
+    unmount();
+    render(<ChatThread entries={entries} onKey={vi.fn()} onTerminal={vi.fn()} />);
+    expect(screen.getByText("**bold** text")).toBeTruthy();
+  });
+
+  test("labels a compaction boundary with its time and keeps the summary collapsed until opened", () => {
+    render(
+      <ChatThread
+        entries={[{ kind: "compaction", id: "c", text: "kept summary", time: "12:40" }]}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    const boundary = screen.getByRole("button", { name: "Context compacted · 12:40" });
+    expect(screen.queryByText("kept summary")).toBeNull();
+    fireEvent.click(boundary);
+    expect(screen.getByRole("region", { name: "Summary kept after compaction" }).textContent).toBe(
+      "kept summary",
+    );
+  });
+
+  test("follows new entries at the bottom; scrolled up, it stays put and counts them in a capsule", () => {
+    const first: ChatEntry[] = [{ kind: "user", id: "u1", text: "one" }];
+    const { rerender } = render(
+      <ChatThread entries={first} onKey={vi.fn()} onTerminal={vi.fn()} />,
+    );
+    const list = document.querySelector<HTMLElement>('[data-slot="chat-thread-list"]')!;
+    // jsdom has no layout: give the list a scrollable geometry.
+    Object.defineProperty(list, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 300 });
+    list.scrollTop = 200;
+    fireEvent.scroll(list);
+    const more: ChatEntry[] = [
+      ...first,
+      { kind: "user", id: "u2", text: "two" },
+      { kind: "user", id: "u3", text: "three" },
+    ];
+    rerender(<ChatThread entries={more} onKey={vi.fn()} onTerminal={vi.fn()} />);
+    expect(list.scrollTop).toBe(200);
+    fireEvent.click(screen.getByRole("button", { name: "2 new messages" }));
+    expect(list.scrollTop).toBe(1000);
+    expect(screen.queryByRole("button", { name: /new message/ })).toBeNull();
+    // Back at the bottom, the next entry follows without a capsule.
+    rerender(
+      <ChatThread
+        entries={[...more, { kind: "user", id: "u4", text: "four" }]}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /new message/ })).toBeNull();
+  });
+
+  test("sending brings a scrolled-up list back to the latest", () => {
+    const first: ChatEntry[] = [{ kind: "user", id: "u1", text: "one" }];
+    const onSend = vi.fn();
+    const { rerender } = render(
+      <ChatThread entries={first} onSend={onSend} onKey={vi.fn()} onTerminal={vi.fn()} />,
+    );
+    const list = document.querySelector<HTMLElement>('[data-slot="chat-thread-list"]')!;
+    Object.defineProperty(list, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 300 });
+    list.scrollTop = 200;
+    fireEvent.scroll(list);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "ship it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSend).toHaveBeenCalledWith("ship it");
+    expect(list.scrollTop).toBe(1000);
+    rerender(
+      <ChatThread
+        entries={[...first, { kind: "user", id: "u2", text: "ship it" }]}
+        onSend={onSend}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /new message/ })).toBeNull();
+  });
+
+  test("hides the request card and composer while the conversation cannot be shown", () => {
+    render(
+      <ChatThread
+        entries={[]}
+        status="unavailable"
+        request={{ question: "Proceed?", waitedSince: 0, now: 0, others: 0 }}
+        onSend={vi.fn()}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("status").textContent).toContain("Chat isn't available");
+    expect(screen.queryByText("Proceed?")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });

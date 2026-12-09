@@ -305,11 +305,14 @@ export async function readSessionScreen(
   return result.text;
 }
 
-/** Send named keys or text on a long-lived session (`terminal.keys` / `terminal.send`). */
+/**
+ * Send named keys or text on a long-lived session (`terminal.keys` / `terminal.send`). Text is forced through a blocked
+ * prompt unless `unlessBlocked`, which lets core refuse it (`kind: "blocked"`) while the agent waits on a request.
+ */
 export async function sendSessionInput(
   session: CoreRpcSession,
   address: string,
-  input: { keys: readonly string[] } | { text: string },
+  input: { keys: readonly string[] } | { text: string; unlessBlocked?: boolean },
   signal?: AbortSignal,
 ): Promise<void> {
   try {
@@ -322,7 +325,7 @@ export async function sendSessionInput(
     } else {
       await session.call(
         "terminal.send",
-        { terminal: address, text: input.text, force: true, wait: false },
+        { terminal: address, text: input.text, force: !input.unlessBlocked, wait: false },
         { timeoutMs: INPUT_TIMEOUT_MS, write: true, ...(signal && { signal }) },
       );
     }

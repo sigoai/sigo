@@ -1,4 +1,4 @@
-import { CoreProtocolError, type CoreSessions } from "@sigo/environment/server";
+import { CoreProtocolError, CoreRpcError, type CoreSessions } from "@sigo/environment/server";
 import { describe, expect, test } from "vitest";
 
 import type { TerminalControlEvent } from "../contract.ts";
@@ -77,6 +77,77 @@ describe("TerminalControl 只把 core 故障当成不可用", () => {
     ).rejects.toThrow(TypeError);
     const down = new TerminalControl(failingCore(new CoreProtocolError("x")), "env-1");
     await expect(down.reply(REFERENCE, ME, { kind: "key", key: "enter" }, signal)).resolves.toBe(
+      "unavailable",
+    );
+  });
+});
+
+describe("TerminalControl credits a Quick reply", () => {
+  const PHONE = { kind: "device", name: "Phone" } as const;
+  const KEY = { kind: "key", key: "1" } as const;
+
+  // The agent can leave blocked as soon as the bytes land, before the write call returns (decision 0092 names who answered).
+  test("before the write resolves, so a stale check in between names the replier", async () => {
+    let seenDuringWrite: unknown;
+    let control: TerminalControl;
+    const core = {
+      coreId: "core-1",
+      directory: { terminals: [{ address: "t1", state: "live" }] },
+      async input() {
+        seenDuringWrite = control.handlerSince(REFERENCE, 0);
+      },
+    };
+    control = new TerminalControl({ find: async () => core } as unknown as CoreSessions, "env-1");
+    await expect(control.reply(REFERENCE, PHONE, KEY, AbortSignal.timeout(1000))).resolves.toBe(
+      "sent",
+    );
+    expect(seenDuringWrite).toMatchObject({ holder: PHONE, input: KEY });
+    expect(control.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE, input: KEY });
+  });
+
+  test("and takes the credit back when nothing was delivered", async () => {
+    const control = new TerminalControl(failingCore(new TerminalUnavailable()), "env-1");
+    await expect(control.reply(REFERENCE, PHONE, KEY, AbortSignal.timeout(1000))).resolves.toBe(
+      "unavailable",
+    );
+    expect(control.handlerSince(REFERENCE, 0)).toBeNull();
+  });
+});
+
+describe("TerminalControl sends a Chat message", () => {
+  const PHONE = { kind: "device", name: "Phone" } as const;
+  function control(input: (text: unknown) => Promise<void>) {
+    const core = {
+      coreId: "core-1",
+      directory: { terminals: [{ address: "t1", state: "live" }] },
+      input: (_address: string, value: unknown) => input(value),
+    };
+    return new TerminalControl({ find: async () => core } as unknown as CoreSessions, "env-1");
+  }
+
+  test("as a paste core refuses while the agent is blocked, and credits the sender", async () => {
+    const typed: unknown[] = [];
+    const sender = control(async (value) => void typed.push(value));
+    const before = watched(sender);
+    await expect(sender.send(REFERENCE, PHONE, "hi", AbortSignal.timeout(1000))).resolves.toBe(
+      "sent",
+    );
+    expect(typed).toEqual([{ text: "hi", unlessBlocked: true }]);
+    expect(sender.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE, input: null });
+    // Nobody held control: the sender now does, so an old observer's version no longer writes.
+    expect(watched(sender).generation).not.toBe(before.generation);
+  });
+
+  test("maps a blocked agent and a missing terminal, and credits nobody", async () => {
+    const blocked = control(async () => {
+      throw new CoreRpcError("blocked", { method: "terminal.send" });
+    });
+    await expect(blocked.send(REFERENCE, PHONE, "hi", AbortSignal.timeout(1000))).resolves.toBe(
+      "blocked",
+    );
+    expect(blocked.handlerSince(REFERENCE, 0)).toBeNull();
+    const gone = new TerminalControl(failingCore(new TerminalUnavailable()), "env-1");
+    await expect(gone.send(REFERENCE, PHONE, "hi", AbortSignal.timeout(1000))).resolves.toBe(
       "unavailable",
     );
   });

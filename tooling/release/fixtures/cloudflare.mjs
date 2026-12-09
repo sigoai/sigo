@@ -1,0 +1,248 @@
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const directory = process.env.RELEASE_TEST_STATE;
+const baselinePath = join(directory, "baseline.json");
+const statePath = (environment) => join(directory, `${environment}.json`);
+const readEnvironment = (environment) => JSON.parse(readFileSync(statePath(environment), "utf8"));
+const record = (event) => appendFileSync(join(directory, "events"), `${event}\n`);
+
+function wrangler() {
+  const [, , exec, name, command, action, ...args] = process.argv;
+  if (exec !== "exec" || name !== "wrangler") throw new Error("Unexpected command");
+  const options = [action, ...args];
+  const config = options[options.indexOf("--config") + 1];
+  const environment = options[options.indexOf("--env") + 1];
+  const target = basename(dirname(config));
+  if (command === "d1" && action === "migrations") {
+    if (
+      basename(config) !== "wrangler.json" ||
+      !existsSync(join(dirname(config), "migrations/0000_initial.sql"))
+    ) {
+      throw new Error("Expected migrations from the verified archive");
+    }
+    record(`migrations ${environment}`);
+    return;
+  }
+  const state = readEnvironment(environment);
+  const current = state[target];
+  if (command === "deploy") {
+    if (
+      basename(config) !== "wrangler.json" ||
+      !args.includes("--no-bundle") ||
+      !args.includes("--no-autoconfig")
+    ) {
+      throw new Error("Expected pre-built deployment inputs from the verified archive");
+    }
+    record(`deploy ${environment} ${target}`);
+    state[target] = {
+      sha: "2222222222222222222222222222222222222222",
+      version: `new-${target}`,
+      deployment: (current?.deployment ?? 0) + 1,
+      previous: current,
+    };
+    writeFileSync(statePath(environment), JSON.stringify(state));
+    return;
+  }
+  if (command === "rollback") {
+    let version = current.previous;
+    if (action !== "--env") {
+      version = current;
+      while (version && version.version !== action) {
+        version = version.previous;
+      }
+    }
+    if (!version) throw new Error("No matching version");
+    if (existsSync(join(directory, `rollback-blocked-${target}`)))
+      throw new Error("Rollback failed");
+    record(`rollback ${environment} ${target}`);
+    state[target] = {
+      ...version,
+      deployment: current.deployment + 1,
+      previous: current,
+    };
+    writeFileSync(statePath(environment), JSON.stringify(state));
+    return;
+  }
+  throw new Error(`Unexpected Wrangler operation: ${command}`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  wrangler();
+} else {
+  globalThis.fetch = async (value, options) => {
+    const url = new URL(value);
+    if (
+      url.hostname === "api.cloudflare.com" &&
+      url.pathname.endsWith("/sigo-release-state/objects/production.json")
+    ) {
+      if (options?.headers.Authorization === "Bearer fixture-staging-edit") {
+        return new Response(null, { status: 403 });
+      }
+      if (options?.method === "PUT") {
+        if (options?.headers.Authorization === "Bearer fixture-read-only") {
+          return new Response(null, { status: 403 });
+        }
+        if (existsSync(join(directory, "baseline-write-unavailable"))) {
+          return new Response(null, { status: 503 });
+        }
+        record("baseline put");
+        writeFileSync(baselinePath, options.body);
+        return Response.json({ success: true, result: { key: "production.json" } });
+      }
+      if (existsSync(join(directory, "baseline-read-unavailable"))) {
+        return new Response(null, { status: 503 });
+      }
+      return existsSync(baselinePath)
+        ? new Response(readFileSync(baselinePath))
+        : new Response(null, { status: 404 });
+    }
+
+    const rollback = url.pathname.match(
+      /\/sigo-release-state\/objects\/rollback-(staging|production)\.json$/,
+    );
+    if (url.hostname === "api.cloudflare.com" && rollback) {
+      const [, environment] = rollback;
+      const key = `rollback-${environment}.json`;
+      const path = join(directory, key);
+      if (
+        options?.headers.Authorization === "Bearer fixture-staging-edit" &&
+        environment !== "staging"
+      ) {
+        return new Response(null, { status: 403 });
+      }
+      if (options?.method === "PUT") {
+        if (options?.headers.Authorization === "Bearer fixture-read-only") {
+          return new Response(null, { status: 403 });
+        }
+        const update = JSON.parse(options.body);
+        if (
+          existsSync(join(directory, `record-write-blocked-${environment}`)) ||
+          (update.restoring === null &&
+            existsSync(join(directory, `record-finalize-blocked-${environment}`)))
+        ) {
+          return new Response(null, { status: 503 });
+        }
+        writeFileSync(path, options.body);
+        return Response.json({ success: true, result: { key } });
+      }
+      return existsSync(path)
+        ? new Response(readFileSync(path))
+        : new Response(null, { status: 404 });
+    }
+
+    if (url.hostname === "api.cloudflare.com") {
+      if (url.pathname.endsWith("/sigo-release-state/objects")) {
+        if (existsSync(join(directory, "release-bucket-missing"))) {
+          return new Response(null, { status: 404 });
+        }
+        const result = ["production.json", "rollback-production.json", "rollback-staging.json"]
+          .filter((key) =>
+            existsSync(key === "production.json" ? baselinePath : join(directory, key)),
+          )
+          .map((key) => ({ key }));
+        return Response.json({ success: true, result });
+      }
+      if (
+        options?.headers.Authorization === "Bearer fixture-staging-edit" &&
+        !url.pathname.includes("-staging/")
+      ) {
+        return new Response(null, { status: 403 });
+      }
+      const version = url.pathname.match(
+        /\/workers\/scripts\/sigo-(relay|server)(-staging)?\/versions\/([^/]+)$/,
+      );
+      if (version) {
+        const [, target, staging, id] = version;
+        const current = readEnvironment(staging ? "staging" : "production")[target];
+        if (current?.version !== id) return new Response(null, { status: 404 });
+        return Response.json({
+          success: true,
+          result: {
+            resources: {
+              bindings: [{ name: "SIGO_RELEASE_SHA", type: "plain_text", text: current.sha }],
+            },
+          },
+        });
+      }
+      const match = url.pathname.match(
+        /\/workers\/scripts\/sigo-(relay|server|web)(-staging)?\/deployments$/,
+      );
+      if (match) {
+        const [, target, staging] = match;
+        const environment = staging ? "staging" : "production";
+        if (
+          existsSync(join(directory, "deployment-read-unavailable")) ||
+          existsSync(join(directory, `deployment-read-unavailable-${environment}-${target}`))
+        ) {
+          return new Response(null, { status: 403 });
+        }
+        const current = readEnvironment(environment)[target];
+        if (!current) return new Response(null, { status: 404 });
+        return Response.json({
+          success: true,
+          result: {
+            deployments: [
+              {
+                id: `deployment-${current.deployment}`,
+                versions: [{ version_id: current.version, percentage: 100 }],
+              },
+            ],
+          },
+        });
+      }
+      if (url.pathname.endsWith("/workers/scripts")) {
+        const result = ["staging", "production"].flatMap((environment) =>
+          Object.keys(readEnvironment(environment)).map((target) => ({
+            id: `sigo-${target}${environment === "staging" ? "-staging" : ""}`,
+          })),
+        );
+        return Response.json({ success: true, result });
+      }
+      throw new Error(`Unexpected Cloudflare operation: ${url.pathname}`);
+    }
+
+    const environment = url.hostname.endsWith("staging.sigo.sh") ? "staging" : "production";
+    const domain = environment === "staging" ? "staging.sigo.sh" : "sigo.sh";
+    const target = { [`relay.${domain}`]: "relay", [`api.${domain}`]: "server", [domain]: "web" }[
+      url.hostname
+    ];
+    if (target && ["/version", "/version.json"].includes(url.pathname)) {
+      const state = readEnvironment(environment);
+      if (
+        existsSync(join(directory, "mutate-on-web-probe")) &&
+        environment === "production" &&
+        target === "web"
+      ) {
+        state.web.deployment++;
+        writeFileSync(statePath(environment), JSON.stringify(state));
+      }
+      return state[target]
+        ? Response.json({ sha: state[target].sha })
+        : new Response(null, { status: 404 });
+    }
+    if (target && url.pathname === "/.well-known/sigo") {
+      return target === "server"
+        ? Response.json({
+            service: "sigo",
+            version: 2,
+            relay: `https://relay.${domain}/`,
+            web: `https://${domain}/`,
+          })
+        : new Response(null, { status: 404 });
+    }
+    if (target === "server" && url.pathname.endsWith("/grant") && options?.method === "POST") {
+      return new Response(null, { status: 401 });
+    }
+    if (target === "relay" && url.pathname.endsWith("/browser"))
+      return new Response(null, { status: 426 });
+    if (target === "web" && url.pathname === "/") {
+      record(`smoke ${environment} web`);
+      const deployed = readEnvironment(environment).web?.version;
+      const failed = existsSync(join(directory, `unhealthy-${environment}-${deployed}`));
+      return new Response(null, { status: failed ? 503 : 200 });
+    }
+    throw new Error(`Unexpected request: ${url.origin}${url.pathname}`);
+  };
+}

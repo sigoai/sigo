@@ -3,7 +3,7 @@
 # Component · ChatToolRow chat tool row (ChatToolRow)
 
 - Source: [ChatToolRow.dc.html](../ChatToolRow.dc.html)
-- Source hash: `sha256:f56b1fb4da08f504`
+- Source hash: `sha256:972b8d9f35ac3a6c`
 - Page title: Component · Chat tool row
 - Group: Shared components
 - Preview size: 640 × 360
@@ -24,16 +24,14 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| kind=command / file / thinking, status=done, expanded=false | desktop | implemented | 0 |
-| kind=command / file / thinking, status=done, expanded=false | web | implemented | 0 |
-| kind=edit / search / other, status=done, expanded=false | desktop | not-started | 0 |
-| kind=edit / search / other, status=done, expanded=false | web | not-started | 0 |
-| kind=command, status=running / failed / interrupted, expanded=false | desktop | not-started | 0 |
-| kind=command, status=running / failed / interrupted, expanded=false | web | not-started | 0 |
-| kind=command / file / edit / search / thinking / other, status=done, expanded=true | desktop | not-started | 0 |
-| kind=command / file / edit / search / thinking / other, status=done, expanded=true | web | not-started | 0 |
-| kind=command, status=failed, expanded=true | desktop | not-started | 0 |
-| kind=command, status=failed, expanded=true | web | not-started | 0 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=false | desktop | implemented | 1 |
+| kind=command, status=running / failed / interrupted, expanded=false | desktop | implemented | 1 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=true | desktop | implemented | 2 |
+| kind=command, status=failed, expanded=true | desktop | implemented | 1 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=false | web | implemented | 1 |
+| kind=command, status=running / failed / interrupted, expanded=false | web | implemented | 1 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=true | web | implemented | 2 |
+| kind=command, status=failed, expanded=true | web | implemented | 1 |
 
 State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export/ChatToolRow/`, 2×, not committed):
 
@@ -43,12 +41,12 @@ State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export
 | kind=command, status=done, expanded=false | light | `ChatToolRow/kind-command__status-done__expanded-false.light.png` |
 | kind=file, status=done, expanded=false | dark | `ChatToolRow/kind-file__status-done__expanded-false.dark.png` |
 | kind=file, status=done, expanded=false | light | `ChatToolRow/kind-file__status-done__expanded-false.light.png` |
-| kind=thinking, status=done, expanded=false | dark | `ChatToolRow/kind-thinking__status-done__expanded-false.dark.png` |
-| kind=thinking, status=done, expanded=false | light | `ChatToolRow/kind-thinking__status-done__expanded-false.light.png` |
 | kind=edit, status=done, expanded=false | dark | `ChatToolRow/kind-edit__status-done__expanded-false.dark.png` |
 | kind=edit, status=done, expanded=false | light | `ChatToolRow/kind-edit__status-done__expanded-false.light.png` |
 | kind=search, status=done, expanded=false | dark | `ChatToolRow/kind-search__status-done__expanded-false.dark.png` |
 | kind=search, status=done, expanded=false | light | `ChatToolRow/kind-search__status-done__expanded-false.light.png` |
+| kind=thinking, status=done, expanded=false | dark | `ChatToolRow/kind-thinking__status-done__expanded-false.dark.png` |
+| kind=thinking, status=done, expanded=false | light | `ChatToolRow/kind-thinking__status-done__expanded-false.light.png` |
 | kind=other, status=done, expanded=false | dark | `ChatToolRow/kind-other__status-done__expanded-false.dark.png` |
 | kind=other, status=done, expanded=false | light | `ChatToolRow/kind-other__status-done__expanded-false.light.png` |
 | kind=command, status=running, expanded=false | dark | `ChatToolRow/kind-command__status-running__expanded-false.dark.png` |
@@ -78,7 +76,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-segment`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-row`, `--status-active`, `--status-done`, `--status-idle`, `--surface-card`, `--syntax-`
+`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-segment`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-row`, `--status-active`, `--surface-card`, `--syntax-`
 
 ## Structure
 
@@ -98,12 +96,13 @@ Only semantic elements, control flow (if / each) and component references are ke
     - svg
   - if `{{isOther}}`
     - svg
+  - if `{{isRunning}}`
+    - svg
   - “{{label}}”
   - “{{summary}}”
   - if `{{hasCounts}}`
     - “+4”
     - “−2”
-  - if `{{hasDot}}`
   - “{{statusText}}”
 - if `{{expanded}}`
   - if `{{isThinking}}`

@@ -1,0 +1,346 @@
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  createConversationsClient,
+  type ConversationState,
+  type ConversationsTransportEvents,
+} from "./client.ts";
+import { createConversationChannelSession } from "./server/conversation-channel-session.ts";
+
+const SESSION = "11111111-2222-3333-4444-555555555555";
+const REF = { environmentId: "env", coreId: "core", address: "t1" };
+const user = (uuid: string, text: string) =>
+  JSON.stringify({ type: "user", uuid, message: { role: "user", content: text } }) + "\n";
+
+let home: string;
+let transcript: string;
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "chat-client-"));
+  await mkdir(join(home, "sessions"), { recursive: true });
+  await mkdir(join(home, "projects", "-work"), { recursive: true });
+  transcript = join(home, "projects", "-work", `${SESSION}.jsonl`);
+  await writeFile(
+    join(home, "sessions", "100.json"),
+    JSON.stringify({ pid: 100, sessionId: SESSION }),
+  );
+  await writeFile(transcript, user("u1", "one"));
+});
+afterEach(() => rm(home, { recursive: true, force: true }));
+
+/** Client wired to a real channel session through an in-memory transport. */
+type Facts = { app: string | undefined; pid: number | undefined };
+
+function connected(
+  facts: Facts | (() => Facts | undefined) = { app: "claude-code", pid: 100 },
+  send?: Parameters<typeof createConversationChannelSession>[0]["send"],
+  saveImage?: Parameters<typeof createConversationChannelSession>[0]["saveImage"],
+) {
+  const received: unknown[] = [];
+  let opens = 0;
+  const client = createConversationsClient({
+    connect: (events: ConversationsTransportEvents) => {
+      opens += 1;
+      const session = createConversationChannelSession({
+        claudeHome: home,
+        notStartedPollMs: 20,
+        resolveTerminal: async () => (typeof facts === "function" ? facts() : facts),
+        send,
+        saveImage,
+        transport: {
+          send: (text) => events.message(text),
+          close: () => events.close(),
+        },
+      });
+      queueMicrotask(() => events.open());
+      return {
+        send: (bytes) => {
+          received.push(JSON.parse(new TextDecoder().decode(bytes)));
+          session.receive(bytes);
+        },
+        close: () => session.close(),
+      };
+    },
+  });
+  return { client, received, opens: () => opens };
+}
+
+describe("conversations client", () => {
+  it("opens lazily, shows the latest entries, then merges appended ones without duplicates", async () => {
+    const { client } = connected();
+    const states: ConversationState[] = [];
+    const stop = client.watch(REF, (state) => states.push(state));
+    expect(states[0]).toEqual({ status: "loading" });
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    await appendFile(transcript, user("u2", "two") + user("u1", "dup"));
+    await vi.waitFor(() => {
+      const state = client.getState(REF);
+      expect(state.status === "open" && state.entries.map(({ id }) => id)).toEqual(["u1", "u2"]);
+    });
+    stop();
+    client.dispose();
+  });
+
+  it("surfaces why a terminal has no Chat", async () => {
+    const { client } = connected({ app: undefined, pid: 5 });
+    client.watch(REF, () => undefined);
+    await vi.waitFor(() =>
+      expect(client.getState(REF)).toEqual({ status: "unavailable", reason: "not_agent_terminal" }),
+    );
+    client.dispose();
+  });
+
+  it("shows a conversation that has not started, then opens it once the agent writes its transcript", async () => {
+    await rm(transcript);
+    const { client } = connected();
+    client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF)).toEqual({ status: "notStarted" }));
+    await writeFile(transcript, user("u1", "first"));
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    client.dispose();
+  });
+
+  it("opens a conversation again on retry after an error, and leaves other states alone", async () => {
+    let known = false;
+    const { client, received } = connected(() =>
+      known ? { app: "claude-code", pid: 100 } : undefined,
+    );
+    client.watch(REF, () => undefined);
+    await vi.waitFor(() =>
+      expect(client.getState(REF)).toEqual({ status: "error", code: "terminal_not_found" }),
+    );
+    known = true;
+    client.retry(REF);
+    expect(client.getState(REF)).toEqual({ status: "loading" });
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    client.retry(REF);
+    expect(received.filter((frame) => (frame as { op: string }).op === "open")).toHaveLength(2);
+    client.dispose();
+  });
+
+  it("shares one open per terminal and closes it when the last watcher leaves", async () => {
+    const { client, received, opens } = connected();
+    const stopA = client.watch(REF, () => undefined);
+    const stopB = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    expect(received.filter((frame) => (frame as { op: string }).op === "open")).toHaveLength(1);
+    expect(opens()).toBe(1);
+    stopA();
+    expect(received.some((frame) => (frame as { op: string }).op === "close")).toBe(false);
+    stopB();
+    expect(received.filter((frame) => (frame as { op: string }).op === "close")).toHaveLength(1);
+    client.dispose();
+  });
+
+  it("closes every watched conversation when the channel ends", async () => {
+    const onEnd = vi.fn();
+    const events: { current?: ConversationsTransportEvents } = {};
+    const client = createConversationsClient({
+      onEnd,
+      connect: (next) => {
+        events.current = next;
+        queueMicrotask(() => next.open());
+        return { send: () => undefined, close: () => undefined };
+      },
+    });
+    client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(events.current).toBeDefined());
+    events.current!.message(JSON.stringify({ id: 0, op: "end", reason: "access_revoked" }));
+    expect(client.getState(REF)).toEqual({ status: "closed", reason: "access_revoked" });
+    expect(onEnd).toHaveBeenCalledWith("access_revoked");
+    // An invalid frame is a protocol error, never ignored.
+    const other = createConversationsClient({
+      connect: (next) => {
+        events.current = next;
+        queueMicrotask(() => next.open());
+        return { send: () => undefined, close: () => undefined };
+      },
+    });
+    other.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(events.current).toBeDefined());
+    events.current!.message("not json");
+    expect(other.getState(REF)).toEqual({ status: "closed", reason: "protocol_error" });
+  });
+
+  it("settles a request an older Companion does not know, and skips messages from a newer one", async () => {
+    const events: { current?: ConversationsTransportEvents } = {};
+    const client = createConversationsClient({
+      connect: (next) => {
+        events.current = next;
+        queueMicrotask(() => next.open());
+        return {
+          send: (bytes) => {
+            const frame = JSON.parse(new TextDecoder().decode(bytes)) as {
+              id: number;
+              op: string;
+              seq?: number;
+            };
+            if (frame.op === "open") {
+              next.message(
+                JSON.stringify({ id: frame.id, op: "opened", conversationId: "c1", entries: [] }),
+              );
+            } else {
+              next.message(JSON.stringify({ id: frame.id, op: "unsupported", seq: frame.seq }));
+            }
+          },
+          close: () => undefined,
+        };
+      },
+    });
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    await expect(client.commands(REF)).resolves.toEqual([]);
+    await expect(
+      client.uploadImage(REF, { type: "image/png", bytes: new Uint8Array([1]) }),
+    ).resolves.toBe("unavailable");
+    events.current!.message(JSON.stringify({ id: 1, op: "from_the_future", anything: [1] }));
+    expect(client.getState(REF).status).toBe("open");
+    stop();
+  });
+
+  it("reloads and reopens every watched conversation after the channel drops", async () => {
+    const connections: ConversationsTransportEvents[] = [];
+    const sent: { op: string; id: number }[][] = [];
+    const client = createConversationsClient({
+      reconnectBaseDelayMs: 1,
+      connect: (events) => {
+        connections.push(events);
+        const frames: { op: string; id: number }[] = [];
+        sent.push(frames);
+        queueMicrotask(() => events.open());
+        return {
+          send: (bytes) => frames.push(JSON.parse(new TextDecoder().decode(bytes))),
+          close: () => undefined,
+        };
+      },
+    });
+    const states: ConversationState["status"][] = [];
+    client.watch(REF, (state) => states.push(state.status));
+    await vi.waitFor(() => expect(sent[0]).toHaveLength(1));
+    connections[0].message(
+      JSON.stringify({ id: sent[0][0].id, op: "opened", conversationId: SESSION, entries: [] }),
+    );
+    expect(client.getState(REF).status).toBe("open");
+
+    // Companion restarts: the transport closes, the view reloads, and a new connection reopens the conversation.
+    connections[0].close();
+    expect(client.getState(REF).status).toBe("loading");
+    await vi.waitFor(() => expect(sent[1]).toHaveLength(1));
+    const reopened = sent[1][0];
+    expect(reopened.op).toBe("open");
+    connections[1].message(
+      JSON.stringify({ id: reopened.id, op: "opened", conversationId: SESSION, entries: [] }),
+    );
+    expect(states).toEqual(["loading", "open", "loading", "open"]);
+
+    // A shutdown end reconnects too; only lost access or a protocol error closes for good.
+    connections[1].message(JSON.stringify({ id: 0, op: "end", reason: "shutdown" }));
+    expect(client.getState(REF).status).toBe("loading");
+    await vi.waitFor(() => expect(connections).toHaveLength(3));
+    client.dispose();
+    expect(client.getState(REF).status).toBe("closed");
+  });
+
+  it("retries when opening the transport throws synchronously", async () => {
+    let attempts = 0;
+    const client = createConversationsClient({
+      reconnectBaseDelayMs: 1,
+      connect: (events) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("Desktop link unavailable");
+        queueMicrotask(() => events.open());
+        return { send: () => undefined, close: () => undefined };
+      },
+    });
+    client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(attempts).toBe(2));
+    expect(client.getState(REF).status).toBe("loading");
+    client.dispose();
+  });
+
+  it("sends a message to an open conversation and resolves with its own reply", async () => {
+    const typed: string[] = [];
+    const { client } = connected(undefined, async (_reference, text) => {
+      typed.push(text);
+      return text === "wait" ? "blocked" : "sent";
+    });
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    await expect(
+      Promise.all([client.send(REF, "first"), client.send(REF, "wait")]),
+    ).resolves.toEqual(["sent", "blocked"]);
+    expect(typed).toEqual(["first", "wait"]);
+    stop();
+  });
+
+  it("refuses to send before Chat opens, and answers unknown when the channel drops mid-send", async () => {
+    let release: () => void = () => undefined;
+    const { client } = connected(
+      undefined,
+      () => new Promise((resolve) => (release = () => resolve("sent"))),
+    );
+    await expect(client.send(REF, "early")).resolves.toBe("not_open");
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    const inFlight = client.send(REF, "hello");
+    client.dispose();
+    await expect(inFlight).resolves.toBe("unknown");
+    release();
+    stop();
+  });
+
+  it("uploads an image in 32 KiB slices and resolves with the saved path", async () => {
+    const saved: Buffer[] = [];
+    const { client, received } = connected(
+      undefined,
+      undefined,
+      async (_reference, _type, bytes) => {
+        saved.push(bytes);
+        return { path: "'/tmp/sigo-chat.png'" };
+      },
+    );
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    const bytes = Uint8Array.from({ length: 40_000 }, (_, index) => index % 251);
+    await expect(client.uploadImage(REF, { type: "image/png", bytes })).resolves.toEqual({
+      path: "'/tmp/sigo-chat.png'",
+    });
+    expect(saved[0]?.equals(Buffer.from(bytes))).toBe(true);
+    const slices = received.filter(
+      (frame): frame is { offset: number; last?: true } =>
+        (frame as { op?: string }).op === "image",
+    );
+    expect(slices.map(({ offset, last }) => [offset, last ?? false])).toEqual([
+      [0, false],
+      [32 * 1024, true],
+    ]);
+    stop();
+  });
+
+  it("refuses an image before Chat opens, and cancels one the user removed", async () => {
+    const { client, received } = connected(undefined, undefined, async () => ({ path: "x" }));
+    const bytes = new Uint8Array([1, 2, 3]);
+    await expect(client.uploadImage(REF, { type: "image/png", bytes })).resolves.toBe("not_open");
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    const removed = new AbortController();
+    const upload = client.uploadImage(REF, { type: "image/png", bytes }, removed.signal);
+    removed.abort();
+    await expect(upload).resolves.toBe("failed");
+    expect(received).toContainEqual(expect.objectContaining({ op: "image_cancel" }));
+    stop();
+  });
+
+  it("lists the agent's slash commands once Chat is open, and none before", async () => {
+    const { client } = connected();
+    await expect(client.commands(REF)).resolves.toEqual([]);
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    const commands = await client.commands(REF);
+    expect(commands[0]).toEqual({ name: "clear", description: "Start a new conversation" });
+    stop();
+  });
+});

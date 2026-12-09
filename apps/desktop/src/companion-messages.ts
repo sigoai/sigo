@@ -13,6 +13,7 @@ export const hostMessageSchema = z.union([
   z.literal("stop"),
   z.strictObject({ kind: z.literal("records"), cookie: z.string().min(1).max(4096) }),
   z.strictObject({ kind: z.literal("files"), cookie: z.string().min(1).max(4096) }),
+  z.strictObject({ kind: z.literal("conversations"), cookie: z.string().min(1).max(4096) }),
 ]);
 export type HostMessage = z.infer<typeof hostMessageSchema>;
 

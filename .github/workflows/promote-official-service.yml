@@ -1,0 +1,133 @@
+name: Promote Official Service
+# Keep the existing release group for overlap with any running pre-gate release.
+# This whole workflow holds one lock, including staging, production approvals, and rollback.
+on:
+  workflow_call:
+    secrets:
+      # Each job receives the deploy token and account ID from its GitHub Environment.
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+      CLOUDFLARE_RELEASE_READ_TOKEN:
+        description: Read-only access to the release record and Worker deployments
+        required: false
+    inputs:
+      sha:
+        type: string
+      artifact-id:
+        type: string
+      digest:
+        type: string
+      build-attempt:
+        type: string
+      authorization:
+        type: string
+      rollback-environment:
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+  queue: max
+jobs:
+  staging:
+    if: >-
+      github.repository == 'sigoai/sigo' && github.ref == 'refs/heads/main' &&
+      inputs.rollback-environment == '' && inputs.authorization != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      staged: ${{ steps.deploy.outputs.staged }}
+    environment:
+      name: staging
+      url: https://staging.sigo.sh
+    env:
+      AUTHORIZATION: ${{ inputs.authorization }}
+      RELEASE_SHA: ${{ inputs.sha }}
+      ARTIFACT_ID: ${{ inputs.artifact-id }}
+      ARCHIVE_DIGEST: ${{ inputs.digest }}
+      BUILD_ATTEMPT: ${{ inputs.build-attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/release
+        with:
+          artifact-id: ${{ env.ARTIFACT_ID }}
+          digest: ${{ env.ARCHIVE_DIGEST }}
+          sha: ${{ env.RELEASE_SHA }}
+          build-attempt: ${{ env.BUILD_ATTEMPT }}
+      - name: Deploy and verify
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_RELEASE_READ_TOKEN: ${{ secrets.CLOUDFLARE_RELEASE_READ_TOKEN }}
+        run: |
+          node tooling/release/src/cli.ts deploy --env staging --sha "$RELEASE_SHA" --release "$GITHUB_RUN_ID" \
+            --archive "$RUNNER_TEMP/official-service/official-service.tar.gz" --digest "$ARCHIVE_DIGEST" \
+            --artifact-id "$ARTIFACT_ID" --build-attempt "$BUILD_ATTEMPT" --authorization "$AUTHORIZATION"
+  production:
+    needs: staging
+    if: >-
+      github.repository == 'sigoai/sigo' && github.ref == 'refs/heads/main' &&
+      inputs.rollback-environment == '' && inputs.authorization != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://sigo.sh
+    env:
+      STAGED: ${{ needs.staging.outputs.staged }}
+      AUTHORIZATION: ${{ inputs.authorization }}
+      RELEASE_SHA: ${{ inputs.sha }}
+      ARTIFACT_ID: ${{ inputs.artifact-id }}
+      ARCHIVE_DIGEST: ${{ inputs.digest }}
+      BUILD_ATTEMPT: ${{ inputs.build-attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/release
+        with:
+          artifact-id: ${{ env.ARTIFACT_ID }}
+          digest: ${{ env.ARCHIVE_DIGEST }}
+          sha: ${{ env.RELEASE_SHA }}
+          build-attempt: ${{ env.BUILD_ATTEMPT }}
+      - name: Deploy and verify
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_RELEASE_READ_TOKEN: ${{ secrets.CLOUDFLARE_RELEASE_READ_TOKEN }}
+        run: |
+          node tooling/release/src/cli.ts deploy --env production --sha "$RELEASE_SHA" --release "$GITHUB_RUN_ID" \
+            --archive "$RUNNER_TEMP/official-service/official-service.tar.gz" --digest "$ARCHIVE_DIGEST" \
+            --artifact-id "$ARTIFACT_ID" --build-attempt "$BUILD_ATTEMPT" --authorization "$AUTHORIZATION" --staged "$STAGED"
+  rollback:
+    if: >-
+      github.repository == 'sigoai/sigo' && github.ref == 'refs/heads/main' &&
+      (inputs.rollback-environment == 'production' || inputs.rollback-environment == 'staging')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.rollback-environment }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm --filter @sigo/release... install --frozen-lockfile --ignore-scripts
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_ENVIRONMENT: ${{ inputs.rollback-environment }}
+        run: node tooling/release/src/cli.ts rollback --env "$RELEASE_ENVIRONMENT"

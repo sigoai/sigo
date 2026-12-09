@@ -11,7 +11,7 @@ Authoritative sources: [ADR-0040](../../../docs/adr/0040-separate-api-and-relay-
 
 - **Never execute remote actions by default.** Only deploy or roll back remote resources when the operator explicitly asks in the current session; otherwise run local checks and report gaps.
 - **Secrets belong to the operator.** Never generate-and-commit, read into logs/chat, or bundle secrets into build outputs. Keep secret files outside the repository with `chmod 600`.
-- **Releases go through `.github/workflows/release.yml`** (staging, then production, with `/version` probes and rollback). This skill documents the configuration it relies on and the manual fallback; `ci.yml` calls it after `ci-ok` passes on a push to `main` (skipped for documentation-only pushes or when the repository variable `RELEASE_PAUSED` is `true`).
+- **Official Service release and rollback go through [the Release workflow](https://github.com/sigoai/sigo/actions/workflows/release.yml)**. `ci.yml` calls it after `ci-ok` passes on a push to `main` (skipped for documentation-only pushes or when `RELEASE_PAUSED` is `true`). A manual forward release dispatches the same workflow on `main` with `action=release` and the full candidate SHA.
 - **External services cannot be proven locally.** Report unexecuted remote checks explicitly as unverified with missing prerequisites and next steps per [docs/agents/acceptance.md](../../../docs/agents/acceptance.md).
 
 ## Architecture & Config Map
@@ -40,10 +40,11 @@ The official Service has three Workers on three origins (ADR-0040). Each `wrangl
 
 If `BETTER_AUTH_SECRET` or either origin is missing on the API, `readAccountServiceConfig` fails closed: account routes and grant issuance return 404. If Relay lacks `SIGO_SERVICE_ORIGIN`, browser tunnels return 401.
 
-## CI Infrastructure (ADR-0041)
+## CI Infrastructure
 
 These are set by hand once; nothing in the repository creates them.
 
+- **Release credentials and recovery**: follow [the Official Service release runbook](../../../tooling/release/README.md) for read-only planning credentials, baseline reconciliation, and retries.
 - **Release switch**: repository variable `RELEASE_PAUSED` (`gh variable set RELEASE_PAUSED --body true`, delete it to resume). CI still runs; only the `release` job is skipped.
 - **turbo remote cache**: Worker `sigo-turbo-cache` (`apps/turbo-cache`, `pnpm --filter @sigo/turbo-cache run deploy`) on `turbo-cache.sigo.sh`, R2 bucket `sigo-turbo-cache` with a 30-day object lifecycle rule (`wrangler r2 bucket lifecycle add sigo-turbo-cache expire-30d --expire-days 30`). Worker secrets `TURBO_WRITE_TOKENS` (CI) and optional `TURBO_READ_TOKENS` (local machines) are comma-separated lists; the GitHub Actions secret `TURBO_TOKEN` must be one of the write tokens.
 - **Rotating the cache token**: the operator generates the new token, appends it to `TURBO_WRITE_TOKENS` (`wrangler secret put TURBO_WRITE_TOKENS` in `apps/turbo-cache`), updates the `TURBO_TOKEN` Actions secret, waits for one green run, then removes the old token from the list. Never print token values into logs or chat. Without `TURBO_TOKEN` (for example on fork PRs) CI builds without the remote cache.
@@ -61,81 +62,11 @@ pnpm check
 
 Full `pnpm build` is mandatory because `apps/web`, `apps/server`, and `apps/relay` import compiled `dist` exports from `contexts/*` and `packages/*`.
 
-## Deploying Web
+## Official Service Release
 
-1. Build and verify outputs:
+Dispatch **Release** from `main` with `action=release` and the exact commit SHA. The workflow checks the push's `ci-ok` job, verifies the whole active production-to-candidate range, and compiles one artifact for both environments. After staging passes, the workflow rechecks the production baseline and promotes the same archive. When the baseline or verified staging changes, start a new dispatch or rerun all jobs to obtain a new plan and artifact.
 
-   ```sh
-   pnpm build
-   test -f apps/web/dist/index.html
-   ls apps/web/dist/assets/*.wasm
-   grep -o '/assets/[^"]*' apps/web/dist/index.html | head
-   ```
-
-2. Hosting requirements:
-   - **HTTPS origin** (required for `crypto.subtle`, IndexedDB device keys, and terminal Wasm).
-   - **Separate origin from the API and Relay Workers** ([ADR-0040](../../../docs/adr/0040-separate-api-and-relay-origins.md)): never serve frontend assets from either Worker origin.
-   - **SPA fallback**: rewrite non-file routes (`/login`, `/device`, `/computers/...`) to `index.html`, while serving `/assets/*.js` and `/assets/*.wasm` directly.
-   - **Headers**: `Referrer-Policy: no-referrer` and CSP in `apps/web/public/_headers` (`script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`; `connect-src` stays open so users can point at self-hosted services).
-
-3. Deploying to Cloudflare Workers Static Assets (`apps/web/wrangler.jsonc`):
-
-   ```sh
-   SIGO_RELEASE_SHA=$(git rev-parse HEAD) VITE_SIGO_OFFICIAL_SERVICE=https://api.sigo.sh pnpm --filter @sigo/web build
-   cd apps/web && pnpm exec wrangler deploy --env production
-   ```
-
-   Never place secrets or `.env*` files inside `public/` or `dist/`.
-
-## Deploying Relay and API (manual fallback)
-
-Prerequisites: Cloudflare account authenticated via interactive `wrangler login`, operator-managed API secrets stored outside the repository, and optional OAuth/APNs secrets. Origins and domains come from `env.<name>` in each `wrangler.jsonc`; do not pass `--domain` or origin `--var`s.
-
-1. Prepare an external JSON secrets file for the API (`chmod 600`, e.g., `~/.sigo-secrets/api-secrets.json`):
-
-   ```json
-   {
-     "BETTER_AUTH_SECRET": "...",
-     "GITHUB_CLIENT_ID": "...",
-     "GITHUB_CLIENT_SECRET": "...",
-     "GOOGLE_CLIENT_ID": "...",
-     "GOOGLE_CLIENT_SECRET": "...",
-     "APPLE_CLIENT_ID": "...",
-     "APPLE_APP_BUNDLE_IDENTIFIER": "...",
-     "APPLE_TEAM_ID": "...",
-     "APPLE_KEY_ID": "...",
-     "APPLE_PRIVATE_KEY": "<AuthKey_<KEYID>.p8 contents with \\n newlines>"
-   }
-   ```
-
-   Generate a 32-byte `BETTER_AUTH_SECRET` locally without pasting it into chat or logs:
-
-   ```sh
-   node -p "require('node:crypto').randomBytes(32).toString('base64url')"
-   ```
-
-   Rotating `BETTER_AUTH_SECRET` invalidates existing sessions, `signing_keys` (clear that table on rotation), issued grants/JWTs, and encrypted OAuth refresh tokens in `account_identities`.
-
-   **Sign in with Apple notes**: All five `APPLE_*` secrets must be present for Apple sign-in to appear in `/.well-known/sigo`. Client secrets are minted on demand as short-lived ES256 JWTs from `.p8`, so no 6-month client-secret rotation is needed; when rotating `.p8`, replace `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` in the same deploy before revoking the old key.
-
-2. Apply additive D1 migrations first (forward-only; split destructive drops across two releases). The first deploy of an environment auto-provisions the D1 database and R2 bucket by name:
-
-   ```sh
-   cd apps/server && pnpm exec wrangler d1 migrations apply DB --remote --env production
-   ```
-
-3. Deploy Relay, then the API, from a built workspace (`ENV` is `production` or `staging`):
-
-   ```sh
-   SHA=$(git rev-parse HEAD)
-   (cd apps/relay && pnpm exec wrangler deploy --env "$ENV" --var SIGO_RELEASE_SHA:"$SHA")
-   (cd apps/server && pnpm exec wrangler deploy --env "$ENV" --var SIGO_RELEASE_SHA:"$SHA" \
-     --secrets-file ~/.sigo-secrets/api-secrets.json)
-   ```
-
-   - `--secrets-file` merges/overwrites named secrets without deleting unlisted secrets.
-   - Verify `Current Version ID` and the bindings in the output without printing secret values.
-   - The existing production `sigo-relay` already applied DO tags `v1`/`v2`, so its `EnvironmentRelay` namespace is preserved; `CloudEnvironmentDO` is created fresh on `sigo-server`.
+The operator manages runtime secrets separately in each GitHub/Cloudflare environment. Keep secret files outside the workspace and deploy only through the workflow's staging and production jobs. Rotating `BETTER_AUTH_SECRET` invalidates existing sessions, signing keys, and OAuth refresh tokens encrypted with the old value. All five `APPLE_*` secrets must be present for Apple sign-in to appear in `/.well-known/sigo`. The API mints short-lived Apple client secrets from the configured key.
 
 ## Local Verifiable Checks
 
@@ -194,19 +125,9 @@ Common errors:
 - Browser 403 → Relay `SIGO_WEB_ORIGIN` mismatch; 401 → invalid/missing account JWT or Relay `SIGO_SERVICE_ORIGIN` differs from the API origin; 503 on grant → Companion cannot fetch `$A/.well-known/sigo` JWKS or clock skew exceeds 30s.
 - Clients connecting WebSockets to the API origin get 404: they must use `relay` from discovery.
 
-## Rollback
+## Official Service Rollback
 
-- **Web**: rebuild from the previous commit (`pnpm install --frozen-lockfile && pnpm build`) and re-upload `apps/web/dist`, or use your hosting platform's version rollback. Same-origin rollback preserves IndexedDB device keys and account sessions as long as the protocol is compatible.
-- **API and Relay** (each rolls back independently; roll back the API before Relay when undoing both):
-
-  ```sh
-  cd apps/server   # or apps/relay
-  pnpm exec wrangler deployments list --env production
-  pnpm exec wrangler versions list --env production
-  pnpm exec wrangler rollback <version-id> --env production -m "Rollback reason"
-  ```
-
-  Rollback switches the Worker version only; it does **not** undo D1 or DO migrations or revert secrets. Confirm the target version is compatible with the current D1/DO schema, then rerun the curl checks above.
+Dispatch **Release** from `main` with `action=rollback` and the target environment. The workflow restores the previous Web, API, and Relay versions in that order, then verifies the public endpoints and records the active production set when applicable. Confirm the previous release is compatible with the current D1 and Durable Object schemas before dispatching. Schema migrations and runtime secret changes persist across rollback.
 
 ## Self-Host Bundle Verification
 

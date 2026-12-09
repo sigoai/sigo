@@ -1,8 +1,7 @@
 name: CI
-# Two tiers (ADR-0041):
-# - Required tier, every PR and every push to main, Ubuntu only: static, types, rust, test, and the Gallery.
-#   Documentation-only changes in the required tier run formatting and docs checks.
-# - Full tier, nightly, manual, and on PRs labeled `ci:full`: fixture E2E, Desktop E2E, renderer-gpu, and real-core E2E.
+# The compatibility tier remains the default during plan validation (ADR-0047).
+# SIGO_CI_PLAN=incremental enables the dependency plan on regular PR and main runs.
+# Nightly, manual dispatch, and PRs labeled ci:full execute the full matrix.
 # `ci-ok` gates release. A green code push to main releases to staging, then production (ADR-0040).
 on:
   pull_request:
@@ -14,6 +13,12 @@ on:
     # Nightly full tier at 03:17 Asia/Shanghai.
     - cron: "17 19 * * *"
   workflow_dispatch:
+    inputs:
+      web-shards:
+        description: Web unit shard count for hosted timing experiments
+        type: choice
+        default: "1"
+        options: ["1", "2", "3", "4"]
 permissions:
   contents: read
 # A new push to a PR cancels its older run. Runs on main and nightly runs are never cancelled: each main run ends
@@ -21,11 +26,6 @@ permissions:
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-env:
-  # Sigo turbo remote cache (apps/turbo-cache). PRs from forks and Dependabot get no token and build locally.
-  TURBO_API: ${{ secrets.TURBO_TOKEN != '' && 'https://turbo-cache.sigo.sh' || '' }}
-  TURBO_TEAM: sigo
-  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -34,17 +34,26 @@ jobs:
       jobs: ${{ steps.scope.outputs.jobs }}
       force: ${{ steps.scope.outputs.force }}
       docs-only: ${{ steps.scope.outputs.docs-only }}
+      test-web-shards: ${{ steps.scope.outputs.test-web-shards }}
+      e2e-shards: ${{ steps.scope.outputs.e2e-shards }}
+      e2e-real-core-shards: ${{ steps.scope.outputs.e2e-real-core-shards }}
+      mobile-bundle-shards: ${{ steps.scope.outputs.mobile-bundle-shards }}
     steps:
       - uses: actions/checkout@v4
         with:
           # A PR checks out its merge commit, whose first parent is the base branch.
           fetch-depth: 2
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - id: scope
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          CI_PLAN_MODE: ${{ vars.SIGO_CI_PLAN }}
+          CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
         run: node tooling/check/ci-scope.mjs
   static:
     needs: plan
@@ -60,20 +69,18 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          rust: ${{ env.DOCS_CHECK != 'true' }}
-          terminal-vt: ${{ env.DOCS_CHECK != 'true' }}
+          rust: "false"
+          terminal-vt: "false"
           playwright-cache: "false"
       - run: pnpm format:check
       - if: env.DOCS_CHECK == 'true'
         run: pnpm exec vitest run tooling/tests/docs.test.mjs
-      # Lint builds the workspace before resolving cross-package imports.
       - if: env.DOCS_CHECK != 'true'
         run: |
           pnpm lint
           pnpm tokens:check
           pnpm design:check
           pnpm db:check
-          pnpm --filter @sigo/mobile bundle:check
   types:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'types')
@@ -87,10 +94,39 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          rust: "false"
+          terminal-vt: "false"
           playwright-cache: "false"
-      # The root tsc checks tooling imports before Turbo starts the package type checks.
-      - run: pnpm build:test
       - run: pnpm types:check
+  mobile-bundle:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'mobile-bundle')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.mobile-bundle-shards) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: "false"
+          terminal-vt: "false"
+          playwright-cache: "false"
+      - run: pnpm exec turbo run build --filter='@sigo/mobile^...'
+      - name: Check production bundle
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: pnpm --filter @sigo/mobile bundle:check "$PLATFORM"
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: mobile-bundle
+          shard: ${{ matrix.platform }}
   rust:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'rust')
@@ -113,7 +149,6 @@ jobs:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test')
     runs-on: ubuntu-latest
-    # Browser dependency installation can spend over 15 minutes on apt mirrors.
     timeout-minutes: 30
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
@@ -122,25 +157,143 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      # WebKit is required by @sigo/terminal-view Vitest browser mode (covers Safari event order).
-      - run: pnpm exec playwright install --with-deps chromium webkit
-      # Ubuntu runners have no GPU: the renderer per-frame work gate runs in renderer-gpu (SIGO-358).
-      - run: pnpm test:unit:run
+        with:
+          rust: "false"
+          terminal-vt: "false"
+          playwright-cache: "false"
+      - name: Restore Turbo task cache (experiment)
+        id: turbo-cache
+        if: >-
+          vars.SIGO_CI_TASK_CACHE == 'true' && needs.plan.outputs.force != 'true' &&
+          (github.event_name == 'pull_request' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .turbo/ci-test-cache
+          key: sigo-ci-test-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('sigo-ci-test-v1-{0}-{1}-{2}', runner.os, runner.arch, github.event.pull_request.base.sha) || '' }}
+      - run: pnpm test:unit:run --lane=ordinary
+        env:
+          TURBO_CACHE_DIR: .turbo/ci-test-cache
+      - name: Save Turbo task cache (experiment)
+        if: steps.turbo-cache.outcome == 'success' && steps.turbo-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .turbo/ci-test-cache
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+  test-discovery:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'test-discovery')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      coverage: ${{ steps.discovery.outputs.coverage }}
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: "false"
+          terminal-vt: "false"
+          playwright-cache: "false"
+      - run: pnpm test:unit:run --coverage-only
         env:
           SIGO_RENDERER_NO_GPU: "1"
+      # Listing process-backed specs imports the workspace library exports used by their fixtures.
+      - if: >-
+          contains(fromJSON(needs.plan.outputs.jobs), 'e2e') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'desktop')
+        run: pnpm static:prepare
+      - id: discovery
+        name: Audit selected suite and shard coverage
+        env:
+          CI_TEST_JOBS: ${{ needs.plan.outputs.jobs }}
+          CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
+        run: node tooling/check/ci-test-discovery.mjs
+  test-web:
+    needs: [plan, test-discovery]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'test-web')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.test-web-shards) }}
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - run: pnpm build:test --filter='@sigo/web^...'
+      - name: Run Web unit shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: node tooling/check/run-ci-test-suite.mjs test-web "$SHARD"
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: test-web
+          shard: ${{ matrix.shard }}
+  test-integration:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'test-integration')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - run: pnpm test:unit:run --lane=integration
+  test-browser:
+    needs: [plan, test-discovery]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'test-browser')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+          playwright-image: "true"
+      - uses: ./.github/actions/setup-playwright-image
+      - run: pnpm build:test --filter=@sigo/terminal-renderer... --filter=@sigo/terminal-view...
+      - run: node tooling/check/run-ci-test-suite.mjs test-browser
   e2e:
     # Web E2E against protocol fixtures, sharded so each runner stays near five minutes.
-    # e2e-real-core reruns the Web project against an isolated core in the full tier.
-    needs: plan
+    # e2e-real-core runs the Web project against an isolated core when selected.
+    needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(needs.plan.outputs.e2e-shards) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -148,9 +301,14 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm build:test
-      - run: pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=web --forbid-only --shard=${{ matrix.shard }}/3
+      - name: Run fixture Web shard
         env:
-          SIGO_TEST_SOFTWARE_WEBGL: "1"
+          SHARD: ${{ matrix.shard }}
+        run: node tooling/check/run-ci-test-suite.mjs e2e "$SHARD"
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: e2e
+          shard: ${{ matrix.shard }}
       # Failed tests keep a trace under test-results/ (playwright.config.ts); upload it for diagnosis.
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -161,40 +319,27 @@ jobs:
   gallery-linux:
     # Component Gallery Linux screenshot baseline. Pinned to the official Playwright container image
     # so font packages do not drift across ubuntu-latest runner updates; tag must match @playwright/test.
-    needs: plan
+    needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'gallery-linux')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      # A cold renderer WASM build compiles wasm-bindgen-cli and needs a native linker.
-      - name: Install native build tools
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends build-essential
       - uses: ./.github/actions/setup
         with:
-          # The image ships its browsers in /ms-playwright.
           playwright-cache: "false"
-      # Gallery bundles apps/web/src/ui from source; the workspace packages it imports must produce dist first.
+          playwright-image: "true"
+      - uses: ./.github/actions/setup-playwright-image
+      # Gallery bundles UI source with generated workspace library exports.
       - run: pnpm turbo run build --filter=@sigo/web^... --filter=@sigo/bots...
-      - name: Verify Playwright container image matches package version
-        run: |
-          version=$(node -p "require('@playwright/test/package.json').version")
-          image=$(sed -n 's/.*playwright:v\([0-9.]*\)-noble.*/\1/p' .github/workflows/ci.yml | head -1)
-          if [ "$version" != "$image" ]; then
-            echo "::error::@playwright/test=$version does not match container image v$image: update container.image and regenerate baselines with pnpm gallery:linux --update-snapshots"
-            exit 1
-          fi
-      - run: pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=web tooling/tests/gallery.spec.ts
-        env:
-          SIGO_GALLERY_SCREENSHOTS: linux
+      - run: node tooling/check/run-ci-test-suite.mjs gallery-linux
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -202,15 +347,16 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
   renderer-gpu:
-    # Full tier. Renderer per-frame work gate (SIGO-307) on a real GPU. On GPU-less Ubuntu runners Chromium composites
+    # Renderer per-frame work gate (SIGO-307) on a real GPU. On GPU-less Ubuntu runners Chromium composites
     # WebGL2 through SwiftShader, blocking the main thread for seconds per 240x70 frame (SIGO-358). macOS runners give
     # Chromium Metal (WebGPU or ANGLE WebGL2), the same backends as local `pnpm check`.
-    needs: plan
+    needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'renderer-gpu')
     runs-on: macos-15
     timeout-minutes: 20
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -219,23 +365,25 @@ jobs:
       - run: pnpm exec playwright install chromium webkit
       - run: pnpm exec turbo run build --filter=@sigo/terminal-renderer...
       # The suite fails rather than skips in CI when no backend or only a software rasterizer is available.
-      - run: pnpm exec vitest run --project terminal-renderer packages/terminal-renderer/src/frame-budget.test.ts
+      - run: node tooling/check/run-ci-test-suite.mjs renderer-gpu
   e2e-real-core:
-    # Full tier. Web project with SIGO_TEST_HC: real-core specs run, fixture-only specs skip themselves.
+    # Web project with SIGO_TEST_HC: real-core specs run, fixture-only specs skip themselves.
     # Sharded by spec file; the guard script fails the shard when any test still skips for a missing isolated core
     # (SIGO-343). macOS on purpose: frame-by-frame and rendering specs need a real GPU (Metal/WebGPU).
     # One worker per runner: the hosted runner has 3 vCPUs and a paravirtual GPU, and every test already runs a
     # browser, an isolated core, and a Companion.
-    needs: plan
+    needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core')
     runs-on: macos-15
     timeout-minutes: 40
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
+      CI_TEST_JOBS: ${{ needs.plan.outputs.jobs }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: ${{ fromJSON(needs.plan.outputs.e2e-real-core-shards) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -247,10 +395,14 @@ jobs:
       - name: Run Web specs against the isolated core
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/sigo-real-core-web.json
-          SIGO_TEST_WORKERS: "1"
+          SHARD: ${{ matrix.shard }}
         run: |
-          pnpm test:e2e --project=web --forbid-only --reporter=line,json --shard=${{ matrix.shard }}/5
+          node tooling/check/run-ci-test-suite.mjs e2e-real-core "$SHARD"
           node tooling/check/real-core-skips.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: e2e-real-core
+          shard: ${{ matrix.shard }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -260,37 +412,120 @@ jobs:
             ${{ runner.temp }}/sigo-real-core-web.json
           if-no-files-found: ignore
   desktop:
-    # Full tier. Desktop packaging runs the same workflow before it builds (desktop-package.yml).
-    needs: plan
+    # Desktop packaging runs the same workflow before it builds (desktop-package.yml).
+    needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'desktop')
     uses: ./.github/workflows/desktop-e2e.yml
     with:
+      coverage: ${{ needs.test-discovery.outputs.coverage || '{}' }}
       force: ${{ needs.plan.outputs.force == 'true' }}
-    secrets:
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  clean-build:
+    # Fresh checkout and production build with Turbo task-result caching disabled.
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'clean-build')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TURBO_CACHE: "local:,remote:"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - run: pnpm build
   ci-ok:
-    # The planner and every selected job must succeed. A run cancelled by a newer push reports nothing.
+    # The planner and every selected job and matrix member must succeed. A run cancelled by a newer push reports nothing.
     if: ${{ !cancelled() }}
     needs:
-      [plan, static, types, rust, test, e2e, gallery-linux, renderer-gpu, e2e-real-core, desktop]
+      [
+        plan,
+        static,
+        types,
+        rust,
+        test,
+        test-discovery,
+        test-web,
+        test-integration,
+        test-browser,
+        mobile-bundle,
+        e2e,
+        gallery-linux,
+        renderer-gpu,
+        e2e-real-core,
+        desktop,
+        clean-build,
+      ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every planned job to succeed
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        if: >-
+          needs.plan.result == 'success' &&
+          (contains(fromJSON(needs.plan.outputs.jobs), 'test-web') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'e2e') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'mobile-bundle'))
+        with:
+          pattern: ci-shard-*
+          path: ${{ runner.temp }}/sigo-ci-proofs
+      - name: Require every planned job and shard to succeed
         env:
-          RESULTS: ${{ toJSON(needs) }}
+          CI_RESULTS: ${{ toJSON(needs) }}
           PLANNED_JOBS: ${{ needs.plan.outputs.jobs }}
-        run: |
-          jq -e --argjson jobs "$PLANNED_JOBS" '
-            . as $results
-            | ($jobs + ["plan"]) as $required
-            | ($required + keys | unique)
-            | map(. as $job
-                | ($results[$job].result // "missing") as $actual
-                | (if $required | index($job) then "success" else "skipped" end) as $expected
-                | select($actual != $expected)
-                | "\($job): \($actual), expected \($expected)")
-            | if length == 0 then true else (join("; ") | error) end' <<< "$RESULTS"
+          CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
+          CI_SHARD_PROOFS: ${{ runner.temp }}/sigo-ci-proofs
+        run: node tooling/check/ci-ok.mjs
+  verification-shadow:
+    # Report proposed checks while preserving the workflow conclusion used by manual release.
+    if: ${{ !cancelled() }}
+    continue-on-error: true
+    needs:
+      [
+        plan,
+        static,
+        types,
+        rust,
+        test,
+        test-discovery,
+        test-web,
+        test-integration,
+        test-browser,
+        mobile-bundle,
+        e2e,
+        gallery-linux,
+        renderer-gpu,
+        e2e-real-core,
+        desktop,
+      ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Compare the proposed plan with CI results
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          CI_RESULTS: ${{ toJSON(needs) }}
+        run: node tooling/check/verification-shadow.mjs > verification-shadow.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verification-shadow
+          path: verification-shadow.json
+          if-no-files-found: error
   release:
     # Continuous deployment: a green push to main releases to staging, then production (ADR-0040, ADR-0041).
     # Documentation-only pushes do not release. Set the repository variable RELEASE_PAUSED=true to hold releases.

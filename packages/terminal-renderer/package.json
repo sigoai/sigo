@@ -17,6 +17,7 @@
   "scripts": {
     "test": "vitest run",
     "build": "tsdown && node scripts/build.ts",
+    "build:static": "node ../../tooling/check/build-static-exports.mjs",
     "types:check": "tsc --noEmit",
     "rust:check": "node scripts/rust-check.ts"
   },

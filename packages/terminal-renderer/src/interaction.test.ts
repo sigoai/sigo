@@ -26,7 +26,14 @@ import {
   settle,
 } from "./testing/interaction.ts";
 import type { Rgb } from "./testing/interaction.ts";
-import { PROBE_THEME, mountPane, nextFrames, prerequisites, shoot } from "./testing/panes.ts";
+import {
+  PROBE_APPEARANCE,
+  PROBE_THEME,
+  mountPane,
+  nextFrames,
+  prerequisites,
+  shoot,
+} from "./testing/panes.ts";
 import type { Pane } from "./testing/panes.ts";
 
 const GRID = { cols: 40, rows: 6 } as const;
@@ -69,7 +76,7 @@ afterEach(() => {
 async function mount(cursorBlink = false): Promise<Pane> {
   const pane = await mountPane({
     ...GRID,
-    appearance: { fontFamily: "monospace", fontSize: 16, cursorBlink, theme: PROBE_THEME },
+    appearance: { ...PROBE_APPEARANCE, cursorBlink },
   });
   panes.push(pane);
   pane.write(SCREEN);
@@ -261,7 +268,7 @@ describe("回看历史", () => {
     // the rightmost 2 columns hold the scrollbar shown during scrollback, checked separately.
     const text = Array.from({ length: GRID.rows }, () => "111".padEnd(GRID.cols - 2, "0"));
     // 4 lines from bottom (28 history lines): thumb sits on the lower track -- absent in top 3 rows, present in bottom 2;
-    // whether row 4 touches the thumb (min 20px) depends on local monospace line height, so leave it unasserted.
+    // Leave row 4 unasserted because it can straddle the start of the thumb.
     const thumbAt = (rows: readonly string[]) => rows.map((row) => row.endsWith("11"));
     const lowerTrack = (thumb: readonly boolean[]) =>
       thumb.slice(0, 3).every((on) => !on) && thumb.slice(4).every(Boolean);

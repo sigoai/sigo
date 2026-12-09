@@ -1,13 +1,21 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [".nvmrc", "tooling/typescript-config/base.json"],
+  "globalEnv": ["NODE_ENV", "SIGO_CI_RUNTIME"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
       "env": ["VITE_*", "SIGO_RELEASE_SHA"]
     },
+    "build:static": {
+      "cache": false,
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tooling/check/build-static-exports.mjs"],
+      "outputs": ["dist/**/*.d.ts"]
+    },
     "types:check": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^types:check"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tooling/check/build-static-exports.mjs"],
       "outputs": []
     },
     "test": {
@@ -42,6 +50,20 @@
       ]
     },
     "//#test:tooling": {
+      "dependsOn": ["@sigo/state#build"],
+      "inputs": ["$TURBO_DEFAULT$", "pnpm-lock.yaml"],
+      "outputs": [],
+      "env": [
+        "CI",
+        "SIGO_TEST_RUNTIME",
+        "VITEST_MAX_WORKERS",
+        "SIGO_TRACKED_TEST_PATHS",
+        "TZ",
+        "LANG",
+        "LC_ALL"
+      ]
+    },
+    "//#test:artifacts": {
       "dependsOn": [
         "@sigo/web#build",
         "@sigo/server#build",

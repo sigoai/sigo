@@ -1,0 +1,114 @@
+import { NO_INBOX_MARK, type InboxEntry, type InboxRequest } from "@sigo/terminals/contract";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { previewRequest, replyToRequest } from "../inbox/inbox-api.ts";
+import { SETTLED_MS, useChatRequest } from "./use-chat-request.ts";
+
+vi.mock("../inbox/inbox-api.ts", () => ({ previewRequest: vi.fn(), replyToRequest: vi.fn() }));
+vi.mock("../workbench/use-now.ts", () => ({ useNow: () => 0 }));
+
+const client = { target: { via: "relay" } } as unknown as EnvironmentClient;
+const reference = { environmentId: "e", coreId: "c", address: "w1" };
+const request: InboxRequest = { reference, createdAt: 1, turn: 1, blockedAt: 5 };
+const attention = { since: 5, others: 0 };
+
+function entry(state: "blocked" | "working"): InboxEntry {
+  return {
+    reference,
+    createdAt: 1,
+    group: state === "blocked" ? "attention" : "active",
+    state,
+    title: "claude",
+    agent: "claude-code",
+    kind: state === "blocked" ? "question" : null,
+    message: state === "blocked" ? "Push now?" : null,
+    progress: null,
+    since: 5,
+    turn: 1,
+    parent: null,
+    cwd: null,
+    request: state === "blocked" ? request : null,
+    mark: NO_INBOX_MARK,
+  };
+}
+
+function mount(initial: InboxEntry) {
+  return renderHook(
+    ({ current }: { current: InboxEntry }) =>
+      useChatRequest(client, current, current.state === "blocked" ? attention : undefined, true),
+    { initialProps: { current: initial } },
+  );
+}
+
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.useRealTimers();
+});
+
+describe("useChatRequest", () => {
+  test("sends a key through Quick reply; the answered card leaves without asking who answered", async () => {
+    vi.mocked(replyToRequest).mockResolvedValue({ status: "sent", agent: null });
+    const hook = mount(entry("blocked"));
+    expect(hook.result.current.request).toMatchObject({ question: "Push now?", waitedSince: 5 });
+
+    act(() => hook.result.current.onKey("esc"));
+    await waitFor(() => expect(replyToRequest).toHaveBeenCalledOnce());
+    expect(replyToRequest).toHaveBeenCalledWith(client, request, { kind: "key", key: "esc" });
+
+    await act(async () => hook.rerender({ current: entry("working") }));
+    expect(hook.result.current.request).toBeUndefined();
+    expect(previewRequest).not.toHaveBeenCalled();
+  });
+
+  test("a request answered elsewhere stays settled for a moment, then leaves", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(previewRequest).mockResolvedValue({
+      status: "handled",
+      agent: null,
+      handler: {
+        holder: { kind: "device", name: "iPhone" },
+        at: 9,
+        input: { kind: "key", key: "2" },
+      },
+    });
+    const hook = mount(entry("blocked"));
+    hook.rerender({ current: entry("working") });
+    await waitFor(() =>
+      expect(hook.result.current.request?.settled).toEqual({
+        device: "iPhone",
+        answer: { key: "2" },
+      }),
+    );
+    expect(previewRequest).toHaveBeenCalledWith(client, request, expect.any(AbortSignal));
+    expect(hook.result.current.request?.question).toBe("Push now?");
+
+    act(() => vi.advanceTimersByTime(SETTLED_MS));
+    expect(hook.result.current.request).toBeUndefined();
+  });
+
+  test("a tap that loses the race shows who answered first and sends nothing more", async () => {
+    vi.mocked(replyToRequest).mockResolvedValue({
+      status: "handled",
+      agent: null,
+      handler: null,
+    });
+    const hook = mount(entry("blocked"));
+    act(() => hook.result.current.onKey("1"));
+    await waitFor(() => expect(hook.result.current.request?.settled).toEqual({ device: null }));
+    act(() => hook.result.current.onKey("2"));
+    expect(replyToRequest).toHaveBeenCalledOnce();
+  });
+
+  test("keys outside Quick reply and repeat taps in flight send nothing", async () => {
+    let finish: (value: { status: "sent"; agent: null }) => void = () => undefined;
+    vi.mocked(replyToRequest).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const hook = mount(entry("blocked"));
+    act(() => hook.result.current.onKey("tab"));
+    act(() => hook.result.current.onKey("1"));
+    act(() => hook.result.current.onKey("1"));
+    expect(replyToRequest).toHaveBeenCalledOnce();
+    await act(async () => finish({ status: "sent", agent: null }));
+  });
+});

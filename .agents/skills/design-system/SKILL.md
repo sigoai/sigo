@@ -36,15 +36,15 @@ Gallery renders fixed fixtures with no core or network dependencies.
 - Run regression & axe:
 
   ```sh
-  pnpm exec playwright test --config tooling/tests/playwright.config.ts tooling/tests/gallery.spec.ts
+  pnpm exec playwright test --config tooling/tests/playwright-gallery.config.ts tooling/tests/gallery.spec.ts
   ```
 
   Inspect failure diffs under `test-results/` (`*-diff.png`, `*-actual.png`, `*-expected.png`).
 
 - Update baselines **only when every change is intentional**:
-  - **macOS (`darwin`)**: `pnpm exec playwright test --config tooling/tests/playwright.config.ts tooling/tests/gallery.spec.ts --update-snapshots` → commits `tooling/tests/gallery.spec.ts-snapshots/*-web-darwin.png`.
+  - **macOS (`darwin`)**: `pnpm exec playwright test --config tooling/tests/playwright-gallery.config.ts tooling/tests/gallery.spec.ts --update-snapshots` → commits `tooling/tests/gallery.spec.ts-snapshots/*-web-darwin.png`.
   - **Linux (CI container)**: `pnpm gallery:linux --update-snapshots` (uses `mcr.microsoft.com/playwright:v<version>-noble` on `linux/amd64` and writes `*-web-linux.png`; pass `--grep "PaneCard|SpaceTile"` when only a subset of entries changed to avoid running all 167 snapshots under emulation).
-  - Both platforms' snapshot filename sets must match 1:1. When upgrading `@playwright/test`, update `gallery-linux.container.image` in `.github/workflows/ci.yml` to the exact same version and regenerate Linux (and Darwin if rasterization changed) baselines.
+  - Both platforms' snapshot filename sets must match 1:1. When upgrading `@playwright/test`, update the pinned Playwright images in `.github/workflows/ci.yml` to the exact same version and regenerate Linux (and Darwin if rasterization changed) baselines.
 - Darwin baseline provenance: `*-web-darwin.png` are local-convenience baselines, not a CI gate. They follow the maintainer's primary Mac; last regenerated on macOS 26.7.3 (SIGO-348). Record the macOS version in the commit message whenever they are regenerated. If another Mac fails only on text antialiasing (1-hundreds of pixels, no component change), do not loosen `maxDiffPixels`; regenerate on the primary Mac and commit the baselines on their own. CI compares only the Linux baselines.
 - Known axe violations live in `tooling/tests/gallery-known-violations.ts` scoped by page, rule, theme, and max node count. Remove or tighten entries as they are fixed; only add entries for pre-existing token/component issues explicitly deferred with a reason.
 - Preview locally: `pnpm --filter @sigo/web exec vite --config vite.gallery.config.ts` and open `/gallery.html?entry=<id>&theme=light|dark`.

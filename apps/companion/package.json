@@ -13,6 +13,7 @@
   "scripts": {
     "test": "vitest run",
     "build": "tsdown",
+    "build:static": "node ../../tooling/check/build-static-exports.mjs",
     "types:check": "tsc --noEmit",
     "start": "node dist/main.js start",
     "login": "node dist/main.js login",
@@ -26,6 +27,7 @@
     "@sigo/bots": "workspace:*",
     "@sigo/cloud-environments": "workspace:*",
     "@sigo/connectors": "workspace:*",
+    "@sigo/conversations": "workspace:*",
     "@sigo/environment": "workspace:*",
     "@sigo/files": "workspace:*",
     "@sigo/layout": "workspace:*",

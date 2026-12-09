@@ -1,8 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import { z } from "zod";
 
-import { galleryServer } from "./gallery-server.ts";
-
 const workerLimit = process.env.SIGO_TEST_WORKERS;
 const workers =
   workerLimit === undefined ? undefined : z.coerce.number().int().positive().parse(workerLimit);
@@ -46,6 +44,7 @@ export default defineConfig({
   ...(checkReport && { reporter: [["list"], ["json"]] }),
   testDir: ".",
   testMatch: "*.spec.ts",
+  testIgnore: "gallery.spec.ts",
   // Run all tests with reduced motion: suppress CSS and motion animations so assertions do not wait on animations (ADR-0010).
   // Default motion preferences are covered separately in motion.spec.ts; Electron ignores this and uses a launch switch in desktop-fixture.
   use: {
@@ -76,6 +75,4 @@ export default defineConfig({
     },
     { name: "desktop", grep: /@desktop/, workers: 1 },
   ],
-  // Component Gallery static site (SIGO-136): built and started once per run, shared with gallery.spec.ts.
-  webServer: [galleryServer],
 });

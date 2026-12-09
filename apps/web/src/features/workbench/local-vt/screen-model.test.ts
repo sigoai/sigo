@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { CELL_WORDS, EXTRA_WORDS, INFO, INFO_WORDS, STYLE } from "@sigo/terminal-vt/layout";
 import { ScreenWriter } from "@sigo/terminal-vt/screen";
 import { describe, expect, it } from "vitest";

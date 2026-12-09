@@ -1,6 +1,23 @@
-import { ChatThread, MessageComposer, RequestCard } from "../../ui/index.ts";
+import { toChatEntries } from "../../features/conversations/chat-entries.ts";
+import { HighlightedToolLines } from "../../features/conversations/chat-tool-lines.tsx";
+import { MarkdownContent } from "../../features/files/markdown-preview.tsx";
+import {
+  ChatThread,
+  ChatToolLines,
+  ChatToolRow,
+  MessageComposer,
+  RequestCard,
+} from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
-import { GALLERY_CHAT_ENTRIES, GALLERY_REQUEST, GALLERY_REQUEST_OPTIONS } from "../fixtures.ts";
+import {
+  GALLERY_CHAT_BLOCKS_MARKDOWN,
+  GALLERY_CHAT_BLOCKS_NOTICES,
+  GALLERY_CHAT_COMPOSER,
+  GALLERY_CHAT_ENTRIES,
+  GALLERY_CHAT_TOOL_ENTRIES,
+  GALLERY_REQUEST,
+  GALLERY_REQUEST_OPTIONS,
+} from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
 // Chat view (SIGO-142): ChatThread and RequestCard requestMode=keys / options, sized to board preview.
@@ -21,6 +38,7 @@ function ChatThreadGallery() {
             <ChatThread
               entries={GALLERY_CHAT_ENTRIES}
               request={{ ...GALLERY_REQUEST, options }}
+              composer={GALLERY_CHAT_COMPOSER}
               onSend={noop}
               onKey={noop}
               onTerminal={noop}
@@ -30,11 +48,123 @@ function ChatThreadGallery() {
       ))}
       <GalleryState title="Messages and composer without request" code="request=undefined">
         <div className="h-100 w-160 overflow-hidden rounded-card border border-line">
-          <ChatThread entries={GALLERY_CHAT_ENTRIES} onSend={noop} onKey={noop} onTerminal={noop} />
+          <ChatThread
+            entries={GALLERY_CHAT_ENTRIES}
+            composer={GALLERY_CHAT_COMPOSER}
+            onSend={noop}
+            onKey={noop}
+            onTerminal={noop}
+          />
+        </div>
+      </GalleryState>
+      <GalleryState title="Agent working: running strip above the composer" code="activity=agents">
+        <div className="h-100 w-160 overflow-hidden rounded-card border border-line">
+          <ChatThread
+            entries={GALLERY_CHAT_ENTRIES}
+            activity={{ detail: "1 m 02 s · 3.2k tokens" }}
+            composer={GALLERY_CHAT_COMPOSER}
+            onSend={noop}
+            onKey={noop}
+            onTerminal={noop}
+          />
         </div>
       </GalleryState>
     </>
   );
+}
+
+// ChatToolRow board states (decision 0088), drawn from transcript entries through the Chat view's own mapping.
+const CHAT_TOOL_STATES = [
+  ["command", "done", false],
+  ["file", "done", false],
+  ["thinking", "done", false],
+  ["edit", "done", false],
+  ["search", "done", false],
+  ["other", "done", false],
+  ["commandRunning", "running", false],
+  ["commandFailed", "failed", false],
+  ["commandInterrupted", "interrupted", false],
+  ["command", "done", true],
+  ["file", "done", true],
+  ["edit", "done", true],
+  ["search", "done", true],
+  ["thinking", "done", true],
+  ["other", "done", true],
+  ["commandFailed", "failed", true],
+] as const;
+
+function ChatToolRowGallery() {
+  return CHAT_TOOL_STATES.map(([fixture, status, expanded]) => {
+    const kind = fixture.startsWith("command") ? "command" : fixture;
+    const chat = toChatEntries(GALLERY_CHAT_TOOL_ENTRIES[fixture]);
+    const tool = chat[0]?.kind === "tools" ? chat[0].tools[0] : undefined;
+    const code = `kind=${kind} status=${status} expanded=${String(expanded)}`;
+    return (
+      <GalleryState key={code} title="Chat tool row" code={code}>
+        <div className="h-90 w-160 overflow-hidden rounded-card border border-line bg-surface-card px-5 py-4 text-body leading-5">
+          {tool && (
+            <ChatToolRow
+              tool={{ ...tool, defaultExpanded: expanded }}
+              renderLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
+            />
+          )}
+        </div>
+      </GalleryState>
+    );
+  });
+}
+
+function ChatThreadStatesGallery() {
+  return CHAT_STATUSES.map(({ status, detail }) => (
+    <GalleryState key={status} title="Desk chat view" code={`status=${status}`}>
+      <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
+        <ChatThread
+          entries={[]}
+          status={status}
+          statusDetail={detail}
+          onRetry={noop}
+          onSend={noop}
+          onKey={noop}
+          onTerminal={noop}
+        />
+      </div>
+    </GalleryState>
+  ));
+}
+
+// Decision 0091 states, with the board's unavailable reason.
+const CHAT_STATUSES = [
+  { status: "loading", detail: undefined },
+  { status: "notStarted", detail: undefined },
+  {
+    status: "unavailable",
+    detail:
+      "Claude Code 2.3.0 is newer than this version of Sigo supports. The terminal view still works.",
+  },
+  { status: "error", detail: undefined },
+] as const;
+
+// ChatBlocks board (decision 0089), sized to its 640 x 580 preview, with Markdown drawn by the real Chat renderer.
+const CHAT_BLOCKS = [
+  { block: "markdown", entries: GALLERY_CHAT_BLOCKS_MARKDOWN },
+  { block: "notices", entries: GALLERY_CHAT_BLOCKS_NOTICES },
+] as const;
+
+function ChatBlocksGallery() {
+  return CHAT_BLOCKS.map(({ block, entries }) => (
+    <GalleryState key={block} title="Chat blocks" code={`block=${block}`}>
+      <div className="h-145 w-160 overflow-hidden rounded-card border border-line">
+        <ChatThread
+          entries={entries}
+          renderMarkdown={(text) => (
+            <MarkdownContent path="" text={text} variant="chat" onCopyCode={noop} />
+          )}
+          onKey={noop}
+          onTerminal={noop}
+        />
+      </div>
+    </GalleryState>
+  ));
 }
 
 function RequestCardGallery() {
@@ -47,6 +177,28 @@ function RequestCardGallery() {
           </div>
         </GalleryState>
       ))}
+      {/* Decision 0092: answered elsewhere, the card turns neutral and shows who answered and what, then leaves. */}
+      <GalleryState title="Answered on another device" code="requestMode=options settled">
+        <div className="w-140 bg-surface-card p-3">
+          <RequestCard
+            {...GALLERY_REQUEST}
+            options={GALLERY_REQUEST_OPTIONS}
+            settled={{ device: "iPhone", answer: { key: "1" } }}
+            onKey={noop}
+            onTerminal={noop}
+          />
+        </div>
+      </GalleryState>
+      <GalleryState title="Answered in the terminal" code="settled device=null">
+        <div className="w-140 bg-surface-card p-3">
+          <RequestCard
+            {...GALLERY_REQUEST}
+            settled={{ device: null }}
+            onKey={noop}
+            onTerminal={noop}
+          />
+        </div>
+      </GalleryState>
       <GalleryState title="Only request waiting, just started" code="others=0">
         <div className="w-140 bg-surface-card p-3">
           <RequestCard
@@ -100,6 +252,9 @@ function MessageComposerGallery() {
 
 export const chatEntries = {
   "chat-thread": { covers: [ChatThread], render: ChatThreadGallery },
+  "chat-thread-states": { covers: [ChatThread], render: ChatThreadStatesGallery },
+  "chat-blocks": { covers: [ChatThread], render: ChatBlocksGallery },
+  "chat-tool-row": { covers: [ChatToolRow, ChatToolLines], render: ChatToolRowGallery },
   "message-composer": { covers: [MessageComposer], render: MessageComposerGallery },
   "request-card": { covers: [RequestCard], render: RequestCardGallery },
 } satisfies GalleryGroup;

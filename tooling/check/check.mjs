@@ -150,6 +150,7 @@ function logWaiting(holder) {
 function defaultRun(cwd) {
   const dir = mkdtempSync(join(tmpdir(), "sigo-check-"));
   const report = join(dir, "playwright.json");
+  const galleryReport = join(dir, "gallery.json");
   try {
     const { status } = spawnSync("pnpm", ["run", "--silent", CHECK_SCRIPT], {
       cwd,
@@ -159,6 +160,7 @@ function defaultRun(cwd) {
         SIGO_CHECK_LOCK_HELD: "1",
         SIGO_CHECK_PLAYWRIGHT_REPORT: "1",
         PLAYWRIGHT_JSON_OUTPUT_FILE: report,
+        SIGO_CHECK_GALLERY_REPORT: galleryReport,
       },
     });
     if (!existsSync(report)) {
@@ -167,9 +169,16 @@ function defaultRun(cwd) {
       return { status: status ?? 1 };
     }
     try {
+      const reports = [report, galleryReport]
+        .filter((file) => existsSync(file))
+        .map((file) => summarizePlaywright(JSON.parse(readFileSync(file, "utf8"))));
       return {
         status: status ?? 1,
-        playwright: summarizePlaywright(JSON.parse(readFileSync(report, "utf8"))),
+        playwright: {
+          workers: Math.max(...reports.map(({ workers }) => workers)),
+          retries: Math.max(...reports.map(({ retries }) => retries)),
+          flaky: reports.flatMap(({ flaky }) => flaky),
+        },
       };
     } catch (error) {
       process.stderr.write(`Unable to read Playwright summary: ${error.message}\n`);

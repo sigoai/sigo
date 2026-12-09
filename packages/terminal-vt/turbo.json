@@ -15,6 +15,7 @@
         "SIGO_TERMINAL_VT_PREBUILD_BASE",
         "CI",
         "ZIG",
+        "SIGO_CI_ZIG",
         "GHOSTTY_SRC"
       ],
       "passThroughEnv": ["XDG_CACHE_HOME"]

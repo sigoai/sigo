@@ -15,7 +15,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- One tool call in the Chat stream (decision 0030, 0088). Collapsed: one 28px row. Expanded: the body indents under the kind icon -->
+<!-- One tool call in the Chat stream (decisions 0030, 0088, 0098). Collapsed: one 28px row; status lives on the kind icon at the start, never at the far end. Expanded: the body indents under the kind icon -->
 <div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px">
   <div style="display: flex; flex-direction: column; gap: 4px">
     <button type="button" aria-expanded="{{expandedAttr}}" style="{{s.row}}">
@@ -26,12 +26,13 @@ body{margin:0}
       <sc-if value="{{isSearch}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="{{s.icon}}"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg></sc-if>
       <sc-if value="{{isThinking}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="{{s.icon}}"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.5V8l2.5 1.5"></path></svg></sc-if>
       <sc-if value="{{isOther}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.icon}}"><path d="M6 2.5c-1.5 0-2 .7-2 2V6c0 1-.5 1.5-1.5 2 1 .5 1.5 1 1.5 2v1.5c0 1.3.5 2 2 2M10 2.5c1.5 0 2 .7 2 2V6c0 1 .5 1.5 1.5 2-1 .5-1.5 1-1.5 2v1.5c0 1.3-.5 2-2 2"></path></svg></sc-if>
+      <!-- Running: a status-active spinner takes the kind icon's place (it turns; still under reduced motion) -->
+      <sc-if value="{{isRunning}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="5.5" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" stroke="var(--status-active)" stroke-width="1.6" stroke-linecap="round"></path></svg></sc-if>
       <span style="{{s.label}}">{{label}}</span>
       <span style="{{s.summary}}">{{summary}}</span>
       <sc-if value="{{hasCounts}}" hint-placeholder-val="{{ false }}">
         <span style="flex: none; display: flex; gap: 6px; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+4</span><span style="color: var(--fg-diff-removed)">−2</span></span>
       </sc-if>
-      <sc-if value="{{hasDot}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{s.dot}}"></span></sc-if>
       <span style="{{s.srOnly}}">{{statusText}}</span>
     </button>
 
@@ -98,9 +99,9 @@ class Component extends DCLogic {
       thinking: { done: '', running: '', failed: '', interrupted: '' },
       other: { done: 'code.claude.com/docs/en/hooks · 200 · 18 KB', running: 'code.claude.com/docs/en/hooks', failed: 'code.claude.com/docs/en/hooks · Timed out after 30 s', interrupted: 'code.claude.com/docs/en/hooks · Interrupted' }
     };
-    const dotColor = { running: 'var(--status-active)', done: 'var(--status-done)', failed: 'var(--danger)' }[status];
-    // Finished thinking carries no dot (decision 0030): it has no result to report
-    const hasDot = !(kind === 'thinking' && status === 'done');
+    // Status sits on the kind icon (decision 0098): running swaps it for a spinner, failed tints it danger, done and
+    // interrupted keep it plain; the summary already ends with the result or the reason.
+    const running = status === 'running';
 
     let lines = [];
     let blockLabel = 'Tool output';
@@ -181,8 +182,8 @@ class Component extends DCLogic {
     return {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       expanded, expandedAttr: expanded ? 'true' : 'false',
-      isCommand: kind === 'command', isFile: kind === 'file', isEdit: kind === 'edit', isSearch: kind === 'search', isThinking: kind === 'thinking', isOther: kind === 'other',
-      hasDot, label: labels[kind], summary: summaries[kind][status], statusText,
+      isCommand: !running && kind === 'command', isFile: !running && kind === 'file', isEdit: !running && kind === 'edit', isSearch: !running && kind === 'search', isThinking: !running && kind === 'thinking', isOther: !running && kind === 'other',
+      isRunning: running, label: labels[kind], summary: summaries[kind][status], statusText,
       hasCounts: kind === 'edit' && status === 'done',
       hasBlock: kind !== 'thinking', blockLabel, lines,
       footLead, footRest, footFailed: status === 'failed' && footLead !== '', footPlain: status !== 'failed' && footLead !== '',
@@ -194,11 +195,9 @@ class Component extends DCLogic {
       s: {
         row: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: ' + (expanded ? 'var(--fill-hover)' : 'transparent') + '; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
         chevron: 'flex: none; color: var(--fg-subtle);' + (expanded ? ' transform: rotate(90deg);' : ''),
-        icon: 'flex: none; color: var(--fg-muted);',
+        icon: 'flex: none; color: ' + (status === 'failed' ? 'var(--danger)' : 'var(--fg-muted)') + ';',
         label: 'flex: none; color: var(--fg);' + (kind === 'command' ? ' font-family: ' + mono + '; font-size: 12px;' : ''),
         summary: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle);',
-        // Running amber, done green, failed danger; interrupted is a hollow idle ring (decision 0088)
-        dot: 'width: 6px; height: 6px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); ' + (status === 'interrupted' ? 'box-shadow: inset 0 0 0 1.5px var(--status-idle);' : 'background: ' + dotColor + ';'),
         srOnly: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);',
         block: 'margin-left: 26px; border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair); overflow: hidden; font-family: ' + mono + '; font-size: 12px; line-height: 18px; color: var(--fg-muted);'
       }

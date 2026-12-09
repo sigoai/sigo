@@ -40,7 +40,12 @@ import { DesktopProcessLog } from "./process-log.ts";
 import { QuitGuard } from "./quit-guard.ts";
 import { forgetLegacyDeviceKeys, issueRelayGrant, readRelayCredential } from "./relay-account.ts";
 import { createDesktopShortcutMenu, shortcutChannels } from "./shortcuts.ts";
-import { filesChannels, TerminalRecords, terminalRecordsChannels } from "./terminal-records.ts";
+import {
+  conversationsChannels,
+  filesChannels,
+  TerminalRecords,
+  terminalRecordsChannels,
+} from "./terminal-records.ts";
 import { SigoTray, trayStatus } from "./tray.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
@@ -105,7 +110,9 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-app.setName("Sigo");
+// Unpackaged runs use a separate name so Electron's macOS keychain item ("<name> Safe Storage") is not
+// created by the unsigned dev binary and later locked against the signed release app.
+app.setName(app.isPackaged ? "Sigo" : "Sigo Dev");
 
 // `pnpm dev:desktop` (SIGO-168): pages come from Vite and userData lives in the dev instance directory so single-instance lock does not collide with daily Sigo.
 const dev = readDevWorkbench(process.env, app.isPackaged);
@@ -317,6 +324,7 @@ async function start() {
   const records = new TerminalRecords({
     openHosted: (port, cookie) => companion.openRecords(port, cookie),
     openHostedFiles: (port, cookie) => companion.openFiles(port, cookie),
+    openHostedConversations: (port, cookie) => companion.openConversations(port, cookie),
     window: () =>
       window && {
         contents: window.view.webContents,
@@ -397,6 +405,20 @@ async function start() {
     }
     if (!window) return;
     void records.connectFiles({
+      contents: window.view.webContents,
+      owner: window.companion,
+      lifetime: window.lifetime.signal,
+    });
+  });
+  ipcMain.on(conversationsChannels.connect, (event) => {
+    try {
+      assertWorkbench(event);
+    } catch (error: unknown) {
+      console.error(error);
+      return;
+    }
+    if (!window) return;
+    void records.connectConversations({
       contents: window.view.webContents,
       owner: window.companion,
       lifetime: window.lifetime.signal,

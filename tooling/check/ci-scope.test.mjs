@@ -8,9 +8,21 @@ import { fileURLToPath } from "node:url";
 
 import { test } from "vitest";
 
-import { isDocsOnly, planCi } from "./ci-scope.mjs";
+import { isDocsOnly } from "./ci-diff.mjs";
+import { planCi } from "./ci-scope.mjs";
 
-const requiredJobs = ["static", "types", "rust", "test", "gallery-linux"];
+const requiredJobs = [
+  "static",
+  "types",
+  "rust",
+  "test",
+  "test-discovery",
+  "test-web",
+  "test-integration",
+  "test-browser",
+  "mobile-bundle",
+  "gallery-linux",
+];
 const planner = fileURLToPath(new URL("./ci-scope.mjs", import.meta.url));
 
 test("uses the existing push base even without a fetchable origin", () => {
@@ -43,7 +55,10 @@ test("uses the existing push base even without a fetchable origin", () => {
       encoding: "utf8",
       env: { ...process.env, EVENT: "push", BEFORE: before, PR_LABELS: "null", GITHUB_OUTPUT: "" },
     });
-    assert.equal(output, 'jobs=["static"]\nforce=false\ndocs-only=true\n');
+    assert.equal(
+      output,
+      'jobs=["static"]\nforce=false\ndocs-only=true\ntest-web-shards=[1]\ne2e-shards=[1,2,3]\ne2e-real-core-shards=[1,2,3,4,5]\nmobile-bundle-shards=["ios","android"]\n',
+    );
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -71,11 +86,19 @@ test.each(["pull_request", "push"])("plans only the docs check for a docs-only %
 test.each([
   ["a labeled PR", "pull_request", ["enhancement", "ci:full"], ["package.json"], false],
   ["a labeled docs-only PR", "pull_request", ["ci:full"], ["README.md"], true],
+  ["a labeled PR without a diff", "pull_request", ["ci:full"], null, false],
   ["a nightly run", "schedule", [], null, false],
   ["a manual dispatch", "workflow_dispatch", [], null, false],
 ])("plans the full tier for %s", (_, event, labels, files, docsOnly) => {
   assert.deepEqual(planCi({ event, labels, files }), {
-    jobs: [...requiredJobs, "e2e", "renderer-gpu", "e2e-real-core", "desktop"],
+    jobs: [
+      ...requiredJobs,
+      "e2e",
+      "renderer-gpu",
+      "e2e-real-core",
+      "desktop",
+      ...(event === "schedule" ? ["clean-build"] : []),
+    ],
     force: true,
     docsOnly,
   });
@@ -83,7 +106,6 @@ test.each([
 
 test.each([
   ["an unlabeled PR", "pull_request", []],
-  ["a labeled PR", "pull_request", ["ci:full"]],
   ["a push to main", "push", []],
 ])("falls back to the required tier when the diff is unavailable for %s", (_, event, labels) => {
   assert.deepEqual(planCi({ event, labels, files: null }), {

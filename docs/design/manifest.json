@@ -58,7 +58,13 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "The composer toolbar has no `+` (Add image or file) yet; Send sits alone on the right",
+          "why": "Image paste and `@` file references (decision 0090) are not built yet; a `+` that opens nothing would mislead",
+          "ticket": "SIGO-491"
+        }
+      ]
     },
     {
       "board": "ChatThread",
@@ -73,7 +79,13 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "The composer toolbar has no `+` (Add image or file) yet; Send sits alone on the right",
+          "why": "Image paste and `@` file references (decision 0090) are not built yet; a `+` that opens nothing would mislead",
+          "ticket": "SIGO-491"
+        }
+      ]
     },
     {
       "board": "ChatThread",
@@ -81,15 +93,36 @@
         "status": "loading|notStarted|unavailable|error"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread-states",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "The composer toolbar has no `+` (Add image or file) yet; Send sits alone on the right",
+          "why": "Image paste and `@` file references (decision 0090) are not built yet; a `+` that opens nothing would mislead",
+          "ticket": "SIGO-491"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "jumpToLatest": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled",
+      "status": "implemented",
       "deviations": []
     },
     {
       "board": "ChatThread",
       "state": {
-        "loadingOlder": "true|false",
-        "jumpToLatest": "true|false"
+        "loadingOlder": "true|false"
       },
       "platform": "desktop",
       "target": {},
@@ -102,15 +135,36 @@
         "status": "loading|notStarted|unavailable|error"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread-states",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "The composer toolbar has no `+` (Add image or file) yet; Send sits alone on the right",
+          "why": "Image paste and `@` file references (decision 0090) are not built yet; a `+` that opens nothing would mislead",
+          "ticket": "SIGO-491"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "jumpToLatest": "true|false"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled",
+      "status": "implemented",
       "deviations": []
     },
     {
       "board": "ChatThread",
       "state": {
-        "loadingOlder": "true|false",
-        "jumpToLatest": "true|false"
+        "loadingOlder": "true|false"
       },
       "platform": "web",
       "target": {},
@@ -120,7 +174,26 @@
     {
       "board": "ChatThread",
       "state": {
-        "activity": "agents|collapsed"
+        "activity": "agents"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "Only the header row: Working, elapsed time and the turn's output tokens. No subagent rows, agent count, chevron or fold, and the time restarts after a request is answered",
+          "why": "Subagent rows need subagent transcripts, which come with step 7 (notices, subagents)",
+          "ticket": "SIGO-490"
+        }
+      ],
+      "fixture": "gallery:chat-thread"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "activity": "collapsed"
       },
       "platform": "desktop",
       "target": {},
@@ -130,7 +203,26 @@
     {
       "board": "ChatThread",
       "state": {
-        "activity": "agents|collapsed"
+        "activity": "agents"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "Only the header row: Working, elapsed time and the turn's output tokens. No subagent rows, agent count, chevron or fold, and the time restarts after a request is answered",
+          "why": "Subagent rows need subagent transcripts, which come with step 7 (notices, subagents)",
+          "ticket": "SIGO-490"
+        }
+      ],
+      "fixture": "gallery:chat-thread"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "activity": "collapsed"
       },
       "platform": "web",
       "target": {},
@@ -622,9 +714,23 @@
         "settled": "true"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/request-card.tsx#RequestCard"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Settled question and answer key use fg-muted instead of fg-subtle",
+          "why": "fg-subtle on fill-faint reads 4.45:1 in dark (WCAG 1.4.3)",
+          "ticket": "SIGO-490"
+        },
+        {
+          "what": "Without core options the answer shows only the key sent (or the text), not an option label",
+          "why": "Core reports no option text yet (SIGO-320); the card stays in keys mode (SIGO-319)",
+          "ticket": "SIGO-490"
+        }
+      ],
+      "fixture": "gallery:request-card"
     },
     {
       "board": "RequestCard",
@@ -641,56 +747,23 @@
     {
       "board": "ChatToolRow",
       "state": {
-        "kind": "command|file|thinking",
+        "kind": "command|file|edit|search|thinking|other",
         "status": "done",
         "expanded": "false"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
       },
-      "fixture": "gallery:chat-thread",
+      "fixture": "gallery:chat-tool-row",
       "status": "implemented",
-      "deviations": []
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "command|file|thinking",
-        "status": "done",
-        "expanded": "false"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
-      },
-      "fixture": "gallery:chat-thread",
-      "status": "implemented",
-      "deviations": []
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "edit|search|other",
-        "status": "done",
-        "expanded": "false"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "edit|search|other",
-        "status": "done",
-        "expanded": "false"
-      },
-      "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "Summaries come from what the transcript holds: a finished command shows its last output line, a fetch its URL, and thinking no duration",
+          "why": "Claude's transcript records no curated summary, response size or thinking time",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatToolRow",
@@ -700,9 +773,86 @@
         "expanded": "false"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "A running command says Running without elapsed seconds",
+          "why": "The transcript gives only the start; rows do not tick a clock",
+          "ticket": "SIGO-490"
+        }
+      ]
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command|file|edit|search|thinking|other",
+        "status": "done",
+        "expanded": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Line numbers and an open row's summary use fg-muted instead of fg-subtle",
+          "why": "fg-subtle on fill-faint / fill-hover reads 4.45:1 in dark (WCAG 1.4.3)",
+          "ticket": "SIGO-490"
+        },
+        {
+          "what": "Search shows the matches in the agent's output with no 'showing N' split, and Show all appears only when Chat holds more than 12 lines",
+          "why": "Results are cut to 200 lines before they travel; a cut body ends with '… N more lines in the terminal'",
+          "ticket": "SIGO-490"
+        }
+      ]
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command",
+        "status": "failed",
+        "expanded": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "FAIL lines in the output are not tinted danger",
+          "why": "Output is shown as the agent got it, without parsing test runner formats",
+          "ticket": "SIGO-490"
+        }
+      ]
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command|file|edit|search|thinking|other",
+        "status": "done",
+        "expanded": "false"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Summaries come from what the transcript holds: a finished command shows its last output line, a fetch its URL, and thinking no duration",
+          "why": "Claude's transcript records no curated summary, response size or thinking time",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatToolRow",
@@ -712,21 +862,18 @@
         "expanded": "false"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "command|file|edit|search|thinking|other",
-        "status": "done",
-        "expanded": "true"
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
       },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "A running command says Running without elapsed seconds",
+          "why": "The transcript gives only the start; rows do not tick a clock",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatToolRow",
@@ -736,21 +883,23 @@
         "expanded": "true"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "command",
-        "status": "failed",
-        "expanded": "true"
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
       },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Line numbers and an open row's summary use fg-muted instead of fg-subtle",
+          "why": "fg-subtle on fill-faint / fill-hover reads 4.45:1 in dark (WCAG 1.4.3)",
+          "ticket": "SIGO-490"
+        },
+        {
+          "what": "Search shows the matches in the agent's output with no 'showing N' split, and Show all appears only when Chat holds more than 12 lines",
+          "why": "Results are cut to 200 lines before they travel; a cut body ends with '… N more lines in the terminal'",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatToolRow",
@@ -760,14 +909,61 @@
         "expanded": "true"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "gallery:chat-tool-row",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "FAIL lines in the output are not tinted danger",
+          "why": "Output is shown as the agent got it, without parsing test runner formats",
+          "ticket": "SIGO-490"
+        }
+      ]
     },
     {
       "board": "ChatBlocks",
       "state": {
-        "block": "markdown|attachments|notices|subagent|background|messages"
+        "block": "markdown"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/files/markdown-preview.tsx#MarkdownContent"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Markdown links keep a faint accent underline (40% of the link colour) instead of bare accent text",
+          "why": "Without an underline, dark accent on body text is about 2.3:1, which fails WCAG 1.4.1 link-in-text-block (axe in the Gallery); the board's links rely on colour alone",
+          "ticket": "SIGO-492"
+        }
+      ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "notices"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "Only the compaction boundary is drawn; interrupted, API error, and slash-command notice rows are not implemented yet",
+          "why": "The transcript reader surfaces compaction summaries first; the other notices need new entry kinds in a later Chat step",
+          "ticket": "SIGO-492"
+        }
+      ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "attachments|subagent|background|messages"
       },
       "platform": "desktop",
       "target": {},
@@ -777,7 +973,45 @@
     {
       "board": "ChatBlocks",
       "state": {
-        "block": "markdown|attachments|notices|subagent|background|messages"
+        "block": "markdown"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/markdown-preview.tsx#MarkdownContent"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Markdown links keep a faint accent underline (40% of the link colour) instead of bare accent text",
+          "why": "Without an underline, dark accent on body text is about 2.3:1, which fails WCAG 1.4.1 link-in-text-block (axe in the Gallery); the board's links rely on colour alone",
+          "ticket": "SIGO-492"
+        }
+      ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "notices"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "Only the compaction boundary is drawn; interrupted, API error, and slash-command notice rows are not implemented yet",
+          "why": "The transcript reader surfaces compaction summaries first; the other notices need new entry kinds in a later Chat step",
+          "ticket": "SIGO-492"
+        }
+      ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "attachments|subagent|background|messages"
       },
       "platform": "web",
       "target": {},
@@ -791,7 +1025,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
@@ -800,12 +1034,59 @@
     {
       "board": "ChatComposer",
       "state": {
-        "state": "typing|mention|image"
+        "state": "mention"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "The picked file goes into the draft as `@path` text, not an inline chip; the picker also lists folders (a picked folder lists what is inside), as Claude Code's own `@` does",
+          "why": "The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads",
+          "ticket": "SIGO-491"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "typing"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "A `/` at the start opens the agent's commands above the box, and long pastes collapse to `[Pasted text #n]` (decision 0099); the board does not draw the `/` menu yet",
+          "why": "The composer types into Claude Code, so it takes Claude Code's input habits; drawn in code first, from the `@` picker's parts",
+          "ticket": "SIGO-491"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "image"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner",
+          "why": "A large image on a slow link can take a while, and the user should not have to wait for it just to drop it",
+          "ticket": "SIGO-491"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
     },
     {
       "board": "ChatComposer",
@@ -814,7 +1095,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
@@ -823,12 +1104,59 @@
     {
       "board": "ChatComposer",
       "state": {
-        "state": "typing|mention|image"
+        "state": "mention"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "The picked file goes into the draft as `@path` text, not an inline chip; the picker also lists folders (a picked folder lists what is inside), as Claude Code's own `@` does",
+          "why": "The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads",
+          "ticket": "SIGO-491"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "typing"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "A `/` at the start opens the agent's commands above the box, and long pastes collapse to `[Pasted text #n]` (decision 0099); the board does not draw the `/` menu yet",
+          "why": "The composer types into Claude Code, so it takes Claude Code's input habits; drawn in code first, from the `@` picker's parts",
+          "ticket": "SIGO-491"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "image"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner",
+          "why": "A large image on a slow link can take a while, and the user should not have to wait for it just to drop it",
+          "ticket": "SIGO-491"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
     },
     {
       "board": "DeskSettingsNav",

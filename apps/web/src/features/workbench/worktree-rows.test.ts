@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { RepositoryProjection, RepositoryWorktree } from "@sigo/environment/contract";
 import { describe, expect, test } from "vitest";
 

@@ -21,6 +21,7 @@ import {
   observeCore,
   type OpenActiveCoreOptions,
   openActiveCore,
+  openCoreFileTransfer,
   readSessionDirectory,
   readSessionFile,
   readSessionScreen,
@@ -166,13 +167,33 @@ export interface CoreSession {
     onRoute?: (route: CoreObservationRoute) => void,
     options?: CoreObserveOptions,
   ): ReturnType<typeof openActiveCore>;
-  /** Send named keys or pasted text + Enter without a viewer; throws `CoreInputUnavailable` if the terminal cannot accept input. */
+  /**
+   * Send named keys or pasted text + Enter without a viewer; throws `CoreInputUnavailable` if the terminal cannot accept input.
+   * `unlessBlocked` text is refused by core (`CoreRpcError` kind `blocked`) while the agent waits on a request.
+   */
   input(
     address: string,
-    input: { keys: readonly string[] } | { text: string },
+    input: { keys: readonly string[] } | { text: string; unlessBlocked?: boolean },
     signal: AbortSignal,
   ): Promise<void>;
+  /**
+   * Saves a file next to a live terminal (`terminal.put_*`, cleaned up with the terminal) and returns its path on the
+   * terminal's computer, plus the foreground program for quoting; local cores only.
+   */
+  putFile?(
+    address: string,
+    name: string,
+    bytes: Buffer,
+    signal: AbortSignal,
+  ): Promise<{ path: string; foreground?: string | undefined } | undefined>;
 }
+
+/** Core file RPC requests stay under 64 KiB once encoded, so files go in 32 KiB slices (as terminal image paste). */
+const FILE_SLICE_BYTES = 32 * 1024;
+const liveTerminalSchema = z.object({
+  pid: z.number().int().positive(),
+  created_ms: z.number().int().nonnegative(),
+});
 
 export interface CoreSessionsOptions extends LocalCoreManagerOptions {
   /** Whether to keep long-lived framed RPC sessions to local cores (enabled in Companion runtime; disabled by default for one-shot probes). */
@@ -913,6 +934,31 @@ function localSession(
       return withCoreSession(path, coreId, rpcSession, signal, (session) =>
         sendSessionInput(session, address, input, signal),
       );
+    },
+    async putFile(address, name, bytes, signal) {
+      const facts = await withCoreSession(path, coreId, rpcSession, signal, (session) =>
+        readSessionTerminal(session, address, signal),
+      );
+      const live = liveTerminalSchema.safeParse(facts);
+      if (!live.success) return undefined;
+      // The transfer checks the terminal is still this instance before it writes anything.
+      const instance = { pid: live.data.pid, createdMs: live.data.created_ms };
+      const file = await openCoreFileTransfer(
+        path,
+        coreId,
+        address,
+        name,
+        bytes.length,
+        instance,
+        signal,
+      );
+      try {
+        for (let offset = 0; offset < bytes.length; offset += FILE_SLICE_BYTES)
+          await file.chunk(offset, bytes.subarray(offset, offset + FILE_SLICE_BYTES));
+        return await file.finish();
+      } finally {
+        file.close();
+      }
     },
   };
 }

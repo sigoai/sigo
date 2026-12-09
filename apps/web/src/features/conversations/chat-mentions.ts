@@ -1,0 +1,100 @@
+import type { FilesChannelClient } from "@sigo/files/client";
+import type { FilesSearchEntry } from "@sigo/files/contract";
+import type { TerminalReference } from "@sigo/terminals/contract";
+
+import type { ChatFileMatch, SearchChatFiles } from "../../ui/index.ts";
+
+// Files for the Chat composer's `@` picker (decision 0090), searched on the terminal's computer through the Files
+// channel, like the Files rail.
+
+const PICKER_ROWS = 8;
+
+/**
+ * What goes after `@` for a file: relative to the agent's folder when the file is inside it, otherwise absolute, so
+ * the agent finds it either way. Paths with spaces are quoted, as Claude Code reads them.
+ */
+export function chatMention(
+  path: string,
+  rootPath: string | undefined,
+  cwd: string | undefined,
+): string {
+  const absolute = rootPath ? `${rootPath.replace(/\/$/, "")}/${path}` : undefined;
+  const folder = cwd?.replace(/\/$/, "");
+  let mention = path;
+  if (absolute && folder) {
+    mention = absolute.startsWith(`${folder}/`) ? absolute.slice(folder.length + 1) : absolute;
+  }
+  return /\s/.test(mention) ? `"${mention}"` : mention;
+}
+
+/**
+ * A search hit or folder entry as a picker row: the name with its own share of the match spans, and the folder it
+ * sits in. A folder's mention ends in `/`, so picking it lists what is inside.
+ */
+export function chatFileMatch(
+  entry: FilesSearchEntry,
+  rootPath: string | undefined,
+  cwd: string | undefined,
+): ChatFileMatch {
+  const folder = entry.kind === "dir";
+  const slash = entry.path.lastIndexOf("/");
+  const offset = slash + 1;
+  const matches = (entry.matches ?? [])
+    .filter(([, end]) => end > offset)
+    .map(([start, end]) => [Math.max(start, offset) - offset, end - offset] as const);
+  return {
+    mention: chatMention(entry.path, rootPath, cwd) + (folder ? "/" : ""),
+    ...(folder && { folder }),
+    name: entry.path.slice(offset) + (folder ? "/" : ""),
+    dir: slash > 0 ? entry.path.slice(0, slash) : "",
+    ...(matches.length > 0 && { matches }),
+  };
+}
+
+/**
+ * The root-relative folder to list for a query that is empty or ends in `/` (relative to the agent's folder, as
+ * mentions are); undefined when it points outside the root.
+ */
+export function chatListedFolder(
+  query: string,
+  rootPath: string | undefined,
+  cwd: string | undefined,
+): string | undefined {
+  if (/^[/~]/.test(query) || query.split("/").includes("..")) return undefined;
+  const root = rootPath?.replace(/\/$/, "");
+  const folder = cwd?.replace(/\/$/, "");
+  const base = root && folder?.startsWith(`${root}/`) ? folder.slice(root.length + 1) : "";
+  return [base, query.replace(/\/$/, "")].filter(Boolean).join("/");
+}
+
+/**
+ * Files and folders of the root the terminal works in, like Claude Code's own `@`: nothing typed yet, or a path
+ * ending in `/`, lists that folder; anything else searches by name.
+ */
+export function chatFileSearch(
+  files: FilesChannelClient,
+  reference: TerminalReference,
+  cwd: string | undefined,
+): SearchChatFiles {
+  return async (query, signal) => {
+    const root = await files.openRoot(reference, { priority: "pane", signal });
+    const listed = query === "" || query.endsWith("/");
+    const folder = listed ? chatListedFolder(query, root.rootPath, cwd) : undefined;
+    if (listed && folder === undefined) return [];
+    const entries =
+      folder === undefined
+        ? (await files.search(root.handle, query, { priority: "pane", signal, limit: 40 })).entries
+        : (await files.listDir(root.handle, folder, { priority: "pane", signal })).entries.filter(
+            (entry) => !entry.ignored && entry.name !== ".git",
+          );
+    return (
+      entries
+        // shortcut: a folder with spaces in its path cannot be browsed (`@` stops at a space); upgrade with chips.
+        .filter(
+          (entry) => entry.kind === "file" || (entry.kind === "dir" && !/\s/.test(entry.path)),
+        )
+        .slice(0, PICKER_ROWS)
+        .map((entry) => chatFileMatch(entry, root.rootPath, cwd))
+    );
+  };
+}

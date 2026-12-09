@@ -1,33 +1,34 @@
-import { ArrowUp, ChevronRight, Clock, FileText, SquareTerminal } from "lucide-react";
-import { useState } from "react";
+import { ArrowDown, ChevronRight } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
+import { ChatComposer, type ChatComposerOptions } from "./chat-composer.tsx";
+import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
+import {
+  ChatToolRow,
+  type ChatTool,
+  type ChatToolOpen,
+  type RenderToolLines,
+} from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
+import { AnimatePresence, m, presence } from "./motion/index.ts";
 import { RequestCard, type RequestCardProps } from "./request-card.tsx";
+import { statusTone } from "./status-badge.tsx";
 
 // Presentation shape for the chat view: describes only what the UI renders; callers map it from conversation logs (ADR-0012 data layer) or fixtures.
 
 /** Body text span: strings are plain text; `{ code }` is inline code (monospace, subtle background, `accent` text). */
 type ChatSpan = string | { code: string };
 
-/** Tool call row: command (monospace), file read, or thinking (renders only "Thinking · N s", decision 0030). */
-interface ChatTool {
-  id: string;
-  kind: "command" | "file" | "thinking";
-  label: string;
-  /** One-line result summary; absent for thinking. */
-  summary?: string;
-  /** Completed: draws a `status-done` dot at the end. */
-  done?: boolean;
-  /** Raw text shown when expanded; when absent, expanding only flips the chevron. */
-  detail?: string;
-}
-
 type ChatEntry =
   /** Separator at conversation switches (`/clear`, resume), e.g., "New chat · 10:12". */
   | { kind: "separator"; id: string; label: string; time: string }
   | { kind: "user"; id: string; text: string }
   | { kind: "agent"; id: string; spans: readonly ChatSpan[] }
+  /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
+  | { kind: "markdown"; id: string; text: string }
+  /** Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary. */
+  | { kind: "compaction"; id: string; text: string; time?: string | undefined }
   | { kind: "tools"; id: string; tools: readonly ChatTool[] }
   /** List of completed items reported by the agent (ticket id + title). */
   | {
@@ -37,15 +38,40 @@ type ChatEntry =
       items: readonly { id: string; label: string }[];
     };
 
+/** What the thread shows in place of the message list (decision 0091); `open` is the conversation itself. */
+type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
+
 /** Data for the Request card; callbacks are supplied by ChatThread's `onKey` / `onTerminal`. */
 type ChatRequest = Omit<RequestCardProps, "onKey" | "onTerminal">;
 
+/** The running strip's header detail, such as `1 m 02 s · 3.2k tokens` (decision 0093). */
+interface ChatActivity {
+  detail: string;
+}
+
 interface ChatThreadProps {
   entries: readonly ChatEntry[];
+  /** Replaces the message list while the conversation loads, has not started, or cannot be shown (default `open`). */
+  status?: ChatStatus | undefined;
+  /** Body line of the `unavailable` / `error` message, such as the reason; each status has a default. */
+  statusDetail?: string | undefined;
+  /** `error` state's `Try again`; the button is hidden without it. */
+  onRetry?: (() => void) | undefined;
   /** Request card when the terminal is blocked, pinned above the composer; `requestMode` is determined by whether `options` are present. */
   request?: ChatRequest | undefined;
-  /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). */
-  onSend: (text: string) => void;
+  /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). Omit for a read-only thread: no composer is shown. */
+  /** While the agent works: the running strip above the request card and composer (decision 0093). */
+  activity?: ChatActivity | undefined;
+  /** Sends a composer message; resolving `false` (not sent) puts the text back unless something new was typed. */
+  onSend?: ((text: string) => void | Promise<boolean>) | undefined;
+  /** Renders `markdown` entries and compaction summaries; this library stays below the Markdown stack. */
+  renderMarkdown?: ((text: string) => React.ReactNode) | undefined;
+  /** Colours the lines of a file excerpt in an expanded tool row; they are drawn plain without it. */
+  renderToolLines?: RenderToolLines | undefined;
+  /** The composer's `@` files, images and `/` commands; each is left out without its callback. */
+  composer?: ChatComposerOptions | undefined;
+  /** Opens a tool row's file in the file peek; without it, file and edit footers have no `Open` action. */
+  onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
   /** Key or option pressed on the Request card. */
   onKey: (key: string) => void;
   /** Request card "Handle in terminal" action: switches back to the terminal view. */
@@ -61,13 +87,23 @@ interface ChatThreadProps {
  */
 function ChatThread({
   entries,
+  status = "open",
+  statusDetail,
+  onRetry,
   request,
+  activity,
   onSend,
+  renderMarkdown,
+  renderToolLines,
+  onOpenFile,
+  composer,
   onKey,
   onTerminal,
   bare = false,
   className,
 }: ChatThreadProps) {
+  // Counts the user's own sends: each one brings the list back to the latest (decision 0091 only bars moving on its own).
+  const [sends, setSends] = useState(0);
   return (
     <div
       data-slot="chat-thread"
@@ -77,23 +113,141 @@ function ChatThread({
         className,
       )}
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto px-5 pt-4 pb-3.5">
-        {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows. */}
-        <div className="mt-auto flex flex-col gap-3.5 text-body leading-5">
-          {entries.map((entry) => (
-            <ChatEntryView key={entry.id} entry={entry} />
-          ))}
-        </div>
-      </div>
-      {request && (
-        <RequestCard {...request} onKey={onKey} onTerminal={onTerminal} className="mx-3" />
+      {status === "open" ? (
+        <ChatMessageList
+          entries={entries}
+          sends={sends}
+          renderMarkdown={renderMarkdown}
+          renderToolLines={renderToolLines}
+          onOpenFile={onOpenFile}
+        />
+      ) : status === "loading" ? (
+        <ChatSkeleton />
+      ) : (
+        <ChatStatusNotice
+          status={status}
+          detail={statusDetail}
+          onRetry={onRetry}
+          onTerminal={onTerminal}
+        />
       )}
-      <ChatComposer onSend={onSend} />
+      {/* Nobody types into, or answers for, a conversation they cannot see. */}
+      {status !== "unavailable" && status !== "error" && (
+        // Shares the reading column with the messages (decision 0096).
+        <div className="mx-auto flex w-full max-w-180 flex-col">
+          {activity && <ChatRunningStrip activity={activity} />}
+          {/* A request rises in and, once answered or settled elsewhere, leaves with the standard exit (decision 0092). */}
+          <AnimatePresence initial={false}>
+            {request && (
+              <m.div key="request" {...presence.rise} className="mx-3">
+                <RequestCard {...request} onKey={onKey} onTerminal={onTerminal} />
+              </m.div>
+            )}
+          </AnimatePresence>
+          {onSend && (
+            <ChatComposer
+              onSend={(text) => {
+                setSends((count) => count + 1);
+                return onSend(text);
+              }}
+              onTerminal={onTerminal}
+              {...composer}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-function ChatEntryView({ entry }: { entry: ChatEntry }) {
+/** How far from the bottom still counts as reading the latest entries. */
+const FOLLOW_SLACK = 16;
+
+/**
+ * Messages pinned to the bottom (decision 0091): new entries follow automatically at the bottom; scrolled up, the
+ * list stays put and a capsule counts what arrived below.
+ */
+type EntryRenderers = Pick<ChatThreadProps, "renderMarkdown" | "renderToolLines" | "onOpenFile">;
+
+function ChatMessageList({
+  entries,
+  sends = 0,
+  ...renderers
+}: { entries: readonly ChatEntry[]; sends?: number } & EntryRenderers) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [following, setFollowing] = useState(true);
+  const [followedSends, setFollowedSends] = useState(sends);
+  if (sends !== followedSends) {
+    setFollowedSends(sends);
+    setFollowing(true);
+  }
+  // The last entry the user had seen when they scrolled up; counting from it ignores pages loaded above.
+  const [seenId, setSeenId] = useState<string | undefined>();
+  const lastId = entries.at(-1)?.id;
+  const unseen = following
+    ? 0
+    : entries.length - 1 - entries.findIndex((entry) => entry.id === seenId);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (following && list) list.scrollTop = list.scrollHeight;
+  }, [following, lastId]);
+
+  function onScroll() {
+    const list = listRef.current;
+    if (!list) return;
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight <= FOLLOW_SLACK;
+    if (atBottom === following) return;
+    setFollowing(atBottom);
+    if (!atBottom) setSeenId(lastId);
+  }
+
+  function jumpToLatest() {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+    setFollowing(true);
+  }
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={listRef}
+        role="region"
+        aria-label="Conversation"
+        data-slot="chat-thread-list"
+        // The list scrolls even when nothing in it can take focus, so keyboard users reach it directly.
+        tabIndex={0}
+        onScroll={onScroll}
+        className="flex min-h-0 flex-1 flex-col overflow-auto focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
+      >
+        {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows.
+            The list scrolls edge to edge; its content is one centred column, at most 720 with gutters (decision 0096). */}
+        <div className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-3.5 px-5 pt-4 pb-3.5 text-body leading-5">
+          {entries.map((entry) => (
+            <ChatEntryView key={entry.id} entry={entry} {...renderers} />
+          ))}
+        </div>
+      </div>
+      {unseen > 0 && (
+        <button
+          type="button"
+          onClick={jumpToLatest}
+          className="absolute bottom-2.5 left-1/2 flex h-7 -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-surface-popover pr-3 pl-2.5 text-label font-medium whitespace-nowrap text-fg shadow-overlay ring-[0.5px] ring-line-hair focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        >
+          <ArrowDown aria-hidden="true" className="size-3" strokeWidth={1.8} />
+          {unseen === 1 ? "1 new message" : `${unseen} new messages`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ChatEntryView({
+  entry,
+  renderMarkdown,
+  renderToolLines,
+  onOpenFile,
+}: { entry: ChatEntry } & EntryRenderers) {
   switch (entry.kind) {
     case "separator":
       return (
@@ -134,11 +288,20 @@ function ChatEntryView({ entry }: { entry: ChatEntry }) {
           )}
         </p>
       );
+    case "markdown":
+      return <MarkdownBlock text={entry.text} renderMarkdown={renderMarkdown} />;
+    case "compaction":
+      return <CompactionBoundary entry={entry} renderMarkdown={renderMarkdown} />;
     case "tools":
       return (
         <div className="flex flex-col gap-0.5">
           {entry.tools.map((tool) => (
-            <ChatToolRow key={tool.id} tool={tool} />
+            <ChatToolRow
+              key={tool.id}
+              tool={tool}
+              renderLines={renderToolLines}
+              onOpen={onOpenFile}
+            />
           ))}
         </div>
       );
@@ -160,93 +323,81 @@ function ChatEntryView({ entry }: { entry: ChatEntry }) {
   }
 }
 
-const TOOL_ICONS = { command: SquareTerminal, file: FileText, thinking: Clock } as const;
+function MarkdownBlock({
+  text,
+  renderMarkdown,
+}: {
+  text: string;
+  renderMarkdown: ChatThreadProps["renderMarkdown"];
+}) {
+  return renderMarkdown ? (
+    <div className="min-w-0">{renderMarkdown(text)}</div>
+  ) : (
+    <p className="m-0 whitespace-pre-wrap">{text}</p>
+  );
+}
 
-function ChatToolRow({ tool }: { tool: ChatTool }) {
+function CompactionBoundary({
+  entry,
+  renderMarkdown,
+}: {
+  entry: Extract<ChatEntry, { kind: "compaction" }>;
+  renderMarkdown: ChatThreadProps["renderMarkdown"];
+}) {
   const [expanded, setExpanded] = useState(false);
-  const Icon = TOOL_ICONS[tool.kind];
   return (
-    <>
+    <div className="flex flex-col gap-2">
       <button
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className="flex h-7 w-full items-center gap-2 rounded-row px-2 text-left text-label text-fg-muted hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        className="flex w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent p-0 text-caption text-fg-subtle focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn("size-2.5 flex-none text-fg-subtle", expanded && "rotate-90")}
-        />
-        <Icon aria-hidden="true" className="size-3.25 flex-none" />
-        <span className={cn("flex-none text-fg", tool.kind === "command" && "font-mono")}>
-          {tool.label}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-fg-subtle">{tool.summary}</span>
-        {tool.done && (
-          <>
-            <span
-              aria-hidden="true"
-              className="size-1.5 flex-none rounded-capsule bg-status-done"
-            />
-            <span className="sr-only">, done</span>
-          </>
-        )}
-      </button>
-      {expanded && tool.detail && (
-        <pre className="m-0 ml-7 overflow-auto font-mono text-label whitespace-pre-wrap text-fg-muted">
-          {tool.detail}
-        </pre>
-      )}
-    </>
-  );
-}
-
-/** Composer (decision 0032): Enter sends, Shift+Enter inserts a newline; Enter during IME composition only commits candidates without sending. */
-function ChatComposer({ onSend }: { onSend: (text: string) => void }) {
-  const [draft, setDraft] = useState("");
-  function send() {
-    const text = draft.trim();
-    if (!text) return;
-    onSend(text);
-    setDraft("");
-  }
-  function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    send();
-  }
-  return (
-    <div className="mx-3 mt-2.5 mb-3 flex flex-col gap-1.5">
-      <div
-        data-slot="chat-composer-capsule"
-        className="box-border flex min-h-11 items-center gap-2 rounded-capsule bg-surface-popover py-1 pr-1 pl-4 shadow-rest ring-[0.5px] ring-line-hair"
-      >
-        <label className="flex min-w-0 flex-1">
-          <span className="sr-only">Message claude</span>
-          <textarea
-            rows={1}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Message claude; sending takes control"
-            className="field-sizing-content max-h-32 min-h-5 flex-1 resize-none border-0 bg-transparent text-body leading-5 text-fg outline-none placeholder:text-fg-subtle"
+        <span aria-hidden="true" className="h-px flex-1 bg-line-hair" />
+        <span className="flex items-center gap-1">
+          {entry.time ? `Context compacted · ${entry.time}` : "Context compacted"}
+          <ChevronRight
+            aria-hidden="true"
+            strokeWidth={2}
+            className={cn("size-2.25", expanded && "rotate-90")}
           />
-        </label>
-        <button
-          type="button"
-          aria-label="Send"
-          onClick={send}
-          className="grid size-9 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-fill-primary text-fg-on-primary transition-colors outline-none hover:bg-fill-primary/90 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover"
+        </span>
+        <span aria-hidden="true" className="h-px flex-1 bg-line-hair" />
+      </button>
+      {expanded && (
+        <section
+          aria-label="Summary kept after compaction"
+          className="rounded-row bg-fill-faint px-3 py-2 text-body-sm text-fg-muted"
         >
-          <ArrowUp aria-hidden="true" className="size-3.75" strokeWidth={1.9} />
-        </button>
-      </div>
-      <span className="px-4 text-caption text-fg-subtle">
-        ⏎ Send · ⇧⏎ New line · Input goes to the same terminal
-      </span>
+          <MarkdownBlock text={entry.text} renderMarkdown={renderMarkdown} />
+        </section>
+      )}
     </div>
   );
 }
 
+/** Composer (decision 0032): Enter sends, Shift+Enter inserts a newline; Enter during IME composition only commits candidates without sending. */
+/** Header of the running strip: `Working`, then elapsed time and tokens, ticking (decision 0093). */
+function ChatRunningStrip({ activity }: { activity: ChatActivity }) {
+  return (
+    <section
+      aria-label="Running"
+      className="mx-3 mb-0.5 rounded-card bg-fill-faint px-1 py-0.5 text-label leading-4 shadow-[inset_0_0_0_0.5px_var(--line-hair)]"
+    >
+      <div className="flex h-7 items-center gap-2 px-2">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "mx-0.75 size-1.5 flex-none rounded-capsule bg-current",
+            statusTone("active"),
+          )}
+        />
+        <span className="flex-none font-medium text-fg">Working</span>
+        <span className="min-w-0 truncate text-fg-subtle tabular-nums">{activity.detail}</span>
+      </div>
+    </section>
+  );
+}
+
 export { ChatThread };
-export type { ChatEntry, ChatRequest, ChatSpan, ChatThreadProps, ChatTool };
+export type { ChatActivity, ChatEntry, ChatRequest, ChatSpan, ChatThreadProps };

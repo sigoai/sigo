@@ -120,6 +120,11 @@ import {
   createConnectorAwareBotResponder,
   createConnectorGuardrailBridge,
 } from "./connectors-api.ts";
+import {
+  conversationsChannelRegistration,
+  ConversationsChannels,
+  conversationsRecordTransport,
+} from "./conversations-channel.ts";
 import { approvalRequestNotice, newDeviceNotice } from "./devices-command.ts";
 import {
   filesChannelRegistration,
@@ -281,6 +286,11 @@ export interface Companion {
    * Returns undefined if not a valid Local owner session or shutting down.
    */
   openLocalFiles(cookie: string, transport: RecordTransport): OpenChannel | undefined;
+  /**
+   * Open a Chat channel as Local owner over an in-process transport (ADR-0012, SIGO-490: MessagePort direct to the client in desktop host).
+   * Returns undefined if not a valid Local owner session or shutting down.
+   */
+  openLocalConversations(cookie: string, transport: RecordTransport): OpenChannel | undefined;
   /** Stop listeners and Relay connection, abort in-flight core requests, and close local storage once active API calls finish. */
   stop(): Promise<void>;
 }
@@ -912,6 +922,13 @@ async function runCompanion(
     shuttingDown: () => shutdown.signal.aborted,
     ...(options.files && { overrides: options.files }),
   });
+  // Chat channels (ADR-0012, SIGO-490): read-only Conversation stream over loopback and Relay.
+  const conversationsChannels = new ConversationsChannels({
+    coreSessions,
+    environmentId,
+    terminalControl,
+    shuttingDown: () => shutdown.signal.aborted,
+  });
   /** Most recent away state reported by Local owner (desktop); undefined when never reported (CLI host), treated as away. */
   let desktopAway: boolean | undefined;
   /** Handoff reports (from Local owner via API): desktop's last focused Terminal and computer away state. */
@@ -1205,6 +1222,7 @@ async function runCompanion(
   const streamChannels: readonly StreamChannelRegistration[] = [
     terminalRecordsChannel(dataChannels),
     filesChannelRegistration(filesChannels),
+    conversationsChannelRegistration(conversationsChannels),
     ...(options.extraStreamChannels ?? []),
   ];
   const streamRoutes = streamChannels.map(({ route }) => route);
@@ -1312,6 +1330,7 @@ async function runCompanion(
       // Upgraded connections are outside the HTTP server's closeAllConnections; close them explicitly.
       dataChannels.closeAll("shutdown");
       filesChannels.closeAll("shutdown");
+      conversationsChannels.closeAll("shutdown");
       coreSessions.close();
       server.close();
       server.closeAllConnections();
@@ -1460,6 +1479,14 @@ async function runCompanion(
       const owner = ownerAccess(caller, { watchCore });
       if (filesChannels.authorize(owner, undefined)) return undefined;
       return filesChannels.open(owner, transport);
+    },
+    openLocalConversations(cookie, transport) {
+      if (shutdown.signal.aborted) return undefined;
+      const caller = localOwnerCaller(cookie);
+      if (!caller) return undefined;
+      const owner = ownerAccess(caller, { watchCore });
+      if (conversationsChannels.authorize(owner, undefined)) return undefined;
+      return conversationsChannels.open(owner, conversationsRecordTransport(transport));
     },
     stop,
   };

@@ -1,0 +1,75 @@
+import type { ConversationState } from "@sigo/conversations/client";
+import {
+  CLAUDE_CODE_APP,
+  type ConversationCommand,
+  type ConversationImageFailure,
+  type ConversationSendFailure,
+} from "@sigo/conversations/contract";
+import { useConversation } from "@sigo/conversations/headless";
+import type { TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
+import { useState } from "react";
+
+import type { PaneCardView } from "../../ui/index.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { getConversationsClient } from "./conversations-channel-registry.ts";
+import { chatUnavailableCopy } from "./pane-chat.tsx";
+
+export interface PaneChat {
+  /** The view to show: Chat only while it is chosen and the terminal still has a Chat source. */
+  readonly view: PaneCardView;
+  readonly available: boolean;
+  /** Why Chat is disabled in the pane menu (meaningful only while `available` is false). */
+  readonly reason: string;
+  readonly setView: (view: PaneCardView) => void;
+  readonly conversation: ConversationState;
+  /** Opens the conversation again after an error. */
+  readonly retry: () => void;
+  /** Types a message into the terminal (paste plus Enter) while its Chat shows. */
+  readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
+  /** Saves an image pasted into the composer next to the terminal; resolves with its quoted path. */
+  readonly uploadImage: ChatImageUpload;
+  /** The agent's slash commands for the composer's `/` menu. */
+  readonly commands: () => Promise<readonly ConversationCommand[]>;
+}
+
+export type ChatImageUpload = (
+  image: { readonly type: TerminalImageType; readonly bytes: Uint8Array },
+  signal: AbortSignal,
+) => Promise<{ readonly path: string } | ConversationImageFailure>;
+
+/** Only Claude Code has a transcript source so far (ADR-0012); compares the raw `status.app`, not the display label. */
+export function hasChatSource(app: string | null | undefined): boolean {
+  return app === CLAUDE_CODE_APP;
+}
+
+/**
+ * A pane's Chat view (ADR-0012): which view shows, whether Chat can be chosen, and the conversation. The
+ * conversation is subscribed only while Chat is showing, so Companion tails transcripts for visible panes only.
+ */
+export function usePaneChat(
+  client: EnvironmentClient,
+  reference: TerminalReference,
+  live: boolean,
+  app: string | null | undefined,
+): PaneChat {
+  const [chosen, setView] = useState<PaneCardView>("terminal");
+  const desktop = useDesktopBridge();
+  const available = live && hasChatSource(app);
+  const shown = chosen === "chat" && available;
+  // The registry caches one client per Environment, so this lookup is idempotent.
+  const conversations = shown ? getConversationsClient(client, desktop) : undefined;
+  const conversation = useConversation(conversations, reference);
+  return {
+    view: shown ? "chat" : "terminal",
+    available,
+    reason: chatUnavailableCopy(app ? "unsupported_agent" : "not_agent_terminal"),
+    setView,
+    conversation,
+    retry: () => conversations?.retry(reference),
+    send: (text) => conversations?.send(reference, text) ?? Promise.resolve("not_open"),
+    uploadImage: (image, signal) =>
+      conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
+    commands: () => conversations?.commands(reference) ?? Promise.resolve([]),
+  };
+}

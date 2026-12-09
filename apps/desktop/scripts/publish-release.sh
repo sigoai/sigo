@@ -3,6 +3,7 @@ set -euo pipefail
 
 version=${1:?Expected a Desktop version}
 commit=${2:?Expected the source commit}
+targets=${3:?Expected a comma-separated Desktop target list}
 repository=${GITHUB_REPOSITORY:?Expected a GitHub repository}
 tag="desktop-v$version"
 if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
@@ -10,16 +11,21 @@ if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; th
   exit 1
 fi
 
-installers=(
-  "Sigo-$version-mac-arm64.dmg"
-  "Sigo-$version-mac-x64.dmg"
-  "Sigo-$version-win-x64.unsigned.exe"
-  "Sigo-$version-linux-arm64.AppImage"
-  "Sigo-$version-linux-x64.AppImage"
-)
-for installer in "${installers[@]}"; do
+target_config="$(dirname "$0")/../../../.github/desktop-targets.json"
+installer_names=$(jq -er --arg version "$version" --arg targets "$targets" '
+  .targets as $known
+  | ($targets | split(",")) as $selected
+  | if ($selected | unique | length) != ($selected | length)
+    then error("Expected unique Desktop targets")
+    else $selected[] | . as $target | $known[$target] // error("Unknown Desktop target")
+    end
+  | "Sigo-\($version)-\(.platform)-\(.arch).\(.extension)"
+' "$target_config")
+installers=()
+while IFS= read -r installer; do
   test -s "$installer"
-done
+  installers+=("$installer")
+done <<< "$installer_names"
 sha256sum "${installers[@]}" > SHA256SUMS
 assets=("${installers[@]}" SHA256SUMS)
 
@@ -57,8 +63,17 @@ if [[ -n "$release" ]]; then
     exit 0
   fi
 else
+  notes=""
+  if [[ ",$targets," == *,win-x64,* ]]; then
+    notes="The Windows x64 installer is unsigned."
+  fi
+  if [[ ",$targets," == *,mac-arm64,* && ",$targets," == *,mac-x64,* ]]; then
+    notes=${notes:+$notes$'\n\n'}"On macOS, download the \`arm64.dmg\` for Apple Silicon or the \`x64.dmg\` for Intel. Both are signed and notarized."
+  elif [[ ",$targets," == *,mac-arm64,* ]]; then
+    notes=${notes:+$notes$'\n\n'}"This release supports Apple Silicon Macs. An Intel Mac installer is unavailable for this version."
+  fi
   gh release create "$tag" --repo "$repository" --draft --verify-tag \
-    --title "Sigo Desktop $version" --notes "The Windows x64 installer is unsigned." --generate-notes
+    --title "Sigo Desktop $version" --notes "$notes" --generate-notes
   release_id=$(gh release view "$tag" --repo "$repository" --json databaseId --jq .databaseId)
 fi
 

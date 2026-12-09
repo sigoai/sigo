@@ -254,15 +254,31 @@ export {
 } from "./navigation-menu.tsx";
 export { NumberField, SuffixDivider } from "./number-field.tsx";
 export { ChatThread } from "./chat-thread.tsx";
+export type { AttachChatImage } from "./chat-composer-images.tsx";
 export type {
+  ChatCommand,
+  ChatFileMatch,
+  ListChatCommands,
+  SearchChatFiles,
+} from "./chat-composer-pickers.tsx";
+export type { ChatComposerOptions } from "./chat-composer.tsx";
+export type {
+  ChatActivity,
   ChatEntry,
   ChatRequest,
   ChatSpan,
   ChatThreadProps,
-  ChatTool,
 } from "./chat-thread.tsx";
+export { ChatToolLines, ChatToolRow } from "./chat-tool-row.tsx";
+export type {
+  ChatTool,
+  ChatToolLine,
+  ChatToolOpen,
+  ChatToolSpan,
+  RenderToolLines,
+} from "./chat-tool-row.tsx";
 export { RequestCard } from "./request-card.tsx";
-export type { RequestCardProps, RequestOption } from "./request-card.tsx";
+export type { RequestCardProps, RequestOption, RequestSettled } from "./request-card.tsx";
 export { AgentMark } from "./agent-mark.tsx";
 export type { AgentMarkProps } from "./agent-mark.tsx";
 export { PaneCard } from "./pane-card.tsx";

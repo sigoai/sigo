@@ -1,6 +1,10 @@
 import { expect, test } from "vitest";
 
-import { isRelaySocket, recordsHandshakeHeaders } from "../src/records-handshake.ts";
+import {
+  isRelaySocket,
+  isStreamChannelPath,
+  recordsHandshakeHeaders,
+} from "../src/records-handshake.ts";
 
 // When Companion is not managed by Desktop, the page's data channel worker connects directly to its
 // loopback WebSocket (SIGO-289). The Local owner cookie stays in the main process: the main process
@@ -60,6 +64,34 @@ test("workbench handshake to the Files channel injects local owner cookie and Co
     Cookie: "sigo_local=abc",
     "Sec-WebSocket-Protocol": "sigo.files.v1",
   });
+});
+
+test("workbench handshake to the Chat channel injects local owner cookie and Companion Origin", () => {
+  expect(
+    recordsHandshakeHeaders(
+      {
+        url: "ws://127.0.0.1:4100/api/conversations/channel",
+        requestHeaders: {
+          Origin: "sigo-local://workbench",
+          "Sec-WebSocket-Protocol": "sigo.conversations.v1",
+        },
+      },
+      owner,
+    ),
+  ).toEqual({
+    Origin: "http://127.0.0.1:4100",
+    Cookie: "sigo_local=abc",
+    "Sec-WebSocket-Protocol": "sigo.conversations.v1",
+  });
+});
+
+test("every stream channel path gets the owner cookie, not only terminal records", () => {
+  expect(
+    ["/api/terminal/records", "/api/files/channel", "/api/conversations/channel"].every(
+      isStreamChannelPath,
+    ),
+  ).toBe(true);
+  expect(isStreamChannelPath("/api/relay")).toBe(false);
 });
 
 const relay = new URL("http://127.0.0.1:4200");

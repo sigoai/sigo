@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:cc3fbc7fe7b40f04`
+- Source hash: `sha256:6d485ff483d04334`
 - Page title: Component · Chat composer
 - Group: Shared components
 - Preview size: 640 × 300
@@ -23,9 +23,13 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
 | state=idle | desktop | implemented | 0 |
-| state=typing / mention / image | desktop | not-started | 0 |
+| state=mention | desktop | implemented | 1 |
+| state=typing | desktop | implemented | 1 |
+| state=image | desktop | implemented | 1 |
 | state=idle | web | implemented | 0 |
-| state=typing / mention / image | web | not-started | 0 |
+| state=mention | web | implemented | 1 |
+| state=typing | web | implemented | 1 |
+| state=image | web | implemented | 1 |
 
 State screenshots (run `pnpm design:render ChatComposer` into `docs/design/export/ChatComposer/`, 2×, not committed):
 
@@ -33,10 +37,10 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | --- | --- | --- |
 | state=idle | dark | `ChatComposer/state-idle.dark.png` |
 | state=idle | light | `ChatComposer/state-idle.light.png` |
-| state=typing | dark | `ChatComposer/state-typing.dark.png` |
-| state=typing | light | `ChatComposer/state-typing.light.png` |
 | state=mention | dark | `ChatComposer/state-mention.dark.png` |
 | state=mention | light | `ChatComposer/state-mention.light.png` |
+| state=typing | dark | `ChatComposer/state-typing.dark.png` |
+| state=typing | light | `ChatComposer/state-typing.light.png` |
 | state=image | dark | `ChatComposer/state-image.dark.png` |
 | state=image | light | `ChatComposer/state-image.light.png` |
 
@@ -46,7 +50,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -87,9 +91,11 @@ Only semantic elements, control flow (if / each) and component references are ke
     - svg
     - “chat-thread.tsx”
     - “, see screenshots”
-- button aria-label=“Send” type=“button”
+- button aria-label=“Add image or file” type=“button”
   - svg
-- span role=“status” “{{caption}}”
+- span role=“status” “{{status}}”
+- button aria-label=“Send” type=“button” title=“Send (⏎) · New line (⇧⏎)”
+  - svg
 
 ## Copy
 
@@ -112,9 +118,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Fix the clipping in”
 - “chat-thread.tsx”
 - “, see screenshots”
+- “Add image or file”
 - “Send”
+- “Send (⏎) · New line (⇧⏎)”
 
 ### Script (default data and state-switched copy)
 
 - “Uploading 1 image · sends when it finishes”
-- “⏎ Send · ⇧⏎ New line · Input goes to the same terminal”

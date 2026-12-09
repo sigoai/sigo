@@ -1,4 +1,6 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
+
+import { artifactTestFiles } from "./tooling/check/artifact-test-files.ts";
 
 // Single unit-test entry point: web (jsdom), mobile (RN stubs), server (API and Relay Workers in Miniflare + real D1 migrations), relay (Relay Worker alone), self-host (combined bundle), turbo-cache (remote cache Worker), companion (in-process startCompanion), desktop (pure main-process logic), terminals (terminal wire contract), brand (logo geometry), design-tokens (token gates), keymap (shortcut registry), terminal-renderer (wgpu renderer, real browser WebGPU), terminal-vt (wasm libghostty-vt local terminal engine), terminal-view (real browser), design-harness (design:check), dev (pnpm dev entry), tooling.
 export default defineConfig({
@@ -16,6 +18,7 @@ export default defineConfig({
       "contexts/terminals/vitest.config.ts",
       "contexts/environment/vitest.config.ts",
       "contexts/files/vitest.config.ts",
+      "contexts/conversations/vitest.config.ts",
       "contexts/notifications/vitest.config.ts",
       "contexts/bots/vitest.config.ts",
       "contexts/skills/vitest.config.ts",
@@ -44,6 +47,7 @@ export default defineConfig({
         test: {
           name: "tooling",
           environment: "node",
+          exclude: [...configDefaults.exclude, ...artifactTestFiles],
           include: [
             "tooling/check/**/*.test.mjs",
             "tooling/tests/**/*.test.mjs",
@@ -51,6 +55,13 @@ export default defineConfig({
             "tooling/bench/**/*.test.ts",
             ".agents/skills/**/*.test.mjs",
           ],
+        },
+      },
+      {
+        test: {
+          name: "artifacts",
+          environment: "node",
+          include: artifactTestFiles,
         },
       },
     ],

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from "vitest";
 
 import { dragWeights, MIN_PANE_PIXELS, pairPercent } from "./split-weights.ts";

@@ -7,6 +7,7 @@ import path from "node:path";
 import { createVitest } from "vitest/node";
 import { z } from "zod";
 
+import { unitSuiteProjects } from "./ci-test-suites.mjs";
 import { auditDiscoveryParity, auditTestCoverage } from "./test-coverage.mjs";
 
 const cwd = process.cwd();
@@ -15,13 +16,8 @@ const concurrency = Math.max(
   1,
   Math.min(process.platform === "darwin" ? 2 : 4, Math.floor(os.availableParallelism() / 2)),
 );
-const tasks = [
-  "run",
-  "test",
-  "test:tooling",
-  `--concurrency=${concurrency}`,
-  "--continue=dependencies-successful",
-];
+const testTaskNames = ["test", "test:tooling", "test:artifacts"];
+const runOptions = [`--concurrency=${concurrency}`, "--continue=dependencies-successful"];
 const reportSize = 32 * 1024 * 1024;
 
 function readGitPaths(...args) {
@@ -89,13 +85,13 @@ async function discoverProjects() {
     }
     const rootProject = config === "vitest.config.ts";
     const name = project.browser ? project.name.replace(/ \([^)]+\)$/, "") : project.name;
-    if (rootProject && name !== "tooling") {
-      throw new Error(`${name}: expected root project tooling`);
+    if (rootProject && !["tooling", "artifacts"].includes(name)) {
+      throw new Error(`${name}: missing root test task`);
     }
     const taskId = rootProject
-      ? "//#test:tooling"
+      ? `//#test:${name}`
       : `${packageManifest.parse(JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"))).name}#test`;
-    const command = rootProject ? "vitest run --project tooling" : "vitest run";
+    const command = rootProject ? `vitest run --project ${name}` : "vitest run";
     const key = JSON.stringify([config, name]);
     const entry = projects.get(key) ?? {
       taskId,
@@ -127,7 +123,7 @@ async function auditDiscovery(projects, tasks) {
     }
     const execution = await collectProjects(
       project.directory,
-      task.task === "test:tooling" ? { project: ["tooling"] } : {},
+      task.task.startsWith("test:") ? { project: [project.name] } : {},
     );
     problems.push(...auditDiscoveryParity(project.taskId, project.instances, execution));
   }
@@ -152,36 +148,55 @@ function runtimeProfile() {
   return [process.platform, process.arch, process.version, release].join("/");
 }
 
-async function main(args) {
-  if (args.length > 1 || (args.length === 1 && !["--force", "--coverage-only"].includes(args[0]))) {
-    throw new Error("Usage: pnpm test:unit:run [--force | --coverage-only]");
-  }
+const laneByTask = new Map([
+  ["@sigo/web#test", "web"],
+  ["@sigo/companion#test", "integration"],
+  ["@sigo/desktop#test", "integration"],
+  ["@sigo/dev#test", "integration"],
+  ["@sigo/server#test", "integration"],
+  ["@sigo/relay-worker#test", "integration"],
+  ["@sigo/self-host#test", "integration"],
+  ["@sigo/turbo-cache#test", "integration"],
+  ["//#test:artifacts", "integration"],
+  ["@sigo/terminal-renderer#test", "browser"],
+  ["@sigo/terminal-view#test", "browser"],
+  ["@sigo/terminal-vt#test", "browser"],
+]);
+
+function unitLane(task) {
+  return laneByTask.get(task.taskId) ?? "ordinary";
+}
+
+async function auditUnitProjects(testTasks) {
   const files = [...new Set(readGitPaths("--cached", "--others", "--exclude-standard").split("\0"))]
     .filter((file) => isUnitTest(file) && existsSync(file))
     .sort();
-  const env = {
-    ...process.env,
-    VITE_SIGO_TEST_HOOKS: "1",
-    VITEST_MAX_WORKERS: process.env.VITEST_MAX_WORKERS || "2",
-    SIGO_TEST_SWIFT: swiftProfile(),
-    SIGO_TEST_RUNTIME: runtimeProfile(),
-    // The docs tests observe Git index membership even when the worktree bytes match.
-    SIGO_TRACKED_TEST_PATHS: createHash("sha256").update(readGitPaths("--cached")).digest("hex"),
-  };
-  const graph = turboGraph.parse(
-    JSON.parse(
-      execFileSync("turbo", [...tasks, "--dry=json"], {
-        encoding: "utf8",
-        env,
-        maxBuffer: reportSize,
-      }),
-    ),
-  );
-  const testTasks = graph.tasks.filter(({ task }) => task === "test" || task === "test:tooling");
   const { SIGO_PERF, SIGO_RENDERER_NO_GPU } = process.env;
   // Check the active invocation and the superset that includes the opt-in renderer suites.
   const activeProjects = await discoverProjects();
   const problems = await auditDiscovery(activeProjects, testTasks);
+  for (const [lane, key] of [
+    ["web", "test-web"],
+    ["browser", "test-browser"],
+  ]) {
+    const laneProjects = activeProjects
+      .filter((project) => unitLane(project) === lane)
+      .map(({ name }) => name);
+    const expected = unitSuiteProjects[key];
+    if (
+      !new Set(laneProjects).isSubsetOf(new Set(expected)) ||
+      laneProjects.length !== expected.length
+    ) {
+      problems.push(
+        `${key}: runner projects [${expected.join(", ")}] do not match lane [${laneProjects.join(", ")}]`,
+      );
+    }
+  }
+  for (const project of activeProjects) {
+    if (project.instances.some(({ browser }) => browser) && unitLane(project) !== "browser") {
+      problems.push(`${project.name}: real browser tests require the browser lane`);
+    }
+  }
   let projects = activeProjects;
   if (SIGO_PERF !== "1" || SIGO_RENDERER_NO_GPU === "1") {
     process.env.SIGO_PERF = "1";
@@ -201,14 +216,52 @@ async function main(args) {
     throw new Error(`Turbo test coverage failed:\n${problems.join("\n")}`);
   }
   console.log(`Turbo test coverage: ${projects.length} projects, ${files.length} unit files.`);
-  if (args.includes("--coverage-only")) return 0;
+}
 
-  // External tools, wall-clock baselines and evidence writes require actual execution.
-  const customRuntime =
-    Boolean(env.SIGO_PERF || env.GHOSTTY_SRC || env.ZIG || env.WASM_BINDGEN) ||
-    testTasks.some(
-      ({ environmentVariables }) => (environmentVariables.passthrough?.length ?? 0) > 0,
+async function main(args) {
+  const lane = args.find((argument) => argument.startsWith("--lane="))?.slice(7);
+  const flags = args.filter((argument) => !argument.startsWith("--lane="));
+  if (
+    (lane && flags.includes("--coverage-only")) ||
+    args.length - flags.length > 1 ||
+    flags.length > 1 ||
+    (flags.length === 1 && !["--force", "--coverage-only"].includes(flags[0])) ||
+    (lane !== undefined && !["ordinary", "integration", "browser"].includes(lane))
+  ) {
+    throw new Error(
+      "Usage: pnpm test:unit:run [--force | --coverage-only] [--lane=ordinary|integration|browser]",
     );
+  }
+  const env = {
+    ...process.env,
+    VITE_SIGO_TEST_HOOKS: "1",
+    VITEST_MAX_WORKERS: process.env.VITEST_MAX_WORKERS || "2",
+    SIGO_TEST_SWIFT: swiftProfile(),
+    SIGO_TEST_RUNTIME: runtimeProfile(),
+    // The docs tests observe Git index membership even when the worktree bytes match.
+    SIGO_TRACKED_TEST_PATHS: createHash("sha256").update(readGitPaths("--cached")).digest("hex"),
+  };
+  const graph = turboGraph.parse(
+    JSON.parse(
+      execFileSync("turbo", ["run", ...testTaskNames, ...runOptions, "--dry=json"], {
+        encoding: "utf8",
+        env,
+        maxBuffer: reportSize,
+      }),
+    ),
+  );
+  const testTasks = graph.tasks.filter(({ task }) => testTaskNames.includes(task));
+  if (!lane) await auditUnitProjects(testTasks);
+  if (flags.includes("--coverage-only")) return 0;
+  const selected = lane ? testTasks.filter((task) => unitLane(task) === lane) : testTasks;
+  const taskIds = selected
+    .filter(({ command }) => command && command !== "<NONEXISTENT>")
+    .map(({ taskId }) => taskId);
+  if (taskIds.length === 0) throw new Error(`No executable tests for lane ${lane}`);
+
+  const passthrough = selected.flatMap(
+    ({ environmentVariables }) => environmentVariables.passthrough ?? [],
+  );
   // Web build keys also hash dotenv inputs, including in the builds that run before this entry point.
   const hasWebEnvOverride = [
     ".env",
@@ -218,15 +271,29 @@ async function main(args) {
     ".env.test",
     ".env.test.local",
   ].some((file) => existsSync(path.join("apps/web", file)));
-  const cacheArgs = customRuntime || hasWebEnvOverride ? ["--cache=local:,remote:"] : args;
-  const result = spawnSync("turbo", [...tasks, ...cacheArgs], { env, stdio: "inherit" });
+  const cacheArgs = unitTestCacheArgs({ env, passthrough, hasWebEnvOverride, args: flags });
+  const result = spawnSync("turbo", ["run", ...taskIds, ...runOptions, ...cacheArgs], {
+    env,
+    stdio: "inherit",
+  });
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
 
-try {
-  process.exitCode = await main(process.argv.slice(2));
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+export function unitTestCacheArgs({ env, passthrough, hasWebEnvOverride = false, args = [] }) {
+  // External tools, wall-clock baselines and evidence writes require actual execution.
+  const externalTools = ["SIGO_PERF", "GHOSTTY_SRC", "ZIG", "WASM_BINDGEN"];
+  // The dry run reports resolved pass-through entries as NAME=hash.
+  const variables = [...externalTools, ...passthrough.map((entry) => entry.split("=")[0])];
+  const customRuntime = variables.some((name) => Boolean(env[name]));
+  return customRuntime || hasWebEnvOverride ? ["--cache=local:,remote:"] : args;
+}
+
+if (import.meta.main) {
+  try {
+    process.exitCode = await main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }
