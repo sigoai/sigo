@@ -1,0 +1,311 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+import { expect, onTestFinished, test } from "vitest";
+
+import { planVerification } from "./verification-plan.mjs";
+
+function repository() {
+  const cwd = mkdtempSync(join(tmpdir(), "sigo-verification-plan-"));
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-C",
+        cwd,
+        "-c",
+        "user.name=CI",
+        "-c",
+        "user.email=ci@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        ...args,
+      ],
+      { encoding: "utf8" },
+    ).trim();
+  const commit = (files = {}) => {
+    for (const [path, content] of Object.entries(files)) {
+      const file = join(cwd, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, typeof content === "string" ? content : JSON.stringify(content));
+    }
+    git("add", "--all");
+    git("commit", "--quiet", "--allow-empty", "-m", "verification fixture");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "--quiet");
+  return { cwd, git, commit };
+}
+
+test("plans the docs check for a Markdown-only tested tree", () => {
+  const repo = repository();
+  const base = repo.commit({ "README.md": "baseline" });
+  const candidate = repo.commit({ "README.md": "revised" });
+  expect(planVerification({ cwd: repo.cwd, base, candidate })).toMatchObject({
+    base,
+    candidate,
+    jobs: ["static"],
+    docsOnly: true,
+  });
+});
+
+test("retains the baseline's reverse dependency after a workspace edge is removed", () => {
+  const repo = repository();
+  const base = repo.commit({
+    "apps/server/package.json": {
+      name: "@sigo/server",
+      dependencies: { "@sigo/state": "workspace:*" },
+    },
+    "packages/state/package.json": { name: "@sigo/state" },
+    "packages/state/src/index.ts": "baseline",
+  });
+  const candidate = repo.commit({
+    "apps/server/package.json": { name: "@sigo/server" },
+    "packages/state/src/index.ts": "changed",
+  });
+  expect(planVerification({ cwd: repo.cwd, base, candidate })).toMatchObject({
+    affectedPackages: {
+      "@sigo/server": ["apps/server/package.json", "packages/state/src/index.ts"],
+      "@sigo/state": ["packages/state/src/index.ts"],
+    },
+    jobs: ["static", "types", "test", "e2e", "desktop"],
+  });
+});
+
+test("selects real-Core verification and its setup for a terminal viewport change", () => {
+  const repo = repository();
+  const base = repo.commit({ "apps/web/package.json": { name: "@sigo/web" } });
+  const viewport = "apps/web/src/features/workbench/terminal-viewport.ts";
+  const candidate = repo.commit({ [viewport]: "changed" });
+  expect(planVerification({ cwd: repo.cwd, base, candidate })).toMatchObject({
+    checks: {
+      "e2e-real-core": {
+        reasons: [viewport],
+        prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
+      },
+    },
+    releaseRisk: ["e2e-real-core", "desktop"],
+  });
+});
+
+test("reports failures outside the plan when the full matrix executed", () => {
+  const repo = repository();
+  const base = repo.commit({ "apps/desktop/package.json": { name: "@sigo/desktop" } });
+  const candidate = repo.commit({ "apps/desktop/src/main.ts": "changed" });
+  const planner = fileURLToPath(new URL("./verification-shadow.mjs", import.meta.url));
+  const results = {
+    plan: { result: "success" },
+    static: { result: "success" },
+    types: { result: "success" },
+    rust: { result: "success" },
+    test: { result: "success" },
+    "gallery-linux": { result: "success" },
+    e2e: { result: "success" },
+    "renderer-gpu": { result: "success" },
+    "e2e-real-core": { result: "failure" },
+    desktop: { result: "failure" },
+  };
+  const output = execFileSync(process.execPath, [planner], {
+    cwd: repo.cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      EVENT: "schedule",
+      CI_RESULTS: JSON.stringify(results),
+      GITHUB_STEP_SUMMARY: "",
+    },
+  });
+  expect(JSON.parse(output)).toMatchObject({
+    plan: { base, candidate, jobs: ["static", "types", "test", "desktop"] },
+    comparison: {
+      fullMatrix: true,
+      selectedFailures: ["desktop"],
+      unselectedFailures: ["e2e-real-core"],
+      selectedWithoutResult: [],
+    },
+  });
+});
+
+test.each([
+  [
+    "Web",
+    "apps/web",
+    "@sigo/web",
+    "src/settings.ts",
+    ["static", "types", "test", "gallery-linux", "e2e", "desktop"],
+  ],
+  [
+    "Server",
+    "apps/server",
+    "@sigo/server",
+    "src/routes.ts",
+    ["static", "types", "test", "e2e", "desktop"],
+  ],
+  [
+    "Terminal",
+    "packages/terminal-renderer",
+    "@sigo/terminal-renderer",
+    "src/frame-budget.test.ts",
+    ["static", "types", "rust", "test", "renderer-gpu", "e2e-real-core"],
+  ],
+  [
+    "Desktop",
+    "apps/desktop",
+    "@sigo/desktop",
+    "src/clipboard-image.ts",
+    ["static", "types", "test", "desktop"],
+  ],
+])("selects the expected checks for %s changes", (_, workspace, name, path, jobs) => {
+  const repo = repository();
+  const base = repo.commit({ [`${workspace}/package.json`]: { name } });
+  const candidate = repo.commit({ [`${workspace}/${path}`]: "source change" });
+  expect(planVerification({ cwd: repo.cwd, base, candidate }).jobs).toEqual(jobs);
+});
+
+test("retains both owners when a file is renamed across workspaces", () => {
+  const repo = repository();
+  const base = repo.commit({
+    "apps/web/package.json": { name: "@sigo/web" },
+    "apps/server/package.json": { name: "@sigo/server" },
+    "apps/web/settings.ts": "export const settings = {};",
+  });
+  repo.git("mv", "apps/web/settings.ts", "apps/server/settings.ts");
+  const candidate = repo.commit();
+  expect(planVerification({ cwd: repo.cwd, base, candidate }).affectedPackages).toEqual({
+    "@sigo/server": ["apps/server/settings.ts"],
+    "@sigo/web": ["apps/web/settings.ts"],
+  });
+});
+
+test("recomputes release risk for the exact baseline and each candidate without dropping an unreleased Relay change", () => {
+  const repo = repository();
+  const production = repo.commit({
+    "apps/relay/package.json": { name: "@sigo/relay-worker" },
+    "apps/web/package.json": { name: "@sigo/web" },
+  });
+  const relay = "apps/relay/src/environment-relay.ts";
+  const unpromoted = repo.commit({ [relay]: "changed transport" });
+  const candidate = repo.commit({ "apps/web/src/copy.ts": "copy edit" });
+  const infer = (base, tree) => planVerification({ cwd: repo.cwd, base, candidate: tree });
+  for (const tree of [unpromoted, candidate]) {
+    expect(infer(production, tree)).toMatchObject({
+      base: production,
+      candidate: tree,
+      checks: {
+        e2e: {
+          reasons: expect.arrayContaining([relay]),
+          prerequisites: ["build:test", "playwright:chromium"],
+        },
+        "e2e-real-core": {
+          reasons: [relay],
+          prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
+        },
+      },
+      releaseRisk: ["e2e-real-core", "desktop"],
+    });
+  }
+  expect(infer(unpromoted, candidate).releaseRisk).toEqual(["desktop"]);
+});
+
+const matrix = [
+  "static",
+  "types",
+  "rust",
+  "test",
+  "gallery-linux",
+  "e2e",
+  "renderer-gpu",
+  "e2e-real-core",
+  "desktop",
+];
+
+test.each([
+  ["pnpm-lock.yaml", "Shared input: pnpm-lock.yaml"],
+  ["new-area/entry.ts", "Unknown input: new-area/entry.ts"],
+])("expands the plan for %s with a reason", (path, reason) => {
+  const repo = repository();
+  const base = repo.commit();
+  const candidate = repo.commit({ [path]: "changed" });
+  expect(planVerification({ cwd: repo.cwd, base, candidate })).toMatchObject({
+    jobs: matrix,
+    fallbackReasons: [reason],
+  });
+});
+
+test("expands the plan when the baseline or graph is unavailable", () => {
+  const repo = repository();
+  const base = repo.commit();
+  const candidate = repo.commit({
+    "apps/server/package.json": {
+      name: "@sigo/server",
+      dependencies: { "@sigo/missing": "workspace:*" },
+    },
+  });
+  expect(planVerification({ cwd: repo.cwd, base: "missing", candidate })).toMatchObject({
+    base: null,
+    candidate,
+    jobs: matrix,
+    fallbackReasons: ["Diff unavailable"],
+  });
+  expect(planVerification({ cwd: repo.cwd, base, candidate })).toMatchObject({
+    jobs: matrix,
+    fallbackReasons: [
+      "Incomplete workspace graph: Unresolved workspace dependency @sigo/missing in @sigo/server",
+    ],
+  });
+});
+
+test("fails visibly when the candidate commit cannot be resolved", () => {
+  const repo = repository();
+  expect(() => planVerification({ cwd: repo.cwd, base: "HEAD", candidate: "missing" })).toThrow(
+    /rev-parse .*missing/,
+  );
+});
+
+test("compares the tested PR merge tree with its target base", () => {
+  const repo = repository();
+  repo.commit({
+    "apps/server/package.json": { name: "@sigo/server" },
+    "apps/web/package.json": { name: "@sigo/web" },
+  });
+  const target = repo.git("branch", "--show-current");
+  repo.git("checkout", "--quiet", "-b", "proposal");
+  repo.commit({ "apps/web/src/copy.ts": "proposal" });
+  repo.git("checkout", "--quiet", target);
+  const base = repo.commit({ "apps/server/src/routes.ts": "target branch change" });
+  repo.git("merge", "--quiet", "--no-ff", "--no-edit", "proposal");
+  const candidate = repo.git("rev-parse", "HEAD");
+
+  const script = fileURLToPath(new URL("./verification-shadow.mjs", import.meta.url));
+  const output = execFileSync(process.execPath, [script], {
+    cwd: repo.cwd,
+    encoding: "utf8",
+    env: { ...process.env, EVENT: "pull_request", CI_RESULTS: "{}", GITHUB_STEP_SUMMARY: "" },
+  });
+  expect(JSON.parse(output)).toMatchObject({
+    plan: { base, candidate, files: ["apps/web/src/copy.ts"] },
+    comparison: {
+      fullMatrix: false,
+      selectedWithoutResult: ["static", "types", "test", "gallery-linux", "e2e", "desktop"],
+    },
+  });
+});
+
+test("selects Web and Desktop checks for a fixture imported in both projects", () => {
+  const repo = repository();
+  const fixture = "tooling/tests/desktop-keyboard.ts";
+  const base = repo.commit({ [fixture]: "baseline" });
+  const candidate = repo.commit({ [fixture]: "changed" });
+  expect(planVerification({ cwd: repo.cwd, base, candidate }).checks).toMatchObject({
+    e2e: { reasons: [fixture] },
+    "e2e-real-core": { reasons: [fixture] },
+    desktop: { reasons: [fixture] },
+  });
+});

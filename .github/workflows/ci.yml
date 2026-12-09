@@ -291,6 +291,34 @@ jobs:
                 | select($actual != $expected)
                 | "\($job): \($actual), expected \($expected)")
             | if length == 0 then true else (join("; ") | error) end' <<< "$RESULTS"
+  verification-shadow:
+    # Report what dependency-based CI would select using the actual results. ci-ok keeps its existing inputs.
+    if: ${{ !cancelled() }}
+    needs:
+      [plan, static, types, rust, test, e2e, gallery-linux, renderer-gpu, e2e-real-core, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TURBO_TOKEN: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Compare the proposed plan with CI results
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          CI_RESULTS: ${{ toJSON(needs) }}
+        run: node tooling/check/verification-shadow.mjs > verification-shadow.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verification-shadow
+          path: verification-shadow.json
+          if-no-files-found: error
   release:
     # Continuous deployment: a green push to main releases to staging, then production (ADR-0040, ADR-0041).
     # Documentation-only pushes do not release. Set the repository variable RELEASE_PAUSED=true to hold releases.
