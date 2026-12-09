@@ -36,6 +36,7 @@ import { sweepLiveActivities } from "@sigo/notifications/gateway";
 import { ENVIRONMENT_LINK_STATUS_PATH, readBootstrapGrantPath } from "@sigo/relay/contract";
 import { readEnvironmentQuota, unlinkAccountEnvironments } from "@sigo/relay/server";
 import { isSpacesPath } from "@sigo/spaces/contract";
+import { purgeAccountSpaces, purgeExpiredSpaces } from "@sigo/spaces/server";
 
 import { forgetAccountServiceState } from "./account-cleanup.ts";
 import { handleEnvironmentLinkStatus } from "./account-environments.ts";
@@ -277,6 +278,7 @@ async function route(request: Request, env: ApiEnv, relay: RelayControlPort): Pr
           await unlinkAccountEnvironments(db, accountId, (id, generation) =>
             relay.disconnectLink(id, generation),
           );
+          await purgeAccountSpaces(db, accountId);
         },
       })
     : undefined;
@@ -301,7 +303,14 @@ export async function handleApiRequest(
   return withResourcePolicy(await route(request, env, relay));
 }
 
-/** Periodic Live Activity sweep: zeroed activities ending after 30 minutes, 8-hour expirations, and stale reports do not generate requests on their own. */
-export function sweepApi(env: ApiEnv): Promise<void> {
-  return sweepLiveActivities({ db: openDatabase(env.DB), apns: readApns(env) });
+/**
+ * Periodic sweep: zeroed Live Activities ending after 30 minutes, 8-hour expirations, and stale reports do not generate
+ * requests on their own, and Spaces past their 7-day restore window are purged for good (ADR-0043).
+ */
+export async function sweepApi(env: ApiEnv): Promise<void> {
+  const db = openDatabase(env.DB);
+  await Promise.all([
+    sweepLiveActivities({ db, apns: readApns(env) }),
+    purgeExpiredSpaces(db, Date.now()),
+  ]);
 }

@@ -12,6 +12,8 @@ export {
   createSpace,
   findSpace,
   listSpaces,
+  purgeAccountSpaces,
+  purgeExpiredSpaces,
   type CreateSpaceResult,
   type SpacesDatabase,
 } from "./infrastructure/space-store.ts";

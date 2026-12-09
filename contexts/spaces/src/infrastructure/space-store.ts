@@ -1,4 +1,19 @@
-import { and, asc, count, desc, eq, gt, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import {
@@ -441,4 +456,38 @@ export async function restoreSpace(
   return (state?.value ?? 0) >= MAX_SPACES_PER_OWNER
     ? { ok: false, reason: "limit_reached" }
     : { ok: false, reason: "account_unavailable" };
+}
+
+/**
+ * Removes every row of the Spaces `doomed` selects. Nothing cascades, so memberships and key aliases go first, all in
+ * one batch so a Space never survives without its Owner membership or loses its rows halfway.
+ */
+async function purgeSpaces(db: SpacesDatabase, doomed: SQL, extra?: SQL) {
+  const ids = db.select({ id: spaces.id }).from(spaces).where(doomed);
+  await db.batch([
+    db.delete(spaceMemberships).where(or(inArray(spaceMemberships.spaceId, ids), extra)),
+    db.delete(spaceKeyAliases).where(inArray(spaceKeyAliases.spaceId, ids)),
+    db.delete(spaces).where(doomed),
+  ]);
+}
+
+/**
+ * Cron sweep: permanently deletes Spaces whose restore window ended at `now`, with their memberships and former keys,
+ * which releases those keys for the Owner. Idempotent.
+ */
+export async function purgeExpiredSpaces(db: SpacesDatabase, now: number): Promise<void> {
+  // A live Space has a NULL `deleted_at`, which never compares true.
+  await purgeSpaces(db, lte(spaces.deletedAt, restorableSince(now)));
+}
+
+/**
+ * Account deletion: permanently deletes every Space the Account owns (live or deleted) with all their memberships and
+ * former keys, and removes the Account's memberships in other Spaces.
+ */
+export async function purgeAccountSpaces(db: SpacesDatabase, accountId: string): Promise<void> {
+  await purgeSpaces(
+    db,
+    eq(spaces.ownerAccountId, accountId),
+    eq(spaceMemberships.accountId, accountId),
+  );
 }
