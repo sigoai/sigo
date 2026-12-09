@@ -8,8 +8,13 @@
       "outputs": ["dist/**"],
       "env": ["VITE_*", "SIGO_RELEASE_SHA"]
     },
+    "build:static": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tooling/check/build-static-exports.mjs"],
+      "outputs": [".static-exports/**"]
+    },
     "types:check": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^types:check"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tooling/check/build-static-exports.mjs"],
       "outputs": []
     },
     "test": {

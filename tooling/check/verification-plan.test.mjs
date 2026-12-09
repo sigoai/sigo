@@ -106,6 +106,7 @@ test("reports failures outside the plan when the full matrix executed", () => {
     types: { result: "success" },
     rust: { result: "success" },
     test: { result: "success" },
+    "mobile-bundle": { result: "success" },
     "gallery-linux": { result: "success" },
     e2e: { result: "success" },
     "renderer-gpu": { result: "success" },
@@ -161,6 +162,13 @@ test.each([
     "@sigo/desktop",
     "src/clipboard-image.ts",
     ["static", "types", "test", "desktop"],
+  ],
+  [
+    "Mobile",
+    "apps/mobile",
+    "@sigo/mobile",
+    "index.js",
+    ["static", "types", "test", "mobile-bundle"],
   ],
 ])("selects the expected checks for %s changes", (_, workspace, name, path, jobs) => {
   const repo = repository();
@@ -219,6 +227,7 @@ const matrix = [
   "types",
   "rust",
   "test",
+  "mobile-bundle",
   "gallery-linux",
   "e2e",
   "renderer-gpu",

@@ -1,6 +1,6 @@
 name: CI
 # Two tiers (ADR-0041):
-# - Required tier, every PR and every push to main, Ubuntu only: static, types, rust, test, and the Gallery.
+# - Required tier, every PR and every push to main, Ubuntu only: static, types, rust, test, Mobile bundles, and the Gallery.
 #   Documentation-only changes in the required tier run formatting and docs checks.
 # - Full tier, nightly, manual, and on PRs labeled `ci:full`: fixture E2E, Desktop E2E, renderer-gpu, and real-core E2E.
 # `ci-ok` gates release. A green code push to main releases to staging, then production (ADR-0040).
@@ -55,20 +55,18 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          rust: ${{ env.DOCS_CHECK != 'true' }}
-          terminal-vt: ${{ env.DOCS_CHECK != 'true' }}
+          rust: "false"
+          terminal-vt: "false"
           playwright-cache: "false"
       - run: pnpm format:check
       - if: env.DOCS_CHECK == 'true'
         run: pnpm exec vitest run tooling/tests/docs.test.mjs
-      # Lint builds the workspace before resolving cross-package imports.
       - if: env.DOCS_CHECK != 'true'
         run: |
           pnpm lint
           pnpm tokens:check
           pnpm design:check
           pnpm db:check
-          pnpm --filter @sigo/mobile bundle:check
   types:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'types')
@@ -82,10 +80,35 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          rust: "false"
+          terminal-vt: "false"
           playwright-cache: "false"
-      # The root tsc checks tooling imports before Turbo starts the package type checks.
-      - run: pnpm build:test
       - run: pnpm types:check
+  mobile-bundle:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'mobile-bundle')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios, android]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: "false"
+          terminal-vt: "false"
+          playwright-cache: "false"
+      - run: pnpm exec turbo run build --filter='@sigo/mobile^...'
+      - name: Check production bundle
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: pnpm --filter @sigo/mobile bundle:check "$PLATFORM"
   rust:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'rust')
@@ -285,7 +308,19 @@ jobs:
     # The planner and every selected job must succeed. A run cancelled by a newer push reports nothing.
     if: ${{ !cancelled() }}
     needs:
-      [plan, static, types, rust, test, e2e, gallery-linux, renderer-gpu, e2e-real-core, desktop]
+      [
+        plan,
+        static,
+        types,
+        rust,
+        test,
+        mobile-bundle,
+        e2e,
+        gallery-linux,
+        renderer-gpu,
+        e2e-real-core,
+        desktop,
+      ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -309,7 +344,19 @@ jobs:
     if: ${{ !cancelled() }}
     continue-on-error: true
     needs:
-      [plan, static, types, rust, test, e2e, gallery-linux, renderer-gpu, e2e-real-core, desktop]
+      [
+        plan,
+        static,
+        types,
+        rust,
+        test,
+        mobile-bundle,
+        e2e,
+        gallery-linux,
+        renderer-gpu,
+        e2e-real-core,
+        desktop,
+      ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

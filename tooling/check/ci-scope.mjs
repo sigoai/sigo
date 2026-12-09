@@ -21,7 +21,7 @@ export function planCi({ event, labels, files }) {
     event === "workflow_dispatch" ||
     (event === "pull_request" && files !== null && labels.includes("ci:full"));
   const jobs = ["static"];
-  if (fullTier || !docsOnly) jobs.push("types", "rust", "test", "gallery-linux");
+  if (fullTier || !docsOnly) jobs.push("types", "rust", "test", "mobile-bundle", "gallery-linux");
   if (fullTier) jobs.push("e2e", "renderer-gpu", "e2e-real-core", "desktop");
   return { jobs, force: fullTier, docsOnly };
 }

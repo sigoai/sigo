@@ -7,12 +7,19 @@
   },
   "type": "module",
   "exports": {
-    "./daemon": "./dist/daemon.js",
-    "./web-assets": "./dist/web-assets.js"
+    "./daemon": {
+      "types": "./.static-exports/daemon.d.ts",
+      "default": "./dist/daemon.js"
+    },
+    "./web-assets": {
+      "types": "./.static-exports/web-assets.d.ts",
+      "default": "./dist/web-assets.js"
+    }
   },
   "scripts": {
     "test": "vitest run",
     "build": "tsdown",
+    "build:static": "node ../../tooling/check/build-static-exports.mjs",
     "types:check": "tsc --noEmit",
     "start": "node dist/main.js start",
     "login": "node dist/main.js login",

@@ -41,10 +41,14 @@ const CORE_PACKAGES = [
 ];
 
 const CHECKS = {
-  static: { prerequisites: ["build:test"] },
-  types: { prerequisites: ["build:test"] },
+  static: { prerequisites: ["static:prepare"] },
+  types: { prerequisites: ["static:prepare"] },
   rust: { prerequisites: ["rustfmt", "clippy"], packages: ["@sigo/terminal-renderer"] },
   test: { prerequisites: ["turbo:^build", "playwright:chromium", "playwright:webkit"] },
+  "mobile-bundle": {
+    prerequisites: ["turbo:build --filter=@sigo/mobile^..."],
+    packages: ["@sigo/mobile"],
+  },
   "gallery-linux": {
     prerequisites: [
       "turbo:build --filter=@sigo/web^... --filter=@sigo/bots...",

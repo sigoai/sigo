@@ -10,7 +10,7 @@ import { test } from "vitest";
 
 import { isDocsOnly, planCi } from "./ci-scope.mjs";
 
-const requiredJobs = ["static", "types", "rust", "test", "gallery-linux"];
+const requiredJobs = ["static", "types", "rust", "test", "mobile-bundle", "gallery-linux"];
 const planner = fileURLToPath(new URL("./ci-scope.mjs", import.meta.url));
 
 test("uses the existing push base even without a fetchable origin", () => {
