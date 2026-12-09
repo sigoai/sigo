@@ -14,6 +14,7 @@ import type { PaneFocusRequest, SplitBeside } from "./pane-requests.ts";
 import type { PeekTarget } from "./peek/peek-target.ts";
 import type { RegisteredShortcut } from "./shortcuts.ts";
 import type { ActiveFilesDrag, TerminalPaneTargetHandle } from "./terminal-pane-targets.ts";
+import type { TerminalRuntimeHost } from "./terminal-runtime/workbench-terminal-session.ts";
 import { WindowSceneContext, WindowSceneHandoff, type WindowSceneState } from "./window-scene.ts";
 import type { WorkbenchChoice } from "./workbench-selection.ts";
 import type { WorkspacePosition } from "./workspace-position.ts";
@@ -156,6 +157,8 @@ export function createWorkbenchStores() {
     remoteWait?: AbortController | undefined;
     shortcutHandlers: Map<ShortcutId, Set<RegisteredShortcut>>;
     peekObservers: Map<string, () => void>;
+    /** Autonomous terminal runtime of this window (ADR-0047), created on first use. */
+    terminalRuntime?: TerminalRuntimeHost | undefined;
   } = { epoch: {}, peekObservers: new Map(), shortcutHandlers: new Map() };
   function reset(localEnvironmentId?: string) {
     const registration = layoutInteractionStore.getState().filePane;
@@ -214,6 +217,8 @@ export function createWorkbenchStores() {
       terminalTargets.clear();
       attachments.shortcutHandlers.clear();
       for (const stop of attachments.peekObservers.values()) stop();
+      attachments.terminalRuntime?.dispose();
+      attachments.terminalRuntime = undefined;
       attachments.filePeek = undefined;
       attachments.root = undefined;
       clockStore.stop();

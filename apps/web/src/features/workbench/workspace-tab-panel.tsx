@@ -51,6 +51,7 @@ import {
   useActiveFilesDrag,
   useIsSendTargetHighlighted,
 } from "./terminal-pane-targets.ts";
+import { useRuntimeOwned, useRuntimeSlot } from "./terminal-runtime/use-terminal-runtime.ts";
 import { countPanelCommit } from "./terminal-test-hooks.ts";
 import { useNow } from "./use-now.ts";
 import { isDraggableHeaderTarget, usePaneDrag, type PaneDragController } from "./use-pane-drag.ts";
@@ -383,6 +384,9 @@ const WorkspacePane = memo(function WorkspacePane({
   const paneId = node.id;
   const reference = { environmentId, coreId, address };
   const pane: PanePosition = { spaceId, tabId, paneId };
+  // Terminal session owned by the workbench runtime (ADR-0047): this card adopts it while its Tab is shown.
+  const runtimeOwned = useRuntimeOwned();
+  const runtimeSession = useRuntimeSlot({ tab: tabKey(spaceId, tabId), pane: paneId });
   const client = useComputerClient(environmentId);
   const entry = useEnvironmentTerminal(client, coreId, address);
   const live = entry?.state === "live" && !!address;
@@ -640,6 +644,7 @@ const WorkspacePane = memo(function WorkspacePane({
       onViewers={onViewers}
       targetLoss={targetLoss}
       recovered={Boolean(machine && machineRecoveries > 0)}
+      runtime={runtimeOwned ? { session: runtimeSession } : undefined}
     />
   ) : (
     frame(

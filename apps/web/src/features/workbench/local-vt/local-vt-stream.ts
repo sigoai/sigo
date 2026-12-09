@@ -161,8 +161,10 @@ export class LocalVtStream {
     this.#firstScreen = false;
     this.#firstScreenWaiters = [];
     this.#cellSent = undefined;
+    const { position, stage } = this.#parts.ports;
     const viewport = this.#parts.ports.viewport();
-    const sizeHint = viewport ? this.#parts.ports.stage?.predictGrid(viewport) : undefined;
+    const at = position ?? viewport;
+    const sizeHint = at ? stage?.predictGrid(at) : undefined;
     const attached: LocalMount = this.#parts.channel.mount(
       this.#parts.ports.reference,
       this.drawing(),
@@ -224,6 +226,25 @@ export class LocalVtStream {
     clearTimeout(this.#retryTimer);
     this.detach();
     this.#lease?.release();
+  }
+
+  /**
+   * The shell mounted or unmounted this pane's viewport (runtime-owned session, ADR-0047): the view keeps running detached while hidden;
+   * a mounted viewport gets the native scroll viewport, card surface, and stage measurement again in the same task.
+   */
+  viewportChanged(): void {
+    const { ports } = this.#parts;
+    const view = ports.viewer.terminal;
+    const model = this.#model;
+    const container = ports.viewport();
+    if (ports.position)
+      ports.stage?.setPaneViewport(ports.position.tab, ports.position.pane, container ?? undefined);
+    if (!view || !model) return;
+    this.#detachViewport?.dispose();
+    this.#detachViewport = undefined;
+    if (!container) return;
+    this.#applySurface(view);
+    this.#bindViewport(view, model)?.reveal();
   }
 
   /** Stage switched pane to foreground in place: lay out viewport synchronously and jump to latest. */
@@ -524,10 +545,11 @@ export class LocalVtStream {
     ports.setStatus("viewing");
     const container = ports.viewport();
     const attention = this.#attention;
-    if (ports.stage && container)
+    if (ports.stage && (container || ports.position))
       this.#leaveStage = ports.stage.registerPane({
         renderer,
-        viewport: container,
+        viewport: container ?? undefined,
+        position: ports.position,
         cell: () => view.cellSize,
         ...(ports.peek && { screenScale: () => this.#detachViewport?.screenScale() ?? 1 }),
         onGrid: (grid) => attention.followLayout(grid),
@@ -546,6 +568,29 @@ export class LocalVtStream {
     this.reportReady();
     // Pane visible on mount (opening terminal or switching to this tab) counts as gaining attention; background mounts do not (claim checks visibility).
     attention.claim(true);
+  }
+
+  /** Terminal default background follows the mounted card surface. */
+  #applySurface(view: TerminalView) {
+    const container = this.#parts.ports.viewport();
+    if (!container) return;
+    container.style.setProperty("--surface-terminal", currentTerminalLook().theme.background ?? "");
+    const surface = cardSurface(container);
+    if (surface) {
+      view.setSurface(surface);
+      container.style.setProperty("--surface-terminal", surface);
+    }
+  }
+
+  /** Hand the view to the mounted native scroll viewport (none while a runtime-owned pane's Tab is hidden). */
+  #bindViewport(view: TerminalView, screen: ScreenModel) {
+    const { ports } = this.#parts;
+    if (!ports.viewport()) return undefined;
+    const attached = ports.attachViewport(view, screen, () =>
+      ports.peek ? this.#attention.ownsInput() : this.#attention.ownsGrid(),
+    );
+    this.#detachViewport = attached;
+    return attached;
   }
 
   async #terminalFile(
@@ -627,16 +672,8 @@ export class LocalVtStream {
       host: localSearchHost({ search }, () => this.#model),
     });
     ports.viewer.look = look;
-    const container = ports.viewport();
-    container?.style.setProperty("--surface-terminal", theme.background ?? "");
-    const surface = cardSurface(container);
-    if (surface) {
-      view.setSurface(surface);
-      container?.style.setProperty("--surface-terminal", surface);
-    }
-    this.#detachViewport = ports.attachViewport(view, screen, () =>
-      ports.peek ? this.#attention.ownsInput() : this.#attention.ownsGrid(),
-    );
+    this.#applySurface(view);
+    this.#bindViewport(view, screen);
     view.setVisible(this.drawing());
     view.on("input", (input) => {
       // Output right after local input draws without waiting for the shared output tick (ADR-0047 decision 6).

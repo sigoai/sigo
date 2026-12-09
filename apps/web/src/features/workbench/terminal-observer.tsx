@@ -1,3 +1,5 @@
+import { createStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import type {
   ControlHolder,
   InboxEntry,
@@ -9,10 +11,12 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
   type RefObject,
+  type SetStateAction,
 } from "react";
 
 import { Alert, AlertDescription, Button } from "../../ui/index.ts";
@@ -36,6 +40,12 @@ import { useLoadingPeekInput } from "./peek/use-loading-peek-input.ts";
 import { useShortcut, useShortcutHint } from "./shortcuts.ts";
 import { TerminalHistoryBoundary } from "./terminal-history-boundary.tsx";
 import { registerTerminalPaneTarget } from "./terminal-pane-targets.ts";
+import type {
+  ShellAdoption,
+  TerminalSessionView,
+  TerminalShell,
+  WorkbenchTerminalSession,
+} from "./terminal-runtime/workbench-terminal-session.ts";
 import { TerminalSearchBar } from "./terminal-search-bar.tsx";
 import type {
   TakeoverNotice,
@@ -56,6 +66,19 @@ import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 import type { PanePosition } from "./workspace-position.ts";
 
 export type { TerminalChrome } from "./terminal-session-types.ts";
+
+/** Stand-in state while a runtime-owned pane waits for its session (stage or terminal state not ready yet). */
+const PENDING_SESSION = createStore<TerminalSessionView>(() => ({
+  status: "connecting",
+  grid: undefined,
+  error: "",
+  notice: undefined,
+  recoveryGated: false,
+}));
+
+function nextValue<T>(update: SetStateAction<T>, current: T): T {
+  return typeof update === "function" ? (update as (previous: T) => T)(current) : update;
+}
 
 /**
  * Terminal observation Pane: connection and input flow through use-terminal-connection -> terminal-session.ts; this handles only React state, focus, and Pane chrome.
@@ -78,6 +101,7 @@ export function TerminalObserver({
   presented: panePresented = true,
   targetLoss,
   recovered = false,
+  runtime,
 }: {
   reference: TerminalReference;
   title: string;
@@ -119,22 +143,48 @@ export function TerminalObserver({
   targetLoss?: TargetLoss | undefined;
   /** Reconnect attach triggered by single Machine target recovery: follows first-frame/control gating and takeover arbitration. */
   recovered?: boolean | undefined;
+  /**
+   * Layout panes of the workbench (ADR-0047): the terminal session is owned by the WorkbenchTerminalRuntime and this card only adopts it
+   * while shown (`session` is undefined until the runtime opens it). Omitted for Peek and standalone terminals, which own their session.
+   */
+  runtime?: { readonly session: WorkbenchTerminalSession | undefined } | undefined;
 }) {
   const { environmentId, address } = reference;
   const client = useComputerClient(environmentId);
   const appearance = useAppearance();
   const fontSize = paneFontSize ?? appearance.terminalFontSize;
   const fontFamily = terminalFontFamily(appearance.terminalFont);
-  const connection = useRef<ViewerConnection | null>(null);
-  const [status, setStatus] = useState<ViewStatus>("connecting");
+  const ownConnection = useRef<ViewerConnection | null>(null);
+  const [ownStatus, setOwnStatus] = useState<ViewStatus>("connecting");
   const [attempt, setAttempt] = useState(0);
-  const [recoveryGated, setRecoveryGated] = useState(false);
+  const [ownRecoveryGated, setOwnRecoveryGated] = useState(false);
   // Actual core cols/rows: from terminal stream resize events, never estimated from local canvas.
-  const [grid, setGrid] = useState<TerminalGrid>();
-  const [operationError, setOperationError] = useState("");
+  const [ownGrid, setOwnGrid] = useState<TerminalGrid>();
+  const [ownError, setOwnError] = useState("");
   const [imageError, setImageError] = useState("");
   // Another device just typed: header shows "<device> just typed", and a takeover banner appears if this device previously held control. Dismissed after 10s or on local input.
-  const [notice, setNotice] = useState<TakeoverNotice>();
+  const [ownNotice, setOwnNotice] = useState<TakeoverNotice>();
+  // Runtime-owned layout panes read connection state from their session instead (it outlives this card while the Tab is hidden).
+  const owned = runtime?.session;
+  const shared = useStore(owned?.state ?? PENDING_SESSION, (view) => view);
+  const status = runtime ? shared.status : ownStatus;
+  const grid = runtime ? shared.grid : ownGrid;
+  const operationError = runtime ? shared.error : ownError;
+  const notice = runtime ? shared.notice : ownNotice;
+  const recoveryGated = runtime ? shared.recoveryGated : ownRecoveryGated;
+  const connection = owned?.connection ?? ownConnection;
+  function setStatus(next: ViewStatus) {
+    if (owned) owned.state.setState({ status: next });
+    else setOwnStatus(next);
+  }
+  function setOperationError(update: SetStateAction<string>) {
+    if (owned) owned.state.setState({ error: nextValue(update, owned.state.getState().error) });
+    else setOwnError(update);
+  }
+  function setNotice(update: SetStateAction<TakeoverNotice | undefined>) {
+    if (owned) owned.state.setState({ notice: nextValue(update, owned.state.getState().notice) });
+    else setOwnNotice(update);
+  }
   // Local core disconnected: keep last frame visible (dimmed by the workbench) and suppress this Pane's disconnect notice. Parent swaps key on recovery to remount and reconnect.
   const coreLink = useCoreLink();
   const onThisComputer = useWorkbench().localEnvironmentId !== undefined;
@@ -230,7 +280,7 @@ export function TerminalObserver({
     if (peek?.ready && viewing && visible) focusPeekInput();
   }, [peek, viewing, visible]);
 
-  const session = useTerminalConnection({
+  const ownSession = useTerminalConnection({
     peek,
     preparing,
     client,
@@ -239,28 +289,70 @@ export function TerminalObserver({
     computerName: coreLink.computerName,
     host,
     viewport,
-    connection,
+    connection: ownConnection,
     visible,
     coreLost: pausedByLoss || Boolean(peek && exited),
     recovery: coreLink.recoveries > 0 || recovered || attempt > 0,
     fontSize,
     fontFamily,
-    exited,
+    // Runtime-owned panes never open their own connection.
+    exited: exited || Boolean(runtime),
     attempt,
     setAttempt,
-    setStatus,
-    setGrid,
-    setError: setOperationError,
-    setNotice,
-    setRecoveryGated,
+    setStatus: setOwnStatus,
+    setGrid: setOwnGrid,
+    setError: setOwnError,
+    setNotice: setOwnNotice,
+    setRecoveryGated: setOwnRecoveryGated,
     reportViewers,
     onFrame: coreLink.reportFrame,
     attachViewport,
     onConnectionEnd,
   });
+  const session = owned?.session ?? ownSession;
   const enterInput = useEffectEvent(() => {
     if (keyboard.enabled) keyboard.enter();
     else viewport.current?.focus({ preventScroll: true });
+  });
+
+  // Adopt the runtime session while this card is mounted (ADR-0047): its view moves under this card and binds this viewport in the
+  // same commit, so a Tab switch draws the new scene without waiting for a connection.
+  const anchor = useRef<HTMLDivElement>(null);
+  const adoption = useRef<ShellAdoption | undefined>(undefined);
+  const shell = (): TerminalShell | undefined => {
+    if (!viewport.current || !anchor.current) return undefined;
+    return {
+      viewport: viewport.current,
+      anchor: anchor.current,
+      attachViewport,
+      visible,
+      preparing,
+      coreLost: pausedByLoss,
+      fontSize,
+      fontFamily,
+      title,
+      reportViewers,
+      onFrame: (at) => coreLink.reportFrame?.(at),
+      onConnectionEnd,
+      focus: () => enterInput(),
+    };
+  };
+  const shellNow = useEffectEvent(shell);
+  useLayoutEffect(() => {
+    const current = shellNow();
+    if (!owned || !current) return;
+    host.current = owned.host;
+    const adopted = owned.adopt(current);
+    adoption.current = adopted;
+    return () => {
+      if (adoption.current === adopted) adoption.current = undefined;
+      adopted.release();
+      if (host.current === owned.host) host.current = null;
+    };
+  }, [owned, host]);
+  useLayoutEffect(() => {
+    const current = shell();
+    if (current) adoption.current?.update(current);
   });
 
   // Register this live terminal pane so Peek selection & Files rail actions can target it with guarded paste (SIGO-431).
@@ -268,15 +360,16 @@ export function TerminalObserver({
   const paneId = pane?.paneId;
   const accessSignal = client.access?.signal;
   useEffect(() => {
-    if (!stores || peek || exited || !address || accessSignal?.aborted) return;
+    // Runtime-owned terminals register with the runtime, shown or not.
+    if (!stores || peek || runtime || exited || !address || accessSignal?.aborted) return;
     const unregister = registerTerminalPaneTarget(stores, {
       reference: { environmentId, coreId: reference.coreId, address },
       paneId,
       title,
       getControlSnapshot: () =>
-        connection.current?.localVt?.controlSnapshot() ?? { owner: "none", epoch: 0 },
+        ownConnection.current?.localVt?.controlSnapshot() ?? { owner: "none", epoch: 0 },
       guardedPaste: (text, options) => {
-        const localVt = connection.current?.localVt;
+        const localVt = ownConnection.current?.localVt;
         if (!localVt) return Promise.resolve({ status: "aborted", reason: "unavailable" });
         return localVt.guardedPaste(text, options);
       },
@@ -287,7 +380,18 @@ export function TerminalObserver({
       accessSignal?.removeEventListener("abort", unregister);
       unregister();
     };
-  }, [environmentId, reference.coreId, address, paneId, title, exited, peek, stores, accessSignal]);
+  }, [
+    environmentId,
+    reference.coreId,
+    address,
+    paneId,
+    title,
+    exited,
+    peek,
+    runtime,
+    stores,
+    accessSignal,
+  ]);
 
   useShortcut("redraw-terminal", () => (session.current?.redraw() ? undefined : false), {
     registered: activeTerminal,
@@ -302,12 +406,14 @@ export function TerminalObserver({
   const [retryQueued, setRetryQueued] = useState(false);
   if (retryQueued && !renewing) {
     setRetryQueued(false);
-    setAttempt(attempt + 1);
+    if (owned) queueMicrotask(() => owned.restart());
+    else setAttempt(attempt + 1);
   }
 
   function retry() {
     setStatus("connecting");
     if (renewing) setRetryQueued(true);
+    else if (owned) owned.restart();
     else setAttempt((value) => value + 1);
   }
 
@@ -332,9 +438,10 @@ export function TerminalObserver({
   const lostFrame = machineLostFrame || computerLostFrame;
   const paneScope = resolvePaneStreamScope({ status, pausedByLoss, exited });
   // Another device just typed: dismiss banner after 10s; typing locally also clears it immediately.
+  const clearNotice = useEffectEvent(() => setNotice(undefined));
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(undefined), 10_000);
+    const timer = setTimeout(() => clearNotice(), 10_000);
     return () => clearTimeout(timer);
   }, [notice]);
   const banner = notice?.banner && !exited && !lostFrame && (
@@ -461,9 +568,14 @@ export function TerminalObserver({
         >
           {/* Cmd/Ctrl+click on links is handled by the view: it only opens allowlisted protocols without opener (story 25). */}
           <div className="terminal-scroll-content">
-            <div className="terminal-scroll-anchor">
-              <div ref={host} className="terminal-canvas-host" />
-            </div>
+            {runtime ? (
+              // The runtime session's own host (and terminal view) is moved in here while adopted.
+              <div ref={anchor} className="terminal-scroll-anchor" />
+            ) : (
+              <div className="terminal-scroll-anchor">
+                <div ref={host} className="terminal-canvas-host" />
+              </div>
+            )}
           </div>
         </div>
         {viewing && visible && !exited && (

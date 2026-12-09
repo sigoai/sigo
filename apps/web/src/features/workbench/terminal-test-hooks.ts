@@ -69,3 +69,35 @@ export function countPanelCommit(key: string): void {
     Reflect.set(window, "sigoPanelCommits", panelCommits);
   panelCommits.set(key, (panelCommits.get(key) ?? 0) + 1);
 }
+
+/** A runtime-mounted terminal as seen by acceptance hooks. */
+export interface RuntimeTerminalProbe {
+  readonly address: string;
+  readonly tab: string;
+  readonly host: HTMLElement;
+  grid(): { readonly cols: number; readonly rows: number } | undefined;
+}
+
+/**
+ * Acceptance hook `window.sigoTerminalRuntime` (ADR-0047): terminals mounted by the workbench runtime, including those of hidden Tabs
+ * that have no DOM in the document. `mounted()` lists mounted addresses; `tabScreenText(tab)` reads the first terminal of a Tab from its
+ * (possibly detached) view; `tabGrid(tab)` reports its core grid. Present only in dev server and test builds.
+ */
+export function exposeTerminalRuntimeHooks(terminals: () => Iterable<RuntimeTerminalProbe>): void {
+  if (!hooksEnabled()) return;
+  const inTab = (tab: string) => {
+    for (const terminal of terminals()) if (terminal.tab === tab) return terminal;
+    return undefined;
+  };
+  Object.defineProperty(window, "sigoTerminalRuntime", {
+    value: {
+      mounted: () => [...terminals()].map(({ address }) => address),
+      tabScreenText: (tab: string) => {
+        const marker = inTab(tab)?.host.querySelector("canvas[data-surface-pane]");
+        return marker ? readTerminalRendererText(marker) : Promise.resolve(undefined);
+      },
+      tabGrid: (tab: string) => inTab(tab)?.grid(),
+    },
+    configurable: true,
+  });
+}

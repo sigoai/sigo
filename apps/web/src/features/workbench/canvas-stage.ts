@@ -61,15 +61,26 @@ export interface StageTab {
   readonly expanded: string | undefined;
   /** Visible in the foreground (not in the preparation slot or kept in background): only its panes draw on the canvas. */
   readonly presented: boolean;
-  /** Tab's tree element (`.workspace-tree`): used to read card gap. */
-  readonly element: HTMLElement;
+  /** Tab's tree element (`.workspace-tree`): used to read card gap. Absent for background Tabs laid out from runtime topology alone (ADR-0047). */
+  readonly element: HTMLElement | undefined;
+}
+
+/** A pane's place in the stage when it registers without DOM (runtime-owned terminals, ADR-0047 decision 1). */
+export interface StagePosition {
+  readonly tab: TabKey;
+  readonly pane: string;
 }
 
 /** Interface provided by a pane connection to the stage. */
 export interface StagePaneBinding {
   readonly renderer: TerminalRenderer;
-  /** Outer viewport (`.terminal-viewport`): measures its insets inside the card and screen origin. */
-  readonly viewport: HTMLElement;
+  /**
+   * Outer viewport (`.terminal-viewport`): measures its insets inside the card and screen origin. Runtime-owned panes register by
+   * `position` without one and attach it with `setPaneViewport` while their shell card is mounted.
+   */
+  readonly viewport?: HTMLElement | undefined;
+  /** Stage position for panes registered without a viewport (otherwise read from the viewport's DOM ancestors). */
+  readonly position?: StagePosition | undefined;
   /** Cell metrics (0 before the view attaches). */
   cell(): { readonly width: number; readonly height: number };
   /** Local screen scale used for Peek fitted presentation, independent of the PTY grid. */
@@ -94,7 +105,9 @@ export interface StagePaneBinding {
 }
 
 /** Viewport position inside a card: distances from viewport content box to card edges, and screen origin relative to viewport content box (CSS pixels). */
-interface StagePane extends StagePaneBinding {
+interface StagePane extends Omit<StagePaneBinding, "viewport"> {
+  /** Viewport of the mounted shell card; undefined while the pane's Tab has no DOM. */
+  viewport: HTMLElement | undefined;
   /** Pane id in the layout. */
   readonly pane: string;
   /** Owning tab. */
@@ -242,6 +255,10 @@ export class CanvasStage implements ShellStageObserver {
   readonly #leaves = new TabTable<string, HTMLElement>();
   readonly #dividers = new TabTable<string, HTMLElement>();
   readonly #panes = new TabTable<string, StagePane>();
+  /** Tab roots of the runtime topology (ADR-0047): kept laid out for grids and presize even when no shell DOM is mounted. */
+  #background: ReadonlyMap<TabKey, LayoutNode> = new Map();
+  /** Card gap last read per density tier, borrowed by background Tabs that have no tree element to read. */
+  readonly #gaps = new Map<string, number>();
   readonly #observer: ResizeObserver;
   readonly #insets = new PaneInsetsMemory();
   /** Structured title bar content published by each pane's card (SIGO-529). */
@@ -348,7 +365,7 @@ export class CanvasStage implements ShellStageObserver {
     const gap =
       previous && previous.element === tab.element && previous.root === tab.root
         ? previous.gap
-        : readGap(tab.element);
+        : this.#gapFor(tab.root, tab.element);
     if (
       previous &&
       previous.root === tab.root &&
@@ -388,6 +405,7 @@ export class CanvasStage implements ShellStageObserver {
       if (tab.presented !== shown || (wasInactive && shown)) changed.set(tabKey, shown);
       tab.presented = shown;
       const element = tab.element;
+      if (!element) continue;
       element.hidden = !shown;
       element.inert = !shown;
       if (shown) element.removeAttribute("aria-hidden");
@@ -430,12 +448,93 @@ export class CanvasStage implements ShellStageObserver {
     return tab.space === presented.space ? 1 : 2;
   }
 
+  /**
+   * The shell unmounted this Tab's DOM. A Tab still in the runtime topology stays laid out in the background (grids, presize, ready to
+   * present in place); any other Tab is forgotten.
+   */
   removeTab(key: TabKey): void {
     this.#cancelTransition(key);
+    const root = this.#background.get(key);
+    const previous = this.#tabs.get(key);
+    if (root && previous) {
+      this.#tabs.set(key, {
+        ...previous,
+        root,
+        expanded: undefined,
+        element: undefined,
+        presented: false,
+        reported: false,
+        geometry: undefined,
+      });
+      this.#syncTabObservers(key);
+      this.relayout();
+      return;
+    }
     if (this.#tabs.delete(key)) {
       this.#syncTabObservers(key);
       this.relayout();
     }
+  }
+
+  /**
+   * Runtime topology (ADR-0047 decision 1): every Tab of this stage's core with its layout root. Tabs without shell DOM are laid out in
+   * the background from this alone; Tabs the shell mounted keep the shell's root and zoom until it unmounts them.
+   */
+  setBackgroundTabs(roots: ReadonlyMap<TabKey, LayoutNode>): void {
+    if (this.#disposed) return;
+    const previous = this.#background;
+    this.#background = roots;
+    let changed = false;
+    for (const [key, root] of roots) {
+      const tab = this.#tabs.get(key);
+      if (tab?.element) continue;
+      if (tab && tab.root === root) continue;
+      changed = true;
+      this.#tabs.set(key, {
+        root,
+        expanded: undefined,
+        element: undefined,
+        presented: tab?.presented ?? false,
+        reported: tab?.reported ?? false,
+        drafts: tab?.drafts ?? new Map<string, SplitDraft>(),
+        gap: this.#gapFor(root, undefined),
+        geometry: undefined,
+      });
+    }
+    for (const key of previous.keys()) {
+      if (roots.has(key)) continue;
+      const tab = this.#tabs.get(key);
+      if (!tab || tab.element) continue;
+      this.#cancelTransition(key);
+      this.#tabs.delete(key);
+      changed = true;
+    }
+    if (changed) this.relayout(false);
+  }
+
+  /** Card gap of a Tab: read from its tree when mounted (cached per density tier), otherwise borrowed from the same tier. */
+  #gapFor(root: LayoutNode, element: HTMLElement | undefined): number {
+    const tier = element?.dataset.panes ?? densityOf(root);
+    if (!element) return this.#gaps.get(tier) ?? DEFAULT_GAP;
+    const gap = readGap(element);
+    this.#gaps.set(tier, gap);
+    return gap;
+  }
+
+  /**
+   * Attach or detach the shell viewport of a pane registered by position (its card mounted or unmounted): DOM observers and inset
+   * measurement follow, and the canvas relayouts in the same task.
+   */
+  setPaneViewport(tab: TabKey, pane: string, viewport: HTMLElement | undefined): void {
+    const entry = this.#panes.get(tab, pane);
+    if (!entry || entry.viewport === viewport) return;
+    this.#observePane(entry, false);
+    entry.viewport = viewport;
+    if (!viewport) return;
+    const presented = this.#isPresented(tab);
+    this.#observePane(entry, this.#active && presented);
+    if (presented || viewport.clientWidth > 0) this.#measure(entry);
+    this.relayout(false);
   }
 
   /**
@@ -741,13 +840,9 @@ export class CanvasStage implements ShellStageObserver {
 
   /** Bind a pane connection to the surface: locate its layout position from the card containing the viewport. Returns an unregister function. */
   registerPane(binding: StagePaneBinding): (() => void) | undefined {
-    const leaf = binding.viewport.closest<HTMLElement>("[data-layout-pane]");
-    const tree = binding.viewport.closest<HTMLElement>("[data-scene-tab]");
-    const pane = leaf?.dataset.layoutPane;
-    const space = tree?.dataset.sceneSpace;
-    const tabId = tree?.dataset.sceneTab;
-    if (!pane || !space || !tabId) return undefined;
-    const tab = tabKey(space, tabId);
+    const position = binding.position ?? (binding.viewport && positionOf(binding.viewport));
+    if (!position) return undefined;
+    const { tab, pane } = position;
     const remeasure = () => {
       if (this.#shellMotionActive) return;
       if (this.#panes.get(tab, pane) === entry && this.#measure(entry)) this.relayout(false);
@@ -756,6 +851,7 @@ export class CanvasStage implements ShellStageObserver {
     const shifts = new MutationObserver(remeasure);
     const entry: StagePane = {
       ...binding,
+      viewport: binding.viewport,
       pane,
       tab,
       insets: undefined,
@@ -767,7 +863,7 @@ export class CanvasStage implements ShellStageObserver {
     this.#panes.set(tab, pane, entry);
     const presented = this.#isPresented(tab);
     this.#observePane(entry, this.#active && presented);
-    if (presented || binding.viewport.clientWidth > 0) this.#measure(entry);
+    if (presented || (binding.viewport?.clientWidth ?? 0) > 0) this.#measure(entry);
     this.relayout();
     return () => {
       this.#observePane(entry, false);
@@ -781,13 +877,10 @@ export class CanvasStage implements ShellStageObserver {
    * Grid the layout would give the pane around `viewport` before it registers (ADR-0047 decision 4): its parser worker sizes the first
    * screen buffer to it instead of the unheld 200x120 grid. Undefined until the pane's tab is laid out and a cell size is known.
    */
-  predictGrid(viewport: HTMLElement): TerminalGrid | undefined {
-    const pane = viewport.closest<HTMLElement>("[data-layout-pane]")?.dataset.layoutPane;
-    const tree = viewport.closest<HTMLElement>("[data-scene-tab]");
-    const space = tree?.dataset.sceneSpace;
-    const tabId = tree?.dataset.sceneTab;
-    if (!pane || !space || !tabId) return undefined;
-    const key = tabKey(space, tabId);
+  predictGrid(at: HTMLElement | StagePosition): TerminalGrid | undefined {
+    const position = at instanceof HTMLElement ? positionOf(at) : at;
+    if (!position) return undefined;
+    const { tab: key, pane } = position;
     const tab = this.#tabs.get(key);
     const rect = tab && this.#effectivePaneRects(key, tab)?.get(pane);
     const cell = this.#typicalCell;
@@ -811,14 +904,15 @@ export class CanvasStage implements ShellStageObserver {
   }
 
   #observePane(entry: StagePane, active: boolean): void {
-    if (active) {
+    const viewport = entry.viewport;
+    if (active && viewport) {
       if (entry.observing) return;
       entry.observing = true;
-      entry.observer.observe(entry.viewport);
+      entry.observer.observe(viewport);
       // Placeholder canvas resizes with rows/cols; host style (inline offset) changes also require re-measuring the origin.
-      const marker = entry.viewport.querySelector("canvas[data-surface-pane]");
+      const marker = viewport.querySelector("canvas[data-surface-pane]");
       if (marker) entry.observer.observe(marker);
-      entry.shifts.observe(entry.viewport, {
+      entry.shifts.observe(viewport, {
         attributes: true,
         attributeFilter: ["style"],
         subtree: true,
@@ -841,8 +935,8 @@ export class CanvasStage implements ShellStageObserver {
   /** Measure viewport position inside its card (only while actually laid out); returns true if changed. */
   #measure(entry: StagePane): boolean {
     const viewport = entry.viewport;
-    const leaf = viewport.closest<HTMLElement>("[data-layout-pane]");
-    if (!leaf || !viewport.isConnected || !viewport.clientWidth) return false;
+    const leaf = viewport?.closest<HTMLElement>("[data-layout-pane]");
+    if (!viewport || !leaf || !viewport.isConnected || !viewport.clientWidth) return false;
     const card = leaf.getBoundingClientRect();
     const box = viewport.getBoundingClientRect();
     const left = box.left + viewport.clientLeft;
@@ -997,7 +1091,7 @@ export class CanvasStage implements ShellStageObserver {
         paneChrome(this.#leaves.get(entry.tab, entry.pane) ?? null),
       );
       if (!insets) continue;
-      const viewport = minimumViewportSize(entry.viewport, true);
+      const viewport = entry.viewport ? minimumViewportSize(entry.viewport, true) : 0;
       floors.set(
         entry.tab,
         entry.pane,
@@ -1183,9 +1277,33 @@ function place(element: HTMLElement, rect: Rect) {
   style.height = `${rect.height}px`;
 }
 
+const DEFAULT_GAP = 6;
+
 function readGap(element: HTMLElement): number {
   const value = Number.parseFloat(getComputedStyle(element).getPropertyValue("--pane-gap"));
-  return Number.isFinite(value) ? value : 6;
+  return Number.isFinite(value) ? value : DEFAULT_GAP;
+}
+
+/** Card spacing tier of a Tab tree (decision 0022), matching the shell's `data-panes` attribute. */
+function densityOf(root: LayoutNode): string {
+  let panes = 0;
+  const count = (node: LayoutNode) => {
+    if (node.type === "row" || node.type === "column")
+      for (const child of node.children ?? []) count(child);
+    else panes += 1;
+  };
+  count(root);
+  return panes > 4 ? "dense" : "cards";
+}
+
+/** Stage position of a mounted viewport, read from its card and Tab tree ancestors. */
+function positionOf(viewport: HTMLElement): StagePosition | undefined {
+  const pane = viewport.closest<HTMLElement>("[data-layout-pane]")?.dataset.layoutPane;
+  const tree = viewport.closest<HTMLElement>("[data-scene-tab]");
+  const space = tree?.dataset.sceneSpace;
+  const tabId = tree?.dataset.sceneTab;
+  if (!pane || !space || !tabId) return undefined;
+  return { tab: tabKey(space, tabId), pane };
 }
 
 function findNode(node: LayoutNode, id: string): LayoutNode | undefined {

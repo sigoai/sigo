@@ -87,6 +87,8 @@ export interface ViewerConnection {
     visibilityChanged(visible: boolean): void;
     /** Font size or family changed: cell size changed while Pane size did not; reflow cols/rows to the new cell size (and resize PTY if holding control). */
     cellChanged(): void;
+    /** Shell viewport mounted or unmounted (runtime-owned session, ADR-0047): rebind the scroll viewport, stage measurement, and resize observation. */
+    viewportChanged(): void;
     /** Can Redraw when holding control and visible. */
     canRedraw(): boolean;
     /** Trigger a full-screen program Redraw (temporarily decrement PTY rows by one then restore); returns false if not sent. */
