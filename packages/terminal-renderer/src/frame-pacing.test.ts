@@ -236,7 +236,10 @@ describe("interactive output under a neighbor flood (SIGO-528)", () => {
       frames.push(callback);
       return frames.length;
     });
-    at(2);
+    // The flood keeps writing: it waits for its next tick.
+    at(1);
+    markOutput(flood.pane);
+    at(1);
     noteInput(echo.pane);
     markOutput(echo.pane);
     const before = echo.calls.prepare;
@@ -248,6 +251,22 @@ describe("interactive output under a neighbor flood (SIGO-528)", () => {
     at(0);
     expect(echo.calls.prepare).toBe(before + 1);
     expect(target.begin).toBe(begins + 1);
+  });
+
+  test("with no pane streaming, interactive output asks for no animation frame", () => {
+    const { panes: staged } = stage(2);
+    const [, echo] = staged;
+    if (!echo) throw new Error("stage");
+    drawNow();
+    at(20);
+    const frames = vi.spyOn(globalThis, "requestAnimationFrame");
+    frames.mockClear();
+    noteInput(echo.pane);
+    markOutput(echo.pane);
+    const before = echo.calls.prepare;
+    at(0);
+    expect(echo.calls.prepare).toBe(before + 1);
+    expect(frames).not.toHaveBeenCalled();
   });
 
   test("an echo batch neither prepares the streaming pane nor moves its tick", () => {

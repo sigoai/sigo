@@ -13,8 +13,8 @@ import type { Pane, Surface } from "./state.ts";
 /**
  * When elapsed time since the last draw exceeds this threshold (one 120Hz frame), a redraw (overlay, layout, blink) draws immediately (next macrotask to coalesce messages in the same batch) without waiting for rAF:
  * waiting for rAF when content arrives mid-frame adds nearly a full extra frame of latency. Back-to-back redraws below this threshold fall back to rAF coalescing (at most one draw per frame).
- * Interactive output never waits for rAF alone: sustained output is already paced by the output tick. It races the next macrotask
- * against the next animation frame instead (see {@link schedule}).
+ * Interactive output never waits for rAF alone: sustained output is already paced by the output tick. While other panes stream it
+ * races the next macrotask against the next animation frame instead (see {@link schedule}).
  */
 const IMMEDIATE_AFTER_MS = 1000 / 120;
 
@@ -575,13 +575,14 @@ function runRaced() {
 }
 
 /**
- * Schedule an immediate batch: interactive output on the next macrotask or the next animation frame, whichever runs first; redraws
- * on the next macrotask too unless one just drew (then on rAF). The race matters while other panes stream: the main thread then
- * runs the pending frame (their view work and tick draw) before a queued macrotask, so an echo drawn from the macrotask missed that
- * frame and presented a vsync later (SIGO-524 regression follow-up). Drawn inside the frame, it presents with it.
+ * Schedule an immediate batch: interactive output on the next macrotask (or, while other panes stream, the next animation frame if
+ * that runs first); redraws on the next macrotask too unless one just drew (then on rAF). While panes stream, the main thread runs
+ * the pending frame (their view work and tick draw) before a queued macrotask, so an echo drawn from the macrotask missed that frame
+ * and presented a vsync later (SIGO-524 regression follow-up); drawn inside the frame, it presents with it. With no streaming tick
+ * pending the macrotask runs first anyway, so no frame is requested.
  */
 function schedule(interactive: boolean) {
-  if (interactive && !racing) {
+  if (interactive && tick && !racing) {
     racing = true;
     nextFrame(runRaced);
   }
