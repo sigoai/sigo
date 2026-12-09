@@ -316,12 +316,18 @@ export class LocalVtAttention {
    * skip if PTY already matches. Returns a Promise when waiting for an ack.
    */
   presize(target: TerminalGrid): Promise<void> | undefined {
-    if (this.#ports.inputOnly) return undefined;
-    const mount = this.#ports.mount();
-    if (!mount || this.#ports.viewer.visible || this.#presented || this.#owner !== "none")
+    if (this.#ports.inputOnly) {
+      this.#ports.mount()?.capture();
       return undefined;
+    }
+    const mount = this.#ports.mount();
+    if (!mount || this.#ports.viewer.visible || this.#presented) return undefined;
     if (this.#takingId !== undefined || this.#presizeId !== undefined) return undefined;
-    if (sameGrid(this.#ports.pty(), target)) return undefined;
+    // Presize leaves this PTY at its grid (held elsewhere, or already sized): capture the deferred screen as it is.
+    if (this.#owner !== "none" || sameGrid(this.#ports.pty(), target)) {
+      mount.capture();
+      return undefined;
+    }
     if (this.#held || this.#presized) {
       this.#resize(mount, target);
       return undefined;

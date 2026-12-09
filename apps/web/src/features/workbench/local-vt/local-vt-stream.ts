@@ -182,6 +182,9 @@ export class LocalVtStream {
         trackOutputCwd: Boolean(this.#parts.ports.fileLinks),
         retainFinalScreen: this.#policy.retainsFinalScreen,
         ...(sizeHint && { sizeHint }),
+        // Only panes the stage will presize may defer their first capture: Presize (or its no-op) ends the deferral. A hidden
+        // workbench layer pauses presizing, so its panes capture at once (SIGO-524 follow-up M1).
+        ...(this.#policy.presizes && stage?.presizing && { deferCapture: true }),
       },
     );
     this.#mount = attached;

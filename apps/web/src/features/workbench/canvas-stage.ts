@@ -874,6 +874,11 @@ export class CanvasStage implements ShellStageObserver {
     };
   }
 
+  /** Whether background panes are presized now: false while this stage's workbench layer is hidden (SIGO-524 follow-up M1). */
+  get presizing(): boolean {
+    return this.#active && !this.#disposed;
+  }
+
   /**
    * Grid the layout would give the pane around `viewport` before it registers (ADR-0047 decision 4): its parser worker sizes the first
    * screen buffer to it instead of the unheld 200x120 grid. Undefined until the pane's tab is laid out and a cell size is known.
