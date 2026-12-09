@@ -12,7 +12,8 @@ import { useSpaceOrdering } from "./space-order.ts";
 
 const posts = vi.hoisted(() => [] as { version: number; order: string[] }[]);
 
-vi.mock("../environment/environment-api.ts", () => ({
+vi.mock("../environment/environment-api.ts", async (original) => ({
+  ...(await original<typeof import("../environment/environment-api.ts")>()),
   workbenchProof: async (client: { api: unknown }) => ({
     proof: {},
     lease: { client, api: client.api, session: undefined },

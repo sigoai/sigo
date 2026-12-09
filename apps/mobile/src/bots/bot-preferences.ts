@@ -89,7 +89,7 @@ export function buildMobileBotRows(
     };
   });
 
-  return models.toSorted((a, b) => {
+  return models.sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     if (a.pendingCount > 0 !== b.pendingCount > 0) return a.pendingCount > 0 ? -1 : 1;
     return b.entry.bot.lastActivityAt - a.entry.bot.lastActivityAt;

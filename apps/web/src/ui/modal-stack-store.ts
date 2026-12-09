@@ -48,7 +48,7 @@ export function createModalStackStore(
 
   return {
     view,
-    getServerSnapshot: view.getInitialState,
+    getServerSnapshot: getSnapshot,
     getSnapshot,
     register(id: string) {
       stack.push(id);
