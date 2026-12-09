@@ -15,7 +15,7 @@ The tab bar was 52px tall with tabs in a `fill-regular` capsule track (segmented
 
 - **Height**: the title bar is 44px on Desktop and Web, and the sidebar header row matches it. A 32px tab sits with 6px above and below. Desktop traffic lights are centered on the same line (`trafficLightPosition.y` 16).
 - **One spacing unit**: tab-to-card, pane-to-pane and card-to-window are all 6px (main area padding `0 6px 6px 6px`). Above 4 panes the pane gap still clamps to 4px ([0022](./0022-pane-card-geometry.md)).
-- **No track**: tabs sit directly on the window ground. Unselected tabs are text only (`fg-muted`) with a `fill-hover` hover; the selected tab is `fill-strong` with `fg`. Tabs, `+` and the close button are fixed-height controls, so they use `radius-capsule` ([0056](./0056-concentric-radius-scale.md) rule 3).
+- **No track**: tabs sit directly on the window ground. Unselected tabs are text only (`fg-muted`) with a `fill-hover` hover; the selected tab is `fill-strong` with `fg` (superseded by [0086](./0086-selected-tab-raised-surface.md): a raised `surface-float` capsule). Tabs, `+` and the close button are fixed-height controls, so they use `radius-capsule` ([0056](./0056-concentric-radius-scale.md) rule 3).
 - **Stable width**: every tab uses weight 500; selection never changes weight.
 - **Agent mark with status badge**: a 16px agent mark (Claude Code, Codex, Antigravity; the shell prompt glyph for plain shells) leads each tab. Status (`Needs you`, `In progress`) is a 7px badge on the mark, ringed in `surface-ground`. `Done` and `Idle` show no badge.
 - **Width and overflow**: tabs size to content up to 220px. When the strip is full they shrink evenly to 120px, then the strip scrolls with edge fades and keeps the selected tab in view.
