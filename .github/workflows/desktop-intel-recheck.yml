@@ -2,7 +2,6 @@ name: Recheck the existing Intel DMG
 on:
   push:
     branches: [test/desktop-intel-launch]
-    paths: [.github/workflows/desktop-intel-recheck.yml]
 permissions:
   actions: read
   contents: read

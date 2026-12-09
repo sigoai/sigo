@@ -80,10 +80,16 @@ test("installed package discovers a local core and delivers terminal input @desk
     if (intelUnderRosetta) {
       // The first translated launch can load the shell before its Companion is ready.
       await expect
-        .poll(async () => (await page.goto("sigo-local://workbench/", { timeout: 15_000 }))?.status(), {
-          message: "The translated app serves the workbench after Companion startup",
-          timeout: 105_000,
-        })
+        .poll(
+          async () =>
+            (
+              await page.goto("sigo-local://workbench/", { timeout: 15_000 }).catch(() => null)
+            )?.status(),
+          {
+            message: "The translated app serves the workbench after Companion startup",
+            timeout: 105_000,
+          },
+        )
         .toBe(200);
     }
     const rendererMessages: string[] = [];
