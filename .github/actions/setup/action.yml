@@ -15,9 +15,18 @@ inputs:
   playwright-cache:
     description: Cache Playwright browser downloads (off inside the Playwright image, which ships them).
     default: "true"
+  playwright-image:
+    description: Install native toolchain prerequisites inside the pinned Playwright container.
+    default: "false"
 runs:
   using: composite
   steps:
+    - name: Install native tools for the Playwright image
+      if: inputs.playwright-image == 'true'
+      shell: bash
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends build-essential xz-utils
     - uses: pnpm/action-setup@v4
     - uses: actions/setup-node@v4
       with:

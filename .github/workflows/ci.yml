@@ -276,6 +276,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           playwright-cache: "false"
+          playwright-image: "true"
       - uses: ./.github/actions/setup-playwright-image
       - run: pnpm build:test --filter=@sigo/terminal-renderer... --filter=@sigo/terminal-view...
       - run: node tooling/check/run-ci-test-suite.mjs test-browser
@@ -334,6 +335,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           playwright-cache: "false"
+          playwright-image: "true"
       - uses: ./.github/actions/setup-playwright-image
       # Gallery bundles UI source with generated workspace library exports.
       - run: pnpm turbo run build --filter=@sigo/web^... --filter=@sigo/bots...

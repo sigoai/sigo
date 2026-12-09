@@ -1,5 +1,5 @@
 name: Configure the pinned Playwright image
-description: Validate the preinstalled Chromium and WebKit and provision the native linker for Wasm builds.
+description: Validate the preinstalled Chromium and WebKit against the workspace version.
 runs:
   using: composite
   steps:
@@ -19,5 +19,3 @@ runs:
           }
           for (const browser of [chromium, webkit]) accessSync(browser.executablePath(), constants.X_OK);
         '
-        apt-get update
-        apt-get install -y --no-install-recommends build-essential
