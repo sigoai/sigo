@@ -7,7 +7,7 @@ import {
   type CompanionConfig,
   type CompanionReport,
 } from "./companion-protocol.ts";
-import { withoutToken } from "./dev-environment.ts";
+import { companionChildEnvironment } from "./dev-environment.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
 
 // Companion for the dev entrypoint: runs directly from source in a child process; restarts whenever Companion, contexts, or packages sources change,
@@ -35,16 +35,23 @@ function isRuntimeSource(file: string): boolean {
   return /\.tsx?$/.test(file) && !/\.(test|spec)\.tsx?$/.test(file);
 }
 
+export interface DevCompanionOptions {
+  /** Computer name shown in "My computers" (`--agent` names it after the worktree); hostname when omitted. */
+  computerName?: string | undefined;
+}
+
 export class DevCompanion {
   readonly #config: CompanionConfig;
+  readonly #options: DevCompanionOptions;
   #child: ChildProcess | undefined;
   #watchers: FSWatcher[] = [];
   #timer: NodeJS.Timeout | undefined;
   #stopped = false;
   #restarting: Promise<void> | undefined;
 
-  constructor(config: CompanionConfig) {
+  constructor(config: CompanionConfig, options: DevCompanionOptions = {}) {
     this.#config = { ...config };
+    this.#options = options;
   }
 
   /** Initial start; begins watching source files once ready. */
@@ -92,7 +99,7 @@ export class DevCompanion {
     const child = fork(CHILD, [], {
       execArgv: ["--import", HOOKS],
       // SIGO_TOKEN belongs to the Desktop main process in agent mode; Companion never sees it.
-      env: withoutToken(process.env),
+      env: companionChildEnvironment(process.env, this.#options.computerName),
       stdio: ["inherit", "inherit", "inherit", "ipc"],
     });
     this.#child = child;

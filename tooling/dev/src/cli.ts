@@ -160,16 +160,18 @@ async function main(): Promise<number> {
   try {
     const vitePort = await freePort(5173);
     const pageOrigins = [`http://127.0.0.1:${vitePort}`, `http://localhost:${vitePort}`];
-    const companion = new DevCompanion({
-      stateDirectory,
-      coreSocket: core.socket,
-      port: 0,
-      pageOrigins,
-      localSecret: loadOrCreateDevSecret(stateDirectory),
-      webAssets: join(repositoryRoot, "apps/web/dist"),
+    const companion = new DevCompanion(
+      {
+        stateDirectory,
+        coreSocket: core.socket,
+        port: 0,
+        pageOrigins,
+        localSecret: loadOrCreateDevSecret(stateDirectory),
+        webAssets: join(repositoryRoot, "apps/web/dist"),
+      },
       // Agent mode: each worktree is its own computer in "My computers", named after the worktree.
-      ...(parsed.agent && { computerName: instance }),
-    });
+      { computerName: parsed.agent ? instance : undefined },
+    );
     cleanups.push(() => companion.stop());
     const ready = await companion.start();
     const companionOrigin = `http://127.0.0.1:${ready.port}`;

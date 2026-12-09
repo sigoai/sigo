@@ -408,6 +408,18 @@ export function normalizeComputerName(rawHostname: string): string {
 }
 
 /**
+ * Computer name override (`SIGO_COMPUTER_NAME`, set by `pnpm dev:desktop --agent` per worktree): trimmed, single line without
+ * control characters, capped at COMPUTER_NAME_MAX_LENGTH. Anything else is ignored in favour of the hostname.
+ */
+export const computerNameOverrideSchema: z.ZodPipe<z.ZodString, z.ZodTransform<string, string>> = z
+  .string()
+  .trim()
+  .min(1)
+  // oxlint-disable-next-line no-control-regex -- rejecting control characters is the point of this check
+  .regex(/^[^\u0000-\u001f\u007f]+$/)
+  .transform((name) => name.slice(0, COMPUTER_NAME_MAX_LENGTH));
+
+/**
  * `POST /api/environment`: this Computer's Environment id and name (hostname shown in "My computers"). Local owner only:
  * Desktop main process uses this to tag the workbench page with the local Environment and highlight itself in "My computers",
  * rather than reading the Environment state directory directly (ADR-0014).

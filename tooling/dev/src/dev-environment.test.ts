@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 
 import { DEV_USAGE, DevUsageError, parseDevArguments } from "./arguments.ts";
-import { readEnvLocal, withoutToken } from "./dev-environment.ts";
+import { companionChildEnvironment, readEnvLocal, withoutToken } from "./dev-environment.ts";
 
 let root: string | undefined;
 afterEach(() => {
@@ -44,4 +44,18 @@ test("a missing .env.local loads nothing", () => {
 
 test("child process environments drop SIGO_TOKEN", () => {
   expect(withoutToken({ SIGO_TOKEN: "secret", PATH: "/bin" })).toEqual({ PATH: "/bin" });
+});
+
+test("the Companion child environment drops SIGO_TOKEN and names the computer only when asked", () => {
+  const env = { SIGO_TOKEN: "secret", PATH: "/bin", SIGO_COMPUTER_NAME: "inherited" };
+  expect(companionChildEnvironment(env, "feat-x")).toEqual({
+    PATH: "/bin",
+    SIGO_COMPUTER_NAME: "feat-x",
+  });
+  expect(companionChildEnvironment(env, undefined)).toEqual({
+    PATH: "/bin",
+    SIGO_COMPUTER_NAME: "inherited",
+  });
+  // The parent's environment is never modified.
+  expect(env.SIGO_TOKEN).toBe("secret");
 });

@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { assertPrivateStateDirectory } from "@sigo/sqlite-store";
 
-import { normalizeComputerName } from "../contract.ts";
+import { computerNameOverrideSchema, normalizeComputerName } from "../contract.ts";
 
 interface EnvironmentStateCacheEntry {
   environmentId?: string | undefined;
@@ -83,9 +83,11 @@ export function loadEnvironmentId(directory: string): string {
 }
 
 /**
- * Name of this Computer: SIGO_COMPUTER_NAME when set (`pnpm dev:desktop --agent` names each worktree's computer after the
- * worktree), otherwise the hostname. Shared source for Account linking, adding a mobile device, and sidebar Computer groups.
+ * Name of this Computer: a valid SIGO_COMPUTER_NAME (`pnpm dev:desktop --agent` names each worktree's computer after the
+ * worktree; see computerNameOverrideSchema), otherwise the hostname. The variable is set when the process is spawned, never
+ * by mutating process.env at runtime. Shared source for Account linking, adding a mobile device, and sidebar Computer groups.
  */
-export function environmentName(): string {
-  return normalizeComputerName(process.env["SIGO_COMPUTER_NAME"]?.trim() || hostname());
+export function environmentName(env: NodeJS.ProcessEnv = process.env): string {
+  const override = computerNameOverrideSchema.safeParse(env["SIGO_COMPUTER_NAME"]);
+  return override.success ? override.data : normalizeComputerName(hostname());
 }

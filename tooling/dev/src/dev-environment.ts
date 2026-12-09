@@ -28,3 +28,15 @@ export function withoutToken(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const { SIGO_TOKEN: _token, ...rest } = env;
   return rest;
 }
+
+/**
+ * Companion child environment: no SIGO_TOKEN, plus SIGO_COMPUTER_NAME when the dev runner names this computer (agent mode
+ * names it after the worktree). Built for the fork, so neither this process's nor the child's environment is mutated.
+ */
+export function companionChildEnvironment(
+  env: NodeJS.ProcessEnv,
+  computerName: string | undefined,
+): NodeJS.ProcessEnv {
+  const child = withoutToken(env);
+  return computerName ? { ...child, SIGO_COMPUTER_NAME: computerName } : child;
+}
