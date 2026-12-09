@@ -1,6 +1,6 @@
 name: Desktop E2E
-# Desktop specs under xvfb plus the real-PTY Desktop regressions (ADR-0041). Not part of the required tier: ci.yml
-# calls this for the nightly run and for PRs labeled `ci:full`, and desktop-package.yml calls it before packaging.
+# Desktop specs under xvfb and real-PTY Desktop regressions. CI calls this when its plan selects Desktop.
+# Desktop packaging calls it before building installers.
 on:
   workflow_call:
     inputs:

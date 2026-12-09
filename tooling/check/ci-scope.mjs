@@ -1,27 +1,24 @@
-// CI plan (ADR-0041), written to the outputs of the `plan` job in .github/workflows/ci.yml.
+// CI execution plan (ADR-0047), written to the outputs of the `plan` job in .github/workflows/ci.yml.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { plannedShardIds } from "./ci-shard-plan.mjs";
+import { ciBaseRef, isDocsOnly } from "./ci-diff.mjs";
+import { plannedMatrices } from "./ci-shard-plan.mjs";
+import { planRunVerification } from "./verification-plan.mjs";
 
-// Only Markdown counts as documentation, and only outside the folders pnpm check reads: design boards (docs/design)
-// feed design:check, docs/design-system holds generated token outputs, and component *.spec.md files live under apps.
-// Documentation-only changes still run the Markdown link and tracker checks (tooling/tests/docs.test.mjs).
-const DOCS = /^(?:docs\/(?!design\/|design-system\/).*|\.agents\/.*|[^/]*)\.md$/;
-
-/** True only when there is at least one changed file and every one of them is documentation. */
-export function isDocsOnly(files) {
-  return files.length > 0 && files.every((file) => DOCS.test(file));
+function requiresFullCi(event, labels) {
+  return (
+    event === "schedule" ||
+    event === "workflow_dispatch" ||
+    (event === "pull_request" && labels.includes("ci:full"))
+  );
 }
 
 export function planCi({ event, labels, files }) {
   const docsOnly = files !== null && isDocsOnly(files);
-  const fullTier =
-    event === "schedule" ||
-    event === "workflow_dispatch" ||
-    (event === "pull_request" && files !== null && labels.includes("ci:full"));
+  const fullTier = requiresFullCi(event, labels);
   const jobs = ["static"];
   if (fullTier || !docsOnly)
     jobs.push(
@@ -36,6 +33,7 @@ export function planCi({ event, labels, files }) {
       "gallery-linux",
     );
   if (fullTier) jobs.push("e2e", "renderer-gpu", "e2e-real-core", "desktop");
+  if (event === "schedule") jobs.push("clean-build");
   return { jobs, force: fullTier, docsOnly };
 }
 
@@ -47,15 +45,6 @@ function diffFiles(base) {
   return git("diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--")
     .split("\0")
     .filter(Boolean);
-}
-
-/** The tested PR merge commit's first parent is its target base. */
-export function ciBaseRef(event, before, candidate = "HEAD") {
-  if (event === "pull_request") return `${candidate}^1`;
-  if (event === "push" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(before) && !/^0+$/.test(before)) {
-    return before;
-  }
-  return null;
 }
 
 /** Files changed by this run's event, or null when the diff cannot be known. */
@@ -79,14 +68,37 @@ function changedFiles(event, before) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { EVENT = "", BEFORE = "", PR_LABELS = "null", GITHUB_OUTPUT } = process.env;
+  const {
+    EVENT = "",
+    BEFORE = "",
+    PR_LABELS = "null",
+    CI_PLAN_MODE = "",
+    GITHUB_OUTPUT,
+    GITHUB_STEP_SUMMARY,
+  } = process.env;
   const labels = JSON.parse(PR_LABELS) ?? [];
   if (!Array.isArray(labels) || !labels.every((label) => typeof label === "string")) {
     throw new Error("PR_LABELS must be a JSON array of strings or null");
   }
-  const files = changedFiles(EVENT, BEFORE);
-  const { jobs, force, docsOnly } = planCi({ event: EVENT, labels, files });
-  const shards = plannedShardIds(process.env.CI_WEB_SHARDS ?? "1");
+  const incremental =
+    CI_PLAN_MODE === "incremental" &&
+    ["pull_request", "push"].includes(EVENT) &&
+    !requiresFullCi(EVENT, labels);
+  const plan = incremental
+    ? planRunVerification({ event: EVENT, before: BEFORE })
+    : planCi({ event: EVENT, labels, files: changedFiles(EVENT, BEFORE) });
+  if (incremental) {
+    console.log(JSON.stringify(plan, null, 2));
+    if (GITHUB_STEP_SUMMARY) {
+      const reasons = plan.fallbackReasons.map((reason) => `\n- ${reason}`).join("");
+      appendFileSync(
+        GITHUB_STEP_SUMMARY,
+        `## Incremental verification\n\nSelected jobs: ${plan.jobs.join(", ")}${reasons}\n`,
+      );
+    }
+  }
+  const { jobs, force = false, docsOnly } = plan;
+  const shards = plannedMatrices(process.env.CI_WEB_SHARDS ?? "1");
   const matrix = Object.entries(shards).map(
     ([name, ids]) => `${name}-shards=${JSON.stringify(ids)}\n`,
   );
