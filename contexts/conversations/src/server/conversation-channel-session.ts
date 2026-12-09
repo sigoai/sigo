@@ -1,0 +1,138 @@
+import type { TerminalReference } from "@sigo/terminals/contract";
+
+import {
+  CLAUDE_CODE_APP,
+  CONVERSATIONS_MAX_SUBSCRIPTIONS,
+  CONVERSATIONS_OPEN_LATEST_COUNT,
+  decodeConversationsRequest,
+  type ConversationsEndReason,
+  type ConversationsResponse,
+} from "../contract.ts";
+import { resolveClaudeConversation } from "./claude-session.ts";
+import { chunkWithinBudget, latestWithinBudget } from "./frame-budget.ts";
+import { startTranscriptTail, type TranscriptTail } from "./transcript-tail.ts";
+
+export interface ConversationTerminalFacts {
+  /** `status.app` the terminal reports over OSC 7501; undefined for a plain shell. */
+  readonly app: string | undefined;
+  /** `foreground.pid`: the program itself when launched as a single command. */
+  readonly pid: number | undefined;
+  /** The terminal runs on a remote machine, so its pid and transcript are not on this computer. */
+  readonly remoteMachine?: boolean | undefined;
+}
+
+export interface ConversationChannelTransport {
+  send(text: string): void;
+  close(reason: ConversationsEndReason): void;
+}
+
+export interface ConversationChannelSessionOptions {
+  readonly transport: ConversationChannelTransport;
+  readonly claudeHome: string;
+  readonly latestCount?: number | undefined;
+  readonly resolveTerminal: (
+    reference: TerminalReference,
+    signal: AbortSignal,
+  ) => Promise<ConversationTerminalFacts | undefined>;
+}
+
+export interface ConversationChannelSession {
+  receive(data: string | Uint8Array): void;
+  end(reason: ConversationsEndReason): void;
+  close(): void;
+}
+
+export function createConversationChannelSession(
+  options: ConversationChannelSessionOptions,
+): ConversationChannelSession {
+  const { transport, claudeHome } = options;
+  const latestCount = options.latestCount ?? CONVERSATIONS_OPEN_LATEST_COUNT;
+  const lifetime = new AbortController();
+  const tails = new Map<number, TranscriptTail>();
+  const opening = new Set<number>();
+  let closed = false;
+
+  const send = (frame: ConversationsResponse): void => {
+    if (!closed) transport.send(JSON.stringify(frame));
+  };
+  const stopTail = (id: number): void => {
+    tails.get(id)?.stop();
+    tails.delete(id);
+  };
+
+  async function open(id: number, reference: TerminalReference): Promise<void> {
+    try {
+      await openConversation(id, reference);
+    } finally {
+      // Whatever the outcome, `opening` only tracks opens in flight; open conversations live in `tails`.
+      opening.delete(id);
+    }
+  }
+
+  async function openConversation(id: number, reference: TerminalReference): Promise<void> {
+    const facts = await options.resolveTerminal(reference, lifetime.signal);
+    if (lifetime.signal.aborted) return;
+    if (!facts) return send({ id, op: "error", code: "terminal_not_found" });
+    if (facts.app === undefined)
+      return send({ id, op: "unavailable", reason: "not_agent_terminal" });
+    if (facts.remoteMachine) return send({ id, op: "unavailable", reason: "remote_machine" });
+    if (facts.app !== CLAUDE_CODE_APP)
+      return send({ id, op: "unavailable", reason: "unsupported_agent" });
+    const resolved = await resolveClaudeConversation({ claudeHome, pid: facts.pid });
+    if (lifetime.signal.aborted) return;
+    if (!resolved.ok) return send({ id, op: "unavailable", reason: resolved.reason });
+    const tail = await startTranscriptTail(resolved.transcriptPath, (entries) => {
+      for (const chunk of chunkWithinBudget(entries)) send({ id, op: "entries", entries: chunk });
+    });
+    if (lifetime.signal.aborted || !opening.has(id)) {
+      tail.stop();
+      return;
+    }
+    tails.set(id, tail);
+    send({
+      id,
+      op: "opened",
+      conversationId: resolved.sessionId,
+      entries: latestWithinBudget(tail.initial, latestCount),
+    });
+  }
+
+  function end(reason: ConversationsEndReason): void {
+    if (closed) return;
+    send({ id: 0, op: "end", reason });
+    close();
+    transport.close(reason);
+  }
+
+  function close(): void {
+    closed = true;
+    lifetime.abort();
+    for (const id of tails.keys()) stopTail(id);
+    opening.clear();
+  }
+
+  return {
+    receive: (data) => {
+      if (closed) return;
+      const request = decodeConversationsRequest(data);
+      if (!request) return end("protocol_error");
+      if (request.op === "close") {
+        opening.delete(request.id);
+        return stopTail(request.id);
+      }
+      if (
+        opening.has(request.id) ||
+        tails.has(request.id) ||
+        tails.size + opening.size >= CONVERSATIONS_MAX_SUBSCRIPTIONS
+      ) {
+        return send({ id: request.id, op: "error", code: "limit_exceeded" });
+      }
+      opening.add(request.id);
+      void open(request.id, request.reference).catch(() => {
+        send({ id: request.id, op: "error", code: "internal_error" });
+      });
+    },
+    end,
+    close,
+  };
+}

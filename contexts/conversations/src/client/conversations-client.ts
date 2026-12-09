@@ -1,0 +1,254 @@
+import type { TerminalReference } from "@sigo/terminals/contract";
+
+import {
+  decodeConversationsResponse,
+  type ConversationEntry,
+  type ConversationsEndReason,
+  type ConversationsErrorCode,
+  type ConversationUnavailableReason,
+} from "../contract.ts";
+
+// React-free Chat channel client (ADR-0012, SIGO-490): one multiplexed channel per Environment, one subscription
+// per watched terminal, deduplicated by entry source id. Platform shells inject the transport. A dropped channel
+// reconnects with backoff and reopens every watched conversation, like the Files channel client.
+
+export type ConversationState =
+  | { readonly status: "loading" }
+  | {
+      readonly status: "open";
+      readonly conversationId: string;
+      readonly entries: readonly ConversationEntry[];
+    }
+  | { readonly status: "unavailable"; readonly reason: ConversationUnavailableReason }
+  | { readonly status: "error"; readonly code: ConversationsErrorCode }
+  | { readonly status: "closed"; readonly reason?: ConversationsEndReason };
+
+export interface ConversationsTransportEvents {
+  open(): void;
+  message(data: string | Uint8Array): void;
+  close(): void;
+}
+
+export interface ConversationsTransport {
+  send(bytes: Uint8Array<ArrayBuffer>): void;
+  close(): void;
+}
+
+export interface ConversationsClientOptions {
+  /** Opens the transport; call `events.open()` once it can send. May be async, and may throw. */
+  readonly connect: (
+    events: ConversationsTransportEvents,
+  ) => ConversationsTransport | Promise<ConversationsTransport>;
+  /** The channel ended for a reason the shell should act on (for example `access_revoked`). */
+  readonly onEnd?: ((reason: ConversationsEndReason) => void) | undefined;
+  readonly reconnectBaseDelayMs?: number | undefined;
+  readonly reconnectMaxDelayMs?: number | undefined;
+}
+
+export interface ConversationsClient {
+  /** Starts (or joins) a subscription; returns the unsubscribe function. The listener runs on every change. */
+  watch(reference: TerminalReference, listener: (state: ConversationState) => void): () => void;
+  getState(reference: TerminalReference): ConversationState;
+  dispose(): void;
+}
+
+/** Stable key of a terminal across clients and hooks. */
+export function conversationKey({ environmentId, coreId, address }: TerminalReference): string {
+  return `${environmentId}/${coreId}/${address}`;
+}
+
+/** End reasons after which reconnecting cannot help: the device lost access, or the peers disagree on the protocol. */
+const FINAL_END_REASONS: ReadonlySet<ConversationsEndReason> = new Set([
+  "access_revoked",
+  "protocol_error",
+]);
+
+interface Subscription {
+  /** Wire id on the current connection; replaced when the channel reconnects. */
+  id: number;
+  readonly reference: TerminalReference;
+  state: ConversationState;
+  readonly listeners: Set<(state: ConversationState) => void>;
+}
+
+const encoder = new TextEncoder();
+
+export function createConversationsClient(
+  options: ConversationsClientOptions,
+): ConversationsClient {
+  const reconnectBaseMs = options.reconnectBaseDelayMs ?? 300;
+  const reconnectMaxMs = options.reconnectMaxDelayMs ?? 5_000;
+  const subscriptions = new Map<string, Subscription>();
+  let nextId = 1;
+  let transport: ConversationsTransport | undefined;
+  /** Increments per connection attempt, so late events from an abandoned transport are ignored. */
+  let connection = 0;
+  let connecting = false;
+  let ready = false;
+  let disposed = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  const pending: Uint8Array<ArrayBuffer>[] = [];
+
+  // Frames wait until the transport exists and has reported open; either can happen first.
+  const flush = (): void => {
+    if (!ready || !transport) return;
+    for (const bytes of pending.splice(0)) transport.send(bytes);
+  };
+  const sendFrame = (frame: unknown): void => {
+    pending.push(encoder.encode(JSON.stringify(frame)));
+    flush();
+  };
+  const setState = (subscription: Subscription, state: ConversationState): void => {
+    subscription.state = state;
+    for (const listener of subscription.listeners) listener(state);
+  };
+  const bySubscriptionId = (id: number): Subscription | undefined =>
+    [...subscriptions.values()].find((subscription) => subscription.id === id);
+  const sendOpen = (subscription: Subscription): void => {
+    sendFrame({ id: subscription.id, op: "open", reference: subscription.reference });
+  };
+
+  /** Drops the current connection; `final` closes every subscription, otherwise they reload after a reconnect. */
+  const disconnect = (final: ConversationsEndReason | undefined): void => {
+    const closing = transport;
+    transport = undefined;
+    connection += 1;
+    connecting = false;
+    ready = false;
+    pending.length = 0;
+    closing?.close();
+    if (final || disposed) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = undefined;
+      // Closed subscriptions stay readable as `closed`; the next watch replaces them and connects again.
+      for (const subscription of subscriptions.values()) {
+        setState(subscription, { status: "closed", ...(final && { reason: final }) });
+      }
+      return;
+    }
+    for (const subscription of subscriptions.values())
+      setState(subscription, { status: "loading" });
+    if (subscriptions.size > 0) scheduleReconnect();
+  };
+
+  const scheduleReconnect = (): void => {
+    if (reconnectTimer !== undefined) return;
+    const delay = Math.min(reconnectBaseMs * 2 ** reconnectAttempt, reconnectMaxMs);
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = undefined;
+      if (disposed || subscriptions.size === 0) return;
+      connect();
+      for (const subscription of subscriptions.values()) {
+        subscription.id = nextId++;
+        sendOpen(subscription);
+      }
+    }, delay);
+  };
+
+  const connect = (): void => {
+    if (connecting || transport) return;
+    connecting = true;
+    const attempt = ++connection;
+    const current = (): boolean => attempt === connection;
+    const events: ConversationsTransportEvents = {
+      open: () => {
+        if (!current()) return;
+        ready = true;
+        reconnectAttempt = 0;
+        flush();
+      },
+      close: () => {
+        if (current()) disconnect(undefined);
+      },
+      message: (data) => {
+        if (current()) receive(data);
+      },
+    };
+    // `connect` may throw synchronously as well as reject; both mean this attempt failed.
+    void Promise.resolve()
+      .then(() => options.connect(events))
+      .then(
+        (opened) => {
+          if (!current()) return opened.close();
+          connecting = false;
+          transport = opened;
+          flush();
+        },
+        () => {
+          if (current()) disconnect(undefined);
+        },
+      );
+  };
+
+  const receive = (data: string | Uint8Array): void => {
+    const frame = decodeConversationsResponse(data);
+    if (!frame) return disconnect("protocol_error");
+    if (frame.op === "end") {
+      options.onEnd?.(frame.reason);
+      return disconnect(FINAL_END_REASONS.has(frame.reason) ? frame.reason : undefined);
+    }
+    const subscription = bySubscriptionId(frame.id);
+    if (!subscription) return;
+    if (frame.op === "opened") {
+      setState(subscription, {
+        status: "open",
+        conversationId: frame.conversationId,
+        entries: frame.entries,
+      });
+    } else if (frame.op === "entries") {
+      if (subscription.state.status !== "open") return;
+      const seen = new Set(subscription.state.entries.map(({ id }) => id));
+      const fresh = frame.entries.filter(({ id }) => !seen.has(id));
+      if (fresh.length === 0) return;
+      setState(subscription, {
+        ...subscription.state,
+        entries: [...subscription.state.entries, ...fresh],
+      });
+    } else if (frame.op === "unavailable") {
+      setState(subscription, { status: "unavailable", reason: frame.reason });
+    } else {
+      setState(subscription, { status: "error", code: frame.code });
+    }
+  };
+
+  return {
+    watch(reference, listener) {
+      const key = conversationKey(reference);
+      let subscription = subscriptions.get(key);
+      if (subscription?.state.status === "closed") subscription = undefined;
+      if (!subscription) {
+        subscription = {
+          id: nextId++,
+          reference: { ...reference },
+          state: { status: "loading" },
+          listeners: new Set(),
+        };
+        subscriptions.set(key, subscription);
+        // While a reconnect is scheduled, the timer reopens every subscription, including this one.
+        if (reconnectTimer === undefined) {
+          connect();
+          sendOpen(subscription);
+        }
+      }
+      subscription.listeners.add(listener);
+      listener(subscription.state);
+      const joined = subscription;
+      return () => {
+        joined.listeners.delete(listener);
+        if (joined.listeners.size > 0 || subscriptions.get(key) !== joined) return;
+        subscriptions.delete(key);
+        if (joined.state.status !== "closed" && (transport || connecting)) {
+          sendFrame({ id: joined.id, op: "close" });
+        }
+      };
+    },
+    getState: (reference) =>
+      subscriptions.get(conversationKey(reference))?.state ?? { status: "loading" },
+    dispose: () => {
+      disposed = true;
+      disconnect(undefined);
+    },
+  };
+}

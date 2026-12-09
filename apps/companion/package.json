@@ -27,6 +27,7 @@
     "@sigo/bots": "workspace:*",
     "@sigo/cloud-environments": "workspace:*",
     "@sigo/connectors": "workspace:*",
+    "@sigo/conversations": "workspace:*",
     "@sigo/environment": "workspace:*",
     "@sigo/files": "workspace:*",
     "@sigo/layout": "workspace:*",

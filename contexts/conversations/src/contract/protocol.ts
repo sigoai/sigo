@@ -1,0 +1,141 @@
+import { terminalReferenceSchema } from "@sigo/terminals/contract";
+import { z } from "zod";
+
+import { conversationUnavailableReasonSchema } from "./availability.ts";
+import { conversationEntrySchema } from "./entry.ts";
+
+// Chat channel wire contract (ADR-0012, SIGO-490). One message = one UTF-8 JSON object
+// (message-framed Relay stream tunnel, like the Files channel). Validated with Zod at both ends.
+
+export const CONVERSATIONS_CHANNEL_PATH: string = "/api/conversations/channel";
+export const CONVERSATIONS_CHANNEL_PROTOCOL: string = "sigo.conversations.v1";
+export const CONVERSATIONS_CHANNEL_CONTENT_TYPE: string = "application/vnd.sigo.conversations";
+/** Max size of one channel message (1 MiB, aligned with the Relay stream tunnel default). */
+export const MAX_CONVERSATIONS_MESSAGE_BYTES: number = 1024 * 1024;
+/** Entries returned when a conversation is opened. */
+export const CONVERSATIONS_OPEN_LATEST_COUNT: number = 50;
+/** Max simultaneously open conversations per channel. */
+export const CONVERSATIONS_MAX_SUBSCRIPTIONS: number = 8;
+
+const requestIdSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+
+export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"open">;
+      reference: typeof terminalReferenceSchema;
+    }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"close"> }>,
+  ]
+> = z.discriminatedUnion("op", [
+  z.object({ id: requestIdSchema, op: z.literal("open"), reference: terminalReferenceSchema }),
+  /** Stops the subscription that `id` opened. */
+  z.object({ id: requestIdSchema, op: z.literal("close") }),
+]);
+export type ConversationsRequest = z.infer<typeof conversationsRequestSchema>;
+
+export const conversationsErrorCodeSchema: z.ZodEnum<{
+  invalid_request: "invalid_request";
+  terminal_not_found: "terminal_not_found";
+  limit_exceeded: "limit_exceeded";
+  internal_error: "internal_error";
+}> = z.enum(["invalid_request", "terminal_not_found", "limit_exceeded", "internal_error"]);
+export type ConversationsErrorCode = z.infer<typeof conversationsErrorCodeSchema>;
+
+export const conversationsEndReasonSchema: z.ZodEnum<{
+  protocol_error: "protocol_error";
+  access_revoked: "access_revoked";
+  session_ended: "session_ended";
+  core_changed: "core_changed";
+  shutdown: "shutdown";
+}> = z.enum(["protocol_error", "access_revoked", "session_ended", "core_changed", "shutdown"]);
+export type ConversationsEndReason = z.infer<typeof conversationsEndReasonSchema>;
+
+export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"opened">;
+      conversationId: z.ZodString;
+      entries: z.ZodArray<typeof conversationEntrySchema>;
+    }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"entries">;
+      entries: z.ZodArray<typeof conversationEntrySchema>;
+    }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"unavailable">;
+      reason: typeof conversationUnavailableReasonSchema;
+    }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"error">;
+      code: typeof conversationsErrorCodeSchema;
+    }>,
+    z.ZodObject<{
+      id: z.ZodLiteral<0>;
+      op: z.ZodLiteral<"end">;
+      reason: typeof conversationsEndReasonSchema;
+    }>,
+  ]
+> = z.discriminatedUnion("op", [
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("opened"),
+    conversationId: z.string().min(1).max(256),
+    entries: z.array(conversationEntrySchema),
+  }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("entries"),
+    entries: z.array(conversationEntrySchema),
+  }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("unavailable"),
+    reason: conversationUnavailableReasonSchema,
+  }),
+  z.object({ id: requestIdSchema, op: z.literal("error"), code: conversationsErrorCodeSchema }),
+  z.object({ id: z.literal(0), op: z.literal("end"), reason: conversationsEndReasonSchema }),
+]);
+export type ConversationsResponse = z.infer<typeof conversationsResponseSchema>;
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
+/** The limit is in UTF-8 bytes as the message travels; one UTF-16 unit encodes to at most 3 bytes. */
+function oversized(data: string | Uint8Array): boolean {
+  if (typeof data !== "string") return data.byteLength > MAX_CONVERSATIONS_MESSAGE_BYTES;
+  if (data.length * 3 <= MAX_CONVERSATIONS_MESSAGE_BYTES) return false;
+  return encoder.encode(data).byteLength > MAX_CONVERSATIONS_MESSAGE_BYTES;
+}
+
+/** Parses one message against `schema`; undefined for anything invalid or oversized (fail closed). */
+function decodeMessage<T>(schema: z.ZodType<T>, data: string | Uint8Array): T | undefined {
+  if (oversized(data)) return undefined;
+  const text = typeof data === "string" ? data : decoder.decode(data);
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // Not JSON: treated like any other invalid message.
+    return undefined;
+  }
+  const parsed = schema.safeParse(json);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export function decodeConversationsRequest(
+  data: string | Uint8Array,
+): ConversationsRequest | undefined {
+  return decodeMessage(conversationsRequestSchema, data);
+}
+
+export function decodeConversationsResponse(
+  data: string | Uint8Array,
+): ConversationsResponse | undefined {
+  return decodeMessage(conversationsResponseSchema, data);
+}

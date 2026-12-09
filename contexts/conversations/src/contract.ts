@@ -1,0 +1,24 @@
+export { CLAUDE_CODE_APP } from "./contract/agents.ts";
+export { conversationEntrySchema, type ConversationEntry } from "./contract/entry.ts";
+export {
+  conversationUnavailableReasonSchema,
+  type ConversationUnavailableReason,
+} from "./contract/availability.ts";
+export {
+  CONVERSATIONS_CHANNEL_CONTENT_TYPE,
+  CONVERSATIONS_CHANNEL_PATH,
+  CONVERSATIONS_CHANNEL_PROTOCOL,
+  CONVERSATIONS_MAX_SUBSCRIPTIONS,
+  CONVERSATIONS_OPEN_LATEST_COUNT,
+  conversationsEndReasonSchema,
+  conversationsErrorCodeSchema,
+  conversationsRequestSchema,
+  conversationsResponseSchema,
+  decodeConversationsRequest,
+  decodeConversationsResponse,
+  MAX_CONVERSATIONS_MESSAGE_BYTES,
+  type ConversationsEndReason,
+  type ConversationsErrorCode,
+  type ConversationsRequest,
+  type ConversationsResponse,
+} from "./contract/protocol.ts";

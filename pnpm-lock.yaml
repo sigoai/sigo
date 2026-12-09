@@ -94,6 +94,9 @@ importers:
       '@sigo/connectors':
         specifier: workspace:*
         version: link:../../contexts/connectors
+      '@sigo/conversations':
+        specifier: workspace:*
+        version: link:../../contexts/conversations
       '@sigo/environment':
         specifier: workspace:*
         version: link:../../contexts/environment
@@ -158,6 +161,9 @@ importers:
       '@sigo/companion':
         specifier: workspace:*
         version: link:../companion
+      '@sigo/conversations':
+        specifier: workspace:*
+        version: link:../../contexts/conversations
       '@sigo/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
@@ -587,6 +593,9 @@ importers:
       '@sigo/connectors':
         specifier: workspace:*
         version: link:../../contexts/connectors
+      '@sigo/conversations':
+        specifier: workspace:*
+        version: link:../../contexts/conversations
       '@sigo/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
@@ -961,6 +970,28 @@ importers:
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
+      react:
+        specifier: '>=19'
+        version: 19.3.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.3.0
+
+  contexts/conversations:
+    dependencies:
+      '@sigo/state':
+        specifier: workspace:*
+        version: link:../../packages/state
+      '@sigo/terminals':
+        specifier: workspace:*
+        version: link:../terminals
       react:
         specifier: '>=19'
         version: 19.3.0
