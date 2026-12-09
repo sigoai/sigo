@@ -67,6 +67,9 @@ function sameScope(left: AccessScopeCleanup, right: AccessScopeCleanup): boolean
 
 const noop = (): void => undefined;
 
+/** Thrown from the coordinator's open hook when a newer close superseded the authorization. */
+const superseded = new Error("A newer close superseded this authorization.");
+
 interface CloseRecord {
   /** Increments on every close of the scope, so an authorization can detect a close that raced it. */
   sequence: number;
@@ -139,8 +142,9 @@ export function createAccessFenceLifecycle(
     const pending = pendingClose(scope);
     if (pending) void clear(pending.scope, pending.reason);
     const open = () => {
-      // A close that landed while this authorization waited owns the marker now.
-      if (sequence(scope) !== started) return;
+      // A close that landed while this authorization waited owns the marker now. Throwing keeps
+      // the coordinator's closed entry, so the scope never becomes readable in memory.
+      if (sequence(scope) !== started) throw superseded;
       const record = closes.get(fenceKey(scope));
       if (record) record.closed = false;
       try {
@@ -149,12 +153,14 @@ export function createAccessFenceLifecycle(
         // The port must not throw; a stale marker only replays an idempotent cleanup.
       }
     };
-    await (scope.kind === "service"
-      ? coordinator.authorizeService(scope.origin, open)
-      : coordinator.authorizeEnvironment(scope, open));
-    if (sequence(scope) === started) return;
-    // The coordinator reopened the scope although it was closed again meanwhile; close it again.
-    await clear(scope, closes.get(fenceKey(scope))?.reason);
+    try {
+      await (scope.kind === "service"
+        ? coordinator.authorizeService(scope.origin, open)
+        : coordinator.authorizeEnvironment(scope, open));
+    } catch (error) {
+      // The newer close won; the scope stays closed until an authorization started after it.
+      if (error !== superseded) throw error;
+    }
   }
 
   function onExternalChange(scope: AccessScopeCleanup, state: AccessFenceState): void {

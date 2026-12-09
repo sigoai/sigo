@@ -235,11 +235,60 @@ describe("createAccessFenceLifecycle", () => {
     expect(fences.list()).toEqual([{ scope: service }]);
     expect(coordinator.isClosed(environment)).toBe(true);
     expect(coordinator.lease(environment).signal.aborted).toBe(true);
-    await vi.waitFor(() => expect(erase).toHaveBeenCalledTimes(3));
+    // The scope never reopened, so the erase that was in flight covers the second close.
+    expect(erase).toHaveBeenCalledTimes(2);
 
     await lifecycle.authorizeService(origin);
     expect(fences.list()).toEqual([]);
     expect(coordinator.isClosed(environment)).toBe(false);
+  });
+
+  it("opens a scope when a second authorize follows a close that superseded the first", async () => {
+    const pendingErase = Promise.withResolvers<undefined>();
+    const erase = vi
+      .fn<(scope: AccessScopeCleanup) => Promise<void>>()
+      .mockReturnValueOnce(pendingErase.promise)
+      .mockResolvedValue(undefined);
+    const { fences, coordinator, lifecycle } = setup(erase);
+    void lifecycle.closeService(origin);
+
+    const first = lifecycle.authorizeService(origin);
+    void lifecycle.closeService(origin);
+    const second = lifecycle.authorizeService(origin);
+    pendingErase.resolve(undefined);
+
+    await expect(first).resolves.toBeUndefined();
+    await expect(second).resolves.toBeUndefined();
+    expect(fences.list()).toEqual([]);
+    expect(coordinator.isClosed(environment)).toBe(false);
+    expect(coordinator.lease(environment).signal.aborted).toBe(false);
+  });
+
+  it("never opens a scope whose authorize a close superseded", async () => {
+    const pendingErase = Promise.withResolvers<undefined>();
+    const erase = vi
+      .fn<(scope: AccessScopeCleanup) => Promise<void>>()
+      .mockReturnValueOnce(pendingErase.promise)
+      .mockResolvedValue(undefined);
+    const { fences, coordinator, lifecycle } = setup(erase);
+    const seen: boolean[] = [];
+    const authorizeService = coordinator.authorizeService;
+    vi.spyOn(coordinator, "authorizeService").mockImplementation((value, beforeOpen) => {
+      const settled = () => void seen.push(coordinator.isClosed(environment));
+      const pending = authorizeService(value, beforeOpen);
+      pending.then(settled, settled);
+      return pending;
+    });
+    void lifecycle.closeService(origin);
+
+    const authorized = lifecycle.authorizeService(origin);
+    void lifecycle.closeService(origin);
+    pendingErase.resolve(undefined);
+
+    await expect(authorized).resolves.toBeUndefined();
+    expect(seen).toEqual([true]);
+    expect(coordinator.isClosed(environment)).toBe(true);
+    expect(fences.list()).toEqual([{ scope: service }]);
   });
 
   it("ignores an external open for a scope this lifecycle does not know is closed", async () => {
