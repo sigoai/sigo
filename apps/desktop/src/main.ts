@@ -46,7 +46,7 @@ import {
   TerminalRecords,
   terminalRecordsChannels,
 } from "./terminal-records.ts";
-import { SigoTray, trayStatus } from "./tray.ts";
+import { SigoTray, trayStatus, trayUpdateAction } from "./tray.ts";
 import { DesktopUpdates, resolveStartupCheckDelayMs, updateChannels } from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
@@ -639,8 +639,19 @@ async function start() {
       window?.view.webContents.send(updateChannels.changed, snapshot);
     },
   });
+  function syncTrayUpdate() {
+    tray?.setUpdateAction(
+      trayUpdateAction(updates.state(), {
+        install: () => void updates.install(),
+        openDownloadPage: () => void updates.openDownloadPage(),
+      }),
+    );
+  }
   const shortcutMenu = createDesktopShortcutMenu({ updateItem: updates.menuItem() });
-  syncUpdateMenu = () => shortcutMenu.setUpdateItem(updates.menuItem());
+  syncUpdateMenu = () => {
+    shortcutMenu.setUpdateItem(updates.menuItem());
+    syncTrayUpdate();
+  };
   const stopStartupUpdateCheck = updates.scheduleStartupCheck(
     resolveStartupCheckDelayMs(app.isPackaged, process.env),
   );
@@ -766,6 +777,7 @@ async function start() {
       quit: () => app.quit(),
     },
   );
+  syncTrayUpdate();
   void refreshTray();
   app.once("will-quit", () => {
     stopPresence();

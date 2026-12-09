@@ -442,12 +442,18 @@
   position: relative;
   display: grid;
   grid-template-columns: var(--shell-left) minmax(0, 1fr) var(--shell-right);
-  grid-template-rows: 38px minmax(0, 1fr);
+  grid-template-rows: 38px auto minmax(0, 1fr);
   grid-template-areas:
     "sidebar tabs files"
+    "sidebar banner files"
     "sidebar panes files";
   height: 100dvh;
   background: var(--surface-ground);
+}
+.workbench-update-banner {
+  grid-area: banner;
+  z-index: 3;
+  min-width: 0;
 }
 .workbench-shell[data-shell-dragging="true"] {
   cursor: col-resize;
@@ -461,7 +467,7 @@
   grid-column: panes-start / panes-end;
   grid-row: tabs-start / panes-end;
   grid-template-rows: subgrid;
-  grid-template-areas: "tabs" "panes";
+  grid-template-areas: "tabs" "banner" "panes";
   min-height: 0;
   min-width: 0;
 }
@@ -472,7 +478,7 @@
   grid-column: 1 / -1;
   grid-row: 1 / -1;
   grid-template-rows: subgrid;
-  grid-template-areas: "tabs" "panes";
+  grid-template-areas: "tabs" "banner" "panes";
   min-height: 0;
   min-width: 0;
 }
@@ -500,6 +506,11 @@
   grid-row: 1 / -1;
   min-height: 0;
   min-width: 0;
+}
+/* When a required update banner is active, keep full-canvas Bot and Spaces views strictly below the banner row. */
+.workbench-shell[data-update-banner="true"] [data-slot="bot-chat-shell"],
+.workbench-shell[data-update-banner="true"] .spaces-view {
+  grid-row: panes-start / panes-end;
 }
 [data-slot="bot-chat-shell"] main {
   max-width: none;
@@ -708,10 +719,11 @@
 @media (max-width: 720px) {
   .workbench-shell {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 38px minmax(0, 1fr);
+    grid-template-rows: auto 38px auto minmax(0, 1fr);
     grid-template-areas:
       "sidebar"
       "tabs"
+      "banner"
       "panes";
   }
   .workbench-sidebar {
@@ -758,9 +770,10 @@
   }
   .workbench-shell[data-sidebar="collapsed"] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 38px minmax(0, 1fr);
+    grid-template-rows: 38px auto minmax(0, 1fr);
     grid-template-areas:
       "tabs"
+      "banner"
       "panes";
   }
   .workbench-shell[data-sidebar="collapsed"] .workbench-sidebar {
@@ -1172,18 +1185,20 @@
 @media (max-width: 720px) {
   .workbench-shell[data-files="open"] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 38px minmax(0, 1fr) 40dvh;
+    grid-template-rows: auto 38px auto minmax(0, 1fr) 40dvh;
     grid-template-areas:
       "sidebar"
       "tabs"
+      "banner"
       "panes"
       "files";
   }
   .workbench-shell[data-sidebar="collapsed"][data-files="open"] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 38px minmax(0, 1fr) 40dvh;
+    grid-template-rows: 38px auto minmax(0, 1fr) 40dvh;
     grid-template-areas:
       "tabs"
+      "banner"
       "panes"
       "files";
   }

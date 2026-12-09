@@ -8,6 +8,45 @@ import {
 import { Menu, nativeImage, Tray, type NativeImage } from "electron";
 
 import type { DesktopAccountState } from "./account.ts";
+import type { DesktopUpdateSnapshot } from "./updates.ts";
+
+/** Dynamic update menu entry rendered directly below "Open Sigo" when an update is actionable. */
+export interface TrayUpdateAction {
+  readonly label: string;
+  readonly click: () => void;
+}
+
+export interface TrayUpdateHandlers {
+  install(): void;
+  openDownloadPage(): void;
+}
+
+/**
+ * Derives the optional tray update action from the latest Desktop update snapshot.
+ * Non-actionable statuses return undefined so the tray menu stays compact in daily use.
+ */
+export function trayUpdateAction(
+  snapshot: DesktopUpdateSnapshot,
+  handlers: TrayUpdateHandlers,
+): TrayUpdateAction | undefined {
+  if (snapshot.status === "downloaded") {
+    return {
+      label: snapshot.targetVersion
+        ? `Restart to Update (v${snapshot.targetVersion})`
+        : "Restart to Update",
+      click: () => handlers.install(),
+    };
+  }
+  if (snapshot.status === "available_manual") {
+    return {
+      label: snapshot.targetVersion
+        ? `Download Update (v${snapshot.targetVersion})`
+        : "Download Update",
+      click: () => handlers.openDownloadPage(),
+    };
+  }
+  return undefined;
+}
 
 /**
  * Companion status shown on the first tray row. `online` means Companion is running and this
@@ -109,6 +148,7 @@ export class SigoTray {
   readonly #actions: { open: () => void; quit: () => void };
   #status: TrayStatus;
   #label: string;
+  #updateAction: TrayUpdateAction | undefined;
 
   constructor(status: TrayStatus, actions: { open: () => void; quit: () => void }) {
     this.#tray = new Tray(trayIcon());
@@ -133,12 +173,28 @@ export class SigoTray {
     this.#render();
   }
 
+  /** Updates the optional actionable update entry without requiring a tray status label change. */
+  setUpdateAction(action: TrayUpdateAction | undefined): void {
+    const previousLabel = this.#updateAction?.label;
+    this.#updateAction = action;
+    if (previousLabel === action?.label) return;
+    this.#render();
+  }
+
   #render() {
     this.#tray.setToolTip(`Sigo · ${this.#label}`);
     this.#tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: this.#label, enabled: false },
         { label: "Open Sigo", click: () => this.#actions.open() },
+        ...(this.#updateAction
+          ? [
+              {
+                label: this.#updateAction.label,
+                click: () => this.#updateAction?.click(),
+              },
+            ]
+          : []),
         { type: "separator" },
         { label: "Quit Sigo", click: () => this.#actions.quit() },
       ]),
