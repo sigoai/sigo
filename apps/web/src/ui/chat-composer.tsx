@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, File, Folder, ImagePlus, Plus } from "lucide-react";
+import { ArrowUp, AtSign, ImagePlus, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
@@ -9,27 +9,20 @@ import {
   type AttachChatImage,
 } from "./chat-composer-images.tsx";
 import {
+  CommandPicker,
+  FilePicker,
+  useCommandMenu,
+  type ChatFileMatch,
+  type ListChatCommands,
+  type SearchChatFiles,
+} from "./chat-composer-pickers.tsx";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "./dropdown-menu.tsx";
 import { cn } from "./lib/utils.ts";
-
-/**
- * A file or folder the `@` picker offers: `mention` is the text inserted after `@` (a folder's ends in `/`), `matches`
- * mark the typed part of `name`.
- */
-interface ChatFileMatch {
-  mention: string;
-  folder?: true | undefined;
-  name: string;
-  dir: string;
-  matches?: readonly (readonly [number, number])[] | undefined;
-}
-
-/** Files matching what follows `@`, best first; an empty query or one ending in `/` lists that folder. */
-type SearchChatFiles = (query: string, signal: AbortSignal) => Promise<readonly ChatFileMatch[]>;
 
 // `@` at the start or after a space, then the typed part up to the caret.
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
@@ -46,19 +39,32 @@ function pastedLabel(id: number, text: string): string {
   return `[Pasted text #${id} ${lines > 1 ? `+${lines} lines` : `${text.length} chars`}]`;
 }
 
+/** What the composer can do beyond typing; each part is left out when its callback is missing. */
+interface ChatComposerOptions {
+  /** Files for the `@` picker; without it, `@` is plain text. */
+  searchFiles?: SearchChatFiles | undefined;
+  /** Uploads an image pasted, dropped or picked into the composer; without it, images are not taken. */
+  attachImage?: AttachChatImage | undefined;
+  /** The agent's commands for the `/` menu; without it, `/` is plain text. */
+  listCommands?: ListChatCommands | undefined;
+}
+
 /**
  * Two rows (decision 0097): images and the draft on top, a toolbar with `+`, status and Send below. `@` opens a file
- * picker above the box (decision 0090); the chosen file goes in as `@path` text, which is what the agent reads.
- * Pasted, dropped or picked images upload at once; Send waits for them, then puts their paths before the text.
+ * picker above the box (decision 0090); the chosen file goes in as `@path` text, which is what the agent reads. `/` at
+ * the start opens the agent's commands, as in Claude Code's own input; one that opens a dialog switches to the
+ * terminal through `onTerminal`. Pasted, dropped or picked images upload at once; Send waits for them, then puts their
+ * paths before the text.
  */
 function ChatComposer({
   onSend,
+  onTerminal,
   searchFiles,
   attachImage,
-}: {
+  listCommands,
+}: ChatComposerOptions & {
   onSend: (text: string) => void | Promise<boolean>;
-  searchFiles?: SearchChatFiles | undefined;
-  attachImage?: AttachChatImage | undefined;
+  onTerminal?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState("");
   const [caret, setCaret] = useState(0);
@@ -83,7 +89,11 @@ function ChatComposer({
   const searched = found && found.query !== "" && !found.query.endsWith("/");
   const current = query === found?.query || (searched && query?.startsWith(found.query));
   const files = found && current ? found.files : [];
-  const open = files.length > 0;
+  const commandMenu = useCommandMenu(listCommands, draft, caret);
+  const commands = commandMenu.matches;
+  const menu = commands.length > 0 ? "commands" : files.length > 0 ? "files" : undefined;
+  const rows = menu === "commands" ? commands.length : files.length;
+  const active = Math.min(selected, rows - 1);
 
   const search = useEffectEvent((text: string, signal: AbortSignal) => searchFiles?.(text, signal));
   useEffect(() => {
@@ -122,6 +132,14 @@ function ChatComposer({
     setFound(undefined);
   }
 
+  function deliver(text: string) {
+    if (!text) return;
+    // A message that did not go out is not lost: it comes back for the user to send again or edit.
+    void onSend(text)?.then((sent) => {
+      if (!sent) setDraft((current) => current || text);
+    });
+  }
+
   function send() {
     const typed = draft
       .trim()
@@ -130,16 +148,33 @@ function ChatComposer({
     pastes.current.clear();
     setDraft("");
     setCaret(0);
-    const deliver = (text: string) => {
-      if (!text) return;
-      // A message that did not go out is not lost: it comes back for the user to send again or edit.
-      void onSend(text)?.then((sent) => {
-        if (!sent) setDraft((current) => current || text);
-      });
-    };
     if (images.images.length === 0) return deliver(typed);
     // Images still uploading hold the message back until they finish; their paths go before the text.
     void images.settle().then((paths) => deliver([...paths, typed].filter(Boolean).join(" ")));
+  }
+
+  /** Enter on a command runs it at once, like Claude Code; one that opens a dialog brings the terminal up for it. */
+  function runCommand(name: string, terminal: boolean) {
+    setDraft("");
+    setCaret(0);
+    deliver(`/${name}`);
+    if (terminal) onTerminal?.();
+  }
+
+  /** Tab completes the command, so arguments can follow. */
+  function completeCommand(name: string) {
+    const completed = `/${name} `;
+    setDraft(completed + draft.slice(caret));
+    setCaret(completed.length);
+    nextCaret.current = completed.length;
+  }
+
+  function pick(row: number, how: "run" | "complete") {
+    const command = menu === "commands" ? commands[row] : undefined;
+    if (command && how === "run") return runCommand(command.name, command.terminal === true);
+    if (command) return completeCommand(command.name);
+    const file = files[row];
+    if (file) insert(file);
   }
 
   /** `+` > Reference a file: an `@` at the caret, ready for the picker. */
@@ -153,23 +188,23 @@ function ChatComposer({
 
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing) return;
-    if (open) {
+    if (menu) {
       const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
       if (step) {
         event.preventDefault();
-        setSelected((selected + step + files.length) % files.length);
+        setSelected((active + step + rows) % rows);
         return;
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
         event.preventDefault();
-        const file = files[selected];
-        if (file) insert(file);
+        pick(active, event.key === "Tab" ? "complete" : "run");
         return;
       }
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        setDismissed(start);
+        if (menu === "commands") commandMenu.close();
+        else setDismissed(start);
         return;
       }
     }
@@ -196,12 +231,20 @@ function ChatComposer({
       }}
       className="relative mx-3 mt-2.5 mb-3 box-border flex flex-col gap-2 rounded-card bg-surface-popover px-2 pt-3 pb-2 shadow-rest ring-[0.5px] ring-line-hair"
     >
-      {open && (
+      {menu === "commands" && (
+        <CommandPicker
+          id={listId}
+          commands={commands}
+          selected={active}
+          onPick={(command) => runCommand(command.name, command.terminal === true)}
+        />
+      )}
+      {menu === "files" && (
         <FilePicker
           id={listId}
           query={query ?? ""}
           files={files}
-          selected={selected}
+          selected={active}
           onPick={insert}
         />
       )}
@@ -215,6 +258,8 @@ function ChatComposer({
           onChange={(event) => {
             setDraft(event.target.value);
             setCaret(event.target.selectionStart);
+            setSelected(0);
+            if (!event.target.value.startsWith("/")) commandMenu.reset();
           }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onPaste={(event) => {
@@ -235,9 +280,9 @@ function ChatComposer({
             nextCaret.current = selectionStart + label.length;
           }}
           onKeyDown={onKeyDown}
-          aria-autocomplete={searchFiles ? "list" : undefined}
-          aria-controls={open ? listId : undefined}
-          aria-activedescendant={open ? `${listId}-${selected}` : undefined}
+          aria-autocomplete={searchFiles || listCommands ? "list" : undefined}
+          aria-controls={menu ? listId : undefined}
+          aria-activedescendant={menu ? `${listId}-${active}` : undefined}
           placeholder="Message claude; sending takes control"
           className="field-sizing-content max-h-40 min-h-5 flex-1 resize-none border-0 bg-transparent p-0 text-body leading-5 text-fg outline-none placeholder:text-fg-subtle"
         />
@@ -314,90 +359,5 @@ function ChatComposer({
   );
 }
 
-/** The `@` picker above the composer: icon, name with the typed part emphasised, its folder on the right. */
-function FilePicker({
-  id,
-  query,
-  files,
-  selected,
-  onPick,
-}: {
-  id: string;
-  query: string;
-  files: readonly ChatFileMatch[];
-  selected: number;
-  onPick: (file: ChatFileMatch) => void;
-}) {
-  return (
-    <div className="absolute bottom-full left-1 z-10 mb-0.5 box-border w-95 max-w-full rounded-card bg-surface-popover p-1 shadow-overlay ring-[0.5px] ring-line-hair">
-      <div
-        role="listbox"
-        id={id}
-        aria-label={query ? `Files matching ${query}` : "Files"}
-        className="flex flex-col"
-      >
-        {files.map((file, index) => (
-          <div
-            key={file.mention}
-            id={`${id}-${index}`}
-            role="option"
-            tabIndex={-1}
-            aria-selected={index === selected}
-            // Mouse down keeps focus in the draft, so typing goes on after the pick.
-            onMouseDown={(event) => {
-              event.preventDefault();
-              onPick(file);
-            }}
-            className={cn(
-              "flex h-8 cursor-pointer items-center gap-2 rounded-row px-2",
-              index === selected && "bg-fill-selected",
-            )}
-          >
-            {file.folder ? (
-              <Folder
-                aria-hidden="true"
-                className="size-3.25 flex-none text-fg-muted"
-                strokeWidth={1.4}
-              />
-            ) : (
-              <File
-                aria-hidden="true"
-                className="size-3.25 flex-none text-fg-muted"
-                strokeWidth={1.4}
-              />
-            )}
-            <span className="max-w-3/5 flex-none truncate font-mono text-body-sm text-fg-muted">
-              <MatchedName name={file.name} matches={file.matches} />
-            </span>
-            <span className="min-w-0 flex-1 truncate text-right text-caption text-fg-subtle">
-              {file.dir}
-            </span>
-          </div>
-        ))}
-      </div>
-      <div className="mt-1 flex h-6 items-center px-2 text-caption text-fg-subtle shadow-[inset_0_1px_0_var(--line-hair)]">
-        ↑↓ Select · ⏎ Insert · esc Close
-      </div>
-    </div>
-  );
-}
-
-function MatchedName({ name, matches }: Pick<ChatFileMatch, "name" | "matches">) {
-  const parts: React.ReactNode[] = [];
-  let at = 0;
-  for (const [from, to] of matches ?? []) {
-    if (from < at || to > name.length) continue;
-    if (from > at) parts.push(name.slice(at, from));
-    parts.push(
-      <span key={from} className="font-medium text-fg">
-        {name.slice(from, to)}
-      </span>,
-    );
-    at = to;
-  }
-  parts.push(name.slice(at));
-  return <>{parts}</>;
-}
-
 export { ChatComposer };
-export type { ChatFileMatch, SearchChatFiles };
+export type { ChatComposerOptions };

@@ -1,6 +1,7 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import {
   CLAUDE_CODE_APP,
+  type ConversationCommand,
   type ConversationImageFailure,
   type ConversationSendFailure,
 } from "@sigo/conversations/contract";
@@ -28,6 +29,8 @@ export interface PaneChat {
   readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
   /** Saves an image pasted into the composer next to the terminal; resolves with its quoted path. */
   readonly uploadImage: ChatImageUpload;
+  /** The agent's slash commands for the composer's `/` menu. */
+  readonly commands: () => Promise<readonly ConversationCommand[]>;
 }
 
 export type ChatImageUpload = (
@@ -67,5 +70,6 @@ export function usePaneChat(
     send: (text) => conversations?.send(reference, text) ?? Promise.resolve("not_open"),
     uploadImage: (image, signal) =>
       conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
+    commands: () => conversations?.commands(reference) ?? Promise.resolve([]),
   };
 }

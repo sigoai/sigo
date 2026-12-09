@@ -81,6 +81,24 @@ const conversationImageCancelSchema: z.ZodObject<{
   seq: z.ZodNumber;
 }> = z.object({ id: requestIdSchema, op: z.literal("image_cancel"), seq: requestIdSchema });
 
+/** Commands a `/` in the composer can offer; the rest are left out. */
+export const CONVERSATIONS_MAX_COMMANDS: number = 400;
+
+/**
+ * A slash command the agent takes: built in, or one of the user's own commands or skills. `terminal` marks one that
+ * opens a dialog in the terminal, which Chat cannot show.
+ */
+export const conversationCommandSchema: z.ZodObject<{
+  name: z.ZodString;
+  description: z.ZodString;
+  terminal: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z.object({
+  name: z.string().regex(/^\w[\w:.-]{0,127}$/),
+  description: z.string().max(300),
+  terminal: z.literal(true).optional(),
+});
+export type ConversationCommand = z.infer<typeof conversationCommandSchema>;
+
 export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{
@@ -97,6 +115,7 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
     }>,
     typeof conversationImageSliceSchema,
     typeof conversationImageCancelSchema,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"commands">; seq: z.ZodNumber }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({ id: requestIdSchema, op: z.literal("open"), reference: terminalReferenceSchema }),
@@ -111,6 +130,8 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   }),
   conversationImageSliceSchema,
   conversationImageCancelSchema,
+  /** The slash commands the agent of the subscription `id` takes, for the composer's `/` menu. */
+  z.object({ id: requestIdSchema, op: z.literal("commands"), seq: requestIdSchema }),
 ]);
 export type ConversationsRequest = z.infer<typeof conversationsRequestSchema>;
 
@@ -205,6 +226,12 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       seq: z.ZodNumber;
       reason: typeof conversationImageFailureSchema;
     }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"commands">;
+      seq: z.ZodNumber;
+      commands: z.ZodArray<typeof conversationCommandSchema>;
+    }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({
@@ -246,6 +273,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("image_failed"),
     seq: requestIdSchema,
     reason: conversationImageFailureSchema,
+  }),
+  /** Built-in commands first, then the user's own; empty when the subscription is not open on a Claude terminal. */
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("commands"),
+    seq: requestIdSchema,
+    commands: z.array(conversationCommandSchema).max(CONVERSATIONS_MAX_COMMANDS),
   }),
 ]);
 export type ConversationsResponse = z.infer<typeof conversationsResponseSchema>;

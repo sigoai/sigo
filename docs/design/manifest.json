@@ -1040,7 +1040,13 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "status": "implemented",
-      "deviations": [],
+      "deviations": [
+        {
+          "what": "A `/` at the start opens the agent's commands above the box, and long pastes collapse to `[Pasted text #n]` (decision 0099); the board does not draw the `/` menu yet",
+          "why": "The composer types into Claude Code, so it takes Claude Code's input habits; drawn in code first, from the `@` picker's parts",
+          "ticket": "SIGO-491"
+        }
+      ],
       "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
     },
     {
@@ -1104,7 +1110,13 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "status": "implemented",
-      "deviations": [],
+      "deviations": [
+        {
+          "what": "A `/` at the start opens the agent's commands above the box, and long pastes collapse to `[Pasted text #n]` (decision 0099); the board does not draw the `/` menu yet",
+          "why": "The composer types into Claude Code, so it takes Claude Code's input habits; drawn in code first, from the `@` picker's parts",
+          "ticket": "SIGO-491"
+        }
+      ],
       "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
     },
     {

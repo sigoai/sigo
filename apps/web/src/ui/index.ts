@@ -255,7 +255,13 @@ export {
 export { NumberField, SuffixDivider } from "./number-field.tsx";
 export { ChatThread } from "./chat-thread.tsx";
 export type { AttachChatImage } from "./chat-composer-images.tsx";
-export type { ChatFileMatch, SearchChatFiles } from "./chat-composer.tsx";
+export type {
+  ChatCommand,
+  ChatFileMatch,
+  ListChatCommands,
+  SearchChatFiles,
+} from "./chat-composer-pickers.tsx";
+export type { ChatComposerOptions } from "./chat-composer.tsx";
 export type {
   ChatActivity,
   ChatEntry,

@@ -294,4 +294,5 @@ export const GALLERY_CHAT_TOOL_ENTRIES = {
 export const GALLERY_CHAT_COMPOSER = {
   searchFiles: async () => [],
   attachImage: async () => undefined,
+  listCommands: async () => [],
 };

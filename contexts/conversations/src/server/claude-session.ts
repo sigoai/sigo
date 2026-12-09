@@ -12,7 +12,13 @@ export type ClaudeConversationResolution =
 const sessionFileSchema = z.looseObject({
   // Session ids are UUIDs; the strict shape also keeps the id safe to use as a file name.
   sessionId: z.string().regex(/^[0-9a-fA-F-]{8,64}$/),
+  // Only used to find project commands, so an odd value is dropped rather than failing the session.
+  cwd: z.string().startsWith("/").max(4096).optional().catch(undefined),
 });
+
+export type ClaudeSessionFile =
+  | { readonly ok: true; readonly sessionId: string; readonly cwd: string | undefined }
+  | { readonly ok: false; readonly reason: ConversationUnavailableReason };
 
 /** A missing file or directory is an expected answer here; anything else (permissions, I/O) is a real failure. */
 function isMissing(error: unknown): boolean {
@@ -29,15 +35,11 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/**
- * Exact mapping only (ADR-0012): foreground pid -> ~/.claude/sessions/<pid>.json -> sessionId ->
- * projects/<dir>/<sessionId>.jsonl. Never guesses by directory or time.
- */
-export async function resolveClaudeConversation(options: {
-  readonly claudeHome: string;
-  readonly pid: number | undefined;
-}): Promise<ClaudeConversationResolution> {
-  const { claudeHome, pid } = options;
+/** Claude Code's file for the session running as `pid`: its conversation id and the folder it works in. */
+export async function readClaudeSessionFile(
+  claudeHome: string,
+  pid: number | undefined,
+): Promise<ClaudeSessionFile> {
   if (pid === undefined || !Number.isInteger(pid) || pid <= 0) {
     return { ok: false, reason: "no_foreground_process" };
   }
@@ -57,7 +59,21 @@ export async function resolveClaudeConversation(options: {
   }
   const parsed = sessionFileSchema.safeParse(json);
   if (!parsed.success) return { ok: false, reason: "invalid_session_file" };
-  const { sessionId } = parsed.data;
+  return { ok: true, sessionId: parsed.data.sessionId, cwd: parsed.data.cwd };
+}
+
+/**
+ * Exact mapping only (ADR-0012): foreground pid -> ~/.claude/sessions/<pid>.json -> sessionId ->
+ * projects/<dir>/<sessionId>.jsonl. Never guesses by directory or time.
+ */
+export async function resolveClaudeConversation(options: {
+  readonly claudeHome: string;
+  readonly pid: number | undefined;
+}): Promise<ClaudeConversationResolution> {
+  const { claudeHome } = options;
+  const session = await readClaudeSessionFile(claudeHome, options.pid);
+  if (!session.ok) return session;
+  const { sessionId } = session;
 
   let projectDirs: string[];
   try {

@@ -21,7 +21,7 @@ import { toChatEntries } from "./chat-entries.ts";
 import { HighlightedToolLines } from "./chat-tool-lines.tsx";
 import type { ChatRequestState } from "./use-chat-request.ts";
 // Type only: use-pane-chat imports this module's copy at runtime.
-import type { ChatImageUpload } from "./use-pane-chat.ts";
+import type { ChatImageUpload, PaneChat } from "./use-pane-chat.ts";
 
 const UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
   not_agent_terminal: "Regular terminals have no chat history",
@@ -110,9 +110,10 @@ function threadStatus(
 export interface PaneChatFiles {
   readonly open: (open: ChatToolOpen) => void;
   readonly search: SearchChatFiles;
-  /** Saves an image pasted into the composer next to the terminal. */
-  readonly upload: ChatImageUpload;
 }
+
+/** What the composer does through the agent's terminal: send a message, save an image, list the `/` commands. */
+export type PaneChatAgent = Pick<PaneChat, "send" | "uploadImage" | "commands">;
 
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
@@ -120,7 +121,7 @@ export function PaneChatBody({
   request,
   activity,
   files,
-  send,
+  agent,
   onTerminal,
   onRetry,
 }: {
@@ -128,7 +129,7 @@ export function PaneChatBody({
   readonly request: ChatRequestState;
   readonly activity?: ChatActivity | undefined;
   readonly files?: PaneChatFiles | undefined;
-  readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
+  readonly agent: PaneChatAgent;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
 }) {
@@ -149,11 +150,14 @@ export function PaneChatBody({
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
       onOpenFile={files?.open}
-      searchFiles={files?.search}
-      attachImage={files && ((image, signal) => attachImage(files.upload, image, signal))}
+      composer={{
+        searchFiles: files?.search,
+        attachImage: (image, signal) => attachImage(agent.uploadImage, image, signal),
+        listCommands: agent.commands,
+      }}
       request={request.request}
       activity={activity}
-      onSend={(text) => sendMessage(send, text)}
+      onSend={(text) => sendMessage(agent.send, text)}
       onKey={request.onKey}
       onTerminal={onTerminal}
     />

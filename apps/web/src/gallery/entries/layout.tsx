@@ -579,7 +579,7 @@ function PaneCardChatDemo({
             bare
             entries={GALLERY_CHAT_ENTRIES}
             request={{ ...GALLERY_REQUEST, options }}
-            {...GALLERY_CHAT_COMPOSER}
+            composer={GALLERY_CHAT_COMPOSER}
             onSend={noop}
             onKey={noop}
             onTerminal={() => setView("terminal")}

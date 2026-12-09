@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { ChatComposer, type ChatFileMatch } from "./chat-composer.tsx";
+import type { ChatCommand, ChatFileMatch } from "./chat-composer-pickers.tsx";
+import { ChatComposer } from "./chat-composer.tsx";
 
 const FILES: ChatFileMatch[] = [
   {
@@ -202,5 +203,78 @@ describe("ChatComposer long pastes", () => {
     const { input } = renderComposer();
     const pasted = fireEvent.paste(input, { clipboardData: { files: [], getData: () => "a\nb" } });
     expect(pasted).toBe(true);
+  });
+});
+
+describe("ChatComposer / commands", () => {
+  const COMMANDS: ChatCommand[] = [
+    { name: "clear", description: "Start a new conversation" },
+    { name: "compact", description: "Summarize the conversation to free up context" },
+    { name: "model", description: "Choose the model", terminal: true },
+    { name: "ship-it", description: "Commit and push" },
+  ];
+
+  function renderWithCommands() {
+    const onSend = vi.fn();
+    const onTerminal = vi.fn();
+    const listCommands = vi.fn(async () => COMMANDS);
+    render(<ChatComposer onSend={onSend} onTerminal={onTerminal} listCommands={listCommands} />);
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
+    return { onSend, onTerminal, listCommands, input };
+  }
+
+  test("/ lists the agent's commands; typing narrows them, names starting with it first", async () => {
+    const { input, listCommands } = renderWithCommands();
+    fireEvent.change(input, { target: { value: "/" } });
+    const list = await screen.findByRole("listbox", { name: "Commands" });
+    expect(listCommands).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole("option")).toHaveLength(4);
+    expect(input).toHaveAttribute("aria-controls", list.id);
+    fireEvent.change(input, { target: { value: "/co" } });
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "/compactSummarize the conversation to free up context",
+    ]);
+    fireEvent.change(input, { target: { value: "/it" } });
+    expect(screen.getByRole("option")).toHaveTextContent("/ship-it");
+  });
+
+  test("Enter runs the selected command; one that opens a dialog brings up the terminal", async () => {
+    const { input, onSend, onTerminal } = renderWithCommands();
+    fireEvent.change(input, { target: { value: "/cl" } });
+    await screen.findByRole("option", { name: /clear/ });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("/clear");
+    expect(onTerminal).not.toHaveBeenCalled();
+    expect(input.value).toBe("");
+    fireEvent.change(input, { target: { value: "/mo" } });
+    expect(await screen.findByRole("option", { name: /opens in Terminal/ })).toBeVisible();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenLastCalledWith("/model");
+    expect(onTerminal).toHaveBeenCalledOnce();
+  });
+
+  test("Tab completes the command for arguments; esc closes the menu and keeps the text", async () => {
+    const { input, onSend } = renderWithCommands();
+    fireEvent.change(input, { target: { value: "/comp" } });
+    await screen.findByRole("listbox", { name: "Commands" });
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("/compact ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "/c" } });
+    await screen.findByRole("listbox", { name: "Commands" });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(input.value).toBe("/c");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("/c");
+  });
+
+  test("/ in the middle of a message is plain text", async () => {
+    const { input, listCommands } = renderWithCommands();
+    fireEvent.change(input, { target: { value: "see a/b and /x" } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(listCommands).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 });

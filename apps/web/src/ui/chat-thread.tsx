@@ -2,8 +2,7 @@ import { ArrowDown, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
-import type { AttachChatImage } from "./chat-composer-images.tsx";
-import { ChatComposer, type SearchChatFiles } from "./chat-composer.tsx";
+import { ChatComposer, type ChatComposerOptions } from "./chat-composer.tsx";
 import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
 import {
   ChatToolRow,
@@ -69,10 +68,8 @@ interface ChatThreadProps {
   renderMarkdown?: ((text: string) => React.ReactNode) | undefined;
   /** Colours the lines of a file excerpt in an expanded tool row; they are drawn plain without it. */
   renderToolLines?: RenderToolLines | undefined;
-  /** Files for the composer's `@` picker; without it, `@` is plain text. */
-  searchFiles?: SearchChatFiles | undefined;
-  /** Uploads an image pasted, dropped or picked into the composer; without it, images are not taken. */
-  attachImage?: AttachChatImage | undefined;
+  /** The composer's `@` files, images and `/` commands; each is left out without its callback. */
+  composer?: ChatComposerOptions | undefined;
   /** Opens a tool row's file in the file peek; without it, file and edit footers have no `Open` action. */
   onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
   /** Key or option pressed on the Request card. */
@@ -99,8 +96,7 @@ function ChatThread({
   renderMarkdown,
   renderToolLines,
   onOpenFile,
-  searchFiles,
-  attachImage,
+  composer,
   onKey,
   onTerminal,
   bare = false,
@@ -154,8 +150,8 @@ function ChatThread({
                 setSends((count) => count + 1);
                 return onSend(text);
               }}
-              searchFiles={searchFiles}
-              attachImage={attachImage}
+              onTerminal={onTerminal}
+              {...composer}
             />
           )}
         </div>

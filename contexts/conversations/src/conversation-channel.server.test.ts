@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { decodeConversationsResponse, type ConversationsResponse } from "./contract.ts";
+import { CLAUDE_BUILT_IN_COMMANDS } from "./server/claude-commands.ts";
 import {
   createConversationChannelSession,
   type ConversationTerminalFacts,
@@ -215,6 +216,62 @@ describe("conversation channel", () => {
     await vi.waitFor(() => expect(h.sent).toHaveLength(11));
     expect(h.sent[10]).toMatchObject({ id: 11, op: "opened" });
     h.session.close();
+  });
+
+  describe("slash commands", () => {
+    it("lists the built-ins, then the user's own commands and skills, the project's first", async () => {
+      const project = join(home, "work");
+      await writeFile(
+        join(home, "sessions", "100.json"),
+        JSON.stringify({ pid: 100, sessionId: SESSION, cwd: project }),
+      );
+      await mkdir(join(project, ".claude", "commands", "ops"), { recursive: true });
+      await writeFile(
+        join(project, ".claude", "commands", "ops", "deploy.md"),
+        "---\ndescription: Ship to staging\n---\nDeploy $ARGUMENTS\n",
+      );
+      await mkdir(join(home, "commands"), { recursive: true });
+      await writeFile(join(home, "commands", "deploy.md"), "# Deploy everywhere\n");
+      await writeFile(
+        join(home, "commands", "standup.md"),
+        "# Write my standup\n\nFrom git log.\n",
+      );
+      await mkdir(join(home, "skills", "tidy"), { recursive: true });
+      await writeFile(
+        join(home, "skills", "tidy", "SKILL.md"),
+        "---\nname: tidy\ndescription: >\n  Clean up imports\n  and dead code\n---\nBody\n",
+      );
+      await mkdir(join(home, "skills", "internal"), { recursive: true });
+      await writeFile(
+        join(home, "skills", "internal", "SKILL.md"),
+        "---\nname: internal\ndescription: Model only\nuser-invocable: false\n---\n",
+      );
+      const h = harness(claude);
+      h.open();
+      h.session.receive(JSON.stringify({ id: 1, op: "commands", seq: 4 }));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual(expect.objectContaining({ op: "commands", seq: 4 })),
+      );
+      const reply = h.sent.find((frame) => frame.op === "commands");
+      const commands = reply?.op === "commands" ? reply.commands : [];
+      expect(commands[0]).toEqual({ name: "clear", description: "Start a new conversation" });
+      expect(commands).toContainEqual(expect.objectContaining({ name: "model", terminal: true }));
+      expect(commands.slice(CLAUDE_BUILT_IN_COMMANDS.length)).toEqual([
+        { name: "deploy", description: "Ship to staging" },
+        { name: "standup", description: "Write my standup" },
+        { name: "tidy", description: "Clean up imports and dead code" },
+      ]);
+      h.session.close();
+    });
+
+    it("lists nothing for a terminal that is not Claude Code", async () => {
+      const h = harness({ app: undefined, pid: undefined });
+      h.session.receive(JSON.stringify({ id: 2, op: "commands", seq: 1 }));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 2, op: "commands", seq: 1, commands: [] }),
+      );
+      h.session.close();
+    });
   });
 
   describe("pasted images", () => {

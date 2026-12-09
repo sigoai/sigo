@@ -38,7 +38,7 @@ function ChatThreadGallery() {
             <ChatThread
               entries={GALLERY_CHAT_ENTRIES}
               request={{ ...GALLERY_REQUEST, options }}
-              {...GALLERY_CHAT_COMPOSER}
+              composer={GALLERY_CHAT_COMPOSER}
               onSend={noop}
               onKey={noop}
               onTerminal={noop}
@@ -50,7 +50,7 @@ function ChatThreadGallery() {
         <div className="h-100 w-160 overflow-hidden rounded-card border border-line">
           <ChatThread
             entries={GALLERY_CHAT_ENTRIES}
-            {...GALLERY_CHAT_COMPOSER}
+            composer={GALLERY_CHAT_COMPOSER}
             onSend={noop}
             onKey={noop}
             onTerminal={noop}
@@ -62,7 +62,7 @@ function ChatThreadGallery() {
           <ChatThread
             entries={GALLERY_CHAT_ENTRIES}
             activity={{ detail: "1 m 02 s · 3.2k tokens" }}
-            {...GALLERY_CHAT_COMPOSER}
+            composer={GALLERY_CHAT_COMPOSER}
             onSend={noop}
             onKey={noop}
             onTerminal={noop}

@@ -12,6 +12,7 @@ import {
   type ConversationsResponse,
   type ConversationUnavailableReason,
 } from "../contract.ts";
+import { listClaudeCommands } from "./claude-commands.ts";
 import { resolveClaudeConversation } from "./claude-session.ts";
 import { chunkWithinBudget, latestWithinBudget } from "./frame-budget.ts";
 import { ChatImageUploads, type SaveChatImage } from "./image-uploads.ts";
@@ -159,6 +160,15 @@ export function createConversationChannelSession(
     );
   }
 
+  /** The `/` menu's commands for the subscription's agent; none unless it is Claude Code on this computer. */
+  async function listCommands(id: number, seq: number): Promise<void> {
+    const reference = references.get(id);
+    const facts = reference && (await options.resolveTerminal(reference, lifetime.signal));
+    const claude = facts?.app === CLAUDE_CODE_APP && !facts.remoteMachine;
+    const commands = claude ? await listClaudeCommands(claudeHome, facts.pid) : [];
+    if (!lifetime.signal.aborted) send({ id, op: "commands", seq, commands });
+  }
+
   function end(reason: ConversationsEndReason): void {
     if (closed) return;
     send({ id: 0, op: "end", reason });
@@ -187,6 +197,11 @@ export function createConversationChannelSession(
       if (request.op === "send") return void sendMessage(request.id, request.seq, request.text);
       if (request.op === "image") return images.receive(request, references.get(request.id));
       if (request.op === "image_cancel") return images.cancel(request.id, request.seq);
+      if (request.op === "commands") {
+        return void listCommands(request.id, request.seq).catch(() =>
+          send({ id: request.id, op: "commands", seq: request.seq, commands: [] }),
+        );
+      }
       if (
         opening.has(request.id) ||
         tails.has(request.id) ||

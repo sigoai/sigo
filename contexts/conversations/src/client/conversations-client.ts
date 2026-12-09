@@ -7,6 +7,7 @@ import {
 
 import {
   decodeConversationsResponse,
+  type ConversationCommand,
   type ConversationEntry,
   type ConversationImageFailure,
   type ConversationSendFailure,
@@ -74,6 +75,8 @@ export interface ConversationsClient {
     image: { readonly type: TerminalImageType; readonly bytes: Uint8Array },
     signal?: AbortSignal,
   ): Promise<{ readonly path: string } | ConversationImageFailure>;
+  /** The slash commands the watched terminal's agent takes, for the composer's `/` menu; empty when Chat is not open. */
+  commands(reference: TerminalReference): Promise<readonly ConversationCommand[]>;
   dispose(): void;
 }
 
@@ -117,6 +120,7 @@ export function createConversationsClient(
   let nextSeq = 1;
   const sends = new Map<number, (outcome: "sent" | ConversationSendFailure) => void>();
   const images = new Map<number, (outcome: { path: string } | ConversationImageFailure) => void>();
+  const commandLists = new Map<number, (commands: readonly ConversationCommand[]) => void>();
 
   // Frames wait until the transport exists and has reported open; either can happen first.
   const flush = (): void => {
@@ -151,6 +155,8 @@ export function createConversationsClient(
     sends.clear();
     for (const settle of images.values()) settle("failed");
     images.clear();
+    for (const settle of commandLists.values()) settle([]);
+    commandLists.clear();
     if (final || disposed) {
       clearTimeout(reconnectTimer);
       reconnectTimer = undefined;
@@ -225,6 +231,11 @@ export function createConversationsClient(
     if (frame.op === "sent" || frame.op === "send_failed") {
       sends.get(frame.seq)?.(frame.op === "sent" ? "sent" : frame.reason);
       sends.delete(frame.seq);
+      return;
+    }
+    if (frame.op === "commands") {
+      commandLists.get(frame.seq)?.(frame.commands);
+      commandLists.delete(frame.seq);
       return;
     }
     if (frame.op === "image_saved" || frame.op === "image_failed") {
@@ -309,6 +320,17 @@ export function createConversationsClient(
       );
       sendFrame({ id: subscription.id, op: "send", seq, text });
       return outcome;
+    },
+    commands(reference) {
+      const subscription = subscriptions.get(conversationKey(reference));
+      if (subscription?.state.status !== "open" && subscription?.state.status !== "notStarted")
+        return Promise.resolve([]);
+      const seq = nextSeq++;
+      const listed = new Promise<readonly ConversationCommand[]>((resolve) =>
+        commandLists.set(seq, resolve),
+      );
+      sendFrame({ id: subscription.id, op: "commands", seq });
+      return listed;
     },
     uploadImage(reference, { type, bytes }, signal) {
       const subscription = subscriptions.get(conversationKey(reference));

@@ -297,4 +297,14 @@ describe("conversations client", () => {
     expect(received).toContainEqual(expect.objectContaining({ op: "image_cancel" }));
     stop();
   });
+
+  it("lists the agent's slash commands once Chat is open, and none before", async () => {
+    const { client } = connected();
+    await expect(client.commands(REF)).resolves.toEqual([]);
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    const commands = await client.commands(REF);
+    expect(commands[0]).toEqual({ name: "clear", description: "Start a new conversation" });
+    stop();
+  });
 });

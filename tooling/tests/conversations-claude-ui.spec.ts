@@ -166,6 +166,12 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "bin", "fake-claude.py"), FAKE_CLAUDE);
     copyFileSync(FIXTURE, join(root, "fixture.jsonl"));
+    // A command of the user's own, which the composer's `/` menu offers with Claude Code's built-ins.
+    mkdirSync(join(root, ".claude", "commands"), { recursive: true });
+    writeFileSync(
+      join(root, ".claude", "commands", "standup.md"),
+      "---\ndescription: Write my standup\n---\nSummarize yesterday.\n",
+    );
     // The read file exists on this computer, so Chat's Open file can show it in the file peek.
     mkdirSync(join(root, "apps", "web"), { recursive: true });
     writeFileSync(
@@ -372,6 +378,24 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(sentImage).toBeVisible({ timeout: 10_000 });
     const savedPath = /^'([^']+)'/.exec((await sentImage.textContent()) ?? "")?.[1];
     expect(savedPath && readFileSync(savedPath).equals(png)).toBe(true);
+    // `/` lists Claude Code's commands and the user's own; Enter runs one, as in Claude Code's own input.
+    await composer.fill("/");
+    const commands = chatLayer.getByRole("listbox", { name: "Commands" });
+    await expect(commands.getByRole("option", { name: /^\/clear/ })).toBeVisible({
+      timeout: 10_000,
+    });
+    await chatLayer.screenshot({ path: test.info().outputPath("chat-commands.png") });
+    await composer.fill("/stand");
+    await expect(commands.getByRole("option").first()).toHaveText("/standupWrite my standup");
+    await composer.press("Enter");
+    await expect(chatLayer.getByText("/standup", { exact: true })).toBeVisible({ timeout: 10_000 });
+    // A command that opens a dialog brings up the terminal, where the dialog is.
+    await composer.fill("/model");
+    await composer.press("Enter");
+    await expect(claudePane.locator('[data-slot="pane-card-chat"]')).toHaveCount(0);
+    await claudePane.getByRole("button", { name: "Pane menu" }).click();
+    await page.getByRole("menuitemradio", { name: /Chat/ }).click();
+    await expect(composer).toBeVisible();
 
     // Scrolled up, an appended entry does not pull the list down; a capsule counts it (decision 0091).
     const list = chatLayer.locator('[data-slot="chat-thread-list"]');
