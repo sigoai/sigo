@@ -44,6 +44,7 @@ export {
   type EnvironmentProjectionSnapshot,
   type EnvironmentTerminalDelta,
   type HostSyncTriggerEvent,
+  type TerminalSizeChange,
   type ProjectedLocalCoreView,
   type ProjectedTerminalCandidate,
   type UpdateMachinesOptions,

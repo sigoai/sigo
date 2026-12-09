@@ -88,9 +88,34 @@ function fakeCore(
   /** When true, input bytes written after takeover are echoed back verbatim as that terminal's output. */
   echoes = false,
 ) {
-  /** Echo buffer: pushes bytes back into the observe stream by address. */
-  const echoed = new Map<string, Uint8Array[]>();
-  const wake = new Map<string, () => void>();
+  /** Open core channels per address: echoes reach every channel of the terminal, like core's fan-out. */
+  const listeners = new Map<string, Set<{ queue: Uint8Array[]; wake?: () => void }>>();
+  const echo = (address: string, data: Uint8Array) => {
+    for (const listener of listeners.get(address) ?? []) listener.queue.push(data);
+    // Echo returns two event-loop turns later (real core goes through PTY and program), not in the same batch as this input's receipt.
+    setImmediate(() =>
+      setImmediate(() => {
+        for (const listener of listeners.get(address) ?? []) listener.wake?.();
+      }),
+    );
+  };
+  async function* live(address: string, signal: AbortSignal) {
+    const listener: { queue: Uint8Array[]; wake?: () => void } = { queue: [] };
+    const set = listeners.get(address) ?? new Set();
+    listeners.set(address, set);
+    set.add(listener);
+    const aborted = new Promise<void>((resolve) =>
+      signal.addEventListener("abort", () => resolve(), { once: true }),
+    );
+    try {
+      while (!signal.aborted) {
+        for (const data of listener.queue.splice(0)) yield { kind: "data" as const, data };
+        await Promise.race([aborted, new Promise<void>((resolve) => (listener.wake = resolve))]);
+      }
+    } finally {
+      set.delete(listener);
+    }
+  }
   /** Hold core's openActive per address (simulating 230-280 ms takeover on real core); `release` unblocks it. */
   const held = new Map<string, Promise<void>>();
   const releases = new Map<string, () => void>();
@@ -114,13 +139,7 @@ function fakeCore(
           await between?.();
         }
         if (streamEnds?.[address]) return;
-        const aborted = new Promise<void>((resolve) =>
-          signal.addEventListener("abort", () => resolve(), { once: true }),
-        );
-        while (!signal.aborted) {
-          for (const data of echoed.get(address)?.splice(0) ?? []) yield { kind: "data", data };
-          await Promise.race([aborted, new Promise<void>((resolve) => wake.set(address, resolve))]);
-        }
+        yield* live(address, signal);
       } finally {
         released.push(address);
       }
@@ -130,11 +149,7 @@ function fakeCore(
       written.push({ address, command: `resize ${grid.cols}x${grid.rows}` });
       return {
         send(command) {
-          if (echoes && command.kind === "data") {
-            echoed.set(address, [...(echoed.get(address) ?? []), command.data]);
-            // Echo returns two event-loop turns later (real core goes through PTY and program), not in the same batch as this input's receipt.
-            setImmediate(() => setImmediate(() => wake.get(address)?.()));
-          }
+          if (echoes && command.kind === "data") echo(address, command.data);
           written.push({
             address,
             command:
@@ -147,9 +162,7 @@ function fakeCore(
           if (command.kind === "data") command.onWritten?.(DIAGNOSTIC_WRITE_TIME);
           return true;
         },
-        closed: new Promise<undefined>((resolve) =>
-          signal.addEventListener("abort", () => resolve(undefined), { once: true }),
-        ),
+        events: live(address, signal),
       };
     },
     readDirectory: unused,
@@ -1221,6 +1234,37 @@ function pushCore(addresses: readonly string[]) {
   const closed = new Set<string>();
   for (const address of addresses) subscribers.set(address, new Set());
 
+  async function* channel(address: string, signal: AbortSignal): AsyncGenerator<StreamEvent> {
+    const group = subscribers.get(address);
+    if (!group) return;
+    const sub: { queue: StreamEvent[]; wake?: () => void } = { queue: [] };
+    group.add(sub);
+    try {
+      while (!signal.aborted) {
+        const next = sub.queue.shift();
+        if (next) {
+          yield next;
+          continue;
+        }
+        if (closed.has(address)) return;
+        await new Promise<void>((resolve) => {
+          const onAbort = () => {
+            delete sub.wake;
+            resolve();
+          };
+          sub.wake = () => {
+            delete sub.wake;
+            signal.removeEventListener("abort", onAbort);
+            resolve();
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
+      }
+    } finally {
+      group.delete(sub);
+    }
+  }
+
   const core: CoreSession = {
     coreId: "core-1",
     name: "core",
@@ -1228,42 +1272,11 @@ function pushCore(addresses: readonly string[]) {
     async *observe(address, signal, onRoute) {
       onRoute?.({ socket: "/core.sock", coreId: "core-1", address, pid: 41, createdMs: 7 });
       yield { kind: "resize", cols: 80, rows: 24 };
-      const group = subscribers.get(address);
-      if (!group) return;
-      const sub: { queue: StreamEvent[]; wake?: () => void } = { queue: [] };
-      group.add(sub);
-      try {
-        while (!signal.aborted) {
-          const next = sub.queue.shift();
-          if (next) {
-            yield next;
-            continue;
-          }
-          if (closed.has(address)) return;
-          await new Promise<void>((resolve) => {
-            const onAbort = () => {
-              delete sub.wake;
-              resolve();
-            };
-            sub.wake = () => {
-              delete sub.wake;
-              signal.removeEventListener("abort", onAbort);
-              resolve();
-            };
-            signal.addEventListener("abort", onAbort, { once: true });
-          });
-        }
-      } finally {
-        group.delete(sub);
-      }
+      yield* channel(address, signal);
     },
-    async openActive(_address, _grid, signal) {
-      return {
-        send: () => true,
-        closed: new Promise<undefined>((resolve) =>
-          signal.addEventListener("abort", () => resolve(undefined), { once: true }),
-        ),
-      };
+    async openActive(address, _grid, signal) {
+      // Core fans every push to each open channel of the terminal, active ones included.
+      return { send: () => true, events: channel(address, signal) };
     },
     readDirectory: unused,
     documents: unused,

@@ -1,6 +1,7 @@
 import type { DirectoryFreshness, LocalCoreStatus } from "@sigo/environment/contract";
 import {
   environmentName,
+  type CoreGrid,
   type CoreObservationRoute,
   type CoreSession,
   type CoreSessions,
@@ -263,6 +264,39 @@ export async function* observeTerminal(
     await core.terminal(reference.address, signal).catch(() => undefined),
   );
   if (facts.success && facts.data.state === "live") throw new TerminalStreamLost();
+}
+
+/**
+ * Open an active channel sized to `grid` on a live terminal (ADR-0047 decision 8): its screen output replaces the
+ * observe channel while a lease is held. Its `events` end like `observeTerminal`: done when the terminal finished,
+ * `TerminalStreamLost` when the channel closed while the terminal is still live.
+ */
+export async function openActiveTerminal(
+  coreSessions: CoreSessions,
+  environmentId: string,
+  reference: TerminalReference,
+  grid: CoreGrid,
+  signal: AbortSignal,
+  onRoute?: (route: CoreObservationRoute) => void,
+  history?: number,
+): Promise<Awaited<ReturnType<CoreSession["openActive"]>>> {
+  const core = await findLiveTerminal(coreSessions, environmentId, reference, signal);
+  const opened = await core.openActive(
+    reference.address,
+    grid,
+    signal,
+    onRoute,
+    history === undefined ? {} : { history },
+  );
+  async function* events(): ReturnType<CoreSession["observe"]> {
+    yield* opened.events;
+    if (signal.aborted) return;
+    const facts = liveTerminalStateSchema.safeParse(
+      await core.terminal(reference.address, signal).catch(() => undefined),
+    );
+    if (facts.success && facts.data.state === "live") throw new TerminalStreamLost();
+  }
+  return { send: opened.send, events: events() };
 }
 
 /**

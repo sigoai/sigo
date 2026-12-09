@@ -833,6 +833,10 @@ describe("CoreRpcSession", () => {
         abort.signal,
       );
       expect(attaches).toEqual([expect.objectContaining({ observe: false })]);
+      // The single active channel forwards its own screen bytes instead of discarding them (ADR-0047 decision 8).
+      const first = await active.events.next();
+      expect(first.done).toBe(false);
+      expect(first.value).toEqual({ kind: "data", data: Buffer.from("first paint") });
       expect(active.send({ kind: "facts", cell: [18, 36] })).toBe(true);
       expect(active.send({ kind: "automatic", data: Buffer.from("\x1b_Gi=1;OK\x1b\\") })).toBe(
         true,
@@ -843,7 +847,7 @@ describe("CoreRpcSession", () => {
       expect(frames[1]?.kind).toBe(answerKind);
       expect(frames[1]?.payload.toString()).toBe("\x1b_Gi=1;OK\x1b\\");
       abort.abort();
-      await active.closed;
+      expect((await active.events.next()).done).toBe(true);
     },
   );
 });

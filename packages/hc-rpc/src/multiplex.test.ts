@@ -16,6 +16,17 @@ import {
   type CoreObserveEvent,
 } from "./index.ts";
 
+/** Keep consuming an active channel's screen output (CREDIT is returned as frames are pulled) and expose its closure. */
+async function drained(opened: ReturnType<typeof openActiveCore>) {
+  const stream = await opened;
+  const closed = (async () => {
+    for await (const _ of stream.events) {
+      // Screen output is irrelevant here; consuming it returns CREDIT.
+    }
+  })().catch(() => undefined);
+  return { ...stream, closed };
+}
+
 let root: string;
 const servers: Server[] = [];
 const serverSockets = new Set<Socket>();
@@ -256,13 +267,15 @@ describe("CoreRpcSession multiplexed terminal.attach channels", () => {
         Array.from({ length: PANE_COUNT }, (_, i) => {
           const actCtrl = new AbortController();
           activeControllers.push(actCtrl);
-          return openActiveCore(
-            socketPath,
-            "core-mux-1",
-            `t${i}`,
-            { cols: 100 + i, rows: 30 },
-            actCtrl.signal,
-            { streamSession },
+          return drained(
+            openActiveCore(
+              socketPath,
+              "core-mux-1",
+              `t${i}`,
+              { cols: 100 + i, rows: 30 },
+              actCtrl.signal,
+              { streamSession },
+            ),
           );
         }),
       );
@@ -289,13 +302,10 @@ describe("CoreRpcSession multiplexed terminal.attach channels", () => {
       // Re-take active control on t0 and verify sibling t5 still sends input independently.
       const retakeCtrl = new AbortController();
       activeControllers[0] = retakeCtrl;
-      const retaken = await openActiveCore(
-        socketPath,
-        "core-mux-1",
-        "t0",
-        { cols: 120, rows: 40 },
-        retakeCtrl.signal,
-        { streamSession },
+      const retaken = await drained(
+        openActiveCore(socketPath, "core-mux-1", "t0", { cols: 120, rows: 40 }, retakeCtrl.signal, {
+          streamSession,
+        }),
       );
       activeHandles[0] = retaken;
       expect(retaken.send({ kind: "data", data: Buffer.from("hello-t0") })).toBe(true);
@@ -562,21 +572,15 @@ describe("CoreRpcSession multiplexed terminal.attach channels", () => {
       }
     })().catch(() => undefined);
 
-    const floodActive = await openActiveCore(
-      socketPath,
-      "core-hol",
-      "flood",
-      { cols: 100, rows: 30 },
-      floodCtrl.signal,
-      { streamSession },
+    const floodActive = await drained(
+      openActiveCore(socketPath, "core-hol", "flood", { cols: 100, rows: 30 }, floodCtrl.signal, {
+        streamSession,
+      }),
     );
-    const echoActive = await openActiveCore(
-      socketPath,
-      "core-hol",
-      "echo",
-      { cols: 100, rows: 30 },
-      echoCtrl.signal,
-      { streamSession },
+    const echoActive = await drained(
+      openActiveCore(socketPath, "core-hol", "echo", { cols: 100, rows: 30 }, echoCtrl.signal, {
+        streamSession,
+      }),
     );
     await expect.poll(() => echoReady).toBe(true);
 
@@ -616,13 +620,12 @@ describe("CoreRpcSession multiplexed terminal.attach channels", () => {
       expect(p50).toBeLessThan(8);
       expect(p95).toBeLessThan(20);
 
-      // `openActiveCore` on `flood` (observe: false) must pace credit replenishment so duplicate discarded bytes stay bounded
-      // (< 50% of an unthrottled 50 MiB/s stream over the ~250 ms flood window = < 6.5 MiB).
+      // The active `flood` channel forwards its screen bytes (no discard pacing, ADR-0047 decision 8); consuming them returns CREDIT.
       const floodActiveCh = [...channelAddr.entries()].find(
         ([ch, addr]) => addr === "flood" && channelIsObserve.get(ch) === false,
       )?.[0];
       expect(floodActiveCh).toBeDefined();
-      expect(totalSentByChannel.get(floodActiveCh!) ?? 0).toBeLessThan(6.5 * 1024 * 1024);
+      expect(totalSentByChannel.get(floodActiveCh!) ?? 0).toBeGreaterThan(0);
     } finally {
       clearInterval(pumpTimer);
       floodCtrl.abort();

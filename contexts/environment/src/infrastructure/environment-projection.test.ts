@@ -415,6 +415,34 @@ describe("EnvironmentProjection 共享实时投影与寻址", () => {
     }
   });
 
+  test("forwards core size events as terminal grid changes and ignores malformed ones", async () => {
+    const socketPath = join(root, "core-size.sock");
+    const core = await startFakeProjectionCore(socketPath);
+    const sessions = new CoreSessions([socketPath], {
+      persistent: true,
+      environmentId: "env-proj-size",
+      environmentName: () => "Mac",
+    });
+    const projection = sessions.projection!;
+    const sizes: unknown[] = [];
+    const stop = projection.onTerminalSize((event) => sizes.push(event));
+    try {
+      await projection.ensureReady();
+      core.pushEvent("size", "t1", { cols: 0, rows: 30 });
+      core.pushEvent("size", "t1", { cols: 70, rows: 20 });
+      await expect
+        .poll(() => sizes)
+        .toEqual([{ coreId: "core-proj-1", address: "t1", cols: 70, rows: 20 }]);
+      stop();
+      core.pushEvent("size", "t1", { cols: 90, rows: 28 });
+      core.pushEvent("doc", "", { name: "herdr-app", version: 6 });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(sizes).toHaveLength(1);
+    } finally {
+      sessions.close();
+    }
+  });
+
   test("事件流单独中断保留上次目录、不判失联、同会话自动退避重订阅，missed 快照校正目录并触发 doc 失效", async () => {
     const socketPath = join(root, "core-ev-drop.sock");
     const core = await startFakeProjectionCore(socketPath);

@@ -18,7 +18,7 @@ import {
   type UnmountReason,
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
-import { observeTerminal, TerminalUnavailable, type TerminalControl } from "@sigo/terminals/server";
+import { TerminalUnavailable, type TerminalControl } from "@sigo/terminals/server";
 
 import { MountImages, openImageLanding, type OpenImageLanding } from "./terminal-data-images.ts";
 import { OutputBudget } from "./terminal-output-budget.ts";
@@ -519,14 +519,13 @@ class DataChannel implements OpenChannel {
   }
 
   async #run(mount: Mount) {
-    const { coreSessions, environmentId, terminalControl } = this.#options;
+    const { terminalControl } = this.#options;
     const signal = AbortSignal.any([this.#lifetime.signal, mount.controller.signal]);
     // Local VT needs recent history from core before the first paint so scrollback and search show more than one screen (SIGO-287).
     // Replay depth follows the client engine tier: `recent` for visible mounts, `background` for background mounts (review B1);
     // herdr-core empirically retains ~2630 lines, so `recent` covers everything. Mobile requests current screen only (SIGO-294).
-    const events = observeTerminal(
-      coreSessions,
-      environmentId,
+    // All mounts of a terminal (on any channel) share its single core stream (ADR-0047 decision 8).
+    const events = terminalControl.observe(
       mount.reference,
       signal,
       (route) => {

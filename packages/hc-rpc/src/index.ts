@@ -389,6 +389,20 @@ export type CellPixels = readonly [number, number];
 export interface OpenActiveCoreOptions {
   /** Optional persistent framed stream session to multiplex this active/presize `terminal.attach` channel onto. */
   streamSession?: CoreRpcSession;
+  onInstance?: (instance: CoreAttachedInstance) => void;
+  /** Main-screen history lines core replays before the first paint (core honors `history` on active attaches too). */
+  history?: number;
+}
+
+/** An active (takeover/presize) `terminal.attach` channel: commands go up through `send`, screen output comes back on `events`. */
+export interface ActiveCoreStream {
+  send: SendViewerCommand;
+  /**
+   * Screen output of this channel (ADR-0047 decision 8: the single channel per terminal, fanned out by the caller).
+   * Active channels never carry RESIZE notifications; the caller owns the grid it sends. Ends when the channel closes.
+   * Callers must keep consuming it: CREDIT is returned only as frames are pulled.
+   */
+  events: AsyncGenerator<CoreObserveEvent>;
 }
 
 export async function openActiveCore(
@@ -398,12 +412,8 @@ export async function openActiveCore(
   grid: Grid,
   signal: AbortSignal,
   options?: OpenActiveCoreOptions,
-): Promise<{
-  send: SendViewerCommand;
-  closed: Promise<void | undefined>;
-}> {
+): Promise<ActiveCoreStream> {
   let send: SendViewerCommand | undefined;
-  let enableDiscard: (() => void) | undefined;
   const streamSession =
     options?.streamSession && options.streamSession.framed && options.streamSession.state === "open"
       ? options.streamSession
@@ -414,28 +424,30 @@ export async function openActiveCore(
     address,
     signal,
     ...(streamSession && { streamSession }),
+    ...(options?.onInstance && { onInstance: options.onInstance }),
+    ...(options?.history !== undefined && { history: options.history }),
     active: {
       grid,
-      onReady: (write, discard) => {
+      onReady: (write) => {
         send = write;
-        enableDiscard = discard;
       },
     },
   });
   const first = await viewer.next();
   if (first.done || !send) throw new CoreProtocolError("Active viewer closed before attach.");
-  enableDiscard?.();
-
-  // Screen output is forwarded by the observing stream; keep awaiting closure while discarding duplicate active DATA frames zero-copy.
-  const closed = (async () => {
-    while (!(await viewer.next()).done) {
-      if (signal.aborted) {
-        await viewer.return(undefined);
-        break;
-      }
+  const firstEvent = first.value;
+  const events = (async function* () {
+    try {
+      yield firstEvent;
+      yield* viewer;
+    } catch (error) {
+      // Releasing the channel by aborting ends the stream; only failures before that are reported.
+      if (!signal.aborted) throw error;
+    } finally {
+      await viewer.return(undefined);
     }
-  })().catch(() => undefined);
-  return { send, closed };
+  })();
+  return { send, events };
 }
 
 /**
@@ -556,7 +568,7 @@ async function* mergeObserve(
 
 interface ActiveViewerSpec {
   readonly grid: Grid;
-  readonly onReady: (send: SendViewerCommand, enableDiscard?: () => void) => void;
+  readonly onReady: (send: SendViewerCommand) => void;
 }
 
 interface ViewerBackend {
@@ -566,7 +578,6 @@ interface ViewerBackend {
   isOpen(): boolean;
   nextFrame(): Promise<{ readonly kind: number; readonly data: Buffer } | undefined>;
   writeFrame(kind: number, payload: Buffer, checkBackpressure?: boolean): boolean;
-  setDiscardData?(discard: boolean): void;
   onInitialTimeout(): void;
   didInitialTimeout(): boolean;
   close(): void;
@@ -596,7 +607,7 @@ async function openMultiplexedViewerBackend(options: {
       ...(active?.grid ?? { cols: 80, rows: 24 }),
       observe: !active,
       resizeNotifications: !active,
-      ...(!active && history !== undefined && history > 0 && { history }),
+      ...(history !== undefined && history > 0 && { history }),
       timeoutMs: RPC_TIMEOUT_MS,
       signal,
     });
@@ -618,7 +629,6 @@ async function openMultiplexedViewerBackend(options: {
         payload,
         checkBackpressure ? { checkBackpressure: true } : undefined,
       ),
-    setDiscardData: (discard) => attached.setDiscardData(discard),
     onInitialTimeout: () => {
       initialTimedOut = true;
       attached.close();
@@ -659,7 +669,7 @@ async function openDedicatedViewerBackend(options: {
             ...(active?.grid ?? { cols: 80, rows: 24 }),
             observe: !active,
             resize_notifications: !active,
-            ...(!active && history !== undefined && history > 0 && { history }),
+            ...(history !== undefined && history > 0 && { history }),
           }),
         ),
       ),
@@ -812,53 +822,49 @@ async function* streamViewer(options: {
     }
 
     const automaticInput = backend.automaticInput;
-    active?.onReady(
-      (command) => {
-        if (signal.aborted || !backend.isOpen()) return false;
-        try {
-          let written: boolean;
-          if (command.kind === "data") {
-            written = backend.writeFrame(DATA, Buffer.from(command.data), true);
-          } else if (command.kind === "automatic") {
-            written = backend.writeFrame(
-              automaticInput ? AUTOMATIC_INPUT : DATA,
-              Buffer.from(command.data),
-              true,
-            );
-          } else if (command.kind === "facts") {
-            written = backend.writeFrame(
-              FACTS,
-              Buffer.from(JSON.stringify({ cell: command.cell })),
-              true,
-            );
-          } else {
-            const size = Buffer.allocUnsafe(4);
-            size.writeUInt16LE(command.cols);
-            size.writeUInt16LE(command.rows, 2);
-            written = backend.writeFrame(RESIZE, size, true);
-            if (written) {
-              lastGrid = { cols: command.cols, rows: command.rows };
-            }
+    active?.onReady((command) => {
+      if (signal.aborted || !backend.isOpen()) return false;
+      try {
+        let written: boolean;
+        if (command.kind === "data") {
+          written = backend.writeFrame(DATA, Buffer.from(command.data), true);
+        } else if (command.kind === "automatic") {
+          written = backend.writeFrame(
+            automaticInput ? AUTOMATIC_INPUT : DATA,
+            Buffer.from(command.data),
+            true,
+          );
+        } else if (command.kind === "facts") {
+          written = backend.writeFrame(
+            FACTS,
+            Buffer.from(JSON.stringify({ cell: command.cell })),
+            true,
+          );
+        } else {
+          const size = Buffer.allocUnsafe(4);
+          size.writeUInt16LE(command.cols);
+          size.writeUInt16LE(command.rows, 2);
+          written = backend.writeFrame(RESIZE, size, true);
+          if (written) {
+            lastGrid = { cols: command.cols, rows: command.rows };
           }
-          if (!written) return false;
-        } catch (error) {
-          const input = command.kind === "data" || command.kind === "automatic";
-          throw new CoreSessionError("stream", "closed", {
-            method: input
-              ? "terminal.input"
-              : command.kind === "facts"
-                ? "terminal.facts"
-                : "terminal.resize",
-            outcomeUnknown: input,
-            cause: error,
-          });
         }
-        if (command.kind === "data")
-          command.onWritten?.(performance.timeOrigin + performance.now());
-        return true;
-      },
-      backend.setDiscardData ? () => backend.setDiscardData?.(true) : undefined,
-    );
+        if (!written) return false;
+      } catch (error) {
+        const input = command.kind === "data" || command.kind === "automatic";
+        throw new CoreSessionError("stream", "closed", {
+          method: input
+            ? "terminal.input"
+            : command.kind === "facts"
+              ? "terminal.facts"
+              : "terminal.resize",
+          outcomeUnknown: input,
+          cause: error,
+        });
+      }
+      if (command.kind === "data") command.onWritten?.(performance.timeOrigin + performance.now());
+      return true;
+    });
 
     const pollAbort = new AbortController();
     const pollSignal = AbortSignal.any([signal, pollAbort.signal]);

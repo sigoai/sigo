@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { isCoreFailure, isWriteOutcomeUnknown, type CoreSessions } from "@sigo/environment/server";
+import type { CoreObservationRoute } from "@sigo/environment/server";
 
 import {
   MAX_VIEWERS,
@@ -14,8 +15,16 @@ import {
   type TerminalReference,
 } from "../contract.ts";
 import { findLiveTerminal, TerminalUnavailable } from "../infrastructure/core-directory.ts";
+import {
+  coreChannelOpener,
+  TerminalStreams,
+  type TerminalChannelOpener,
+  type TerminalStreamEvent,
+  type TerminalStreamLease,
+  type TerminalStreamsOptions,
+} from "./terminal-streams.ts";
 
-type ActiveViewer = Awaited<ReturnType<Awaited<ReturnType<typeof findLiveTerminal>>["openActive"]>>;
+type ActiveViewer = TerminalStreamLease;
 
 interface Observer {
   reference: TerminalReference;
@@ -57,6 +66,9 @@ export interface TerminalControlOptions {
    * (Companion only clears handoffs pointing to it when a device opens it, not when the Local owner does).
    */
   onObserve?: (target: TerminalTarget, viewer: ControlHolder) => void;
+  /** Underlying channel opener (tests substitute a fake core); defaults to the environment's core sessions. */
+  channels?: TerminalChannelOpener;
+  streams?: TerminalStreamsOptions;
 }
 
 function targetKey({ coreId, address }: TerminalTarget) {
@@ -84,6 +96,8 @@ export class TerminalControl {
   private readonly coreSessions: CoreSessions;
   private readonly environmentId: string;
   private readonly options: TerminalControlOptions;
+  /** Single underlying core stream per terminal shared by observers and leases (ADR-0047 decision 8). */
+  readonly #streams: TerminalStreams;
 
   constructor(
     coreSessions: CoreSessions,
@@ -93,6 +107,34 @@ export class TerminalControl {
     this.coreSessions = coreSessions;
     this.environmentId = environmentId;
     this.options = options;
+    this.#streams = new TerminalStreams(
+      options.channels ?? coreChannelOpener(coreSessions, environmentId),
+      options.streams,
+    );
+  }
+
+  /**
+   * Screen output of a terminal for one observer (mount): the snapshot (with `history` lines) followed by every byte of
+   * PTY output, read from the terminal's single core stream. Throws `TerminalUnavailable` / `TerminalStreamLost`.
+   */
+  observe(
+    reference: TerminalReference,
+    signal: AbortSignal,
+    onRoute?: (route: CoreObservationRoute) => void,
+    options?: { history?: number },
+  ): AsyncGenerator<TerminalStreamEvent> {
+    if (reference.environmentId !== this.environmentId) {
+      // oxlint-disable-next-line require-yield -- another environment's terminal is never attached here
+      return (async function* () {
+        throw new TerminalUnavailable();
+      })();
+    }
+    return this.#streams.observe(reference, signal, onRoute, options);
+  }
+
+  /** Underlying core `terminal.attach` channels open for this terminal (1 in steady state; diagnostics and tests). */
+  coreChannels(reference: TerminalTarget): number {
+    return this.#streams.channelCount({ environmentId: this.environmentId, ...reference });
   }
 
   /**
@@ -217,9 +259,7 @@ export class TerminalControl {
 
     try {
       const { signal } = lease.controller;
-      const terminal = observer.reference;
-      const core = await findLiveTerminal(this.coreSessions, this.environmentId, terminal, signal);
-      const active = await core.openActive(terminal.address, grid, signal);
+      const active = await this.#streams.acquire(observer.reference, grid, signal);
       if (group.lease !== lease) return "conflict";
       lease.active = active;
       // Reclaim the Quick reply hold only after takeover succeeds: if takeover fails, it stays intact.
@@ -289,9 +329,7 @@ export class TerminalControl {
     group.lease = lease;
     try {
       const { signal } = lease.controller;
-      const terminal = observer.reference;
-      const core = await findLiveTerminal(this.coreSessions, this.environmentId, terminal, signal);
-      const active = await core.openActive(terminal.address, grid, signal);
+      const active = await this.#streams.acquire(observer.reference, grid, signal);
       if (group.lease !== lease) return "conflict";
       lease.active = active;
       void active.closed.then(() => this.#release(group, lease));
