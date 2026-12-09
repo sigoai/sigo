@@ -6,6 +6,13 @@ import type { KeyedStore } from "./index.ts";
 
 export { createSigoQueryClient } from "./query-client.ts";
 export { clearAccessQueries, queryKeys, type ScopeCleanupParticipant } from "./query-scope.ts";
+export { createAccessLifecycle, type QueryAccessLifecycle } from "./query-lifecycle.ts";
+export type {
+  AccessFenceEntry,
+  AccessFenceState,
+  AccessFenceStore,
+  AccessLifecycle,
+} from "./access-lifecycle.ts";
 
 type ReadStore<T> = Pick<StoreApi<T>, "getState" | "getInitialState"> & {
   subscribe: (listener: () => void) => () => void;
@@ -57,5 +64,7 @@ export {
   remoteAccessStorageKey,
   remoteAccessStoragePrefix,
   type AccessScopeCleanup,
+  type AccessScopeCoordinator,
+  type AccessScopeLease,
   type RemoteAccessScope,
 } from "./access-scope.ts";

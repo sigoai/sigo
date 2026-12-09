@@ -10,3 +10,11 @@ export {
   type SyncKeyValueStorage,
 } from "./persisted-store.ts";
 export { remoteEnvironmentKey, type AccessScopeCleanup } from "./access-scope.ts";
+export {
+  createAccessLifecycle,
+  type AccessFenceEntry,
+  type AccessFenceState,
+  type AccessFenceStore,
+  type AccessLifecycle,
+  type AccessLifecycleCoordinator,
+} from "./access-lifecycle.ts";

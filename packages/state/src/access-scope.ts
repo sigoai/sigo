@@ -37,13 +37,13 @@ export function readRemoteEnvironmentKey(key: string): RemoteAccessScope | undef
     : undefined;
 }
 
-interface ScopeLease {
+export interface AccessScopeLease {
   readonly signal: AbortSignal;
   readonly scope: RemoteAccessScope;
 }
 
 interface ScopeGeneration {
-  readonly lease: ScopeLease;
+  readonly lease: AccessScopeLease;
   readonly controller: AbortController;
   readonly writes: Set<Promise<unknown>>;
   readonly disposals: Set<() => void>;
@@ -57,6 +57,8 @@ interface ClosedScope {
   pending: Promise<void> | undefined;
   erased: boolean;
 }
+
+export type AccessScopeCoordinator = ReturnType<typeof createAccessScopeCoordinator>;
 
 export function createAccessScopeCoordinator(
   erase: (scope: AccessScopeCleanup, environments: readonly RemoteAccessScope[]) => Promise<void>,
@@ -147,7 +149,10 @@ export function createAccessScopeCoordinator(
     });
   }
 
-  function takeGenerations(scope: AccessScopeCleanup, matches: (lease: ScopeLease) => boolean) {
+  function takeGenerations(
+    scope: AccessScopeCleanup,
+    matches: (lease: AccessScopeLease) => boolean,
+  ) {
     const key = scope.kind === "service" ? scope.origin : remoteAccessStorageKey(scope);
     const affected: ScopeGeneration[] = [];
     for (const [id, current] of generations) {
@@ -188,7 +193,7 @@ export function createAccessScopeCoordinator(
     isClosed(scope: RemoteAccessScope): boolean {
       return closed(scope);
     },
-    lease: (scope: RemoteAccessScope): ScopeLease => generation(scope).lease,
+    lease: (scope: RemoteAccessScope): AccessScopeLease => generation(scope).lease,
     listen(
       listener: (
         scope: AccessScopeCleanup,
@@ -199,7 +204,7 @@ export function createAccessScopeCoordinator(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    track(lease: ScopeLease, dispose: () => void): () => void {
+    track(lease: AccessScopeLease, dispose: () => void): () => void {
       if (lease.signal.aborted) {
         dispose();
         return () => undefined;
@@ -208,7 +213,7 @@ export function createAccessScopeCoordinator(
       disposals.add(dispose);
       return () => disposals.delete(dispose);
     },
-    async run<T>(lease: ScopeLease, work: () => Promise<T>): Promise<T | undefined> {
+    async run<T>(lease: AccessScopeLease, work: () => Promise<T>): Promise<T | undefined> {
       if (lease.signal.aborted) return undefined;
       const { writes } = generation(lease.scope);
       const pending = Promise.resolve().then(() => (lease.signal.aborted ? undefined : work()));
@@ -228,7 +233,7 @@ export function createAccessScopeCoordinator(
     },
     retireStale(
       scope: AccessScopeCleanup,
-      matches: (lease: ScopeLease) => boolean,
+      matches: (lease: AccessScopeLease) => boolean,
       changedService = false,
     ): void {
       const affected = takeGenerations(scope, matches);
