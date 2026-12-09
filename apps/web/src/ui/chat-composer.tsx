@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, File, ImagePlus, Plus } from "lucide-react";
+import { ArrowUp, AtSign, File, Folder, ImagePlus, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
@@ -16,15 +16,19 @@ import {
 } from "./dropdown-menu.tsx";
 import { cn } from "./lib/utils.ts";
 
-/** A file the `@` picker offers: `mention` is the text inserted after `@`, `matches` mark the typed part of `name`. */
+/**
+ * A file or folder the `@` picker offers: `mention` is the text inserted after `@` (a folder's ends in `/`), `matches`
+ * mark the typed part of `name`.
+ */
 interface ChatFileMatch {
   mention: string;
+  folder?: true | undefined;
   name: string;
   dir: string;
   matches?: readonly (readonly [number, number])[] | undefined;
 }
 
-/** Files matching what follows `@`, best first; the caller searches the agent's folder. */
+/** Files matching what follows `@`, best first; an empty query or one ending in `/` lists that folder. */
 type SearchChatFiles = (query: string, signal: AbortSignal) => Promise<readonly ChatFileMatch[]>;
 
 // `@` at the start or after a space, then the typed part up to the caret.
@@ -59,14 +63,18 @@ function ChatComposer({
 
   const typed = searchFiles ? MENTION.exec(draft.slice(0, caret))?.[1] : undefined;
   const start = typed === undefined ? -1 : caret - typed.length - 1;
-  const query = typed && dismissed !== start ? typed : undefined;
-  // Earlier results stay up while a longer query is on its way, so the list does not blink per key.
-  const files = query && found && query.startsWith(found.query) ? found.files : [];
+  // `@` alone already lists the agent's folder (decision 0090).
+  const query = typed !== undefined && dismissed !== start ? typed : undefined;
+  // Earlier search results stay up while a longer query is on its way, so the list does not blink per key; a folder's
+  // listing is only ever shown for that folder.
+  const searched = found && found.query !== "" && !found.query.endsWith("/");
+  const current = query === found?.query || (searched && query?.startsWith(found.query));
+  const files = found && current ? found.files : [];
   const open = files.length > 0;
 
   const search = useEffectEvent((text: string, signal: AbortSignal) => searchFiles?.(text, signal));
   useEffect(() => {
-    if (!query) return;
+    if (query === undefined) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       search(query, controller.signal)?.then(
@@ -93,7 +101,8 @@ function ChatComposer({
   });
 
   function insert(file: ChatFileMatch) {
-    const inserted = `@${file.mention} `;
+    // A folder stays open for the next part of the path; a file ends the mention.
+    const inserted = file.folder ? `@${file.mention}` : `@${file.mention} `;
     setDraft(draft.slice(0, start) + inserted + draft.slice(caret));
     setCaret(start + inserted.length);
     nextCaret.current = start + inserted.length;
@@ -275,7 +284,7 @@ function ChatComposer({
   );
 }
 
-/** The `@` picker above the composer: file icon, name with the typed part emphasised, folder on the right. */
+/** The `@` picker above the composer: icon, name with the typed part emphasised, its folder on the right. */
 function FilePicker({
   id,
   query,
@@ -291,7 +300,12 @@ function FilePicker({
 }) {
   return (
     <div className="absolute bottom-full left-1 z-10 mb-0.5 box-border w-95 max-w-full rounded-card bg-surface-popover p-1 shadow-overlay ring-[0.5px] ring-line-hair">
-      <div role="listbox" id={id} aria-label={`Files matching ${query}`} className="flex flex-col">
+      <div
+        role="listbox"
+        id={id}
+        aria-label={query ? `Files matching ${query}` : "Files"}
+        className="flex flex-col"
+      >
         {files.map((file, index) => (
           <div
             key={file.mention}
@@ -309,11 +323,19 @@ function FilePicker({
               index === selected && "bg-fill-selected",
             )}
           >
-            <File
-              aria-hidden="true"
-              className="size-3.25 flex-none text-fg-muted"
-              strokeWidth={1.4}
-            />
+            {file.folder ? (
+              <Folder
+                aria-hidden="true"
+                className="size-3.25 flex-none text-fg-muted"
+                strokeWidth={1.4}
+              />
+            ) : (
+              <File
+                aria-hidden="true"
+                className="size-3.25 flex-none text-fg-muted"
+                strokeWidth={1.4}
+              />
+            )}
             <span className="max-w-3/5 flex-none truncate font-mono text-body-sm text-fg-muted">
               <MatchedName name={file.name} matches={file.matches} />
             </span>

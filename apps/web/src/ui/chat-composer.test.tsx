@@ -56,6 +56,27 @@ describe("ChatComposer @ picker", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  test("@ alone lists the agent's folder; picking a folder keeps the mention open to list what is inside", async () => {
+    const searchFiles = vi.fn(async (query: string) =>
+      query === ""
+        ? [{ mention: "apps/", folder: true as const, name: "apps/", dir: "" }]
+        : [{ mention: "apps/web.ts", name: "web.ts", dir: "apps" }],
+    );
+    render(<ChatComposer onSend={vi.fn()} searchFiles={searchFiles} />);
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
+    fireEvent.change(input, { target: { value: "@" } });
+    await screen.findByRole("listbox", { name: "Files" });
+    expect(searchFiles).toHaveBeenCalledWith("", expect.any(AbortSignal));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("@apps/");
+    // The folder above is not offered again while the one picked loads.
+    expect(screen.queryByRole("option", { name: "apps/" })).toBeNull();
+    await screen.findByRole("option", { name: /web\.ts/ });
+    expect(searchFiles).toHaveBeenLastCalledWith("apps/", expect.any(AbortSignal));
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("@apps/web.ts ");
+  });
+
   test("treats @ inside a word, and @ without a search, as plain text", async () => {
     const { searchFiles, input } = renderComposer();
     fireEvent.change(input, { target: { value: "me@example" } });

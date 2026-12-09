@@ -1023,7 +1023,7 @@
       "status": "implemented",
       "deviations": [
         {
-          "what": "The picked file goes into the draft as `@path` text, not an inline chip; the picker opens once a character follows `@`",
+          "what": "The picked file goes into the draft as `@path` text, not an inline chip; the picker also lists folders (a picked folder lists what is inside), as Claude Code's own `@` does",
           "why": "The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads",
           "ticket": "SIGO-491"
         }
@@ -1087,7 +1087,7 @@
       "status": "implemented",
       "deviations": [
         {
-          "what": "The picked file goes into the draft as `@path` text, not an inline chip; the picker opens once a character follows `@`",
+          "what": "The picked file goes into the draft as `@path` text, not an inline chip; the picker also lists folders (a picked folder lists what is inside), as Claude Code's own `@` does",
           "why": "The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads",
           "ticket": "SIGO-491"
         }

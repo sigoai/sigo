@@ -27,26 +27,50 @@ export function chatMention(
   return /\s/.test(mention) ? `"${mention}"` : mention;
 }
 
-/** A search hit as a picker row: the name with its own share of the match spans, and the folder it sits in. */
+/**
+ * A search hit or folder entry as a picker row: the name with its own share of the match spans, and the folder it
+ * sits in. A folder's mention ends in `/`, so picking it lists what is inside.
+ */
 export function chatFileMatch(
   entry: FilesSearchEntry,
   rootPath: string | undefined,
   cwd: string | undefined,
 ): ChatFileMatch {
+  const folder = entry.kind === "dir";
   const slash = entry.path.lastIndexOf("/");
   const offset = slash + 1;
   const matches = (entry.matches ?? [])
     .filter(([, end]) => end > offset)
     .map(([start, end]) => [Math.max(start, offset) - offset, end - offset] as const);
   return {
-    mention: chatMention(entry.path, rootPath, cwd),
-    name: entry.path.slice(offset),
+    mention: chatMention(entry.path, rootPath, cwd) + (folder ? "/" : ""),
+    ...(folder && { folder }),
+    name: entry.path.slice(offset) + (folder ? "/" : ""),
     dir: slash > 0 ? entry.path.slice(0, slash) : "",
     ...(matches.length > 0 && { matches }),
   };
 }
 
-/** Searches the files of the root the terminal works in. */
+/**
+ * The root-relative folder to list for a query that is empty or ends in `/` (relative to the agent's folder, as
+ * mentions are); undefined when it points outside the root.
+ */
+export function chatListedFolder(
+  query: string,
+  rootPath: string | undefined,
+  cwd: string | undefined,
+): string | undefined {
+  if (/^[/~]/.test(query) || query.split("/").includes("..")) return undefined;
+  const root = rootPath?.replace(/\/$/, "");
+  const folder = cwd?.replace(/\/$/, "");
+  const base = root && folder?.startsWith(`${root}/`) ? folder.slice(root.length + 1) : "";
+  return [base, query.replace(/\/$/, "")].filter(Boolean).join("/");
+}
+
+/**
+ * Files and folders of the root the terminal works in, like Claude Code's own `@`: nothing typed yet, or a path
+ * ending in `/`, lists that folder; anything else searches by name.
+ */
 export function chatFileSearch(
   files: FilesChannelClient,
   reference: TerminalReference,
@@ -54,10 +78,23 @@ export function chatFileSearch(
 ): SearchChatFiles {
   return async (query, signal) => {
     const root = await files.openRoot(reference, { priority: "pane", signal });
-    const reply = await files.search(root.handle, query, { priority: "pane", signal, limit: 40 });
-    return reply.entries
-      .filter((entry) => entry.kind === "file")
-      .slice(0, PICKER_ROWS)
-      .map((entry) => chatFileMatch(entry, root.rootPath, cwd));
+    const listed = query === "" || query.endsWith("/");
+    const folder = listed ? chatListedFolder(query, root.rootPath, cwd) : undefined;
+    if (listed && folder === undefined) return [];
+    const entries =
+      folder === undefined
+        ? (await files.search(root.handle, query, { priority: "pane", signal, limit: 40 })).entries
+        : (await files.listDir(root.handle, folder, { priority: "pane", signal })).entries.filter(
+            (entry) => !entry.ignored && entry.name !== ".git",
+          );
+    return (
+      entries
+        // shortcut: a folder with spaces in its path cannot be browsed (`@` stops at a space); upgrade with chips.
+        .filter(
+          (entry) => entry.kind === "file" || (entry.kind === "dir" && !/\s/.test(entry.path)),
+        )
+        .slice(0, PICKER_ROWS)
+        .map((entry) => chatFileMatch(entry, root.rootPath, cwd))
+    );
   };
 }

@@ -433,7 +433,7 @@ Deviations are recorded in one place only, in the manifest, and each carries a t
 
 ### Component · ChatComposer chat composer (ChatComposer)
 
-- The picked file goes into the draft as `@path` text, not an inline chip; the picker opens once a character follows `@`. Reason: The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads (SIGO-491 · Desktop state=mention, Web state=mention)
+- The picked file goes into the draft as `@path` text, not an inline chip; the picker also lists folders (a picked folder lists what is inside), as Claude Code's own `@` does. Reason: The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads (SIGO-491 · Desktop state=mention, Web state=mention)
 - An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner. Reason: A large image on a slow link can take a while, and the user should not have to wait for it just to drop it (SIGO-491 · Desktop state=image, Web state=image)
 
 ### Component · DeskSettingsNav settings nav (DeskSettingsNav)

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { chatFileMatch, chatMention } from "./chat-mentions.ts";
+import { chatFileMatch, chatListedFolder, chatMention } from "./chat-mentions.ts";
 
 describe("chatMention", () => {
   test("is relative to the agent's folder when the file is inside it", () => {
@@ -48,5 +48,26 @@ describe("chatFileMatch", () => {
       name: "README.md",
       dir: "",
     });
+  });
+});
+
+describe("folders", () => {
+  test("a folder's mention and name end in /, so picking it lists what is inside", () => {
+    expect(chatFileMatch({ path: "apps/web", kind: "dir" }, "/w", "/w")).toEqual({
+      mention: "apps/web/",
+      folder: true,
+      name: "web/",
+      dir: "apps",
+    });
+  });
+
+  test("lists from the agent's folder, and nothing outside the root", () => {
+    expect(chatListedFolder("", "/w/repo", "/w/repo")).toBe("");
+    expect(chatListedFolder("", "/w/repo/", "/w/repo/apps")).toBe("apps");
+    expect(chatListedFolder("web/src/", "/w/repo", "/w/repo/apps")).toBe("apps/web/src");
+    expect(chatListedFolder("src/", "/w/repo", "/elsewhere")).toBe("src");
+    expect(chatListedFolder("/etc/", "/w/repo", "/w/repo")).toBeUndefined();
+    expect(chatListedFolder("~/", "/w/repo", "/w/repo")).toBeUndefined();
+    expect(chatListedFolder("../", "/w/repo", "/w/repo/apps")).toBeUndefined();
   });
 });

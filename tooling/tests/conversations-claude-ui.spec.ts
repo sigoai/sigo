@@ -340,6 +340,20 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await composer.press("Enter");
     await expect(picker).toHaveCount(0);
     await expect(composer).toHaveValue(/^Look at @(\S*\/)?apps\/web\/a\.ts $/);
+    // `@` alone lists the terminal's folder, and a path ending in `/` lists that folder, like Claude Code's own `@`.
+    await composer.fill("@");
+    await expect(
+      chatLayer.getByRole("listbox", { name: "Files" }).getByRole("option").first(),
+    ).toBeVisible({
+      timeout: 10_000,
+    });
+    await composer.fill("@apps/");
+    await expect(chatLayer.getByRole("option", { name: "web/" })).toBeVisible({ timeout: 10_000 });
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("@apps/web/");
+    await expect(chatLayer.getByRole("option", { name: "a.ts" })).toBeVisible({ timeout: 10_000 });
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("@apps/web/a.ts ");
     await composer.fill("");
     // An attached image is saved next to the terminal; sending puts its path before the text (decision 0090).
     const png = Buffer.from(
