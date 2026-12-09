@@ -1,4 +1,9 @@
-import type { CoreObservationRoute, CoreSessions } from "@sigo/environment/server";
+import type {
+  CoreObservationRoute,
+  CoreSession,
+  CoreSessions,
+  TerminalSizeChange,
+} from "@sigo/environment/server";
 
 import type { TerminalGrid, TerminalReference } from "../contract.ts";
 import {
@@ -22,29 +27,23 @@ import { align, ByteLog, sameBytes, type Alignment } from "./stream-splice.ts";
 // reset followed by the new channel's snapshot and everything after it. Observers joining an already started channel
 // need their own snapshot (and history), so they get a fresh channel that is then spliced onto the shared one.
 //
-// Backpressure is per observer: a channel is always pulled, so a slow observer never holds credit for the others. An
-// observer that queues more than the high-water mark stops receiving, and once it has drained it is resynced through
-// its own snapshot channel like a late joiner.
+// Backpressure follows the fastest observer: the stream's channels stop pulling (and so stop returning credit to core)
+// only while every observer is backed up, so a lone viewer keeps lossless flow control while a slow observer never holds
+// credit for the others. An observer that is backed up while another keeps up stops receiving, and once it has drained
+// it is resynced through its own snapshot channel like a late joiner.
 
 /** Screen output or a PTY grid change seen by an observer. */
 export type TerminalStreamEvent =
   | { kind: "resize"; cols: number; rows: number }
   | { kind: "data"; data: Uint8Array };
 
-/** Command written up an active channel (same shape as hc-rpc `ViewerCommand`). */
-export type TerminalStreamCommand =
-  | { kind: "data"; data: Uint8Array; onWritten?: (epochMs: number) => void }
-  | { kind: "automatic"; data: Uint8Array }
-  | ({ kind: "resize" } & TerminalGrid)
-  | { kind: "facts"; cell: readonly [number, number] };
+/** Command written up an active channel (hc-rpc `ViewerCommand`, as the core session's active channel takes it). */
+export type TerminalStreamCommand = Parameters<
+  Awaited<ReturnType<CoreSession["openActive"]>>["send"]
+>[0];
 
 /** Core's report that a terminal's PTY now has this grid (`size` event), whoever caused it. */
-export interface TerminalSizeEvent {
-  coreId: string;
-  address: string;
-  cols: number;
-  rows: number;
-}
+export type TerminalSizeEvent = TerminalSizeChange;
 
 /** Opens underlying core channels; injected so the multiplexer can be tested without a core. */
 export interface TerminalChannelOpener {
@@ -181,6 +180,8 @@ interface Stream {
   readonly channels: Channel[];
   lease?: Lease;
   timer?: ReturnType<typeof setTimeout>;
+  /** Pumps waiting for an observer to drain below the high-water mark. */
+  readonly paused: (() => void)[];
 }
 
 function streamKey({ coreId, address }: TerminalReference) {
@@ -301,7 +302,7 @@ export class TerminalStreams {
     const key = streamKey(reference);
     let stream = this.#streams.get(key);
     if (!stream) {
-      stream = { key, reference, subscribers: new Set(), channels: [] };
+      stream = { key, reference, subscribers: new Set(), channels: [], paused: [] };
       this.#streams.set(key, stream);
       this.#unwatchSizes ??= this.#opener.watchSizes?.((event) => this.#coreSized(event));
     }
@@ -348,6 +349,7 @@ export class TerminalStreams {
     if (!stream.subscribers.delete(subscriber)) return;
     subscriber.channel?.subscribers.delete(subscriber);
     this.#end(subscriber);
+    this.#resume(stream);
     this.#reconcile(stream);
   }
 
@@ -448,6 +450,7 @@ export class TerminalStreams {
             this.#deliverData(stream, subscriber, event.data);
         }
         this.#scheduleCutover(stream);
+        await this.#gate(stream, signal);
       }
       if (channel.mode === "observe" && !channel.started && !signal.aborted)
         failure = new TerminalUnavailable();
@@ -470,6 +473,27 @@ export class TerminalStreams {
     }
     for (const { resolve } of channel.waiters.splice(0)) resolve();
     this.#scheduleCutover(stream);
+  }
+
+  /** Wait while every observer of the stream is backed up; pulling the next frame returns credit to core. */
+  async #gate(stream: Stream, signal: AbortSignal) {
+    while (!signal.aborted && this.#backedUp(stream))
+      await new Promise<void>((resolve) => stream.paused.push(resolve));
+  }
+
+  #backedUp(stream: Stream) {
+    let receiving = false;
+    for (const subscriber of stream.subscribers) {
+      if (subscriber.lagging || subscriber.ended) continue;
+      if (subscriber.queuedBytes <= this.#highWaterBytes) return false;
+      receiving = true;
+    }
+    return receiving;
+  }
+
+  #resume(stream: Stream) {
+    if (!stream.paused.length || this.#backedUp(stream)) return;
+    for (const resolve of stream.paused.splice(0)) resolve();
   }
 
   #channelEnded(stream: Stream, channel: Channel, failure: unknown) {
@@ -518,6 +542,7 @@ export class TerminalStreams {
   }
 
   #closeStream(stream: Stream) {
+    for (const resolve of stream.paused.splice(0)) resolve();
     if (stream.timer) clearTimeout(stream.timer);
     delete stream.timer;
     for (const channel of stream.channels) channel.controller.abort();
@@ -619,6 +644,8 @@ export class TerminalStreams {
     if (index >= 0) stream.channels.splice(index, 1);
     channel.controller.abort();
     this.#syncLogs(stream);
+    // A pump paused on backpressure sees its abort once woken; the others go back to waiting.
+    for (const resolve of stream.paused.splice(0)) resolve();
   }
 
   /** Keep recent bytes of every channel while a cutover is pending, and none otherwise. */
@@ -701,12 +728,25 @@ export class TerminalStreams {
       rest = rest.subarray(length);
       if (!rest.byteLength) return;
     }
-    if (subscriber.queuedBytes + rest.byteLength > this.#highWaterBytes) {
+    if (subscriber.queuedBytes > this.#highWaterBytes && this.#othersKeepUp(stream, subscriber)) {
       subscriber.lagging = true;
       delete subscriber.skip;
+      this.#resume(stream);
       return;
     }
     this.#deliver(subscriber, { kind: "data", data: rest });
+  }
+
+  #othersKeepUp(stream: Stream, subscriber: Subscriber) {
+    for (const other of stream.subscribers)
+      if (
+        other !== subscriber &&
+        !other.lagging &&
+        !other.ended &&
+        other.queuedBytes <= this.#highWaterBytes
+      )
+        return true;
+    return false;
   }
 
   #deliver(subscriber: Subscriber, event: TerminalStreamEvent) {
@@ -729,7 +769,10 @@ export class TerminalStreams {
     for (;;) {
       const next = subscriber.queue.shift();
       if (next) {
-        if (next.kind === "data") subscriber.queuedBytes -= next.data.byteLength;
+        if (next.kind === "data") {
+          subscriber.queuedBytes -= next.data.byteLength;
+          if (subscriber.stream) this.#resume(subscriber.stream);
+        }
         yield next;
         continue;
       }

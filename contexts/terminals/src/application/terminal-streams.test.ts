@@ -492,6 +492,29 @@ describe("TerminalStreams byte-exact cutover", () => {
     watcher.controller.abort();
   });
 
+  test("a lone observer that stops reading keeps flow control and loses nothing", async () => {
+    const core = tickerCore(() => 0);
+    const streams = new TerminalStreams(core.opener, { observerHighWaterBytes: 1_024 });
+    const controller = new AbortController();
+    const events = streams.observe(REFERENCE, controller.signal);
+    expect((await events.next()).value).toEqual({ kind: "resize", cols: 200, rows: 120 });
+    for (let line = 0; line < 400; line += 1) core.tick();
+    await sleep(30);
+    const received: string[] = [];
+    const reading = (async () => {
+      for (;;) {
+        const { value, done } = await events.next();
+        if (done) return;
+        if (value.kind === "data") received.push(new TextDecoder().decode(value.data));
+      }
+    })();
+    await expect.poll(() => received.join("").endsWith("#000400\n")).toBe(true);
+    expectExactTicker(received, core.count());
+    expect(streams.resyncs).toBe(0);
+    controller.abort();
+    await reading;
+  });
+
   test("a lagging observer is resynced through its own snapshot without stalling the others", async () => {
     const core = tickerCore(() => 0);
     const streams = new TerminalStreams(core.opener, { observerHighWaterBytes: 1_024 });
