@@ -162,6 +162,7 @@ jobs:
         if: matrix.platform == 'mac'
         env:
           SIGO_DESKTOP_SIGNED: "true"
+          SIGO_TEST_SOFTWARE_WEBGL: ${{ matrix.arch == 'x64' && '1' || '0' }}
         run: bash apps/desktop/scripts/verify-dmg.sh ".scratch/desktop-package/$INSTALLER"
 
       - name: Build the unsigned Windows installer
