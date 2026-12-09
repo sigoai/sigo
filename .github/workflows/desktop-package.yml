@@ -197,7 +197,8 @@ jobs:
           pnpm exec playwright install-deps chromium
           sudo apt-get install -y libgtk-3-0t64
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          (cd apps/desktop && ./node_modules/.bin/electron-builder --linux "--$ARCH" --publish never "-c.extraMetadata.version=$VERSION")
+          (cd apps/desktop && ./node_modules/.bin/electron-builder --linux "--$ARCH" --publish never \
+            "-c.extraMetadata.version=$VERSION" "-c.linux.artifactName=$INSTALLER")
           installer="$PWD/.scratch/desktop-package/$INSTALLER"
           chmod +x "$installer"
           (cd "$RUNNER_TEMP" && "$installer" --appimage-extract >/dev/null)
@@ -212,6 +213,13 @@ jobs:
           if-no-files-found: error
           overwrite: true
           compression-level: 0
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: desktop-package-test-results-${{ matrix.platform }}-${{ matrix.arch }}
+          path: test-results/
+          if-no-files-found: ignore
 
   attest-linux:
     needs: package

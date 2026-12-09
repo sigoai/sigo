@@ -11,7 +11,7 @@ const config: UserConfig = {
   unbundle: true,
   dts: true,
   // Leave `#wasm` for consumers to resolve via package.json imports: glue's `new URL("..._bg.wasm", import.meta.url)` must sit alongside .wasm.
-  deps: { neverBundle: [/^[^./]/] },
+  deps: { neverBundle: ["#wasm"] },
   fixedExtension: false,
   clean: true,
 };
