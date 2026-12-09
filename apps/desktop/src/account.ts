@@ -22,6 +22,7 @@ import { readServiceAddress, type AccountEnvironments, type DeviceKey } from "@s
 import { app, safeStorage, shell } from "electron";
 import { z } from "zod";
 
+import { isAccountProxyPath } from "./account-proxy.ts";
 import {
   clearServiceOverride,
   readServiceOverride,
@@ -374,7 +375,7 @@ export class DesktopAccount {
   }
 
   /**
-   * Proxy an account-authenticated request to Relay Cloud/Snapshot/Webhook endpoints from the renderer
+   * Proxy an account-authenticated request (Cloud/Snapshot/Webhook/Space routes and Personal access token management, see account-proxy.ts) from the renderer
    * without ever exposing the Account bearer token outside the main process (ADR-0014).
    */
   async cloudRequest(input: {
@@ -385,14 +386,7 @@ export class DesktopAccount {
     const service = this.#service;
     const session = this.#session;
     if (!service || !session) return undefined;
-    if (
-      !input.path.startsWith("/v1/cloud/") &&
-      !input.path.startsWith("/v1/environments/") &&
-      !input.path.startsWith("/v1/webhooks/routes/") &&
-      // Space API (ADR-0044): the collection itself and every `/v1/spaces/...` route.
-      input.path !== "/v1/spaces" &&
-      !input.path.startsWith("/v1/spaces/")
-    ) {
+    if (!isAccountProxyPath(input.path)) {
       throw new Error("Unsupported cloud API path.");
     }
     const url = new URL(input.path, service);

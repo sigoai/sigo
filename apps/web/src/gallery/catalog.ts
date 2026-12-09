@@ -104,6 +104,11 @@ export const GALLERY_ENTRIES = [
   { id: "page-header", title: "PageHeader" },
   { id: "panel", title: "Panel" },
   { id: "settings", title: "Settings" },
+  { id: "access-tokens", title: "Personal access tokens" },
+  { id: "access-token-create", title: "Create Personal access token" },
+  { id: "access-token-create-limit", title: "Create Personal access token: No expiry at limit" },
+  { id: "access-token-created", title: "Copy your new token" },
+  { id: "access-token-revoke", title: "Revoke Personal access token" },
 ] as const satisfies readonly GalleryEntryMeta[];
 
 export type GalleryId = (typeof GALLERY_ENTRIES)[number]["id"];

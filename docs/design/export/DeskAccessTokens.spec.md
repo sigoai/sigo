@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| platform=desktop, view=empty / list / create / noExpiry / created / revoke / limit | desktop | not-started | 0 |
-| platform=web, view=empty / list / create / noExpiry / created / revoke / limit | web | not-started | 0 |
+| platform=desktop, view=empty / list / create / noExpiry / created / revoke / limit | desktop | implemented | 2 |
+| platform=web, view=empty / list / create / noExpiry / created / revoke / limit | web | implemented | 2 |
 
 State screenshots (run `pnpm design:render DeskAccessTokens` into `docs/design/export/DeskAccessTokens/`, 2×, not committed):
 

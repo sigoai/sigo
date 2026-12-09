@@ -48,4 +48,23 @@ describe("settings sections", () => {
     expect(resolveSection("account", hosted)).toBe("account");
     expect(resolveSection("plan", hosted)).toBe("plan");
   });
+  test("lists Personal access tokens after plan only when the account can manage tokens", () => {
+    expect(settingsSections(false, true)).toEqual([
+      "appearance",
+      "keyboard",
+      "account",
+      "plan",
+      "tokens",
+    ]);
+    expect(settingsSections(true, true).at(-1)).toBe("tokens");
+    expect(settingsSections(true, false)).not.toContain("tokens");
+  });
+
+  test("tokens deep link opens only while signed in and falls back otherwise", () => {
+    const tokens = settingsParamSchema.parse("tokens");
+    expect(tokens && resolveSection(tokens, { ...hosted, tokens: true })).toBe("tokens");
+    expect(tokens && resolveSection(tokens, { ...desktop, tokens: true })).toBe("tokens");
+    expect(tokens && resolveSection(tokens, hosted)).toBe("appearance");
+    expect(tokens && resolveSection(tokens, desktop)).toBe("general");
+  });
 });

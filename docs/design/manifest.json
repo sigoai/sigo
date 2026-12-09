@@ -1196,11 +1196,6 @@
           "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
           "why": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
           "ticket": "SIGO-309"
-        },
-        {
-          "what": "The board navigation adds a 'Personal access tokens' section (hidden when signed out); the code has no such section yet",
-          "why": "Decision 0096 and ADR-0048: token management is its own Settings section, separate from Account and devices; pending implementation",
-          "ticket": "SIGO-536"
         }
       ]
     },
@@ -1242,11 +1237,6 @@
           "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
           "why": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
           "ticket": "SIGO-309"
-        },
-        {
-          "what": "The board navigation adds a 'Personal access tokens' section (hidden when signed out); the code has no such section yet",
-          "why": "Decision 0096 and ADR-0048: token management is its own Settings section, separate from Account and devices; pending implementation",
-          "ticket": "SIGO-536"
         }
       ]
     },
@@ -3740,11 +3730,6 @@
           "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
           "why": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
           "ticket": "SIGO-309"
-        },
-        {
-          "what": "The board navigation adds a 'Personal access tokens' section (hidden when signed out); the code has no such section yet",
-          "why": "Decision 0096 and ADR-0048: token management is its own Settings section, separate from Account and devices; pending implementation",
-          "ticket": "SIGO-536"
         }
       ]
     },
@@ -5094,9 +5079,23 @@
         "view": "empty|list|create|noExpiry|created|revoke|limit"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
+      },
+      "fixture": "gallery:access-tokens",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
+          "why": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
+          "ticket": "SIGO-536"
+        },
+        {
+          "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
+          "why": "Decision 0096 orders it after Models; it stays last among the sections the code has",
+          "ticket": "SIGO-536"
+        }
+      ]
     },
     {
       "board": "DeskAccessTokens",
@@ -5105,9 +5104,23 @@
         "view": "empty|list|create|noExpiry|created|revoke|limit"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
+      },
+      "fixture": "e2e:tooling/tests/personal-access-tokens.spec.ts#create a Personal access token, see it once, then revoke it",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
+          "why": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
+          "ticket": "SIGO-536"
+        },
+        {
+          "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
+          "why": "Decision 0096 orders it after Models; it stays last among the sections the code has",
+          "ticket": "SIGO-536"
+        }
+      ]
     }
   ]
 }
