@@ -6,6 +6,7 @@
 
 pub mod atlas;
 pub mod chrome;
+pub mod chrome_text;
 pub mod color;
 pub mod font;
 pub mod glyphs;
