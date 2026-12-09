@@ -222,6 +222,34 @@ describe("interactive output under a neighbor flood (SIGO-528)", () => {
     expect(echo.calls.prepare).toBe(before + 1);
   });
 
+  test("echo that arrives while a frame is pending draws inside that frame, ahead of the macrotask", () => {
+    const { target, panes: staged } = stage(2);
+    const [flood, echo] = staged;
+    if (!flood || !echo) throw new Error("stage");
+    drawNow();
+    streamUntilTick(flood.pane);
+
+    // The main thread runs the pending frame (streaming panes' view work) before any queued macrotask: hold frames and run them
+    // before the timers, as Chromium does once a frame is due.
+    const frames: FrameRequestCallback[] = [];
+    const spy = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    at(2);
+    noteInput(echo.pane);
+    markOutput(echo.pane);
+    const before = echo.calls.prepare;
+    const begins = target.begin;
+    spy.mockRestore();
+    for (const callback of frames.splice(0)) callback(performance.now());
+    expect(echo.calls.prepare).toBe(before + 1);
+    // The macrotask that raced the frame finds nothing left to draw.
+    at(0);
+    expect(echo.calls.prepare).toBe(before + 1);
+    expect(target.begin).toBe(begins + 1);
+  });
+
   test("an echo batch neither prepares the streaming pane nor moves its tick", () => {
     const { target, panes: staged } = stage(2);
     const [flood, echo] = staged;
