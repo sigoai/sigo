@@ -299,6 +299,30 @@
       "h": 300,
       "title": "Component · RequestCard request card"
     },
+    "ChatToolRow.dc.html": {
+      "x": 4560,
+      "y": -2900,
+      "w": 640,
+      "h": 360,
+      "title": "Component · ChatToolRow chat tool row",
+      "is_interactive": true
+    },
+    "ChatBlocks.dc.html": {
+      "x": 3840,
+      "y": -2900,
+      "w": 640,
+      "h": 580,
+      "title": "Component · ChatBlocks chat message blocks",
+      "is_interactive": true
+    },
+    "ChatComposer.dc.html": {
+      "x": 4560,
+      "y": -2460,
+      "w": 640,
+      "h": 300,
+      "title": "Component · ChatComposer chat composer",
+      "is_interactive": true
+    },
     "DeskSettingsNav.dc.html": {
       "x": 5200,
       "y": -3600,
@@ -852,6 +876,9 @@
     "PaneCard.dc.html",
     "ChatThread.dc.html",
     "RequestCard.dc.html",
+    "ChatToolRow.dc.html",
+    "ChatBlocks.dc.html",
+    "ChatComposer.dc.html",
     "DeskSettingsNav.dc.html",
     "TerminalViewport.dc.html",
     "TerminalKeyboardAccess.dc.html",

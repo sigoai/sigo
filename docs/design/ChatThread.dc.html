@@ -16,7 +16,16 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="{{rootStyle}}">
+  <div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column">
+  <sc-if value="{{isOpen}}" hint-placeholder-val="{{ true }}">
   <div style="flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; font-size: 13px; line-height: 20px">
+    <!-- Scrolled to the top: older entries page in by cursor (ADR-0012); the row holds its place so the list does not jump -->
+    <sc-if value="{{loadingOlder}}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="height: 24px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-muted)" stroke-width="1.6" stroke-linecap="round"></path></svg>
+        Loading earlier messages
+      </div>
+    </sc-if>
     <div role="separator" aria-label="New conversation" style="display: flex; align-items: center; gap: 10px; color: var(--fg-subtle); font-size: 11px; line-height: 16px">
       <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
       <span>New conversation · 10:12</span>
@@ -47,12 +56,81 @@ body{margin:0}
     </div>
     <p style="margin: 0">Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.</p>
   </div>
+  <!-- Scrolled up while new entries arrive: the list stays put and this pill returns to the bottom (decision 0091) -->
+  <sc-if value="{{jumpToLatest}}" hint-placeholder-val="{{ false }}">
+    <button type="button" style="position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap">
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M3.5 8.5L8 13l4.5-4.5"></path></svg>
+      3 new messages
+    </button>
+  </sc-if>
+  </sc-if>
 
+  <!-- Loading: a skeleton in the shape of a conversation, bottom-aligned like the list -->
+  <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
+    <div role="status" aria-busy="true" aria-label="Loading conversation" style="flex: 1; min-height: 0; padding: 16px 20px 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px">
+      <div style="align-self: flex-end; width: 46%; height: 36px; border-radius: var(--radius-bubble); background: var(--fill-faint)"></div>
+      <div style="display: flex; flex-direction: column; gap: 8px"><div style="{{s.bar}} width: 92%"></div><div style="{{s.bar}} width: 84%"></div><div style="{{s.bar}} width: 58%"></div></div>
+      <div style="display: flex; flex-direction: column; gap: 6px"><div style="{{s.toolBar}} width: 44%"></div><div style="{{s.toolBar}} width: 36%"></div></div>
+      <div style="align-self: flex-end; width: 30%; height: 36px; border-radius: var(--radius-bubble); background: var(--fill-faint)"></div>
+      <div style="display: flex; flex-direction: column; gap: 8px"><div style="{{s.bar}} width: 88%"></div><div style="{{s.bar}} width: 40%"></div></div>
+    </div>
+  </sc-if>
+
+  <!-- No conversation yet, Chat unavailable, or the transcript failed to load: one centred message, then the way forward -->
+  <sc-if value="{{hasNotice}}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px 40px; text-align: center">
+      <div style="width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-faint)">
+        <sc-if value="{{isNotStarted}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-muted)"><path d="M2.5 3.5h11v7.5H8l-3 2.5V11H2.5z"></path></svg></sc-if>
+        <sc-if value="{{isUnavailable}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-muted)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg></sc-if>
+        <sc-if value="{{isError}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--danger)"><path d="M8 2l6.5 11.5h-13z"></path><path d="M8 6.5v3M8 11.6v.1"></path></svg></sc-if>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px; max-width: 360px">
+        <span style="font-size: 13px; line-height: 20px; font-weight: 500">{{notice.title}}</span>
+        <span style="font-size: 12px; line-height: 18px; color: var(--fg-subtle)">{{notice.body}}</span>
+      </div>
+      <sc-if value="{{notice.hasActions}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 4px; margin-top: 2px">
+          <sc-if value="{{isError}}" hint-placeholder-val="{{ false }}"><button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">Try again</button></sc-if>
+          <button type="button" onClick="{{toTerminal}}" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 500">Open in terminal</button>
+        </div>
+      </sc-if>
+    </div>
+  </sc-if>
+  </div>
+
+  <!-- Running strip (decision 0093): pinned above the composer while the agent or its subagents work; elapsed time, tokens and tool count tick live; a row jumps to its group in the stream -->
+  <sc-if value="{{hasActivity}}" hint-placeholder-val="{{ false }}">
+    <section aria-label="Running" style="margin: 0 12px 2px; padding: 2px 4px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair); font-size: 12px; line-height: 16px">
+      <button type="button" aria-expanded="{{activityOpenAttr}}" style="{{s.actRow}}">
+        <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; margin: 0 3px; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
+        <span style="flex: none; color: var(--fg); font-weight: 500">Working</span>
+        <span style="flex: none; color: var(--fg-subtle); font-variant-numeric: tabular-nums">1 m 02 s · 3.2k tokens</span>
+        <span style="flex: 1"></span>
+        <span style="flex: none; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{agentsLabel}}</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.actChevron}}"><path d="M4 10l4-4 4 4"></path></svg>
+      </button>
+      <sc-if value="{{activityOpen}}" hint-placeholder-val="{{ true }}">
+        <sc-for list="{{agents}}" as="a" hint-placeholder-count="2">
+          <button type="button" aria-label="{{a.label}}" style="{{s.actRow}}">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
+            <span style="flex: none; color: var(--fg); font-weight: 500">{{a.type}}</span>
+            <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{a.task}}</span>
+            <span style="flex: none; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{a.meta}}</span>
+            <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; margin: 0 3px; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
+          </button>
+        </sc-for>
+      </sc-if>
+    </section>
+  </sc-if>
+
+  <sc-if value="{{showRequest}}" hint-placeholder-val="{{ true }}">
   <div style="margin: 0 12px">
     <dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="{{requestMode}}" on-terminal="{{toTerminal}}" hint-size="100%,120px"></dc-import>
   </div>
+  </sc-if>
 
   <!-- Message input: MessageComposer floating capsule (decision 0055); no "+" or mic in the pane; send is a solid neutral circle -->
+  <sc-if value="{{hasComposer}}" hint-placeholder-val="{{ true }}">
   <div style="margin: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px">
     <div style="min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
       <label style="flex: 1; min-width: 0; display: flex">
@@ -65,9 +143,10 @@ body{margin:0}
     </div>
     <span style="padding: 0 16px; font-size: 11px; color: var(--fg-subtle)">⏎ Send · ⇧⏎ New line · Input goes to the same terminal</span>
   </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":640,"height":620}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"status":{"editor":"enum","options":["open","loading","notStarted","unavailable","error"],"default":"open"},"loadingOlder":{"editor":"boolean","default":false},"jumpToLatest":{"editor":"boolean","default":false},"activity":{"editor":"enum","options":["none","agents","collapsed"],"default":"none"},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":640,"height":620}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -76,11 +155,41 @@ class Component extends DCLogic {
       label, summary, ok: !!ok, isCmd: kind === 'cmd', isFile: kind === 'file', isThink: kind === 'think',
       labelStyle: 'flex: none; color: var(--fg);' + (kind === 'cmd' ? ' font-family: ' + mono + '; font-size: 12px;' : '')
     });
-    // Transparent when embedded in PaneCard, following the card surface; uses the card background when previewed alone
+    // Transparent when embedded in PaneCard, following the card surface; uses the card background and the viewport height when previewed alone
     const bare = this.props.bare ?? false;
+    // open: the conversation; loading: first page; notStarted: no conversation in this terminal yet (Codex before its first message);
+    // unavailable: unsupported agent version or repeated parse failures; error: the transcript could not be read (ADR-0012, decision 0091)
+    const status = this.props.status ?? 'open';
+    const activity = this.props.activity ?? 'none';
+    const notices = {
+      notStarted: { title: 'No conversation yet', body: 'Messages you send here start one in this terminal.', hasActions: false },
+      unavailable: { title: 'Chat isn\'t available for this terminal', body: 'Claude Code 2.3.0 is newer than this version of Sigo supports. The terminal view still works.', hasActions: true },
+      error: { title: 'Couldn\'t load this conversation', body: 'Reading the transcript failed. The terminal is unaffected.', hasActions: true }
+    };
     return {
+      isOpen: status === 'open', isLoading: status === 'loading', isNotStarted: status === 'notStarted', isUnavailable: status === 'unavailable', isError: status === 'error',
+      hasNotice: status in notices, notice: notices[status] ?? notices.notStarted,
+      hasComposer: status === 'open' || status === 'loading' || status === 'notStarted',
+      // Running strip: none / agents (header plus one row per running subagent) / collapsed (header only, totals on the right)
+      hasActivity: status === 'open' && activity !== 'none',
+      activityOpen: activity === 'agents', activityOpenAttr: activity === 'agents' ? 'true' : 'false',
+      agentsLabel: activity === 'collapsed' ? '4 agents · 61.2k tokens' : '2 agents',
+      agents: [
+        { type: 'Explore', task: 'Find every record kind Claude Code writes to transcripts', meta: '2 m 14 s · 18.4k tokens · 9 tools', label: 'Explore, running 2 minutes 14 seconds, 18.4k tokens, 9 tools' },
+        { type: 'Review', task: 'Check ChatThread against its board', meta: '48 s · 6.1k tokens · 4 tools', label: 'Review, running 48 seconds, 6.1k tokens, 4 tools' }
+      ],
+      // The board draws the strip without a request card; when both show, the strip sits above the card
+      showRequest: status === 'open' && activity === 'none',
+      loadingOlder: this.props.loadingOlder ?? false,
+      jumpToLatest: this.props.jumpToLatest ?? false,
+      s: {
+        actRow: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
+        actChevron: 'flex: none; color: var(--fg-subtle);' + (activity === 'collapsed' ? '' : ' transform: rotate(180deg);'),
+        bar: 'height: 12px; border-radius: var(--radius-inner); background: var(--fill-faint);',
+        toolBar: 'height: 20px; border-radius: var(--radius-row); background: var(--fill-faint);'
+      },
       theme,
-      rootStyle: 'height: 100%; min-height: 0; display: flex; flex-direction: column; background: ' + (bare ? 'transparent' : 'var(--surface-card)') + '; color: var(--fg); font-family: var(--font-sans);',
+      rootStyle: 'height: ' + (bare ? '100%' : '100vh') + '; min-height: 0; display: flex; flex-direction: column; background: ' + (bare ? 'transparent' : 'var(--surface-card)') + '; color: var(--fg); font-family: var(--font-sans);',
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       requestMode: this.props.requestMode ?? 'options',
       toTerminal: this.props.onTerminal ?? (() => {}),

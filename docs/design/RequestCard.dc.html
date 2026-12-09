@@ -16,7 +16,17 @@
 body{margin:0}
 </style>
 </helmet>
-<section aria-label="Waiting for reply" class="{{themeClass}}" style="{{s.box}}">
+<section aria-label="{{label}}" class="{{themeClass}}" style="{{s.box}}">
+  <!-- Answered elsewhere: the first answer wins on every device (ADR-0012); the card turns neutral, shows who answered and what, then leaves (decision 0092) -->
+  <sc-if value="{{settled}}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="{{s.head}}">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--status-done)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6"></circle><path d="M5.5 8.2l1.8 1.8 3.2-3.6"></path></svg>
+      <span style="color: var(--fg-muted)">Answered on iPhone · just now</span>
+    </div>
+    <p style="{{s.settledQuestion}}">{{question}}</p>
+    <p style="{{s.settledAnswer}}"><span style="{{s.optionKey}}">{{answer.key}}</span><span>{{answer.text}}</span></p>
+  </sc-if>
+  <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
   <div style="{{s.head}}">
     <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--status-attention)" stroke-width="1.8"></circle><circle cx="8" cy="8" r="2.6" fill="var(--status-attention)"></circle></svg>
     <span style="{{s.waited}}">{{waited}}</span>
@@ -50,14 +60,16 @@ body{margin:0}
       <a href="IOSTerminal.dc.html" style="{{s.toTerminal}}">Handle in terminal</a>
     </sc-if>
   </div>
+  </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"waited":{"editor":null},"question":{"editor":null},"more":{"editor":null},"options":{"editor":null},"onTerminal":{"editor":null},"$preview":{"width":560,"height":300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"more":{"editor":null},"options":{"editor":null},"onTerminal":{"editor":null},"$preview":{"width":560,"height":300}}'>
 class Component extends DCLogic {
   renderVals() {
     const ios = (this.props.platform ?? 'desk') === 'ios';
     const theme = this.props.theme ?? 'dark';
     const mode = this.props.requestMode ?? 'options';
+    const settled = this.props.settled ?? false;
     // Font tokens live only in the Desk stylesheet; iOS still writes the font stack
     const mono = ios ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
     // Desktop: card corner radius 12, control capsule 26; iOS: grouped 22, control 44 (hit target)
@@ -89,8 +101,16 @@ class Component extends DCLogic {
       { key: '2', text: 'Wait for me to finish testing on Android' },
       { key: '3', text: 'Other reply…' }
     ]).map((o) => ({ ...o, label: 'Pick ' + o.key + ': ' + o.text }));
+    // Settled cards drop the attention tint for a neutral surface; header and question keep their type so it reads as the same card
+    if (settled) {
+      s.box = s.box.replace('var(--status-attention-dim)', 'var(--fill-faint)').replace('var(--status-attention-ring)', 'var(--line-hair)');
+    }
+    s.settledQuestion = s.question.replace('margin: 0;', 'margin: 0; color: var(--fg-subtle);');
+    s.settledAnswer = 'margin: 0; display: flex; align-items: center; gap: ' + (ios ? '12px' : '10px') + '; ' + (ios ? 'font-size: 17px; line-height: 22px;' : 'font-size: 13px; line-height: 20px;');
     return {
-      s, options,
+      s, options, settled, open: !settled,
+      label: settled ? 'Answered' : 'Waiting for reply',
+      answer: options[0],
       isDesk: !ios, isIos: ios, isOptions: mode === 'options', isTerminal: mode === 'terminal',
       themeClass: (ios ? 'si-' : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
       waited: this.props.waited ?? 'Waiting for reply · 4 min',

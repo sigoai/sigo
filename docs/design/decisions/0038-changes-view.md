@@ -7,6 +7,8 @@ date: 2026-11-27
 
 # 0038 Changes view: add "Changes" to the card body
 
+> Partly superseded by [0095](./0095-ios-view-switch-in-title-menu.md) (2026-12-09): on the phone, `Terminal | Chat | Changes` moved from a segmented control into the title menu. Desktop is unchanged.
+
 ## Background
 
 What users ultimately care about is what the agent changed. The card body currently has only `Terminal | Chat` ([0025](./0025-pane-card-header.md)). The repository projection ([ADR-0009](../../adr/0009-repository-projection.md)) does not run `git status` or read diffs, for performance and safety reasons.

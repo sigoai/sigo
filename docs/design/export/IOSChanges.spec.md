@@ -3,7 +3,7 @@
 # iOS · Changes view (IOSChanges)
 
 - Source: [IOSChanges.dc.html](../IOSChanges.dc.html)
-- Source hash: `sha256:864be05470211f75`
+- Source hash: `sha256:940ea16352b75eb3`
 - Page title: Sigo iOS changes view
 - Group: iOS
 - Preview size: 390 × 844
@@ -52,7 +52,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fill-chip`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-key`, `--fill-selected`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--accent`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fill-chip`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-card`, `--surface-glass`, `--surface-grouped`
 
 ## Structure
 
@@ -60,13 +60,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - a aria-label=“{{backLabel}}”
   - svg
-- “{{navTitle}}”
-- “{{navSub}}”
 - if `{{isList}}`
-  - div role=“group” aria-label=“View”
-    - a → IOSTerminal “Terminal”
-    - a → IOSChat “Chat”
+  - button aria-label=“{{navTitle}}, Changes view. Switch view” aria-expanded=“false” type=“button”
+    - “{{navTitle}}”
     - “Changes”
+    - “· {{navSub}}”
+    - svg
+- if `{{isFile}}`
+  - “{{navTitle}}”
+  - “{{navSub}}”
 - if `{{isList}}`
   - if `{{hasFiles}}`
     - “{{fileCount}}”
@@ -118,10 +120,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “View”
-- “Terminal”
-- “Chat”
+- “{{navTitle}}, Changes view. Switch view”
 - “Changes”
+- “· {{navSub}}”
 - “Uncommitted vs HEAD”
 - “Changed files”
 - “View only. Hand code changes to an agent, or switch to Terminal.”

@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Chat message blocks</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- Blocks that appear in the Chat stream besides plain prose and tool rows (decisions 0029, 0089). Same column as ChatThread: 13 / 20 body, 14px between blocks -->
+<div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px">
+
+  <!-- Markdown: compressed headings, lists, code block with language and Copy, table, quote, links -->
+  <sc-if value="{{isMarkdown}}" hint-placeholder-val="{{ true }}">
+    <div style="{{s.bubble}}">Why do tool rows lose their status after I press esc?</div>
+    <article style="display: flex; flex-direction: column; gap: 10px">
+      <p style="margin: 0">Found it. The transcript adapter drops <code style="{{s.code}}">tool_result</code> blocks that arrive after an interrupt, so the row never gets a status. The mapping rules are in <a href="#" style="{{s.link}}">ADR-0012</a>.</p>
+      <h2 style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 600">What changed</h2>
+      <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px">
+        <li>A turn that ends without a result marks its tools <code style="{{s.code}}">interrupted</code></li>
+        <li><code style="{{s.code}}">is_error</code> results map to <code style="{{s.code}}">failed</code></li>
+      </ul>
+      <figure style="margin: 0; border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair); overflow: hidden">
+        <figcaption style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; box-shadow: inset 0 -1px 0 var(--line-hair); font-size: 11px; color: var(--fg-subtle)">
+          <span style="flex: 1; font-family: var(--font-mono)">ts</span>
+          <button type="button" aria-label="Copy code" style="height: 22px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 11px">
+            <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"></rect><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"></path></svg>Copy
+          </button>
+        </figcaption>
+        <pre style="margin: 0; padding: 8px 12px; overflow: hidden; font-family: var(--font-mono); font-size: 12px; line-height: 18px"><code><sc-for list="{{codeLines}}" as="l" hint-placeholder-count="5"><div style="min-height: 18px; white-space: pre"><sc-for list="{{l}}" as="k" hint-placeholder-count="3"><span style="{{k.st}}">{{k.t}}</span></sc-for></div></sc-for></code></pre>
+      </figure>
+      <div style="border-radius: var(--radius-row); box-shadow: inset 0 0 0 .5px var(--line-hair); overflow: hidden">
+        <table style="width: 100%; border-collapse: collapse; font-size: 12px; line-height: 18px">
+          <thead>
+            <tr><th style="{{s.th}}">Status</th><th style="{{s.th}}">Dot</th><th style="{{s.th}}">Reaches Inbox</th></tr>
+          </thead>
+          <tbody>
+            <!-- Static rows: the HTML parser lifts loop elements out of table bodies -->
+            <tr><td style="{{s.td}}">Running</td><td style="{{s.td}}">Amber</td><td style="{{s.td}}">No</td></tr>
+            <tr><td style="{{s.td}}">Failed</td><td style="{{s.td}}">Danger</td><td style="{{s.td}}">No</td></tr>
+            <tr><td style="{{s.td}}">Interrupted</td><td style="{{s.td}}">Hollow ring</td><td style="{{s.td}}">No</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <blockquote style="margin: 0; padding: 0 0 0 12px; box-shadow: inset 2px 0 0 var(--line); color: var(--fg-muted)">Interrupted is not an error: you stopped the turn.</blockquote>
+      <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px">
+        <li>Run <code style="{{s.code}}">pnpm check</code></li>
+        <li>Tick acceptance in SIGO-490</li>
+      </ol>
+    </article>
+  </sc-if>
+
+  <!-- Attachments: @ file references become chips inside the bubble; pasted images sit above it as thumbnails -->
+  <sc-if value="{{isAttachments}}" hint-placeholder-val="{{ false }}">
+    <div style="{{s.bubble}}">Compare <span style="{{s.chip}}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>chat-thread.tsx</span> with <span style="{{s.chip}}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>ChatThread.dc.html</span> and list what the board has that the code doesn't.</div>
+    <p style="margin: 0">The board has failed and interrupted tool rows and a designed expanded body; the code renders only finished rows and raw text when expanded.</p>
+    <div style="align-self: flex-end; max-width: 78%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+      <div role="group" aria-label="2 images" style="display: flex; gap: 6px">
+        <sc-for list="{{images}}" as="im" hint-placeholder-count="2">
+          <svg role="img" aria-label="{{im.label}}" width="152" height="96" viewBox="0 0 152 96" fill="none" style="display: block; border-radius: var(--radius-row); background: var(--surface-ground); box-shadow: inset 0 0 0 .5px var(--line-hair)">
+            <rect x="10" y="12" width="132" height="12" rx="4" fill="var(--fill-strong)"></rect>
+            <rect x="10" y="32" width="{{im.w1}}" height="8" rx="3" fill="var(--fill-regular)"></rect>
+            <rect x="10" y="46" width="{{im.w2}}" height="8" rx="3" fill="var(--fill-regular)"></rect>
+            <rect x="10" y="62" width="132" height="22" rx="6" fill="var(--fill-faint)"></rect>
+          </svg>
+        </sc-for>
+      </div>
+      <div style="padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular)">The tool row clips here, in both themes.</div>
+    </div>
+  </sc-if>
+
+  <!-- Notices: compaction is a boundary like New conversation; interrupts, API errors and slash commands are quiet rows -->
+  <sc-if value="{{isNotices}}" hint-placeholder-val="{{ false }}">
+    <p style="margin: 0">Transcript adapter and hook are merged. Moving on to the tool rows.</p>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <button type="button" aria-expanded="true" style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: transparent; color: var(--fg-subtle); font: inherit; font-size: 11px; line-height: 16px">
+        <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
+        <span style="display: flex; align-items: center; gap: 4px">Context compacted · 12:40<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg></span>
+        <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
+      </button>
+      <section aria-label="Summary kept after compaction" style="padding: 8px 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-size: 12px; line-height: 18px; color: var(--fg-muted)">
+        <p style="margin: 0">Working on the SIGO-490 Chat view. Done: transcript adapter, <code style="{{s.code}}">useConversation</code> hook. Next: tool row states and failure copy. The user wants danger, not Needs you, for failed tools.</p>
+      </section>
+    </div>
+    <div style="{{s.bubble}}">Keep going with the tool rows</div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <p style="margin: 0">Adding the failed state to <code style="{{s.code}}">ToolRow</code>, starting with</p>
+      <div role="note" style="{{s.notice}}">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6"></circle><rect x="5.75" y="5.75" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none"></rect></svg>
+        <span style="flex: 1">Interrupted</span><span>12:44</span>
+      </div>
+    </div>
+    <div style="{{s.bubble}}">Use danger for the dot, not the attention colour</div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <div role="note" style="{{s.notice}}">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--danger)"><path d="M8 2l6.5 11.5h-13z"></path><path d="M8 6.5v3M8 11.6v.1"></path></svg>
+        <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: var(--fg)">API error · Overloaded</span> · Retrying in 8 s, attempt 2 of 10</span><span>12:45</span>
+      </div>
+      <div role="note" style="{{s.notice}}">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M10.5 2.5l-5 11"></path></svg>
+        <span style="flex: 1"><span style="font-family: var(--font-mono); color: var(--fg)">/model</span> · Set model to Opus 5.5</span><span>12:46</span>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- Subagents: a grouped row with type, task, tool count and time; running shows its latest action, expanded shows nested tools and the result -->
+  <sc-if value="{{isSubagent}}" hint-placeholder-val="{{ false }}">
+    <p style="margin: 0">Splitting the audit across two subagents.</p>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <section aria-label="Subagent Explore, running" style="{{s.group}}">
+        <button type="button" aria-expanded="false" style="{{s.groupHead}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
+          <span style="flex: none; color: var(--fg); font-weight: 500">Explore</span>
+          <span style="{{s.ellipsis}}">Find every record kind Claude Code writes to transcripts</span>
+          <span style="flex: none; color: var(--fg-subtle)">4 tools · 31 s</span>
+          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
+        </button>
+        <p style="margin: 0; padding: 0 10px 6px 47px; font-size: 11px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Search <span style="font-family: var(--font-mono)">"type":</span> in ~/.claude/projects</p>
+      </section>
+      <section aria-label="Subagent Review, done" style="{{s.group}}">
+        <button type="button" aria-expanded="true" style="{{s.groupHead}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
+          <span style="flex: none; color: var(--fg); font-weight: 500">Review</span>
+          <span style="{{s.ellipsis}}">Check ChatThread against its board</span>
+          <span style="flex: none; color: var(--fg-subtle)">6 tools · 1 m 12 s</span>
+          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+        </button>
+        <div style="margin: 0 10px 0 26px; padding-left: 8px; box-shadow: inset 1px 0 0 var(--line-hair); display: flex; flex-direction: column">
+          <sc-for list="{{nested}}" as="n" hint-placeholder-count="3">
+            <div style="height: 24px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted)">
+              <span style="{{n.labelStyle}}">{{n.label}}</span>
+              <span style="{{s.ellipsis}}">{{n.summary}}</span>
+              <span aria-hidden="true" style="width: 5px; height: 5px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+            </div>
+          </sc-for>
+          <button type="button" style="height: 24px; align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 11px; font-weight: 500">3 more tools</button>
+        </div>
+        <div style="margin: 4px 10px 10px 26px; display: flex; flex-direction: column; gap: 2px">
+          <span style="font-size: 11px; line-height: 16px; color: var(--fg-subtle)">Result</span>
+          <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.</p>
+        </div>
+      </section>
+    </div>
+  </sc-if>
+  <!-- Background subagents (Claude Code async agents, decision 0089): the turn goes on while they run; each finish arrives later as its own notice, and the group points to it -->
+  <sc-if value="{{isBackground}}" hint-placeholder-val="{{ false }}">
+    <p style="margin: 0">Starting two background agents. I'll keep going on the tool rows meanwhile.</p>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <section aria-label="Background subagent Explore, running" style="{{s.group}}">
+        <button type="button" aria-expanded="false" style="{{s.groupHead}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
+          <span style="flex: none; color: var(--fg); font-weight: 500">Explore</span>
+          <span style="{{s.ellipsis}}">Find every record kind Claude Code writes to transcripts</span>
+          <span style="flex: none; color: var(--fg-subtle)">Background · 9 tools · 2 m</span>
+          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
+        </button>
+        <p style="{{s.groupLine}}">Read <span style="font-family: var(--font-mono)">subagents/agent-a443.meta.json</span></p>
+      </section>
+      <section aria-label="Background subagent Review, done" style="{{s.group}}">
+        <button type="button" aria-expanded="false" style="{{s.groupHead}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
+          <span style="flex: none; color: var(--fg); font-weight: 500">Review</span>
+          <span style="{{s.ellipsis}}">Check ChatThread against its board</span>
+          <span style="flex: none; color: var(--fg-subtle)">Background · 6 tools · 1 m 12 s</span>
+          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+        </button>
+        <p style="{{s.groupLine}}">Finished at 12:48 · <a href="#review-result" style="color: var(--accent); text-decoration: none">Result below</a></p>
+      </section>
+    </div>
+    <p style="margin: 0">Meanwhile, the failed state goes into <code style="{{s.code}}">ToolRow</code>.</p>
+    <button type="button" aria-expanded="false" style="{{s.row}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M10.5 2.5l3 3L6 13H3v-3z"></path><path d="M9 4l3 3"></path></svg>
+          <span style="flex: none; color: var(--fg)">Edit</span>
+          <span style="{{s.ellipsis}}">apps/web/src/ui/chat-thread.tsx</span>
+          <span style="flex: none; display: flex; gap: 6px; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+4</span><span style="color: var(--fg-diff-removed)">−2</span></span><span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+        </button>
+    <section id="review-result" aria-label="Review finished" style="display: flex; flex-direction: column; gap: 2px">
+      <div role="note" style="{{s.notice}}">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--status-done)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6"></circle><path d="M5.5 8.2l1.8 1.8 3.2-3.6"></path></svg>
+        <span style="flex: 1; min-width: 0"><span style="color: var(--fg)">Review finished</span> · in the background, 1 m 12 s</span><span>12:48</span>
+      </div>
+      <p style="{{s.resultPreview}}">Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.</p>
+    </section>
+    <p style="margin: 0">Review confirms the gap I'm fixing. Interrupted comes next.</p>
+  </sc-if>
+
+  <!-- Agent messages (Codex spawn_agent / send_message / wait_agent, decision 0089): sends and waits read as rows with who and what, replies expand in place -->
+  <sc-if value="{{isMessages}}" hint-placeholder-val="{{ false }}">
+    <p style="margin: 0">Splitting this: an explorer maps the rollout format while a worker drafts the adapter.</p>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <section aria-label="Subagent explorer, done" style="{{s.group}}">
+        <button type="button" aria-expanded="false" style="{{s.groupHead}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
+          <span style="flex: none; color: var(--fg); font-weight: 500">explorer</span>
+          <span style="{{s.ellipsis}}">Map how rollouts record subagents</span>
+          <span style="flex: none; color: var(--fg-subtle)">14 tools · 41 s</span>
+          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+        </button>
+        <p style="{{s.groupLine}}">Replied to the main agent · 12:31</p>
+      </section>
+      <section aria-label="Subagent worker, running" style="{{s.group}}">
+        <button type="button" aria-expanded="false" style="{{s.groupHead}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
+          <span style="flex: none; color: var(--fg); font-weight: 500">worker</span>
+          <span style="{{s.ellipsis}}">Draft the Codex subagent adapter</span>
+          <span style="flex: none; color: var(--fg-subtle)">6 tools · 1 m 05 s</span>
+          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
+        </button>
+        <p style="{{s.groupLine}}">exec <span style="font-family: var(--font-mono)">pnpm vitest run codex-rollout</span></p>
+      </section>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+        <button type="button" aria-expanded="false" style="{{s.row}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M14 2L7 9M14 2l-4.5 12-2.5-5-5-2.5z"></path></svg>
+          <span style="flex: none; color: var(--fg)">Sent to worker</span>
+          <span style="{{s.ellipsis}}">Find child rollouts by parent_thread_id; never match by time</span>
+          
+        </button>
+        <button type="button" aria-expanded="true" style="{{s.row}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4.5 2.5h7M4.5 13.5h7M5.5 2.5c0 3 5 3 5 5.5s-5 2.5-5 5.5M10.5 2.5c0 3-5 3-5 5.5s5 2.5 5 5.5"></path></svg>
+          <span style="flex: none; color: var(--fg)">explorer replied</span>
+          <span style="{{s.ellipsis}}">after 41 s</span>
+          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+        </button>
+      <p style="{{s.reply}}">Child rollouts start with a thread_spawn record: parent thread, depth, role and nickname. The parent logs spawn, send and wait calls, so every row can name its agent.</p>
+        <button type="button" aria-expanded="false" style="{{s.row}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4.5 2.5h7M4.5 13.5h7M5.5 2.5c0 3 5 3 5 5.5s-5 2.5-5 5.5M10.5 2.5c0 3-5 3-5 5.5s5 2.5 5 5.5"></path></svg>
+          <span style="flex: none; color: var(--fg)">Stopped waiting for worker</span>
+          <span style="{{s.ellipsis}}">after 30 s</span>
+          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 1.5px var(--status-idle)"></span>
+        </button>
+    </div>
+    <p style="margin: 0">The worker is still going. Writing the fixture while it finishes.</p>
+    <button type="button" aria-expanded="false" style="{{s.row}}">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4.5 2.5h7M4.5 13.5h7M5.5 2.5c0 3 5 3 5 5.5s-5 2.5-5 5.5M10.5 2.5c0 3-5 3-5 5.5s5 2.5 5 5.5"></path></svg>
+          <span style="flex: none; color: var(--fg)">Waiting for worker</span>
+          <span style="{{s.ellipsis}}">12 s</span>
+          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
+        </button>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"block":{"editor":"enum","options":["markdown","attachments","notices","subagent","background","messages"],"default":"markdown"},"$preview":{"width":640,"height":580}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const block = this.props.block ?? 'markdown';
+    const T = (t, c) => ({ t, st: 'color: var(--syntax-' + c + ');' });
+    return {
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      isMarkdown: block === 'markdown', isAttachments: block === 'attachments', isNotices: block === 'notices', isSubagent: block === 'subagent', isBackground: block === 'background', isMessages: block === 'messages',
+      codeLines: [
+        [T('function', 'keyword'), T(' toolStatus', 'function'), T('(', 'operator'), T('result', 'variable'), T(': ', 'operator'), T('ToolResult', 'type'), T(' | ', 'operator'), T('undefined', 'number'), T(') {', 'operator')],
+        [T('  if', 'keyword'), T(' (!', 'operator'), T('result', 'variable'), T(') ', 'operator'), T('return', 'keyword'), T(' "interrupted"', 'string'), T(';', 'operator')],
+        [T('  return', 'keyword'), T(' result', 'variable'), T('.', 'operator'), T('is_error', 'variable'), T(' ? ', 'operator'), T('"failed"', 'string'), T(' : ', 'operator'), T('"done"', 'string'), T(';', 'operator')],
+        [T('}', 'operator')]
+      ],
+      images: [
+        { label: 'Pasted image 1 of 2, dark theme', w1: 96, w2: 70 },
+        { label: 'Pasted image 2 of 2, light theme', w1: 110, w2: 58 }
+      ],
+      nested: [
+        { label: 'Read', summary: 'apps/web/src/ui/chat-thread.tsx · 212 lines', labelStyle: 'flex: none; color: var(--fg);' },
+        { label: 'Read', summary: 'docs/design/ChatThread.dc.html · 102 lines', labelStyle: 'flex: none; color: var(--fg);' },
+        { label: 'rg -n requestMode apps/web', summary: '9 matches', labelStyle: 'flex: none; color: var(--fg); font-family: var(--font-mono);' }
+      ],
+      s: {
+        bubble: 'align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular);',
+        code: 'font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--accent);',
+        link: 'color: var(--accent); text-decoration: none;',
+        th: 'padding: 5px 10px; text-align: left; font-weight: 500; color: var(--fg-muted); background: var(--fill-faint);',
+        td: 'padding: 5px 10px; border-top: 1px solid var(--line-hair);',
+        chip: 'display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; vertical-align: top; border-radius: var(--radius-inner); background: var(--fill-strong); font-family: var(--font-mono); font-size: 11.5px; color: var(--fg);',
+        notice: 'min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 12px; color: var(--fg-subtle);',
+        group: 'border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair);',
+        groupHead: 'width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; border: 0; background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
+        row: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
+        groupLine: 'margin: 0; padding: 0 10px 6px 47px; font-size: 11px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+        resultPreview: 'margin: 0 8px 0 29px; font-size: 12px; line-height: 18px; color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;',
+        reply: 'margin: 2px 8px 4px 47px; padding-left: 12px; box-shadow: inset 1px 0 0 var(--line-hair); font-size: 12px; line-height: 18px; color: var(--fg-muted);',
+        ellipsis: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle);'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

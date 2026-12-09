@@ -26,23 +26,52 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 ## States
 
 - `requestMode`: options / terminal
+- `status`: open / loading / notStarted / unavailable / error
+- `loadingOlder`: true / false
+- `jumpToLatest`: true / false
+- `activity`: none / agents / collapsed
 
 `requestMode` forwards to the request card: `options` when `request.options` is provided, otherwise `terminal`. Omitting `request` hides the request card.
 
+`status` replaces the message list (decision [0091](../../../../docs/design/decisions/0091-chat-view-states.md)):
+
+- Loading (`loading`) shows a bottom-aligned `fill-faint` skeleton (bubbles, text bars, tool bars), `aria-busy`. The composer stays.
+- Not started (`notStarted`) shows a centred message, `No conversation yet`. The composer stays, because sending starts the conversation.
+- Unavailable (`unavailable`) and failed (`error`) show a centred message with the reason and `Open in terminal`; `error` adds `Try again`. No request card or composer.
+
+`activity` pins a running strip above the request card and composer (decision [0093](../../../../docs/design/decisions/0093-chat-running-strip.md)):
+
+- Frame: `fill-faint`, 0.5px inset `line-hair` ring, `radius-card`, 28px rows at 12px.
+- Header row: `status-active` dot, `Working`, then elapsed time and tokens for the current turn. On the right, the running subagent count, and a chevron that folds the strip.
+- Expanded (`agents`) lists one row per running subagent: type, task, then `elapsed · tokens · tools` with tabular figures, and a `status-active` dot. A row scrolls to the subagent's group in the stream.
+- Folded (`collapsed`) keeps only the header and shows the totals on the right (`4 agents · 61.2k tokens`).
+
+`loadingOlder` adds a `Loading earlier messages` row at the top of the list while the previous page loads. `jumpToLatest` floats a `3 new messages` capsule (`surface-float`, `elevation-overlay`) 10px above the bottom of the list while the user is scrolled up and new entries arrive.
+
 ## Props mapping
 
-| Board         | Code              | Notes                                                                                 |
-| ------------- | ----------------- | ------------------------------------------------------------------------------------- |
-| `requestMode` | `request.options` | Derived from whether `options` is provided; omitting `request` hides the request card |
-| `onTerminal`  | `onTerminal`      | Same name: request card `Handle in terminal` action                                   |
-| `bare`        | `bare`            | Same name: omits own card background when embedded inside `PaneCard`                  |
+| Board          | Code              | Notes                                                                                                        |
+| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| `requestMode`  | `request.options` | Derived from whether `options` is provided; omitting `request` hides the request card                        |
+| `onTerminal`   | `onTerminal`      | Same name: request card `Handle in terminal` action                                                          |
+| `bare`         | `bare`            | Same name: omits own card background when embedded inside `PaneCard`                                         |
+| `status`       | —                 | Not implemented yet; maps from the conversation state (`loading`, `open`, `unavailable`, `error`)            |
+| `loadingOlder` | —                 | Not implemented yet; true while the previous page is loading                                                 |
+| `jumpToLatest` | —                 | Not implemented yet; true while scrolled up with unseen entries below                                        |
+| `activity`     | —                 | Not implemented yet: `agents` while the turn or any subagent runs, `collapsed` when the user folds the strip |
 
 Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and `onKey`.
 
 ## Tokens
 
 - `surface-card`: background when not `bare`
-- `fill-regular`: user bubble and inline code fill
+- `fill-regular`: user bubble and inline code fill, `Try again` button
+- `fill-faint`: loading skeleton, state icon base
+- `line`: loading spinner track
+- `elevation-overlay`: jump-to-latest capsule shadow
+- `danger`: error state icon
+- `status-active`: running strip dots
+- `radius-card`: running strip frame
 - `surface-float`: composer capsule background
 - `elevation-rest`: composer capsule shadow
 - `fill-primary`: send button fill
@@ -65,6 +94,7 @@ Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and
 - Session divider uses `role="separator"` with `aria-label` (`New conversation`).
 - Tool rows are `button` elements with `aria-expanded`; decorative icons and dots are `aria-hidden` while completion state is included in the accessible name.
 - Composer textarea has a visually hidden `label`; send button has `aria-label="Send"`.
+- Loading, the loading-older row and the centred states are `role="status"` (loading adds `aria-busy`), so screen readers hear the change. The jump-to-latest capsule is a `button` whose name includes the count (`3 new messages`); activating it scrolls to the bottom and hides it.
 
 ## Do not
 
