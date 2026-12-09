@@ -365,7 +365,12 @@ function WorkspaceTabButton({
         onDragEnd={onDragDone}
         onDrop={onDrop}
       >
-        {selected && <SlidingThumb layoutDependency={index} className="bg-fill-strong" />}
+        {selected && (
+          <SlidingThumb
+            layoutDependency={index}
+            className="ring-hairline bg-surface-popover shadow-rest ring-line-hair"
+          />
+        )}
         <span className="relative z-10 flex min-w-0 items-center gap-2">
           <span className="relative flex flex-none">
             <AgentMark agent={tab.agent} fallback="shell" aria-hidden="true" />
@@ -373,7 +378,7 @@ function WorkspaceTabButton({
               <StatusDot
                 status={tab.status}
                 variant="dot"
-                className="absolute -right-0.5 -bottom-0.5 size-1.75 ring-2 ring-surface-ground"
+                className={`absolute -right-0.5 -bottom-0.5 size-1.75 ring-2 ${selected ? "ring-surface-popover" : "ring-surface-ground"}`}
               />
             )}
           </span>
