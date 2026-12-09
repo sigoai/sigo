@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -26,6 +27,7 @@ import {
   previewProxyRequestSchema,
   RELAY_PREVIEW_REQUEST,
   RELAY_PREVIEW_RESPONSE,
+  RELAY_WEBHOOK_DELIVER,
 } from "@sigo/cloud-environments/contract";
 import {
   CONNECTOR_MIGRATIONS,
@@ -102,7 +104,11 @@ import {
 
 import { AccountLinker } from "./account-link.ts";
 import { ownerAccess } from "./api-context.ts";
-import { createBotPushSource, type BotPushSourceHandle } from "./bot-push-alerts.ts";
+import {
+  createBotPushSource,
+  deferredBotPushSource,
+  type BotPushSourceHandle,
+} from "./bot-push-alerts.ts";
 import { createBotRunSupervisor } from "./bot-run-supervisor.ts";
 import { createBotSnapshotPublisher } from "./bot-snapshots.ts";
 import {
@@ -120,7 +126,13 @@ import {
   FilesChannels,
   type FilesChannelsTestOverrides,
 } from "./files-channel.ts";
-import { handleApi, handleLocalSession, type ApiCaller, type LocalRuntime } from "./http.ts";
+import {
+  handleApi,
+  handleLocalSession,
+  needsBotRuntime,
+  type ApiCaller,
+  type LocalRuntime,
+} from "./http.ts";
 import { acquireInstanceLock, type InstanceLock } from "./instance-lock.ts";
 import { LayoutWatchHub } from "./layout-watch.ts";
 import { createLivePreviewBroker } from "./live-preview.ts";
@@ -159,6 +171,11 @@ import type { WorkbenchTarget } from "./workbench.ts";
 export interface CompanionOptions {
   /** Host kind, recorded in the single-instance lock for `sigo status` and later callers to display; Companion does not alter behavior based on it. */
   host: CompanionHostKind;
+  /**
+   * Build the Bot runtime (Bots, Pi engine, Skills sync, CLI agent detection, Live Preview listener) on first use instead of
+   * during startup (ADR-0047 decision 8). Defaults to on for a Desktop-hosted Companion.
+   */
+  lazyBotRuntime?: boolean;
   stateDirectory: string;
   /**
    * Fixed core socket list (for CLI `SIGO_CORE_SOCKETS` multi-core mode). When unset, resolves before each
@@ -337,150 +354,25 @@ function backgroundFailed(loop: string, error: unknown) {
   console.error(`${loop} failed:`, error);
 }
 
-async function runCompanion(
-  options: CompanionOptions,
-  environmentId: string,
-  lock: InstanceLock,
-): Promise<Companion> {
+/** Everything `createBotRuntime` needs from the Companion composition root. */
+interface BotRuntimeDeps {
+  readonly options: CompanionOptions;
+  readonly environmentId: string;
+  readonly coreSessions: CoreSessions;
+  readonly projection: NonNullable<CoreSessions["projection"]>;
+  readonly identity: Awaited<ReturnType<typeof loadRelayIdentity>>;
+  readonly serviceOrigin: () => URL | undefined;
+}
+
+/**
+ * Bot runtime (ADR-0030, ADR-0031): Bots, Skills (with disk sync), Connectors, Model access (with CLI agent detection),
+ * Routines, the Pi engine, and the Live Preview broker. A Desktop-hosted Companion builds it on first use (ADR-0047 decision 8).
+ */
+async function createBotRuntime(deps: BotRuntimeDeps) {
+  const { options, environmentId, coreSessions, identity, serviceOrigin } = deps;
   const { stateDirectory } = options;
-  const fixedSockets = options.coreSockets && [...options.coreSockets];
-  const coreSource = (): Promise<CoreSource> =>
-    fixedSockets
-      ? Promise.resolve({ kind: "explicit", sockets: fixedSockets })
-      : resolveCoreSource(stateDirectory);
-  // Local environment runtime state and structured diagnostic log (SIGO-165 / SIGO-257): receives phase diagnostic events directly from the local core session state machine.
-  const coreLog = new CoreLog();
-  const resolveProgram = await loadProgramResolver();
-  const coreSessions = new CoreSessions(fixedSockets ?? coreSocketSource(stateDirectory), {
-    persistent: true,
-    environmentId,
-    projection: { resolveProgram },
-    onDiagnostic: (event) => coreLog.record(event),
-    onIdentityChanged: () => abortCoreStreams(),
-  });
-  const identity = await loadRelayIdentity(stateDirectory);
-  // BootstrapGrant accepts only the Service and Account currently linked to this environment; once unlinked, no grants are accepted (signing out on desktop clears only the login session, not the link).
-  // One discovery cache for the linked Service: BootstrapGrant verification reads its JWKS, the Relay connector its Relay origin.
-  const serviceDiscovery = new ServiceDiscovery();
-  const access = new Access(
-    stateDirectory,
-    {
-      environmentId,
-      serviceDiscovery,
-      environmentKey: identity.publicKey,
-      linkedAccount() {
-        const link = loadAccountLink(stateDirectory);
-        return link && !link.unlinkedAt
-          ? { service: link.service, accountId: link.accountId }
-          : undefined;
-      },
-      readLinkStatus: (link, signal) => readAccountLinkStatus(link, environmentId, signal),
-      onNewDevice(device) {
-        console.log(newDeviceNotice(device));
-      },
-      onApprovalRequest(request) {
-        console.log(approvalRequestNotice(request));
-      },
-      // Push registrations are deleted upon revocation; trigger the push loop to remove the device token from the gateway immediately.
-      onDeviceRevoked: () => notifications.sync(),
-    },
-    [PUSH_REGISTRATION_CASCADE],
-  );
-  const directExpo = options.pushOrigin !== undefined || options.pushAccessToken !== undefined;
-  const notifications = new Notifications(stateDirectory, {
-    expoOrigin: options.pushOrigin,
-    expoAccessToken: options.pushAccessToken,
-    gateway: directExpo
-      ? undefined
-      : {
-          environmentId,
-          service() {
-            const link = loadAccountLink(stateDirectory);
-            return link && !link.unlinkedAt ? new URL(link.service) : undefined;
-          },
-          sign: (message) => signEnvironmentMessage(identity.signingKey, message),
-        },
-  });
-  const sharedProjection = coreSessions.projection;
-  if (!sharedProjection) throw new Error("Companion requires shared EnvironmentProjection.");
-  const layoutWatches = new LayoutWatchHub(sharedProjection, coreSessions);
-  const agents = new AgentProjection(coreSessions, environmentId, (core, signal) =>
-    layoutWatches.placements(core, signal),
-  );
-  // Repository projection (ADR-0009): shared component with desktop main process; runs read-only git per Terminal cwd
-  // to compute branch, Worktree, and behind count for each Space, sent to Trusted devices on layout reads (which require device proof). Cwd comes from the same Agent projection.
-  const repositoryProjector = new RepositoryProjector();
-  /** Keep one projector per machine under its current identity: replace in place when the key changes so stale caches are discarded (review M5). */
-  const remoteProjectors = new Map<string, { key: string; projector: RemoteRepositoryProjector }>();
-  const repositories = {
-    cwds: (coreId: string) => agents.cwds(coreId),
-    // Local core uses local git; `hc machine` targets run read-only git on the target machine via core (SIGO-200).
-    projectorFor: (target: WorkbenchTarget) => {
-      if (!target.machine) return repositoryProjector;
-      // Key includes local core, remote ID, and local alias: after a core restart changes ID or `hc machine rename`,
-      // the old projector's exec closure would keep targeting the old name/core and must be replaced (SIGO-200 review L2).
-      const key = `${target.machine.sourceCoreId}:${target.machine.id}:${target.machine.name}`;
-      const existing = remoteProjectors.get(target.machine.id);
-      if (existing?.key === key) return existing.projector;
-      const projector = new RemoteRepositoryProjector(target.machine);
-      remoteProjectors.set(target.machine.id, { key, projector });
-      return projector;
-    },
-  };
-  // Handoff: look up Terminal name on departure (Agents use their Inbox title to match mobile Inbox rows); skip if the Terminal is already gone.
-  const handoff = new HandoffTracker(environmentId, async (target, signal) => {
-    const entry = agents
-      .current()
-      ?.inbox.entries.find(
-        ({ reference }) =>
-          reference.coreId === target.coreId && reference.address === target.address,
-      );
-    if (entry) return entry.title;
-    const directory = await listTerminals(coreSessions, environmentId);
-    signal.throwIfAborted();
-    const terminal = directory.cores
-      .find(({ coreId }) => coreId === target.coreId)
-      ?.terminals.find(({ address, state }) => address === target.address && state === "live");
-    return terminal && (terminal.name || terminal.title || terminal.address);
-  });
-  // Single TerminalControl per computer (ADR-0014): arbitrates Take control and Observe across desktop window, local browser, and devices.
-  // Clear handoff when a device opens the target Terminal (via handoff card or elsewhere); Local owner opening it does not clear handoff.
-  const terminalControl = new TerminalControl(coreSessions, environmentId, {
-    onObserve: (target, viewer) => {
-      if (viewer.kind === "device") handoff.opened(target);
-    },
-  });
-  const reruns = new TerminalReruns(coreSessions, environmentId);
-  // Terminal data channels (SIGO-284, ADR-0028): binary WebSocket on local listener multiplexing multiple Terminals.
-  const dataChannels = new TerminalDataChannels({
-    coreSessions,
-    environmentId,
-    terminalControl,
-    shuttingDown: () => shutdown.signal.aborted,
-  });
-  // Files channels (ADR-0038, SIGO-420): binary channel for read-only Environment file browsing over loopback, MessagePort, and Relay.
-  const filesChannels = new FilesChannels({
-    coreSessions,
-    agents,
-    environmentId,
-    shuttingDown: () => shutdown.signal.aborted,
-    ...(options.files && { overrides: options.files }),
-  });
-  /** Most recent away state reported by Local owner (desktop); undefined when never reported (CLI host), treated as away. */
-  let desktopAway: boolean | undefined;
-  /** Handoff reports (from Local owner via API): desktop's last focused Terminal and computer away state. */
-  const handoffReports = {
-    focus: (target: TerminalTarget | null, since: number) => handoff.focus(target, since),
-    presence(away: boolean, at: number) {
-      desktopAway = away;
-      handoff.presence(away, at);
-    },
-  };
-  const marks = new InboxMarks(stateDirectory, environmentId, {
-    ...(options.inboxSnoozeMs !== undefined && { snoozeMs: options.inboxSnoozeMs }),
-    onError: (error) => backgroundFailed("Inbox marks", error),
-  });
-  // Bot runtime composition root (ADR-0030, ADR-0031): shared authoritative `bots.sqlite` + disposable `pi-engine.sqlite`.
+  const sharedProjection = deps.projection;
+  // Shared authoritative `bots.sqlite` + disposable `pi-engine.sqlite`.
   const botsSqlite = openNodeSqliteStore(join(stateDirectory, "bots.sqlite"), { privateDir: true });
   runNamespaceMigrations(botsSqlite, [
     BOT_MIGRATIONS,
@@ -864,6 +756,179 @@ async function runCompanion(
     ...(options.routines?.now !== undefined && { now: options.routines.now }),
   });
   botPushSourceRef = botPushSource;
+  return {
+    bots,
+    skills,
+    connectors,
+    modelAccess,
+    routines,
+    routinesRuntime,
+    botSnapshots,
+    botsSqlite,
+    botBrainEngine,
+    botRunSupervisor,
+    botPushSource,
+    livePreview,
+    /** Stop background publishers and close stores (after the loops started by `start` have settled). */
+    async close() {
+      unsubConnectorGuardrails();
+      stopBotSnapshots();
+      await botSnapshots.publishAllNow().catch(() => undefined);
+      await bots.close();
+      livePreview.close();
+      modelAccess.close();
+      await botBrainEngine.close();
+      botsSqlite.close();
+    },
+  };
+}
+
+type BotRuntime = Awaited<ReturnType<typeof createBotRuntime>>;
+
+async function runCompanion(
+  options: CompanionOptions,
+  environmentId: string,
+  lock: InstanceLock,
+): Promise<Companion> {
+  const { stateDirectory } = options;
+  const fixedSockets = options.coreSockets && [...options.coreSockets];
+  const coreSource = (): Promise<CoreSource> =>
+    fixedSockets
+      ? Promise.resolve({ kind: "explicit", sockets: fixedSockets })
+      : resolveCoreSource(stateDirectory);
+  // Local environment runtime state and structured diagnostic log (SIGO-165 / SIGO-257): receives phase diagnostic events directly from the local core session state machine.
+  const coreLog = new CoreLog();
+  const resolveProgram = await loadProgramResolver();
+  const coreSessions = new CoreSessions(fixedSockets ?? coreSocketSource(stateDirectory), {
+    persistent: true,
+    environmentId,
+    projection: { resolveProgram },
+    onDiagnostic: (event) => coreLog.record(event),
+    onIdentityChanged: () => abortCoreStreams(),
+  });
+  const identity = await loadRelayIdentity(stateDirectory);
+  // BootstrapGrant accepts only the Service and Account currently linked to this environment; once unlinked, no grants are accepted (signing out on desktop clears only the login session, not the link).
+  // One discovery cache for the linked Service: BootstrapGrant verification reads its JWKS, the Relay connector its Relay origin.
+  const serviceDiscovery = new ServiceDiscovery();
+  const access = new Access(
+    stateDirectory,
+    {
+      environmentId,
+      serviceDiscovery,
+      environmentKey: identity.publicKey,
+      linkedAccount() {
+        const link = loadAccountLink(stateDirectory);
+        return link && !link.unlinkedAt
+          ? { service: link.service, accountId: link.accountId }
+          : undefined;
+      },
+      readLinkStatus: (link, signal) => readAccountLinkStatus(link, environmentId, signal),
+      onNewDevice(device) {
+        console.log(newDeviceNotice(device));
+      },
+      onApprovalRequest(request) {
+        console.log(approvalRequestNotice(request));
+      },
+      // Push registrations are deleted upon revocation; trigger the push loop to remove the device token from the gateway immediately.
+      onDeviceRevoked: () => notifications.sync(),
+    },
+    [PUSH_REGISTRATION_CASCADE],
+  );
+  const directExpo = options.pushOrigin !== undefined || options.pushAccessToken !== undefined;
+  const notifications = new Notifications(stateDirectory, {
+    expoOrigin: options.pushOrigin,
+    expoAccessToken: options.pushAccessToken,
+    gateway: directExpo
+      ? undefined
+      : {
+          environmentId,
+          service() {
+            const link = loadAccountLink(stateDirectory);
+            return link && !link.unlinkedAt ? new URL(link.service) : undefined;
+          },
+          sign: (message) => signEnvironmentMessage(identity.signingKey, message),
+        },
+  });
+  const projection = coreSessions.projection;
+  if (!projection) throw new Error("Companion requires shared EnvironmentProjection.");
+  const sharedProjection: NonNullable<CoreSessions["projection"]> = projection;
+  const layoutWatches = new LayoutWatchHub(sharedProjection, coreSessions);
+  const agents = new AgentProjection(coreSessions, environmentId, (core, signal) =>
+    layoutWatches.placements(core, signal),
+  );
+  // Repository projection (ADR-0009): shared component with desktop main process; runs read-only git per Terminal cwd
+  // to compute branch, Worktree, and behind count for each Space, sent to Trusted devices on layout reads (which require device proof). Cwd comes from the same Agent projection.
+  const repositoryProjector = new RepositoryProjector();
+  /** Keep one projector per machine under its current identity: replace in place when the key changes so stale caches are discarded (review M5). */
+  const remoteProjectors = new Map<string, { key: string; projector: RemoteRepositoryProjector }>();
+  const repositories = {
+    cwds: (coreId: string) => agents.cwds(coreId),
+    // Local core uses local git; `hc machine` targets run read-only git on the target machine via core (SIGO-200).
+    projectorFor: (target: WorkbenchTarget) => {
+      if (!target.machine) return repositoryProjector;
+      // Key includes local core, remote ID, and local alias: after a core restart changes ID or `hc machine rename`,
+      // the old projector's exec closure would keep targeting the old name/core and must be replaced (SIGO-200 review L2).
+      const key = `${target.machine.sourceCoreId}:${target.machine.id}:${target.machine.name}`;
+      const existing = remoteProjectors.get(target.machine.id);
+      if (existing?.key === key) return existing.projector;
+      const projector = new RemoteRepositoryProjector(target.machine);
+      remoteProjectors.set(target.machine.id, { key, projector });
+      return projector;
+    },
+  };
+  // Handoff: look up Terminal name on departure (Agents use their Inbox title to match mobile Inbox rows); skip if the Terminal is already gone.
+  const handoff = new HandoffTracker(environmentId, async (target, signal) => {
+    const entry = agents
+      .current()
+      ?.inbox.entries.find(
+        ({ reference }) =>
+          reference.coreId === target.coreId && reference.address === target.address,
+      );
+    if (entry) return entry.title;
+    const directory = await listTerminals(coreSessions, environmentId);
+    signal.throwIfAborted();
+    const terminal = directory.cores
+      .find(({ coreId }) => coreId === target.coreId)
+      ?.terminals.find(({ address, state }) => address === target.address && state === "live");
+    return terminal && (terminal.name || terminal.title || terminal.address);
+  });
+  // Single TerminalControl per computer (ADR-0014): arbitrates Take control and Observe across desktop window, local browser, and devices.
+  // Clear handoff when a device opens the target Terminal (via handoff card or elsewhere); Local owner opening it does not clear handoff.
+  const terminalControl = new TerminalControl(coreSessions, environmentId, {
+    onObserve: (target, viewer) => {
+      if (viewer.kind === "device") handoff.opened(target);
+    },
+  });
+  const reruns = new TerminalReruns(coreSessions, environmentId);
+  // Terminal data channels (SIGO-284, ADR-0028): binary WebSocket on local listener multiplexing multiple Terminals.
+  const dataChannels = new TerminalDataChannels({
+    coreSessions,
+    environmentId,
+    terminalControl,
+    shuttingDown: () => shutdown.signal.aborted,
+  });
+  // Files channels (ADR-0038, SIGO-420): binary channel for read-only Environment file browsing over loopback, MessagePort, and Relay.
+  const filesChannels = new FilesChannels({
+    coreSessions,
+    agents,
+    environmentId,
+    shuttingDown: () => shutdown.signal.aborted,
+    ...(options.files && { overrides: options.files }),
+  });
+  /** Most recent away state reported by Local owner (desktop); undefined when never reported (CLI host), treated as away. */
+  let desktopAway: boolean | undefined;
+  /** Handoff reports (from Local owner via API): desktop's last focused Terminal and computer away state. */
+  const handoffReports = {
+    focus: (target: TerminalTarget | null, since: number) => handoff.focus(target, since),
+    presence(away: boolean, at: number) {
+      desktopAway = away;
+      handoff.presence(away, at);
+    },
+  };
+  const marks = new InboxMarks(stateDirectory, environmentId, {
+    ...(options.inboxSnoozeMs !== undefined && { snoozeMs: options.inboxSnoozeMs }),
+    onError: (error) => backgroundFailed("Inbox marks", error),
+  });
   // Inbox list, Inbox stream, and push notifications all read from the marked projection.
   const inbox = marks.marked(agents);
   // Inbox list and Inbox stream also include handoff entries; push notifications ignore handoff.
@@ -876,6 +941,59 @@ async function runCompanion(
   });
   const pendingApi = new Set<Promise<void>>();
   const shutdown = new AbortController();
+  // Bot runtime (ADR-0047 decision 8): a Desktop-hosted Companion boots without it and builds it once, on the first
+  // Bot/Skills/Connectors/Model access/Routines/Live Preview request or Relay webhook, or right after listening when an
+  // earlier run left Bot state behind. A CLI Companion builds it during startup as before.
+  const lazyBotRuntime = options.lazyBotRuntime ?? options.host === "desktop";
+  const botPush = deferredBotPushSource();
+  let botRuntime: BotRuntime | undefined;
+  let botRuntimeLoading: Promise<BotRuntime> | undefined;
+  let botRuntimeLoops: Promise<unknown>[] = [];
+  /** Relay `sendFrame` once Relay is ready, replayed to a Bot runtime built later. */
+  let relaySend: ((frame: string) => void) | undefined;
+  function loadBotRuntime(): Promise<BotRuntime> {
+    botRuntimeLoading ??= (async () => {
+      const runtime = await createBotRuntime({
+        options,
+        environmentId,
+        coreSessions,
+        projection: sharedProjection,
+        identity,
+        serviceOrigin,
+      });
+      if (shutdown.signal.aborted) {
+        await runtime.close();
+        throw new Error("Companion is stopping.");
+      }
+      try {
+        await runtime.livePreview.startIsolatedServer();
+      } catch (error) {
+        await runtime.close();
+        throw error;
+      }
+      botRuntimeLoops = [
+        runtime.botRunSupervisor.start(shutdown.signal),
+        runtime.routinesRuntime.startScheduler(shutdown.signal),
+      ];
+      botRuntime = runtime;
+      botPush.attach(runtime.botPushSource);
+      if (relaySend) {
+        runtime.routinesRuntime.onRelayReady(relaySend);
+        runtime.botSnapshots.schedulePublish();
+      }
+      return runtime;
+    })();
+    // A failed build is retried on the next use instead of leaving the subsystems unavailable until restart.
+    botRuntimeLoading.catch(() => {
+      if (!botRuntime) botRuntimeLoading = undefined;
+    });
+    return botRuntimeLoading;
+  }
+  /** Bot-runtime fields of the API options; only routes that `needsBotRuntime` read them, after `loadBotRuntime`. */
+  function loadedBotRuntime(): BotRuntime {
+    if (!botRuntime) throw new Error("Bot runtime is not loaded.");
+    return botRuntime;
+  }
   // Requests with open core streams; aborted together on core switch or shutdown.
   const coreStreams = new Set<AbortController>();
   function watchCore(controller: AbortController) {
@@ -980,7 +1098,12 @@ async function runCompanion(
         return refuse(response, 405, "method_not_allowed");
       }
       if (path.startsWith("/preview/")) {
-        track(livePreview.handleMainOriginHttp(request, response), response);
+        track(
+          loadBotRuntime().then(({ livePreview }) =>
+            livePreview.handleMainOriginHttp(request, response),
+          ),
+          response,
+        );
         return;
       }
       const pathname = new URL(path, origin).pathname;
@@ -1007,8 +1130,9 @@ async function runCompanion(
       request.resume();
       return refuse(response, 403, "local_owner_required");
     }
-    track(
-      handleApi(request, response, caller, {
+    const apiCaller = caller;
+    const handled = () =>
+      handleApi(request, response, apiCaller, {
         access,
         notifications,
         inbox: inboxWithHandoff,
@@ -1027,17 +1151,30 @@ async function runCompanion(
         onDirectoryRead: logDirectoryRead,
         terminalDataChannels: dataChannels,
         issueTicket,
-        bots,
-        livePreview,
-        skills,
-        connectors,
-        modelAccess,
-        routines,
-        botSnapshots,
-        runBotMigrationTransaction: (fn) => botsSqlite.transaction(fn),
-      }),
-      response,
-    );
+        get bots() {
+          return loadedBotRuntime().bots;
+        },
+        get livePreview() {
+          return loadedBotRuntime().livePreview;
+        },
+        get skills() {
+          return loadedBotRuntime().skills;
+        },
+        get connectors() {
+          return loadedBotRuntime().connectors;
+        },
+        get modelAccess() {
+          return loadedBotRuntime().modelAccess;
+        },
+        get routines() {
+          return loadedBotRuntime().routines;
+        },
+        get botSnapshots() {
+          return loadedBotRuntime().botSnapshots;
+        },
+        runBotMigrationTransaction: (fn) => loadedBotRuntime().botsSqlite.transaction(fn),
+      });
+    track(needsBotRuntime(path) ? loadBotRuntime().then(handled) : handled(), response);
   }
   const streamChannels: readonly StreamChannelRegistration[] = [
     terminalRecordsChannel(dataChannels),
@@ -1063,10 +1200,11 @@ async function runCompanion(
     }),
   );
   function computeNextScheduledWakeAt(): number | null {
+    if (!botRuntime) return null;
     const candidates = [
-      botBrainEngine.getWakeState().nextWakeAt,
-      routines.getNextScheduledWakeAt(),
-      modelAccess.getNextWakeAt(),
+      botRuntime.botBrainEngine.getWakeState().nextWakeAt,
+      botRuntime.routines.getNextScheduledWakeAt(),
+      botRuntime.modelAccess.getNextWakeAt(),
     ].filter((value): value is number => typeof value === "number" && Number.isFinite(value));
     return candidates.length > 0 ? Math.min(...candidates) : null;
   }
@@ -1080,7 +1218,7 @@ async function runCompanion(
         signEnvironmentMessage: (message) => signEnvironmentMessage(identity.signingKey, message),
         getNextScheduledWakeAt: computeNextScheduledWakeAt,
         onQuotaExhausted: async () => {
-          await botSnapshots.publishAllNow().catch(() => undefined);
+          await botRuntime?.botSnapshots.publishAllNow().catch(() => undefined);
           await options.cloudReporter?.onQuotaExhausted?.();
         },
         ...(options.cloudReporter?.intervalMs !== undefined && {
@@ -1098,8 +1236,6 @@ async function runCompanion(
   const projecting = agents
     .run(shutdown.signal)
     .catch((error: unknown) => backgroundFailed("Agent projection", error));
-  const supervisingBotRuns = botRunSupervisor.start(shutdown.signal);
-  const runningRoutines = routinesRuntime.startScheduler(shutdown.signal);
   const reportingCloud = cloudReporter?.start(shutdown.signal) ?? Promise.resolve();
   const marking = marks
     .run(agents, shutdown.signal)
@@ -1113,7 +1249,7 @@ async function runCompanion(
         away: () => desktopAway !== false,
         tail: (reference, lines, signal) =>
           readTerminalTail(coreSessions, environmentId, reference, lines, signal),
-        bots: botPushSource,
+        bots: botPush.source,
       },
       shutdown.signal,
     )
@@ -1125,19 +1261,12 @@ async function runCompanion(
       notifying,
       marking,
       projecting,
-      supervisingBotRuns,
-      runningRoutines,
       reportingCloud,
+      botRuntimeLoading,
     ]);
-    unsubConnectorGuardrails();
-    stopBotSnapshots();
-    await botSnapshots.publishAllNow().catch(() => undefined);
+    await Promise.allSettled(botRuntimeLoops);
+    await botRuntime?.close();
     await cloudReporter?.reportHibernateNow().catch(() => false);
-    await bots.close();
-    livePreview.close();
-    modelAccess.close();
-    await botBrainEngine.close();
-    botsSqlite.close();
     notifications.close();
     marks.close();
     handoff.close();
@@ -1164,7 +1293,7 @@ async function runCompanion(
 
   try {
     port = await listenLoopback(server, options.port);
-    await livePreview.startIsolatedServer();
+    if (!lazyBotRuntime) await loadBotRuntime();
   } catch (error) {
     await stop().catch(() => undefined);
     throw error;
@@ -1172,6 +1301,10 @@ async function runCompanion(
   origin = new URL(`http://127.0.0.1:${port}`);
   const credential = localOwner.publish(origin);
   console.log(`Listening at ${origin.origin}`);
+  if (lazyBotRuntime && existsSync(join(stateDirectory, "bots.sqlite"))) {
+    // An earlier run left Bot state (Bots or Routines may need to run): build it now, after the first screen is served.
+    void loadBotRuntime().catch((error: unknown) => backgroundFailed("Bot runtime", error));
+  }
 
   /** Service (API) origin: explicit configuration takes precedence, otherwise the linked Account's Service. */
   function serviceOrigin() {
@@ -1198,8 +1331,9 @@ async function runCompanion(
         local: { port, origin, tunnelKey },
         streamRoutes,
         onReady: (sendFrame) => {
-          routinesRuntime.onRelayReady(sendFrame);
-          botSnapshots.schedulePublish();
+          relaySend = sendFrame;
+          botRuntime?.routinesRuntime.onRelayReady(sendFrame);
+          botRuntime?.botSnapshots.schedulePublish();
         },
         onControlFrame: (frame, sendFrame) => {
           if (frame.startsWith(RELAY_PREVIEW_REQUEST)) {
@@ -1212,8 +1346,8 @@ async function runCompanion(
             }
             const parsed = previewProxyRequestSchema.safeParse(parsedJson);
             if (!parsed.success) return true;
-            void livePreview
-              .handleTunneledRequest(parsed.data)
+            void loadBotRuntime()
+              .then(({ livePreview }) => livePreview.handleTunneledRequest(parsed.data))
               .then((res) => {
                 sendFrame(`${RELAY_PREVIEW_RESPONSE}${JSON.stringify(res)}`);
               })
@@ -1231,7 +1365,12 @@ async function runCompanion(
               });
             return true;
           }
-          return routinesRuntime.onRelayControlFrame(frame, sendFrame);
+          if (botRuntime) return botRuntime.routinesRuntime.onRelayControlFrame(frame, sendFrame);
+          if (!frame.startsWith(RELAY_WEBHOOK_DELIVER)) return false;
+          void loadBotRuntime()
+            .then((runtime) => runtime.routinesRuntime.onRelayControlFrame(frame, sendFrame))
+            .catch((error: unknown) => backgroundFailed("Bot runtime", error));
+          return true;
         },
       },
       signal,
@@ -1266,7 +1405,7 @@ async function runCompanion(
 
   return {
     port,
-    livePreviewOrigin: () => livePreview.isolatedOrigin(),
+    livePreviewOrigin: () => botRuntime?.livePreview.isolatedOrigin(),
     localWorkbenchUrl: () => localWorkbenchUrl(credential, localOwner.issueToken()),
     core: async (signal) => reportCores(await coreSource(), signal),
     environmentId,
@@ -1277,7 +1416,7 @@ async function runCompanion(
         : Promise.resolve({ sent: false, quotaExhausted: false, warning80: false }),
     reportCloudHibernateNow: () =>
       cloudReporter ? cloudReporter.reportHibernateNow() : Promise.resolve(false),
-    publishBotSnapshotsNow: () => botSnapshots.publishAllNow(),
+    publishBotSnapshotsNow: async () => (await loadBotRuntime()).botSnapshots.publishAllNow(),
     openLocalRecords(cookie, transport) {
       if (shutdown.signal.aborted) return undefined;
       const caller = localOwnerCaller(cookie);

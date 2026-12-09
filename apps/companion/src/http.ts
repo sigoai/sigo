@@ -44,6 +44,23 @@ const API_ROUTES: Readonly<Record<string, ApiRoute>> = {
   ...ROUTINE_ROUTES,
 };
 
+/** Routes served by the Bot runtime, which a Desktop-hosted Companion builds on first use (ADR-0047 decision 8). */
+const BOT_RUNTIME_PATHS: ReadonlySet<string> = new Set(
+  [
+    BOT_ROUTES,
+    BOT_DELIVERY_ROUTES,
+    BOT_MIGRATION_AND_SNAPSHOT_ROUTES,
+    SKILL_ROUTES,
+    CONNECTOR_ROUTES,
+    MODEL_ACCESS_ROUTES,
+    ROUTINE_ROUTES,
+  ].flatMap((routes) => Object.keys(routes)),
+);
+
+export function needsBotRuntime(path: string): boolean {
+  return BOT_RUNTIME_PATHS.has(path);
+}
+
 /**
  * Unlisted paths under `/api/access/`: Trusted devices still get 403 `owner_only` (the entire group belongs to Local owner),
  * while Local owner falls through to workbench APIs as unknown endpoints (404).
