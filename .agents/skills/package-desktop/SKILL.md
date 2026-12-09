@@ -24,17 +24,19 @@ Run on macOS from the repository root with a 3-part semver greater than `0.0.0`.
   arch=$(node -p 'process.arch')
   output=.scratch/desktop-package
   artifact="Sigo-$version-mac-$arch.dmg"
+  zip_artifact="Sigo-$version-mac-$arch.zip"
+  blockmap_artifact="$zip_artifact.blockmap"
 
   pnpm install --frozen-lockfile
   pnpm exec turbo run build --filter=@sigo/desktop...
   pnpm --filter @sigo/desktop package:mac "$version"
   bash apps/desktop/scripts/verify-dmg.sh "$output/$artifact"
   cd "$output"
-  shasum -a 256 "$artifact"
+  shasum -a 256 "$artifact" "$zip_artifact" "$blockmap_artifact"
 )
 ```
 
-Base results strictly on the current build and verification run. `verify-dmg.sh` extracts the `.app`, verifies binary architecture, signature, absence of unpacked native modules (`app.asar.unpacked`), and launches the workbench to check `sigo-local://` protocol hosting and cross-origin isolation headers. Report version, arch, signed/preview mode, DMG path, SHA-256, and checks passed. If no GUI session is available, explicitly mark launch and protocol-hosting checks unverified. For real-core terminal checks, use the isolated setup in [verify-desktop](../verify-desktop/SKILL.md).
+Base results strictly on the current build and verification run. `package:mac` produces the `.dmg` installer together with the auto-update `.zip` archive and `.zip.blockmap` differential index. `verify-dmg.sh` validates the `.zip.blockmap` structure and size match, extracts `Sigo.app` from both the `.dmg` and the `.zip` (via `ditto -x -k`), verifies binary architecture, signature, stapled notarization ticket and Gatekeeper status (when signed), `app.asar.unpacked` whitelist, and launches the workbench to check `sigo-local://` protocol hosting and cross-origin isolation headers. Report version, arch, signed/preview mode, DMG/ZIP/blockmap paths, SHA-256, and checks passed. If no GUI session is available, explicitly mark launch and protocol-hosting checks unverified. For real-core terminal checks, use the isolated setup in [verify-desktop](../verify-desktop/SKILL.md).
 
 ## Verifying an Existing DMG
 
