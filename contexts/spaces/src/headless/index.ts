@@ -8,6 +8,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type UseMutationResult,
   type UseQueryResult,
 } from "@tanstack/react-query";
@@ -81,6 +82,21 @@ export function spaceConflict(error: unknown): Space | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+/** Writes the server's view of one Space into the detail and list caches, then refetches the list. */
+async function rememberSpace(queryClient: QueryClient, origin: string, space: Space) {
+  queryClient.setQueryData(spacesQueryKeys.detail(origin, space.id), space);
+  queryClient.setQueryData<Space[]>(spacesQueryKeys.list(origin), (list) =>
+    list?.map((item) => (item.id === space.id ? space : item)),
+  );
+  await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(origin) });
+}
+
+/** On `VERSION_CONFLICT`, caches the latest Space the error carries so the UI shows it instead of overwriting it. */
+async function rememberConflict(queryClient: QueryClient, origin: string, error: unknown) {
+  const latest = spaceConflict(error);
+  if (latest) await rememberSpace(queryClient, origin, latest);
+}
+
 /** Live Spaces the signed-in Account belongs to, oldest first. */
 export function useSpaces(api: SpacesApi): UseQueryResult<Space[]> {
   return useQuery(api.utils.list.queryOptions({ queryKey: spacesQueryKeys.list(api.origin) }));
@@ -115,20 +131,10 @@ export function useCreateSpace(api: SpacesApi): UseMutationResult<Space, Error, 
  */
 export function useUpdateSpace(api: SpacesApi): UseMutationResult<Space, Error, UpdateSpaceInput> {
   const queryClient = useQueryClient();
-  async function remember(space: Space) {
-    queryClient.setQueryData(spacesQueryKeys.detail(api.origin, space.id), space);
-    queryClient.setQueryData<Space[]>(spacesQueryKeys.list(api.origin), (list) =>
-      list?.map((item) => (item.id === space.id ? space : item)),
-    );
-    await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) });
-  }
   return useMutation(
     api.utils.update.mutationOptions({
-      onSuccess: (space) => remember(space),
-      onError: async (error) => {
-        const latest = spaceConflict(error);
-        if (latest) await remember(latest);
-      },
+      onSuccess: (space) => rememberSpace(queryClient, api.origin, space),
+      onError: (error) => rememberConflict(queryClient, api.origin, error),
     }),
   );
 }
@@ -161,15 +167,7 @@ export function useDeleteSpace(
         // Not awaited: the caller navigates away from the deleted Space as soon as the mutation resolves.
         void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.scope(api.origin) });
       },
-      onError: async (error) => {
-        const latest = spaceConflict(error);
-        if (!latest) return;
-        queryClient.setQueryData(spacesQueryKeys.detail(api.origin, latest.id), latest);
-        queryClient.setQueryData<Space[]>(spacesQueryKeys.list(api.origin), (list) =>
-          list?.map((item) => (item.id === latest.id ? latest : item)),
-        );
-        await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) });
-      },
+      onError: (error) => rememberConflict(queryClient, api.origin, error),
     }),
   );
 }
