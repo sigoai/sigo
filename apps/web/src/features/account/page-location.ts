@@ -3,7 +3,7 @@
 // navigating to third-party sign-in or reloading into another service's home page, and consuming one-time query params before
 // the router starts (local workbench token). Components never touch `window.location` directly; they go through these helpers.
 
-/** Origin of this site (Web or desktop protocol); browser-only. */
+/** Origin of the current Web page or Desktop workbench. Available in the browser process. */
 export function pageOrigin(): string {
   return window.location.origin;
 }
