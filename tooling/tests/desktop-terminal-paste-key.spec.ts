@@ -27,17 +27,26 @@ for (const enhanced of [false, true]) {
         enhanced ? { mode: "keyboard-events" } : {},
       );
       const { probe } = core;
+      await expect.poll(() => probe().catch(() => undefined)).toBeDefined();
+      const initial = await probe();
       app = await launchDesktop(root, undefined, { env: { HC_SOCKET: core.socketPath } });
       const page = await app.firstWindow();
       await page.getByRole("link", { name: "paste-key-probe", exact: true }).click();
       const output = page.getByRole("region", { name: "Terminal screen" });
       const input = page.getByRole("textbox", { name: "Terminal input" });
       await output.focus();
-      const before = await probe();
       await nativeKey(app, "V", ["control"]);
       await expect(output).toBeFocused();
       await nativeKey(app, "Enter");
       await expect(input).toBeFocused();
+      // A normal key completes the initial takeover before we measure the Ctrl+V gesture.
+      await nativeKey(app, "X");
+      const witness = enhanced ? "\x1b[120u\x1b[120;1:3u" : "x";
+      await expect
+        .poll(async () => (await probe()).keys)
+        .toBe(initial.keys + Buffer.from(witness).toString("hex"));
+      const before = await probe();
+      expect(before.grid).not.toEqual(initial.grid);
       await nativeKey(app, "V", ["control"]);
       // kitty event-types mode reports both press and release; legacy mode receives only 0x16.
       const expected = enhanced ? "\x1b[118;5u\x1b[118;5:3u" : "\x16";

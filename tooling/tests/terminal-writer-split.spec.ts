@@ -60,10 +60,27 @@ async function dragWriter(
   const axis = vertical ? 1 : 0;
   const initial = await probe();
   await expect.poll(screen).toContain(`GRID[${initial.grid.join("x")}]`);
-  // The shared renderer canvas can span both panes. Measure the grid inside the writer pane.
-  const bounds = await sample.locator("[data-terminal-view] > div:first-child").boundingBox();
-  if (!bounds) throw new Error("The writer terminal surface is not visible.");
-  const cell = (vertical ? bounds.height : bounds.width) / initial.grid[axis];
+  const viewport = sample.getByRole("region", { name: "Terminal screen" });
+  let cell = 0;
+  await expect
+    .poll(async () => {
+      const width = await viewport.evaluate((element, vertical) => {
+        const surface = element.querySelector<HTMLElement>(
+          "[data-terminal-view] > div:first-child",
+        );
+        if (!surface) return 0;
+        // The PTY can report its new grid before the surface drops the initial oversized grid.
+        if (
+          surface.offsetWidth > element.clientWidth ||
+          surface.offsetHeight > element.clientHeight
+        )
+          return 0;
+        return vertical ? surface.offsetHeight : surface.offsetWidth;
+      }, vertical);
+      cell = width / initial.grid[axis];
+      return cell;
+    })
+    .toBeGreaterThan(0);
   await move(0, 1);
   await page.mouse.down();
   let finalId = "";
@@ -103,9 +120,10 @@ async function dragWriter(
     if (!latest) throw new Error("没有记录到当前窗格的尺寸请求");
     finalId = latest.id;
     count = sent.filter(({ id }) => id === finalId).length;
-    const extent = await sample
-      .getByRole("region", { name: "Terminal screen" })
-      .evaluate((el, vertical) => (vertical ? el.clientHeight : el.clientWidth), vertical);
+    const extent = await viewport.evaluate(
+      (el, vertical) => (vertical ? el.clientHeight : el.clientWidth),
+      vertical,
+    );
     const base = -Math.round(6 * cell);
     const nudge = (extent - 16) % cell < cell / 2 ? 1 : -1;
     for (const offset of [nudge, 0, nudge, 0]) {

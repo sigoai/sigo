@@ -31,7 +31,8 @@ runs:
           "https://releases.herdr.dev/core/$HC_VERSION/herdr-core-$asset.tar.gz" -o "$archive"
         printf '%s  %s\n' "$sha256" "$archive" | shasum -a 256 --check
         tar -xzf "$archive" -C "$core_dir" herdr-core
-        mv "$core_dir/herdr-core" "$core_dir/hc"
+        # Machine target discovery uses herdr-core, while tests also invoke the hc alias.
+        ln -sf herdr-core "$core_dir/hc"
         test "$("$core_dir/hc" --version)" = "hc $HC_VERSION"
         printf '%s\n' "$core_dir" >> "$GITHUB_PATH"
         printf 'SIGO_TEST_HC=%s/hc\n' "$core_dir" >> "$GITHUB_ENV"

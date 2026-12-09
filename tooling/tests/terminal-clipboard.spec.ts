@@ -796,6 +796,10 @@ test("Desktop native menu and system shortcut read bitmap and copied image file 
     }
 
     await focusNativeClipboardWindow(app);
+    const initial = await probe();
+    // Establish the writer grid before checking dimensions across the native paste actions.
+    await nativeKey(app, "X");
+    await expect.poll(async () => (await probe()).keys).toBe(initial.keys + "78");
     const before = await probe();
     await chooseNativePaste(app);
     const bitmap = await waitForPaste(before);

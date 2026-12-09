@@ -14,7 +14,7 @@ import {
   startCore,
 } from "./core-fixture.ts";
 import { localTakes, startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
-import { watchControl } from "./records-channel.ts";
+import { takeFromOtherViewer, watchControl, type RecordsChannel } from "./records-channel.ts";
 
 test.setTimeout(90_000);
 
@@ -124,16 +124,18 @@ test("持有端缩窄列数后，正在读的唯一历史内容仍在首行", as
   const root = mkdtempSync("/tmp/sigo-vp-reflow-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let local: LocalEnvironment | undefined;
+  let writer: RecordsChannel | undefined;
   try {
     core = await startCore(join(root, "core"), "viewport-probe");
     await seedSinglePaneSpace(core.socketPath);
-    if (!core.writeOutput) throw new Error("History reflow requires the protocol fixture.");
+    const { probe, writeOutput } = core;
+    if (!writeOutput) throw new Error("History reflow requires the protocol fixture.");
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const screen = await captureScreen(page);
     await open(local, page);
     await page.getByRole("textbox", { name: "Terminal input" }).fill("z");
     await expect.poll(screen).toContain("KEYS[7a]");
-    core.writeOutput(
+    writeOutput(
       "\x1b[2J\x1b[H" +
         Array.from(
           { length: 100 },
@@ -152,16 +154,21 @@ test("持有端缩窄列数后，正在读的唯一历史内容仍在首行", as
       })
       .toMatch(/^ROW-0[2-5]\d$/u);
     const first = await firstRow();
-    const viewport = page.viewportSize();
-    if (!viewport) throw new Error("The browser viewport has no configured size.");
-    await page.setViewportSize({ width: 680, height: viewport.height });
-    await expect.poll(async () => (await core!.probe()).grid[0]).toBeLessThan(73);
+    // Take control at a known grid through a second data channel so the reader cannot resize it back.
+    const takeover = await takeFromOtherViewer(page, "t7", { cols: 42, rows: 25 });
+    writer = takeover.channel;
+    expect(takeover.control.owner).toBe("self");
+    await expect.poll(async () => (await probe()).grid).toEqual([42, 25]);
+    await expect(page.getByLabel("42 columns, 25 rows")).toBeVisible();
     await expect.poll(async () => (await screen()).split("\n")[1]).toMatch(/^x+$/u);
     await expect.poll(firstRow).toBe(first);
   } finally {
-    await local?.dispose();
-    await core?.stop();
-    rmSync(root, { recursive: true, force: true });
+    await cleanUp(
+      () => writer?.close(),
+      () => local?.dispose(),
+      () => core?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
   }
 });
 
