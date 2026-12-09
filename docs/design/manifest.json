@@ -1196,6 +1196,11 @@
           "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
           "why": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
           "ticket": "SIGO-309"
+        },
+        {
+          "what": "The board navigation adds a 'Personal access tokens' section (hidden when signed out); the code has no such section yet",
+          "why": "Decision 0096 and ADR-0048: token management is its own Settings section, separate from Account and devices; pending implementation",
+          "ticket": "SIGO-536"
         }
       ]
     },
@@ -1237,6 +1242,11 @@
           "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
           "why": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
           "ticket": "SIGO-309"
+        },
+        {
+          "what": "The board navigation adds a 'Personal access tokens' section (hidden when signed out); the code has no such section yet",
+          "why": "Decision 0096 and ADR-0048: token management is its own Settings section, separate from Account and devices; pending implementation",
+          "ticket": "SIGO-536"
         }
       ]
     },
@@ -3730,6 +3740,11 @@
           "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
           "why": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
           "ticket": "SIGO-309"
+        },
+        {
+          "what": "The board navigation adds a 'Personal access tokens' section (hidden when signed out); the code has no such section yet",
+          "why": "Decision 0096 and ADR-0048: token management is its own Settings section, separate from Account and devices; pending implementation",
+          "ticket": "SIGO-536"
         }
       ]
     },
@@ -5069,6 +5084,28 @@
       "target": {
         "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
       },
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskAccessTokens",
+      "state": {
+        "platform": "desktop",
+        "view": "empty|list|create|noExpiry|created|revoke|limit"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "DeskAccessTokens",
+      "state": {
+        "platform": "web",
+        "view": "empty|list|create|noExpiry|created|revoke|limit"
+      },
+      "platform": "web",
+      "target": {},
       "status": "not-started",
       "deviations": []
     }

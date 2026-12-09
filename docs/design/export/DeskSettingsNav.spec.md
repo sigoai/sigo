@@ -3,7 +3,7 @@
 # Component · DeskSettingsNav settings nav (DeskSettingsNav)
 
 - Source: [DeskSettingsNav.dc.html](../DeskSettingsNav.dc.html)
-- Source hash: `sha256:44ea01e0cfd3dbd8`
+- Source hash: `sha256:0c96fa45f535786c`
 - Page title: Component · Settings nav
 - Group: Shared components
 - Preview size: 208 × 300
@@ -25,9 +25,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| page=general / appearance / account, platform=desktop, signedIn=true | desktop | implemented | 5 |
-| page=appearance / account, platform=web, signedIn=true | web | implemented | 5 |
-| page=plan, platform=desktop / web, signedIn=true | desktop | implemented | 1 |
+| page=general / appearance / account, platform=desktop, signedIn=true | desktop | implemented | 6 |
+| page=appearance / account, platform=web, signedIn=true | web | implemented | 6 |
+| page=plan, platform=desktop / web, signedIn=true | desktop | implemented | 2 |
 | page=account, signedIn=false, platform=desktop | desktop | implemented | 0 |
 | page=plan, platform=desktop, signedIn=true, planTag=Free / Pro / Max | desktop | not-started | 0 |
 | page=plan, platform=web, signedIn=true, planTag=Free / Pro / Max | web | not-started | 0 |
@@ -104,6 +104,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Shortcuts”
 - “Plan”
 - “Models”
+- “Personal access tokens”
 - “Notifications”
 - “Labs”
 - “Pro”

@@ -35,7 +35,7 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 - `planTag`: Free / Pro / Max
 - `platform`: desktop / web
 
-`page` (`section` in code) highlights the active section. `plan` (Plan & usage, decision 0054) is not yet implemented (SIGO-309).
+`page` (`section` in code) highlights the active section. `plan` (Plan & usage, decision 0054) is not yet implemented (SIGO-309). The board also lists `Personal access tokens` after `Models` (board [DeskAccessTokens](../../../../../docs/design/DeskAccessTokens.dc.html), decision 0096), hidden when signed out; not yet implemented (SIGO-536).
 
 ## Props mapping
 
