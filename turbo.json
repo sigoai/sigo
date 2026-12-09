@@ -1,5 +1,7 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [".nvmrc", "tooling/typescript-config/base.json"],
+  "globalEnv": ["NODE_ENV", "SIGO_CI_RUNTIME"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

@@ -1,91 +1,91 @@
-# `@sigo/terminal-view` 性能基线与渲染器评估
+# `@sigo/terminal-view` performance baseline and renderer evaluation
 
-测量日期：2026-11-28（SIGO-154，父票 SIGO-148）。被测版本：`ghostty-web` 0.4.0，`@sigo/terminal-view` 截至提交 `6fd6ccc0`。这份报告给出性能基线、CI 门禁怎么判、结果的波动有多大，以及渲染器是不是瓶颈、值不值得像 Ovis 那样自编 Ghostty wasm 或自写渲染器。ADR-0013 的状态不因本报告改变。
+Measured on 2026-11-28 (SIGO-154, parent ticket SIGO-148). Version under test: `ghostty-web` 0.4.0, `@sigo/terminal-view` as of commit `6fd6ccc0`. This report gives the performance baseline, how the CI gate judges results, how much results fluctuate, and whether the renderer is the bottleneck and whether it is worth building a custom Ghostty wasm or writing a custom renderer as Ovis did. The status of ADR-0013 is not changed by this report.
 
-## 结论摘要
+## Summary of conclusions
 
-- **80×24 的常规窗格离帧预算很远。** 按键回显每帧渲染 0.2–0.6ms，流式输出每帧约 2.5ms，110KB 的洪泛帧（写入加渲染）5–6ms，组合更新都在下一帧画出。解析吞吐 Chromium 约 43MB/s、WebKit 约 24MB/s，比真实 PTY 输出高一到两个数量级。
-- **大窗格持续滚屏时渲染器是瓶颈。** 240×70（大屏工作台单窗格量级）每帧写 3 行，Chromium 和 WebKit 每帧渲染都在 23–24ms，超过 16.7ms 预算，帧间隔中位数掉到 28–32ms（约 30fps）。
-- **瓶颈主要来自 ghostty-web 取格子的方式，绘制本身只占一小半。** Chromium CPU profile 显示，wasm 取视口（`ghostty_render_state_get_viewport`）和 `parseCellsIntoPool` 合计约占 44%，`fillText` 与 `fillRect` 等绘制约 26%。原因是 `CanvasRenderer.render` 每画一行就调一次 `GhosttyTerminal.getLine(y)`，而 `getLine` 每次都把整屏视口从 wasm 拷出来并解析全部格子，一帧的工作量随行数平方增长。
-- **不 fork、不 patch 就能先修掉一大块。** 实验中在 `view.ts` 给渲染器传一个适配对象，一帧只取一次整屏视口、再按行切片，240×70 每帧渲染降到 Chromium 10.8ms、WebKit 12.4ms，帧间隔回到 17ms；画面、滚动、预编辑相关用例全部通过。实验代码已撤掉，没有合入本票。
-- **建议**：先开一张票，在 `@sigo/terminal-view` 里用「每帧取一次视口」的适配对象修掉平方开销，再用本门禁复测。修完以后，大窗格的剩余开销主要是逐格 `fillText`，与原生 canvas 逐格绘制的标尺同一量级。这时如果要支持 4K 全屏单窗格或多个大窗格同时滚屏，再另开父票评估自写 WebGL 字形图集渲染器。自编 Ghostty wasm 目前没有数据支持：解析吞吐不是瓶颈，取视口的开销靠调用方式就能消掉。
+- **A regular 80x24 pane is far from the frame budget.** Keystroke echo costs 0.2-0.6 ms of rendering per frame, streaming output about 2.5 ms per frame, a 110 KB flood frame (write plus render) 5-6 ms, and composition updates are all painted in the next frame. Parse throughput is about 43 MB/s in Chromium and about 24 MB/s in WebKit, one to two orders of magnitude above real PTY output.
+- **The renderer is the bottleneck for continuous scrolling in large panes.** At 240x70 (the size of a single pane in a large-screen workbench) writing 3 rows per frame, Chromium and WebKit both take 23-24 ms of rendering per frame, over the 16.7 ms budget, and the median frame interval drops to 28-32 ms (about 30 fps).
+- **The bottleneck mostly comes from how ghostty-web fetches cells; drawing itself is only a smaller part.** The Chromium CPU profile shows that fetching the viewport from wasm (`ghostty_render_state_get_viewport`) and `parseCellsIntoPool` together take about 44%, while drawing (`fillText`, `fillRect`, etc.) takes about 26%. The cause is that `CanvasRenderer.render` calls `GhosttyTerminal.getLine(y)` once for every row drawn, and each `getLine` copies the entire viewport out of wasm and parses all cells, so the work per frame grows with the square of the row count.
+- **A large part can be fixed first without forking or patching.** In an experiment, `view.ts` passed the renderer an adapter object that fetches the whole viewport once per frame and then slices it by row; per-frame rendering at 240x70 dropped to 10.8 ms in Chromium and 12.4 ms in WebKit, and the frame interval returned to 17 ms; all cases covering painting, scrolling, and preedit passed. The experimental code was removed and not merged in this ticket.
+- **Recommendation**: open a ticket first to fix the quadratic cost in `@sigo/terminal-view` with a "fetch the viewport once per frame" adapter object, then re-measure with this gate. After the fix, the remaining cost in large panes is mainly per-cell `fillText`, on the same order as the native per-cell canvas drawing ruler. If supporting a 4K fullscreen single pane or several large panes scrolling at once is needed then, open a separate parent ticket to evaluate a custom WebGL glyph-atlas renderer. Building a custom Ghostty wasm currently has no data to support it: parse throughput is not the bottleneck, and the viewport-fetch cost can be removed just by changing how it is called.
 
-## 怎么测
+## How it was measured
 
-基准挂在接缝 A：只经公开接口（`mountTerminalView`、`write`、`scrollTo`、`focus`）和浏览器帧回调测量，跑在 Vitest browser mode 的真实 Chromium 与 WebKit 里。代码在 `packages/terminal-view/src/perf-baseline.test.ts`、`src/perf.test.ts`，测量工具在 `src/testing/perf.ts`。
+The benchmark hangs off seam A: it measures only through the public interface (`mountTerminalView`, `write`, `scrollTo`, `focus`) and the browser frame callback, running in real Chromium and WebKit under Vitest browser mode. The code is in `packages/terminal-view/src/perf-baseline.test.ts` and `src/perf.test.ts`, and the measurement helpers are in `src/testing/perf.ts`.
 
-- **帧夹测**：rAF 回调在同一帧里按登记顺序执行。先登记回调 A，再触发动作（视图在动作里登记自己的渲染回调），最后登记回调 C。C 的开始时间减 A 的开始时间就是视图这一帧的渲染开销，不需要在 `view.ts` 里加测量钩子。这个值是主线程上渲染器调用的耗时，不含合成与 GPU 光栅。Chromium 的 canvas 在被 `getImageData` 读过以后会转为软件绘制，按键回显用例为判断字形会读像素，所以它的数字包含软件光栅。
-- **延迟**：从事件（keydown、到达输入框的 compositionupdate）到该帧渲染结束。中间包含等垂直同步的时间，理论上落在 0–16.7ms，主要反映「是否在下一帧画出」，不反映渲染快慢。
-- **本机标尺**：在同尺寸 canvas 上按格子用同样字体画满一屏（背景块加字形），取一次整屏绘制的中位耗时，测量前后各量一次取平均。门禁比较的是「视图开销 / 标尺」，用来抵消 CI 机器与开发机的速度差异。
+- **Frame sandwich**: rAF callbacks run in registration order within the same frame. Register callback A first, then trigger the action (during which the view registers its own render callback), and finally register callback C. C's start time minus A's start time is the view's render cost for this frame, with no need to add measurement hooks in `view.ts`. This value is the time spent in renderer calls on the main thread, excluding compositing and GPU rasterization. A Chromium canvas switches to software drawing after being read by `getImageData`; the keystroke echo case reads pixels to judge glyphs, so its numbers include software rasterization.
+- **Latency**: from an event (keydown, or a compositionupdate arriving at the input) to the end of that frame's rendering. It includes the wait for vertical sync, so it theoretically falls in 0-16.7 ms and mainly reflects "whether it was painted in the next frame", not how fast rendering is.
+- **Local ruler**: on a canvas of the same size, fill a whole screen cell by cell with the same font (background block plus glyph) and take the median time of one full-screen draw, measured once before and once after and averaged. The gate compares "view cost / ruler" to cancel out the speed difference between CI machines and development machines.
 
-| 指标     | 场景                                                                                                       |
-| -------- | ---------------------------------------------------------------------------------------------------------- |
-| 按键回显 | 80×24，隐藏光标；keydown → 视图发出编码字节 → 原样写回（模拟 PTY 回显）→ 下一帧读像素确认字形已画出，60 次 |
-| 组合更新 | 逐字母加长拼音（1–6 个字母）× 5 轮；Chromium 用 CDP 真实组合，WebKit 按 Safari 顺序派发合成事件            |
-| 流式输出 | 80×24 与 240×70，每帧写 3 行带 SGR 颜色的中英混排输出，120 帧                                              |
-| 洪泛     | 解析吞吐：不经帧同步写入约 2MB（每块约 27KB）；洪泛帧：每帧写入 110KB 再渲染，40 帧                        |
-| 回看滚动 | 视口离开底部时渲染器每帧整屏重画，60 帧                                                                    |
+| Metric             | Scenario                                                                                                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keystroke echo     | 80x24, cursor hidden; keydown -> view emits encoded bytes -> written back verbatim (simulating PTY echo) -> read pixels on the next frame to confirm the glyph is drawn, 60 times |
+| Composition update | Pinyin lengthened letter by letter (1-6 letters) x 5 rounds; Chromium uses real CDP composition, WebKit dispatches synthetic events in Safari order                               |
+| Streaming output   | 80x24 and 240x70, 3 lines of SGR-colored mixed Chinese/English output written per frame, 120 frames                                                                               |
+| Flood              | Parse throughput: about 2 MB written without frame sync (about 27 KB per chunk); flood frame: write 110 KB then render per frame, 40 frames                                       |
+| Scrollback scroll  | With the viewport away from the bottom, the renderer repaints the whole screen every frame, 60 frames                                                                             |
 
-## 基线
+## Baseline
 
-基线文件：`packages/terminal-view/perf/<浏览器>-<平台>.json`。darwin 来自 Apple M2 Pro 本机 headless；linux 来自 `mcr.microsoft.com/playwright:v1.65.1-noble` 镜像（x86_64，在 M2 上经模拟运行，比 CI 的原生 x86 慢）。时间单位 ms，分布写作 p50 / p95 / p99 / max。WebKit 的 `performance.now` 只有 1ms 精度。
+Baseline files: `packages/terminal-view/perf/<browser>-<platform>.json`. darwin comes from a local headless run on Apple M2 Pro; linux comes from the `mcr.microsoft.com/playwright:v1.65.1-noble` image (x86_64, run under emulation on the M2, slower than native x86 on CI). Times are in ms, with distributions written as p50 / p95 / p99 / max. WebKit's `performance.now` has only 1 ms precision.
 
-| 指标                           | Chromium darwin                        | WebKit darwin                  | Chromium linux                        | WebKit linux                   |
-| ------------------------------ | -------------------------------------- | ------------------------------ | ------------------------------------- | ------------------------------ |
-| 本机标尺（80×24 整屏原生绘制） | 1.87                                   | 4.50                           | 3.59                                  | 15.08                          |
-| 按键回显渲染（均值）           | 0.24                                   | 0.58                           | 1.58                                  | 2.27                           |
-| 按键到画面延迟                 | 16.5 / 18.2 / 18.6 / 18.6              | 16 / 18 / 20 / 20              | 15.3 / 24.9 / 134 / 134               | 9 / 23 / 115 / 115             |
-| 组合更新到画面延迟             | 15.6 / 16.0 / 16.7 / 16.7              | 16 / 17 / 17 / 17              | 13.2 / 34.2 / 64.2 / 64.2             | 27 / 50 / 58 / 58              |
-| 流式 80×24 每帧渲染            | 2.4 / 3.4 / 11.6 / 20.9（均值 2.76）   | 2 / 3 / 4 / 23（均值 2.61）    | 3.3 / 7.5 / 22.2 / 45.6（均值 4.25）  | 5 / 13 / 19 / 19（均值 6.51）  |
-| 流式 80×24 帧间隔              | 16.7 / 18.4 / 22.6 / 37.7              | 17 / 18 / 19 / 39              | 16.4 / 23.5 / 38.7 / 71.8             | 42 / 55 / 76 / 77              |
-| 流式 240×70 每帧渲染           | 25.6 / 33.6 / 33.9 / 35.2（均值 24.0） | 27 / 30 / 31 / 31（均值 23.0） | 38.4 / 61 / 95.6 / 134.6（均值 37.9） | 64 / 79 / 89 / 94（均值 56）   |
-| 流式 240×70 帧间隔             | 31.7 / 35.4 / 38.6 / 53.9              | 28 / 32 / 33 / 45              | 48.6 / 67.6 / 105.1 / 137.8           | 226 / 256 / 313 / 364          |
-| 解析吞吐                       | 42.9 MB/s                              | 23.5 MB/s                      | 22.2 MB/s                             | 15.9 MB/s                      |
-| 洪泛帧（110KB 写入 + 渲染）    | 4.8 / 5.5 / 5.7 / 5.7（均值 4.95）     | 6 / 7 / 8 / 8（均值 6.38）     | 7.2 / 7.7 / 8.9 / 8.9（均值 7.25）    | 10 / 15 / 16 / 16（均值 11.0） |
-| 回看滚动每帧渲染               | 1.4 / 1.8 / 2.4 / 2.4（均值 1.47）     | 2 / 3 / 4 / 4（均值 2.07）     | 2.5 / 4.4 / 14 / 14（均值 2.99）      | 5 / 8 / 29 / 29（均值 5.18）   |
+| Metric                                      | Chromium darwin                       | WebKit darwin                 | Chromium linux                       | WebKit linux                  |
+| ------------------------------------------- | ------------------------------------- | ----------------------------- | ------------------------------------ | ----------------------------- |
+| Local ruler (80x24 full-screen native draw) | 1.87                                  | 4.50                          | 3.59                                 | 15.08                         |
+| Keystroke echo render (mean)                | 0.24                                  | 0.58                          | 1.58                                 | 2.27                          |
+| Keystroke-to-paint latency                  | 16.5 / 18.2 / 18.6 / 18.6             | 16 / 18 / 20 / 20             | 15.3 / 24.9 / 134 / 134              | 9 / 23 / 115 / 115            |
+| Composition-update-to-paint latency         | 15.6 / 16.0 / 16.7 / 16.7             | 16 / 17 / 17 / 17             | 13.2 / 34.2 / 64.2 / 64.2            | 27 / 50 / 58 / 58             |
+| Streaming 80x24 render per frame            | 2.4 / 3.4 / 11.6 / 20.9 (mean 2.76)   | 2 / 3 / 4 / 23 (mean 2.61)    | 3.3 / 7.5 / 22.2 / 45.6 (mean 4.25)  | 5 / 13 / 19 / 19 (mean 6.51)  |
+| Streaming 80x24 frame interval              | 16.7 / 18.4 / 22.6 / 37.7             | 17 / 18 / 19 / 39             | 16.4 / 23.5 / 38.7 / 71.8            | 42 / 55 / 76 / 77             |
+| Streaming 240x70 render per frame           | 25.6 / 33.6 / 33.9 / 35.2 (mean 24.0) | 27 / 30 / 31 / 31 (mean 23.0) | 38.4 / 61 / 95.6 / 134.6 (mean 37.9) | 64 / 79 / 89 / 94 (mean 56)   |
+| Streaming 240x70 frame interval             | 31.7 / 35.4 / 38.6 / 53.9             | 28 / 32 / 33 / 45             | 48.6 / 67.6 / 105.1 / 137.8          | 226 / 256 / 313 / 364         |
+| Parse throughput                            | 42.9 MB/s                             | 23.5 MB/s                     | 22.2 MB/s                            | 15.9 MB/s                     |
+| Flood frame (110 KB write + render)         | 4.8 / 5.5 / 5.7 / 5.7 (mean 4.95)     | 6 / 7 / 8 / 8 (mean 6.38)     | 7.2 / 7.7 / 8.9 / 8.9 (mean 7.25)    | 10 / 15 / 16 / 16 (mean 11.0) |
+| Scrollback scroll render per frame          | 1.4 / 1.8 / 2.4 / 2.4 (mean 1.47)     | 2 / 3 / 4 / 4 (mean 2.07)     | 2.5 / 4.4 / 14 / 14 (mean 2.99)      | 5 / 8 / 29 / 29 (mean 5.18)   |
 
-linux 列的延迟和帧间隔尾部（p99、max）受模拟运行拖累，只作参考；门禁不看这些值。
+The latency and frame-interval tails (p99, max) in the linux columns are dragged down by emulation and are for reference only; the gate does not look at these values.
 
-## 门禁
+## Gate
 
-`pnpm check` 的 Vitest 阶段跑两个文件，Chromium 和 WebKit 各一遍：
+The Vitest stage of `pnpm check` runs two files, once each in Chromium and WebKit:
 
-1. **绝对要求（`perf.test.ts`）**：80×24 里逐字母打 `nihao`，每次组合更新后紧接着的那一帧里，预编辑串必须已经排版可见（宿主 `innerText` 含该串）。推迟到之后的帧或定时器都会失败。按键回显同样要求在下一帧画出（`perf-baseline.test.ts` 里的 `missed` 必须为 0）。
-2. **相对基线（`perf-baseline.test.ts`）**：六个均值指标（按键回显、80×24 流式、240×70 流式、洪泛帧、回看滚动、解析每 MB 耗时）先按本机标尺换算成基线在本机应有的毫秒数，同时超过「2.5 倍」和「多出 1ms」才算超阈值。第一次超阈值会整套重测一次，两次都超的指标才判失败，失败信息列出实测值、折算期望值和倍数。
+1. **Absolute requirement (`perf.test.ts`)**: type `nihao` letter by letter in 80x24; in the frame immediately following each composition update, the preedit string must already be laid out and visible (host `innerText` contains it). Deferring it to a later frame or a timer fails. Keystroke echo likewise must be painted in the next frame (`missed` in `perf-baseline.test.ts` must be 0).
+2. **Relative to baseline (`perf-baseline.test.ts`)**: six mean metrics (keystroke echo, 80x24 streaming, 240x70 streaming, flood frame, scrollback scroll, parse time per MB) are first converted by the local ruler into the milliseconds the baseline should have on this machine; a metric exceeds the threshold only if it is over both "2.5x" and "1 ms more". The first overrun re-measures the whole suite once, and only metrics that exceed on both runs fail; the failure message lists the measured value, the converted expected value, and the multiple.
 
-门禁只用均值，不用分位数和最大值。WebKit 计时精度只有 1ms，单个样本是取整后的值，几十个样本取均值才稳定；单帧最大值受系统调度影响太大。1ms 余量用来吸收亚毫秒指标（按键回显）的量化误差。
+The gate uses only means, not percentiles or maxima. WebKit timing precision is only 1 ms, so a single sample is a rounded value and only the mean of dozens of samples is stable; the per-frame maximum is too heavily affected by system scheduling. The 1 ms margin absorbs quantization error for sub-millisecond metrics (keystroke echo).
 
-更新基线：在目标平台的仓库根目录执行
+To update the baseline, run this from the repo root on the target platform:
 
 ```sh
 SIGO_PERF_UPDATE=1 pnpm exec vitest run --project terminal-view packages/terminal-view/src/perf-baseline.test.ts
 ```
 
-它会改写 `packages/terminal-view/perf/<浏览器>-<平台>.json`，不做比较。每次运行都会在日志里打印 `[perf] {...}` 一行完整报告，CI 上的数字可以直接从日志取。
+It rewrites `packages/terminal-view/perf/<browser>-<platform>.json` and does no comparison. Every run prints a full `[perf] {...}` report line in the log, so numbers on CI can be taken straight from the log.
 
-## 波动
+## Fluctuation
 
-归一化值（视图开销 / 本机标尺）在多次运行之间的最大值与最小值之比：
+Ratio of the maximum to the minimum of the normalized value (view cost / local ruler) across runs:
 
-| 指标        | darwin 空闲 ×4（Cr / WK） | darwin 12 个 `yes` 占满 CPU ×3（Cr / WK） | linux 模拟 x86 ×3（Cr / WK） |
-| ----------- | ------------------------- | ----------------------------------------- | ---------------------------- |
-| 按键回显    | 1.09 / 1.49               | 1.81 / 1.63                               | 1.38 / 1.19                  |
-| 流式 80×24  | 1.13 / 1.21               | 1.67 / 1.03                               | 1.26 / 1.56                  |
-| 流式 240×70 | 1.24 / 1.14               | 1.36 / 1.06                               | 1.31 / 1.14                  |
-| 洪泛帧      | 1.30 / 1.19               | 1.52 / 1.06                               | 1.12 / 1.18                  |
-| 回看滚动    | 1.44 / 1.12               | 1.50 / 1.08                               | 1.30 / 2.12                  |
-| 解析每 MB   | 1.18 / 1.15               | 1.29 / 1.06                               | 1.28 / 1.10                  |
+| Metric            | darwin idle x4 (Cr / WK) | darwin with 12 `yes` saturating the CPU x3 (Cr / WK) | linux emulated x86 x3 (Cr / WK) |
+| ----------------- | ------------------------ | ---------------------------------------------------- | ------------------------------- |
+| Keystroke echo    | 1.09 / 1.49              | 1.81 / 1.63                                          | 1.38 / 1.19                     |
+| Streaming 80x24   | 1.13 / 1.21              | 1.67 / 1.03                                          | 1.26 / 1.56                     |
+| Streaming 240x70  | 1.24 / 1.14              | 1.36 / 1.06                                          | 1.31 / 1.14                     |
+| Flood frame       | 1.30 / 1.19              | 1.52 / 1.06                                          | 1.12 / 1.18                     |
+| Scrollback scroll | 1.44 / 1.12              | 1.50 / 1.08                                          | 1.30 / 2.12                     |
+| Parse time per MB | 1.18 / 1.15              | 1.29 / 1.06                                          | 1.28 / 1.10                     |
 
-- 最大波动是模拟 x86 Linux 上 WebKit 回看滚动的 2.12 倍（单次 4.7–9.7ms）。阈值因此定在 2.5 倍，并加了重测。
-- 标尺有效：模拟 x86 Linux 的绝对耗时是 M2 本机的 1.5–3 倍，归一化后与 darwin 落在同一区间（例如 Chromium 80×24 流式，darwin 1.07–1.21，linux 1.08–1.36）。
-- CPU 被占满时，标尺和测量同步变慢，归一化值反而略降。这个方向只会漏报，不会误报。
-- 按键回显的绝对值不到 1ms，倍数波动看着大，实际由 1ms 余量兜住。
+- The largest fluctuation is 2.12x for WebKit scrollback scroll on emulated x86 Linux (4.7-9.7 ms per run). The threshold was therefore set at 2.5x, and a re-measure was added.
+- The ruler works: absolute times on emulated x86 Linux are 1.5-3x those on the local M2, and after normalization they land in the same range as darwin (for example Chromium 80x24 streaming, darwin 1.07-1.21, linux 1.08-1.36).
+- When the CPU is saturated, the ruler and the measurement slow down together, so the normalized value actually drops slightly. This direction can only miss regressions, never raise false alarms.
+- The absolute value of keystroke echo is under 1 ms; the multiples look like large swings, but the 1 ms margin actually covers them.
 
-## 人为回退变红的证明
+## Proof that an artificial regression turns the gate red
 
-两次回退都只在本地临时改 `view.ts`，跑完即恢复，没有进入提交。
+Both regressions were made only temporarily in a local `view.ts` and reverted after the run; neither entered a commit.
 
-**组合更新推迟两帧**（`#compositionUpdate` 里把 `this.#placeCaret()` 换成 `requestAnimationFrame(() => requestAnimationFrame(() => this.#placeCaret()))`）：
+**Composition update deferred by two frames** (in `#compositionUpdate`, replace `this.#placeCaret()` with `requestAnimationFrame(() => requestAnimationFrame(() => this.#placeCaret()))`):
 
 ```
 × 每次组合更新后的第一帧里预编辑串已可见 110ms
@@ -97,7 +97,7 @@ AssertionError: 「n」没有在下一帧画出: expected false to be true // Ob
 Tests  2 failed (2)
 ```
 
-**每帧整屏重画**（`#render` 里 `const force = this.#forceFull || scrollbar.repaint;` 改成 `const force = true;`）：
+**Full-screen repaint every frame** (in `#render`, change `const force = this.#forceFull || scrollbar.repaint;` to `const force = true;`):
 
 ```
 FAIL  |terminal-view (chromium)| src/perf-baseline.test.ts > 性能基线 > 回退不超过阈值，按键回显都在下一帧画出
@@ -107,37 +107,37 @@ FAIL  |terminal-view (webkit)| src/perf-baseline.test.ts > 性能基线 > 回退
 Tests  2 failed (2)
 ```
 
-## 渲染器剖析
+## Renderer profile
 
-Chromium，240×70，流式 120 帧，CPU profile 按自身时间排序（采样间隔 100µs）：
+Chromium, 240x70, 120 streaming frames, CPU profile sorted by self time (sampling interval 100 us):
 
-| 占比  | 函数                                                                   |
-| ----- | ---------------------------------------------------------------------- |
-| 23.8% | wasm 函数（`ghostty_render_state_get_viewport`，把整屏格子拷到缓冲区） |
-| 20.5% | `parseCellsIntoPool`（把缓冲区解析成格子对象）                         |
-| 16.2% | `(program)`（浏览器内部，含 canvas 命令处理）                          |
-| 9.1%  | `renderCellText`                                                       |
-| 8.7%  | `fillText`                                                             |
-| 3.5%  | `renderCellBackground`                                                 |
-| 2.5%  | `renderLine`                                                           |
-| 2.4%  | `fillRect`                                                             |
+| Share | Function                                                                                        |
+| ----- | ----------------------------------------------------------------------------------------------- |
+| 23.8% | wasm function (`ghostty_render_state_get_viewport`, copies all cells of the screen to a buffer) |
+| 20.5% | `parseCellsIntoPool` (parses the buffer into cell objects)                                      |
+| 16.2% | `(program)` (browser internals, including canvas command handling)                              |
+| 9.1%  | `renderCellText`                                                                                |
+| 8.7%  | `fillText`                                                                                      |
+| 3.5%  | `renderCellBackground`                                                                          |
+| 2.5%  | `renderLine`                                                                                    |
+| 2.4%  | `fillRect`                                                                                      |
 
-`ghostty-web` 0.4.0 里 `GhosttyTerminal.getLine(y)` 先 `update()`，再 `getViewport()` 拷出并解析整屏 `cols × rows` 个格子，最后切出第 y 行并逐格复制。`CanvasRenderer.render` 对每个要画的行调一次 `getLine`。滚屏时所有行都脏，所以一帧要拷贝、解析 `rows × cols × rows` 个格子：240×70 约 118 万个，80×24 只有 4.6 万个。这就是小窗格察觉不到、大窗格超出预算的原因。
+In `ghostty-web` 0.4.0, `GhosttyTerminal.getLine(y)` first calls `update()`, then `getViewport()` copies out and parses the entire screen of `cols x rows` cells, and finally slices out row y and copies it cell by cell. `CanvasRenderer.render` calls `getLine` once for each row to be drawn. When scrolling, every row is dirty, so one frame copies and parses `rows x cols x rows` cells: about 1.18 million for 240x70, but only 46,000 for 80x24. This is why small panes do not notice it while large panes exceed the budget.
 
-「每帧取一次视口」实验（只改 `view.ts`，没有合入）：
+The "fetch the viewport once per frame" experiment (only `view.ts` changed, not merged):
 
-| 指标                | 现状（Cr / WK） | 实验（Cr / WK） |
-| ------------------- | --------------- | --------------- |
-| 240×70 每帧渲染均值 | 24.0 / 23.0     | 10.8 / 12.4     |
-| 240×70 帧间隔 p50   | 31.7 / 28       | 16.9 / 17       |
-| 80×24 每帧渲染均值  | 2.76 / 2.61     | 1.65 / 2.15     |
-| 洪泛帧均值          | 4.95 / 6.38     | 3.90 / 5.73     |
+| Metric                       | Current (Cr / WK) | Experiment (Cr / WK) |
+| ---------------------------- | ----------------- | -------------------- |
+| 240x70 render per frame mean | 24.0 / 23.0       | 10.8 / 12.4          |
+| 240x70 frame interval p50    | 31.7 / 28         | 16.9 / 17            |
+| 80x24 render per frame mean  | 2.76 / 2.61       | 1.65 / 2.15          |
+| Flood frame mean             | 4.95 / 6.38       | 3.90 / 5.73          |
 
-修完以后，240×70 一帧约 11–12ms，接近按标尺推算的原生逐格绘制开销（80×24 标尺 1.9ms，按格子数放大 8.75 倍约 16ms）。剩下的瓶颈就是 canvas 2D 逐格 `fillText` 本身，只有换成 WebGL 字形图集之类的渲染方式才能再降一个量级。
+After the fix, a 240x70 frame takes about 11-12 ms, close to the native per-cell drawing cost extrapolated from the ruler (80x24 ruler 1.9 ms, scaled by 8.75x for cell count gives about 16 ms). The remaining bottleneck is canvas 2D per-cell `fillText` itself, and only a different rendering approach such as a WebGL glyph atlas can cut it by another order of magnitude.
 
-## 未验证与风险
+## Unverified items and risks
 
-- **GitHub Actions 原生 x86 runner 上还没跑过。** linux 基线来自 M2 上模拟运行的 x86 容器，归一化值和 darwin 一致，但真实 runner 的 GPU、字体和调度不同。如果第一次 CI 就超阈值，先看日志里两次 `[perf]` 报告的倍数，确认是环境差异后，用 CI 的报告替换 `perf/*-linux.json`。
-- 测量不含合成与 GPU 光栅，也没覆盖 Electron 桌面里的 GPU canvas。
-- 设备像素比固定为 headless 默认值 1，高 DPI 屏的像素量是这里的 4 倍，没有单独测量。
-- Firefox 不在测量范围内。
+- **Not yet run on a native x86 GitHub Actions runner.** The linux baseline comes from an x86 container emulated on an M2; normalized values match darwin, but a real runner's GPU, fonts, and scheduling differ. If the very first CI run exceeds the threshold, first look at the multiples in the two `[perf]` reports in the log, confirm it is an environment difference, and then replace `perf/*-linux.json` with the CI report.
+- The measurements exclude compositing and GPU rasterization, and do not cover the GPU canvas inside the Electron desktop app.
+- Device pixel ratio was fixed at the headless default of 1; a high-DPI screen has 4x the pixels, and this was not measured separately.
+- Firefox is outside the measurement scope.

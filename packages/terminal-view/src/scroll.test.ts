@@ -86,6 +86,15 @@ describe("滚动历史", () => {
     expect(mounted.view.getScroll().offset).toBe(3);
   });
 
+  test("外部滚动换行时同一任务推送历史行，与宿主平移同帧上屏", async () => {
+    mounted = await mountForTest({ externalScroll: true });
+    await fillHistory(mounted);
+    await nextFrame();
+    mounted.view.scrollTo(3);
+    // No frame wait: the surface draws the host's new origin immediately, so the rows must already be there.
+    expect(topHistory(mounted)).toContain("L22");
+  });
+
   test("外部滚动不吞全屏程序滚轮，Shift 明确留给本地平移", async () => {
     mounted = await mountForTest({ externalScroll: true });
     await mounted.write("\x1b[?1049h");

@@ -5,9 +5,10 @@
     "build": {
       "outputs": ["dist/**", "wasm/**"],
       "passThroughEnv": ["XDG_CACHE_HOME", "CARGO_HOME", "RUSTUP_HOME"],
-      "env": ["$TURBO_EXTENDS$", "CI", "WASM_BINDGEN"]
+      "env": ["$TURBO_EXTENDS$", "CI", "WASM_BINDGEN", "SIGO_CI_RUST"]
     },
     "test": {
+      "cache": false,
       "dependsOn": ["$TURBO_EXTENDS$", "build"]
     }
   }

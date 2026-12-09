@@ -1,114 +1,114 @@
-# better-auth 部署在 Cloudflare Workers：调研
+# better-auth on Cloudflare Workers: research
 
-调研日期：2026-11-24。只用一手来源：better-auth 官方文档与 GitHub 源码（`main` 分支）、Cloudflare 官方文档、Apple 官方文档、RFC 8628 / RFC 9449。凡引用 GitHub 源码，均指调研当日的 `main`。
+Research date: 2026-11-24. Primary sources only: the official better-auth docs and GitHub source (`main` branch), Cloudflare official docs, Apple official docs, and RFC 8628 / RFC 9449. Any GitHub source cited refers to `main` on the research date.
 
-## 结论摘要
+## Summary of conclusions
 
-- **better-auth 能跑在 Workers 上，官方有 Cloudflare 指南。** 依赖 `node:crypto` 与 `AsyncLocalStorage`，需要 Node.js 兼容（compatibility date ≥ 2026-08-04 默认开启，之前需 `nodejs_compat`）。当前最新版本 v1.7.27（2026-11-20）。置信度：高。
-- **D1 是原生支持的数据库**：直接 `database: env.DB`，内置 D1 方言（Kysely 体系）。D1 不支持交互式事务，better-auth 改用 `batch()`。CLI 连不上 D1，迁移要走 `getMigrations` 端点，或 `generate` 出 SQL 后自行套用。置信度：高（最后一种做法为推断）。
-- **Durable Object SQLite 没有官方或文档化的 adapter。** 文档与源码都没有。置信度：高（指“没有”）。
-- **Workers KV 不能作为 `secondaryStorage`**，官方指南明确禁止。会话与限流应放 D1（`storage: "database"`）或自实现原子的 `customStorage`。置信度：高。
-- **跨源 SPA**：cookie 默认 `SameSite=Lax`、`HttpOnly`。官方对跨域只给两条路：反向代理同域，或共享父域加 `crossSubDomainCookies`。另一条路是 Bearer 插件（`set-auth-token` 头）。置信度：高。
-- **JWT 插件提供 `/token` 与 `/jwks`**，默认 EdDSA/Ed25519，有效期 15 分钟。别的服务可用 JWKS 本地验签，不必查库。Workers Web Crypto 支持 Ed25519 验签。置信度：高。
-- **Expo 有官方插件 `@better-auth/expo`，Electron 有官方插件 `@better-auth/electron`**（1.5 起）。Electron 流程：系统浏览器、自定义协议深链、PKCE 授权码交换，另有手动粘贴授权码兜底。置信度：高。
-- **原生 idToken 登录**支持 Google、Apple（Expo 文档另列 Facebook）。GitHub provider 没有 idToken 校验，原生端只能走浏览器重定向。置信度：高。
-- **Apple 4.8 适用于 Sigo 的情形**：用 Google/GitHub 建立主账号，就必须同时提供一个满足三项条件的等价登录服务。5.1.1(v) 要求 App 内可删除账号，支持 Sign in with Apple 的应调用 REST API 撤销 token。better-auth 源码中未见 Apple token 撤销实现。置信度：高（指南原文）/ 中（better-auth 未实现撤销）。
-- **better-auth 有 RFC 8628 设备授权插件 `deviceAuthorization`**，适合 `sigo login`。独立模式下 `/device/token` 返回 better-auth 会话 token。置信度：高。
-- **Workers 风险**：Free 计划 CPU 每请求 10 ms，Paid 默认 30 s。scrypt 哈希密码在 Free 计划下有风险，不用密码则不触发。限流必须配置 `cf-connecting-ip`，否则所有客户端共享一个桶。置信度：高。
+- **better-auth can run on Workers, and there is an official Cloudflare guide.** It depends on `node:crypto` and `AsyncLocalStorage`, so it needs Node.js compatibility (enabled by default for compatibility date >= 2026-08-04; earlier it requires `nodejs_compat`). The latest version is v1.7.27 (2026-11-20). Confidence: high.
+- **D1 is a natively supported database**: use `database: env.DB` directly, with a built-in D1 dialect (Kysely stack). D1 does not support interactive transactions, so better-auth uses `batch()` instead. The CLI cannot connect to D1; migrations go through a `getMigrations` endpoint, or `generate` SQL and apply it yourself. Confidence: high (the last approach is an inference).
+- **Durable Object SQLite has no official or documented adapter.** Neither the docs nor the source has one. Confidence: high (that there is none).
+- **Workers KV cannot be used as `secondaryStorage`**; the official guide explicitly forbids it. Sessions and rate limiting should go in D1 (`storage: "database"`) or a self-implemented atomic `customStorage`. Confidence: high.
+- **Cross-origin SPA**: cookies default to `SameSite=Lax` and `HttpOnly`. For cross-domain the official docs give only two paths: a reverse proxy on the same domain, or a shared parent domain with `crossSubDomainCookies`. A further path is the Bearer plugin (`set-auth-token` header). Confidence: high.
+- **The JWT plugin provides `/token` and `/jwks`**, defaulting to EdDSA/Ed25519 with a 15-minute lifetime. Other services can verify signatures locally with the JWKS and do not need to query the database. Workers Web Crypto supports Ed25519 verification. Confidence: high.
+- **Expo has the official plugin `@better-auth/expo`, and Electron has the official plugin `@better-auth/electron`** (since 1.5). Electron flow: system browser, custom-protocol deep link, PKCE authorization-code exchange, plus a manual paste-the-code fallback. Confidence: high.
+- **Native idToken sign-in** supports Google and Apple (the Expo docs also list Facebook). The GitHub provider has no idToken verification, so native clients can only use a browser redirect. Confidence: high.
+- **Where Apple 4.8 applies to Sigo**: if Google/GitHub is used to establish the primary account, an equivalent login service meeting three conditions must also be offered. 5.1.1(v) requires in-app account deletion, and apps that support Sign in with Apple should call the REST API to revoke tokens. No Apple token revocation implementation was found in the better-auth source. Confidence: high (guideline text) / medium (that better-auth does not implement revocation).
+- **better-auth has an RFC 8628 device authorization plugin `deviceAuthorization`**, which suits `sigo login`. In standalone mode `/device/token` returns a better-auth session token. Confidence: high.
+- **Workers risks**: on the Free plan CPU is 10 ms per request, and on Paid the default is 30 s. scrypt password hashing is risky on the Free plan; not using passwords avoids it. Rate limiting must be configured with `cf-connecting-ip`, otherwise all clients share one bucket. Confidence: high.
 
 ---
 
-## 1. better-auth 能否运行在 Cloudflare Workers
+## 1. Can better-auth run on Cloudflare Workers
 
-- **官方指南**：[better-auth Cloudflare Guide](https://better-auth.com/docs/guides/cloudflare)（[markdown 版](https://better-auth.com/docs/guides/cloudflare.md)）。安装文档的框架 tab 里也有 `cloudflare-workers`，并链接到该指南（[installation.mdx 源码](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/installation.mdx)）。
-- **Node.js 兼容**：指南说明 better-auth 依赖 `node:crypto` 与 `AsyncLocalStorage`。compatibility date ≥ `2026-08-04` 时 Workers 默认开启 Node.js 兼容，更早的日期要加 `"compatibility_flags": ["nodejs_compat"]`（[guide](https://better-auth.com/docs/guides/cloudflare)）。Cloudflare 侧原文：“For compatibility dates of `2026-08-04` or later, Workers enables both `nodejs_compat` and `nodejs_compat_v2` by default.”（[Workers Node.js 兼容](https://developers.cloudflare.com/workers/runtime-apis/nodejs/)）。同页列出 crypto 与 AsyncLocalStorage 为 supported，并提供只开 ALS 的 `nodejs_als` 标志。
-- **环境变量**：better-auth 读 `process.env`。`nodejs_compat_populate_process_env` 在 compatibility date ≥ 2025-04-01 时默认开启（[Cloudflare process](https://developers.cloudflare.com/workers/runtime-apis/nodejs/process/)）。日期更早的项目改用 `import { env } from "cloudflare:workers"` 读取（[guide](https://better-auth.com/docs/guides/cloudflare.md)）。
-- **数据库连接**：Workers 不允许跨请求复用 I/O。模块作用域的 auth 实例不能持有 `pg` / `mysql2` 连接池，经 Hyperdrive 也不行，应使用 HTTP 驱动（[guide](https://better-auth.com/docs/guides/cloudflare.md)）。D1 是 binding，不受这条限制。
-- **后台任务**：可把 `cloudflare:workers` 的 `waitUntil` 传给 `advanced.backgroundTasks.handler`（[guide](https://better-auth.com/docs/guides/cloudflare.md)）。
-- **密码哈希**：默认 `scrypt`，可用 `password.hash/verify` 自定义（[Security](https://www.better-auth.com/docs/reference/security)）。Sigo 不用密码，不展开。
-- **版本**：GitHub 最新 release `v1.7.27`，发布于 2026-11-20；`packages/better-auth/package.json` 中的 `version` 也是 `1.7.27`（[releases](https://github.com/better-auth/better-auth/releases)）。
+- **Official guide**: [better-auth Cloudflare Guide](https://better-auth.com/docs/guides/cloudflare) ([markdown version](https://better-auth.com/docs/guides/cloudflare.md)). The framework tabs of the installation docs also include `cloudflare-workers` and link to this guide ([installation.mdx source](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/installation.mdx)).
+- **Node.js compatibility**: the guide states that better-auth depends on `node:crypto` and `AsyncLocalStorage`. With compatibility date >= `2026-08-04`, Workers enables Node.js compatibility by default; for earlier dates add `"compatibility_flags": ["nodejs_compat"]` ([guide](https://better-auth.com/docs/guides/cloudflare)). Original Cloudflare text: "For compatibility dates of `2026-08-04` or later, Workers enables both `nodejs_compat` and `nodejs_compat_v2` by default." ([Workers Node.js compatibility](https://developers.cloudflare.com/workers/runtime-apis/nodejs/)). The same page lists crypto and AsyncLocalStorage as supported, and provides a `nodejs_als` flag that enables only ALS.
+- **Environment variables**: better-auth reads `process.env`. `nodejs_compat_populate_process_env` is on by default for compatibility date >= 2025-04-01 ([Cloudflare process](https://developers.cloudflare.com/workers/runtime-apis/nodejs/process/)). Projects with an earlier date read via `import { env } from "cloudflare:workers"` instead ([guide](https://better-auth.com/docs/guides/cloudflare.md)).
+- **Database connections**: Workers do not allow I/O to be reused across requests. A module-scope auth instance cannot hold a `pg` / `mysql2` connection pool, even via Hyperdrive; use an HTTP driver ([guide](https://better-auth.com/docs/guides/cloudflare.md)). D1 is a binding and is not subject to this restriction.
+- **Background tasks**: `waitUntil` from `cloudflare:workers` can be passed to `advanced.backgroundTasks.handler` ([guide](https://better-auth.com/docs/guides/cloudflare.md)).
+- **Password hashing**: default `scrypt`, customizable via `password.hash/verify` ([Security](https://www.better-auth.com/docs/reference/security)). Sigo does not use passwords, so this is not expanded.
+- **Version**: the latest GitHub release is `v1.7.27`, published 2026-11-20; `version` in `packages/better-auth/package.json` is also `1.7.27` ([releases](https://github.com/better-auth/better-auth/releases)).
 
-## 2. 数据库适配
+## 2. Database adapters
 
 ### D1
 
-- **原生支持**：1.5 发布说明原文 “Better Auth now natively supports Cloudflare D1 … Pass your D1 binding directly”，示例为 `database: env.DB, // D1 binding, auto-detected`。同文写道 “D1 does not support interactive transactions — Better Auth uses D1's `batch()` API for atomicity instead.”（[Better Auth 1.5 博客源码](https://github.com/better-auth/better-auth/blob/main/docs/content/blogs/1-5.mdx)）。
-- **实现位置**：`packages/kysely-adapter/src/d1-sqlite-dialect.ts`，是一个基于 Kysely `SqliteAdapter` / `SqliteQueryCompiler` 的自定义 D1 Dialect，用 D1 的 `batch` 和 `PRAGMA` 做 introspection（[源码](https://github.com/better-auth/better-auth/blob/main/packages/kysely-adapter/src/d1-sqlite-dialect.ts)）。也就是说，D1 走内置 Kysely 路径，不需要第三方 `kysely-d1`。
-- **Drizzle / Prisma + D1**：也可以用。数据库文档指向 Drizzle 和 Prisma 各自的 D1 指南（[Database 概念](https://www.better-auth.com/docs/concepts/database)）。
-- **binding 作用域**：文档示例有两种写法：在模块作用域用 `import { env } from "cloudflare:workers"` 构造 auth（[database.mdx](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/concepts/database.mdx)），或在 `fetch(request, env)` 里按请求构造（[1.5 博客](https://github.com/better-auth/better-auth/blob/main/docs/content/blogs/1-5.mdx)）。
+- **Native support**: the 1.5 release notes say, verbatim, "Better Auth now natively supports Cloudflare D1 ... Pass your D1 binding directly", with the example `database: env.DB, // D1 binding, auto-detected`. The same text says "D1 does not support interactive transactions — Better Auth uses D1's `batch()` API for atomicity instead." ([Better Auth 1.5 blog source](https://github.com/better-auth/better-auth/blob/main/docs/content/blogs/1-5.mdx)).
+- **Implementation location**: `packages/kysely-adapter/src/d1-sqlite-dialect.ts`, a custom D1 Dialect built on Kysely's `SqliteAdapter` / `SqliteQueryCompiler`, using D1's `batch` and `PRAGMA` for introspection ([source](https://github.com/better-auth/better-auth/blob/main/packages/kysely-adapter/src/d1-sqlite-dialect.ts)). In other words, D1 goes through the built-in Kysely path and does not need the third-party `kysely-d1`.
+- **Drizzle / Prisma + D1**: also usable. The database docs point to the Drizzle and Prisma D1 guides respectively ([Database concepts](https://www.better-auth.com/docs/concepts/database)).
+- **Binding scope**: the doc examples show two styles: construct auth at module scope with `import { env } from "cloudflare:workers"` ([database.mdx](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/concepts/database.mdx)), or construct it per request inside `fetch(request, env)` ([1.5 blog](https://github.com/better-auth/better-auth/blob/main/docs/content/blogs/1-5.mdx)).
 
-### 迁移
+### Migrations
 
-- CLI 的 `migrate` 只支持内置 Kysely adapter。`generate` 对 Kysely 产出 SQL 文件，对 Drizzle / Prisma 产出 ORM schema（[Database 概念](https://www.better-auth.com/docs/concepts/database)）。当前文档里的命令写作 `npx auth@latest migrate` / `npx auth@latest generate`（[SQLite adapter](https://www.better-auth.com/docs/adapters/sqlite)），1.5 起 CLI 叫 “Auth CLI”（[1.5 博客](https://github.com/better-auth/better-auth/blob/main/docs/content/blogs/1-5.mdx)）。
-- D1 只能经 Worker 访问，CLI 无法直连。官方给的做法是在 Worker 里暴露一个端点，调用 `getMigrations(auth.options)` 后再 `runMigrations()`。`getMigrations` 仅限 Kysely adapter（[database.mdx “Example: Cloudflare D1”](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/concepts/database.mdx)）。
-- 运行时 schema 校验：auth 实例首次使用时会检查表和列，可用 `advanced.database.validateSchema: false` 关闭（同上）。
-- 核心表：`user`、`session`、`account`、`verification`（[Database 概念](https://www.better-auth.com/docs/concepts/database)）。
+- The CLI's `migrate` supports only the built-in Kysely adapter. For Kysely, `generate` produces SQL files; for Drizzle / Prisma it produces ORM schemas ([Database concepts](https://www.better-auth.com/docs/concepts/database)). The commands in the current docs are written `npx auth@latest migrate` / `npx auth@latest generate` ([SQLite adapter](https://www.better-auth.com/docs/adapters/sqlite)); since 1.5 the CLI is called the "Auth CLI" ([1.5 blog](https://github.com/better-auth/better-auth/blob/main/docs/content/blogs/1-5.mdx)).
+- D1 is reachable only through a Worker, so the CLI cannot connect directly. The official approach is to expose an endpoint in the Worker that calls `getMigrations(auth.options)` and then `runMigrations()`. `getMigrations` is limited to the Kysely adapter ([database.mdx "Example: Cloudflare D1"](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/concepts/database.mdx)).
+- Runtime schema validation: on first use the auth instance checks tables and columns; this can be turned off with `advanced.database.validateSchema: false` (same source).
+- Core tables: `user`, `session`, `account`, `verification` ([Database concepts](https://www.better-auth.com/docs/concepts/database)).
 
 ### Durable Object SQLite
 
-- better-auth 文档与源码中**没有** DO SQLite adapter。在仓库里搜 `DurableObject`，只命中 CLI 的 `cloudflare-virtual-modules.ts`，那是 CLI 加载配置时为 `cloudflare:workers` 模块做的桩（[源码](https://github.com/better-auth/better-auth/blob/main/packages/cli/src/utils/cloudflare-virtual-modules.ts)）。
-- Cloudflare 侧，`ctx.storage.sql.exec()` 是同步 API，存储私有于单个 DO 实例，原文 “A Durable Object's attached storage is private to its unique instance and cannot be accessed by other objects.”。该页未提及任何 ORM 或 adapter（[DO SQLite Storage API](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)）。要用 DO 存账号数据，需自写 adapter 并把所有账号请求路由到同一个 DO（未核实可行性）。
+- The better-auth docs and source have **no** DO SQLite adapter. Searching the repo for `DurableObject` hits only the CLI's `cloudflare-virtual-modules.ts`, which is a stub for the `cloudflare:workers` module used when the CLI loads config ([source](https://github.com/better-auth/better-auth/blob/main/packages/cli/src/utils/cloudflare-virtual-modules.ts)).
+- On the Cloudflare side, `ctx.storage.sql.exec()` is a synchronous API and storage is private to a single DO instance: "A Durable Object's attached storage is private to its unique instance and cannot be accessed by other objects." The page mentions no ORM or adapter ([DO SQLite Storage API](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)). Using a DO to store account data would require writing an adapter and routing all account requests to the same DO (feasibility not verified).
 
-### Secondary storage（KV）
+### Secondary storage (KV)
 
-- 接口：`get`、`getAndDelete`、`increment(key, ttl)`、`set(key, value, ttl?)`、`delete`。用途包括会话、verification、限流计数（[Database 概念](https://www.better-auth.com/docs/concepts/database)）。
-- **KV 不可用**：官方 Cloudflare 指南写明 KV 不能用于 `secondaryStorage`，理由是最终一致、过期时间不能短于 60 秒、没有原子操作，并建议用 Redis 一类的存储（[guide](https://better-auth.com/docs/guides/cloudflare.md)）。Cloudflare 侧也写明 “Changes may take up to 60 seconds or more to be visible in other global network locations”（[How KV works](https://developers.cloudflare.com/kv/concepts/how-kv-works/)）。
-- 不配 secondary storage 时，会话存在主数据库（即 D1）里。
+- Interface: `get`, `getAndDelete`, `increment(key, ttl)`, `set(key, value, ttl?)`, `delete`. Uses include sessions, verification, and rate-limit counters ([Database concepts](https://www.better-auth.com/docs/concepts/database)).
+- **KV is not usable**: the official Cloudflare guide states KV cannot be used for `secondaryStorage`, because it is eventually consistent, expiration cannot be shorter than 60 seconds, and it has no atomic operations, and it recommends Redis-like storage ([guide](https://better-auth.com/docs/guides/cloudflare.md)). Cloudflare also states "Changes may take up to 60 seconds or more to be visible in other global network locations" ([How KV works](https://developers.cloudflare.com/kv/concepts/how-kv-works/)).
+- Without secondary storage, sessions are stored in the primary database (that is, D1).
 
-## 3. 会话
+## 3. Sessions
 
-### 生命周期
+### Lifecycle
 
-- 默认 7 天过期。会话被使用且距上次刷新超过 `updateAge`（默认 1 天）时，过期时间顺延 `expiresIn`。可设 `disableSessionRefresh`；面向读副本场景有 `deferSessionRefresh`。`freshAge` 默认 1 天（[Session Management](https://www.better-auth.com/docs/concepts/session-management)）。
-- `cookieCache` 会额外写一个 `session_data` cookie，可以免去查库。代价是被撤销的会话在缓存 `maxAge` 内仍然有效。编码可选 `jwt`，默认 HS256，用 better-auth secret 签名；JWT 插件开 `sessionCookieCache: true` 后改用 JWKS 的非对称密钥（同上）。
+- Default expiry is 7 days. When a session is used and more than `updateAge` (default 1 day) has passed since the last refresh, the expiry is extended by `expiresIn`. `disableSessionRefresh` can be set; for read-replica scenarios there is `deferSessionRefresh`. `freshAge` defaults to 1 day ([Session Management](https://www.better-auth.com/docs/concepts/session-management)).
+- `cookieCache` additionally writes a `session_data` cookie, which avoids database lookups. The cost is that a revoked session remains valid for the cache `maxAge`. The encoding can be `jwt`, by default HS256 signed with the better-auth secret; after enabling `sessionCookieCache: true` on the JWT plugin it switches to JWKS asymmetric keys (same source).
 
-### Cookie 与跨源 SPA
+### Cookies and cross-origin SPA
 
-- 默认属性：`sameSite: "lax"`、`httpOnly: true`、`path: "/"`，`secure` 取决于是否带安全前缀，可被 `advanced.defaultCookieAttributes` 和单个 cookie 的 attributes 覆盖（[cookies/index.ts](https://github.com/better-auth/better-auth/blob/main/packages/better-auth/src/cookies/index.ts)，[Options](https://www.better-auth.com/docs/reference/options)）。
-- 名称形如 `${prefix}.session_token`，默认前缀 `better-auth`。`advanced.crossSubDomainCookies: { enabled, domain }` 用于子域共享。文档提醒 Safari ITP 在 API 与前端不同域时会挡 cookie，给出的方案只有两种：反向代理同域，或共享父域加跨子域 cookie（[Cookies](https://www.better-auth.com/docs/concepts/cookies)）。该页**未讨论** `SameSite=None` 或 `Partitioned`。
-- `trustedOrigins`：默认只信任 `baseURL`，其余来源要显式添加，支持静态数组和函数（[Options](https://www.better-auth.com/docs/reference/options)）。Hono 集成示例里，CORS 设置 `credentials: true` 加显式 origin，同一 origin 同时写进 `trustedOrigins`。同页原文 “The Better Auth client sends credentials by default”（[Hono 集成](https://www.better-auth.com/docs/integrations/hono)）。
+- Default attributes: `sameSite: "lax"`, `httpOnly: true`, `path: "/"`; `secure` depends on whether a secure prefix is used, and can be overridden by `advanced.defaultCookieAttributes` and per-cookie attributes ([cookies/index.ts](https://github.com/better-auth/better-auth/blob/main/packages/better-auth/src/cookies/index.ts), [Options](https://www.better-auth.com/docs/reference/options)).
+- Names look like `${prefix}.session_token`, with default prefix `better-auth`. `advanced.crossSubDomainCookies: { enabled, domain }` is for subdomain sharing. The docs warn that Safari ITP blocks cookies when the API and front end are on different domains, and give only two solutions: a reverse proxy on the same domain, or a shared parent domain plus cross-subdomain cookies ([Cookies](https://www.better-auth.com/docs/concepts/cookies)). That page **does not discuss** `SameSite=None` or `Partitioned`.
+- `trustedOrigins`: only `baseURL` is trusted by default, other origins must be added explicitly, and both static arrays and functions are supported ([Options](https://www.better-auth.com/docs/reference/options)). In the Hono integration example, CORS sets `credentials: true` plus an explicit origin, and the same origin is also written into `trustedOrigins`. The same page says: "The Better Auth client sends credentials by default" ([Hono integration](https://www.better-auth.com/docs/integrations/hono)).
 
-### Bearer 插件
+### Bearer plugin
 
-- `bearer()` 让 `Authorization: Bearer <session token>` 等同于 cookie 会话。登录响应头 `set-auth-token` 会返回 token，服务端 `auth.api.getSession({ headers })` 可以直接识别。选项 `requireSignature` 默认 `false`。文档警告这个插件只适合“不支持 cookie 的 API”，用不好容易出安全问题（[Bearer](https://www.better-auth.com/docs/plugins/bearer)）。
+- `bearer()` makes `Authorization: Bearer <session token>` equivalent to a cookie session. The sign-in response header `set-auth-token` returns the token, and server-side `auth.api.getSession({ headers })` recognizes it directly. The option `requireSignature` defaults to `false`. The docs warn that this plugin is only suitable for "APIs that do not support cookies" and is easy to misuse in ways that cause security problems ([Bearer](https://www.better-auth.com/docs/plugins/bearer)).
 
-### JWT 插件 / JWKS（供 relay 免查库验签）
+### JWT plugin / JWKS (so the relay can verify signatures without a database lookup)
 
-- `/token` 端点（或 `authClient.token()`）签发 JWT；`getSession` 响应带 `set-auth-jwt` 头。`/jwks` 发布公钥，可缓存，遇到未知 `kid` 时重新拉取。验证示例用 `jose` 的 `createRemoteJWKSet` + `jwtVerify`，`issuer` / `audience` 默认取 baseURL（[JWT](https://www.better-auth.com/docs/plugins/jwt)）。
-- 默认 EdDSA / Ed25519，也支持 ES256、RS256、PS256 等。默认有效期 15 分钟（`expirationTime`）。`rotationInterval` 可自动轮换，`gracePeriod` 默认 30 天。`definePayload` 自定义 claims，默认放整个 user 对象。私钥默认用 AES-256-GCM 加密存库。`jwks.remoteUrl` 和 `jwksPath` 可改发布位置（同上）。
-- 文档原话称它 “not meant as a replacement for the session”（同上）。
-- Workers Web Crypto 的 sign/verify 支持 Ed25519 和 ECDSA P-256（[Web Crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)），relay DO 内可以本地验 EdDSA/ES256 JWT。
+- The `/token` endpoint (or `authClient.token()`) issues JWTs; the `getSession` response carries a `set-auth-jwt` header. `/jwks` publishes public keys, which can be cached and re-fetched on an unknown `kid`. The verification example uses `jose`'s `createRemoteJWKSet` + `jwtVerify`, and `issuer` / `audience` default to the baseURL ([JWT](https://www.better-auth.com/docs/plugins/jwt)).
+- Default EdDSA / Ed25519, also supporting ES256, RS256, PS256, and others. Default lifetime is 15 minutes (`expirationTime`). `rotationInterval` enables automatic rotation, and `gracePeriod` defaults to 30 days. `definePayload` customizes claims, and by default the whole user object is included. Private keys are stored in the database encrypted with AES-256-GCM by default. `jwks.remoteUrl` and `jwksPath` can change where keys are published (same source).
+- The docs say verbatim that it is "not meant as a replacement for the session" (same source).
+- Workers Web Crypto sign/verify supports Ed25519 and ECDSA P-256 ([Web Crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)), so a relay DO can verify EdDSA/ES256 JWTs locally.
 
-## 4. OAuth 回调与各端
+## 4. OAuth callbacks and clients
 
-- **回调形状**：默认 `redirectURI` 为 `/api/auth/callback/${providerName}`，可单独覆盖（[OAuth 概念](https://www.better-auth.com/docs/concepts/oauth)）；`basePath` 默认 `/api/auth`（[Options](https://www.better-auth.com/docs/reference/options)）。回调端点 `/callback/:id` 同时接受 GET 和 POST。POST（例如 Apple 的 form_post）会被 302 成 GET，源码注释说这样做是为了让 cookie 能随请求发出（[callback.ts](https://github.com/better-auth/better-auth/blob/main/packages/better-auth/src/api/routes/callback.ts)）。
-- **baseURL**：未设置时读 `BETTER_AUTH_URL`，再没有就从请求推断。官方警告不要依赖推断。对象形式 `{ allowedHosts, protocol, fallback }` 支持多域名；forwarded 头默认忽略，需 `advanced.trustedProxyHeaders: true` 才生效（[Options](https://www.better-auth.com/docs/reference/options)，[Dynamic Base URL](https://www.better-auth.com/docs/guides/dynamic-base-url)）。
+- **Callback shape**: the default `redirectURI` is `/api/auth/callback/${providerName}` and can be overridden per provider ([OAuth concepts](https://www.better-auth.com/docs/concepts/oauth)); `basePath` defaults to `/api/auth` ([Options](https://www.better-auth.com/docs/reference/options)). The callback endpoint `/callback/:id` accepts both GET and POST. A POST (for example Apple's form_post) is 302-redirected to GET, and a source comment says this is so the cookie can be sent along with the request ([callback.ts](https://github.com/better-auth/better-auth/blob/main/packages/better-auth/src/api/routes/callback.ts)).
+- **baseURL**: when unset it reads `BETTER_AUTH_URL`, and failing that it is inferred from the request. The official docs warn against relying on inference. The object form `{ allowedHosts, protocol, fallback }` supports multiple domains; forwarded headers are ignored by default and take effect only with `advanced.trustedProxyHeaders: true` ([Options](https://www.better-auth.com/docs/reference/options), [Dynamic Base URL](https://www.better-auth.com/docs/guides/dynamic-base-url)).
 
 ### Expo / React Native
 
-- 包：`better-auth` + `@better-auth/expo`，客户端还需 `expo-secure-store`、`expo-network`，社交登录另需 `expo-linking`、`expo-web-browser`、`expo-constants`。服务端加 `expo()`，客户端加 `expoClient({ scheme, storage, ... })`（[Expo 集成](https://www.better-auth.com/docs/integrations/expo)）。
-- `app.json` 的 scheme（如 `myapp://`）要写进 `trustedOrigins`，支持通配。开发期的 `exp://` 通配只应在 development 使用（同上）。
-- `signIn.social` 的相对 `callbackURL` 会经 `Linking.createURL` 转成深链；原生端不会自动跳转，需要自行导航（同上）。
-- cookie 存在 SecureStore，自动附加到 auth 请求。调用自家 API 时用 `authClient.getCookie()` 拼 `Cookie` 头，并设 `credentials: "omit"`（同上）。
-- 服务端插件读取 `expo-origin` 头来覆盖 origin，以通过来源校验；可用 `disableOriginOverride` 关闭（[expo 源码](https://github.com/better-auth/better-auth/blob/main/packages/expo/src/index.ts)）。
+- Packages: `better-auth` + `@better-auth/expo`; the client also needs `expo-secure-store` and `expo-network`, and social sign-in additionally needs `expo-linking`, `expo-web-browser`, and `expo-constants`. Add `expo()` on the server and `expoClient({ scheme, storage, ... })` on the client ([Expo integration](https://www.better-auth.com/docs/integrations/expo)).
+- The scheme in `app.json` (such as `myapp://`) must be written into `trustedOrigins`, and wildcards are supported. The development-time `exp://` wildcard should be used only in development (same source).
+- A relative `callbackURL` in `signIn.social` is converted to a deep link via `Linking.createURL`; native clients do not navigate automatically and must navigate themselves (same source).
+- Cookies are stored in SecureStore and attached automatically to auth requests. When calling your own API, use `authClient.getCookie()` to build the `Cookie` header and set `credentials: "omit"` (same source).
+- The server plugin reads the `expo-origin` header to override the origin so as to pass origin validation; this can be turned off with `disableOriginOverride` ([expo source](https://github.com/better-auth/better-auth/blob/main/packages/expo/src/index.ts)).
 
 ### Electron
 
-- 官方 `@better-auth/electron`（1.5 新增）（[Electron 集成](https://www.better-auth.com/docs/integrations/electron)，[1.5 博客](https://github.com/better-auth/better-auth/blob/main/docs/content/blogs/1-5.mdx)）。流程：`requestAuth()` 打开系统浏览器访问 Web 登录页（`signInURL`）；Web 端用 `electronProxyClient` 加 `ensureElectronRedirect()`，并保留 PKCE 和 state；之后经自定义协议深链回到 App，由主进程用 code verifier 交换会话。
-- 服务端 `electron()`，选项含 `codeExpiresIn`（默认 300 s）、`redirectCookieExpiresIn`、`clientID`。协议 scheme 写进 `trustedOrigins`，形如 `"com.example.app:/"`（同上）。
-- **手动兜底**：深链不可靠时（文档列举了某些 Linux 桌面环境、沙箱浏览器、未注册为默认处理器等情况），Web 端显示 32 字符的一次性授权码，用户粘贴进 App，由 `window.authenticate()` 交换（同上）。
-- 安全要求：authClient 不得暴露给 renderer，应走 IPC bridge；`contextIsolation: true`、`nodeIntegration: false`（同上）。
-- 注意：Electron 方案依赖一个**跑 better-auth 客户端的 Web 前端**作为登录页。
+- Official `@better-auth/electron` (new in 1.5) ([Electron integration](https://www.better-auth.com/docs/integrations/electron), [1.5 blog](https://github.com/better-auth/better-auth/blob/main/docs/content/blogs/1-5.mdx)). Flow: `requestAuth()` opens the system browser to the web login page (`signInURL`); the web side uses `electronProxyClient` plus `ensureElectronRedirect()` and keeps PKCE and state; it then returns to the app through a custom-protocol deep link, and the main process exchanges the code verifier for a session.
+- Server-side `electron()`, with options including `codeExpiresIn` (default 300 s), `redirectCookieExpiresIn`, and `clientID`. The protocol scheme is written into `trustedOrigins`, in the form `"com.example.app:/"` (same source).
+- **Manual fallback**: when deep links are unreliable (the docs list some Linux desktop environments, sandboxed browsers, and not being registered as the default handler), the web side displays a 32-character one-time authorization code, which the user pastes into the app and `window.authenticate()` exchanges (same source).
+- Security requirements: the authClient must not be exposed to the renderer and should go through an IPC bridge; `contextIsolation: true`, `nodeIntegration: false` (same source).
+- Note: the Electron approach depends on a **web front end that runs the better-auth client** as the login page.
 
-### idToken 原生登录
+### Native idToken sign-in
 
-- `signIn.social({ provider, idToken: { token, nonce?, accessToken? } })` 不经过重定向，服务端验签后直接登录。Expo 文档列出 Google、Apple、Facebook（[Expo 集成](https://www.better-auth.com/docs/integrations/expo)，[Apple](https://www.better-auth.com/docs/authentication/apple)）。
-- provider 级 `verifyIdToken` 可替换内置校验，`disableIdTokenSignIn` 可关闭（[OAuth 概念](https://www.better-auth.com/docs/concepts/oauth)）。
-- GitHub provider 源码中没有 idToken 相关实现（[github.ts](https://github.com/better-auth/better-auth/blob/main/packages/core/src/social-providers/github.ts)），GitHub 只能走浏览器重定向。
+- `signIn.social({ provider, idToken: { token, nonce?, accessToken? } })` skips redirects; the server verifies the signature and signs the user in directly. The Expo docs list Google, Apple, and Facebook ([Expo integration](https://www.better-auth.com/docs/integrations/expo), [Apple](https://www.better-auth.com/docs/authentication/apple)).
+- A provider-level `verifyIdToken` can replace the built-in validation, and `disableIdTokenSignIn` can turn it off ([OAuth concepts](https://www.better-auth.com/docs/concepts/oauth)).
+- The GitHub provider source has no idToken-related implementation ([github.ts](https://github.com/better-auth/better-auth/blob/main/packages/core/src/social-providers/github.ts)), so GitHub can only use a browser redirect.
 
 ## 5. Sign in with Apple
 
-### App Store Review Guideline 4.8（原文，摘自 [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)）
+### App Store Review Guideline 4.8 (verbatim, from [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/))
 
 > Apps that use a third-party or social login service (such as Facebook Login, Google Sign-In, Log in with X, Sign In with LinkedIn, Login with Amazon, or WeChat Login) to set up or authenticate the user's primary account with the app must also offer as an equivalent option another login service with the following features:
 >
@@ -116,77 +116,77 @@
 > - the login service allows users to keep their email address private as part of setting up their account; and
 > - the login service does not collect interactions with your app for advertising purposes without consent.
 
-“primary account”指用户在 App 中用于识别身份、登录和访问功能的账号。豁免条件有五条：仅用自家账号体系；替代应用市场；要求现有教育或企业账号；政府或行业电子身份；特定第三方服务的客户端（同上）。
+"Primary account" means the account the user uses in the app to identify themselves, sign in, and access features. There are five exemptions: using only your own account system; alternative app marketplaces; requiring an existing education or enterprise account; government or industry electronic ID; and clients of specific third-party services (same source).
 
-- 指南原文**没有点名**必须使用 Sign in with Apple，只要求提供满足三项特征的“another login service”。Sign in with Apple 满足这三项，属于推断。
-- Sigo 若在 iOS 上用 Google/GitHub 建立主账号，不落入上述五条豁免（推断）。
+- The guideline text **does not name** Sign in with Apple as required; it only requires offering "another login service" with the three features. That Sign in with Apple meets all three is an inference.
+- If Sigo uses Google/GitHub on iOS to establish the primary account, it does not fall under the five exemptions above (inference).
 
-### 5.1.1(v) 账号删除
+### 5.1.1(v) Account deletion
 
-- 原文：“If your app supports account creation, you must also offer account deletion within the app.”（[Guidelines](https://developer.apple.com/app-store/review/guidelines/)）
-- 细则：必须能删除整个账号记录及相关个人数据，只停用不够；可以跳转网页完成，但要直链到删除页；不得要求打电话或发邮件；允许非即时完成，但要告知时长。原文 “Apps that support Sign in with Apple should use the Sign in with Apple REST API to revoke user tokens.”（[Offering account deletion](https://developer.apple.com/support/offering-account-deletion-in-your-app/)）
-- 撤销端点：`POST https://appleid.apple.com/auth/revoke`，参数 `client_id`、`client_secret`、`token`（refresh 或 access token）、`token_type_hint`。成功或 token 已失效时返回 200、无 body。前提是持有用户的 refresh token 或 access token（[Revoke tokens](https://developer.apple.com/documentation/signinwithapplerestapi/revoke-tokens)）。
+- Verbatim: "If your app supports account creation, you must also offer account deletion within the app." ([Guidelines](https://developer.apple.com/app-store/review/guidelines/))
+- Details: the whole account record and related personal data must be deletable, and deactivation alone is not enough; it may be completed on a website, but the app must link directly to the deletion page; it may not require a phone call or email; completion may be non-immediate, but the duration must be disclosed. Verbatim: "Apps that support Sign in with Apple should use the Sign in with Apple REST API to revoke user tokens." ([Offering account deletion](https://developer.apple.com/support/offering-account-deletion-in-your-app/))
+- Revocation endpoint: `POST https://appleid.apple.com/auth/revoke`, with parameters `client_id`, `client_secret`, `token` (refresh or access token), and `token_type_hint`. It returns 200 with no body on success or when the token is already invalid. This requires holding the user's refresh token or access token ([Revoke tokens](https://developer.apple.com/documentation/signinwithapplerestapi/revoke-tokens)).
 
-### Apple 侧配置
+### Apple-side configuration
 
-- Services ID：注册的所有顶级域和子域都要验证；return URL 必须是绝对 URL，带 scheme、host、path。组织上限 100 个 URL。每个 primary app 最多 2 把私钥。使用匿名邮箱中转（Private Email Relay）要先注册发信域，并通过 SPF/DKIM 认证。服务器到服务器通知端点需要 TLS 1.2+，事件包括邮件转发偏好变更、用户删除 App 账号、永久删除 Apple 账号（[Configuring your environment](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple)）。
-- 同页原文 “For users to authenticate with your web service, you must have an existing app in the App Store that uses Sign in with Apple.”，即 Web 端 Sign in with Apple 以已有启用该能力的 App ID 为前提。“existing app in the App Store”是否要求已上架，见未核实清单。
-- client secret JWT：header `alg: ES256`、`kid`；claims `iss` 为 Team ID，`iat`，`exp` 最多 `15777000` 秒（约 6 个月）之后，`aud` 为 `https://appleid.apple.com`，`sub` 为用作 `client_id` 的 App ID 或 Services ID。用 P-256 + SHA-256 的 ECDSA 签名（[Creating a client secret](https://developer.apple.com/documentation/accountorganizationaldatasharing/creating-a-client-secret)）。
+- Services ID: all registered top-level domains and subdomains must be verified; the return URL must be an absolute URL with scheme, host, and path. The organization limit is 100 URLs. Each primary app can have at most 2 private keys. Using the Private Email Relay requires registering the sending domain first and passing SPF/DKIM authentication. The server-to-server notification endpoint requires TLS 1.2+, and events include changes to email forwarding preferences, a user deleting the app account, and permanent deletion of the Apple account ([Configuring your environment](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple)).
+- The same page says verbatim: "For users to authenticate with your web service, you must have an existing app in the App Store that uses Sign in with Apple." That is, web Sign in with Apple presupposes an existing App ID with the capability enabled. Whether "existing app in the App Store" requires the app to be published is covered in the unverified list.
+- Client secret JWT: header `alg: ES256` and `kid`; claims `iss` is the Team ID, `iat`, `exp` at most `15777000` seconds (about 6 months) later, `aud` is `https://appleid.apple.com`, and `sub` is the App ID or Services ID used as `client_id`. Signed with ECDSA over P-256 + SHA-256 ([Creating a client secret](https://developer.apple.com/documentation/accountorganizationaldatasharing/creating-a-client-secret)).
 
 ### better-auth Apple provider
 
-- 配置 `clientId`（Services ID）、`clientSecret`、可选 `appBundleIdentifier`。文档示例用 `jose` 在异步函数里生成 clientSecret，有效期 180 天，并提醒要在过期前重新生成。`https://appleid.apple.com` 要写进 `trustedOrigins`。return URL 形如 `https://yourdomain.com/api/auth/callback/apple`，不接受 `localhost` 或非 HTTPS（[Apple](https://www.better-auth.com/docs/authentication/apple)）。
-- 原生 iOS 的 idToken audience 是 bundle ID 而不是 Services ID，必须配 `appBundleIdentifier`，否则会报 `JWTClaimValidationFailed`。多个 audience 可传数组（同上）。源码中 audience 的取值顺序是 `audience` → `appBundleIdentifier` → `clientId`（[apple.ts](https://github.com/better-auth/better-auth/blob/main/packages/core/src/social-providers/apple.ts)）。
-- 重定向授权固定为 `responseMode: "form_post"`、`responseType: "code id_token"`（同上源码）。回调 POST 的处理见第 4 节。
-- Apple 只在首次授权时返回 email，之后无法再取，需要首登时保存（[Apple](https://www.better-auth.com/docs/authentication/apple)）。
-- **token 撤销**：核心类型里有可选的 `revokeToken` 接口（[oauth-provider.ts](https://github.com/better-auth/better-auth/blob/main/packages/core/src/oauth2/oauth-provider.ts)），但 `apple.ts` 没有实现它，在仓库里搜 `auth/revoke` 也没有调用 Apple 端点的代码。删除用户时是否自动撤销 Apple token，见未核实清单，倾向于需要自行实现。
+- Configure `clientId` (the Services ID), `clientSecret`, and optional `appBundleIdentifier`. The doc example generates the clientSecret with `jose` in an async function, valid for 180 days, and reminds you to regenerate it before it expires. `https://appleid.apple.com` must be written into `trustedOrigins`. The return URL looks like `https://yourdomain.com/api/auth/callback/apple`, and `localhost` or non-HTTPS is not accepted ([Apple](https://www.better-auth.com/docs/authentication/apple)).
+- For native iOS the idToken audience is the bundle ID rather than the Services ID, so `appBundleIdentifier` must be configured, otherwise `JWTClaimValidationFailed` is raised. Multiple audiences can be passed as an array (same source). In the source, the audience is chosen in the order `audience` -> `appBundleIdentifier` -> `clientId` ([apple.ts](https://github.com/better-auth/better-auth/blob/main/packages/core/src/social-providers/apple.ts)).
+- Redirect authorization is fixed at `responseMode: "form_post"` and `responseType: "code id_token"` (same source). See section 4 for how the callback POST is handled.
+- Apple returns the email only on first authorization and it cannot be fetched again, so it must be saved on first sign-in ([Apple](https://www.better-auth.com/docs/authentication/apple)).
+- **Token revocation**: the core types contain an optional `revokeToken` interface ([oauth-provider.ts](https://github.com/better-auth/better-auth/blob/main/packages/core/src/oauth2/oauth-provider.ts)), but `apple.ts` does not implement it, and searching the repo for `auth/revoke` finds no code calling the Apple endpoint. Whether Apple tokens are revoked automatically when a user is deleted is in the unverified list; the lean is that it must be implemented by us.
 
-## 6. 设备码登录（RFC 8628）
+## 6. Device code sign-in (RFC 8628)
 
-- 插件：服务端 `deviceAuthorization`（`better-auth/plugins`），客户端 `deviceAuthorizationClient`（`better-auth/client/plugins`）。文档注明实现 RFC 8628，适用于 CLI 等设备（[Device Authorization](https://www.better-auth.com/docs/plugins/device-authorization)）。
-- 端点：`POST /device/code` 签发 device_code 和 user_code；`GET /device` 校验 user code 并绑定当前会话，调用时必须已登录；`POST /device/token` 供设备轮询；`POST /device/approve` 和 `/device/deny` 由已登录用户决定。只有绑定的那个会话能批准或拒绝（同上）。
-- 选项：`verificationUri`（默认 `/device`）、`expiresIn`（默认 30 分钟）、`interval`（默认 5 秒）、`userCodeLength`（默认 8）、`deviceCodeLength`（默认 40）、`generateUserCode` / `generateDeviceCode`、`validateClient`（对 `/device/code` 和 `/device/token` 都生效，拒绝时返回 `invalid_client`）、`onDeviceAuthRequest`（同上）。
-- user code：默认字母表为大写字母加数字 2–9，去掉 0、O、1、I；不区分大小写，输入时容忍连字符和空格。连续三次生成冲突时返回 `server_error`。`/device` 的限流为每个 code 生命周期窗口内 5 次（同上）。RFC 8628 §6.1 建议的是 base-20 无元音字符集 `BCDFGHJKLMNPQRSTVWXZ`、8 位，熵 20^8（[RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)）。better-auth 默认字母表与 RFC 建议不同，可用 `generateUserCode` 改成 RFC 的形式。
-- 轮询错误码：`authorization_pending`、`slow_down`、`access_denied`、`expired_token`、`invalid_client`、`invalid_grant`（[Device Authorization](https://www.better-auth.com/docs/plugins/device-authorization)），对应 RFC 8628 §3.5。RFC 规定收到 `slow_down` 后，本次及之后的轮询间隔都必须增加 5 秒；响应缺少 `interval` 时默认按 5 秒（[RFC 8628 §3.2/§3.5](https://www.rfc-editor.org/rfc/rfc8628)）。
-- 返回内容：独立模式下，`/device/token` 在 `access_token` 字段返回 **better-auth 会话 token**。与 `@better-auth/oauth-provider` 的 `oauthDeviceAuthorization()` 组合时，改由 `/oauth2/token` 签发带 audience 的 JWT，申请 `offline_access` 时附带 refresh token（[Device Authorization](https://www.better-auth.com/docs/plugins/device-authorization)）。grant type 为 `urn:ietf:params:oauth:grant-type:device_code`（同上源码文档，对应 RFC §3.4）。
-- 与 RFC 章节的对应：§3.1 请求 ↔ `/device/code`；§3.2 响应字段（`device_code`、`user_code`、`verification_uri`、`verification_uri_complete`、`expires_in`、`interval`）；§3.3 用户交互 ↔ `/device` 验证页；§3.4/§3.5 ↔ `/device/token`；§5.4 远程钓鱼 ↔ 文档要求审批页显示客户端信息并要求显式批准（[RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)，[device-authorization.mdx](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/plugins/device-authorization.mdx)）。
+- Plugins: server-side `deviceAuthorization` (`better-auth/plugins`), client-side `deviceAuthorizationClient` (`better-auth/client/plugins`). The docs note it implements RFC 8628 and is meant for devices such as CLIs ([Device Authorization](https://www.better-auth.com/docs/plugins/device-authorization)).
+- Endpoints: `POST /device/code` issues a device_code and user_code; `GET /device` validates the user code and binds it to the current session, and the caller must already be signed in; `POST /device/token` is polled by the device; `POST /device/approve` and `/device/deny` are decided by the signed-in user. Only the bound session can approve or deny (same source).
+- Options: `verificationUri` (default `/device`), `expiresIn` (default 30 minutes), `interval` (default 5 seconds), `userCodeLength` (default 8), `deviceCodeLength` (default 40), `generateUserCode` / `generateDeviceCode`, `validateClient` (applies to both `/device/code` and `/device/token`, returning `invalid_client` on rejection), and `onDeviceAuthRequest` (same source).
+- User code: the default alphabet is uppercase letters plus digits 2-9, with 0, O, 1, and I removed; it is case-insensitive, and hyphens and spaces are tolerated on input. Three consecutive generation collisions return `server_error`. The rate limit on `/device` is 5 attempts per code lifetime window (same source). RFC 8628 section 6.1 recommends a base-20 vowel-free character set `BCDFGHJKLMNPQRSTVWXZ` with 8 characters, giving 20^8 entropy ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)). The better-auth default alphabet differs from the RFC recommendation and can be changed to the RFC form with `generateUserCode`.
+- Polling error codes: `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `invalid_client`, `invalid_grant` ([Device Authorization](https://www.better-auth.com/docs/plugins/device-authorization)), corresponding to RFC 8628 section 3.5. The RFC requires that after receiving `slow_down`, the polling interval for this and all later polls must increase by 5 seconds; when the response lacks `interval`, 5 seconds is the default ([RFC 8628 section 3.2 / section 3.5](https://www.rfc-editor.org/rfc/rfc8628)).
+- Returned content: in standalone mode, `/device/token` returns a **better-auth session token** in the `access_token` field. When combined with `oauthDeviceAuthorization()` from `@better-auth/oauth-provider`, `/oauth2/token` instead issues an audience-scoped JWT, with a refresh token attached when `offline_access` is requested ([Device Authorization](https://www.better-auth.com/docs/plugins/device-authorization)). The grant type is `urn:ietf:params:oauth:grant-type:device_code` (same source docs, corresponding to RFC section 3.4).
+- Mapping to RFC sections: section 3.1 request <-> `/device/code`; section 3.2 response fields (`device_code`, `user_code`, `verification_uri`, `verification_uri_complete`, `expires_in`, `interval`); section 3.3 user interaction <-> the `/device` verification page; section 3.4 / section 3.5 <-> `/device/token`; section 5.4 remote phishing <-> the docs require the approval page to show client information and require explicit approval ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628), [device-authorization.mdx](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/plugins/device-authorization.mdx)).
 
-## 7. 其他相关能力
+## 7. Other relevant capabilities
 
-- **multi-session**：同一浏览器内保持多个账号的会话并可切换，`maximumSessions` 默认每设备 5 个（[Multi Session](https://www.better-auth.com/docs/plugins/multi-session)）。
-- **passkey**：独立包 `@better-auth/passkey`，底层是 SimpleWebAuthn（[Passkey](https://www.better-auth.com/docs/plugins/passkey)）。Expo 和 Electron 下能否使用未核实。
-- **one-time token**：`/one-time-token/generate` 要求已登录，为当前会话生成单次 token，默认 3 分钟过期；`/one-time-token/verify` 返回绑定的会话。文档定位是跨域认证（[One-Time Token](https://www.better-auth.com/docs/plugins/one-time-token)）。
-- **API key**：独立包 `@better-auth/api-key`。功能包括创建、验证（`/api-key/verify` 仅服务端可调）、过期、剩余次数与补充（refill）、单 key 限流、权限、由 API key 派生会话、secondary storage 模式；key 可归属用户或组织（[API Key](https://www.better-auth.com/docs/plugins/api-key)，[api-key/index.mdx](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/plugins/api-key/index.mdx)）。
-- **限流**：生产环境默认开启，10 秒内 100 次；`/sign-in/email` 为 10 秒 3 次。默认存在内存里，文档明说不适合 serverless。可选 `storage: "database"`（需迁移 rate limit 表）、`"secondary-storage"` 或 `customStorage.consume`，后者必须在一次操作内完成检查和递增（[Rate Limit](https://www.better-auth.com/docs/concepts/rate-limit)）。在 Workers 上需配置 `advanced.ipAddress.ipAddressHeaders: ["cf-connecting-ip"]`，否则同一路径的所有客户端共享一个桶（[guide](https://better-auth.com/docs/guides/cloudflare.md)）。
-- **DPoP（RFC 9449）**：只出现在 `@better-auth/oauth-provider` 和 MCP 相关包中。支持签发 DPoP 绑定 token，`verifyAccessTokenRequest` 会校验 proof（[oauth-provider tokens#dpop](https://www.better-auth.com/docs/plugins/oauth-provider/tokens)，[resource-server](https://www.better-auth.com/docs/plugins/oauth-provider/resource-server)，[RFC 9449](https://datatracker.ietf.org/doc/html/rfc9449)）。普通会话、Bearer 插件和 JWT 插件都不涉及 DPoP。
+- **multi-session**: keeps sessions for multiple accounts in the same browser and lets you switch between them; `maximumSessions` defaults to 5 per device ([Multi Session](https://www.better-auth.com/docs/plugins/multi-session)).
+- **passkey**: separate package `@better-auth/passkey`, built on SimpleWebAuthn ([Passkey](https://www.better-auth.com/docs/plugins/passkey)). Whether it works under Expo and Electron is unverified.
+- **one-time token**: `/one-time-token/generate` requires a signed-in user and generates a single-use token for the current session, expiring in 3 minutes by default; `/one-time-token/verify` returns the bound session. The docs position it for cross-domain authentication ([One-Time Token](https://www.better-auth.com/docs/plugins/one-time-token)).
+- **API key**: separate package `@better-auth/api-key`. Features include creation, verification (`/api-key/verify` is callable server-side only), expiry, remaining uses and refill, per-key rate limits, permissions, sessions derived from an API key, and a secondary-storage mode; a key can belong to a user or an organization ([API Key](https://www.better-auth.com/docs/plugins/api-key), [api-key/index.mdx](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/plugins/api-key/index.mdx)).
+- **Rate limiting**: on by default in production, 100 requests per 10 seconds; `/sign-in/email` is 3 per 10 seconds. It is stored in memory by default, and the docs say plainly this is unsuitable for serverless. Options are `storage: "database"` (requires migrating the rate limit table), `"secondary-storage"`, or `customStorage.consume`, the latter of which must complete the check and increment in a single operation ([Rate Limit](https://www.better-auth.com/docs/concepts/rate-limit)). On Workers, `advanced.ipAddress.ipAddressHeaders: ["cf-connecting-ip"]` must be configured, otherwise all clients on the same path share one bucket ([guide](https://better-auth.com/docs/guides/cloudflare.md)).
+- **DPoP (RFC 9449)**: appears only in `@better-auth/oauth-provider` and MCP-related packages. It supports issuing DPoP-bound tokens, and `verifyAccessTokenRequest` validates the proof ([oauth-provider tokens#dpop](https://www.better-auth.com/docs/plugins/oauth-provider/tokens), [resource-server](https://www.better-auth.com/docs/plugins/oauth-provider/resource-server), [RFC 9449](https://datatracker.ietf.org/doc/html/rfc9449)). Plain sessions, the Bearer plugin, and the JWT plugin do not involve DPoP.
 
-## 8. Workers 上的风险
+## 8. Risks on Workers
 
-- **CPU**：Free 计划每个 HTTP 请求 10 ms；Paid 默认 30 s，最高可设 5 分钟。内存每 isolate 128 MB。全局作用域代码的启动时间上限 1 s（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)）。scrypt 在 10 ms 预算下有超时风险（推断），无密码方案不涉及。JWT 签名和 JWKS 私钥解密的开销未实测。
-- **冷启动**：受上面 1 s 启动上限约束。better-auth 加各插件的包体积和初始化耗时未实测。
-- **D1 一致性**：不使用 Sessions API 时，所有查询都走主库。开启读副本后必须用 `withSession()`，并通过 bookmark 获得“读到自己的写”等顺序一致性保证（[D1 read replication](https://developers.cloudflare.com/d1/best-practices/read-replication/)）。better-auth 的 D1 方言是否使用 Sessions API 未核实。1.5 新增的 `deferSessionRefresh` 面向读副本场景（[1.5 博客](https://github.com/better-auth/better-auth/blob/main/docs/content/blogs/1-5.mdx)）。D1 不支持交互式事务，better-auth 用 `batch()` 保证原子性（同上）。
-- **baseURL / 自定义域**：显式设置 `baseURL` 或 `BETTER_AUTH_URL`，不要依赖请求推断。多域名时用 `allowedHosts`；forwarded 头默认不被信任。cookie 的 `Secure` 标志受 `protocol` 和 `NODE_ENV` 影响，可用 `advanced.useSecureCookies` 强制（[Options](https://www.better-auth.com/docs/reference/options)）。Workers 上 `NODE_ENV` 的取值是否为 `production` 未核实，建议显式设 `useSecureCookies`。
-- **cookieCache 与撤销**：开启后，被撤销的会话在 `maxAge` 内仍然有效（[Session Management](https://www.better-auth.com/docs/concepts/session-management)）。JWT 插件同理，在 15 分钟有效期内无法撤销（推断）。
+- **CPU**: the Free plan allows 10 ms per HTTP request; Paid defaults to 30 s and can be set up to 5 minutes. Memory is 128 MB per isolate. Startup time for global-scope code is capped at 1 s ([Workers limits](https://developers.cloudflare.com/workers/platform/limits/)). scrypt risks timing out under a 10 ms budget (inference); a passwordless approach does not involve it. The cost of JWT signing and JWKS private-key decryption was not measured.
+- **Cold start**: bound by the 1 s startup cap above. The bundle size and initialization time of better-auth plus each plugin were not measured.
+- **D1 consistency**: without the Sessions API, all queries go to the primary. After enabling read replicas, `withSession()` must be used, and sequential consistency guarantees such as "read your own writes" come from bookmarks ([D1 read replication](https://developers.cloudflare.com/d1/best-practices/read-replication/)). Whether better-auth's D1 dialect uses the Sessions API is unverified. `deferSessionRefresh`, new in 1.5, targets read-replica scenarios ([1.5 blog](https://github.com/better-auth/better-auth/blob/main/docs/content/blogs/1-5.mdx)). D1 does not support interactive transactions, and better-auth uses `batch()` for atomicity (same source).
+- **baseURL / custom domains**: set `baseURL` or `BETTER_AUTH_URL` explicitly and do not rely on request inference. For multiple domains use `allowedHosts`; forwarded headers are not trusted by default. The cookie `Secure` flag is affected by `protocol` and `NODE_ENV`, and can be forced with `advanced.useSecureCookies` ([Options](https://www.better-auth.com/docs/reference/options)). Whether `NODE_ENV` is `production` on Workers is unverified; setting `useSecureCookies` explicitly is recommended.
+- **cookieCache and revocation**: once enabled, a revoked session remains valid within `maxAge` ([Session Management](https://www.better-auth.com/docs/concepts/session-management)). The same holds for the JWT plugin: it cannot be revoked within the 15-minute lifetime (inference).
 
-## 未核实 / 待验证
+## Unverified / to validate
 
-1. better-auth 的 D1 方言是否使用、能否配合 D1 Sessions API（读副本）。
-2. `deleteUser` 时是否自动调用 Apple `/auth/revoke`。源码中未见实现，倾向于需要自行实现。
-3. Apple 文档里 “must have an existing app in the App Store” 对 Web 端 Services ID 的实际含义：是要求 App 已上架，还是已注册的 App ID 即可。
-4. passkey 插件在 Expo（React Native）和 Electron 中是否可用。
-5. Workers Free 计划下，better-auth 冷启动与 JWT 签名的 CPU 实测耗时。
-6. Workers 运行时里 `process.env.NODE_ENV` 的取值，及其对 cookie `Secure` 的影响。
-7. 跨源 SPA 使用 `SameSite=None` 跨站 cookie 的可行性（尤其 Safari ITP、第三方 cookie 限制）。官方文档未覆盖。
-8. 在 DO SQLite 上自写 better-auth adapter 的可行性与一致性（同步 `sql.exec`、单 DO 串行化）。
-9. 设备授权独立模式返回的会话 token 能否经 Bearer 插件换取 JWT 插件的 `/token`（推断可以，未实测）。
-10. Electron 插件要求 Web 登录页与 auth 服务的部署关系（同源，或跨源时 cookie 如何工作）。
+1. Whether better-auth's D1 dialect uses, and can work with, the D1 Sessions API (read replicas).
+2. Whether `deleteUser` automatically calls Apple `/auth/revoke`. No implementation was found in the source; the lean is that it must be implemented by us.
+3. What "must have an existing app in the App Store" in the Apple docs actually means for a web Services ID: whether the app must be published, or a registered App ID is enough.
+4. Whether the passkey plugin works in Expo (React Native) and Electron.
+5. Measured CPU time for better-auth cold start and JWT signing on the Workers Free plan.
+6. The value of `process.env.NODE_ENV` in the Workers runtime and its effect on the cookie `Secure` flag.
+7. Feasibility of cross-site `SameSite=None` cookies for a cross-origin SPA (especially Safari ITP and third-party cookie restrictions). The official docs do not cover it.
+8. Feasibility and consistency of a self-written better-auth adapter on DO SQLite (synchronous `sql.exec`, single-DO serialization).
+9. Whether the session token returned in device authorization standalone mode can be exchanged through the Bearer plugin for the JWT plugin's `/token` (inferred yes, not measured).
+10. How the Electron plugin requires the web login page and the auth service to be deployed (same origin, or how cookies work when cross-origin).
 
-## 对 Sigo 的含义
+## Implications for Sigo
 
-- better-auth 可以作为 Worker 部署，与现有 relay Worker 同属一个 Cloudflare 账号；账号数据存 D1 有官方支持，存 DO SQLite 没有。
-- KV 不能承担会话或限流存储。不引入外部 Redis 时，这两类数据落在 D1。
-- relay DO 可以用 JWT 插件的 JWKS 本地验签（Ed25519/ES256 均受 Web Crypto 支持），不必每次查询账号库；代价是 token 有效期内无法撤销。
-- Web SPA 与 Worker 不同源：官方推荐的 cookie 方案是同域代理或共享父域；也可用 Bearer 插件改用头部 token。
-- 四类客户端都有官方路径：Expo 用 `@better-auth/expo`，Electron 用 `@better-auth/electron`（依赖一个 Web 登录页），CLI 用 `deviceAuthorization`，Web 用标准 client。GitHub 在原生端只能走浏览器重定向；Google 和 Apple 可以走 idToken。
-- iOS 提供 Google/GitHub 主账号登录时，4.8 要求同时提供等价登录服务；5.1.1(v) 要求 App 内删除账号，并对 Sign in with Apple 撤销 token。撤销大概率需要自行实现。Apple client secret 最长 6 个月有效，需要定期重新生成。
-- Companion 的机器凭据可以评估 `@better-auth/api-key`（过期、限流、权限、派生会话）。
+- better-auth can be deployed as a Worker in the same Cloudflare account as the existing relay Worker; storing account data in D1 has official support, while DO SQLite does not.
+- KV cannot hold sessions or rate-limit state. Without introducing an external Redis, these two kinds of data land in D1.
+- The relay DO can verify signatures locally with the JWT plugin's JWKS (Ed25519/ES256 are both supported by Web Crypto), without querying the account database each time; the cost is that a token cannot be revoked during its lifetime.
+- The web SPA and the Worker are on different origins: the officially recommended cookie approaches are a same-domain proxy or a shared parent domain; alternatively the Bearer plugin switches to a header token.
+- All four kinds of client have an official path: Expo uses `@better-auth/expo`, Electron uses `@better-auth/electron` (which depends on a web login page), the CLI uses `deviceAuthorization`, and the web uses the standard client. GitHub on native can only use a browser redirect; Google and Apple can use idToken.
+- When iOS offers Google/GitHub primary-account sign-in, 4.8 requires an equivalent login service as well; 5.1.1(v) requires in-app account deletion and, for Sign in with Apple, token revocation. Revocation most likely has to be implemented by us. The Apple client secret is valid for at most 6 months and must be regenerated periodically.
+- For Companion machine credentials, `@better-auth/api-key` can be evaluated (expiry, rate limiting, permissions, derived sessions).

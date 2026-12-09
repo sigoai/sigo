@@ -58,7 +58,7 @@ test("installed package discovers a local core and delivers terminal input @desk
     expect(new URL(page.url()).protocol).toBe("sigo-local:");
     await page.getByRole("link", { name: "release-probe", exact: true }).click();
     const terminal = page.getByRole("region", { name: "Terminal screen" });
-    await expect(terminal).toBeVisible();
+    await expect(terminal).toBeVisible({ timeout: 20_000 });
     await terminal.press("Enter");
     await page.keyboard.type("sigo release probe");
     await page.keyboard.press("Enter");

@@ -203,12 +203,9 @@ async function main(args) {
   console.log(`Turbo test coverage: ${projects.length} projects, ${files.length} unit files.`);
   if (args.includes("--coverage-only")) return 0;
 
-  // External tools, wall-clock baselines and evidence writes require actual execution.
-  const customRuntime =
-    Boolean(env.SIGO_PERF || env.GHOSTTY_SRC || env.ZIG || env.WASM_BINDGEN) ||
-    testTasks.some(
-      ({ environmentVariables }) => (environmentVariables.passthrough?.length ?? 0) > 0,
-    );
+  const passthrough = testTasks.flatMap(
+    ({ environmentVariables }) => environmentVariables.passthrough ?? [],
+  );
   // Web build keys also hash dotenv inputs, including in the builds that run before this entry point.
   const hasWebEnvOverride = [
     ".env",
@@ -218,15 +215,26 @@ async function main(args) {
     ".env.test",
     ".env.test.local",
   ].some((file) => existsSync(path.join("apps/web", file)));
-  const cacheArgs = customRuntime || hasWebEnvOverride ? ["--cache=local:,remote:"] : args;
+  const cacheArgs = unitTestCacheArgs({ env, passthrough, hasWebEnvOverride, args });
   const result = spawnSync("turbo", [...tasks, ...cacheArgs], { env, stdio: "inherit" });
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
 
-try {
-  process.exitCode = await main(process.argv.slice(2));
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+export function unitTestCacheArgs({ env, passthrough, hasWebEnvOverride = false, args = [] }) {
+  // External tools, wall-clock baselines and evidence writes require actual execution.
+  const externalTools = ["SIGO_PERF", "GHOSTTY_SRC", "ZIG", "WASM_BINDGEN"];
+  // The dry run reports resolved pass-through entries as NAME=hash.
+  const variables = [...externalTools, ...passthrough.map((entry) => entry.split("=")[0])];
+  const customRuntime = variables.some((name) => Boolean(env[name]));
+  return customRuntime || hasWebEnvOverride ? ["--cache=local:,remote:"] : args;
+}
+
+if (import.meta.main) {
+  try {
+    process.exitCode = await main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }
