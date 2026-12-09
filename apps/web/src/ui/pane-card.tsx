@@ -200,7 +200,12 @@ function PaneCard({
           terminal on return (a takeover and a resize), and display:none measures 0x0 and shrinks the PTY. Chat covers it
           instead, lifted above the shared terminal canvas (z-index 1) the way the terminal search bar is. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div data-slot="pane-card-content" inert={showChat} className="min-h-0 flex-1 p-3">
+        {/* Covered, the body turns invisible (layout kept): its floating controls stack above Chat, since cards share the canvas's stacking context. */}
+        <div
+          data-slot="pane-card-content"
+          inert={showChat}
+          className={cn("min-h-0 flex-1 p-3", showChat && "invisible")}
+        >
           {children}
         </div>
         {showChat && (

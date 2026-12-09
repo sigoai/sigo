@@ -656,9 +656,23 @@
         "settled": "true"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/request-card.tsx#RequestCard"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Settled question and answer key use fg-muted instead of fg-subtle",
+          "why": "fg-subtle on fill-faint reads 4.45:1 in dark (WCAG 1.4.3)",
+          "ticket": "SIGO-490"
+        },
+        {
+          "what": "Without core options the answer shows only the key sent (or the text), not an option label",
+          "why": "Core reports no option text yet (SIGO-320); the card stays in keys mode (SIGO-319)",
+          "ticket": "SIGO-490"
+        }
+      ],
+      "fixture": "gallery:request-card"
     },
     {
       "board": "RequestCard",

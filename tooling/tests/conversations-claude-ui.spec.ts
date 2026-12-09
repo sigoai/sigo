@@ -364,16 +364,19 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       request = blocked?.state === "blocked" ? blocked.request : undefined;
       expect(request).toBeTruthy();
     }).toPass({ timeout: 10_000 });
-    const reply = await owner("/api/inbox/reply", { request, input: { kind: "text", text: "go" } });
-    expect(await reply.json()).toMatchObject({ status: "sent" });
+    // Not awaited yet: the receipt comes after a re-read, and the settled card only stays for a moment.
+    const reply = owner("/api/inbox/reply", { request, input: { kind: "text", text: "go" } });
     const answered = chatLayer.getByRole("region", { name: "Answered" });
     await expect(answered.getByRole("status")).toHaveText("Answered on this computer · just now", {
       timeout: 15_000,
     });
     await expect(answered).toContainText("go");
+    // The PTY now outgrows the pane, yet the covered terminal's viewport controls stay hidden under Chat.
+    await expect(claudePane.getByRole("button", { name: "Fit view" })).toBeHidden();
     await answered.screenshot({ path: test.info().outputPath("chat-request-settled.png") });
+    expect(await (await reply).json()).toMatchObject({ status: "sent" });
+    // A Quick reply takes control as the replier (ADR-0007), so the PTY size after it is not Chat's to keep.
     await expect(answered).toHaveCount(0, { timeout: 10_000 });
-    expect(ptySize()).toBe(sizeBeforeChat);
   } finally {
     await local?.dispose();
     if (coreStarted) {
