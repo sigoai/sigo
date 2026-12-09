@@ -239,6 +239,35 @@ describe("DeskShell dual-rail spring lifecycle", () => {
     raf.flush();
   });
 
+  test("renders optional banner slot and toggles data-update-banner only when banner is present", () => {
+    const withoutBanner = render(<Harness sidebarCollapsed={false} />);
+    const plainShell = withoutBanner.container.querySelector(".workbench-shell");
+    expect(plainShell).not.toHaveAttribute("data-update-banner");
+    expect(withoutBanner.container.querySelector('[data-slot="desktop-update-banner"]')).toBeNull();
+    withoutBanner.unmount();
+
+    const withBanner = render(
+      <DeskShell
+        sidebar={
+          <aside className="workbench-sidebar" aria-label="Sidebar">
+            <div className="workbench-sidebar-inner" />
+          </aside>
+        }
+        sidebarCollapsed={false}
+        dimMain={false}
+        banner={<section aria-label="Update required">Required update</section>}
+      >
+        <div className="workbench-tabs" />
+        <div className="workbench-panes" />
+      </DeskShell>,
+    );
+    const bannerShell = withBanner.container.querySelector(".workbench-shell");
+    expect(bannerShell).toHaveAttribute("data-update-banner", "true");
+    expect(
+      withBanner.container.querySelector('[data-slot="desktop-update-banner"]'),
+    ).toHaveTextContent("Required update");
+  });
+
   test("supports keyboard resizing on the separator and stays active under React StrictMode", () => {
     window.localStorage.removeItem("sigo:files-rail-width");
     const raf = stubRaf();

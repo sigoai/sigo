@@ -32,6 +32,10 @@ import { BotChatView } from "../bots/bot-chat-view.tsx";
 import { BOT_ROUTE, botFromParams } from "../bots/bot-links.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { DesktopCoreLost } from "../desktop/desktop-core-lost.tsx";
+import {
+  DesktopRequiredUpdateBanner,
+  useRequiredDesktopUpdate,
+} from "../desktop/desktop-update-prompts.tsx";
 import { useCompanionPresence } from "../desktop/use-companion-restarts.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopEnvironments } from "../desktop/use-desktop.ts";
@@ -456,6 +460,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
       onClosePeek={() => closeFilePeek()}
     />
   ) : null;
+  const requiredUpdate = useRequiredDesktopUpdate();
   // Render the same outer wrapper with or without a sidebar so the main area keeps its tree position and does not remount when the sidebar appears.
   return (
     <TerminalPeekContext
@@ -469,6 +474,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
         sidebar={sidebar}
         sidebarCollapsed={sidebarCollapsed}
         dimMain={frameScopes.dimMain && Boolean(directory)}
+        banner={requiredUpdate ? <DesktopRequiredUpdateBanner /> : undefined}
         filesRail={filesRail}
         filesOpen={filesOpen}
         onFilesOpenChange={setFilesOpen}

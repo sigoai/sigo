@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { DesktopMissingService, MissingService } from "../account/account-states.tsx";
 import { selectedService } from "../account/service-choice.ts";
+import { DesktopRequiredUpdateBanner } from "../desktop/desktop-update-prompts.tsx";
 import { environmentClient } from "../environment/environment-api.ts";
 import { registerLocalWindow } from "../environment/local-projection-streams.ts";
 import { useWebAccessState, webAccess } from "../security/access-scopes.ts";
@@ -57,7 +58,10 @@ export function ComputerWorkbench() {
           </WorkbenchOverlaysProvider>
         </WorkbenchContext>
       ) : context.host ? (
-        <DesktopMissingService />
+        <div className="flex min-h-dvh w-full flex-col">
+          <DesktopRequiredUpdateBanner />
+          <DesktopMissingService />
+        </div>
       ) : (
         <MissingService />
       )}
