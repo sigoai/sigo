@@ -1,10 +1,11 @@
 import { defineConfig } from "vitest/config";
 
-// Pure release planning: environments, deploy order, Cloudflare status parsing, and version probes.
 export default defineConfig({
   test: {
     name: "release",
     environment: "node",
+    // CLI fixtures spawn Wrangler substitutes at the same subprocess boundary as a real release.
+    testTimeout: 15_000,
     include: ["src/**/*.test.ts"],
   },
 });

@@ -11,6 +11,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 
+const platforms = ["ios", "android"];
+const [platform, ...extra] = process.argv.slice(2);
+if (extra.length !== 0 || (platform !== undefined && !platforms.includes(platform))) {
+  console.error("Usage: pnpm --filter @sigo/mobile bundle:check [ios|android]");
+  process.exit(2);
+}
+
 const appRoot = dirname(dirname(new URL(import.meta.url).pathname));
 const require = createRequire(join(appRoot, "package.json"));
 const cli = require.resolve("@expo/cli", { paths: [require.resolve("expo/package.json")] });
@@ -20,7 +27,7 @@ const { NODE_PATH: _, ...env } = process.env;
 const DEV_ONLY_MARKERS = ["sigo-dev-gallery-screen"];
 
 try {
-  for (const platform of ["ios", "android"]) {
+  for (const target of platform === undefined ? platforms : [platform]) {
     execFileSync(
       process.execPath,
       [
@@ -29,22 +36,22 @@ try {
         "--entry-file",
         join(appRoot, "index.js"),
         "--platform",
-        platform,
+        target,
         "--dev",
         "false",
         "--bundle-output",
-        join(out, `${platform}.jsbundle`),
+        join(out, `${target}.jsbundle`),
         "--assets-dest",
-        join(out, `${platform}-assets`),
+        join(out, `${target}-assets`),
       ],
       { cwd: appRoot, env: { ...env, CI: "1", TMPDIR: out }, stdio: "inherit" },
     );
-    const bundle = readFileSync(join(out, `${platform}.jsbundle`), "utf8");
+    const bundle = readFileSync(join(out, `${target}.jsbundle`), "utf8");
     const leaked = DEV_ONLY_MARKERS.filter((marker) => bundle.includes(marker));
     if (leaked.length > 0) {
-      throw new Error(`${platform} release bundle contains dev-only code: ${leaked.join(", ")}`);
+      throw new Error(`${target} release bundle contains dev-only code: ${leaked.join(", ")}`);
     }
-    console.log(`${platform} release bundle: no dev-only markers`);
+    console.log(`${target} release bundle: no dev-only markers`);
   }
 } finally {
   rmSync(out, { recursive: true, force: true });

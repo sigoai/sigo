@@ -1,23 +1,17 @@
-name: Release official Service
-description: Build the Relay, API, and Web Workers for one environment, deploy them in order, verify, and roll back on failure (ADR-0040).
+name: Verify Official Service artifact
+description: Download an immutable artifact from the current trusted run and verify it before deploying.
 inputs:
-  environment:
-    description: staging or production
+  artifact-id:
+    description: Immutable ID returned by the trusted upload job
+    required: true
+  digest:
+    description: SHA-256 digest of the compressed release archive
     required: true
   sha:
-    description: 40-character commit SHA being released (already checked out)
+    description: 40-character candidate commit SHA
     required: true
-  release:
-    description: Monotonic release id (the workflow run id)
-    required: true
-  web-origin:
-    description: Public Web origin of this environment
-    required: true
-  api-origin:
-    description: Public API origin of this environment (the Service origin baked into the Web build)
-    required: true
-  relay-origin:
-    description: Public Relay origin the API must advertise
+  build-attempt:
+    description: Attempt in which the archive was built
     required: true
 runs:
   using: composite
@@ -28,37 +22,23 @@ runs:
         node-version-file: .nvmrc
         cache: pnpm
     - shell: bash
-      run: pnpm install --frozen-lockfile
-    - uses: dtolnay/rust-toolchain@stable
-      with:
-        targets: wasm32-unknown-unknown
-    - uses: ./.github/actions/setup-terminal-vt
-    - uses: actions/cache@v4
-      with:
-        path: ~/.cache/sigo/wasm-bindgen
-        key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('packages/terminal-renderer/Cargo.lock') }}
-    # Build-time values: the Web bundle bakes in its official Service and its version.json reports the sha.
-    - name: Build
+      run: pnpm --filter @sigo/release... install --frozen-lockfile --ignore-scripts
+    - name: Validate immutable artifact ID
       shell: bash
       env:
-        VITE_SIGO_OFFICIAL_SERVICE: ${{ inputs.api-origin }}
-        SIGO_RELEASE_SHA: ${{ inputs.sha }}
-      run: pnpm exec turbo run build --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
-    - name: Deploy
-      shell: bash
-      run: node tooling/release/src/cli.ts deploy --env "${{ inputs.environment }}" --sha "${{ inputs.sha }}" --release "${{ inputs.release }}"
-    # Public contract smoke: discovery points at this environment's Relay and Web, and Relay rejects non-WebSocket requests.
-    - name: Smoke
-      shell: bash
-      env:
-        API: ${{ inputs.api-origin }}
-        RELAY: ${{ inputs.relay-origin }}
-        WEB: ${{ inputs.web-origin }}
+        ARTIFACT_ID: ${{ inputs.artifact-id }}
       run: |
-        set -euo pipefail
-        curl -fsS -m 20 "$API/.well-known/sigo" | jq -e --arg relay "$RELAY" --arg web "$WEB" \
-          '.service == "sigo" and .version == 2 and (.relay | rtrimstr("/")) == $relay and (.web | rtrimstr("/")) == $web'
-        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' -X POST "$API/v1/account/environments/00000000-0000-4000-8000-000000000000/grant")" = 401
-        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$RELAY/v1/environments/00000000-0000-4000-8000-000000000000/browser")" = 426
-        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$RELAY/.well-known/sigo")" = 404
-        test "$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$WEB/")" = 200
+        [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+    - uses: actions/download-artifact@v4
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        path: ${{ runner.temp }}/official-service
+    - shell: bash
+      env:
+        RELEASE_SHA: ${{ inputs.sha }}
+        ARCHIVE_DIGEST: ${{ inputs.digest }}
+        BUILD_ATTEMPT: ${{ inputs.build-attempt }}
+      run: |
+        node tooling/release/src/cli.ts verify-artifact --sha "$RELEASE_SHA" \
+          --archive "$RUNNER_TEMP/official-service/official-service.tar.gz" \
+          --digest "$ARCHIVE_DIGEST" --build-attempt "$BUILD_ATTEMPT"

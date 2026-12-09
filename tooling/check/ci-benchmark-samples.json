@@ -1,0 +1,110 @@
+{
+  "repo": "sigoai/sigo",
+  "samples": [
+    {
+      "change": "docs",
+      "headSha": "66042600f852c4a08fd33a87e2107120bc46bc8d",
+      "baseSha": "86112152687487d6f7a61dc171c26d23ad6cb9bf",
+      "risk": "docs",
+      "runs": []
+    },
+    {
+      "change": "docs",
+      "headSha": "f9399948d9f969546f8116790c55b7167b88b7fe",
+      "baseSha": "6d9a499708eb93e1f22d65e149224a25b2c39251",
+      "risk": "docs",
+      "runs": [
+        {
+          "id": 48227284097,
+          "attempt": 1,
+          "event": "pull_request",
+          "mode": "required",
+          "cache": "uncontrolled"
+        }
+      ]
+    },
+    {
+      "change": "web",
+      "headSha": "4331a7c1825c37e0f9f72d4e13bcb4c2de1efa5a",
+      "baseSha": "37dc88a79ad7e975f244eb6a8c91c37fb86bee72",
+      "risk": "ordinary",
+      "runs": [
+        {
+          "id": 48097889361,
+          "attempt": 1,
+          "event": "pull_request",
+          "mode": "required",
+          "cache": "uncontrolled"
+        }
+      ]
+    },
+    {
+      "change": "server",
+      "headSha": null,
+      "baseSha": null,
+      "risk": "ordinary",
+      "runs": []
+    },
+    {
+      "change": "terminal",
+      "headSha": "5359b144e4986db5d6dd0ecc56a5a5b8445ff4a4",
+      "baseSha": "86112152687487d6f7a61dc171c26d23ad6cb9bf",
+      "risk": "high-risk",
+      "runs": [
+        {
+          "id": 48221423203,
+          "attempt": 1,
+          "event": "push",
+          "mode": "required",
+          "cache": "uncontrolled"
+        }
+      ]
+    },
+    {
+      "change": "desktop",
+      "headSha": "6d9a499708eb93e1f22d65e149224a25b2c39251",
+      "baseSha": "0b1bf407be91fed19dcf0acba78c345cb9b17baf",
+      "risk": "high-risk",
+      "runs": [
+        {
+          "id": 48225285016,
+          "attempt": 1,
+          "event": "push",
+          "mode": "required",
+          "cache": "uncontrolled"
+        }
+      ]
+    },
+    {
+      "change": "cross-package",
+      "headSha": "95717d71c1d27b3afb0abcf181b677b93a20ed70",
+      "baseSha": "8e7c7f753633af5363c62c8a0c31d7e433d6cf76",
+      "risk": "high-risk",
+      "runs": [
+        {
+          "id": 48215313779,
+          "attempt": 1,
+          "event": "pull_request",
+          "mode": "required",
+          "cache": "uncontrolled"
+        },
+        {
+          "id": 48215313779,
+          "attempt": 2,
+          "event": "pull_request",
+          "mode": "required",
+          "cache": "uncontrolled",
+          "queuedAt": "2026-12-09T04:54:05Z"
+        },
+        {
+          "id": 48215161427,
+          "attempt": 1,
+          "event": "workflow_dispatch",
+          "mode": "full",
+          "cache": "uncontrolled",
+          "baseSha": null
+        }
+      ]
+    }
+  ]
+}
