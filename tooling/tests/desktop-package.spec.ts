@@ -12,7 +12,8 @@ test("installed package discovers a local core and delivers terminal input @desk
   test.skip(!executable, "Requires a packaged desktop executable.");
   const hc = process.env.SIGO_TEST_HC;
   if (!hc) throw new Error("SIGO_TEST_HC is required for package acceptance.");
-  test.setTimeout(90_000);
+  const intelUnderRosetta = process.env.SIGO_TEST_MAC_INTEL_ROSETTA === "1";
+  test.setTimeout(intelUnderRosetta ? 600_000 : 90_000);
 
   const root = mkdtempSync(join(process.platform === "win32" ? homedir() : "/tmp", "sg-"));
   const session = `release-${process.pid}`;
@@ -68,22 +69,73 @@ test("installed package discovers a local core and delivers terminal input @desk
       })
       .toContain("Ready:");
     app = await launchDesktop(root, undefined, { env });
-    const page = await app.firstWindow({ timeout: 15_000 });
+    if (intelUnderRosetta) {
+      const runtime = await app.evaluate(({ app: electronApp }) => ({
+        arch: process.arch,
+        translated: electronApp.runningUnderARM64Translation,
+      }));
+      expect(runtime).toEqual({ arch: "x64", translated: true });
+    }
+    const page = await app.firstWindow({ timeout: intelUnderRosetta ? 35_000 : 15_000 });
+    if (intelUnderRosetta) {
+      // The first translated launch can load the shell before its Companion is ready.
+      await expect
+        .poll(
+          async () =>
+            (
+              await page
+                .goto("sigo-local://workbench/", { timeout: 20_000, waitUntil: "commit" })
+                .catch(() => null)
+            )?.status(),
+          {
+            message: "The translated app serves the workbench after Companion startup",
+            timeout: 150_000,
+            intervals: [2_000, 4_000],
+          },
+        )
+        .toBe(200);
+    }
+    const rendererMessages: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "warning" || message.type() === "error") {
+        rendererMessages.push(message.text());
+      }
+    });
     expect(new URL(page.url()).protocol).toBe("sigo-local:");
-    await page.getByRole("link", { name: "release-probe", exact: true }).click();
     const terminal = page.getByRole("region", { name: "Terminal screen" });
-    await expect(terminal).toBeVisible({ timeout: 20_000 });
+    try {
+      await page.getByRole("link", { name: "release-probe", exact: true }).click({
+        timeout: intelUnderRosetta ? 240_000 : 30_000,
+      });
+      await expect(terminal).toBeVisible({ timeout: intelUnderRosetta ? 90_000 : 20_000 });
+    } catch (error) {
+      await test.info().attach("renderer-console", {
+        body: rendererMessages.join("\n"),
+        contentType: "text/plain",
+      });
+      if (intelUnderRosetta)
+        console.log(
+          await page
+            .locator("body")
+            .ariaSnapshot()
+            .catch(() => ""),
+        );
+      throw error;
+    }
     await terminal.press("Enter");
     await page.keyboard.type("sigo release probe");
     await page.keyboard.press("Enter");
     await expect
-      .poll(() => {
-        try {
-          return readFileSync(output, "utf8");
-        } catch {
-          return null;
-        }
-      })
+      .poll(
+        () => {
+          try {
+            return readFileSync(output, "utf8");
+          } catch {
+            return null;
+          }
+        },
+        { timeout: intelUnderRosetta ? 30_000 : 5_000 },
+      )
       .toBe("sigo release probe");
   } finally {
     try {

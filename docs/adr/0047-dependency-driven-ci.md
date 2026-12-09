@@ -4,7 +4,7 @@ status: accepted
 
 # Dependency-Driven CI
 
-CI minimizes elapsed time from a push or pull request update to `ci-ok`, including runner queue time. GitHub Actions schedules the planned work and aggregates results. Turbo models package tasks and reuses results across runs. This replaces the fixed required job list in [ADR-0041](./0041-ci-tiers-and-trunk-promotion.md). [ADR-0046](./0046-targeted-release-verification.md) defines the separate release gate.
+CI minimizes elapsed time from a push or pull request update to `ci-ok`, including runner queue time. GitHub Actions schedules the planned work and aggregates results. Turbo models package tasks and reuses results across runs. This replaces the fixed required job list in [ADR-0041](./0041-ci-tiers-and-trunk-promotion.md). [ADR-0048](./0048-targeted-release-verification.md) defines the separate release gate.
 
 ## Impact and coverage
 
