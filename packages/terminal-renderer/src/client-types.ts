@@ -12,6 +12,7 @@ import type {
   SurfaceImagePlacement,
   SurfacePlacement,
 } from "./contract.ts";
+import type { RendererPoolStats } from "./pool.ts";
 import type { TerminalRendererSurface } from "./surface.ts";
 
 /** Timing report for a single rendered frame. */
@@ -92,6 +93,10 @@ export interface RendererCore {
   /** Read the text drawn on a pane; answers with a `text` event carrying `readId`. */
   readText(pane: number, readId: number): void;
   observePresented(pane: number, observer: PresentationObserver | undefined): void;
+  /** Local input was sent from this pane: its output within the interactive window draws without coalescing (ADR-0047 decision 6). */
+  noteInput(pane: number): void;
+  /** ActiveRendererPool diagnostics (ADR-0047 decision 3). */
+  poolStats(): RendererPoolStats;
   storeLocalFonts(family: string, fonts: readonly RendererLocalFont[]): void;
 }
 
@@ -126,6 +131,8 @@ export interface TerminalRenderer {
   /** Reads screen text drawn on this pane (trailing spaces per line and trailing blank lines stripped; waits if a draw is pending). For acceptance tests and dev instrumentation. */
   readText(): Promise<string>;
   observePresented(observer: PresentationObserver): () => void;
+  /** Local input was just sent from this pane: output in the next 200 ms draws immediately instead of on the shared tick. */
+  noteInput(): void;
   dispose(): void;
 }
 
@@ -135,6 +142,8 @@ export interface TerminalRendererHost {
   readonly backend: Promise<RendererBackend | undefined>;
   /** Number of open panes. */
   readonly panes: number;
+  /** ActiveRendererPool diagnostics of the page's renderer module; undefined until the module has loaded. */
+  poolStats(): RendererPoolStats | undefined;
   /** Opens a single canvas (SIGO-286): all panes in the main area render onto it. */
   createSurface(): TerminalRendererSurface;
   /** Closes all panes and stops messaging the renderer module. */

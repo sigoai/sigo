@@ -638,6 +638,9 @@ function openSurfacePane(wiring: SurfacePaneWiring): TerminalRenderer {
         if (!listeners.size) send((core) => core.observePresented(pane, undefined), false);
       };
     },
+    noteInput() {
+      send((core) => core.noteInput(pane), false);
+    },
     readText() {
       if (disposed || failure) return Promise.resolve("");
       const id = nextRead;

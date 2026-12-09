@@ -7,6 +7,22 @@ import type { RendererBackend, RendererBackendPreference } from "./contract.ts";
 import { messageOf } from "./state.ts";
 
 let loaded: Promise<unknown> | undefined;
+/** Renderer wasm linear memory (for the pool's memory diagnostics, ADR-0047 decision 3). */
+let wasmMemory: WebAssembly.Memory | undefined;
+
+function loadWasm(): Promise<unknown> {
+  loaded ??= init().then((exports) => {
+    const memory = (exports as { memory?: unknown } | undefined)?.memory;
+    if (memory instanceof WebAssembly.Memory) wasmMemory = memory;
+    return exports;
+  });
+  return loaded;
+}
+
+/** Current renderer wasm linear memory size in bytes (never shrinks); undefined before the module loads. */
+export function wasmMemoryBytes(): number | undefined {
+  return wasmMemory?.buffer.byteLength;
+}
 /** Shared WebGPU device: created when the first host not forcing WebGL2 selects a backend; rejects if no adapter (later hosts fall back directly). */
 let webgpu: Promise<WebDevice> | undefined;
 /** Synchronous reference to the resolved shared WebGPU device (used for batch submission and sync error checks). */
@@ -14,8 +30,7 @@ let resolvedWebgpu: WebDevice | undefined;
 
 function webgpuDevice(): Promise<WebDevice> {
   webgpu ??= (async () => {
-    loaded ??= init();
-    await loaded;
+    await loadWasm();
     const device = await WebDevice.create();
     await probePresent(device);
     resolvedWebgpu = device;
@@ -58,8 +73,7 @@ function webgl2Available() {
 export async function chooseBackend(
   preference: RendererBackendPreference,
 ): Promise<RendererBackend> {
-  loaded ??= init();
-  await loaded;
+  await loadWasm();
   if (preference === "auto") {
     try {
       await webgpuDevice();
@@ -88,7 +102,6 @@ export async function createSurface(
   backend: RendererBackend,
 ): Promise<WebSurface> {
   if (backend === "webgpu") return (await webgpuDevice()).surface(canvas);
-  loaded ??= init();
-  await loaded;
+  await loadWasm();
   return WebSurface.createWebgl2(canvas);
 }

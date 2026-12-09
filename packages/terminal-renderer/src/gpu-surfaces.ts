@@ -6,10 +6,37 @@ import type { WebSurface } from "#wasm";
 import type { RendererBackend, SurfaceImagePlacement, SurfacePlacement } from "./contract.ts";
 import { createSurface, resolvedSharedDevice } from "./device.ts";
 import { drawNow, markSurfaceDirty } from "./frames.ts";
-import { messageOf, surfaces } from "./state.ts";
-import type { Surface } from "./state.ts";
+import { trimSlots } from "./pool.ts";
+import { messageOf, panes, surfaces } from "./state.ts";
+import type { Pane, Surface } from "./state.ts";
 
 const ready = new Map<number, Promise<WebSurface | undefined>>();
+
+let placementListener: (pane: Pane) => void = () => {};
+
+/** Called for every pane whose placed state changes (core.ts starts or stops its watcher and cursor blink). */
+export function setPlacementListener(listener: (pane: Pane) => void): void {
+  placementListener = listener;
+}
+
+/** Replace the surface's placements and update each affected pane's placed state. */
+function place(surface: Surface, placements: readonly SurfacePlacement[]) {
+  const previous = surface.placements;
+  surface.placements = placements;
+  const next = new Set(placements.map((placement) => placement.pane));
+  for (const { pane: id } of previous) {
+    const pane = panes.get(id);
+    if (!pane || !pane.placed || next.has(id)) continue;
+    pane.placed = false;
+    placementListener(pane);
+  }
+  for (const id of next) {
+    const pane = panes.get(id);
+    if (!pane || pane.placed || pane.surface !== surface.id) continue;
+    pane.placed = true;
+    placementListener(pane);
+  }
+}
 
 /** Resolves when this surface is created (or undefined if creation fails, in which case panes treat the renderer as unavailable). */
 export function surfaceReady(id: number): Promise<WebSurface | undefined> {
@@ -171,7 +198,8 @@ export function parkSurface(id: number, parkCanvas?: HTMLCanvasElement): void {
   const surface = surfaces.get(id);
   if (!surface) return;
   surface.parked = true;
-  surface.placements = [];
+  place(surface, []);
+  trimSlots();
   surface.images = [];
   surface.pendingImages.clear();
   surface.dirty = false;
@@ -217,7 +245,7 @@ export function layoutSurface(
   const surface = surfaces.get(id);
   if (!surface) return;
   surface.parked = false;
-  surface.placements = placements;
+  place(surface, placements);
   surface.images = images;
   surface.seq = Math.max(surface.seq, seq);
   surface.dirty = true;
@@ -227,6 +255,7 @@ export function layoutSurface(
 export function closeSurface(id: number): void {
   const surface = surfaces.get(id);
   if (!surface) return;
+  place(surface, []);
   surfaces.delete(id);
   ready.delete(id);
   surface.target?.free();

@@ -202,6 +202,74 @@ test("渲染宿主在主线程提交：开单画布、开窗格都不起 Worker�
   expect(started).toBe(0);
 });
 
+describe.each(CONFIGS)("ActiveRendererPool ($backend)", ({ backend }) => {
+  test("cold and warm slot switches submit the complete target scene in the same call, and slots stay bounded by the stage", async (context) => {
+    if (skip) return context.skip(skip);
+    const gpu = host(backend);
+    const container = document.createElement("div");
+    Object.assign(container.style, {
+      position: "fixed",
+      left: "0",
+      top: "0",
+      width: "600px",
+      height: "300px",
+    });
+    document.body.append(container);
+    cleanups.push(() => container.remove());
+    const surface = gpu.createSurface();
+    cleanups.push(() => surface.dispose());
+    surface.attach(container);
+    const presented: string[] = [];
+    const panes = Array.from({ length: 16 }, (_, index) => {
+      const slot = document.createElement("div");
+      container.append(slot);
+      const renderer = surface.createRenderer();
+      cleanups.push(() => renderer.dispose());
+      renderer.attach(slot);
+      renderer.configure(look(index % 2 ? BLUE : RED));
+      const writer = new ScreenWriter(COLS, ROWS);
+      writer.publish(frame([`pane ${index}`, "pooled"]), "");
+      renderer.attachScreen(writer.buffer);
+      cleanups.push(renderer.observePresented((_frame, read) => presented.push(read())));
+      return { renderer, writer };
+    });
+    const rendererAt = (index: number) => {
+      const renderer = panes[index]?.renderer;
+      if (!renderer) throw new Error(`No pane ${index}`);
+      return renderer;
+    };
+    const place = (indexes: readonly number[]) => {
+      presented.length = 0;
+      const seq = surface.layout({
+        width: 600,
+        height: 300,
+        panes: indexes.map((index, at) => ({
+          renderer: rendererAt(index),
+          clip: { x: (at % 4) * 140, y: Math.floor(at / 4) * 60, width: 130, height: 50 },
+          origin: { x: 4, y: 4 },
+        })),
+      });
+      return { seq, presented: [...presented] };
+    };
+    await surface.whenPresented(place([0, 1]).seq);
+    await expect.poll(() => gpu.poolStats()?.slots).toBe(2);
+    // Seven two-pane scenes across 14 panes: every switch, including cold slots reused from earlier scenes, submits the
+    // target scene's full text inside the layout call (zero intermediate frames).
+    for (let scene = 1; scene < 8; scene += 1) {
+      const pair = [2 * (scene % 8), 2 * (scene % 8) + 1];
+      expect(place(pair).presented).toEqual(pair.map((index) => `pane ${index}\npooled`));
+      expect(gpu.poolStats()?.slots).toBeLessThanOrEqual(12);
+    }
+    expect(place([0, 1]).presented).toEqual(["pane 0\npooled", "pane 1\npooled"]);
+    // One scene with 16 panes grows the pool elastically; leaving it frees the slots beyond 12.
+    const all = panes.map((_, index) => index);
+    expect(place(all).presented).toHaveLength(16);
+    expect(gpu.poolStats()?.slots).toBe(16);
+    expect(place([2, 3]).presented).toEqual(["pane 2\npooled", "pane 3\npooled"]);
+    expect(gpu.poolStats()?.slots).toBe(12);
+  });
+});
+
 describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
   test("两个窗格画在同一块画布的各自裁剪区，窗格之外透明；layout 之外的窗格不画，换 layout 即挪过去", async (context) => {
     if (skip) return context.skip(skip);
@@ -253,7 +321,7 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
     expect(near(rgbAt(shot, 490, 110, container), 0xffffff)).toBe(true);
     expect(near(rgbAt(shot, 210, 250, container), BLUE)).toBe(true);
 
-    // Panes outside layout still receive content: publish a frame and read back the updated text. Since visible panes
+    // Panes outside layout still receive content (read from the screen SAB, ADR-0047): publish a frame and read back the updated text. Since visible panes
     // did not change, the surface neither redraws nor submits (SIGO-296: background streaming panes update every frame
     // without triggering full-surface redraws and presentations).
     const draws = countDraws();

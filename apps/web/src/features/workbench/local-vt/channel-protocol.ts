@@ -68,6 +68,8 @@ export const toChannelSchema = z.discriminatedUnion("t", [
     retainScreen: z.boolean().optional(),
     retainFinalScreen: z.boolean().optional(),
     trackOutputCwd: z.boolean().optional(),
+    /** Grid the layout predicts for this pane: the first screen buffer is sized to it (ADR-0047 decision 4). */
+    sizeHint: z.strictObject({ cols: size, rows: size }).optional(),
     environmentId: z.string().min(1).max(1024),
     coreId: z.string().min(1).max(1024),
     address: z.string().min(1).max(1024),

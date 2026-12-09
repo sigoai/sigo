@@ -46,6 +46,8 @@ export type {
   TerminalRendererOptions,
   TerminalRendererStatus,
 } from "./client-types.ts";
+export type { RendererPoolStats } from "./pool.ts";
+export { ACTIVE_RENDERER_SLOTS } from "./pool.ts";
 export { watchDevicePixelRatio } from "./dpr.ts";
 export { observeTerminalRendererText, readTerminalRendererText } from "./attached.ts";
 
@@ -194,6 +196,9 @@ export function createTerminalRendererHost(
     backend,
     get panes() {
       return sinks.size;
+    },
+    poolStats() {
+      return core?.poolStats();
     },
     createSurface() {
       if (disposed) throw new Error("渲染宿主已释放");

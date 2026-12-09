@@ -20,6 +20,7 @@ function createMockRenderer(): TerminalRenderer {
     whenRendered: () => Promise.reject(new Error("unused in unit test")),
     readText: () => Promise.resolve(""),
     observePresented: () => () => undefined,
+    noteInput: vi.fn(),
     dispose: vi.fn(),
   };
 }

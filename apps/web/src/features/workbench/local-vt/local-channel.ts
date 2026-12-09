@@ -8,6 +8,7 @@ import {
   type TerminalImageType,
   type TerminalReference,
 } from "@sigo/terminals/contract";
+import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import { pageOrigin } from "../../account/page-location.ts";
 import { readDesktopBridge } from "../../desktop/desktop-workbench.ts";
@@ -83,7 +84,12 @@ export interface LocalChannel {
     reference: TerminalReference,
     visible: boolean,
     onEvent: (event: LocalMountEvent) => void,
-    options?: { retainScreen?: boolean; retainFinalScreen?: boolean; trackOutputCwd?: boolean },
+    options?: {
+      retainScreen?: boolean;
+      retainFinalScreen?: boolean;
+      trackOutputCwd?: boolean;
+      sizeHint?: TerminalGrid;
+    },
   ): LocalMount;
   /** Register transport source for a remote environment (SIGO-293); returns an unregister callback. */
   route(environmentId: string, source: RecordLinkSource): () => void;

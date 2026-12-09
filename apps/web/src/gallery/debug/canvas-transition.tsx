@@ -217,6 +217,7 @@ function createPreviewSurface(
         whenRendered: () => Promise.reject(new Error("unused in debug preview")),
         readText: () => Promise.resolve(""),
         observePresented: () => () => undefined,
+        noteInput: () => undefined,
         dispose: () => undefined,
       };
     },

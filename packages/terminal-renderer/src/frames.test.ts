@@ -125,8 +125,11 @@ function makePane(id: number, surface: number, renderer: WebRenderer, report = f
     id,
     report,
     renderer,
+    placed: true,
+    opened: true,
     look: undefined,
     pendingOverlay: undefined,
+    overlay: undefined,
     received: 1,
     applied: 0,
     applyMs: 0,
@@ -138,7 +141,7 @@ function makePane(id: number, surface: number, renderer: WebRenderer, report = f
     screen: undefined,
     reads: [],
     surface,
-    kittyImages: [],
+    kittyImages: new Map(),
   };
 }
 
@@ -188,7 +191,7 @@ describe("单画布脏窗格调度与批量行同步（SIGO-324）", () => {
     const screen = openScreen(writer.buffer);
     const { renderer, calls } = fakeRenderer();
 
-    expect(pullScreen(screen, renderer)).toBe(true);
+    expect(pullScreen(screen, renderer)).toBeDefined();
     expect(calls.setScreen).toBe(1);
     expect(calls.applyRow).toBe(0);
     expect(calls.applyRows).toBe(1);
@@ -200,6 +203,7 @@ describe("单画布脏窗格调度与批量行同步（SIGO-324）", () => {
     const writer = new ScreenWriter(4, 2);
     const screen = openScreen(writer.buffer);
     const { renderer } = fakeRenderer();
+    screen.watching = true;
     let wakes = 0;
     watchScreen(
       screen,
@@ -209,7 +213,7 @@ describe("单画布脏窗格调度与批量行同步（SIGO-324）", () => {
       (run) => queueMicrotask(run),
     );
     // Initially ahead and unread (frame=0, applied=-1); pull once to sync to frame=0 and arm waitAsync.
-    expect(pullScreen(screen, renderer)).toBe(true);
+    expect(pullScreen(screen, renderer)).toBeDefined();
     screen.resume?.();
     const wakesAfterInit = wakes;
 
@@ -222,7 +226,7 @@ describe("单画布脏窗格调度与批量行同步（SIGO-324）", () => {
     expect(wakes).toBe(wakesAfterInit + 1);
 
     // After pulling and calling resume, a newly published frame must wake immediately again.
-    expect(pullScreen(screen, renderer)).toBe(true);
+    expect(pullScreen(screen, renderer)).toBeDefined();
     screen.resume?.();
     writer.publish(makeFrame(4, 2, ["next", "ok"]), "");
     await expect.poll(() => wakes).toBe(wakesAfterInit + 2);
@@ -285,7 +289,7 @@ describe("单画布脏窗格调度与批量行同步（SIGO-324）", () => {
     expect(bMock.calls.prepare).toBe(2);
   });
 
-  test("仅后台隐藏窗格脏时照常 prepare 供读屏，但跳过前台单画布 GPU 重绘", () => {
+  test("a dirty pane off the stage is neither prepared nor redrawn", () => {
     const visibleMock = fakeRenderer();
     const hiddenMock = fakeRenderer();
     const surfaceMock = fakeSurfaceTarget();
@@ -295,7 +299,7 @@ describe("单画布脏窗格调度与批量行同步（SIGO-324）", () => {
     const hiddenId = 9022;
     const surface = makeSurface(surfaceId, surfaceMock.target, [visibleId]);
     const visiblePane = makePane(visibleId, surfaceId, visibleMock.renderer);
-    const hiddenPane = makePane(hiddenId, surfaceId, hiddenMock.renderer);
+    const hiddenPane = { ...makePane(hiddenId, surfaceId, hiddenMock.renderer), placed: false };
     surfaces.set(surfaceId, surface);
     panes.set(visibleId, visiblePane);
     panes.set(hiddenId, hiddenPane);
@@ -308,10 +312,10 @@ describe("单画布脏窗格调度与批量行同步（SIGO-324）", () => {
     expect(visibleMock.calls.prepare).toBe(1);
     expect(hiddenMock.calls.prepare).toBe(0);
 
-    // Only background pane marked dirty: background pane runs prepare, foreground single surface does not redraw.
+    // Only background pane marked dirty: nothing is prepared off the stage (ADR-0047) and the single surface does not redraw.
     markDirty(hiddenPane);
     drawNow();
-    expect(hiddenMock.calls.prepare).toBe(1);
+    expect(hiddenMock.calls.prepare).toBe(0);
     expect(visibleMock.calls.prepare).toBe(1);
     expect(surfaceMock.calls.begin).toBe(1);
     expect(surfaceMock.calls.finish).toBe(1);

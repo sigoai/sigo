@@ -119,6 +119,7 @@ export async function observeLocalVt(
       if (!visible) attention.hidden();
       stream.lease?.setVisible(visible);
       stream.mount?.setVisible(stream.drawing());
+      stream.drawingChanged();
       // Pane becoming visible counts as gaining attention: take control at this pane's size (without waiting for ack).
       if (visible) attention.claim(true);
     },

@@ -44,6 +44,8 @@ export const HEADER = {
   titleLength: 5,
   /** Number of kitty placements in the placements region. */
   placements: 6,
+  /** Cumulative output bytes fed to this terminal's VT (u32, wraps; ADR-0047 decision 6 output clock throughput). */
+  bytes: 7,
   /** info starts here, length INFO_WORDS (slots defined by INFO in layout.ts). */
   info: 8,
 } as const;
@@ -120,6 +122,11 @@ export class ScreenWriter {
   /** Most recently published frame number (0 if never published). */
   get frame(): number {
     return this.#words[HEADER.frame] ?? 0;
+  }
+
+  /** Count `count` output bytes fed to the VT (read by the presentation output clock to detect floods). */
+  countBytes(count: number): void {
+    Atomics.add(this.#seq, HEADER.bytes, count | 0);
   }
 
   /** Scrollback line count at the most recent publish. */
@@ -353,6 +360,12 @@ export interface ScreenRowsRead {
   text(index: number): string;
 }
 
+/** Header state and dirty row indexes of one consistent frame, without copying any cells (for models that read rows on demand). */
+export type ScreenRowsPeek = Pick<
+  ScreenRowsRead,
+  "frame" | "cols" | "rows" | "info" | "title" | "rowIndexes" | "stamp"
+>;
+
 /** Default attempts before a read gives up for this round (the writer kept the lock or overwrote mid-read). */
 export const ROW_READ_ATTEMPTS = 3;
 
@@ -389,6 +402,11 @@ export class ScreenRows {
     return Atomics.load(this.#seq, HEADER.frame);
   }
 
+  /** Cumulative output bytes counted by the writer (u32, wraps). */
+  get bytes(): number {
+    return Atomics.load(this.#seq, HEADER.bytes) >>> 0;
+  }
+
   /** Rows written after `since` (every row when `since` is omitted or the grid size changed). */
   readDirty(since?: RowStamp, attempts: number = ROW_READ_ATTEMPTS): ScreenRowsRead | undefined {
     return this.#read((words, cols, rows) => {
@@ -409,6 +427,35 @@ export class ScreenRows {
       (_words, _cols, height) => rows.filter((y) => y >= 0 && y < height),
       attempts,
     );
+  }
+
+  /** Like {@link readDirty} but copies no rows: only which rows changed, with the frame's header (ADR-0047 decision 4). */
+  peekDirty(since?: RowStamp, attempts: number = ROW_READ_ATTEMPTS): ScreenRowsPeek | undefined {
+    for (let attempt = 0; attempt < Math.max(1, attempts); attempt += 1) {
+      const peek = this.#peek(since);
+      if (peek) return peek;
+    }
+    return undefined;
+  }
+
+  #peek(since: RowStamp | undefined): ScreenRowsPeek | undefined {
+    const before = Atomics.load(this.#seq, HEADER.seq);
+    if ((before & 1) !== 0) return undefined;
+    const words = this.#words;
+    const frame = words[HEADER.frame] ?? 0;
+    const info = words.slice(HEADER.info, HEADER.info + INFO_WORDS);
+    const cols = Math.min(info[INFO.cols] ?? 0, this.capCols);
+    const rows = Math.min(info[INFO.rows] ?? 0, this.capRows);
+    const all = !since || since.cols !== cols || since.rows !== rows;
+    const picked: number[] = [];
+    for (let y = 0; y < rows; y += 1)
+      if (all || (words[this.#regions.rowFrames + y] ?? 0) > since.frame) picked.push(y);
+    const titleLength = Math.min(words[HEADER.titleLength] ?? 0, TITLE_BYTES);
+    const titleBytes = this.#staging.title;
+    titleBytes.set(new Uint8Array(this.buffer, TITLE_BASE * 4, titleLength));
+    if (Atomics.load(this.#seq, HEADER.seq) !== before) return undefined;
+    const title = decoder.decode(titleBytes.subarray(0, titleLength));
+    return { frame, cols, rows, info, title, rowIndexes: picked, stamp: { frame, cols, rows } };
   }
 
   /** Every row of the current grid. */

@@ -234,6 +234,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
   /** Feed bytes and forward any query answers they produced right away (SIGO-353): a program waits on them, so they skip frame coalescing. */
   function write(id: string, entry: Mounted, bytes: Uint8Array) {
     entry.vt.write(bytes);
+    entry.screen.countBytes(bytes.length);
     if (entry.traceWrites) {
       for (const mark of entry.traceWrites) mark.remaining -= bytes.length;
       let ready = entry.traceWrites[0];

@@ -53,6 +53,7 @@ function createMockRenderer(): TerminalRenderer {
     whenRendered: () => Promise.reject(new Error("unused in unit test")),
     readText: () => Promise.resolve(""),
     observePresented: () => () => undefined,
+    noteInput: vi.fn(),
     dispose: vi.fn(),
   };
 }
@@ -380,6 +381,67 @@ describe("CanvasStage corner radius", () => {
     expect(frames[0]?.panes[0]?.renderer).toBe(rendererBarB);
     expect(frames[0]?.panes[0]?.radius).toBeUndefined();
 
+    stage.dispose();
+  });
+});
+
+describe("CanvasStage.predictGrid", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  test("predicts a not-yet-registered pane's grid from layout so its screen buffer is sized to fit (ADR-0047)", () => {
+    const host = document.createElement("div");
+    stubBox(host, { width: 800, height: 600 });
+    const visible = createCardTree({
+      space: "space-1",
+      tab: "tab-1",
+      pane: "pane-1",
+      chrome: "",
+      radius: "16px",
+      leafSize: { width: 788, height: 588 },
+      viewportBox: { left: 0, top: 32, width: 788, height: 556 },
+    });
+    const hidden = createCardTree({
+      space: "space-2",
+      tab: "tab-2",
+      pane: "pane-2",
+      chrome: "",
+      radius: "16px",
+      hidden: true,
+    });
+    host.append(visible.tree, hidden.tree);
+    document.body.append(host);
+    const renderer = createMockRenderer();
+    const { surface } = createMockSurface(renderer);
+    const stage = new CanvasStage(host, surface);
+    const visibleKey = tabKey("space-1", "tab-1");
+    const hiddenKey = tabKey("space-2", "tab-2");
+    expect(stage.predictGrid(hidden.viewport)).toBeUndefined();
+    stage.setTab(visibleKey, {
+      element: visible.tree,
+      root: { type: "block", id: "pane-1", content: { terminal: "pane-1" } },
+      expanded: undefined,
+      presented: true,
+    });
+    stage.registerLeaf(visibleKey, "pane-1", visible.leaf);
+    const onGrid = vi.fn();
+    stage.registerPane({
+      renderer,
+      viewport: visible.viewport,
+      cell: () => ({ width: 10, height: 20 }),
+      onGrid,
+    });
+    stage.setTab(hiddenKey, {
+      element: hidden.tree,
+      root: { type: "block", id: "pane-2", content: { terminal: "pane-2" } },
+      expanded: undefined,
+      presented: false,
+    });
+    stage.registerLeaf(hiddenKey, "pane-2", hidden.leaf);
+    // Same stage, same single-pane tree, same chrome: the prediction matches the grid the visible pane was laid out at.
+    expect(onGrid).toHaveBeenCalled();
+    expect(stage.predictGrid(hidden.viewport)).toEqual(onGrid.mock.lastCall?.[0]);
     stage.dispose();
   });
 });

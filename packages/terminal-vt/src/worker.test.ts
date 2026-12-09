@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTerminalEngine, type WorkerPort } from "./engine.ts";
 import { loadVtModule, vtWasmPath } from "./node.ts";
 import type { FromWorker, ToWorker } from "./protocol.ts";
-import { ScreenReader } from "./screen.ts";
+import { ScreenReader, ScreenRows } from "./screen.ts";
 import {
   BACKGROUND_SCROLLBACK_BYTES,
   BACKGROUND_SCROLLBACK_LINES,
@@ -81,6 +81,18 @@ describe.runIf(available)("解析 worker 调度与积压发布节制（SIGO-323�
     if (!after) throw new Error("未读到更新画面");
     expect(after.frame).toBe(before.frame + 1);
     expect(screen.lines()[0]).toBe("x");
+  });
+
+  it("counts fed output bytes in the screen header for the presentation output clock", async () => {
+    const worker = await initMemoryWorker();
+    worker.deliver({ t: "mount", id: "a", cols: 40, rows: 6, scrollback: 100 });
+    const buffer = worker.screens.get("a");
+    if (!buffer) throw new Error("No screen SAB received");
+    const rows = new ScreenRows(buffer);
+    expect(rows.bytes).toBe(0);
+    worker.deliver({ t: "write", id: "a", bytes: encoder.encode("hello") });
+    worker.deliver({ t: "write", id: "a", bytes: encoder.encode("\r\nworld!") });
+    expect(rows.bytes).toBe(13);
   });
 
   it("积压期节制 64 KiB 切片级冗余 publish，同时 flush 与 DEC 2026 语义完整", async () => {

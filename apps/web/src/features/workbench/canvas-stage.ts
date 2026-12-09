@@ -807,6 +807,35 @@ export class CanvasStage implements ShellStageObserver {
     };
   }
 
+  /**
+   * Grid the layout would give the pane around `viewport` before it registers (ADR-0047 decision 4): its parser worker sizes the first
+   * screen buffer to it instead of the unheld 200x120 grid. Undefined until the pane's tab is laid out and a cell size is known.
+   */
+  predictGrid(viewport: HTMLElement): TerminalGrid | undefined {
+    const pane = viewport.closest<HTMLElement>("[data-layout-pane]")?.dataset.layoutPane;
+    const tree = viewport.closest<HTMLElement>("[data-scene-tab]");
+    const space = tree?.dataset.sceneSpace;
+    const tabId = tree?.dataset.sceneTab;
+    if (!pane || !space || !tabId) return undefined;
+    const key = tabKey(space, tabId);
+    const tab = this.#tabs.get(key);
+    const rect = tab && this.#effectivePaneRects(key, tab)?.get(pane);
+    const cell = this.#typicalCell;
+    if (!rect || !cell) return undefined;
+    const insets = this.#insets.insetsFor(
+      this.#panes.get(key, pane)?.insets,
+      paneChrome(this.#leaves.get(key, pane) ?? null),
+    );
+    if (!insets) return undefined;
+    return paneGridFor(
+      {
+        width: Math.max(0, rect.width - insets.left - insets.right),
+        height: Math.max(0, rect.height - insets.top - insets.bottom),
+      },
+      cell,
+    );
+  }
+
   #isPresented(tab: TabKey): boolean {
     return this.#tabs.get(tab)?.presented === true;
   }

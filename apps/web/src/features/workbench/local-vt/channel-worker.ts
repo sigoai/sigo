@@ -414,6 +414,7 @@ function handle(message: ToChannel) {
               ...grid,
               history: tiers.tier(mountId) ?? "recent",
               trackOutputCwd: message.trackOutputCwd,
+              ...(message.sizeHint && { sizeHint: message.sizeHint }),
             });
             const cell = cells.get(mountId);
             if (cell) engine?.setCellSize(id, cell.width, cell.height);

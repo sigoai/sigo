@@ -19,10 +19,17 @@ import type { PaneScreen } from "./screen-source.ts";
 export interface Pane {
   readonly id: number;
   readonly report: boolean;
+  /** Renderer slot from the ActiveRendererPool (pool.ts): bound only while placed on a stage or kept warm among the 12 most recent. */
   renderer: WebRenderer | undefined;
+  /** Placed in its surface's current layout on an unparked stage: only placed panes draw, watch their screen, or blink. */
+  placed: boolean;
+  /** `ready` was posted (the pane's surface is ready). */
+  opened: boolean;
   look: RendererLook | undefined;
   /** Latest pending interactive overlay snapshot (coalesced per frame; each overlay is a full snapshot). */
   pendingOverlay: RendererOverlay | undefined;
+  /** Latest overlay snapshot, re-applied when the pane binds a fresh slot. */
+  overlay: RendererOverlay | undefined;
   /** Count of pane updates received, including openOnSurface and excluding text reads; reported back with rendered. */
   received: number;
   /** Number of pulls from screen SAB and total pull duration since the last report. */
@@ -42,8 +49,8 @@ export interface Pane {
   presentation?: PresentationObserver | undefined;
   /** ID of the single surface this pane is opened on (SIGO-286). */
   readonly surface: number;
-  /** Kitty image pixels received before the pane's renderer opened (SIGO-304). */
-  readonly kittyImages: KittyImagePixels[];
+  /** Kitty image pixels of the attached screen by image id (SIGO-304): kept so a rebound slot can draw them on its first frame. */
+  readonly kittyImages: Map<number, KittyImagePixels>;
 }
 
 /** A single surface (SIGO-286): all main-area panes draw on it. */

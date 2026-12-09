@@ -73,6 +73,19 @@ describe("seqlock row reads", () => {
     expect(staging.cellWords).toBeLessThan(200 * 4 * CELL_WORDS);
   });
 
+  it("peeks dirty rows and header without copying any cells", () => {
+    const writer = new ScreenWriter(80, 24);
+    writer.publish(frame(80, 24, ["a", "b", "c"]), "peek");
+    const staging = createRowStaging();
+    const rows = new ScreenRows(writer.buffer, staging);
+    const first = rows.peekDirty();
+    expect(first?.rowIndexes).toHaveLength(24);
+    expect(first?.title).toBe("peek");
+    writer.publish(frame(80, 24, ["a", "B"], [1]), "peek");
+    expect(rows.peekDirty(first?.stamp)?.rowIndexes).toEqual([1]);
+    expect(staging.cellWords).toBe(0);
+  });
+
   it("gives up after the retry budget while the writer holds the lock", () => {
     const writer = new ScreenWriter(10, 2);
     writer.publish(frame(10, 2, ["x", "y"]), "");

@@ -4,7 +4,9 @@ import type { WebDevice, WebRenderer, WebSurface } from "#wasm";
 
 import type { RendererOverlay } from "./contract.ts";
 import { resolvedSharedDevice, sharedDevice } from "./device.ts";
-import { pullScreen, screenChanged } from "./screen-source.ts";
+import { OutputClock } from "./output-clock.ts";
+import { bindSlot, trimSlots } from "./pool.ts";
+import { pullScreen, screenChanged, screenText } from "./screen-source.ts";
 import { fail, messageOf, panes, post, surfaces } from "./state.ts";
 import type { Pane, Surface } from "./state.ts";
 
@@ -19,6 +21,9 @@ const NONE_F32 = new Float32Array(0);
 
 let scheduled = false;
 let lastDraw = Number.NEGATIVE_INFINITY;
+/** Shared output tick (ADR-0047 decision 6): pending timer and when it fires. */
+let tick: { timer: ReturnType<typeof setTimeout>; due: number } | undefined;
+const clock = new OutputClock();
 /** Whether an async GPU error watch for non-report frames is already in flight (deduplicated to avoid stacking onSubmittedWorkDone every frame). */
 let errorWatchInFlight = false;
 /** Another non-report frame was submitted while a watch was in flight: run a follow-up check after gpuIdle() completes so tail-frame async errors are not missed. */
@@ -87,7 +92,8 @@ function pullContent(pane: Pane, target: WebRenderer) {
   if (screen) {
     if (screenChanged(screen)) {
       const begin = performance.now();
-      if (pullScreen(screen, target)) {
+      const placements = pullScreen(screen, target);
+      if (placements) {
         pane.applied += 1;
         pane.applyMs += performance.now() - begin;
         screen.resume?.();
@@ -125,8 +131,11 @@ function drawnItem(pane: Pane, renderMs: number): Drawn {
 
 /** Reply to read-text requests: the grid matches what was just drawn (deferred until drawAll completes if content is pending). */
 export function answerReads(pane: Pane): void {
-  for (const id of pane.reads.splice(0))
-    post({ kind: "text", pane: pane.id, id, text: pane.renderer?.text() ?? "" });
+  if (!pane.reads.length) return;
+  // A pane off the stage is not drawn (its warm slot may be stale): read its text straight from the screen SAB.
+  const drawn = pane.placed ? pane.renderer : undefined;
+  const text = drawn?.text() ?? (pane.screen ? screenText(pane.screen) : "");
+  for (const id of pane.reads.splice(0)) post({ kind: "text", pane: pane.id, id, text });
 }
 
 function paneNeedsPrepare(pane: Pane, renderer: WebRenderer, isDirty: boolean): boolean {
@@ -151,30 +160,27 @@ interface PreparedSurface {
   placedPrepared: boolean;
 }
 
-/** Pull screen and prepare only panes that have new content, are uninitialized, or have a stale atlas; skip clean visible panes entirely. */
-function prepareSurfacePanes(
-  surface: Surface,
-  placedIds: ReadonlySet<number>,
-  dirtySet: ReadonlySet<Pane>,
-) {
+/**
+ * Bind renderer slots for placed panes (pool.ts; a cold slot is filled from the screen SAB right here), then pull screen and prepare only
+ * placed panes that have new content, are uninitialized, or have a stale atlas; panes off the stage are never prepared.
+ */
+function prepareSurfacePanes(surface: Surface, target: WebSurface, dirtySet: ReadonlySet<Pane>) {
   const prepared: Pane[] = [];
   const preparedSet = new Set<Pane>();
   let atlasReset = false;
   let placedPrepared = false;
-  for (const pane of panes.values()) {
-    const renderer = pane.renderer;
-    if (pane.surface !== surface.id || !renderer || pane.failed) continue;
-    const inLayout = placedIds.has(pane.id);
-    const isDirty = dirtySet.has(pane);
-    if (!inLayout && !isDirty) continue;
-    if (!paneNeedsPrepare(pane, renderer, isDirty)) continue;
+  for (const placement of surface.placements) {
+    const pane = panes.get(placement.pane);
+    if (!pane || pane.failed || pane.surface !== surface.id || preparedSet.has(pane)) continue;
     try {
+      const renderer = bindSlot(pane, target);
+      if (!paneNeedsPrepare(pane, renderer, dirtySet.has(pane))) continue;
       pullContent(pane, renderer);
       if (renderer.prepare()) atlasReset = true;
       pane.prepared = true;
       prepared.push(pane);
       preparedSet.add(pane);
-      if (inLayout) placedPrepared = true;
+      placedPrepared = true;
     } catch (error) {
       fail(pane, error);
     }
@@ -189,7 +195,7 @@ function catchUpStaleSurfacePanes(entry: PreparedSurface): boolean {
     const renderer = pane.renderer;
     if (pane.surface !== entry.surface.id || !renderer || pane.failed) continue;
     const inLayout = entry.placedIds.has(pane.id);
-    if (!inLayout && !entry.preparedSet.has(pane)) continue;
+    if (!inLayout) continue;
     try {
       if (!renderer.glyphsStale()) continue;
       if (renderer.prepare()) atlasReset = true;
@@ -198,7 +204,7 @@ function catchUpStaleSurfacePanes(entry: PreparedSurface): boolean {
         entry.preparedSet.add(pane);
         entry.prepared.push(pane);
       }
-      if (inLayout) entry.placedPrepared = true;
+      entry.placedPrepared = true;
     } catch (error) {
       fail(pane, error);
     }
@@ -300,6 +306,8 @@ function finishSurface(
 /** One draw batch: prepare all dirty surfaces (catching up cross-surface shared atlas resets), present them together, then settle errors and timings. */
 function drawAll() {
   scheduled = false;
+  if (tick) clearTimeout(tick.timer);
+  tick = undefined;
   const begin = performance.now();
   lastDraw = begin;
   const drawn: Drawn[] = [];
@@ -307,7 +315,7 @@ function drawAll() {
   const onSurfaces = new Map<number, Pane[]>();
   const answered: Pane[] = [];
   for (const pane of panes.values()) {
-    if (!pane.dirty) continue;
+    if (!pane.dirty || !pane.placed) continue;
     pane.dirty = false;
     const list = onSurfaces.get(pane.surface) ?? [];
     list.push(pane);
@@ -328,7 +336,7 @@ function drawAll() {
     const dirtySet = new Set(dirtyPanes);
     const { prepared, preparedSet, placedPrepared, atlasReset } = prepareSurfacePanes(
       surface,
-      placedIds,
+      target,
       dirtySet,
     );
     if (atlasReset) anyAtlasReset = true;
@@ -366,6 +374,8 @@ function drawAll() {
       if (target) item.pane.presentation?.(item.screen, () => target.text());
     }
   for (const pane of answered) answerReads(pane);
+  // Slots beyond the pool size belonged to a scene with more than 12 panes that just left the stage.
+  trimSlots();
   if (!drawn.length) return;
   if (drawn.some((item) => item.pane.report)) void settleBatch(drawn, begin);
   else checkNoReportErrors(drawn);
@@ -479,8 +489,39 @@ function schedule() {
   else nextFrame(drawAll);
 }
 
-/** Pane has new content: schedule in the next draw batch. */
+/** Pane has new content: schedule in the next draw batch. Panes off the stage only remember it (no wakeup). */
 export function markDirty(pane: Pane): void {
   pane.dirty = true;
-  schedule();
+  if (pane.placed) schedule();
+}
+
+/** Run the next draw batch on the shared output tick, `delay` ms after the last draw (coalesces every streaming pane). */
+function scheduleTick(delay: number) {
+  if (scheduled) return;
+  const due = Math.max(performance.now(), lastDraw + delay);
+  if (tick && tick.due <= due) return;
+  if (tick) clearTimeout(tick.timer);
+  tick = { timer: setTimeout(drawAll, due - performance.now()), due };
+}
+
+/**
+ * New screen output on a placed pane (ADR-0047 decision 6): output right after local input on this pane, or the first output after
+ * quiet, draws immediately; sustained output waits for the shared 16 ms tick (32 ms under concurrent streams or a flood).
+ */
+export function markOutput(pane: Pane): void {
+  pane.dirty = true;
+  if (!pane.placed) return;
+  const delay = clock.output(pane.id, performance.now(), pane.screen?.rows.bytes ?? 0);
+  if (delay === 0) schedule();
+  else scheduleTick(delay);
+}
+
+/** Local input was sent from this pane: its output in the next 200 ms passes straight through. */
+export function noteInput(pane: Pane): void {
+  clock.input(pane.id, performance.now());
+}
+
+/** Pane closed: it no longer counts as an output stream. */
+export function forgetOutput(pane: Pane): void {
+  clock.forget(pane.id);
 }

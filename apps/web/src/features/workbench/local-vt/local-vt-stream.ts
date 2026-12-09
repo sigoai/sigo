@@ -126,6 +126,20 @@ export class LocalVtStream {
     return viewer.visible || !!viewer.preparing;
   }
 
+  /**
+   * Visibility or preparation changed (ADR-0047 decision 6): a pane that is not drawn keeps no frame-counter wait and schedules no
+   * follow frame, so background output costs the main thread nothing; drawing again catches the view up on the next frame.
+   */
+  drawingChanged(): void {
+    if (this.drawing()) {
+      this.#wake();
+      return;
+    }
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
+    this.#waiting = undefined;
+  }
+
   /** Local environment mounts unconditionally; remote environments follow mount policy (currently viewed, current Space, recent). */
   start(): void {
     // Lease only once takeover is wired: the policy prepares a pane leased while a switch already waits on its terminal.
@@ -147,6 +161,8 @@ export class LocalVtStream {
     this.#firstScreen = false;
     this.#firstScreenWaiters = [];
     this.#cellSent = undefined;
+    const viewport = this.#parts.ports.viewport();
+    const sizeHint = viewport ? this.#parts.ports.stage?.predictGrid(viewport) : undefined;
     const attached: LocalMount = this.#parts.channel.mount(
       this.#parts.ports.reference,
       this.drawing(),
@@ -161,6 +177,7 @@ export class LocalVtStream {
         ),
         trackOutputCwd: Boolean(this.#parts.ports.fileLinks),
         retainFinalScreen: Boolean(this.#parts.ports.peek),
+        ...(sizeHint && { sizeHint }),
       },
     );
     this.#mount = attached;
@@ -438,9 +455,10 @@ export class LocalVtStream {
     this.#waiting = undefined;
   }
 
-  /** Schedule one follow pass on the next animation frame (coalesces repeated wakes within a frame). */
+  /** Schedule one follow pass on the next animation frame (coalesces repeated wakes within a frame); never for a pane that is not drawn. */
   #wake = () => {
-    if (!this.#following || this.#frame || this.#parts.ports.signal.aborted) return;
+    if (!this.#following || this.#frame || this.#parts.ports.signal.aborted || !this.drawing())
+      return;
     this.#frame = requestAnimationFrame(this.#follow);
   };
 
@@ -450,7 +468,7 @@ export class LocalVtStream {
    */
   #follow = () => {
     this.#frame = 0;
-    if (!this.#following || this.#parts.ports.signal.aborted) return;
+    if (!this.#following || this.#parts.ports.signal.aborted || !this.drawing()) return;
     this.#syncCell();
     const model = this.#model;
     if (model?.sync()) {
@@ -478,15 +496,22 @@ export class LocalVtStream {
     if (current?.words === words && current.seen === seen) return;
     const waiting = { words, seen };
     this.#waiting = waiting;
-    // With timeout: a wait on a replaced SAB does not hang forever; a timed-out wait just runs one more pass.
+    // With timeout: a wait on a replaced SAB does not hang forever. A wait that times out without a new frame re-arms silently
+    // instead of scheduling an animation frame (idle panes cost no frames).
     const result = waitAsync(words, HEADER.frame, seen, FRAME_WAIT_TIMEOUT_MS);
-    const settled = () => {
+    const settled = (outcome: string) => {
       if (this.#waiting !== waiting) return;
       this.#waiting = undefined;
+      if (
+        outcome === "timed-out" &&
+        Atomics.load(words, HEADER.frame) === seen &&
+        this.#words === words
+      )
+        return this.#awaitFrame(words, seen);
       this.#wake();
     };
     if (result.async && typeof result.value !== "string") void result.value.then(settled);
-    else settled();
+    else settled(typeof result.value === "string" ? result.value : "ok");
   }
 
   #mountWhenReady() {
@@ -613,7 +638,11 @@ export class LocalVtStream {
       ports.peek ? this.#attention.ownsInput() : this.#attention.ownsGrid(),
     );
     view.setVisible(this.drawing());
-    view.on("input", this.#input.input);
+    view.on("input", (input) => {
+      // Output right after local input draws without waiting for the shared output tick (ADR-0047 decision 6).
+      if (input.mouse?.action !== "motion") renderer.noteInput();
+      this.#input.input(input);
+    });
     view.on("focus", (focused) => this.#input.focus(focused, screen));
     return view;
   }
