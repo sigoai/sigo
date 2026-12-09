@@ -111,7 +111,8 @@ function ChatThread({
       )}
       {/* Nobody types into, or answers for, a conversation they cannot see. */}
       {status !== "unavailable" && status !== "error" && (
-        <>
+        // Shares the reading column with the messages (decision 0096).
+        <div className="mx-auto flex w-full max-w-180 flex-col">
           {/* A request rises in and, once answered or settled elsewhere, leaves with the standard exit (decision 0092). */}
           <AnimatePresence initial={false}>
             {request && (
@@ -128,7 +129,7 @@ function ChatThread({
               }}
             />
           )}
-        </>
+        </div>
       )}
     </div>
   );
@@ -192,10 +193,11 @@ function ChatMessageList({
         // The list scrolls even when nothing in it can take focus, so keyboard users reach it directly.
         tabIndex={0}
         onScroll={onScroll}
-        className="flex min-h-0 flex-1 flex-col overflow-auto px-5 pt-4 pb-3.5 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
+        className="flex min-h-0 flex-1 flex-col overflow-auto focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
       >
-        {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows. */}
-        <div className="mt-auto flex flex-col gap-3.5 text-body leading-5">
+        {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows.
+            The list scrolls edge to edge; its content is one centred column, at most 720 with gutters (decision 0096). */}
+        <div className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-3.5 px-5 pt-4 pb-3.5 text-body leading-5">
           {entries.map((entry) => (
             <ChatEntryView key={entry.id} entry={entry} {...renderers} />
           ))}
@@ -365,7 +367,7 @@ function ChatComposer({ onSend }: { onSend: NonNullable<ChatThreadProps["onSend"
     <div className="mx-3 mt-2.5 mb-3 flex flex-col gap-1.5">
       <div
         data-slot="chat-composer-capsule"
-        className="box-border flex min-h-11 items-center gap-2 rounded-capsule bg-surface-popover py-1 pr-1 pl-4 shadow-rest ring-[0.5px] ring-line-hair"
+        className="box-border flex min-h-11 items-center gap-2 rounded-card bg-surface-popover py-1 pr-1 pl-4 shadow-rest ring-[0.5px] ring-line-hair"
       >
         <label className="flex min-w-0 flex-1">
           <span className="sr-only">Message claude</span>

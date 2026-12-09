@@ -5,7 +5,7 @@ component: apps/web/src/ui/chat-thread.tsx#ChatThread
 
 # ChatThread (Desktop)
 
-Body of a pane card switched to the `Chat` view: conversation messages, collapsible tool-call rows, request card, and composer. Board [ChatThread](../../../../docs/design/ChatThread.dc.html), mounted `bare` inside [PaneCard](./pane-card.spec.md) via the `chat` slot; design decisions [0028](../../../../docs/design/decisions/0028-chat-shell-unchanged.md)–[0033](../../../../docs/design/decisions/0033-chat-generating.md). Purely presentational: callers map transcript records (ADR-0012) to `entries` and handle sending, keys, and switching back to Terminal via callbacks.
+Body of a pane card switched to the `Chat` view: conversation messages, collapsible tool-call rows, request card, and composer, in one centred column at most 720 wide with its gutters (decision 0096; the list still scrolls the full pane width). Board [ChatThread](../../../../docs/design/ChatThread.dc.html), mounted `bare` inside [PaneCard](./pane-card.spec.md) via the `chat` slot; design decisions [0028](../../../../docs/design/decisions/0028-chat-shell-unchanged.md)–[0033](../../../../docs/design/decisions/0033-chat-generating.md). Purely presentational: callers map transcript records (ADR-0012) to `entries` and handle sending, keys, and switching back to Terminal via callbacks.
 
 ## Structure
 
@@ -19,7 +19,7 @@ Body of a pane card switched to the `Chat` view: conversation messages, collapsi
   - `tools`: consecutive tool calls and thinking as [ChatToolRow](./chat-tool-row.tsx) rows (board [ChatToolRow](../../../../docs/design/ChatToolRow.dc.html), decision [0088](../../../../docs/design/decisions/0088-chat-tool-row-states.md)), 2px apart. A row is 28px (`radius-row`): chevron, kind icon (command / file / edit / search / thinking / other), name (monospace for commands, at most half the row), truncated `fg-subtle` summary, `+N −M` on edits, and a status dot (running `status-active`, done `status-done`, failed `danger`, interrupted a hollow `status-idle` ring; finished thinking has none). An open row keeps `fill-hover` and indents its body 26px under the icon: thinking as `fg-muted` prose with a hairline on the left; every other kind as one `fill-faint` code surface (12/18 mono, numbered lines, diff sign column and `fill-diff-added` / `fill-diff-removed` tints) with a caption footer (lead in `danger` when failed). Bodies show 12 lines, then `Show all N lines`. A row with nothing to open is not a button. `renderToolLines` colours file excerpts (the Chat view uses the shared highlighter).
   - `checklist`: heading plus list of done dot, 64px monospace ID, and label.
 - Request card: pinned above the composer when `request` is provided, horizontal margin 12; see [RequestCard](./request-card.spec.md) (`platform=desk`). It rises in and leaves with the standard presence motion; a settled request (`request.settled`) shows who answered before the caller drops it (decision [0092](../../../../docs/design/decisions/0092-request-card-answered-elsewhere.md)). The Chat view answers through Quick reply ([ADR-0007](../../../../docs/adr/0007-agent-status-inbox.md)), which checks the request is still current before sending, and omits the pane's reply bar while the card shows.
-- Composer: margin 10 / 12 / 12, floating capsule styled like [MessageComposer](./message-composer.spec.md) (height 44, full capsule, `surface-float` + `elevation-rest` + 0.5px `line-hair`, decision 0055) without `+` or voice buttons; auto-growing textarea (`Message claude — sending takes control`) and 36px circular `fill-primary` send button (`fg-on-primary` arrow); helper caption below (`⏎ Send · ⇧⏎ New line · Sends to the same terminal`). `⏎` sends, `⇧⏎` inserts a newline, IME composition `Enter` only commits composition, and blank drafts do not send.
+- Composer: margin 10 / 12 / 12, floating box styled like [MessageComposer](./message-composer.spec.md) (height 44, `surface-float` + `elevation-rest` + 0.5px `line-hair`, decision 0055) with `radius-card` corners like the request card above it (decision 0097) without `+` or voice buttons; auto-growing textarea (`Message claude — sending takes control`) and 36px circular `fill-primary` send button (`fg-on-primary` arrow); helper caption below (`⏎ Send · ⇧⏎ New line · Sends to the same terminal`). `⏎` sends, `⇧⏎` inserts a newline, IME composition `Enter` only commits composition, and blank drafts do not send.
 
 ## Variants
 
@@ -78,8 +78,8 @@ The pane's Chat view types each message into the same terminal as one paste plus
 - `danger`: error state icon
 - `status-active`: running strip dots
 - `radius-card`: running strip frame
-- `surface-float`: composer capsule background
-- `elevation-rest`: composer capsule shadow
+- `surface-float`: composer background
+- `elevation-rest`: composer shadow
 - `fill-primary`: send button fill
 - `fg-on-primary`: send button icon
 - `fill-hover`: tool row hover fill

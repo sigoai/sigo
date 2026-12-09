@@ -52,12 +52,12 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("region", { name: "Waiting for reply" })).toBeNull();
   });
 
-  test("renders floating single-line capsule composer with circular primary send button and no attach or mic controls", () => {
+  test("renders a floating composer with card corners, a circular primary send button and no attach or mic controls", () => {
     renderThread();
     const input = screen.getByRole("textbox", { name: "Message claude" });
     expect(input).toHaveAttribute("rows", "1");
     const capsule = input.closest('[data-slot="chat-composer-capsule"]');
-    expect(capsule).toHaveClass("min-h-11", "rounded-capsule", "bg-surface-popover", "shadow-rest");
+    expect(capsule).toHaveClass("min-h-11", "rounded-card", "bg-surface-popover", "shadow-rest");
     const sendButton = screen.getByRole("button", { name: "Send" });
     expect(sendButton).toHaveClass(
       "size-9",

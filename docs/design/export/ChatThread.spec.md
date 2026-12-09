@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:7ebd874cf1cbd891`
+- Source hash: `sha256:99fec5f7c85a4e2e`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620

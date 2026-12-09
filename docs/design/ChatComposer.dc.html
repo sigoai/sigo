@@ -15,7 +15,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Chat composer at the bottom of ChatThread (decisions 0032, 0055, 0090, 0097): a two-row floating box, text on top and a toolbar below, like desktop chat apps -->
+<!-- Chat composer at the bottom of ChatThread (decisions 0032, 0055, 0090, 0097): a floating box with card corners that grows for several lines or attachments -->
 <div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px">
   <div style="margin: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px">
 
@@ -85,8 +85,8 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const state = this.props.state ?? 'idle';
-    // An empty draft cannot be sent, so Send waits in a quiet fill until there is text (decision 0097)
-    const empty = state === 'idle';
+    // Several lines or attachments make the box taller; the corners stay at radius-card (decision 0097)
+    const tall = state === 'typing' || state === 'image';
     const uploading = state === 'image';
     const file = (rest, dir, selected) => ({
       rest, dir, selected: selected ? 'true' : 'false',
@@ -104,11 +104,8 @@ class Component extends DCLogic {
       ],
       status: uploading ? 'Uploading 1 image · sends when it finishes' : '',
       s: {
-        box: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
-        text: 'min-height: 20px; padding: 0 8px; font-size: 13px; line-height: 20px; color: var(--fg); white-space: normal;',
-        toolbar: 'height: 32px; display: flex; align-items: center; gap: 8px;',
-        plus: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
-        status: 'flex: 1; min-width: 0; text-align: right; font-size: 11px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+        box: 'min-height: 44px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: ' + (tall ? '10px 4px 4px 14px' : '4px 4px 4px 16px') + '; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
+        text: 'flex: 1; min-width: 0; padding: ' + (tall ? '0 0 8px' : '8px 0') + '; font-size: 13px; line-height: 20px; color: var(--fg); white-space: normal;',
         caret: 'display: inline-block; width: 1.5px; height: 16px; margin-left: 1px; vertical-align: -3px; background: var(--fg);',
         chip: 'display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; vertical-align: top; border-radius: var(--radius-inner); background: var(--fill-strong); font-family: var(--font-mono); font-size: 11.5px; color: var(--fg);',
         send: 'width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: ' + (empty ? 'var(--fill-regular); color: var(--fg-muted);' : 'var(--fill-primary); color: var(--fg-on-primary);'),
