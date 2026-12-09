@@ -18,7 +18,9 @@ protocols:
 mac:
   # Exported from brand geometry by pnpm brand:generate (SIGO-275); do not edit manually.
   icon: build/icon.icns
-  target: dmg
+  target:
+    - dmg
+    - zip
   category: public.app-category.developer-tools
   hardenedRuntime: true
   artifactName: "Sigo-${version}-mac-${arch}.${ext}"
@@ -28,6 +30,8 @@ mac:
   notarize: true
 dmg:
   sign: false
+  # macOS auto-updates use the signed .zip + .zip.blockmap pair rather than .dmg.blockmap.
+  writeUpdateInfo: false
 win:
   target: nsis
   artifactName: "Sigo-${version}-win-${arch}.unsigned.${ext}"
