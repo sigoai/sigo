@@ -3,6 +3,7 @@ import {
   type PositionChangeEvent,
   type TrueSheetProps,
 } from "@lodev09/react-native-true-sheet";
+import { useStore } from "@sigo/state/react";
 // Feature-owned native bottom sheet (cross-platform TrueSheet 4.0.1).
 //
 // Usage: feature component calls `const sheet = useSheet<T>()`, renders `<Sheet controller={sheet}>...</Sheet>`,
@@ -13,20 +14,13 @@ import {
 //
 // No grabber: all sheets in this repo are single-detent (auto or full height).
 // TrueSheet imports are allowed only in this file (single base adapter).
-import {
-  Component,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { Component, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Platform, View, type ColorValue } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { supportsLiquidGlass } from "../../foundation/liquidGlass.ts";
+import { useSheetPresence } from "../sheet-presence/sheetPresence.ts";
 import { nativeSheetCoversScreen, SHEET_CONTENT_BOTTOM_PX } from "./nativeSheetMetrics.ts";
 import {
   SheetHeaderSlot,
@@ -66,24 +60,25 @@ export function Sheet<T>({
 }: SheetProps<T>) {
   const session = sessionOf(controller);
   const parent = useSheetScope();
+  const presence = useSheetPresence();
   const parentId = parent?.id ?? null;
   const id = useId();
   const sheetRef = useRef<TrueSheet>(null);
+  const [host] = useState(() => ({}));
   const [scrollables] = useState(() => new SheetScrollableClaims());
   const [headerSlot] = useState(() => new SheetHeaderSlot());
-  const scrollableRef = useSyncExternalStore(scrollables.subscribe, scrollables.getRef);
+  const scrollableRef = useStore(scrollables.store, ({ ref }) => ref);
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
-  const presentation = useSyncExternalStore(
-    (listener) => session.subscribe(listener),
-    () => session.presentationCount(),
-  );
+  const presentation = useStore(session.store, ({ presentations }) => presentations);
 
   useEffect(
     () =>
       session.attach({
         id,
         parentId,
+        presence,
+        host,
         driver: {
           present: async () => {
             const sheet = sheetRef.current;
@@ -95,11 +90,11 @@ export function Sheet<T>({
           },
         },
       }),
-    [session, id, parentId],
+    [session, id, parentId, presence, host],
   );
 
   const handlePosition = (event: PositionChangeEvent) => {
-    session.nativePosition(nativeSheetCoversScreen(event.nativeEvent.position, insets.top));
+    session.nativePosition(host, nativeSheetCoversScreen(event.nativeEvent.position, insets.top));
   };
 
   const handleBoundaryError = () => {
@@ -136,9 +131,9 @@ export function Sheet<T>({
       grabber={size === "two-detent"}
       {...(Platform.OS === "android" && { backgroundColor: colors.surfaceCanvas })}
       backgroundStyle={{ backgroundColor: colors.surfaceCanvas }}
-      onDidPresent={() => session.nativeDidPresent()}
-      onWillDismiss={() => session.nativeWillDismiss()}
-      onDidDismiss={() => session.nativeDidDismiss()}
+      onDidPresent={() => session.nativeDidPresent(host)}
+      onWillDismiss={() => session.nativeWillDismiss(host)}
+      onDidDismiss={() => session.nativeDidDismiss(host)}
       onPositionChange={handlePosition}
     >
       <SheetScopeContext value={scope}>
@@ -183,7 +178,7 @@ function SheetHeaderOutlet({
   readonly slot: SheetHeaderSlot;
   readonly background: ColorValue;
 }) {
-  const header = useSyncExternalStore(slot.subscribe, slot.get);
+  const header = useStore(slot.store, ({ header }) => header);
   if (header == null) return null;
   return <View style={{ backgroundColor: background }}>{header}</View>;
 }

@@ -9,7 +9,7 @@ import {
 // priority, cancels immediately on pointer leave, and NEVER prefetches sensitive files.
 
 export interface FilesPrefetchTarget {
-  readonly environmentId: string;
+  readonly environmentKey: string;
   readonly rootHandle: string;
   readonly path: string;
   readonly revision: number;
@@ -32,7 +32,7 @@ export interface FilesPrefetchController {
 }
 
 function targetKey(target: FilesPrefetchTarget): string {
-  return `${target.environmentId}\0${target.rootHandle}\0${target.path}\0${target.revision}`;
+  return `${target.environmentKey}\0${target.rootHandle}\0${target.path}\0${target.revision}`;
 }
 
 export function createFilesPrefetchController(

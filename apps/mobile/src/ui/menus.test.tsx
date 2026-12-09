@@ -4,6 +4,7 @@ import { createRoot, type TestInstance } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { nativeSheetFake } from "../test/trueSheetFake.ts";
+import { SheetPresenceProvider } from "./infra/sheet-presence/SheetPresenceProvider.tsx";
 import { ActionMenu } from "./patterns/action-menu/ActionMenu.tsx";
 import { ChoiceSheet } from "./patterns/choice-sheet/ChoiceSheet.tsx";
 import { ContextMenu } from "./patterns/context-menu/ContextMenu.tsx";
@@ -26,7 +27,7 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
 
 function render(node: ReactElement) {
   const renderer = createRoot({ textComponentTypes: ["Text"] });
-  act(() => renderer.render(node));
+  act(() => renderer.render(<SheetPresenceProvider>{node}</SheetPresenceProvider>));
   return renderer;
 }
 

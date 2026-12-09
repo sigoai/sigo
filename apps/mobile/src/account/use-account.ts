@@ -1,50 +1,46 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
-import { useEffect, useState } from "react";
+import {
+  accountProbeQueryOptions,
+  accountSessionQueryOptions,
+  clearServiceAccountQueries,
+  useEndAccountSession,
+  useRefreshAccountSession,
+  type MobileAccountState,
+} from "@sigo/accounts/headless";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
-import { forgetRelayConnections } from "../environment/relay.ts";
 import { forgetGatewayInstallation } from "../push-credential.ts";
+import { authorizeMobileService, clearMobileService } from "../security/access-scopes.ts";
 import { accountApi, type ServiceProbe } from "./account-api.ts";
-import { deleteAccount, signIn, signInWithApple, signOut } from "./account-client.ts";
+import { deleteAccount, readBearer, signIn, signInWithApple, signOut } from "./account-client.ts";
 
 export type ServiceProblem = Extract<ServiceProbe, { ok: false }>;
 
-export type AccountState =
-  | { kind: "loading" }
-  /** Account service unreachable or misconfigured (not Sigo, URL mismatch, or no sign-in providers). */
-  | { kind: "unavailable"; problem: ServiceProblem }
-  | { kind: "signed_out"; providers: AccountProvider[] }
-  | { kind: "signed_in"; name: string; email: string };
-
-async function readAccountState(service: URL, signal: AbortSignal): Promise<AccountState> {
-  const api = accountApi(service);
-  const session = await api.readSession(signal);
-  if (session) return { kind: "signed_in", name: session.user.name, email: session.user.email };
-  const probe = await api.probe(signal);
-  if (!probe.ok) return { kind: "unavailable", problem: probe };
-  return { kind: "signed_out", providers: probe.metadata.providers };
-}
+export type AccountState = MobileAccountState | { kind: "loading" };
 
 /** Local account session: read, sign in (system browser), and sign out. */
 export function useAccount(service: URL) {
-  const [state, setState] = useState<AccountState>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
+  const queryClient = useQueryClient();
+  const api = accountApi(service);
+  const session = useQuery(
+    accountSessionQueryOptions(service.origin, (signal) => api.readSession(signal)),
+  );
+  const probe = useQuery(
+    accountProbeQueryOptions(service.origin, (signal) => api.probe(signal), session.data === null),
+  );
+  const user = session.data?.user;
+  const state: AccountState = user
+    ? { kind: "signed_in", name: user.name, email: user.email }
+    : session.isError || probe.isError
+      ? { kind: "unavailable", problem: { ok: false, reason: "unreachable" } }
+      : (probe.data ?? { kind: "loading" });
+
   const [signingIn, setSigningIn] = useState<AccountProvider>();
   const [signInFailed, setSignInFailed] = useState(false);
   const [accountDeleted, setAccountDeleted] = useState(false);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    readAccountState(service, controller.signal).then(
-      (next) => {
-        if (!controller.signal.aborted) setState(next);
-      },
-      () => {
-        if (!controller.signal.aborted)
-          setState({ kind: "unavailable", problem: { ok: false, reason: "unreachable" } });
-      },
-    );
-    return () => controller.abort();
-  }, [attempt, service]);
+  const reload = useRefreshAccountSession(service.origin);
 
   async function startSignIn(provider: AccountProvider) {
     if (signingIn) return;
@@ -52,11 +48,18 @@ export function useAccount(service: URL) {
     setSignInFailed(false);
     setAccountDeleted(false);
     try {
+      const previous = await readBearer(service);
       // On iOS, Apple uses the native authorization sheet (idToken); other providers use the system browser.
       const signedIn =
         provider === "apple" ? await signInWithApple(service) : await signIn(service, provider);
       setSignInFailed(!signedIn);
-      if (signedIn) setAttempt((value) => value + 1);
+      if (signedIn) {
+        if (previous && previous !== (await readBearer(service)))
+          await clearMobileService(service.origin);
+        await authorizeMobileService(service.origin);
+        await clearServiceAccountQueries(queryClient, service.origin);
+        reload();
+      }
     } catch (error) {
       // System browser, Apple sheet, or account service failure (all Error instances): show sign-in incomplete and let the user retry.
       if (!(error instanceof Error)) throw error;
@@ -66,34 +69,32 @@ export function useAccount(service: URL) {
     }
   }
 
-  async function endSession() {
-    try {
-      // Signing out from a self-hosted service also revokes the push credential on the official gateway (SIGO-83).
-      await forgetGatewayInstallation(service);
-      await signOut(service);
-    } finally {
-      forgetRelayConnections();
-      setAttempt((value) => value + 1);
-    }
-  }
-
-  /** Deletes the account; throws on failure (StaleSessionError / AppleRevokeError / other) for UI feedback. */
-  async function removeAccount() {
-    await deleteAccount(service);
+  const endSession = useEndAccountSession(service.origin, async () => {
+    // A self-hosted sign-out also revokes the push credential on the official gateway (SIGO-83).
     await forgetGatewayInstallation(service);
-    forgetRelayConnections();
-    setAccountDeleted(true);
-    setAttempt((value) => value + 1);
-  }
+    await signOut(service);
+    await clearMobileService(service.origin);
+  });
+
+  const removeAccount = useEndAccountSession(
+    service.origin,
+    async () => {
+      await deleteAccount(service);
+      const cleanup = clearMobileService(service.origin);
+      await forgetGatewayInstallation(service);
+      await cleanup;
+    },
+    () => setAccountDeleted(true),
+  );
 
   return {
     state,
     accountDeleted,
-    deleteAccount: removeAccount,
+    deleteAccount: () => removeAccount.mutateAsync(),
     signingIn,
     signInFailed,
     signIn: startSignIn,
-    signOut: endSession,
-    reload: () => setAttempt((value) => value + 1),
+    signOut: () => endSession.mutateAsync(undefined, { onError: reload }),
+    reload,
   };
 }

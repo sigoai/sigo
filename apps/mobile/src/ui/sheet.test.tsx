@@ -3,6 +3,7 @@ import { createRoot, type TestInstance } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { nativeSheetFake } from "../test/trueSheetFake.ts";
+import { SheetPresenceProvider } from "./infra/sheet-presence/SheetPresenceProvider.tsx";
 import { Sheet } from "./infra/sheet/Sheet.tsx";
 import { SheetScrollView } from "./infra/sheet/SheetScrollView.tsx";
 import type { SheetController, SheetOutcome } from "./infra/sheet/sheetSession.ts";
@@ -42,7 +43,7 @@ function Owned({ name, children }: { name: string; children?: ReactNode }) {
 
 function render(node: ReactElement) {
   const renderer = createRoot({ textComponentTypes: ["Text"] });
-  act(() => renderer.render(node));
+  act(() => renderer.render(<SheetPresenceProvider>{node}</SheetPresenceProvider>));
   return renderer;
 }
 
@@ -67,6 +68,44 @@ beforeEach(() => {
 });
 
 describe("Sheet", () => {
+  it("allows separate Mobile roots to present sheets independently", async () => {
+    const left = render(<Owned name="left" />);
+    const right = render(<Owned name="right" />);
+    const first = track(controllers.left!.present());
+    await flush();
+    await act(async () => nativeSheetFake.sheet("left").completePresent());
+    const second = track(controllers.right!.present());
+    await flush();
+    expect(nativeSheetFake.sheet("left").dismissCalls).toBe(0);
+    expect(nativeSheetFake.sheet("right").presentCalls).toBe(1);
+    await act(async () => left.unmount());
+    expect(first).toEqual({ outcome: { status: "cancelled" }, settlements: 1 });
+    expect(second.settlements).toBe(0);
+    await act(async () => right.unmount());
+    expect(second).toEqual({ outcome: { status: "cancelled" }, settlements: 1 });
+  });
+
+  it("settles a waiting sheet once when detached and ignores its obsolete native events", async () => {
+    const renderer = render(
+      <>
+        <Owned name="source" />
+        <Owned name="waiting" />
+      </>,
+    );
+    const first = track(controllers.source!.present());
+    await flush();
+    await act(async () => nativeSheetFake.sheet("source").completePresent());
+    const stale = nativeSheetFake.sheet("waiting");
+    const waiting = track(controllers.waiting!.present());
+    await flush();
+    expect(stale.presentCalls).toBe(0);
+    expect(nativeSheetFake.sheet("source").dismissCalls).toBe(1);
+    await act(async () => renderer.unmount());
+    await act(async () => stale.emitDidDismiss());
+    expect(first).toEqual({ outcome: { status: "cancelled" }, settlements: 1 });
+    expect(waiting).toEqual({ outcome: { status: "cancelled" }, settlements: 1 });
+  });
+
   it("present 才挂 body；确认后等原生关闭完成才结算 confirmed", async () => {
     const renderer = render(<Owned name="terminal" />);
     expect(byTestID(renderer.container, "terminal-body")).toBeUndefined();

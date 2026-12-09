@@ -5,13 +5,27 @@
 //    verifies four-scope states and blast radii match strictly, and after recovery waits for fresh snapshot, takes control implicitly, and delivers real probe input (same PID, no replay);
 // 3. Revokes device authorization on the computer (`sigo devices revoke`):
 //    verifies `/api/environment/stream` disconnects immediately, connect probe returns `device_revoked`, and subsequent protected directory reads are rejected.
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import {
-  applyEnvironmentStreamEvent,
+  AccessRefused,
+  EnvironmentError,
+  expectOk,
+  joinEnvironment,
+  proveDevice as proveDirectoryDevice,
+  type EnvironmentReply,
+} from "../../contexts/access/src/client.ts";
+import {
+  createEnvironmentProjectionStore,
+  type EnvironmentProjectionStoreState,
+  type ProjectionFailure,
+} from "../../contexts/environment/src/client.ts";
+import {
   ENVIRONMENT_STREAM_PATH,
   normalizeMachineTargetState,
   readEnvironmentStreamEvents,
@@ -25,8 +39,6 @@ import {
   createDevice,
   environmentFetch,
   environmentRequest,
-  proveDevice,
-  proveGrant,
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
@@ -40,18 +52,14 @@ function countOccurrences(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
-async function* decodeBody(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+async function* replyChunks(body: ReadableStream<Uint8Array> | null): AsyncGenerator<Uint8Array> {
+  if (!body) return;
   const reader = body.getReader();
-  const decoder = new TextDecoder();
   try {
     while (true) {
       const { value, done } = await reader.read();
-      if (done) {
-        const tail = decoder.decode();
-        if (tail) yield tail;
-        return;
-      }
-      yield decoder.decode(value, { stream: true });
+      if (done) return;
+      yield value;
     }
   } finally {
     await reader.cancel().catch(() => undefined);
@@ -67,13 +75,7 @@ interface RelayProjectionClient {
    * device must read it here instead of keeping the session it started with.
    */
   session(): string | null;
-  readonly getState: () => {
-    phase: "loading" | "ready" | "refused";
-    transport: "connected" | "reconnecting" | "unauthorized";
-    refusal: string | undefined;
-    projection: EnvironmentProjectionState | undefined;
-    recoveries: number;
-  };
+  readonly getState: () => EnvironmentProjectionStoreState;
   start(): void;
   suspend(): void;
   dispose(): void;
@@ -87,7 +89,7 @@ interface RelayProjectionOptions {
   beforeProbe?: () => Promise<void>;
 }
 
-/** Simulate mobile client consuming `/api/environment/stream` over Relay E2E tunnel (matching mobile store protocol). */
+/** Run the shared projection engine with Mobile retention and access probing over the encrypted Relay transport. */
 function startMobileRelayProjection(
   linked: LinkedEnvironment,
   device: TestDevice,
@@ -97,176 +99,108 @@ function startMobileRelayProjection(
   const { target } = linked;
   let session: string | null = initialSession;
   const paths: string[] = [];
-  let controller: AbortController | undefined;
-  let state: {
-    phase: "loading" | "ready" | "refused";
-    transport: "connected" | "reconnecting" | "unauthorized";
-    refusal: string | undefined;
-    projection: EnvironmentProjectionState | undefined;
-    recoveries: number;
-  } = {
-    phase: "loading",
-    transport: "reconnecting",
-    refusal: undefined,
-    projection: undefined,
-    recoveries: 0,
-  };
+  let release: (() => void) | undefined;
 
-  async function postWithProof(
+  async function send(
     path: string,
-    purpose: string,
     body: object,
     signal: AbortSignal,
-  ): Promise<Response> {
-    const proof = await proveDevice(target, device, purpose, session);
+    leased: string | null,
+  ): Promise<EnvironmentReply> {
     paths.push(path);
-    const { response, session: nextSession } = await environmentFetch(
-      target,
-      path,
-      JSON.stringify({ ...body, ...proof }),
-      session,
+    const result = await environmentFetch(target, path, JSON.stringify(body), leased, signal);
+    if (result.session !== undefined) session = result.session;
+    return {
+      status: result.response.status,
+      chunks: () => replyChunks(result.response.body),
+      discard: async () => {
+        await result.response.body?.cancel();
+      },
+    };
+  }
+
+  async function join(signal: AbortSignal): Promise<void> {
+    await joinEnvironment(
+      (path, body, reading) => send(path, body, reading, session),
+      device,
       signal,
-    );
-    if (nextSession !== undefined) session = nextSession;
-    return response;
-  }
-
-  async function probeRevocation(): Promise<string | undefined> {
-    await options.beforeProbe?.();
-    try {
-      const proof = await proveDevice(target, device, "connect", session);
-      const reply = await environmentRequest(target, "/api/connect", proof, session);
-      if (reply.status === 200) {
-        if (reply.session !== undefined) session = reply.session;
-        return undefined;
-      }
-      const err = (reply.body as { error?: string } | undefined)?.error;
-      if (err === "untrusted_device") {
-        // Matches mobile joinEnvironment: when a revoked device attempts to exchange a grant, the environment returns 403 device_revoked.
-        const grantRes = await linked.site.service.fetch(
-          `/v1/account/environments/${target.environmentId}/grant`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${linked.owner.sessionToken}`,
-              "Content-Type": "application/json",
+      {
+        sha256: async (value) => createHash("sha256").update(value).digest(),
+        issueGrant: async (key, requestSignal) => {
+          requestSignal.throwIfAborted();
+          const response = await linked.site.service.fetch(
+            `/v1/account/environments/${target.environmentId}/grant`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${linked.owner.sessionToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ key }),
             },
-            body: JSON.stringify({ key: device.key }),
-          },
-        );
-        if (grantRes.status === 200) {
-          const { grant } = (await grantRes.json()) as { grant: string };
-          const grantProof = await proveGrant(target, device);
-          const grantReply = await environmentRequest(target, "/api/grant", {
-            ...grantProof,
-            grant,
-          });
-          const grantErr = (grantReply.body as { error?: string } | undefined)?.error;
-          if (grantErr) return grantErr;
-        }
-        return err;
-      }
-      if (err === "device_revoked") return "device_revoked";
-      if (reply.status === 401 || reply.status === 403) return err ?? "grant_rejected";
-      return undefined;
-    } catch {
-      return undefined;
-    }
+          );
+          requestSignal.throwIfAborted();
+          if (!response.ok) throw new Error(`Grant request failed: ${response.status}`);
+          return z.object({ grant: z.string() }).parse(await response.json()).grant;
+        },
+        refusesGrant: () => false,
+      },
+    );
   }
 
-  function markRefused(refusal: string): void {
-    state = {
-      phase: "refused",
-      transport: "unauthorized",
-      refusal,
-      projection: undefined,
-      recoveries: state.recoveries,
-    };
-  }
-
-  function markReconnecting(): void {
-    state = {
-      phase: state.phase,
-      transport: "reconnecting",
-      refusal: state.refusal,
-      projection: state.projection,
-      recoveries: state.recoveries,
-    };
-  }
-
-  async function loop(signal: AbortSignal): Promise<void> {
-    while (!signal.aborted) {
-      let resync = false;
-      try {
-        const response = await postWithProof(ENVIRONMENT_STREAM_PATH, "directory", {}, signal);
-        if (response.status === 401 || response.status === 403) {
-          markRefused("device_revoked");
-          return;
+  // The restart test deliberately holds the probe across the Companion process restart.
+  const store = createEnvironmentProjectionStore({
+    retention: { preserveSnapshot: true },
+    ...(options.beforeProbe && { probeTimeoutMs: 25_000 }),
+    transport: {
+      via: "relay",
+      async open(signal) {
+        const leased = session;
+        const post = (path: string, body: object, reading: AbortSignal) =>
+          send(path, body, reading, leased);
+        const proof = await proveDirectoryDevice(post, device, "directory", signal);
+        const reply = await expectOk(await post(ENVIRONMENT_STREAM_PATH, proof, signal));
+        async function* decode(): AsyncGenerator<string> {
+          const decoder = new TextDecoder();
+          for await (const bytes of reply.chunks()) yield decoder.decode(bytes, { stream: true });
+          yield decoder.decode();
         }
-        if (response.status !== 200 || !response.body) {
-          throw new Error(`stream status ${response.status}`);
-        }
-        for await (const event of readEnvironmentStreamEvents(decodeBody(response.body))) {
-          if (signal.aborted) return;
-          const applied = applyEnvironmentStreamEvent(state.projection, event);
-          if (applied.resyncRequired) {
-            resync = true;
-            break;
-          }
-          if (!applied.state) continue;
-          const recovered =
-            state.projection !== undefined &&
-            (state.transport !== "connected" || state.projection.localCore.state !== "connected") &&
-            applied.state.localCore.state === "connected";
-          state = {
-            phase: "ready",
-            transport: "connected",
-            refusal: undefined,
-            projection: applied.state,
-            recoveries: recovered ? state.recoveries + 1 : state.recoveries,
+        return readEnvironmentStreamEvents(decode());
+      },
+      classify(error): ProjectionFailure {
+        if (error instanceof AccessRefused) return { kind: "refused", reason: error.reason };
+        if (error instanceof EnvironmentError && error.status === 401) {
+          return {
+            kind: "unauthorized",
+            renew: async (signal) => {
+              await join(signal);
+              return { kind: "joined" };
+            },
           };
         }
-        if (signal.aborted) return;
-        if (resync) continue;
-
-        const refusal = await probeRevocation();
-        if (signal.aborted) return;
-        if (refusal) {
-          markRefused(refusal);
-          return;
-        }
-        markReconnecting();
-      } catch {
-        if (signal.aborted) return;
-        const refusal = await probeRevocation();
-        if (signal.aborted) return;
-        if (refusal) {
-          markRefused(refusal);
-          return;
-        }
-        markReconnecting();
-      }
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-  }
-
+        if (error instanceof EnvironmentError && error.status === 403)
+          return { kind: "unauthorized" };
+        return { kind: "transport" };
+      },
+      async probeAccess(signal) {
+        await options.beforeProbe?.();
+        signal.throwIfAborted();
+        await join(signal);
+      },
+    },
+  });
   return {
     paths,
     session: () => session,
-    getState: () => state,
+    getState: store.getSnapshot,
     start() {
-      if (controller || state.phase === "refused") return;
-      controller = new AbortController();
-      void loop(controller.signal);
+      release ??= store.retain();
     },
     suspend() {
-      controller?.abort();
-      controller = undefined;
+      release?.();
+      release = undefined;
     },
-    dispose() {
-      controller?.abort();
-      controller = undefined;
-    },
+    dispose: () => store.dispose(),
   };
 }
 
@@ -348,6 +282,10 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let linked: LinkedEnvironment | undefined;
   let client: RelayProjectionClient | undefined;
+  let peerCore: Awaited<ReturnType<typeof startCore>> | undefined;
+  let peer: LinkedEnvironment | undefined;
+  let peerClient: RelayProjectionClient | undefined;
+  let peerObservation: Awaited<ReturnType<typeof openRelayTerminalToFirstFrame>> | undefined;
 
   try {
     core = await startCore(join(root, "core"), "mobile-probe", join(root, "core.sock"));
@@ -359,8 +297,8 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     client.start();
 
     // 1. Initial snapshot lands with zero steady-state /api/terminals polling.
-    await expect.poll(() => client?.getState().phase, { timeout: 15_000 }).toBe("ready");
-    expect(client.getState().transport).toBe("connected");
+    await expect.poll(() => client?.getState().status, { timeout: 15_000 }).toBe("ready");
+    expect(client.getState().transportScope).toBe("connected");
     expect(client.getState().projection?.localCore.state).toBe("connected");
     const localCore = client.getState().projection?.directory.cores.find((c) => !c.machine);
     expect(localCore).toBeDefined();
@@ -391,7 +329,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
 
     // 3. Background/foreground transition: suspending stops the stream while keeping snapshot; resuming reconciles newly added background terminals.
     client.suspend();
-    expect(client.getState().phase).toBe("ready");
+    expect(client.getState().status).toBe("ready");
     const afterBg = await coreRpc(core.socketPath, "terminal.run", {
       argv: ["/bin/sh", "-c", "sleep 60"],
       name: "mobile-bg-term",
@@ -410,7 +348,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
         { timeout: 10_000 },
       )
       .toBe(true);
-    expect(client.getState().transport).toBe("connected");
+    expect(client.getState().transportScope).toBe("connected");
 
     // 4. Inject environment transport interruption (Companion restart): retains directory and reconnects automatically.
     const recoveriesBefore = client.getState().recoveries;
@@ -418,7 +356,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     await expect
       .poll(() => client?.getState().recoveries ?? 0, { timeout: 20_000 })
       .toBeGreaterThan(recoveriesBefore);
-    expect(client.getState().transport).toBe("connected");
+    expect(client.getState().transportScope).toBe("connected");
     expect(client.getState().projection?.localCore.state).toBe("connected");
 
     // 5. Inject single-pane stream drop: environment and local core remain healthy; after reconnect, wait for new-epoch first frame, take control implicitly, and deliver probe input.
@@ -442,7 +380,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
 
     // Simulate single-pane stream drop: environment stream and local core stay connected.
     firstObs.abort();
-    expect(client.getState().transport).toBe("connected");
+    expect(client.getState().transportScope).toBe("connected");
     expect(client.getState().projection?.localCore.state).toBe("connected");
 
     // Single-pane recovery: reconnect with a new streamId, wait for first frame, take control again, and deliver input (same PID, no replay).
@@ -463,6 +401,36 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     expect(countOccurrences(probeAfter.keys, hex("RECOVERED\r"))).toBe(1);
     secondObs.abort();
 
+    // Keep a second Computer on the same account admitted through the same Relay.
+    mkdirSync(join(root, "peer"));
+    peerCore = await startCore(join(root, "peer", "core"), "peer-probe", join(root, "peer.sock"));
+    peer = await startLinkedEnvironment({
+      browser,
+      root: join(root, "peer"),
+      coreSocket: peerCore.socketPath,
+      account: { site: linked.site, owner: linked.owner },
+    });
+    const peerSession = await peer.trust(device, { name: "Mobile SIGO-263 peer", kind: "phone" });
+    peerClient = startMobileRelayProjection(peer, device, peerSession);
+    peerClient.start();
+    await expect.poll(() => peerClient?.getState().status, { timeout: 15_000 }).toBe("ready");
+    const peerDirectory = peerClient.getState().projection?.directory;
+    const peerLocalCore = peerDirectory?.cores.find(({ machine }) => !machine);
+    const peerTerminal = peerLocalCore?.terminals.find(({ name }) => name === "peer-probe");
+    if (!peerLocalCore || !peerTerminal) throw new Error("Missing peer probe.");
+    peerObservation = await openRelayTerminalToFirstFrame(
+      peer.target,
+      device,
+      peerClient.session(),
+      {
+        environmentId: peer.target.environmentId,
+        coreId: peerLocalCore.coreId,
+        address: peerTerminal.address,
+      },
+    );
+    const peerPaths = peerClient.paths.filter((path) => path === ENVIRONMENT_STREAM_PATH).length;
+    const peerPid = (await peerCore.probe()).pid;
+
     // 6. Revoke device authorization: server drops stream, client stops subscribing and clears protected directory, subsequent reads return 401/403.
     const listed = runDevices(linked.env);
     expect(listed.code, listed.output).toBe(0);
@@ -471,9 +439,9 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     const revoked = runDevices(linked.env, "revoke", match![1]!);
     expect(revoked.code, revoked.output).toBe(0);
 
-    await expect.poll(() => client?.getState().phase, { timeout: 15_000 }).toBe("refused");
+    await expect.poll(() => client?.getState().status, { timeout: 15_000 }).toBe("refused");
     expect(client.getState().refusal).toBe("device_revoked");
-    expect(client.getState().transport).toBe("unauthorized");
+    expect(client.getState().transportScope).toBe("unauthorized");
     expect(client.getState().projection).toBeUndefined();
 
     // Verify no reconnect attempts happen after revocation and protected directory remains inaccessible.
@@ -500,6 +468,14 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     );
     expect(deniedStream.status).toBe(401);
 
+    expect(peerClient.getState().projection?.directory).toBe(peerDirectory);
+    expect(peerClient.paths.filter((path) => path === ENVIRONMENT_STREAM_PATH)).toHaveLength(
+      peerPaths,
+    );
+    await takeAndSendThroughRelay(peerObservation, "PEER-KEPT\r");
+    await expect.poll(async () => (await peerCore?.probe())?.keys).toContain(hex("PEER-KEPT\r"));
+    expect((await peerCore.probe()).pid).toBe(peerPid);
+
     const deniedList = await environmentRequest(
       linked.target,
       "/api/terminals",
@@ -509,7 +485,11 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     expect(deniedList.status).toBe(401);
   } finally {
     await cleanUp(
+      () => peerObservation?.abort(),
+      () => peerClient?.dispose(),
       () => client?.dispose(),
+      () => peer?.dispose(),
+      () => peerCore?.stop(),
       () => linked?.dispose(),
       () => core?.stop(),
       () => rmSync(root, { recursive: true, force: true }),
@@ -539,7 +519,7 @@ test("Companion restart: the reconnect probe rotates the AccessSession, and term
     const probeHeld = new Promise<void>((resolve) => (releaseProbe = resolve));
     client = startMobileRelayProjection(linked, device, session, { beforeProbe: () => probeHeld });
     client.start();
-    await expect.poll(() => client?.getState().phase, { timeout: 15_000 }).toBe("ready");
+    await expect.poll(() => client?.getState().status, { timeout: 15_000 }).toBe("ready");
     const localCore = client.getState().projection?.directory.cores.find((c) => !c.machine);
     const probeTerminal = localCore?.terminals.find((t) => t.name === "rotate-probe");
     expect(probeTerminal).toBeDefined();
@@ -625,7 +605,7 @@ test("中继受信手机会话：机器目标掉线与身份失配只隔离该�
       .toBe("unreachable");
 
     // Local core and beta stay connected, unaffected by alpha.
-    expect(client.getState().transport).toBe("connected");
+    expect(client.getState().transportScope).toBe("connected");
     expect(client.getState().projection?.localCore.state).toBe("connected");
     expect(findMachine(client.getState().projection, "machine-b")?.state).toBe("connected");
 

@@ -1,7 +1,8 @@
 import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
 import type { LayoutNode } from "@sigo/layout/contract";
+import { createTestQueryClient } from "@sigo/state/testing";
 import type { TerminalRenderer, TerminalRendererSurface } from "@sigo/terminal-renderer/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -20,6 +21,7 @@ import {
 } from "../environment/environment-projection.ts";
 import { CanvasStage } from "./canvas-stage.ts";
 import { resolveWorkbench, WorkbenchContext } from "./workbench-context.ts";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 import { PaneActions, WorkspaceTabPanel } from "./workspace-tab-panel.tsx";
 
 function createMockRenderer(): TerminalRenderer {
@@ -230,7 +232,7 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
       );
     }
 
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const rootRoute = createRootRoute({
       component: () => (
         <QueryClientProvider client={queryClient}>
@@ -245,7 +247,12 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
       history: createMemoryHistory({ initialEntries: ["/"] }),
     });
     await router.load();
-    render(<RouterProvider router={router} />);
+    const stores = createWorkbenchStores();
+    render(
+      <WorkbenchStoresProvider stores={stores}>
+        <RouterProvider router={router} />
+      </WorkbenchStoresProvider>,
+    );
 
     await waitFor(() => expect(streams).toHaveLength(1));
     streams[0]!.push({
@@ -365,7 +372,7 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
     stage.dispose();
   });
 
-  test("registers zero 30s timers for online panes and refreshes relative time when a Machine target is offline", async () => {
+  test("registers zero second timers for online panes and refreshes relative time when a Machine target is offline", async () => {
     vi.useFakeTimers();
     const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
     const baseNow = 10_000_000;
@@ -447,7 +454,7 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
       );
     }
 
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const rootRoute = createRootRoute({
       component: () => (
         <QueryClientProvider client={queryClient}>
@@ -464,12 +471,16 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
     await act(async () => {
       await router.load();
     });
-    render(<RouterProvider router={router} />);
+    const stores = createWorkbenchStores();
+    render(
+      <WorkbenchStoresProvider stores={stores}>
+        <RouterProvider router={router} />
+      </WorkbenchStoresProvider>,
+    );
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.waitFor(() => expect(pushStream).toBeDefined());
     });
-    expect(pushStream).toBeDefined();
     await act(async () => {
       pushStream?.({
         kind: "snapshot",
@@ -506,21 +517,21 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
 
-    // Online live pane registers 0 periodic 30s interval timers.
+    // Online live pane registers 0 periodic one-second interval timers.
     expect(
       document.querySelector('[data-layout-pane="pane-m1"] [data-slot="pane-title"]'),
     ).toHaveTextContent("remote-shell");
-    expect(setIntervalSpy.mock.calls.filter(([, ms]) => ms === 30_000)).toHaveLength(0);
+    expect(setIntervalSpy.mock.calls.filter(([, ms]) => ms === 1_000)).toHaveLength(0);
 
-    // Machine target goes offline (1 min elapsed): status bar renders immediately and starts 1 shared 30s timer.
+    // Machine target goes offline (1 min elapsed): status bar renders immediately and starts 1 shared one-second timer.
     act(() => {
       setOffline?.(true);
     });
-    expect(setIntervalSpy.mock.calls.filter(([, ms]) => ms === 30_000)).toHaveLength(1);
+    expect(setIntervalSpy.mock.calls.filter(([, ms]) => ms === 1_000)).toHaveLength(1);
     const lostBar = document.querySelector('[data-slot="pane-lost-bar"]');
     expect(lostBar).toHaveTextContent("1 min");
 
-    // Advance 60s (two 30s ticks): offline duration refreshes to 2 min.
+    // Advance 60s: offline duration refreshes to 2 min.
     act(() => {
       vi.advanceTimersByTime(60_000);
     });

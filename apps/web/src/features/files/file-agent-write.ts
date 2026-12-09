@@ -1,7 +1,9 @@
 import { computeJustWrittenLineRanges, type LineRange } from "@sigo/code-view";
 import type { FilesTreeModel } from "@sigo/files/client";
 import { formatAgentWritingStatus, type FilesAgentWrite } from "@sigo/files/contract";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { createStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
+import { useEffect, useState } from "react";
 
 import type { FileReadViewState } from "./file-read-query.ts";
 import type { FileStatusStrip } from "./file-view-shared.tsx";
@@ -191,6 +193,7 @@ export function buildAgentWriteStatusStrip(
 }
 
 export interface LiveFileWriteController {
+  readonly store: ReturnType<typeof createStore<LiveFileWriteState>>;
   getSnapshot(): LiveFileWriteState;
   subscribe(listener: () => void): () => void;
   update(input: LiveFileWriteReconcileInput): void;
@@ -199,29 +202,18 @@ export interface LiveFileWriteController {
 export function createLiveFileWriteController(
   now: () => number = () => Date.now(),
 ): LiveFileWriteController {
-  let state = createLiveFileWriteState();
-  const listeners = new Set<() => void>();
+  const store = createStore(() => createLiveFileWriteState());
 
   return {
-    getSnapshot(): LiveFileWriteState {
-      return state;
-    },
-    subscribe(listener): () => void {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    store,
+    getSnapshot: store.getState,
+    subscribe: store.subscribe,
     update(input): void {
-      const next = reconcileLiveFileWriteState(state, {
+      const next = reconcileLiveFileWriteState(store.getState(), {
         ...input,
         nowMs: input.nowMs ?? now(),
       });
-      if (next === state) return;
-      state = next;
-      for (const listener of Array.from(listeners)) {
-        listener();
-      }
+      store.setState(next, true);
     },
   };
 }
@@ -252,11 +244,7 @@ export function useLiveFileAgentWrite(
 ): LiveFileAgentWriteProjection {
   const { model, environmentId, rootHandle, path, readState, fallbackAgentWrite } = options;
   const [controller] = useState<LiveFileWriteController>(() => createLiveFileWriteController());
-  const state = useSyncExternalStore(
-    (listener) => controller.subscribe(listener),
-    () => controller.getSnapshot(),
-    () => controller.getSnapshot(),
-  );
+  const state = useStore(controller.store, (current) => current);
 
   const fileKey = `${environmentId}\0${rootHandle}\0${path}`;
   const gone = readState.status === "gone";

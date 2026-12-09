@@ -76,6 +76,9 @@ export type LocalApprovalMatch = { request: PendingApproval } | "not_found" | "a
 /** Result of looking up a device locally (as the owner holding the state directory) by device ID prefix. */
 export type LocalDeviceMatch = { device: StoredDevice } | "not_found" | "ambiguous";
 
+/** An active connection ended because its device trust was removed. */
+export class DeviceTrustRevoked extends Error {}
+
 export class Access {
   readonly #store: AccessStore;
   readonly #challenges = new Challenges(isSessionPurpose);
@@ -423,8 +426,12 @@ export class Access {
 
   /** Store changed (possibly by another process): abort any connection whose session is gone. */
   #recheck() {
-    for (const [connection, active] of this.#activeConnections)
-      if (this.#store.sessionDevice(active.session) !== active.deviceId) connection.abort();
+    for (const [connection, active] of this.#activeConnections) {
+      if (this.#store.sessionDevice(active.session) === active.deviceId) continue;
+      connection.abort(
+        this.#store.isDeviceRevoked(active.deviceId) ? new DeviceTrustRevoked() : undefined,
+      );
+    }
   }
 
   disconnect(session: string): void {
@@ -443,7 +450,7 @@ export class Access {
   #revoke(deviceId: string): boolean {
     const removed = this.#store.revokeDevice(deviceId);
     for (const [connection, active] of this.#activeConnections) {
-      if (active.deviceId === deviceId) connection.abort();
+      if (active.deviceId === deviceId) connection.abort(new DeviceTrustRevoked());
     }
     if (removed) this.#options?.onDeviceRevoked?.(deviceId);
     return removed;

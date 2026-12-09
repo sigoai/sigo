@@ -1,9 +1,12 @@
 import {
   accessSessionKeeper,
+  memorySessionStore,
+  type AccessSessionStore,
   type AccessSessionKeeper,
   type AccessSessionLease,
 } from "@sigo/access/client";
 import type { DeviceProof } from "@sigo/access/contract";
+import { remoteEnvironmentKey } from "@sigo/state";
 import {
   FINISHED_TERMINAL_SCREEN_PATH,
   finishedTerminalScreenSchema,
@@ -12,10 +15,24 @@ import {
 } from "@sigo/terminals/contract";
 import ky, { HTTPError, type KyInstance } from "ky";
 
+import {
+  authorizeWebEnvironment,
+  canUseWebLease,
+  clearWebEnvironment,
+  getWebAccessLease,
+  webAccess,
+  type WebAccessLease,
+} from "../security/access-scopes.ts";
 import { getOrCreateDeviceKey, loadDeviceKey } from "./device-key.ts";
 import { proveDevice } from "./device-proof.ts";
 import type { RelayFetchSession } from "./relay-api.ts";
-import { joinRemoteEnvironment, type WaitingApproval } from "./remote-access.ts";
+import {
+  clearWaitingApproval,
+  joinRemoteEnvironment,
+  remoteRefusal,
+  RemoteAccessRefused,
+  type WaitingApproval,
+} from "./remote-access.ts";
 import {
   relaySessionStore,
   remoteConnection,
@@ -62,6 +79,7 @@ export interface EnvironmentClient {
   readonly session: RelaySession | undefined;
   /** Scope of the device key in IndexedDB: different Services and Environments see different device public keys. */
   readonly keyScope: string;
+  readonly access?: WebAccessLease | undefined;
 }
 
 /** Browser fetch via Relay: opens an end-to-end encrypted tunnel for each `/api/*` request (lazy-loads relay-api). */
@@ -79,10 +97,16 @@ function relayFetch(
 /** Target identity: the same Environment on the same Service shares one client and session. */
 export function environmentKey(target: EnvironmentTarget): string {
   if (target.via === "local") return `local:${target.environmentId}`;
-  return `browser:${target.service.origin}:${target.environmentId}`;
+  return remoteEnvironmentKey({
+    origin: target.service.origin,
+    environmentId: target.environmentId,
+  });
 }
 
-function createClient(target: EnvironmentTarget): EnvironmentClient {
+function createClient(
+  target: EnvironmentTarget,
+  verification?: { readonly signal: AbortSignal; readonly store: AccessSessionStore },
+): EnvironmentClient {
   // Local: same-origin `/api` (browser attaches cookies automatically; desktop forwards via workbench protocol); no device key needed.
   if (target.via === "local")
     return {
@@ -92,22 +116,78 @@ function createClient(target: EnvironmentTarget): EnvironmentClient {
       session: undefined,
       keyScope: "local",
     };
-  const connection = remoteConnection(target, target.account);
+  const access = verification
+    ? undefined
+    : getWebAccessLease({
+        origin: target.service.origin,
+        environmentId: target.environmentId,
+      });
+  const lifetime = verification?.signal ?? access?.signal;
+  if (!lifetime) throw new Error("Missing remote access scope.");
+  const connection = remoteConnection(target, target.account, lifetime);
   const keyScope = `device:${target.service.origin}:${target.environmentId}`;
   const keeper = accessSessionKeeper<WaitingApproval | undefined>({
-    store: relaySessionStore(target),
-    join: async (signal) =>
-      joinRemoteEnvironment(client, await getOrCreateDeviceKey(keyScope), signal),
+    store: verification?.store ?? relaySessionStore(target),
+    join: async (signal) => {
+      const active = AbortSignal.any([signal, lifetime]);
+      active.throwIfAborted();
+      return joinRemoteEnvironment(client, await getOrCreateDeviceKey(keyScope), active);
+    },
   });
-  const api = (read: () => string | null) =>
-    ky.create({ retry: 0, fetch: relayFetch(target, connection, { read, accept: keeper.accept }) });
+  const api = (read: () => string | null) => {
+    const fetchRelay = relayFetch(target, connection, {
+      read,
+      accept(session) {
+        if (!lifetime.aborted && (!access || canUseWebLease(access))) keeper.accept(session);
+      },
+    });
+    return ky.create({
+      retry: 0,
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        const signal = AbortSignal.any([request.signal, lifetime]);
+        const assertActive = () => {
+          signal.throwIfAborted();
+          if (access && !canUseWebLease(access))
+            throw new DOMException("Access scope is closed.", "AbortError");
+        };
+        assertActive();
+        const response = await fetchRelay(request, { signal });
+        if (access && response.status === 403) {
+          const body: unknown = await response
+            .clone()
+            .json()
+            .catch(() => undefined);
+          assertActive();
+          if (
+            body &&
+            typeof body === "object" &&
+            "error" in body &&
+            (body.error === "device_revoked" || body.error === "access_revoked")
+          ) {
+            const refusal = new RemoteAccessRefused("device_revoked");
+            void clearWebEnvironment(access, refusal);
+            throw refusal;
+          }
+        }
+        assertActive();
+        return response;
+      },
+    });
+  };
   const client: EnvironmentClient = {
     target,
     api: api(keeper.current),
     connection,
     session: { keeper, api: ({ session }) => api(() => session) },
     keyScope,
+    access,
   };
+  if (access && !access.signal.aborted)
+    webAccess.track(access, () => {
+      keeper.accept(null);
+      clearWaitingApproval(target);
+    });
   return client;
 }
 
@@ -117,11 +197,33 @@ const clients = new Map<string, EnvironmentClient>();
 export function environmentClient(target: EnvironmentTarget): EnvironmentClient {
   const key = environmentKey(target);
   let client = clients.get(key);
-  if (!client) {
+  if (!client || (client.access?.signal.aborted && !webAccess.isClosed(client.access.scope))) {
     client = createClient(target);
     clients.set(key, client);
   }
   return client;
+}
+
+/** A direct, user-initiated reconnect verifies trust before replacing a fenced connection. */
+export async function reconnectRemoteEnvironment(
+  client: EnvironmentClient,
+): Promise<EnvironmentClient> {
+  if (client.target.via !== "relay" || !client.access?.signal.aborted) {
+    await joinSession(client);
+    return client;
+  }
+  const { scope } = client.access;
+  const serviceAccess = getWebAccessLease({ origin: scope.origin, environmentId: "" });
+  if (!canUseWebLease(serviceAccess)) throw new Error("Account session required.");
+  const store = memorySessionStore();
+  const verification = createClient(client.target, { signal: serviceAccess.signal, store });
+  if (await joinSession(verification)) throw new Error("Computer approval required.");
+  serviceAccess.signal.throwIfAborted();
+  await authorizeWebEnvironment(scope);
+  serviceAccess.signal.throwIfAborted();
+  const next = environmentClient(client.target);
+  next.session?.keeper.accept(store.read());
+  return next;
 }
 
 /** Workbench context required to resolve clients for other computers (satisfied by `Workbench`). */
@@ -182,7 +284,14 @@ export async function joinSession(
   stale?: EnvironmentLease,
 ): Promise<WaitingApproval | undefined> {
   if (!client.session) throw new Error("Missing remote environment connection.");
-  return client.session.keeper.join(signal, stale?.session);
+  const active = client.access ? AbortSignal.any([signal, client.access.signal]) : signal;
+  active.throwIfAborted();
+  try {
+    return await client.session.keeper.join(active, stale?.session);
+  } catch (error) {
+    if (client.access && remoteRefusal(error)) void clearWebEnvironment(client.access, error);
+    throw error;
+  }
 }
 
 function isUnauthorized(error: unknown) {

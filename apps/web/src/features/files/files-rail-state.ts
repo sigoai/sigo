@@ -1,37 +1,14 @@
-import { useState } from "react";
+import { useStore } from "@sigo/state/react";
 
-// Persists Files rail open/closed state per device in localStorage, mirroring `useSidebarCollapsed`.
+import { rememberFilesRailOpen } from "../workbench/chrome-preferences.ts";
+import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 
-const FILES_RAIL_OPEN_KEY = "sigo:files-rail-open";
-
-function readStoredOpen(): boolean {
-  try {
-    return localStorage.getItem(FILES_RAIL_OPEN_KEY) === "true";
-  } catch {
-    // Storage disabled: default to closed for this session.
-    return false;
+export function useFilesRailOpen() {
+  const { chromeStore } = useWorkbenchStores();
+  const open = useStore(chromeStore, ({ filesOpen }) => filesOpen);
+  function setOpen(next: boolean) {
+    chromeStore.setState({ filesOpen: next });
+    rememberFilesRailOpen(next);
   }
-}
-
-export function useFilesRailOpen(): {
-  readonly open: boolean;
-  readonly toggle: () => void;
-  readonly setOpen: (next: boolean) => void;
-} {
-  const [open, setOpenState] = useState(readStoredOpen);
-
-  function setOpen(next: boolean): void {
-    setOpenState(next);
-    try {
-      localStorage.setItem(FILES_RAIL_OPEN_KEY, String(next));
-    } catch {
-      // Persistence failure should not block toggling the rail in memory.
-    }
-  }
-
-  function toggle(): void {
-    setOpen(!open);
-  }
-
-  return { open, toggle, setOpen };
+  return { open, setOpen, toggle: () => setOpen(!chromeStore.getState().filesOpen) };
 }

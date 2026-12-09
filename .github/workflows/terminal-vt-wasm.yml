@@ -19,6 +19,7 @@ on:
       - "patches/ghostty-wasm-kitty-graphics.patch"
       - "patches/ghostty-wasm-output-cwd.patch"
       - ".github/workflows/terminal-vt-wasm.yml"
+      - ".github/actions/setup-terminal-vt/action.yml"
   push:
     branches: [main]
     paths:
@@ -30,6 +31,7 @@ on:
       - "patches/ghostty-wasm-kitty-graphics.patch"
       - "patches/ghostty-wasm-output-cwd.patch"
       - ".github/workflows/terminal-vt-wasm.yml"
+      - ".github/actions/setup-terminal-vt/action.yml"
 permissions:
   contents: read
 jobs:
@@ -47,9 +49,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.16.0
+      - uses: ./.github/actions/setup-terminal-vt
       - run: pnpm install --frozen-lockfile --filter @sigo/terminal-vt...
       - name: Build wasm, verify sha256, and stage release asset
         working-directory: packages/terminal-vt

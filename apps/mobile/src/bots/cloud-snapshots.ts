@@ -8,11 +8,9 @@ import {
   type BotReadSnapshotPlaintext,
 } from "@sigo/bots/contract";
 import {
-  createCloudEnvironment,
   fetchBotPresenceSnapshot,
   fetchBotReadArchivePage,
   fetchBotReadSnapshot,
-  fetchCloudUsage,
   type CloudClientOptions,
 } from "@sigo/cloud-environments/client";
 import {
@@ -20,85 +18,40 @@ import {
   botPresenceSnapshotAad,
   botReadSnapshotAad,
   decryptE2eJson,
-  type CloudEnvironmentStatus,
-  type CloudUsageSummary,
 } from "@sigo/cloud-environments/contract";
-import { getRandomBytes } from "expo-crypto";
-import { getItemAsync, setItemAsync } from "expo-secure-store";
 
 import { readBearer } from "../account/account-client.ts";
-
-// Per-environment E2E snapshot key stored in SecureStore (`sigo.snapshot-key.<environmentId>`).
-// Allows mobile to decrypt `BotPresenceSnapshot`, `EncryptedBotReadSnapshot`, and R2 cold-archive pages with ZERO container wakes.
-const SNAPSHOT_KEY_PREFIX = "sigo.snapshot-key.";
-
-export function mobileSnapshotStorageKey(environmentId: string): string {
-  return `${SNAPSHOT_KEY_PREFIX}${environmentId}`;
-}
-
-export async function cacheMobileSnapshotKey(
-  environmentId: string,
-  keyBase64Url: string,
-): Promise<void> {
-  try {
-    await setItemAsync(mobileSnapshotStorageKey(environmentId), keyBase64Url);
-  } catch {
-    // Non-fatal if SecureStore is unavailable in tests or background lock.
-  }
-}
-
-export async function readMobileSnapshotKey(environmentId: string): Promise<string | undefined> {
-  try {
-    return (await getItemAsync(mobileSnapshotStorageKey(environmentId))) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
+import {
+  loadMobileSnapshotKey,
+  mobileAccess,
+  saveMobileSnapshotKey,
+  type MobileAccessLease,
+} from "../security/access-scopes.ts";
 
 export async function syncMobileSnapshotKey(
-  environmentId: string,
+  lease: MobileAccessLease,
   transport: BotApiTransport,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
+  const active = signal ? AbortSignal.any([lease.signal, signal]) : lease.signal;
+  if (active.aborted) return undefined;
   try {
-    const res = await getBotSnapshotKey(transport, signal);
-    await cacheMobileSnapshotKey(environmentId, res.keyBase64Url);
-    return res.keyBase64Url;
+    const res = await getBotSnapshotKey(transport, active);
+    if (active.aborted) return undefined;
+    await saveMobileSnapshotKey(lease, res.keyBase64Url);
+    return active.aborted ? undefined : res.keyBase64Url;
   } catch {
-    return readMobileSnapshotKey(environmentId);
+    return active.aborted ? undefined : loadMobileSnapshotKey(lease).catch(() => undefined);
   }
 }
 
-async function mobileCloudOptions(service: URL): Promise<CloudClientOptions | undefined> {
+export async function mobileCloudOptions(service: URL): Promise<CloudClientOptions | undefined> {
   const bearerToken = await readBearer(service);
   if (!bearerToken) return undefined;
   return {
     serviceOrigin: service.origin,
     bearerToken,
   };
-}
-
-/** Fetch the signed-in account's monthly cloud quota & Cloud environment list. */
-export async function fetchMobileCloudUsage(service: URL): Promise<CloudUsageSummary | undefined> {
-  const options = await mobileCloudOptions(service);
-  if (!options) return undefined;
-  try {
-    return await fetchCloudUsage(options);
-  } catch {
-    return undefined;
-  }
-}
-
-/** Auto-provision a Cloud environment on first use from mobile (`POST /v1/cloud/environments`). */
-export async function provisionMobileCloudEnvironment(
-  service: URL,
-  name = "Cloud environment",
-): Promise<CloudEnvironmentStatus> {
-  const options = await mobileCloudOptions(service);
-  if (!options) throw new Error("Sign in to provision a cloud environment.");
-  const bytes = getRandomBytes(12);
-  const environmentId = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  return createCloudEnvironment(options, { environmentId, name });
 }
 
 export interface MobileDecryptedPresence {
@@ -112,12 +65,15 @@ export async function fetchMobileDecryptedPresence(
   service: URL,
   environmentId: string,
 ): Promise<MobileDecryptedPresence | null> {
+  const lease = mobileAccess.lease({ origin: service.origin, environmentId });
+  if (lease.signal.aborted) return null;
   const options = await mobileCloudOptions(service);
-  if (!options) return null;
+  if (!options || lease.signal.aborted) return null;
   try {
     const envelope = await fetchBotPresenceSnapshot(options, environmentId);
-    if (!envelope) return null;
-    const keyBase64Url = await readMobileSnapshotKey(environmentId);
+    if (!envelope || lease.signal.aborted) return null;
+    const keyBase64Url = await loadMobileSnapshotKey(lease).catch(() => undefined);
+    if (lease.signal.aborted) return null;
     if (!keyBase64Url) {
       return {
         queuedCount: envelope.queuedCount,
@@ -130,6 +86,7 @@ export async function fetchMobileDecryptedPresence(
       aad: botPresenceSnapshotAad(environmentId, envelope.snapshotSeq),
       ciphertext: envelope.ciphertext,
     });
+    if (lease.signal.aborted) return null;
     return {
       queuedCount: envelope.queuedCount,
       quotaExhausted: envelope.quotaExhausted,
@@ -146,18 +103,20 @@ export async function fetchMobileDecryptedReadSnapshot(
   environmentId: string,
   botId: string,
 ): Promise<BotReadSnapshotPlaintext | null> {
+  const lease = mobileAccess.lease({ origin: service.origin, environmentId });
+  if (lease.signal.aborted) return null;
   const options = await mobileCloudOptions(service);
-  if (!options) return null;
+  if (!options || lease.signal.aborted) return null;
   const envelope = await fetchBotReadSnapshot(options, environmentId, botId);
-  if (!envelope) return null;
-  const keyBase64Url = await readMobileSnapshotKey(environmentId);
+  if (!envelope || lease.signal.aborted) return null;
+  const keyBase64Url = await loadMobileSnapshotKey(lease).catch(() => undefined);
   if (!keyBase64Url) return null;
   const decrypted = await decryptE2eJson({
     keyBase64Url,
     aad: botReadSnapshotAad(environmentId, botId, envelope.snapshotSeq),
     ciphertext: envelope.ciphertext,
   });
-  return botReadSnapshotPlaintextSchema.parse(decrypted);
+  return lease.signal.aborted ? null : botReadSnapshotPlaintextSchema.parse(decrypted);
 }
 
 /** Fetch and decrypt a generational R2 cold-archive page with ZERO container wakes. */
@@ -167,16 +126,18 @@ export async function fetchMobileDecryptedArchivePage(
   botId: string,
   pageId: string,
 ): Promise<BotReadArchivePagePlaintext | null> {
+  const lease = mobileAccess.lease({ origin: service.origin, environmentId });
+  if (lease.signal.aborted) return null;
   const options = await mobileCloudOptions(service);
-  if (!options) return null;
+  if (!options || lease.signal.aborted) return null;
   const envelope = await fetchBotReadArchivePage(options, environmentId, botId, pageId);
-  if (!envelope) return null;
-  const keyBase64Url = await readMobileSnapshotKey(environmentId);
+  if (!envelope || lease.signal.aborted) return null;
+  const keyBase64Url = await loadMobileSnapshotKey(lease).catch(() => undefined);
   if (!keyBase64Url) return null;
   const decrypted = await decryptE2eJson({
     keyBase64Url,
     aad: botArchivePageAad(environmentId, botId, pageId),
     ciphertext: envelope.ciphertext,
   });
-  return botReadArchivePagePlaintextSchema.parse(decrypted);
+  return lease.signal.aborted ? null : botReadArchivePagePlaintextSchema.parse(decrypted);
 }

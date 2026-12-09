@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
+
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { readAppearance, startAppearance } from "./appearance.ts";
+import { readAppearance, saveAppearance, startAppearance } from "./appearance.ts";
 import { DesktopAppearance } from "./desktop-appearance.tsx";
 
 // DeskAppearance: theme, density, and done-collapsed state persist to localStorage and apply `.dark` and
@@ -36,8 +40,18 @@ afterEach(() => {
   stop?.();
   stop = undefined;
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   localStorage.clear();
 });
+
+function externalAppearance(value: string | null) {
+  const key = "sigo:appearance";
+  if (value === null) localStorage.removeItem(key);
+  else localStorage.setItem(key, value);
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: value }));
+  });
+}
 
 describe("DesktopAppearance", () => {
   beforeEach(() => {
@@ -90,7 +104,7 @@ describe("DesktopAppearance", () => {
   });
 
   test("存储里是坏值时按默认外观显示", () => {
-    localStorage.setItem("sigo:appearance", '{"theme":"neon","density":3}');
+    externalAppearance('{"theme":"neon","density":3}');
     expect(readAppearance()).toEqual({
       theme: "system",
       density: "comfortable",
@@ -98,7 +112,7 @@ describe("DesktopAppearance", () => {
       terminalFontSize: 14,
       terminalScheme: "theme",
     });
-    localStorage.setItem("sigo:appearance", "not json");
+    externalAppearance("not json");
     expect(readAppearance().theme).toBe("system");
   });
 });
@@ -147,8 +161,7 @@ describe("DesktopAppearance terminal section", () => {
   });
 
   test("终端三项是坏值时各自落回默认，其他项保留", () => {
-    localStorage.setItem(
-      "sigo:appearance",
+    externalAppearance(
       JSON.stringify({
         theme: "dark",
         terminalFont: "comic-sans",
@@ -163,10 +176,10 @@ describe("DesktopAppearance terminal section", () => {
       terminalScheme: "theme",
     });
     for (const size of [9, 21, 13.5, "13"]) {
-      localStorage.setItem("sigo:appearance", JSON.stringify({ terminalFontSize: size }));
+      externalAppearance(JSON.stringify({ terminalFontSize: size }));
       expect(readAppearance().terminalFontSize).toBe(14);
     }
-    localStorage.setItem("sigo:appearance", JSON.stringify({ terminalFontSize: 18 }));
+    externalAppearance(JSON.stringify({ terminalFontSize: 18 }));
     expect(readAppearance().terminalFontSize).toBe(18);
   });
 });
@@ -201,16 +214,48 @@ describe("startAppearance", () => {
     render(<DesktopAppearance />);
     expect(screen.getByRole("radio", { name: "Follow system" })).toBeChecked();
 
-    const value = JSON.stringify({ theme: "light", density: "compact" });
-    localStorage.setItem("sigo:appearance", value);
-    act(() => {
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: "sigo:appearance", newValue: value }),
-      );
-    });
+    externalAppearance(JSON.stringify({ theme: "light", density: "compact" }));
 
     expect(screen.getByRole("radio", { name: "Light" })).toBeChecked();
     expect(root.classList.contains("dark")).toBe(false);
     expect(root.dataset.density).toBe("compact");
   });
+});
+
+test("keeps the last appearance and painted DOM after a storage write fails", () => {
+  fakeSystemScheme("dark");
+  stop = startAppearance();
+  saveAppearance({ theme: "light" });
+  vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
+    throw new Error("Storage unavailable");
+  });
+  saveAppearance({ theme: "dark", density: "compact" });
+  expect(readAppearance()).toMatchObject({ theme: "light", density: "comfortable" });
+  expect(root.classList.contains("dark")).toBe(false);
+  expect(root.dataset.density).toBeUndefined();
+});
+
+const boot = readFileSync(
+  resolve(import.meta.dirname, "../../../public/appearance-boot.js"),
+  "utf8",
+);
+test.each([
+  null,
+  "broken JSON",
+  "[]",
+  '{"theme":"neon","density":3}',
+  '{"theme":"light","density":"compact"}',
+  '{"theme":"dark","density":"comfortable"}',
+])("matches the external prepaint script and first Store snapshot for %s", (stored) => {
+  if (stored !== null) localStorage.setItem("sigo:appearance", stored);
+  for (const scheme of ["dark", "light"] as const) {
+    fakeSystemScheme(scheme);
+    runInNewContext(boot, { document, window, localStorage });
+    const firstPaint = { dark: root.classList.contains("dark"), density: root.dataset.density };
+    stop = startAppearance();
+    expect({ dark: root.classList.contains("dark"), density: root.dataset.density }).toEqual(
+      firstPaint,
+    );
+    stop();
+  }
 });

@@ -70,6 +70,7 @@ export interface RemoteVtPorts {
   readonly link: RecordLinkSource;
   /** Transport dropped (not revoked): retain screen for auto-remount while prompting workbench to re-fetch this environment and show the offline banner if unreachable. */
   readonly dropped: () => void;
+  readonly revoked?: () => void;
 }
 
 /** Start observing: mount the data channel and attach the view once screen and size arrive. Returns a callback to dispose the renderer. */

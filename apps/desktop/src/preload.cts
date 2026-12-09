@@ -119,8 +119,9 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     open: (input: { title: string; grantToken: string; redeemUrl?: string }): Promise<void> =>
       electron.ipcRenderer.invoke("desktop-open-live-preview", input),
   },
-  onAccountChange: (listener: () => void): (() => void) => {
-    const notify = () => listener();
+  onAccountChange: (listener: (endedOrigin?: string) => void): (() => void) => {
+    const notify = (_event: Electron.IpcRendererEvent, endedOrigin?: unknown) =>
+      listener(typeof endedOrigin === "string" ? endedOrigin : undefined);
     electron.ipcRenderer.on("account-changed", notify);
     return () => electron.ipcRenderer.off("account-changed", notify);
   },

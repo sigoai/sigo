@@ -9,8 +9,11 @@ import {
   type ShortcutOverride,
   type TerminalOptionMode,
 } from "@sigo/keymap";
-import { useSyncExternalStore } from "react";
+import { createPersistedStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import { z } from "zod";
+
+import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 const terminalExitSchema = z.enum(WEB_TERMINAL_EXIT_CANDIDATES);
 const legacyPreferencesSchema = z.strictObject({
@@ -43,38 +46,77 @@ export const terminalKeyboardPreferencesSchema = z.union([
 
 type Host = KeyboardPreferences["host"];
 type Calibration = DesktopTerminalExit | "missing" | "invalid" | "unavailable";
-type StoredPreferences =
-  | { status: "ready"; raw: string; value: z.infer<typeof terminalKeyboardPreferencesSchema> }
-  | { status: "invalid"; raw: string; reason: "malformed" | "version" | "scope" | "size" }
-  | { status: "missing"; raw: null }
-  | { status: "unavailable" };
+const storedPreferencesSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("ready"),
+    raw: z.string(),
+    value: terminalKeyboardPreferencesSchema,
+  }),
+  z.object({
+    status: z.literal("invalid"),
+    raw: z.string(),
+    reason: z.enum(["malformed", "version", "scope", "size"]),
+  }),
+  z.object({ status: z.literal("missing"), raw: z.null() }),
+  z.object({ status: z.literal("unavailable") }),
+]);
+
+type StoredPreferences = z.infer<typeof storedPreferencesSchema>;
 
 const maximumPreferencesLength = 32_768;
 const storedVersionSchema = z.object({ version: z.number().int() });
-const preferencesCache = new Map<string, Extract<StoredPreferences, { raw: string }>>();
+const unavailable = { status: "unavailable" } as const;
 
-function storageKey(host: Host, platform = webKeyboardHost(navigator.userAgent).platform) {
-  return `sigo:keyboard:${host}:${platform}`;
+function createKeyboardPreferences(host: Host, platform: KeyboardPreferences["platform"]) {
+  const key = {
+    name: `sigo:keyboard:${host}:${platform}`,
+    medium: "localStorage",
+    retention: "device",
+  } as const;
+  const store = createPersistedStore({
+    key,
+    schema: storedPreferencesSchema,
+    storage: localPreferenceStorage,
+    defaultValue: { status: "missing", raw: null },
+    storageReadFailureValue: unavailable,
+    decode: (raw) => decodePreferences(raw, host, platform),
+    encode: (stored) => {
+      if (stored.status !== "ready") throw new TypeError("Keyboard preferences are not ready");
+      return stored.raw;
+    },
+    register: true,
+  });
+  return { key: key.name, store };
+}
+
+const keyboardPreferences = new Map<string, ReturnType<typeof createKeyboardPreferences>>();
+
+function preferencesFor(host: Host, platform = webKeyboardHost(navigator.userAgent).platform) {
+  const scope = `${host}:${platform}`;
+  let preferences = keyboardPreferences.get(scope);
+  if (!preferences) {
+    preferences = createKeyboardPreferences(host, platform);
+    keyboardPreferences.set(scope, preferences);
+  }
+  return preferences;
 }
 
 function read(
   host: Host,
   platform = webKeyboardHost(navigator.userAgent).platform,
 ): StoredPreferences {
-  const key = storageKey(host, platform);
+  const { key, store } = preferencesFor(host, platform);
   let raw: string | null;
   try {
-    raw = localStorage.getItem(key);
+    raw = localPreferenceStorage.getItem(key);
   } catch {
-    return { status: "unavailable" };
+    return unavailable;
   }
-  if (raw === null) return { status: "missing", raw };
-  if (raw.length > maximumPreferencesLength) return { status: "invalid", raw, reason: "size" };
-  const cached = preferencesCache.get(key);
-  if (cached?.raw === raw) return cached;
-  const stored = decodePreferences(raw, host, platform);
-  preferencesCache.set(key, stored);
-  return stored;
+  const cached = store.getState();
+  if (cached.status !== "unavailable" && cached.raw === raw) return cached;
+  // Before a storage event arrives, a reader can already see the other writer's bytes.
+  store.rehydrate();
+  return store.getState();
 }
 
 function decodePreferences(
@@ -82,6 +124,7 @@ function decodePreferences(
   host: Host,
   platform: KeyboardPreferences["platform"],
 ): Extract<StoredPreferences, { raw: string }> {
+  if (raw.length > maximumPreferencesLength) return { status: "invalid", raw, reason: "size" };
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -102,15 +145,14 @@ function storedTerminalExit(stored: StoredPreferences): DesktopTerminalExit | un
   if (stored.status === "ready" && "terminalExit" in stored.value) return stored.value.terminalExit;
 }
 
-function readCalibration(host: Host): Calibration {
-  const stored = read(host);
+function calibration(host: Host, stored: StoredPreferences): Calibration {
   if (host === "desktop") return storedTerminalExit(stored) ?? DESKTOP_TERMINAL_EXIT;
   if (stored.status !== "ready") return stored.status;
   return storedTerminalExit(stored) ?? "missing";
 }
 
 export function readTerminalExit(host: Host): DesktopTerminalExit | undefined {
-  return effectiveTerminalExit(readCalibration(host));
+  return effectiveTerminalExit(calibration(host, read(host)));
 }
 
 export function effectiveTerminalExit(calibration: Calibration): DesktopTerminalExit | undefined {
@@ -123,28 +165,19 @@ function autoCopyEnabled(stored: StoredPreferences): boolean {
   return stored.status === "ready" && stored.value.version !== 1 && stored.value.autoCopy;
 }
 
-const listeners = new Set<() => void>();
 const emptyOverrides: readonly ShortcutOverride[] = [];
 
 export function subscribeKeyboardPreferences(listener: () => void) {
-  listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (
-      event.key === null ||
-      event.key === storageKey("web") ||
-      event.key === storageKey("desktop")
-    )
-      listener();
-  };
-  window.addEventListener("storage", onStorage);
+  const web = preferencesFor("web").store.subscribe(listener);
+  const desktop = preferencesFor("desktop").store.subscribe(listener);
   return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
+    web();
+    desktop();
   };
 }
 
 export function useTerminalKeyboardCalibration(host: Host = "web"): Calibration {
-  return useSyncExternalStore(subscribeKeyboardPreferences, () => readCalibration(host));
+  return useStore(preferencesFor(host).store, (stored) => calibration(host, stored));
 }
 
 type SaveResult =
@@ -168,7 +201,7 @@ async function coordinatePreferences(
   const locks = navigator.locks;
   try {
     if (!locks) return requireLock ? "uncoordinated" : operation();
-    return await locks.request(storageKey(host, platform), operation);
+    return await locks.request(preferencesFor(host, platform).key, operation);
   } catch {
     return "unavailable";
   }
@@ -180,28 +213,27 @@ function write(
   forceV3 = false,
 ): SaveResult {
   if (stored.status === "unavailable") return "unavailable";
-  const key = storageKey(preferences.host, preferences.platform);
+  const { key, store } = preferencesFor(preferences.host, preferences.platform);
   const validated = keyboardPreferencesSchema.safeParse(preferences);
   if (!validated.success) return "invalid";
   const checked = validated.data;
   const { bindings, version: _version, ...fields } = checked;
-  const next = JSON.stringify(
+  const value =
     forceV3 ||
-      bindings.length > 0 ||
-      checked.optionMode !== undefined ||
-      (stored.status === "ready" && stored.value.version === 3)
+    bindings.length > 0 ||
+    checked.optionMode !== undefined ||
+    (stored.status === "ready" && stored.value.version === 3)
       ? checked
-      : previousPreferencesSchema.parse({ ...fields, version: 2 }),
-  );
-  if (next.length > maximumPreferencesLength) return "invalid";
+      : previousPreferencesSchema.parse({ ...fields, version: 2 });
+  const raw = JSON.stringify(value);
+  if (raw.length > maximumPreferencesLength) return "invalid";
   try {
-    if (localStorage.getItem(key) !== stored.raw) return "changed";
-    // Keep the existing value if Web Storage rejects the write. Commit the whole record in one write to avoid overwriting other windows.
-    localStorage.setItem(key, next);
+    if (localPreferenceStorage.getItem(key) !== stored.raw) return "changed";
+    // Commit the entire record under the same lock as the read and comparison.
+    store.setState({ status: "ready", raw, value });
   } catch {
     return "unavailable";
   }
-  for (const listener of listeners) listener();
   return "saved";
 }
 
@@ -221,7 +253,9 @@ export async function saveTerminalKeyboardCalibration(
         : { ...current, terminalExit: exit };
     if (!next) return "invalid";
     const saved = write(next, stored, host === "desktop");
-    return saved === "saved" && readCalibration(host) !== exit ? "unavailable" : saved;
+    return saved === "saved" && calibration(host, read(host, platform)) !== exit
+      ? "unavailable"
+      : saved;
   });
   return result === "saved";
 }
@@ -231,7 +265,7 @@ export function readTerminalAutoCopy(host: Host): boolean {
 }
 
 export function useTerminalAutoCopy(host: Host): boolean {
-  return useSyncExternalStore(subscribeKeyboardPreferences, () => readTerminalAutoCopy(host));
+  return useStore(preferencesFor(host).store, autoCopyEnabled);
 }
 
 function optionFields(stored: StoredPreferences): Pick<KeyboardPreferences, "optionMode"> {
@@ -249,7 +283,10 @@ export function readTerminalOptionMode(host: Host): TerminalOptionMode {
 }
 
 export function useTerminalOptionMode(host: Host): TerminalOptionMode {
-  return useSyncExternalStore(subscribeKeyboardPreferences, () => readTerminalOptionMode(host));
+  return useStore(
+    preferencesFor(host).store,
+    (stored) => optionFields(stored).optionMode ?? "native",
+  );
 }
 
 export function saveTerminalOptionMode(host: Host, optionMode: TerminalOptionMode) {
@@ -267,8 +304,7 @@ export function readShortcutOverrides(host: Host): readonly ShortcutOverride[] {
 }
 
 export function useShortcutPreferenceStatus(host: Host) {
-  return useSyncExternalStore(subscribeKeyboardPreferences, () => {
-    const stored = read(host);
+  return useStore(preferencesFor(host).store, (stored) => {
     return stored.status === "invalid" ? stored.reason : stored.status;
   });
 }

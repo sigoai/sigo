@@ -9,13 +9,21 @@ import { describe, expect, test, vi } from "vitest";
 
 import { signOut } from "../account/account-api.ts";
 import {
+  clearWebEnvironment,
+  getWebAccessLease,
+  loadSnapshotKey,
+  remoteFilesScope,
+  saveSnapshotKey,
+} from "../security/access-scopes.ts";
+import { guardFilesCache } from "../security/files-snapshot-scope.ts";
+import {
   clearAllFilesSnapshots,
   clearEnvironmentFilesSnapshots,
-  createIndexedDbFilesSnapshotStore,
+  createIndexedDbFilesSnapshotCache,
   FILES_SNAPSHOT_IDB_NAME,
   FILES_SNAPSHOT_IDB_STORE,
   FILES_SNAPSHOT_IDB_VERSION,
-  setBrowserFilesSnapshotStoreForTests,
+  setBrowserFilesSnapshotCacheForTests,
   subscribeFilesSnapshotsCleared,
 } from "./files-snapshot-idb.ts";
 
@@ -86,6 +94,11 @@ class FakeIDBFactory {
       version: requestedVersion,
       objectStoreNames: {
         contains: (storeName: string) => createdStores.some((s) => s.name === storeName),
+      },
+      deleteObjectStore: () => {
+        records.clear();
+        createdStores.splice(0);
+        createdIndexes.splice(0);
       },
       createObjectStore: (storeName: string, opts?: IDBObjectStoreParameters) => {
         createdStores.push({
@@ -234,8 +247,11 @@ class FakeIDBFactory {
     request.result = db;
     queueMicrotask(() => {
       if (this.version < requestedVersion) {
+        const oldVersion = this.version;
         this.version = requestedVersion;
-        request.onupgradeneeded?.(new Event("upgradeneeded") as IDBVersionChangeEvent);
+        request.onupgradeneeded?.(
+          Object.assign(new Event("upgradeneeded"), { oldVersion }) as IDBVersionChangeEvent,
+        );
       }
       request.onsuccess?.(new Event("success"));
     });
@@ -285,11 +301,11 @@ function makeSnapshot(
   });
 }
 
-describe("IndexedDB FilesSnapshotStore", () => {
+describe("IndexedDB FilesSnapshotCache", () => {
   test("creates schema with rootKey keyPath and indexes, enforces zero content fields, 20-root LRU, and 20,000-row cap", async () => {
     const fakeIdb = new FakeIDBFactory();
     let clock = 1_000;
-    const store = createIndexedDbFilesSnapshotStore({
+    const store = createIndexedDbFilesSnapshotCache({
       dbName: FILES_SNAPSHOT_IDB_NAME,
       now: () => ++clock,
       idb: fakeIdb as unknown as IDBFactory,
@@ -305,7 +321,7 @@ describe("IndexedDB FilesSnapshotStore", () => {
       { name: "byEnvironment", keyPath: "environmentId" },
       { name: "byAccessedAt", keyPath: "accessedAt" },
     ]);
-    expect(FILES_SNAPSHOT_IDB_VERSION).toBe(1);
+    expect(FILES_SNAPSHOT_IDB_VERSION).toBe(2);
 
     // Touch r1 via load, then save r21 and r22 -> r2 and r3 must be evicted, r1 survives.
     const loadedR1 = await store.load("env-1:r1");
@@ -350,11 +366,11 @@ describe("IndexedDB FilesSnapshotStore", () => {
   test("clearEnvironment deletes only that environment and clearAll clears everything while notifying subscribers", async () => {
     const fakeIdb = new FakeIDBFactory();
     let clock = 5_000;
-    const store = createIndexedDbFilesSnapshotStore({
+    const store = createIndexedDbFilesSnapshotCache({
       now: () => ++clock,
       idb: fakeIdb as unknown as IDBFactory,
     });
-    setBrowserFilesSnapshotStoreForTests(store);
+    setBrowserFilesSnapshotCacheForTests(store);
 
     const events: (string | null)[] = [];
     const unsubscribe = subscribeFilesSnapshotsCleared((envId) => events.push(envId));
@@ -381,7 +397,7 @@ describe("IndexedDB FilesSnapshotStore", () => {
       expect(events).toEqual(["env-a", null]);
     } finally {
       unsubscribe();
-      setBrowserFilesSnapshotStoreForTests(undefined);
+      setBrowserFilesSnapshotCacheForTests(undefined);
     }
   });
 
@@ -395,34 +411,100 @@ describe("IndexedDB FilesSnapshotStore", () => {
       clearEnvironment: vi.fn().mockRejectedValue(new Error("IDB disabled")),
       clearAll: vi.fn().mockRejectedValue(new Error("IDB disabled")),
     };
-    setBrowserFilesSnapshotStoreForTests(failingStore);
+    setBrowserFilesSnapshotCacheForTests(failingStore);
     try {
       await expect(clearAllFilesSnapshots()).resolves.toBeUndefined();
       await expect(clearEnvironmentFilesSnapshots("env-x")).resolves.toBeUndefined();
     } finally {
-      setBrowserFilesSnapshotStoreForTests(undefined);
+      setBrowserFilesSnapshotCacheForTests(undefined);
     }
   });
 
-  test("account signOut clears all persisted Files snapshots immediately", async () => {
+  test("drops ambiguous version 1 roots rather than restoring them under a Service", async () => {
     const fakeIdb = new FakeIDBFactory();
-    const store = createIndexedDbFilesSnapshotStore({
+    await new Promise<void>((resolve) => {
+      const opened = fakeIdb.open(FILES_SNAPSHOT_IDB_NAME, 1);
+      opened.onupgradeneeded = () => {
+        opened.result.createObjectStore(FILES_SNAPSHOT_IDB_STORE, { keyPath: "rootKey" });
+      };
+      opened.onsuccess = () => resolve();
+    });
+    fakeIdb.rawRecords.set("env:same", makeSnapshot("env", "same", 10));
+    const cache = createIndexedDbFilesSnapshotCache({ idb: fakeIdb as unknown as IDBFactory });
+    expect(await cache.list()).toEqual([]);
+    expect(fakeIdb.rawRecords.size).toBe(0);
+  });
+
+  test("account signOut erases only its Service roots and key material", async () => {
+    const fakeIdb = new FakeIDBFactory();
+    const store = createIndexedDbFilesSnapshotCache({
       now: () => 10_000,
       idb: fakeIdb as unknown as IDBFactory,
     });
-    setBrowserFilesSnapshotStoreForTests(store);
-    await store.save(makeSnapshot("env-signout", "h1", 10_000));
-    expect(fakeIdb.rawRecords.size).toBe(1);
-
+    setBrowserFilesSnapshotCacheForTests(store);
+    const service = new URL("https://service.example");
+    const first = getWebAccessLease({ origin: service.origin, environmentId: "same" });
+    const second = getWebAccessLease({ origin: "https://other.example", environmentId: "same" });
+    for (const lease of [first, second]) {
+      await guardFilesCache(store, lease).save(
+        makeSnapshot(remoteFilesScope(lease.scope), "h1", 10_000),
+      );
+      await saveSnapshotKey(lease, (lease === first ? "A" : "B").repeat(43));
+    }
+    await store.save(makeSnapshot("local", "h1", 10_000));
+    localStorage.setItem("sigo:snapshot-key:same", "legacy");
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(null, { status: 204 }));
     try {
-      await signOut(new URL("https://service.example"));
-      expect(fakeIdb.rawRecords.size).toBe(0);
+      await signOut(service);
+      expect(await store.loadLatestForEnvironment(remoteFilesScope(first.scope))).toBeNull();
+      expect(
+        (await store.loadLatestForEnvironment(remoteFilesScope(second.scope)))?.root.handle,
+      ).toBe("h1");
+      expect((await store.loadLatestForEnvironment("local"))?.root.handle).toBe("h1");
+      expect(loadSnapshotKey(first)).toBeUndefined();
+      expect(loadSnapshotKey(second)).toBe("B".repeat(43));
+      expect(localStorage.getItem("sigo:snapshot-key:same")).toBeNull();
     } finally {
       fetchSpy.mockRestore();
-      setBrowserFilesSnapshotStoreForTests(undefined);
+      setBrowserFilesSnapshotCacheForTests(undefined);
+    }
+  });
+
+  test("device revocation drains an already-started Files write before erasing the exact root", async () => {
+    const fakeIdb = new FakeIDBFactory();
+    const store = createIndexedDbFilesSnapshotCache({ idb: fakeIdb as unknown as IDBFactory });
+    const lease = getWebAccessLease({ origin: "https://revoked.example", environmentId: "same" });
+    const namespace = remoteFilesScope(lease.scope);
+    const started = vi.fn();
+    const released = vi.fn();
+    const startedWriting = new Promise<void>((resolve) => started.mockImplementation(resolve));
+    const waitingToFinish = new Promise<void>((resolve) => released.mockImplementation(resolve));
+    const scoped = guardFilesCache(
+      {
+        ...store,
+        async save(record) {
+          started();
+          await waitingToFinish;
+          await store.save(record);
+        },
+      },
+      lease,
+    );
+    setBrowserFilesSnapshotCacheForTests(store);
+    try {
+      const write = scoped.save(makeSnapshot(namespace, "late", 100));
+      await startedWriting;
+      const erase = clearWebEnvironment(lease);
+      expect(lease.signal.aborted).toBe(true);
+      expect(await scoped.loadLatestForEnvironment(namespace)).toBeNull();
+      released();
+      await Promise.all([write, erase]);
+      expect(await store.loadLatestForEnvironment(namespace)).toBeNull();
+      expect(fakeIdb.rawRecords.size).toBe(0);
+    } finally {
+      setBrowserFilesSnapshotCacheForTests(undefined);
     }
   });
 });

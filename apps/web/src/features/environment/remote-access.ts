@@ -4,11 +4,11 @@ import { HTTPError } from "ky";
 import { z } from "zod";
 
 import { AccountSessionExpired, GrantRefused } from "../account/account-api.ts";
-import { clearEnvironmentFilesSnapshots } from "../files/files-snapshot-idb.ts";
 import { devicePublicKey } from "./device-key.ts";
 import { proveDevice } from "./device-proof.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
 import { EnvironmentNotInAccountError, type RemoteEnvironment } from "./remote-connection.ts";
+import { RemoteAccessRefused, type RemoteRefusal } from "./remote-refusal.ts";
 
 // Remote environment enrollment (ADR-0002 delegated-signing flow): a Trusted device exchanges its key directly for
 // an AccessSession. A new device first asks Relay to sign a one-time BootstrapGrant for its public key, then redeems
@@ -16,24 +16,7 @@ import { EnvironmentNotInAccountError, type RemoteEnvironment } from "./remote-c
 // device approval, redemption yields PendingApproval: this device computes a verification code and waits for approval
 // on the Environment or from a Trusted device.
 
-export type RemoteRefusal =
-  /** This computer is not in the Account, or Relay refused to sign for it. */
-  | "not_in_account"
-  /** The Environment rejected the grant (expired, used, or not for this computer or device). */
-  | "grant_rejected"
-  /** This device was revoked on the computer; Account delegated signing cannot restore it. */
-  | "device_revoked"
-  /** The computer denied this device's request when new-device approval is required. */
-  | "approval_denied";
-
-export class RemoteAccessRefused extends Error {
-  override name = "RemoteAccessRefused";
-  readonly reason: RemoteRefusal;
-  constructor(reason: RemoteRefusal) {
-    super(`Remote access refused: ${reason}.`);
-    this.reason = reason;
-  }
-}
+export { RemoteAccessRefused, type RemoteRefusal } from "./remote-refusal.ts";
 
 async function errorCode(error: HTTPError) {
   const body: unknown = await error.response.json().catch(() => undefined);
@@ -105,6 +88,7 @@ export async function joinRemoteEnvironment(
       json: await proveDevice(client, "connect", key, signal),
       ...(signal && { signal }),
     });
+    signal?.throwIfAborted();
     clearWaitingApproval(remote);
     return undefined;
   } catch (error) {
@@ -132,14 +116,12 @@ export async function joinRemoteEnvironment(
     const { pending } = grantPendingSchema.parse(await response.json());
     const code = await deviceVerificationCode(pin, proof, handshake.nonce, sha256);
     const waiting = { code, expiresAt: pending.expiresAt };
+    signal?.throwIfAborted();
     saveWaitingApproval(remote, waiting);
     return waiting;
   } catch (error) {
     if (error instanceof HTTPError && error.response.status === 403) {
       const revoked = (await errorCode(error)) === "device_revoked";
-      if (revoked) {
-        void clearEnvironmentFilesSnapshots(client.target.environmentId);
-      }
       throw new RemoteAccessRefused(revoked ? "device_revoked" : "grant_rejected");
     }
     throw error;

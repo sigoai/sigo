@@ -17,7 +17,8 @@ import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { requestDesktopFilesLink } from "../desktop/files-channel.ts";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { relayStreamOffer } from "../environment/relay-records.ts";
-import { clearEnvironmentFilesSnapshots } from "./files-snapshot-idb.ts";
+import { RemoteAccessRefused } from "../environment/remote-access.ts";
+import { clearWebEnvironment, webAccess } from "../security/access-scopes.ts";
 
 // One multiplexed Files channel per (client, Environment) across loopback WebSocket,
 // Desktop hosted MessagePort, and Relay end-to-end encrypted streaming tunnel (ADR-0038, SIGO-420).
@@ -147,6 +148,10 @@ async function openRelayFilesTransport(
     events.close();
   }
 
+  const signal = client.access
+    ? AbortSignal.any([client.access.signal, controller.signal])
+    : controller.signal;
+  signal.throwIfAborted();
   const opened = await openStreamThroughRelay(
     {
       relay: new URL(offer.relay),
@@ -162,7 +167,7 @@ async function openRelayFilesTransport(
       maxMessageBytes: MAX_FILES_FRAME_BYTES,
       downstreamFraming: "message",
     },
-    controller.signal,
+    signal,
   );
   tunnel = opened;
   if (opened.head.status !== 200) {
@@ -220,7 +225,7 @@ export function getFilesChannelClient(
 ): FilesChannelClient {
   const key = environmentKey(envClient.target);
   const existing = clients.get(key);
-  if (existing && existing.getState().status !== "closed") {
+  if (existing && (envClient.access?.signal.aborted || existing.getState().status !== "closed")) {
     return existing;
   }
   const created = createFilesChannelClient({
@@ -229,8 +234,8 @@ export function getFilesChannelClient(
         ? openLocalFilesTransport(events, desktop)
         : openRelayFilesTransport(envClient, events),
     onEnd: (reason) => {
-      if (reason === "access_revoked") {
-        void clearEnvironmentFilesSnapshots(envClient.target.environmentId);
+      if (reason === "access_revoked" && envClient.access) {
+        void clearWebEnvironment(envClient.access, new RemoteAccessRefused("device_revoked"));
       }
       if (reason === "access_revoked" || reason === "protocol_error") {
         visibilityCleanups.get(key)?.();
@@ -239,7 +244,12 @@ export function getFilesChannelClient(
     },
   });
   clients.set(key, created);
-  attachDocumentVisibility(key, created);
+  if (envClient.access?.signal.aborted) created.dispose();
+  else {
+    attachDocumentVisibility(key, created);
+    if (envClient.access)
+      webAccess.track(envClient.access, () => disposeFilesChannelClient(envClient));
+  }
   return created;
 }
 

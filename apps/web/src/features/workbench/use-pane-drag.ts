@@ -1,6 +1,7 @@
 import type { LayoutNode } from "@sigo/layout/contract";
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -17,6 +18,7 @@ import {
   type DropZone,
 } from "./pane-drop-zone.ts";
 import type { Rect } from "./pane-layout.ts";
+import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 
 /** Minimum pointer travel (CSS px) before a header press turns into a pane drag (Decision 0082). */
 const DRAG_THRESHOLD_PX = 4;
@@ -142,6 +144,8 @@ export function usePaneDrag({
   stageHost,
   onDrop,
 }: UsePaneDragOptions): PaneDragController {
+  const stores = useOptionalWorkbenchStores();
+  const interaction = stores?.layoutInteractionStore;
   const [active, setActive] = useState<ActivePaneDrag | null>(null);
   const sessionRef = useRef<DragSession | null>(null);
   const latestRef = useRef({ enabled, layoutVersion, root, stage, tab, stageHost, onDrop });
@@ -166,6 +170,9 @@ export function usePaneDrag({
     if (session.activated) {
       delete document.documentElement.dataset.paneDragging;
       latestRef.current.stage?.setDimmedPane(latestRef.current.tab, undefined);
+      if (interaction?.getState().paneDrag?.owner === session) {
+        interaction.setState({ paneDrag: undefined });
+      }
       setActive(null);
     }
     if (sessionRef.current === session) {
@@ -192,6 +199,15 @@ export function usePaneDrag({
             sourcePaneId: session.paneId,
           })
         : null;
+    const current = interaction?.getState().paneDrag;
+    if (
+      interaction &&
+      (current?.owner !== session ||
+        current.zone?.paneId !== zone?.paneId ||
+        current.zone?.zone !== zone?.zone)
+    ) {
+      interaction.setState({ paneDrag: { owner: session, sourcePaneId: session.paneId, zone } });
+    }
     session.zone = zone;
     session.overlayRect = overlayRect;
     return {
@@ -209,9 +225,11 @@ export function usePaneDrag({
     if (session) clearSession(session);
   }
 
+  const clearOnEffect = useEffectEvent(clearSession);
+
   useEffect(() => {
     if (!enabled && sessionRef.current) {
-      clearSession(sessionRef.current);
+      clearOnEffect(sessionRef.current);
     }
   }, [enabled]);
 
@@ -219,7 +237,7 @@ export function usePaneDrag({
     const session = sessionRef.current;
     if (!session || session.layoutVersion === layoutVersion) return;
     if (session.activated) {
-      clearSession(session);
+      clearOnEffect(session);
     } else {
       session.layoutVersion = layoutVersion;
     }
@@ -227,7 +245,7 @@ export function usePaneDrag({
 
   useEffect(() => {
     return () => {
-      if (sessionRef.current) clearSession(sessionRef.current);
+      if (sessionRef.current) clearOnEffect(sessionRef.current);
     };
   }, []);
 

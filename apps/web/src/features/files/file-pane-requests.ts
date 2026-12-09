@@ -1,7 +1,8 @@
 import type { LineRange } from "@sigo/code-view";
 import type { FilesChangeEntry } from "@sigo/files/contract";
-import { useEffect, useEffectEvent, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useEffectEvent, type ReactNode } from "react";
 
+import { useWorkbenchStores, type WorkbenchStores } from "../workbench/workbench-stores.tsx";
 import type { FilePeekTarget } from "./file-peek-state.ts";
 import { joinRootAndRelativePath } from "./files-send-to-terminal.ts";
 import type { SyntaxHighlightClient } from "./syntax-highlight-client.ts";
@@ -52,35 +53,12 @@ export interface FilePaneDiffViewerProps {
 
 export type FilePaneDiffRenderer = (props: FilePaneDiffViewerProps) => ReactNode;
 
-const listeners = new Set<() => void>();
-
-function notify(): void {
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-let openFilePaneTarget: OpenFilePaneTarget | undefined;
-let filePeekOpener: ((target: FilePeekTarget) => void) | undefined;
-
-/** Read the currently active CoreWorkspace capable of opening a File pane. */
-export function useOpenFilePaneTarget(): OpenFilePaneTarget | undefined {
-  return useSyncExternalStore(subscribe, () => openFilePaneTarget);
-}
-
-/** Snapshot accessor for event handlers outside React render. */
-export function getOpenFilePaneTarget(): OpenFilePaneTarget | undefined {
-  return openFilePaneTarget;
-}
-
 /** Registered by the active CoreWorkspace so FilesRail / FilePeekOverlay can pin files into the shared layout. */
 export function useProvideOpenFilePane(
   place: { readonly environmentId: string; readonly coreId: string } | undefined,
   openFilePane: (absolutePath: string, options?: OpenFilePaneOptions) => Promise<boolean>,
 ): void {
+  const { layoutInteractionStore } = useWorkbenchStores();
   const run = useEffectEvent(openFilePane);
   const environmentId = place?.environmentId;
   const coreId = place?.coreId;
@@ -91,34 +69,29 @@ export function useProvideOpenFilePane(
       coreId,
       openFilePane: (absolutePath, options) => run(absolutePath, options),
     };
-    openFilePaneTarget = current;
-    notify();
+    layoutInteractionStore.setState({ filePane: current });
     return () => {
-      if (openFilePaneTarget !== current) return;
-      openFilePaneTarget = undefined;
-      notify();
+      if (layoutInteractionStore.getState().filePane !== current) return;
+      layoutInteractionStore.setState({ filePane: undefined });
     };
-  }, [environmentId, coreId]);
+  }, [environmentId, coreId, layoutInteractionStore]);
 }
 
 /** Registered by WorkbenchFrame so links inside any File pane open in the transient Peek sheet. */
 export function useRegisterFilePeekOpener(opener: (target: FilePeekTarget) => void): void {
+  const { registerFilePeek } = useWorkbenchStores();
   const run = useEffectEvent(opener);
-  useEffect(() => {
-    const wrapped = (target: FilePeekTarget) => run(target);
-    filePeekOpener = wrapped;
-    return () => {
-      if (filePeekOpener === wrapped) {
-        filePeekOpener = undefined;
-      }
-    };
-  }, []);
+  useEffect(() => registerFilePeek((target) => run(target)), [registerFilePeek]);
 }
 
 /** Open a file in the workbench Peek overlay (used when clicking links inside a File pane). */
-export function requestOpenFilePeek(target: FilePeekTarget): boolean {
-  if (!filePeekOpener) return false;
-  filePeekOpener(target);
+export function requestOpenFilePeek(
+  stores: WorkbenchStores | undefined,
+  target: FilePeekTarget,
+): boolean {
+  const opener = stores?.attachments.filePeek;
+  if (!opener) return false;
+  opener(target);
   return true;
 }
 

@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { basename, dirname, posix, relative, sep } from "node:path";
 
+import { DeviceTrustRevoked } from "@sigo/access/server";
 import type { CoreSessions, ReadOnlyGitRunner } from "@sigo/environment/server";
 import {
   FILES_CHANNEL_CONTENT_TYPE,
@@ -458,11 +459,11 @@ export class FilesChannels {
     const onLost = () => {
       const reason: FilesChannelEndReason = this.#options.shuttingDown?.()
         ? "shutdown"
-        : !access.active()
-          ? access.relay
-            ? "access_revoked"
-            : "session_ended"
-          : "core_changed";
+        : lifetime.signal.reason instanceof DeviceTrustRevoked
+          ? "access_revoked"
+          : !access.active()
+            ? "session_ended"
+            : "core_changed";
       session.end(reason);
     };
     if (lifetime.signal.aborted) onLost();

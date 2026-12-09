@@ -91,7 +91,9 @@ describe("FilesChannelClient.watchRoot", () => {
     const firstWatch = fake.sent.find((m) => m.op === "watch");
     if (!firstWatch || firstWatch.op !== "watch") throw new Error("Expected watch request.");
 
+    expect(client.isWatchingRoot?.("root-a")).toBe(false);
     fake.push({ id: firstWatch.id, op: "watch.ok", root: "root-a" });
+    expect(client.isWatchingRoot?.("root-a")).toBe(true);
     const unsubscribe = await watchPromise;
 
     fake.push({
@@ -110,12 +112,15 @@ describe("FilesChannelClient.watchRoot", () => {
 
     // Drop transport -> client reconnects and automatically re-issues watch.
     fake.drop();
+    expect(client.isWatchingRoot?.("root-a")).toBe(false);
     await expect
       .poll(() => fake.sent.filter((m) => m.op === "watch").length, { timeout: 2_000 })
       .toBe(2);
     const secondWatch = fake.sent.filter((m) => m.op === "watch")[1];
     if (!secondWatch || secondWatch.op !== "watch") throw new Error("Expected resubscribed watch.");
+    expect(client.isWatchingRoot?.("root-a")).toBe(false);
     fake.push({ id: secondWatch.id, op: "watch.ok", root: "root-a" });
+    expect(client.isWatchingRoot?.("root-a")).toBe(true);
 
     fake.push({
       id: secondWatch.id,
@@ -133,6 +138,7 @@ describe("FilesChannelClient.watchRoot", () => {
 
     // Unsubscribe sends cancel for the active watch id.
     unsubscribe();
+    expect(client.isWatchingRoot?.("root-a")).toBe(false);
     expect(fake.sent.at(-1)).toEqual({ id: 0, op: "cancel", targetId: secondWatch.id });
 
     client.dispose();

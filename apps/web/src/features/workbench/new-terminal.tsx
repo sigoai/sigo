@@ -1,4 +1,5 @@
 import { layoutIds } from "@sigo/layout/contract";
+import { queryKeys } from "@sigo/state/react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -211,7 +212,7 @@ export function NewTerminalDialog({
     const identity = environmentKey(targetClient.target);
     refreshLayout();
     void queryClient
-      .invalidateQueries({ queryKey: ["environment", "terminals", identity] })
+      .invalidateQueries({ queryKey: queryKeys.environment(identity, "terminals") })
       .then(async () => {
         if (cancelled) return;
         // Trigger an explicit directory refresh query to handle single RPC timeouts when the control link stayed up.

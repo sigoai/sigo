@@ -20,7 +20,7 @@ function Harness({ model }: { readonly model: ReturnType<typeof createFilesTreeM
           <span>{summary.removed}</span>
         </p>
       )}
-      <FilesTreeView model={model} snapshot={snapshot} />
+      <FilesTreeView model={model} />
     </div>
   );
 }

@@ -1,7 +1,8 @@
+import { AccountInboxStore } from "@sigo/environment/client";
 import type { InboxEntry, TerminalInbox } from "@sigo/terminals/contract";
 import { describe, expect, test, vi } from "vitest";
 
-import { AccountInboxFeed, type ComputerInbox } from "./account-inbox-feed.ts";
+import type { ComputerInbox } from "./account-inbox-feed.ts";
 import { accountInboxView, connectionMessage } from "./inbox-view.ts";
 
 function entry(environmentId: string, address: string, over: Partial<InboxEntry> = {}): InboxEntry {
@@ -78,7 +79,7 @@ function names(inboxes: readonly ComputerInbox[]) {
 describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
   test("每台在线电脑各订阅一条流，合并后两台的条目都在，筛选后只剩一台", async () => {
     const streams = new FakeStreams();
-    const feed = new AccountInboxFeed(streams.follow, () => undefined, 10);
+    const feed = new AccountInboxStore<TerminalInbox>(streams.follow, () => undefined, 10);
     feed.resume();
     feed.sync([
       { id: "mac", name: "MacBook", online: true },
@@ -101,7 +102,7 @@ describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
 
   test("流断开后条目保留并标为离线，重连拿到新快照后恢复", async () => {
     const streams = new FakeStreams();
-    const feed = new AccountInboxFeed(streams.follow, () => undefined, 10);
+    const feed = new AccountInboxStore<TerminalInbox>(streams.follow, () => undefined, 10);
     feed.resume();
     feed.sync([
       { id: "mac", name: "MacBook", online: true },
@@ -151,7 +152,7 @@ describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
 
   test("exits loading after initial subscription failure with no snapshot or disconnect duration", async () => {
     const streams = new FakeStreams();
-    const feed = new AccountInboxFeed(streams.follow, () => undefined);
+    const feed = new AccountInboxStore<TerminalInbox>(streams.follow, () => undefined);
     feed.resume();
     feed.sync([{ id: "mac", name: "MacBook", online: true }]);
     streams.push("mac", new Error("connection failed"));
@@ -172,7 +173,7 @@ describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
 
   test("账号把电脑标为离线时停掉它的流但保留条目；移出账号连同条目删掉", async () => {
     const streams = new FakeStreams();
-    const feed = new AccountInboxFeed(streams.follow, () => undefined, 10);
+    const feed = new AccountInboxStore<TerminalInbox>(streams.follow, () => undefined, 10);
     feed.resume();
     feed.sync([
       { id: "mac", name: "MacBook", online: true },
@@ -195,7 +196,7 @@ describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
   test("被电脑拒绝时不自动重连，显示原因；暂停后不保持任何流", async () => {
     const streams = new FakeStreams();
     const refusal = new Error("refused");
-    const feed = new AccountInboxFeed(
+    const feed = new AccountInboxStore<TerminalInbox>(
       streams.follow,
       (error) => (error === refusal ? "已撤销" : undefined),
       10,

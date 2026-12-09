@@ -1,3 +1,4 @@
+import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
 import {
   deleteBot,
   exportBotMigration,
@@ -14,14 +15,13 @@ import {
   type BotReadSnapshotPlaintext,
   type BotSummary,
 } from "@sigo/bots/contract";
+import { botQueryKeys } from "@sigo/bots/headless";
 import {
-  createCloudEnvironment,
   deleteEncryptedMigrationBundle,
   fetchBotMigrationSnapshot,
   fetchBotPresenceSnapshot,
   fetchBotReadArchivePage,
   fetchBotReadSnapshot,
-  fetchCloudUsage,
   fetchEncryptedMigrationBundle,
   repointWebhookRouteClient,
   stageEncryptedMigrationBundle,
@@ -37,14 +37,17 @@ import {
   encryptE2eJson,
   generateSnapshotKey,
   sha256Hex,
-  type CloudEnvironmentStatus,
-  type CloudUsageSummary,
 } from "@sigo/cloud-environments/contract";
-import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  cloudUsageQueryKey,
+  cloudUsageQueryOptions,
+  useProvisionCloudEnvironment as useSharedProvisionCloudEnvironment,
+} from "@sigo/cloud-environments/headless";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { readAccountBearerToken } from "../account/account-api.ts";
-import { accountEnvironmentsQuery, accountSessionQuery } from "../account/account-session.ts";
+import { useBrowserAccountSession } from "../account/account-session.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
@@ -54,31 +57,21 @@ import {
   workbenchProof,
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
+import {
+  canUseWebLease,
+  getWebAccessLease,
+  loadSnapshotKey,
+  saveSnapshotKey,
+} from "../security/access-scopes.ts";
 import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts";
-
-const SNAPSHOT_KEY_PREFIX = "sigo:snapshot-key:";
 
 const desktopCloudResponseSchema = z.object({
   status: z.number().int(),
   body: z.string(),
 });
 
-/** Store an environment's E2E snapshot symmetric key locally on this trusted device so offline/hibernated snapshots decrypt client-side. */
-export function cacheEnvironmentSnapshotKey(environmentId: string, keyB64: string): void {
-  try {
-    localStorage.setItem(`${SNAPSHOT_KEY_PREFIX}${environmentId}`, keyB64);
-  } catch {
-    // Storage unavailable (e.g. private browsing); live reads continue unaffected.
-  }
-}
-
-/** Read a previously synced environment E2E snapshot key on this device. */
-export function readCachedEnvironmentSnapshotKey(environmentId: string): string | undefined {
-  try {
-    return localStorage.getItem(`${SNAPSHOT_KEY_PREFIX}${environmentId}`) ?? undefined;
-  } catch {
-    return undefined;
-  }
+function snapshotLease(service: URL | undefined, environmentId: string) {
+  return service && getWebAccessLease({ origin: service.origin, environmentId });
 }
 
 /** Build `CloudClientOptions` for either browser (Bearer token) or Desktop (main-process IPC proxy via router context bridge). */
@@ -125,10 +118,6 @@ export function resolveCloudClientOptions(
   };
 }
 
-export function cloudUsageQueryKey(serviceOrigin: string | undefined) {
-  return ["cloud", "usage", serviceOrigin ?? "none"] as const;
-}
-
 /**
  * Signed-in account's Cloud plan, monthly runtime hours, 80%/100% flags, and Cloud environments list.
  * Returns `signedIn: false` and `data: undefined` for local-only users so no unsolicited upgrade prompts appear.
@@ -138,73 +127,36 @@ export function useCloudUsage() {
   const desktopBridge = useDesktopBridge();
   const desktopAccount = useDesktopAccount();
   const browserService = workbench.host ? undefined : workbench.service;
-  const sessionOptions = browserService ? accountSessionQuery(browserService) : undefined;
-  const browserSession = useQuery({
-    queryKey: sessionOptions?.queryKey ?? ["account", "none"],
-    queryFn: sessionOptions?.queryFn ?? skipToken,
-    retry: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
+  const browserSession = useBrowserAccountSession(browserService);
   const signedIn = workbench.host
     ? desktopAccount.data?.kind === "signed_in"
     : Boolean(browserService && browserSession.data);
   const options = signedIn ? resolveCloudClientOptions(workbench, desktopBridge) : undefined;
 
-  const query = useQuery<CloudUsageSummary>({
-    queryKey: cloudUsageQueryKey(workbench.service?.origin),
-    queryFn: options ? () => fetchCloudUsage(options) : skipToken,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
-    retry: false,
-  });
+  const query = useQuery(
+    cloudUsageQueryOptions(workbench.service?.origin ?? "", options ? () => options : undefined),
+  );
 
   return {
     signedIn,
-    data: query.data,
+    data: query.data ?? undefined,
     isPending: query.isPending,
     isError: query.isError,
     refetch: query.refetch,
   };
 }
 
-/** Generate a valid random 24-hex Cloud environment ID (`crypto.getRandomValues`). */
-function generateCloudEnvironmentId(): string {
-  const bytes = new Uint8Array(12);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 /** Provision a Cloud environment under the signed-in account (auto-called on first Cloud Bot creation). */
 export function useProvisionCloudEnvironment() {
   const workbench = useWorkbench();
   const desktopBridge = useDesktopBridge();
-  const queryClient = useQueryClient();
-
-  return useMutation<
-    CloudEnvironmentStatus,
-    Error,
-    { readonly name?: string | undefined; readonly environmentId?: string | undefined }
-  >({
-    mutationFn: async (input) => {
-      const options = resolveCloudClientOptions(workbench, desktopBridge);
-      if (!options) throw new Error("Sign in to provision a cloud environment.");
-      return createCloudEnvironment(options, {
-        environmentId: input.environmentId ?? generateCloudEnvironmentId(),
-        name: input.name?.trim() || "Cloud environment",
-      });
-    },
-    onSuccess() {
-      void queryClient.invalidateQueries({
-        queryKey: cloudUsageQueryKey(workbench.service?.origin),
-      });
-      if (workbench.service) {
-        void queryClient.invalidateQueries({
-          queryKey: accountEnvironmentsQuery(workbench.service).queryKey,
-        });
-      }
-    },
-  });
+  const origin = workbench.service?.origin ?? "";
+  return useSharedProvisionCloudEnvironment(
+    origin,
+    () => resolveCloudClientOptions(workbench, desktopBridge),
+    () => crypto.randomUUID(),
+    useRefreshAccountEnvironments(origin),
+  );
 }
 
 function createBotTransport(client: EnvironmentClient): BotApiTransport {
@@ -232,20 +184,25 @@ function createBotTransport(client: EnvironmentClient): BotApiTransport {
 /** Sync the environment's E2E snapshot key from an online Companion into local device storage. */
 export async function syncEnvironmentSnapshotKey(
   client: EnvironmentClient,
+  service?: URL,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
+  const lease = client.access ?? snapshotLease(service, client.target.environmentId);
+  if (!lease || !canUseWebLease(lease)) return undefined;
+  const active = signal ? AbortSignal.any([lease.signal, signal]) : lease.signal;
   try {
-    const res = await getBotSnapshotKey(createBotTransport(client), signal);
-    cacheEnvironmentSnapshotKey(client.target.environmentId, res.keyBase64Url);
-    return res.keyBase64Url;
+    const res = await getBotSnapshotKey(createBotTransport(client), active);
+    if (active.aborted) return undefined;
+    return await saveSnapshotKey(lease, res.keyBase64Url);
   } catch {
-    return readCachedEnvironmentSnapshotKey(client.target.environmentId);
+    return active.aborted ? undefined : loadSnapshotKey(lease);
   }
 }
 
 export interface DecryptedPresenceResult {
   readonly environmentId: string;
   readonly queuedCount: number;
+  readonly quotaExhausted: boolean;
   readonly updatedAt: number;
   readonly plaintext: BotPresenceSnapshotPlaintext | null;
 }
@@ -259,15 +216,18 @@ export async function fetchDecryptedBotPresence(
   environmentId: string,
   bridge?: DesktopWorkbench,
 ): Promise<DecryptedPresenceResult | null> {
+  const lease = snapshotLease(workbench.service, environmentId);
+  if (!lease || !canUseWebLease(lease)) return null;
   const options = resolveCloudClientOptions(workbench, bridge);
   if (!options) return null;
   const envelope = await fetchBotPresenceSnapshot(options, environmentId);
-  if (!envelope) return null;
-  const keyBase64Url = readCachedEnvironmentSnapshotKey(environmentId);
+  if (!envelope || !canUseWebLease(lease)) return null;
+  const keyBase64Url = loadSnapshotKey(lease);
   if (!keyBase64Url) {
     return {
       environmentId,
       queuedCount: envelope.queuedCount,
+      quotaExhausted: envelope.quotaExhausted,
       updatedAt: envelope.updatedAt,
       plaintext: null,
     };
@@ -278,17 +238,21 @@ export async function fetchDecryptedBotPresence(
       aad: botPresenceSnapshotAad(environmentId, envelope.snapshotSeq),
       ciphertext: envelope.ciphertext,
     });
+    if (!canUseWebLease(lease)) return null;
     const parsed = botPresenceSnapshotPlaintextSchema.parse(decrypted);
     return {
       environmentId,
       queuedCount: envelope.queuedCount,
+      quotaExhausted: envelope.quotaExhausted,
       updatedAt: envelope.updatedAt,
       plaintext: parsed,
     };
   } catch {
+    if (!canUseWebLease(lease)) return null;
     return {
       environmentId,
       queuedCount: envelope.queuedCount,
+      quotaExhausted: envelope.quotaExhausted,
       updatedAt: envelope.updatedAt,
       plaintext: null,
     };
@@ -305,18 +269,20 @@ export async function fetchDecryptedBotReadSnapshot(
   botId: string,
   bridge?: DesktopWorkbench,
 ): Promise<BotReadSnapshotPlaintext | null> {
+  const lease = snapshotLease(workbench.service, environmentId);
+  if (!lease || !canUseWebLease(lease)) return null;
   const options = resolveCloudClientOptions(workbench, bridge);
   if (!options) return null;
   const envelope = await fetchBotReadSnapshot(options, environmentId, botId);
-  if (!envelope) return null;
-  const keyBase64Url = readCachedEnvironmentSnapshotKey(environmentId);
+  if (!envelope || !canUseWebLease(lease)) return null;
+  const keyBase64Url = loadSnapshotKey(lease);
   if (!keyBase64Url) return null;
   const decrypted = await decryptE2eJson({
     keyBase64Url,
     aad: botReadSnapshotAad(environmentId, botId, envelope.snapshotSeq),
     ciphertext: envelope.ciphertext,
   });
-  return botReadSnapshotPlaintextSchema.parse(decrypted);
+  return !canUseWebLease(lease) ? null : botReadSnapshotPlaintextSchema.parse(decrypted);
 }
 
 /**
@@ -329,18 +295,20 @@ export async function fetchDecryptedArchivePage(
   pageId: string,
   bridge?: DesktopWorkbench,
 ): Promise<BotReadArchivePagePlaintext | null> {
+  const lease = snapshotLease(workbench.service, environmentId);
+  if (!lease || !canUseWebLease(lease)) return null;
   const options = resolveCloudClientOptions(workbench, bridge);
   if (!options) return null;
   const envelope = await fetchBotReadArchivePage(options, environmentId, botId, pageId);
-  if (!envelope) return null;
-  const keyBase64Url = readCachedEnvironmentSnapshotKey(environmentId);
+  if (!envelope || !canUseWebLease(lease)) return null;
+  const keyBase64Url = loadSnapshotKey(lease);
   if (!keyBase64Url) return null;
   const decrypted = await decryptE2eJson({
     keyBase64Url,
     aad: botArchivePageAad(environmentId, botId, pageId),
     ciphertext: envelope.ciphertext,
   });
-  return botReadArchivePagePlaintextSchema.parse(decrypted);
+  return !canUseWebLease(lease) ? null : botReadArchivePagePlaintextSchema.parse(decrypted);
 }
 
 export type BotMigrationResult =
@@ -419,7 +387,8 @@ export async function executeBotMigration(input: {
     // Bot migration snapshot from Relay/R2, decrypt client-side with the environment snapshot key,
     // and re-encrypt under a fresh ephemeral migration key bound to the destination environment.
     if (!cloudOptions) throw liveExportError;
-    const snapshotKey = readCachedEnvironmentSnapshotKey(input.sourceEnvironmentId);
+    const access = snapshotLease(input.workbench.service, input.sourceEnvironmentId);
+    const snapshotKey = access && loadSnapshotKey(access);
     if (!snapshotKey) throw liveExportError;
     const offlineSnap = await fetchBotMigrationSnapshot(
       cloudOptions,
@@ -433,6 +402,7 @@ export async function executeBotMigration(input: {
       aad: botMigrationSnapshotAad(input.sourceEnvironmentId, input.botId, offlineSnap.snapshotSeq),
       ciphertext: offlineSnap.ciphertext,
     });
+    access?.signal.throwIfAborted();
     migrationId = crypto.randomUUID();
     exportedKeyBase64Url = generateSnapshotKey().keyBase64Url;
     exportedCiphertext = await encryptE2eJson({
@@ -524,16 +494,16 @@ export function useMigrateBotMutation() {
       const sourceClient = computerClient(workbench, vars.sourceEnvironmentId);
       const targetClient = computerClient(workbench, vars.targetEnvironmentId);
       void queryClient.invalidateQueries({
-        queryKey: ["bots", "list", environmentKey(sourceClient.target)],
+        queryKey: botQueryKeys.list(environmentKey(sourceClient.target)),
       });
       void queryClient.invalidateQueries({
-        queryKey: ["bots", "list", environmentKey(targetClient.target)],
+        queryKey: botQueryKeys.list(environmentKey(targetClient.target)),
       });
       void queryClient.invalidateQueries({
-        queryKey: ["bots", "detail", environmentKey(targetClient.target), result.bot.id],
+        queryKey: botQueryKeys.detail(environmentKey(targetClient.target), result.bot.id),
       });
       void queryClient.invalidateQueries({
-        queryKey: cloudUsageQueryKey(workbench.service?.origin),
+        queryKey: cloudUsageQueryKey(workbench.service?.origin ?? ""),
       });
     },
   });

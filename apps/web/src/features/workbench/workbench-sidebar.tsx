@@ -4,7 +4,7 @@ import { useState, type MouseEvent } from "react";
 
 import { SplitSidebar } from "../../ui/index.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
-import { useAccountBotInbox, useAccountBots, useBotsSidebarHidden } from "../bots/bots-api.ts";
+import { useAccountBots, useBotsSidebarHidden } from "../bots/bots-api.ts";
 import { buildBotsSidebarSection } from "../bots/bots-sidebar.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
@@ -142,7 +142,11 @@ export function WorkbenchSidebar({
   const visible = visibleComputers(computers, signedIn ? filter : "all");
   const visibleEnvIds = visible.map(({ environmentId }) => environmentId);
   const inboxes = useInboxes(visibleEnvIds);
-  const { bots: fetchedBots, presenceByEnv } = useAccountBots(
+  const {
+    bots: fetchedBots,
+    presenceByEnv,
+    entries: fetchedBotInboxTasks,
+  } = useAccountBots(
     botsSignedOut ? [] : visibleEnvIds,
     visible.map((computer) => ({
       environmentId: computer.environmentId,
@@ -153,7 +157,6 @@ export function WorkbenchSidebar({
       quotaExhausted: computer.quotaExhausted,
     })),
   );
-  const { entries: fetchedBotInboxTasks } = useAccountBotInbox(botsSignedOut ? [] : visibleEnvIds);
   const bots = botsSignedOut ? [] : fetchedBots;
   const botInboxTasks = botsSignedOut ? [] : fetchedBotInboxTasks;
   const openNewBot = () => {

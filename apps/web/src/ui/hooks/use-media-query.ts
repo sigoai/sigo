@@ -33,5 +33,6 @@ export function useMediaQuery(query: string): boolean {
   );
   const getSnapshot = () => getMediaQueryList(query)?.matches ?? false;
 
+  // oxlint-disable-next-line sigo/state -- The browser owns the matchMedia snapshot and change event.
   return React.useSyncExternalStore(subscribeToQuery, getSnapshot, getServerSnapshot);
 }

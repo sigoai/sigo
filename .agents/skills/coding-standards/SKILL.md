@@ -104,6 +104,15 @@ Follow [ADR-0010](../../../docs/adr/0010-motion-system.md):
 - Never auto-replay ambiguous-outcome writes (terminal input, layout edits); surface unconfirmed state so the user can inspect and decide.
 - Ensure keyboard and screen-reader accessibility: explicit labels, `aria-*`, `type="button"` on non-submit buttons, focus management, and preserving CJK IME composition state without triggering unintended takeover.
 
+## Client State
+
+Follow [ADR-0042](../../../docs/adr/0042-client-state-management.md).
+
+- Define stores with `@sigo/state`. Use explicit selectors through `@sigo/state/react` and keyed subscriptions for high-frequency entity projections. Register only device-wide preferences and dispose of scoped resources with their owner.
+- Use `createPersistedStore` for synchronous, Zod-validated preferences and document every persisted key in the storage data dictionary. Keep credentials and cryptographic keys in secure platform storage.
+- Use `createSigoQueryClient` in application roots and `createTestQueryClient` in tests. Keep HTTP cache data in Query. Use the Service, Environment, and host key helpers and register related cleanup with the relevant scope.
+- Keep the client state stack out of contracts, server code, Workers, Companion, and Desktop main. Keep React bindings in headless modules or client shells.
+
 ## Error Handling
 
 - Model expected domain failures with typed errors or discriminated unions (`TerminalUnavailable`, `CoreRpcError`, `"conflict" | "unavailable"`), never by string-matching error messages.

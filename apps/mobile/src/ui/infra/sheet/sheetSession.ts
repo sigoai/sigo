@@ -5,11 +5,9 @@
 //   - failed: native presentation throws; declined: this sheet already has an accepted request running, so the new request is explicitly declined.
 // Settlement timing = native dismissal finished (didDismiss or dismiss() settled): when the caller presents the next sheet on outcome, the current one has already left.
 // Calling present() again while dismissing queues the request and presents after native dismissal completes.
-import {
-  acquirePresentationSlot,
-  reportSheetPresence,
-  type PresentationSlot,
-} from "../sheet-presence/sheetPresence.ts";
+import { createStore } from "@sigo/state";
+
+import type { PresentationSlot, SheetPresenceScope } from "../sheet-presence/sheetPresence.ts";
 
 export type SheetOutcome<T> =
   | { readonly status: "confirmed"; readonly value: T }
@@ -47,6 +45,8 @@ interface Binding {
   readonly id: string;
   readonly parentId: string | null;
   readonly driver: SheetDriver;
+  readonly host: object;
+  readonly presence: SheetPresenceScope;
 }
 
 const CANCELLED = { status: "cancelled" } as const;
@@ -61,20 +61,23 @@ export function sessionOf<T>(controller: SheetController<T>): SheetSession<T> {
 }
 
 export class SheetSession<T> {
-  private phase: Phase = "idle";
+  readonly store = createStore<{ phase: Phase; covering: boolean; presentations: number }>(() => ({
+    phase: "idle",
+    covering: false,
+    presentations: 0,
+  }));
+
+  private get phase() {
+    return this.store.getState().phase;
+  }
   private binding: Binding | null = null;
   private active: Request<T> | null = null;
   private queued: Request<T> | null = null;
   private decision: Decision<T> | null = null;
   private slot: PresentationSlot | null = null;
-  private covering = false;
   private dismissEventSeen = false;
   /** Count of requests already settled by dismiss() whose didDismiss event has not yet arrived (swallowed on arrival). */
   private staleDismissEvents = 0;
-  /** Increments on each presentation: `<Sheet>` uses it as the error boundary key so a crashed body remounts on next open. */
-  private presentations = 0;
-  private readonly listeners = new Set<() => void>();
-
   readonly controller: SheetController<T> = {
     present: () => this.request(undefined),
     confirm: (value) => this.decide({ status: "confirmed", value }),
@@ -87,21 +90,14 @@ export class SheetSession<T> {
 
   /** Bind the native driver and stack parent when `<Sheet>` mounts; returns unbind (unmount settles pending requests as cancelled). */
   attach(binding: Binding): () => void {
+    if (this.binding !== null) this.teardown();
+    this.staleDismissEvents = 0;
     this.binding = binding;
     return () => {
       if (this.binding !== binding) return;
       this.teardown();
       this.binding = null;
     };
-  }
-
-  presentationCount(): number {
-    return this.presentations;
-  }
-
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
   }
 
   /** Request with setup callback; `prepare` is called once when this request is accepted and about to present. */
@@ -133,20 +129,21 @@ export class SheetSession<T> {
     this.decision = null;
     request.prepare?.();
     this.setPhase("waiting");
-    const slot = acquirePresentationSlot(binding.id, binding.parentId, this.release);
+    const slot = binding.presence.acquire(binding.id, binding.parentId, this.release);
     this.slot = slot;
     await slot.ready;
     if (this.slot !== slot) return;
     this.slot = null;
-    this.presentations += 1;
     this.setPhase("presenting");
+    slot.abort();
+    if (this.binding !== binding || this.active !== request) return;
     try {
       await binding.driver.present();
     } catch (error) {
       if (this.active === request) this.finish({ status: "failed", error });
       return;
     }
-    if (this.active === request && this.phase === "presenting") this.nativeDidPresent();
+    if (this.active === request && this.phase === "presenting") this.nativeDidPresent(binding.host);
   }
 
   private decide(decision: Decision<T>): void {
@@ -188,20 +185,23 @@ export class SheetSession<T> {
     this.decide(CANCELLED);
   };
 
-  nativeDidPresent(): void {
+  nativeDidPresent(host: object): void {
+    if (this.binding?.host !== host) return;
     if (this.phase !== "presenting") return;
     this.setPhase("presented");
     if (this.decision !== null) this.beginDismiss();
   }
 
-  nativeWillDismiss(): void {
+  nativeWillDismiss(host: object): void {
+    if (this.binding?.host !== host) return;
     if (this.phase === "presented" || this.phase === "presenting") {
       this.dismissEventSeen = false;
       this.setPhase("dismissing");
     }
   }
 
-  nativeDidDismiss(): void {
+  nativeDidDismiss(host: object): void {
+    if (this.binding?.host !== host) return;
     if (this.staleDismissEvents > 0) {
       this.staleDismissEvents -= 1;
       return;
@@ -212,9 +212,14 @@ export class SheetSession<T> {
     this.finish(this.decision ?? CANCELLED);
   }
 
-  nativePosition(covering: boolean): void {
-    if (covering === this.covering) return;
-    this.covering = covering;
+  nativePosition(host: object, covering: boolean): void {
+    if (
+      this.binding?.host !== host ||
+      this.phase === "idle" ||
+      covering === this.store.getState().covering
+    )
+      return;
+    this.store.setState({ covering });
     this.publish();
   }
 
@@ -222,7 +227,6 @@ export class SheetSession<T> {
     const request = this.active;
     this.active = null;
     this.decision = null;
-    this.covering = false;
     this.setPhase("idle");
     if (request !== null) this.settle(request, outcome);
     const next = this.queued;
@@ -244,7 +248,6 @@ export class SheetSession<T> {
     this.active = null;
     this.queued = null;
     this.decision = null;
-    this.covering = false;
     this.setPhase("idle");
     if (request !== null) this.settle(request, decision);
     if (queued !== null) this.settle(queued, CANCELLED);
@@ -258,9 +261,12 @@ export class SheetSession<T> {
 
   private setPhase(phase: Phase): void {
     if (this.phase === phase) return;
-    this.phase = phase;
+    this.store.setState((state) => ({
+      phase,
+      covering: phase === "idle" ? false : state.covering,
+      presentations: state.presentations + Number(phase === "presenting"),
+    }));
     this.publish();
-    this.listeners.forEach((listener) => listener());
   }
 
   private publish(): void {
@@ -268,9 +274,9 @@ export class SheetSession<T> {
     if (binding === null) return;
     const active =
       this.phase === "presenting" || this.phase === "presented" || this.phase === "dismissing";
-    reportSheetPresence(binding.id, {
+    binding.presence.report(binding.id, {
       active,
-      covering: active && this.covering,
+      covering: active && this.store.getState().covering,
       parentId: binding.parentId,
       release: this.release,
     });

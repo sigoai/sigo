@@ -10,6 +10,7 @@ import {
   type EnvironmentTarget,
 } from "../environment/environment-api.ts";
 import { browserRelayAccount, type RelayAccount } from "../environment/remote-connection.ts";
+import { useWebAccessState } from "../security/access-scopes.ts";
 
 // Which computer the workbench opens: resolved from the `/computers/$environmentId` route param, router context
 // (local environment connection and Host dimensions), and the root-validated `service`, then passed via React context to workbench components and hooks. Never reads the URL bar at module load time.
@@ -129,8 +130,8 @@ export function computerWorkbench(workbench: Workbench, environmentId: string): 
     perComputer.set(workbench, byId);
   }
   let layer = byId.get(environmentId);
-  if (!layer) {
-    const client = computerClient(workbench, environmentId);
+  const client = computerClient(workbench, environmentId);
+  if (!layer || layer.client !== client) {
     layer = { ...workbench, environmentId, local: client.target.via === "local", client };
     byId.set(environmentId, layer);
   }
@@ -139,5 +140,7 @@ export function computerWorkbench(workbench: Workbench, environmentId: string): 
 
 /** Environment client for a given computer (used by sidebar aggregation and terminal host lookups). */
 export function useComputerClient(environmentId: string): EnvironmentClient {
-  return computerClient(useWorkbench(), environmentId);
+  const workbench = useWorkbench();
+  const read = () => computerClient(workbench, environmentId);
+  return useWebAccessState(read);
 }

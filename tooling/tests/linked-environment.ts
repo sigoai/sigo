@@ -34,6 +34,7 @@ export interface LinkedEnvironmentOptions {
   accountName?: string;
   accountEmail?: string;
   github?: ReturnType<typeof fakeGitHub>;
+  account?: { site: AccountSite; owner: TestAccount };
 }
 
 export interface LinkedEnvironment {
@@ -107,16 +108,21 @@ export async function startLinkedEnvironment(
   options: LinkedEnvironmentOptions,
 ): Promise<LinkedEnvironment> {
   const { browser, root } = options;
-  const site = await startAccountSite({
-    persistRoot: join(root, "service"),
-    ...(options.github && { github: options.github }),
-  });
+  const site =
+    options.account?.site ??
+    (await startAccountSite({
+      persistRoot: join(root, "service"),
+      ...(options.github && { github: options.github }),
+    }));
   let stopCompanion: (() => Promise<void>) | undefined;
   try {
-    const owner = await createTestAccount(await site.service.d1(), {
-      name: options.accountName ?? "ada",
-      ...(options.accountEmail && { email: options.accountEmail }),
-    });
+    const owner =
+      options.account?.owner ??
+      (await createTestAccount(await site.service.d1(), {
+        name: options.accountName ?? "ada",
+        ...(options.accountEmail && { email: options.accountEmail }),
+      }));
+    const existing = new Set((await readEnvironments(site, owner)).map(({ id }) => id));
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       ...options.env,
@@ -146,9 +152,9 @@ export async function startLinkedEnvironment(
     await companion.origin;
     let environment: { id: string; publicKey: string } | undefined;
     await expect(async () => {
-      const [first] = await readEnvironments(site, owner);
-      expect(first?.online).toBe(true);
-      environment = first;
+      const added = (await readEnvironments(site, owner)).find(({ id }) => !existing.has(id));
+      expect(added?.online).toBe(true);
+      environment = added;
     }).toPass({ timeout: 20_000 });
     if (!environment) throw new Error("Missing environment.");
     const target: EnvironmentTarget = {
@@ -239,12 +245,18 @@ export async function startLinkedEnvironment(
         }).toPass({ timeout: 20_000 });
       },
       async dispose() {
-        await cleanUp(() => companion.stop(), site.dispose);
+        await cleanUp(
+          () => companion.stop(),
+          () => (options.account ? undefined : site.dispose()),
+        );
       },
     };
   } catch (error) {
     // Preserve the startup error while cleaning up any started Companion and Account site.
-    await cleanUp(() => stopCompanion?.(), site.dispose).catch(() => undefined);
+    await cleanUp(
+      () => stopCompanion?.(),
+      () => (options.account ? undefined : site.dispose()),
+    ).catch(() => undefined);
     throw error;
   }
 }

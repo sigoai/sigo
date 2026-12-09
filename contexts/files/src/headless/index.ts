@@ -1,42 +1,35 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 
 import {
   FilesClientError,
   type FilesChannelClient,
-  type FilesChannelState,
   type FilesRootDisplayMeta,
   type FilesTreeModel,
-  type FilesTreeSnapshot,
+  type FilesTreeStoreState,
 } from "../client.ts";
+import { fetchFilesDirectory, type FilesQueryOptions } from "./files-queries.ts";
+import { useFilesTreeState, useShallow } from "./files-selectors.ts";
 
 // React hooks shared by Web, Desktop, and Mobile (ADR-0039, SIGO-420):
 // zero JSX, zero DOM, and zero React Native imports.
 
-/** Subscribe to a `FilesTreeModel` snapshot via `useSyncExternalStore`. */
-export function useFilesTreeSnapshot(model: FilesTreeModel): FilesTreeSnapshot {
-  return useSyncExternalStore(
-    (listener) => model.subscribe(listener),
-    () => model.getSnapshot(),
-    () => model.getSnapshot(),
-  );
-}
+export {
+  useFilesChannelState,
+  useFilesTreeRow,
+  useFilesTreeSnapshot,
+  useFilesTreeState,
+  useShallow,
+} from "./files-selectors.ts";
 
-/** Subscribe to a `FilesChannelClient`'s connection state via `useSyncExternalStore`. */
-export function useFilesChannelState(client: FilesChannelClient): FilesChannelState {
-  return useSyncExternalStore(
-    (listener) => client.subscribe(listener),
-    () => client.getState(),
-    () => client.getState(),
-  );
-}
-
-export interface UseFilesDirectoryLoaderOptions {
+export interface UseFilesDirectoryLoaderOptions extends FilesQueryOptions {
   /** Whether the Files rail / tree is currently active (open). */
   readonly enabled: boolean;
+  readonly accessSignal?: AbortSignal | undefined;
   readonly client: FilesChannelClient | undefined;
   readonly model: FilesTreeModel;
   /** Focused terminal reference to follow when unpinned. */
+  readonly rootNamespace?: string | undefined;
   readonly focusedTerminal: TerminalReference | undefined;
   /** Display metadata for the focused terminal's computer (computerName shown only for remote computers). */
   readonly displayMeta?: FilesRootDisplayMeta | undefined;
@@ -53,14 +46,26 @@ export interface UseFilesDirectoryLoaderOptions {
 export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions): void {
   const {
     enabled,
+    accessSignal,
     client,
     model,
     focusedTerminal,
     displayMeta,
     offline = false,
     refreshToken = 0,
+    queryClient,
+    environmentKey,
+    rootNamespace = focusedTerminal?.environmentId,
   } = options;
-  const snapshot = useFilesTreeSnapshot(model);
+  const { activeRootKey, activeHandle, changedOnly, expandedPaths } = useFilesTreeState(
+    model,
+    useShallow((state: FilesTreeStoreState) => ({
+      activeRootKey: state.activeRootKey,
+      activeHandle: state.activeRoot?.handle,
+      changedOnly: state.changedOnly,
+      expandedPaths: state.expandedPaths,
+    })),
+  );
   const inFlightDirs = useRef<Map<string, AbortController>>(new Map());
   const lastRefreshToken = useRef(refreshToken);
   const lastTerminalKey = useRef<string | null>(null);
@@ -73,10 +78,23 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
 
   // Effect 1: Open the focused terminal's root when enabled, online, and unpinned (or no root yet).
   useEffect(() => {
-    if (!enabled || !client || !envId || !coreId || !address || offline) return;
+    if (
+      !enabled ||
+      accessSignal?.aborted ||
+      !client ||
+      !envId ||
+      !rootNamespace ||
+      !coreId ||
+      !address ||
+      offline
+    )
+      return;
     const reference: TerminalReference = { environmentId: envId, coreId, address };
-    const terminalKey = `${envId}:${coreId}:${address}`;
+    const terminalKey = `${rootNamespace}:${coreId}:${address}`;
     const controller = new AbortController();
+    const signal = accessSignal
+      ? AbortSignal.any([accessSignal, controller.signal])
+      : controller.signal;
     const isReconnectRefresh = lastRefreshToken.current !== refreshToken;
     const sameTerminal =
       lastTerminalKey.current === terminalKey || lastTerminalKey.current === null;
@@ -84,7 +102,7 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     lastTerminalKey.current = terminalKey;
 
     const currentSnapshot = model.getSnapshot();
-    const envPrefix = `${envId}:`;
+    const envPrefix = `${rootNamespace}:`;
     const previousRootKey =
       currentSnapshot.activeRootKey && currentSnapshot.activeRootKey.startsWith(envPrefix)
         ? currentSnapshot.activeRootKey
@@ -96,15 +114,15 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
       (isReconnectRefresh || hasLoadedPrevious) && sameTerminal && previousRoot !== null;
 
     if (!preserveSameRootOnReconnect) {
-      const pendingKey = `pending:${envId}:${coreId}:${address}`;
+      const pendingKey = `pending:${rootNamespace}:${coreId}:${address}`;
       model.setRootPending(pendingKey, { computerName, isRemoteComputer });
     }
 
     void client
-      .openRoot(reference, { priority: "pane", signal: controller.signal })
+      .openRoot(reference, { priority: "pane", signal })
       .then((root) => {
-        if (controller.signal.aborted) return;
-        const rootKey = `${envId}:${root.handle}`;
+        if (signal.aborted) return;
+        const rootKey = `${rootNamespace}:${root.handle}`;
         const canPreserve =
           preserveSameRootOnReconnect &&
           previousRootKey !== null &&
@@ -126,14 +144,21 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
             new Set(["", ...model.getLoadedDirs(rootKey), ...updated.expandedPaths]),
           );
           for (const dirPath of dirsToRefresh) {
-            void client
-              .listDir(root.handle, dirPath, { priority: "pane", signal: controller.signal })
+            void fetchFilesDirectory(
+              queryClient,
+              environmentKey,
+              client,
+              root.handle,
+              dirPath,
+              signal,
+              true,
+            )
               .then((reply) => {
-                if (controller.signal.aborted) return;
+                if (signal.aborted) return;
                 model.setDirLoaded(rootKey, dirPath, reply.entries, reply.truncated);
               })
               .catch((error: unknown) => {
-                if (controller.signal.aborted) return;
+                if (signal.aborted) return;
                 if (
                   error instanceof FilesClientError &&
                   error.code === "not_found" &&
@@ -146,7 +171,7 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
         }
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (signal.aborted) return;
         if (error instanceof FilesClientError && error.code === "cancelled") return;
         if (
           error instanceof FilesClientError &&
@@ -165,33 +190,40 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     };
   }, [
     enabled,
+    accessSignal,
     client,
     model,
     envId,
+    rootNamespace,
     coreId,
     address,
     computerName,
     isRemoteComputer,
     offline,
     refreshToken,
+    queryClient,
+    environmentKey,
   ]);
 
   // Effect 2: Lazily load the active root directory and any expanded subdirectories not yet loaded.
   // Skips listing while `changedOnly` or `offline` is active.
-  const activeRootKey = snapshot.activeRootKey;
-  const activeHandle = snapshot.activeRoot?.handle;
-  const changedOnly = snapshot.changedOnly;
-  const expandedKey = Array.from(snapshot.expandedPaths).sort().join("\0");
-
   useEffect(() => {
     const controllers = inFlightDirs.current;
-    if (!enabled || !client || !activeRootKey || !activeHandle || changedOnly || offline) {
+    if (
+      !enabled ||
+      accessSignal?.aborted ||
+      !client ||
+      !activeRootKey ||
+      !activeHandle ||
+      changedOnly ||
+      offline
+    ) {
       for (const ac of controllers.values()) ac.abort();
       controllers.clear();
       return;
     }
 
-    const wantedDirs = ["", ...snapshot.expandedPaths];
+    const wantedDirs = ["", ...expandedPaths];
     const wantedKeys = new Set(wantedDirs.map((dirPath) => `${activeRootKey}\0${dirPath}`));
 
     // Cancel any in-flight dir.list for collapsed dirs or a previous root.
@@ -209,19 +241,21 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
       if (controllers.has(inflightKey)) continue;
 
       const controller = new AbortController();
+      const signal = accessSignal
+        ? AbortSignal.any([accessSignal, controller.signal])
+        : controller.signal;
       controllers.set(inflightKey, controller);
       model.markDirLoading(activeRootKey, dirPath);
 
-      void client
-        .listDir(activeHandle, dirPath, { priority: "pane", signal: controller.signal })
+      void fetchFilesDirectory(queryClient, environmentKey, client, activeHandle, dirPath, signal)
         .then((reply) => {
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           controllers.delete(inflightKey);
           model.setDirLoaded(activeRootKey, dirPath, reply.entries, reply.truncated);
         })
         .catch((error: unknown) => {
           controllers.delete(inflightKey);
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           if (error instanceof FilesClientError && error.code === "cancelled") return;
           if (
             error instanceof FilesClientError &&
@@ -236,14 +270,16 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     }
   }, [
     enabled,
+    accessSignal,
     client,
     model,
     activeRootKey,
     activeHandle,
     changedOnly,
     offline,
-    expandedKey,
-    snapshot.expandedPaths,
+    expandedPaths,
+    queryClient,
+    environmentKey,
   ]);
 
   // Clean up all in-flight dir requests on unmount.

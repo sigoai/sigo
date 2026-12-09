@@ -69,3 +69,5 @@ export function applySlashSkillSelection(slug: string, existingDraft?: string): 
     : undefined;
   return parsed?.args ? `/${slug} ${parsed.args}` : `/${slug} `;
 }
+
+export * from "./queries.ts";

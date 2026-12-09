@@ -25,7 +25,6 @@ import {
   StatusDot,
 } from "../../ui/index.ts";
 import { botLink } from "../bots/bot-links.ts";
-import { useStopAddPhone } from "../devices/add-phone.ts";
 import { AddPhoneDialog } from "../devices/desktop-add-phone.tsx";
 import { computerClient } from "../environment/environment-api.ts";
 import { useEnvironmentProjections } from "../environment/environment-projection.ts";
@@ -63,6 +62,7 @@ import { useActionPresentation, type PresentedAction } from "./use-action-presen
 import { useOpenScene } from "./use-open-scene.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
+import { useWorkbenchStores } from "./workbench-stores.tsx";
 
 const EMPTY_SPACE_NAMES: ReadonlyMap<string, string> = new Map();
 const EMPTY_BOTS: readonly BotSummary[] = [];
@@ -216,7 +216,6 @@ export function CommandPalette({
       }
     | undefined
   >(undefined);
-  const stopAddPhone = useStopAddPhone();
   const baseShown = computers.flatMap(({ directory, name, status }) =>
     directory ? [{ directory, name, status }] : [],
   );
@@ -273,6 +272,7 @@ export function CommandPalette({
     }),
   );
   // New Space targets the filtered computer, or the local computer under "All computers"; within a computer, prefer the focused terminal's core.
+  const stores = useWorkbenchStores();
   const focus = useFocusedTerminal();
   const spaceHome = newSpaceTarget(computers, filtered, focus, selectedSpace);
   const splitBeside = useSplitBeside();
@@ -354,7 +354,7 @@ export function CommandPalette({
       client: computerClient(workbench, environmentId),
       environmentId,
       coreId,
-      cwd: focusedTerminalCwd(environmentId, coreId),
+      cwd: focusedTerminalCwd(stores, environmentId, coreId),
     });
   }
 
@@ -395,13 +395,13 @@ export function CommandPalette({
       isNavigationShortcut(id)
     ) {
       // Actions move focus to a target outside the palette, so tear down the focus trap first.
-      const run = captureTargetedShortcut(id);
+      const run = captureTargetedShortcut(id, stores);
       if (!run) return;
       closeAction.current = { generation, run };
       onOpenChange();
       return;
     }
-    if (!runShortcut(id)) return;
+    if (!runShortcut(id, stores)) return;
     if (id === "settings" || id === "keyboard-settings") closeAction.current = { generation };
     onOpenChange();
   }
@@ -582,7 +582,6 @@ export function CommandPalette({
         onOpenChange={(next) => {
           if (next || addingPhone === undefined) return;
           setAddingPhone(undefined);
-          stopAddPhone();
           requestAnimationFrame(() => restoreFocus(addingPhone));
         }}
       />

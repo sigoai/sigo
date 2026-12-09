@@ -21,7 +21,8 @@ export interface RelayRecordsOffer {
 
 /** Data-channel credentials for a remote computer; throws if unavailable (expired Account session, missing device key, or challenge failure after revocation). */
 export async function relayRecordsOffer(client: EnvironmentClient): Promise<RelayRecordsOffer> {
-  const { target, connection } = client;
+  const { target, connection, access } = client;
+  access?.signal.throwIfAborted();
   if (target.via !== "relay" || !connection) throw new Error("Not a relay computer.");
   const [relay, pin, credential, { proof, lease }] = await Promise.all([
     connection.relay(),
@@ -29,6 +30,7 @@ export async function relayRecordsOffer(client: EnvironmentClient): Promise<Rela
     connection.credential(),
     workbenchProof(client, "observe", undefined, { join: !isEnvironmentSignedOut(client) }),
   ]);
+  access?.signal.throwIfAborted();
   return {
     kind: "relay",
     relay: relay.href,

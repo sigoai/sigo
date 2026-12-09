@@ -1,7 +1,9 @@
+import { createKeyedStore } from "@sigo/state";
+import { useKeyedStore } from "@sigo/state/react";
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
-import { createContext, use, useSyncExternalStore } from "react";
+import { createContext, use } from "react";
 
-import { paneAttention, paneEntry } from "./pane-status.ts";
+import { waitingEntries } from "./pane-status.ts";
 
 // Per-terminal Inbox entry subscription for panes (SIGO-298 deviation 3): all tabs stay mounted
 // (ADR-0028), so passing the whole Inbox array as props would re-render every tab panel on any entry
@@ -32,53 +34,53 @@ function sameState(a: PaneInboxState, b: PaneInboxState) {
 /** Workspace Inbox entries keyed per terminal for panes (React-free). */
 export class PaneInbox {
   #entries: readonly InboxEntry[] = [];
-  #states = new Map<string, PaneInboxState>();
-  readonly #listeners = new Set<() => void>();
+  readonly store = createKeyedStore<string, PaneInboxState>({
+    equals: (left, right) => left === right || (!!left && !!right && sameState(left, right)),
+  });
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
-
-  /** Applies updated entries: recomputes subscribed terminals and keeps the same state object if unchanged. */
   set(entries: readonly InboxEntry[]): void {
     if (entries === this.#entries) return;
+    const previous = this.#entries;
     this.#entries = entries;
-    const previous = this.#states;
-    this.#states = new Map();
-    for (const [key, state] of previous) {
-      const [environmentId, coreId, address] = JSON.parse(key) as [string, string, string];
-      const next = this.#compute({ environmentId, coreId, address });
-      this.#states.set(key, sameState(state, next) ? state : next);
-    }
-    for (const listener of this.#listeners) listener();
+    const waiting = waitingEntries(entries);
+    const waitingKeys = new Set(waiting.map((entry) => referenceKey(entry.reference)));
+    const nextKeys = new Set<string>();
+    this.store.batch(() => {
+      for (const entry of entries) {
+        const key = referenceKey(entry.reference);
+        if (nextKeys.has(key)) continue;
+        nextKeys.add(key);
+        const attention =
+          entry.group === "attention"
+            ? { since: entry.since, others: waiting.length - Number(waitingKeys.has(key)) }
+            : undefined;
+        this.store.set(key, { entry, attention });
+      }
+      for (const entry of previous) {
+        const key = referenceKey(entry.reference);
+        if (!nextKeys.has(key)) this.store.delete(key);
+      }
+    });
   }
 
   read(reference: TerminalReference): PaneInboxState {
     if (!reference.address) return NONE;
-    const key = referenceKey(reference);
-    const known = this.#states.get(key);
-    if (known) return known;
-    const state = this.#compute(reference);
-    this.#states.set(key, state);
-    return state;
-  }
-
-  #compute(reference: TerminalReference): PaneInboxState {
-    const entry = paneEntry(this.#entries, reference);
-    if (!entry) return NONE;
-    return { entry, attention: paneAttention(this.#entries, reference) };
+    return this.store.get(referenceKey(reference)) ?? NONE;
   }
 }
 
 export const PaneInboxContext = createContext<PaneInbox | undefined>(undefined);
 
-const EMPTY = new PaneInbox();
+const emptyInbox = { get: () => undefined, subscribe: () => () => undefined };
 
 /** Inbox entry for a pane's terminal; re-renders only when this slice changes. */
 export function usePaneInbox(reference: TerminalReference): PaneInboxState {
-  const inbox = use(PaneInboxContext) ?? EMPTY;
-  return useSyncExternalStore(inbox.subscribe, () => inbox.read(reference));
+  const inbox = use(PaneInboxContext);
+  return (
+    useKeyedStore(
+      inbox?.store ?? emptyInbox,
+      reference.address ? referenceKey(reference) : undefined,
+      (entry) => entry,
+    ) ?? NONE
+  );
 }

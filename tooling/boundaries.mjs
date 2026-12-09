@@ -37,28 +37,46 @@ function findPackage(root, name) {
   return null;
 }
 
+const stateTestEntry =
+  /(?:\.test\.[^/]+$|\.spec\.[^/]+$|(?:^|\/)(?:test|testing)(?:\/|$)|(?:^|\/)vitest\.config\.|^tooling\/state-test-setup\.ts$)/;
+
 export function checkBoundary(root, file, specifier) {
+  const [dependency] = specifier.split("?");
+  if (dependency === "@sigo/state/testing") {
+    const path = relative(root, file).split(sep).join("/");
+    return stateTestEntry.test(path)
+      ? null
+      : "The state testing entry is only for tests and their setup.";
+  }
   const source = memberOf(root, file);
   if (!source) return null;
-  const reactFree =
-    source.tier === "packages" ||
-    (source.tier === "contexts" &&
-      !relative(source.path, file).startsWith(`src${sep}headless${sep}`));
+  const localPath = relative(source.path, file).split(sep).join("/");
+  const headless = source.tier === "contexts" && localPath.startsWith("src/headless/");
+  const shell = source.tier === "apps" && clientApps.has(source.name);
+  const stateSource = source.tier === "packages" && source.name === "state";
+  const stateReact =
+    stateSource &&
+    /^(?:src\/(?:react|query-[^/]+|testing)\.ts|src\/[^/]+\.test\.tsx?)$/.test(localPath);
+  const reactFree = !headless && !shell && !stateReact && source.tier !== "tooling";
+  const server =
+    (source.tier === "apps" && serverApps.has(source.name)) ||
+    (source.tier === "contexts" && !headless && !/^src\/client(?:\/|\.ts$)/.test(localPath));
   if (
-    reactFree &&
-    /^(?:react(?:-dom|-native)?|@types\/react(?:-dom)?|@tanstack\/react-query)(?:\/|$)/.test(
-      specifier,
-    )
+    server &&
+    (reactLibraries.test(specifier) ||
+      clientState.test(specifier) ||
+      /@sigo\/[^/]+\/headless(?:\?|$)/.test(specifier))
   ) {
+    return "Server and Desktop main code cannot depend on client state or headless entries.";
+  }
+  if (reactFree && reactState.test(specifier)) {
     return "React dependencies belong in a client app or a context's headless layer.";
   }
-
   if (
-    source.tier === "contexts" &&
-    relative(source.path, file).startsWith(`src${sep}headless${sep}`) &&
+    (headless || stateReact) &&
     /^(?:react-dom|react-native|@types\/react-dom)(?:\/|$)/.test(specifier)
   ) {
-    return "Context headless layers must stay free of DOM and React Native imports.";
+    return "Shared React bindings must stay free of DOM and React Native imports.";
   }
 
   // ADR-0031 & ADR-0032: quarantine Pi engine packages, Chord, and subscription CLI SDKs inside @sigo/pi-brain-adapter.
@@ -73,6 +91,15 @@ export function checkBoundary(root, file, specifier) {
     const target = resolve(dirname(file), specifier);
     if (relative(source.path, target).startsWith("..")) {
       return "Use the destination package's declared export for cross-package imports.";
+    }
+    if (
+      stateSource &&
+      reactFree &&
+      /^src\/(?:react|query-[^/]+|testing)\.ts$/.test(
+        relative(source.path, target).split(sep).join("/"),
+      )
+    ) {
+      return "The state core must stay independent of its React and testing entries.";
     }
     if (
       reactFree &&
@@ -171,6 +198,21 @@ export function checkBoundary(root, file, specifier) {
   return null;
 }
 
+const clientApps = new Set(["web", "mobile"]);
+const serverApps = new Set(["companion", "desktop", "server", "relay", "self-host", "turbo-cache"]);
+const reactLibraries =
+  /^(?:react(?:-dom|-native)?|@types\/react(?:-dom)?|@tanstack\/(?:react-query|query-core))(?:\/|$)/;
+const clientState = /^(?:zustand|@sigo\/state)(?:\/|$)/;
+const reactState = {
+  test(specifier) {
+    return (
+      reactLibraries.test(specifier) ||
+      specifier === "@sigo/state/react" ||
+      (/^zustand(?:\/|$)/.test(specifier) && !/^zustand\/vanilla(?:\/|$)/.test(specifier))
+    );
+  },
+};
+
 /** Quarantined brain runtime & subscription CLI SDK packages allowed only inside @sigo/pi-brain-adapter (ADR-0031, ADR-0032). */
 const quarantinedBrainSdks =
   /^(?:@earendil-works\/(?:pi-[^/]+|chord)|@anthropic-ai\/(?:claude-agent-sdk|claude-code)|@openai\/codex(?:-sdk)?|@agentclientprotocol\/[^/]+)(?:\/|$)/;
@@ -235,6 +277,11 @@ export const boundaryRule = {
       ImportExpression: (node) => check(node.source),
       TSImportType: (node) => check(node.source?.literal ?? node.argument?.literal),
       TSExternalModuleReference: (node) => check(node.expression),
+      CallExpression(node) {
+        if (node.callee.type === "Identifier" && node.callee.name === "require") {
+          check(node.arguments[0]);
+        }
+      },
     };
   },
 };

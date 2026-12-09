@@ -1,5 +1,5 @@
 import type { LayoutSnapshot } from "@sigo/layout/contract";
-import { QueryClient } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
 import { HTTPError } from "ky";
 import { describe, expect, test } from "vitest";
 
@@ -13,6 +13,7 @@ import {
 } from "./create-space.ts";
 import { focusedTerminalCwd, publishFocusedTerminal } from "./focused-terminal.ts";
 import { layoutQuery } from "./layout-api.ts";
+import { createWorkbenchStores } from "./workbench-stores.tsx";
 
 // One-step Space creation (SIGO-197): intent omits name and carries the focused terminal's cwd on the target computer; locates the first pane in the response to focus.
 
@@ -172,7 +173,7 @@ describe("一次手势的 id（SIGO-197 review H4）", () => {
         },
       },
     } as unknown as EnvironmentClient;
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const request = {
       client,
       environmentId: "env-1",
@@ -192,12 +193,13 @@ describe("一次手势的 id（SIGO-197 review H4）", () => {
 });
 
 test("⌘K 在第二个 core 的焦点终端上：coreId 与 cwd 都对（SIGO-197 review H2）", () => {
-  publishFocusedTerminal({
+  const stores = createWorkbenchStores();
+  publishFocusedTerminal(stores, {
     environmentId: "env-1",
     coreId: "core-2",
     address: "t9",
     cwd: "/repos/core-b",
   });
-  expect(focusedTerminalCwd("env-1", "core-2")).toBe("/repos/core-b");
-  expect(focusedTerminalCwd("env-1", "core-1")).toBeUndefined();
+  expect(focusedTerminalCwd(stores, "env-1", "core-2")).toBe("/repos/core-b");
+  expect(focusedTerminalCwd(stores, "env-1", "core-1")).toBeUndefined();
 });

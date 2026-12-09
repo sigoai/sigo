@@ -1,0 +1,285 @@
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryObserver, focusManager } from "@tanstack/react-query";
+import { expect, test, vi } from "vitest";
+
+import {
+  createBotConversationStore,
+  type BotSnapshotReaderPort,
+  type BotApiTransport,
+  type BotConversationRead,
+} from "../client.ts";
+import type { BotDecisionCardView, BotReadSnapshotPlaintext } from "../contract.ts";
+import {
+  botActions,
+  botCatalogQueryOptions,
+  botDetailQueryOptions,
+  botInboxQueryOptions,
+  botQueryKeys,
+  resetBotClientState,
+} from "./index.ts";
+
+const environmentId = "computer_a";
+const environmentKey = "transfer:computer_a";
+const botId = "bot_abc";
+const pageRef = (pageId: string, fromSeq: number, toSeq: number) => ({
+  pageId,
+  fromSeq,
+  toSeq,
+  itemCount: 2,
+  contentHash: "a".repeat(64),
+});
+const item = (seq: number) => ({
+  id: `message_${seq}`,
+  seq,
+  botId,
+  turnId: "turn_a",
+  kind: "user_message" as const,
+  text: `Message ${seq}`,
+  createdAt: seq,
+});
+
+const card: BotDecisionCardView = {
+  id: "card_q",
+  botId,
+  kind: "question",
+  status: "pending",
+  version: 1,
+  payload: { title: "Choose", prompt: "Which option?", options: [{ key: "a", label: "A" }] },
+  createdAt: 7,
+  updatedAt: 7,
+};
+
+const settingCard: BotDecisionCardView = {
+  id: "card_setup",
+  botId,
+  kind: "setting",
+  status: "pending",
+  version: 1,
+  payload: {
+    title: "Configure",
+    prompt: "Use this repository?",
+    settingKind: "repo",
+    primaryLabel: "Confirm",
+  },
+  createdAt: 7,
+  updatedAt: 7,
+};
+
+const snapshot: BotReadSnapshotPlaintext = {
+  version: 1,
+  environmentId,
+  environmentName: "Workshop",
+  updatedAt: 100,
+  bot: {
+    id: botId,
+    environmentId,
+    name: "Manager",
+    preset: "blank",
+    avatar: { seed: 1, tone: 1 },
+    responsibility: "",
+    runtime: "cloud",
+    agentDriver: "codex",
+    status: "quota_exhausted",
+    createdAt: 1,
+    updatedAt: 100,
+    lastActivityAt: 100,
+    lastMessagePreview: "Message 5",
+    lastMessageSeq: 5,
+    readSeq: 4,
+    unread: true,
+    needsYouCount: 1,
+    inProgressCount: 0,
+    pausedAt: null,
+    soulUpdatedAt: 1,
+    soulUpdatedBy: "user",
+    memoryUpdatedAt: 1,
+    memoryUpdatedBy: "user",
+    memoryNoteCount: 0,
+    autonomyLevel: "routine_questions",
+    guardrails: [],
+  },
+  items: [item(4), item(5)],
+  archivePages: [pageRef("old", 1, 2), pageRef("recent", 2, 4)],
+  documents: [],
+  tasks: [],
+  decisionCards: [card],
+  delegatedAnswers: [],
+  proofs: [],
+};
+
+function targetForSnapshot() {
+  const transport = {
+    postJson: vi.fn<BotApiTransport["postJson"]>(async () => ({
+      ok: false,
+      reason: "conflict",
+      card: { ...card, version: 2 },
+    })),
+    openStream: vi.fn(async () => new Response(null, { status: 503 })),
+  };
+  const snapshots: BotSnapshotReaderPort = {
+    readPresence: async () => ({
+      queuedCount: 2,
+      quotaExhausted: true,
+      plaintext: {
+        version: 1,
+        environmentId,
+        environmentName: "Workshop",
+        updatedAt: 100,
+        bots: [snapshot.bot],
+      },
+    }),
+    readConversation: async () => snapshot,
+    readArchivePage: vi.fn(async (_botId: string, pageId: string) => {
+      const old = pageId === "old";
+      return {
+        version: 1 as const,
+        environmentId,
+        botId,
+        pageId,
+        fromSeq: old ? 1 : 2,
+        toSeq: old ? 2 : 4,
+        items: old ? [item(1), item(2)] : [item(2), item(3), item(4)],
+      };
+    }),
+  };
+  return { environmentId, environmentKey, name: "Computer", transport, snapshots, avoidWake: true };
+}
+
+test("reads encrypted fallback, pages backwards once, and never opens a live Bot transport", async () => {
+  const queryClient = createTestQueryClient();
+  const target = targetForSnapshot();
+  const catalog = await queryClient.fetchQuery(botCatalogQueryOptions(target, () => false));
+  const options = botDetailQueryOptions(target, botId, true, () => false);
+  await queryClient.fetchQuery(options);
+  const conversation = createBotConversationStore(botId, () =>
+    queryClient.getQueryData(options.queryKey),
+  );
+
+  expect(catalog).toMatchObject({
+    source: "snapshot",
+    computerName: "Workshop",
+    queuedCount: 2,
+    quotaExhausted: true,
+  });
+  expect(botInboxQueryOptions(target, () => false).enabled).toBe(false);
+  expect(conversation.getState().hasEarlierMessages).toBe(true);
+
+  await Promise.all([
+    conversation.loadEarlier(target.snapshots, environmentId),
+    conversation.loadEarlier(target.snapshots, environmentId),
+  ]);
+  expect(target.snapshots.readArchivePage).toHaveBeenCalledExactlyOnceWith(botId, "recent");
+  expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([2, 3, 4, 5]);
+
+  queryClient.setQueryData<BotConversationRead>(options.queryKey, {
+    source: "snapshot",
+    snapshot: { ...snapshot, updatedAt: 101 },
+    conversation: { ...snapshot, items: [item(4), item(5), item(6)], activeTurn: null },
+    presence: null,
+  });
+  expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([2, 3, 4, 5, 6]);
+
+  await conversation.loadEarlier(target.snapshots, environmentId);
+  await conversation.loadEarlier(target.snapshots, environmentId);
+  expect(target.snapshots.readArchivePage).toHaveBeenLastCalledWith(botId, "old");
+  expect(target.snapshots.readArchivePage).toHaveBeenCalledTimes(2);
+  expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(conversation.getState().hasEarlierMessages).toBe(false);
+
+  await expect(
+    botActions(queryClient, target, botId, conversation).reply({
+      cardId: card.id,
+      text: "Proceed",
+      operationId: "op_a",
+    }),
+  ).rejects.toThrow("This Bot conversation is offline.");
+  expect(target.transport.postJson).not.toHaveBeenCalled();
+  expect(target.transport.openStream).not.toHaveBeenCalled();
+});
+
+test("keeps a Settings card conflict typed, applies the authoritative version, and sends once", async () => {
+  const queryClient = createTestQueryClient();
+  const target = { ...targetForSnapshot(), avoidWake: false };
+  target.transport.postJson.mockResolvedValue({
+    ok: false,
+    reason: "conflict",
+    card: { ...settingCard, version: 2 },
+  });
+  const response = { ...snapshot, decisionCards: [settingCard], activeTurn: null };
+  const detailKey = [...botQueryKeys.detail(environmentKey, botId), "live"];
+  const conversation = createBotConversationStore(botId, () => queryClient.getQueryData(detailKey));
+  queryClient.setQueryData(detailKey, { source: "live", conversation: response });
+
+  const result = await botActions(queryClient, target, botId, conversation).answer({
+    cardId: settingCard.id,
+    expectedVersion: 1,
+    answer: { decision: "confirm" },
+  });
+  expect(result).toMatchObject({ ok: false, reason: "conflict" });
+  expect(target.transport.postJson).toHaveBeenCalledTimes(1);
+  expect(conversation.getState().view.decisionCards).toMatchObject([
+    { kind: "setting", id: settingCard.id, version: 2 },
+  ]);
+  expect(queryClient.getQueryData(detailKey)).toMatchObject({
+    conversation: { decisionCards: [{ version: 2 }] },
+  });
+
+  conversation.apply({
+    kind: "snapshot",
+    environmentId,
+    revision: 1,
+    bots: [response.bot],
+    conversation: response,
+  });
+  conversation.apply({
+    kind: "decision_card_updated",
+    botId,
+    revision: 2,
+    bot: response.bot,
+    card: settingCard,
+  });
+  expect(conversation.getState().view.decisionCards).toMatchObject([
+    { kind: "setting", id: settingCard.id, version: 2 },
+  ]);
+
+  const otherKey = botQueryKeys.detail("other-computer", botId);
+  queryClient.setQueryData(otherKey, true);
+  resetBotClientState(queryClient, environmentKey);
+  expect(queryClient.getQueryData(detailKey)).toBeUndefined();
+  expect(queryClient.getQueryData(otherKey)).toBe(true);
+});
+
+test("window focus only refreshes a Bot conversation while its stream is disconnected", async () => {
+  const queryClient = createTestQueryClient();
+  const target = targetForSnapshot();
+  const postJson = vi.fn(async () => ({ ...snapshot, activeTurn: null }));
+  const client = { ...target, transport: { ...target.transport, postJson } };
+  let online = true;
+  const options = botDetailQueryOptions(client, botId, false, () => online);
+  queryClient.setQueryData(
+    options.queryKey,
+    {
+      source: "live",
+      conversation: { ...snapshot, activeTurn: null },
+    },
+    { updatedAt: Date.now() - 31_000 },
+  );
+  const observer = new QueryObserver(queryClient, options);
+  queryClient.mount();
+  const unsubscribe = observer.subscribe(() => undefined);
+  try {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await new Promise<void>(queueMicrotask);
+    expect(postJson).not.toHaveBeenCalled();
+
+    online = false;
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await expect.poll(() => postJson.mock.calls.length).toBe(1);
+  } finally {
+    unsubscribe();
+    queryClient.unmount();
+    focusManager.setFocused(undefined);
+  }
+});

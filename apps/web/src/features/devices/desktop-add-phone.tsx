@@ -1,7 +1,7 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import { useNavigate } from "@tanstack/react-router";
 import { create as createQrCode } from "qrcode";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import {
   Alert,
@@ -16,9 +16,7 @@ import { officialService } from "../account/service-choice.ts";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
 import {
   useAddPhoneAccount,
-  useAddPhoneCode,
-  useAddPhoneStatus,
-  useStopAddPhone,
+  useAddPhoneAttempt,
   type AddPhoneAccount,
   type AddPhoneAccountState,
 } from "./add-phone.ts";
@@ -133,21 +131,16 @@ function AddPhoneSignedOutBody({ reason }: { reason: "signed_out" | "unlinked" }
 }
 
 function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onDone: () => void }) {
-  const [attempt, setAttempt] = useState(0);
   const now = useClock();
-  const code = useAddPhoneCode(attempt, account);
-  const active = code.data && "link" in code.data ? code.data : undefined;
-  const status = useAddPhoneStatus(attempt, Boolean(active));
-  const redeemed = status.data?.state === "redeemed" ? status.data.device : undefined;
+  const { attempt, issue } = useAddPhoneAttempt(account);
+  const active = attempt.kind === "active" ? attempt : undefined;
+  const redeemed = active?.status?.state === "redeemed" ? active.status.device : undefined;
   const expiresAt = redeemed ? undefined : active?.expiresAt;
+  const refresh = useEffectEvent(issue);
 
-  // Issue a new code as soon as it expires (main process cancels the old one first) so the user never has to refresh manually.
   useEffect(() => {
     if (expiresAt === undefined) return;
-    const timer = setTimeout(
-      () => setAttempt((value) => value + 1),
-      Math.max(0, expiresAt - Date.now()),
-    );
+    const timer = setTimeout(() => refresh(), Math.max(0, expiresAt - Date.now()));
     return () => clearTimeout(timer);
   }, [expiresAt]);
 
@@ -177,7 +170,7 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
             </>
           ) : (
             <div className="grid size-qr-code place-items-center rounded-card bg-fill-regular">
-              {code.isPending && <Spinner />}
+              {(attempt.kind === "idle" || attempt.kind === "pending") && <Spinner />}
             </div>
           )}
         </div>
@@ -209,7 +202,7 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
             </span>
           </div>
 
-          {code.isError && (
+          {attempt.kind === "failed" && (
             <div className="flex flex-col items-start gap-2">
               <Alert variant="destructive">
                 <AlertDescription>
@@ -217,12 +210,12 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
                   background service.
                 </AlertDescription>
               </Alert>
-              <Button type="button" variant="secondary" onClick={() => setAttempt((v) => v + 1)}>
+              <Button type="button" variant="secondary" onClick={issue}>
                 Retry
               </Button>
             </div>
           )}
-          {code.data && "unavailable" in code.data && (
+          {attempt.kind === "signed_out" && (
             <Alert variant="destructive">
               <AlertDescription>
                 Sign in to your account and link this computer before adding a phone.
@@ -235,7 +228,7 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
                 type="button"
                 variant="secondary"
                 className="px-4 text-body font-medium"
-                onClick={() => setAttempt((v) => v + 1)}
+                onClick={issue}
               >
                 Add another
               </Button>
@@ -297,7 +290,7 @@ export function AddPhoneDialog({
         <header data-slot="dialog-header" className="flex items-center gap-3 pt-4.5 pr-4 pl-6">
           <DialogTitle className="flex-1 text-title font-semibold">Add phone</DialogTitle>
         </header>
-        <AddPhoneBody account={account} onDone={() => onOpenChange(false)} />
+        {open && <AddPhoneBody account={account} onDone={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   );
@@ -306,18 +299,13 @@ export function AddPhoneDialog({
 /** Sidebar footer "Add phone" button: opens even when signed out; renders icon-only alongside the signed-in account row (DeskShell board). */
 export function AddPhoneFooterButton({ iconOnly = false }: { iconOnly?: boolean }) {
   const [open, setOpen] = useState(false);
-  const stopAddPhone = useStopAddPhone();
-  function change(next: boolean) {
-    setOpen(next);
-    if (!next) stopAddPhone();
-  }
   return (
     <>
       <button
         type="button"
         aria-label="Add phone"
         title="Add phone"
-        onClick={() => change(true)}
+        onClick={() => setOpen(true)}
         className={
           iconOnly
             ? "grid size-7.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
@@ -339,7 +327,7 @@ export function AddPhoneFooterButton({ iconOnly = false }: { iconOnly?: boolean 
         </svg>
         {!iconOnly && <span className="flex-1 text-left">Add phone</span>}
       </button>
-      <AddPhoneDialog open={open} onOpenChange={change} />
+      <AddPhoneDialog open={open} onOpenChange={setOpen} />
     </>
   );
 }
@@ -347,16 +335,11 @@ export function AddPhoneFooterButton({ iconOnly = false }: { iconOnly?: boolean 
 /** Section-header "Add phone" button and dialog; shown only when signed in and linked. */
 export function AddPhoneButton() {
   const [open, setOpen] = useState(false);
-  const stopAddPhone = useStopAddPhone();
   const account = useAddPhoneAccount();
-  function change(next: boolean) {
-    setOpen(next);
-    if (!next) stopAddPhone();
-  }
   if (account.kind !== "ready") return null;
   return (
     <>
-      <Button type="button" variant="accent" size="small" onClick={() => change(true)}>
+      <Button type="button" variant="accent" size="small" onClick={() => setOpen(true)}>
         <svg
           width="12"
           height="12"
@@ -371,7 +354,7 @@ export function AddPhoneButton() {
         </svg>
         Add phone
       </Button>
-      <AddPhoneDialog open={open} onOpenChange={change} />
+      <AddPhoneDialog open={open} onOpenChange={setOpen} />
     </>
   );
 }

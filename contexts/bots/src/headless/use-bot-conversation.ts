@@ -1,0 +1,163 @@
+import { useStore } from "@sigo/state/react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
+import {
+  createBotConversationStore,
+  readBotSnapshot,
+  runBotStream,
+  type BotConversationRead,
+  type BotConversationState,
+  type BotConversationStore,
+} from "../client.ts";
+import {
+  asBotResponse,
+  patchBotCatalog,
+  registerBotClientResource,
+  setBotCatalog,
+} from "./bot-cache.ts";
+import {
+  botDetailQueryOptions,
+  botQueryKeys,
+  syncBotSnapshotKey,
+  type BotEnvironmentClient,
+} from "./bot-query-options.ts";
+
+interface ConversationLease {
+  readonly key: string;
+  readonly queries: QueryClient;
+  readonly conversation: BotConversationStore;
+}
+
+export interface BotConversationSubscription extends BotConversationState {
+  readonly conversation: BotConversationStore;
+  readonly isLoading: boolean;
+  readonly isError: boolean;
+  readonly loadEarlierMessages: () => Promise<void>;
+}
+
+export function useBotConversationSubscription(
+  client: BotEnvironmentClient,
+  botId: string,
+  { active = true, avoidWake = false }: { readonly active?: boolean; readonly avoidWake?: boolean },
+): BotConversationSubscription {
+  const queryClient = useQueryClient();
+  const identity = JSON.stringify([client.environmentKey, botId, avoidWake]);
+  function createLease(): ConversationLease {
+    const key = botDetailQueryOptions(client, botId, avoidWake, () => false).queryKey;
+    return {
+      key: identity,
+      queries: queryClient,
+      conversation: createBotConversationStore(botId, () => queryClient.getQueryData(key)),
+    };
+  }
+  const [lease, setLease] = useState(createLease);
+  let current = lease;
+  if (lease.key !== identity || lease.queries !== queryClient) {
+    current = createLease();
+    setLease(current);
+  }
+  const { conversation } = current;
+  const updates = useStore(conversation.store, (value) => value);
+  const query = useQuery({
+    ...botDetailQueryOptions(client, botId, avoidWake, () => conversation.store.getState().online),
+    enabled: active,
+  });
+
+  const state = conversation.project(updates, active ? query.data : undefined);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const unregister = registerBotClientResource(queryClient, {
+      environmentKey: client.environmentKey,
+      botId,
+      conversation,
+      cleanup() {
+        controller.abort();
+        conversation.reset();
+      },
+    });
+    if (avoidWake) return unregister;
+    const detailKey = [...botQueryKeys.detail(client.environmentKey, botId), "live"];
+    void runBotStream(client.transport, {
+      botId,
+      signal: controller.signal,
+      onEvent(event) {
+        if (event.kind === "heartbeat") return;
+        if (event.kind === "snapshot" && event.environmentId !== client.environmentId) return;
+        const before = conversation.store.getState();
+        conversation.apply(event);
+        const after = conversation.store.getState();
+        if (event.kind === "snapshot" && after.online) {
+          void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
+          syncBotSnapshotKey(client);
+        }
+        if (event.kind === "snapshot" || event.kind === "bots_updated") {
+          setBotCatalog(queryClient, client.environmentKey, {
+            environmentId: client.environmentId,
+            revision: event.revision,
+            bots: event.bots,
+            queuedCount: 0,
+            quotaExhausted: false,
+            source: "live",
+          });
+        }
+        if (event.kind === "bot_deleted" && event.botId === botId) {
+          patchBotCatalog(queryClient, client.environmentKey, { deletedId: botId });
+          queryClient.removeQueries({
+            queryKey: botQueryKeys.detail(client.environmentKey, botId),
+          });
+        } else if (event.kind !== "turn_delta" && after.online && after.live !== before.live) {
+          const response = asBotResponse(after.live);
+          if (response) {
+            queryClient.setQueryData<BotConversationRead>(detailKey, {
+              source: "live",
+              conversation: response,
+            });
+          }
+        }
+      },
+      onDisconnect() {
+        const wasOnline = conversation.store.getState().online;
+        conversation.disconnect();
+        if (!wasOnline) return;
+        const cached = queryClient.getQueryData(detailKey);
+        const invalidate = () =>
+          void queryClient.invalidateQueries({
+            queryKey: detailKey,
+            exact: true,
+            refetchType: "none",
+          });
+        invalidate();
+        void readBotSnapshot(client.snapshots, client.environmentId, botId).then(
+          (read) => {
+            if (
+              !controller.signal.aborted &&
+              !conversation.store.getState().online &&
+              queryClient.getQueryData(detailKey) === cached
+            ) {
+              queryClient.setQueryData(detailKey, read);
+              invalidate();
+            }
+          },
+          () => undefined,
+        );
+      },
+    });
+    return () => {
+      unregister();
+      controller.abort();
+      conversation.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the lease identity binds one environment and snapshot source; adapters are recreated by the shell.
+  }, [active, avoidWake, botId, conversation, queryClient]);
+
+  return {
+    ...state,
+    conversation,
+    isLoading: active && query.isPending && !state.read && !state.view.deleted,
+    isError: active && query.isError && !state.read,
+    loadEarlierMessages: () => conversation.loadEarlier(client.snapshots, client.environmentId),
+  };
+}

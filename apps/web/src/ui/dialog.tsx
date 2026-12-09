@@ -1,3 +1,4 @@
+import { useStore } from "@sigo/state/react";
 import { XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import * as React from "react";
@@ -6,7 +7,7 @@ import { buttonVariants } from "./button.tsx";
 import { useCloseDialogOnRouteChange } from "./hooks/use-close-dialog-on-route-change.ts";
 import { keepOpenOnToastInteraction } from "./lib/toast-layer.ts";
 import { cn } from "./lib/utils.ts";
-import { modalStackStore } from "./modal-stack-store.ts";
+import { DialogStackBoundary, useModalStackStore } from "./modal-stack-provider.tsx";
 import { portalScopeId, usePortalContainer } from "./portal-container.tsx";
 
 // ==================== Width Presets ====================
@@ -30,16 +31,6 @@ const DIALOG_SIZE_CLASS: Record<DialogSize, string> = {
   wide: "sm:max-w-160",
   xl: "sm:max-w-180",
   palette: "sm:max-w-170",
-};
-
-// ==================== Modal Stack ====================
-
-const useModalStack = (): readonly string[] => {
-  return React.useSyncExternalStore(
-    modalStackStore.subscribe,
-    modalStackStore.getSnapshot,
-    modalStackStore.getServerSnapshot,
-  );
 };
 
 // ==================== Dialog Root ====================
@@ -73,12 +64,14 @@ function Dialog({
   useCloseDialogOnRouteChange(closeOnRouteChange && open, handleOpenChange);
 
   return (
-    <DialogPrimitive.Root
-      data-slot="dialog"
-      open={open}
-      onOpenChange={handleOpenChange}
-      {...props}
-    />
+    <DialogStackBoundary>
+      <DialogPrimitive.Root
+        data-slot="dialog"
+        open={open}
+        onOpenChange={handleOpenChange}
+        {...props}
+      />
+    </DialogStackBoundary>
   );
 }
 
@@ -162,7 +155,10 @@ const DialogContent = React.forwardRef<
   const defaultPortalContainer = usePortalContainer();
   const scope = portalScopeId(portalContainer ?? defaultPortalContainer);
   const stackKey = `${scope}|${instanceId}`;
-  const stack = useModalStack().filter((id) => id.startsWith(`${scope}|`));
+  const modalStackStore = useModalStackStore();
+  const stack = useStore(modalStackStore.view, (entries) => entries).filter((id) =>
+    id.startsWith(`${scope}|`),
+  );
   const [contentNode, setContentNode] = React.useState<HTMLDivElement | null>(null);
 
   function setContentRef(node: HTMLDivElement | null) {
@@ -177,7 +173,7 @@ const DialogContent = React.forwardRef<
   // The outer wrapper may stay mounted while closed. Register on the Radix content node mount and unregister on exit unmount.
   React.useLayoutEffect(() => {
     if (contentNode) return modalStackStore.register(stackKey);
-  }, [contentNode, stackKey]);
+  }, [contentNode, modalStackStore, stackKey]);
 
   const isTopmost = stack[stack.length - 1] === stackKey;
   // Topmost modal sits at `--z-modal`, underlying layer steps back by 10, and overlay steps back by 1. Uses calc for CSS variables.

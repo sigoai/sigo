@@ -22,5 +22,6 @@ test("clamps remembered width to valid range and rejects corrupt localStorage va
   expect(readStoredPeekWidth()).toBe(FILE_PEEK_MIN_WIDTH);
 
   localStorage.setItem(FILE_PEEK_WIDTH_STORAGE_KEY, "not-a-number");
+  window.dispatchEvent(new StorageEvent("storage", { key: FILE_PEEK_WIDTH_STORAGE_KEY }));
   expect(readStoredPeekWidth()).toBe(FILE_PEEK_DEFAULT_WIDTH);
 });

@@ -1,5 +1,7 @@
 import type { AccessSessionLease, DeviceSigner, EnvironmentReply } from "@sigo/access/client";
 
+import type { MobileAccessLease } from "../security/access-scopes.ts";
+
 // Mobile-to-environment connection: opens a computer under the account through the Relay (E2E encrypted tunnel).
 // Upper-layer environment APIs (proofs, terminal data channel) only depend on this interface, regardless of transport.
 // Reply, error, and signing key shapes are shared with the desktop main process (@sigo/access/client).
@@ -35,8 +37,9 @@ export interface SessionLease extends AccessSessionLease {
 }
 
 export interface EnvironmentConnection {
-  /** Connection identity: service and environment ID; used as the device key storage key. */
+  /** Connection identity used to scope projection and query state to a Service and Environment. */
   readonly id: string;
+  readonly access?: MobileAccessLease | undefined;
   post: (
     path: string,
     body: object,

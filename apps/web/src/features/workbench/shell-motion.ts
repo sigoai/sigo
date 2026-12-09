@@ -2,7 +2,10 @@
 // Drives CSS custom properties/transforms and active CanvasStage frames in the same requestAnimationFrame tick
 // so DOM chrome and the single WebGPU/WebGL2 canvas commit on the same vsync with zero per-frame React renders.
 import { MOTION_SPRING, type Spring } from "@sigo/design-tokens";
+import { createPersistedStore } from "@sigo/state";
 import { z } from "zod";
+
+import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 export type ShellRailSide = "left" | "right";
 export type RailPhase = "expanded" | "collapsing" | "collapsed" | "expanding";
@@ -17,7 +20,6 @@ export const MIN_STAGE_WIDTH_FOR_PUSH = 360;
 export const NARROW_SHELL_MEDIA = "(max-width: 720px)";
 
 const REDUCED_MOTION_MEDIA = "(prefers-reduced-motion: reduce)";
-const FILES_WIDTH_STORAGE_KEY = "sigo:files-rail-width";
 const OVERLAY_LEFT_CLEARANCE_PX = 64;
 
 const MAX_FRAME_DT = 0.032;
@@ -27,7 +29,15 @@ const SETTLE_VELOCITY_EPS = 4;
 const PARALLAX_ENTER_PX = 12;
 const PARALLAX_EXIT_PX = 10;
 
-const storedWidthSchema = z.number().finite();
+const filesWidth = createPersistedStore({
+  key: { name: "sigo:files-rail-width", medium: "localStorage", retention: "device" },
+  schema: z.number().finite().transform(clampFilesRailWidth),
+  storage: localPreferenceStorage,
+  defaultValue: FILES_DEFAULT_WIDTH,
+  decode: Number,
+  encode: String,
+  register: true,
+});
 
 export interface RailState {
   readonly open: boolean;
@@ -91,27 +101,17 @@ export function clampFilesRailWidth(width: number): number {
   return Math.round(clamp(width, FILES_MIN_WIDTH, FILES_MAX_WIDTH));
 }
 
-/** Read persisted Files rail width from localStorage with Zod validation. */
+/** Read the device preference when a shell controller is created. */
 export function readStoredFilesRailWidth(): number {
-  if (typeof window === "undefined") return FILES_DEFAULT_WIDTH;
-  try {
-    const raw = window.localStorage.getItem(FILES_WIDTH_STORAGE_KEY);
-    if (raw === null) return FILES_DEFAULT_WIDTH;
-    const parsed = storedWidthSchema.safeParse(Number(raw));
-    return parsed.success ? clampFilesRailWidth(parsed.data) : FILES_DEFAULT_WIDTH;
-  } catch {
-    // Storage unavailable (private mode or sandbox): fall back to default width.
-    return FILES_DEFAULT_WIDTH;
-  }
+  return filesWidth.getState();
 }
 
-/** Persist user-selected Files rail width to localStorage. */
+/** Persist the settled width after an explicit resize. */
 export function writeStoredFilesRailWidth(width: number): void {
-  if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(FILES_WIDTH_STORAGE_KEY, String(clampFilesRailWidth(width)));
+    filesWidth.setState(width);
   } catch {
-    // Non-fatal when storage is disabled.
+    // The current shell already owns its live width.
   }
 }
 
@@ -283,7 +283,7 @@ export class ShellMotionController {
     };
   }
 
-  /** Subscribe to discrete phase/drag/overlay snapshots (used by React `useSyncExternalStore`). */
+  /** Subscribe to discrete phase/drag/overlay snapshots (exposed to React via snapshotStore). */
   subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
     return () => {
@@ -300,6 +300,20 @@ export class ShellMotionController {
   }
 
   getSnapshot = (): ShellMotionSnapshot => this.#snapshot;
+
+  readonly snapshotStore = {
+    getState: this.getSnapshot,
+    getInitialState: this.getSnapshot,
+    subscribe: (listener: (next: ShellMotionSnapshot, previous: ShellMotionSnapshot) => void) => {
+      let previous = this.#snapshot;
+      return this.subscribe(() => {
+        const next = this.#snapshot;
+        const before = previous;
+        previous = next;
+        listener(next, before);
+      });
+    },
+  };
 
   /** Current live frame geometry (zero DOM reads during active motion). */
   getCurrentFrame(): ShellFrameGeometry {

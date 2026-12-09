@@ -1,4 +1,6 @@
 import type { BotPushTarget, InboxTarget } from "@sigo/notifications/contract";
+import { createStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import type { InboxRequest } from "@sigo/terminals/contract";
 import * as Network from "expo-network";
 import {
@@ -8,88 +10,121 @@ import {
   getLastNotificationResponse,
   type NotificationResponse,
 } from "expo-notifications";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { createContext, use, useEffect, useEffectEvent } from "react";
 import { AppState, Keyboard } from "react-native";
 
 import { flushPendingMarks, OPEN_QUICK_REPLY } from "./notification-actions.ts";
 import { isBotQuestionAction, pushActionIntent } from "./push-actions.ts";
 import { CONFIRM_ACTIONS_IN_APP, decodePush } from "./push-notifications.ts";
 
-// System signals subscribed by the mobile shell: soft keyboard, foreground/background transitions, and notification taps.
-// Each hook manages a single signal source and unsubscribes on unmount.
-
-/** Whether the soft keyboard is visible. */
-export function useKeyboardVisible(): boolean {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const shown = Keyboard.addListener("keyboardDidShow", () => setVisible(true));
-    const hidden = Keyboard.addListener("keyboardDidHide", () => setVisible(false));
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
-  }, []);
-  return visible;
+interface AppSignals {
+  readonly keyboardVisible: boolean;
+  readonly foreground: { readonly active: boolean; readonly resume: number };
+  readonly network: { readonly online: boolean; readonly reconnectEpoch: number };
+  readonly response: NotificationResponse | undefined;
+  readonly failed: boolean;
 }
 
-/** Whether the app is in the foreground; `resume` increments on each return to foreground to reconnect terminals. */
-export function useForeground(): { active: boolean; resume: number } {
-  const [foreground, setForeground] = useState({
-    active: AppState.currentState !== "background" && AppState.currentState !== "inactive",
-    resume: 0,
-  });
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      const active = state === "active";
-      setForeground((current) =>
-        current.active === active ? current : { active, resume: current.resume + Number(active) },
-      );
-    });
-    return () => subscription.remove();
-  }, []);
-  return foreground;
-}
+export function createAppSignals() {
+  const store = createStore<AppSignals>(() => ({
+    keyboardVisible: false,
+    foreground: {
+      active: AppState.currentState !== "background" && AppState.currentState !== "inactive",
+      resume: 0,
+    },
+    network: { online: true, reconnectEpoch: 0 },
+    response: undefined,
+    failed: false,
+  }));
 
-/** Network recovery signal: increments `reconnectEpoch` when connectivity returns so projection streams and terminals resync immediately. */
-export function useNetworkReconnect(): { online: boolean; reconnectEpoch: number } {
-  const [state, setState] = useState({ online: true, reconnectEpoch: 0 });
-  const wasOffline = useRef(false);
-
-  useEffect(() => {
-    let active = true;
-    const apply = (next: {
+  function attach() {
+    let current = true;
+    let receivedNetworkEvent = false;
+    let lastResponseId: string | undefined;
+    function setKeyboard(keyboardVisible: boolean) {
+      if (current && keyboardVisible !== store.getState().keyboardVisible)
+        store.setState({ keyboardVisible });
+    }
+    function setForeground(active: boolean) {
+      const { foreground } = store.getState();
+      if (current && active !== foreground.active) {
+        store.setState({ foreground: { active, resume: foreground.resume + Number(active) } });
+      }
+    }
+    function setNetwork(next: {
       isConnected?: boolean | null;
       isInternetReachable?: boolean | null;
-    }) => {
-      if (!active) return;
+    }) {
+      if (!current) return;
       const online = next.isConnected !== false && next.isInternetReachable !== false;
-      const recovered = online && wasOffline.current;
-      wasOffline.current = !online;
-      setState((current) => {
-        if (current.online === online && !recovered) return current;
-        return {
-          online,
-          reconnectEpoch: recovered ? current.reconnectEpoch + 1 : current.reconnectEpoch,
-        };
-      });
-    };
-
-    if (typeof Network.getNetworkStateAsync === "function") {
-      void Network.getNetworkStateAsync()
-        .then(apply)
-        .catch(() => undefined);
+      const { network } = store.getState();
+      if (network.online !== online) {
+        store.setState({
+          network: { online, reconnectEpoch: network.reconnectEpoch + Number(online) },
+        });
+      }
     }
-    const subscription =
-      typeof Network.addNetworkStateListener === "function"
-        ? Network.addNetworkStateListener(apply)
-        : undefined;
-    return () => {
-      active = false;
-      subscription?.remove();
-    };
-  }, []);
+    function queue(next: NotificationResponse) {
+      if (!current || !opensInApp(next)) return;
+      const { identifier } = next.notification.request;
+      if (identifier === lastResponseId) return;
+      lastResponseId = identifier;
+      store.setState({ response: next });
+    }
+    const shown = Keyboard.addListener("keyboardDidShow", () => setKeyboard(true));
+    const hidden = Keyboard.addListener("keyboardDidHide", () => setKeyboard(false));
+    const appState = AppState.addEventListener("change", (state) =>
+      setForeground(state === "active"),
+    );
+    const network = Network.addNetworkStateListener?.((state) => {
+      receivedNetworkEvent = true;
+      setNetwork(state);
+    });
+    const push = addNotificationResponseReceivedListener(queue);
+    const initial = getLastNotificationResponse();
+    if (initial) queue(initial);
+    setKeyboard(Keyboard.isVisible?.() ?? false);
+    const appStateNow = AppState.currentState;
+    if (appStateNow) setForeground(appStateNow === "active");
+    void Network.getNetworkStateAsync?.()
+      .then((state) => {
+        if (!receivedNetworkEvent) setNetwork(state);
+      })
+      .catch(() => undefined);
 
-  return state;
+    return () => {
+      current = false;
+      shown.remove();
+      hidden.remove();
+      appState.remove();
+      network?.remove();
+      push.remove();
+    };
+  }
+
+  return { store, attach };
+}
+
+export const AppSignalsContext = createContext<ReturnType<typeof createAppSignals> | undefined>(
+  undefined,
+);
+
+function useAppSignals() {
+  const signals = use(AppSignalsContext);
+  if (!signals) throw new Error("Mobile app signals are not mounted.");
+  return signals.store;
+}
+
+export function useKeyboardVisible() {
+  return useStore(useAppSignals(), ({ keyboardVisible }) => keyboardVisible);
+}
+
+export function useForeground() {
+  return useStore(useAppSignals(), ({ foreground }) => foreground);
+}
+
+export function useNetworkReconnect() {
+  return useStore(useAppSignals(), ({ network }) => network);
 }
 
 export interface PushInbox {
@@ -117,23 +152,10 @@ function opensInApp({ actionIdentifier, userText }: NotificationResponse) {
  * and passes to `onOpen` to open the pending item. `pending` is true while unhandled; `failed` indicates decryption failed.
  */
 export function usePushResponses(active: boolean, onOpen: (inbox: PushInbox) => void) {
-  const [response, setResponse] = useState<NotificationResponse>();
-  const [failed, setFailed] = useState(false);
+  const store = useAppSignals();
+  const response = useStore(store, (state) => state.response);
+  const failed = useStore(store, (state) => state.failed);
   const open = useEffectEvent(onOpen);
-
-  useEffect(() => {
-    let last: string | undefined;
-    function queue(next: NotificationResponse) {
-      const { identifier } = next.notification.request;
-      if (!opensInApp(next) || last === identifier) return;
-      last = identifier;
-      setResponse(next);
-    }
-    const subscription = addNotificationResponseReceivedListener(queue);
-    const initial = getLastNotificationResponse();
-    if (initial) queue(initial);
-    return () => subscription.remove();
-  }, []);
 
   // Flush read/snooze marks that could not be sent while locked once back in the foreground.
   useEffect(() => {
@@ -143,6 +165,7 @@ export function usePushResponses(active: boolean, onOpen: (inbox: PushInbox) => 
   useEffect(() => {
     if (!active || !response) return;
     let current = true;
+    const stillCurrent = () => current && store.getState().response === response;
     const { data } = response.notification.request.content;
     // Local action-result notifications or actions requiring in-app confirmation open the Quick reply view.
     const toQuickReply =
@@ -150,8 +173,8 @@ export function usePushResponses(active: boolean, onOpen: (inbox: PushInbox) => 
     void decodePush(data)
       .then(
         ({ request, bot, ...decoded }) => {
-          if (!current) return;
-          setFailed(false);
+          if (!stillCurrent()) return;
+          store.setState({ failed: false });
           if (bot) {
             open({ ...decoded, bot });
             return;
@@ -159,23 +182,23 @@ export function usePushResponses(active: boolean, onOpen: (inbox: PushInbox) => 
           open(toQuickReply && request ? { ...decoded, reply: request } : decoded);
         },
         () => {
-          if (current) setFailed(true);
+          if (stillCurrent()) store.setState({ failed: true });
         },
       )
       .finally(() => {
-        if (!current) return;
+        if (!stillCurrent()) return;
         clearLastNotificationResponse();
-        setResponse(undefined);
+        store.setState({ response: undefined });
       });
     return () => {
       current = false;
     };
-  }, [active, response]);
+  }, [active, response, store]);
 
   /** User navigated elsewhere manually: discard any pending notification response and error state. */
   const dismiss = () => {
-    setResponse(undefined);
-    setFailed(false);
+    if (store.getState().response) clearLastNotificationResponse();
+    store.setState({ response: undefined, failed: false });
   };
   return { pending: response !== undefined, failed, dismiss };
 }

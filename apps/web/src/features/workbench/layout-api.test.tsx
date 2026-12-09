@@ -1,9 +1,11 @@
 import type { LayoutIntent, LayoutNode, MovePaneIntent } from "@sigo/layout/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { remoteEnvironmentKey } from "@sigo/state/react";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { HTTPError } from "ky";
 import ky from "ky";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
@@ -17,7 +19,6 @@ import {
   LayoutWriteUnsent,
   mergeLayoutView,
   parseLayoutView,
-  resetMovePaneUnsupportedForTests,
   useLayout,
   useLayoutLive,
   useLayoutLiveBatch,
@@ -26,12 +27,14 @@ import {
 } from "./layout-api.ts";
 import type { Rect } from "./pane-layout.ts";
 import { movePaneTransitionOptions } from "./use-pane-drag.ts";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 
 // Layout query (SIGO-97 B6): when the new-terminal modal has no placement, coreId is empty and must not request the environment with an empty coreId.
 
 const requests = vi.hoisted(() => [] as { coreId: unknown }[]);
 
-vi.mock("../environment/environment-api.ts", () => ({
+vi.mock("../environment/environment-api.ts", async (original) => ({
+  ...(await original<typeof import("../environment/environment-api.ts")>()),
   workbenchProof: async (client: { api: unknown }) => ({
     proof: {},
     lease: { client, api: client.api, session: undefined },
@@ -51,12 +54,20 @@ const computer = {
 
 afterEach(() => {
   requests.length = 0;
-  resetMovePaneUnsupportedForTests();
 });
 
+function WorkbenchFixture({ children }: { children: ReactNode }) {
+  const [stores] = useState(createWorkbenchStores);
+  return <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>;
+}
+
 function wrapper({ children }: { children: ReactNode }) {
-  const client = new QueryClient();
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const client = createTestQueryClient();
+  return (
+    <QueryClientProvider client={client}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
+  );
 }
 
 test("有 core 时读布局", async () => {
@@ -499,9 +510,11 @@ test("useLayoutLiveBatch 多 core 复用单条 /api/layout/watch 流并按 coreI
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result, unmount } = renderHook(
@@ -517,8 +530,12 @@ test("useLayoutLiveBatch 多 core 复用单条 /api/layout/watch 流并按 coreI
 
   await waitFor(() => expect(result.current).toEqual({ liveA: true, liveB: true }));
   expect(payloads).toEqual([{ coreIds: ["core-a", "core-b"] }]);
-  expect(queryClient.getQueryData(["layout", "env-batch", "core-a"])).toMatchObject({ version: 2 });
-  expect(queryClient.getQueryData(["layout", "env-batch", "core-b"])).toMatchObject({ version: 5 });
+  expect(
+    queryClient.getQueryData(["environment", "local:env-batch", "layout", "core-a"]),
+  ).toMatchObject({ version: 2 });
+  expect(
+    queryClient.getQueryData(["environment", "local:env-batch", "layout", "core-b"]),
+  ).toMatchObject({ version: 5 });
   unmount();
 });
 
@@ -613,7 +630,7 @@ const swapIntent: MovePaneIntent = {
   target: { paneId: "p-b", zone: "center" },
 };
 
-test("move-pane updates layout cache immediately with predicted tree and overwrites with server snapshot (SIGO-438)", async () => {
+test("move-pane presents an isolated prediction before the authoritative response (SIGO-438)", async () => {
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 3)]);
   const serverAuthoritative = rowSnapshot(2, [
     blockNode("p-b", "t-b", 1),
@@ -635,9 +652,11 @@ test("move-pane updates layout cache immediately with predicted tree and overwri
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result } = renderHook(() => useLayout(target, "core-1"), { wrapper: localWrapper });
@@ -651,21 +670,20 @@ test("move-pane updates layout cache immediately with predicted tree and overwri
       onBeforePredict: () => {
         const cached = queryClient.getQueryData<{
           value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-        }>(["layout", "env-predict-ok", "core-1"]);
+        }>(["environment", "local:env-predict-ok", "layout", "core-1"]);
         beforePredictChildIds.push(rowChildIds(cached ?? {}));
       },
     });
   });
 
-  // Callback ran before prediction wrote to cache, and cache is already predicted synchronously before fetch resolves.
+  // The origin renders its prediction while the shared cache remains authoritative.
   expect(beforePredictChildIds).toEqual([["p-a", "p-b"]]);
   const cachedImmediate = queryClient.getQueryData<{
     version?: number;
     value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-  }>(["layout", "env-predict-ok", "core-1"]);
+  }>(["environment", "local:env-predict-ok", "layout", "core-1"]);
   expect(cachedImmediate?.version).toBe(1);
-  expect(rowChildIds(cachedImmediate ?? {})).toEqual(["p-b", "p-a"]);
-  expect(rowChildWeights(cachedImmediate ?? {})).toEqual([1, 3]);
+  expect(rowChildIds(cachedImmediate ?? {})).toEqual(["p-a", "p-b"]);
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]));
   expect(result.current.layout.data?.version).toBe(1);
   expect(rowChildWeights(result.current.layout.data!)).toEqual([1, 3]);
@@ -692,7 +710,11 @@ test("watch event overwrites predicted move-pane layout and subsequent error rol
   let pushEvent!: (line: string) => void;
 
   const target = {
-    target: { via: "relay", environmentId: "env-watch-race" },
+    target: {
+      via: "relay",
+      service: new URL("https://layout.test"),
+      environmentId: "env-watch-race",
+    },
     api: {
       post: (path: string) => {
         if (path === "/api/layout/watch") {
@@ -718,9 +740,11 @@ test("watch event overwrites predicted move-pane layout and subsequent error rol
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result, unmount } = renderHook(
@@ -851,9 +875,11 @@ test("move-pane rolls back to authoritative snapshot and signals obsolete when s
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result } = renderHook(() => useLayout(target, "core-1"), { wrapper: localWrapper });
@@ -866,7 +892,7 @@ test("move-pane rolls back to authoritative snapshot and signals obsolete when s
       onBeforeRollback: (reason) => {
         const cached = queryClient.getQueryData<{
           value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-        }>(["layout", "env-move-obsolete", "core-1"]);
+        }>(["environment", "local:env-move-obsolete", "layout", "core-1"]);
         rollbackEvents.push({ reason, cachedOrder: rowChildIds(cached ?? {}) });
       },
     });
@@ -881,7 +907,7 @@ test("move-pane rolls back to authoritative snapshot and signals obsolete when s
     outcome = await movePromise;
   });
 
-  expect(rollbackEvents).toEqual([{ reason: "obsolete", cachedOrder: ["p-b", "p-a"] }]);
+  expect(rollbackEvents).toEqual([{ reason: "obsolete", cachedOrder: ["p-a", "p-b"] }]);
   expect(outcome).toEqual({ kind: "obsolete", snapshot: obsoleteSnapshot, rolledBack: true });
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-a"]));
 });
@@ -891,7 +917,11 @@ test("move-pane HTTP 400 rolls back, marks computer unsupported for the session,
   let responseBody: Record<string, string> = { error: "unsupported_intent" };
 
   const target = {
-    target: { via: "relay", environmentId: "env-legacy-400" },
+    target: {
+      via: "relay",
+      service: new URL("https://layout.test"),
+      environmentId: "env-legacy-400",
+    },
     api: {
       post: (path: string) => {
         if (path !== "/api/layout/edit") return { json: async () => initial };
@@ -1092,9 +1122,11 @@ test("non-move-pane intents do not apply speculative predictions while in flight
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result } = renderHook(() => useLayout(target, "core-1"), { wrapper: localWrapper });
@@ -1118,7 +1150,7 @@ test("non-move-pane intents do not apply speculative predictions while in flight
   const cachedPending = queryClient.getQueryData<{
     version?: number;
     value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-  }>(["layout", "env-other-intent", "core-1"]);
+  }>(["environment", "local:env-other-intent", "layout", "core-1"]);
   expect(cachedPending?.version).toBe(1);
   expect(rowChildIds(cachedPending ?? {})).toEqual(["p-a", "p-b"]);
 
@@ -1151,9 +1183,11 @@ test("move-pane drop and rollback trigger CanvasStage.transitionPanes with pre-c
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const initialRects = new Map<string, Rect>([
@@ -1185,7 +1219,7 @@ test("move-pane drop and rollback trigger CanvasStage.transitionPanes with pre-c
     ) => {
       const cached = queryClient.getQueryData<{
         value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-      }>(["layout", "env-flip-wire", "core-1"]);
+      }>(["environment", "local:env-flip-wire", "layout", "core-1"]);
       transitionCalls.push({
         tab,
         fromRects,
@@ -1228,7 +1262,7 @@ test("move-pane drop and rollback trigger CanvasStage.transitionPanes with pre-c
   expect(transitionCalls[1]?.tab).toBe(key);
   expect(transitionCalls[1]?.fromRects).toEqual(predictedRects);
   expect(transitionCalls[1]?.root?.children?.map((node) => node.id)).toEqual(["p-a", "p-b"]);
-  expect(transitionCalls[1]?.cacheOrderAtCall).toEqual(["p-b", "p-a"]);
+  expect(transitionCalls[1]?.cacheOrderAtCall).toEqual(["p-a", "p-b"]);
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-a", "p-b"]));
 });
 
@@ -1255,9 +1289,11 @@ test("obsolete move-pane rollback passes server authoritative root to transition
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const rects = new Map<string, Rect>([
@@ -1321,9 +1357,11 @@ test("fallback poll at base version during in-flight move-pane prediction does n
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result } = renderHook(() => useLayout(target, "core-1"), { wrapper: localWrapper });
@@ -1339,15 +1377,17 @@ test("fallback poll at base version during in-flight move-pane prediction does n
   // Simulate a 5s fallback poll returning the stale pre-edit base snapshot (version 1) while move-pane is still in flight.
   await act(async () => {
     await queryClient.refetchQueries(
-      { queryKey: ["layout", "env-poll-race", "core-1"] },
+      { queryKey: ["environment", "local:env-poll-race", "layout", "core-1"] },
       { throwOnError: true },
     );
   });
   expect(readCount).toBe(2);
   expect(result.current.layout.error).toBeNull();
   expect(
-    rowChildIds(queryClient.getQueryData(["layout", "env-poll-race", "core-1"]) ?? {}),
-  ).toEqual(["p-b", "p-a"]);
+    rowChildIds(
+      queryClient.getQueryData(["environment", "local:env-poll-race", "layout", "core-1"]) ?? {},
+    ),
+  ).toEqual(["p-a", "p-b"]);
   expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]);
 
   // Authoritative settlement replaces the predicted view cleanly.
@@ -1371,7 +1411,11 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
   let pushEvent!: (line: string) => void;
 
   const target = {
-    target: { via: "relay", environmentId: "env-watch-flip-rollback" },
+    target: {
+      via: "relay",
+      service: new URL("https://layout.test"),
+      environmentId: "env-watch-flip-rollback",
+    },
     api: {
       post: (path: string) => {
         if (path === "/api/layout/watch") {
@@ -1392,9 +1436,11 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result, unmount } = renderHook(
@@ -1419,7 +1465,15 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
       onBeforeRollback: (reason, rollbackRoot) => {
         const cached = queryClient.getQueryData<{
           value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] };
-        }>(["layout", "env-watch-flip-rollback", "core-1"]);
+        }>([
+          "environment",
+          remoteEnvironmentKey({
+            origin: "https://layout.test",
+            environmentId: "env-watch-flip-rollback",
+          }),
+          "layout",
+          "core-1",
+        ]);
         rollbackCalls.push({
           reason,
           cachedBefore: rowChildIds(cached ?? {}),
@@ -1431,7 +1485,7 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
 
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]));
 
-  // External watch update arrives BEFORE the obsolete HTTP receipt: must fire onBeforeRollback synchronously before cache updates.
+  // External watch update arrives BEFORE the obsolete HTTP receipt: fires onBeforeRollback before replacing the Workbench projection.
   serverCurrent = externalWatch;
   act(() => {
     pushEvent(
@@ -1448,7 +1502,7 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
   expect(rollbackCalls).toEqual([
     {
       reason: "obsolete",
-      cachedBefore: ["p-b", "p-a"],
+      cachedBefore: ["p-c", "p-a"],
       incomingChildren: ["p-c", "p-a"],
     },
   ]);
@@ -1471,7 +1525,11 @@ test("watch event matching our own in-flight prediction settles without triggeri
   let pushEvent!: (line: string) => void;
 
   const target = {
-    target: { via: "relay", environmentId: "env-watch-match" },
+    target: {
+      via: "relay",
+      service: new URL("https://layout.test"),
+      environmentId: "env-watch-match",
+    },
     api: {
       post: (path: string) => {
         if (path === "/api/layout/watch") {
@@ -1492,9 +1550,11 @@ test("watch event matching our own in-flight prediction settles without triggeri
     },
   } as unknown as EnvironmentClient;
 
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkbenchFixture>{children}</WorkbenchFixture>
+    </QueryClientProvider>
   );
 
   const { result, unmount } = renderHook(

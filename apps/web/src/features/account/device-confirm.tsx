@@ -1,5 +1,6 @@
 import { formatUserCode } from "@sigo/accounts/contract";
-import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useDeviceReviewDecision } from "@sigo/accounts/headless";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 
 import { Alert, AlertDescription, Button } from "../../ui/index.ts";
@@ -54,9 +55,9 @@ function Confirmation({
   accountName: string;
 }) {
   const review = useSuspenseQuery(deviceReviewQuery(service, userCode));
-  const decision = useMutation({
-    mutationFn: (choice: "approve" | "deny") => decideDevice(service, userCode, choice),
-  });
+  const decision = useDeviceReviewDecision(service.origin, userCode, (choice) =>
+    decideDevice(service, userCode, choice),
+  );
 
   if (decision.isSuccess)
     return decision.variables === "approve" ? (

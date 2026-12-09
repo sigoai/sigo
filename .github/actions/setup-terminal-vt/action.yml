@@ -1,0 +1,9 @@
+name: Set up terminal VT toolchain
+description: Install the pinned Zig compiler for reproducible libghostty-vt Wasm builds.
+runs:
+  using: composite
+  steps:
+    - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      with:
+        version: 0.16.0
+        cache-key: ${{ runner.arch }}

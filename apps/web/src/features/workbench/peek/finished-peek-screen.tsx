@@ -1,3 +1,4 @@
+import { queryKeys } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
 
@@ -7,12 +8,12 @@ import { useComputerClient } from "../workbench-context.ts";
 export function FinishedPeekScreen({ reference }: { reference: TerminalReference }) {
   const client = useComputerClient(reference.environmentId);
   const screen = useQuery({
-    queryKey: [
-      "finished-terminal-screen",
+    queryKey: queryKeys.environment(
       environmentKey(client.target),
+      "finished-terminal-screen",
       reference.coreId,
       reference.address,
-    ],
+    ),
     queryFn: ({ signal }) => finishedTerminalScreen(client, reference, signal),
     retry: false,
     gcTime: 0,

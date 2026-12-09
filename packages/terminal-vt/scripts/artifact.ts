@@ -115,7 +115,7 @@ export function publish(bytes: Uint8Array, destination: string): void {
 }
 
 /** Default release location: repository GitHub Releases at `<base>/<release>/ghostty-vt.wasm`. */
-export const DEFAULT_PREBUILD_BASE = "https://github.com/sigo-sh/sigo/releases/download";
+export const DEFAULT_PREBUILD_BASE = "https://github.com/sigoai/sigo/releases/download";
 
 export type PrebuildResult =
   | { readonly kind: "cached" | "downloaded"; readonly bytes: Uint8Array }

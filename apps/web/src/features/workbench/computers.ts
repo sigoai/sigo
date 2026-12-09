@@ -1,10 +1,11 @@
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
-import { isRelayId } from "@sigo/relay/contract";
+import { useShallow } from "@sigo/state/react";
 import type { InboxEntry, TerminalDirectory, TerminalInbox } from "@sigo/terminals/contract";
-import { skipToken, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 
-import { accountEnvironmentsQuery, accountSessionQuery } from "../account/account-session.ts";
+import {
+  useBrowserAccountEnvironments,
+  useBrowserAccountSession,
+} from "../account/account-session.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { useDesktopAccount, useDesktopEnvironments } from "../desktop/use-desktop.ts";
 import { computerClient } from "../environment/environment-api.ts";
@@ -14,6 +15,7 @@ import {
   type EnvironmentProjectionStoreState,
 } from "../environment/environment-projection.ts";
 import type { InboxState } from "../inbox/inbox-api.ts";
+import { useWebAccessState } from "../security/access-scopes.ts";
 import { useWorkbench } from "./workbench-context.ts";
 
 // Sidebar aggregation by computer (roadmap "Computers & core", SIGO-112 / SIGO-262): once signed in, desktop and local browser list all computers under the account.
@@ -103,22 +105,9 @@ function projectionComputerStatus(
  * undefined): hosted Web shows one computer per page, and desktop's account session lives in the main process via IPC. Shares session and list cache with the account page.
  */
 function useBrowserAccountComputers(service: URL | undefined) {
-  const sessionOptions = service && accountSessionQuery(service);
-  const session = useQuery({
-    queryKey: sessionOptions?.queryKey ?? ["account", "none"],
-    queryFn: sessionOptions?.queryFn ?? skipToken,
-    retry: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
+  const session = useBrowserAccountSession(service);
   const signedIn = Boolean(service && session.data);
-  const listOptions = signedIn && service ? accountEnvironmentsQuery(service) : undefined;
-  const environments = useQuery({
-    queryKey: listOptions?.queryKey ?? ["account-environments", "none"],
-    queryFn: listOptions?.queryFn ?? skipToken,
-    retry: false,
-    refetchInterval: listOptions?.refetchInterval ?? false,
-  });
+  const environments = useBrowserAccountEnvironments(signedIn ? service : undefined);
   return { signedIn, listed: signedIn ? (environments.data?.environments ?? []) : [] };
 }
 
@@ -177,17 +166,19 @@ export function useComputers(
 
   // All remote computers share the `/api/environment/stream` store with the main area with zero periodic `/api/terminals` polling.
   // Never open live projection streams to Hibernated or quota-exhausted Cloud environments (zero container wakes!).
+  const selectRemoteClients = useShallow(() =>
+    remotes.map(({ id }) => computerClient(workbench, id)),
+  );
+  const readRemoteClients = () => selectRemoteClients(undefined);
+  const remoteClients = useWebAccessState(readRemoteClients);
   const remoteStreams = useEnvironmentTopologies(
-    remotes.map(({ id }) => {
+    remoteClients.map((client) => {
+      const id = client.target.environmentId;
       const cloudEnv = cloudById.get(id);
       const avoidWake =
         cloudEnv !== undefined &&
         (cloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted));
-      return {
-        client: computerClient(workbench, id),
-        host,
-        enabled: !avoidWake && (host || id !== remoteInMain),
-      };
+      return { client, host, enabled: !avoidWake && (host || id !== remoteInMain) };
     }),
   );
 
@@ -273,31 +264,7 @@ export function useComputers(
   return { signedIn, computers };
 }
 
-const FILTER_KEY = "sigo:computer-filter";
-
-function readFilter() {
-  try {
-    const stored = localStorage.getItem(FILTER_KEY);
-    return isRelayId(stored) ? stored : "all";
-  } catch {
-    // Storage unavailable: start from "All computers" on each open.
-    return "all";
-  }
-}
-
-/** "All computers" filter: `"all"` or a computer's environment id, persisted per device. */
-export function useComputerFilter() {
-  const [filter, setFilterState] = useState(readFilter);
-  function setFilter(next: string) {
-    setFilterState(next);
-    try {
-      localStorage.setItem(FILTER_KEY, next);
-    } catch {
-      // Only applies to the current session if storage cannot persist.
-    }
-  }
-  return { filter, setFilter };
-}
+export { useComputerFilter } from "./computer-filter-preference.ts";
 
 /** Computers remaining after filtering; returns all computers if the filtered one is no longer listed (signed out or unlinked). */
 export function visibleComputers(computers: readonly Computer[], filter: string): Computer[] {

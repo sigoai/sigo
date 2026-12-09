@@ -5,8 +5,9 @@ import {
   type FilesFileReadReply,
 } from "@sigo/files/client";
 import type { FilesFileReadMeta } from "@sigo/files/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { focusManager, type QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
 
@@ -70,7 +71,7 @@ function Harness({
   const state = useFileRead({
     enabled: true,
     client,
-    environmentId: "env-1",
+    environmentKey: "env-1",
     rootHandle: "r1",
     path,
     revision,
@@ -91,7 +92,7 @@ function withQueryClient(queryClient: QueryClient, node: ReactNode) {
 
 describe("useFileRead and prefetchFilePreview", () => {
   test("surfaces first metadata frame immediately before chunks finish and caches in memory only", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     let finishRead!: (reply: FilesFileReadReply) => void;
 
     const meta = makeMeta({ path: "src/demo.ts", lineCount: 2, totalLineCount: 2 });
@@ -126,7 +127,7 @@ describe("useFileRead and prefetchFilePreview", () => {
   });
 
   test("never prefetches or caches sensitive files in TanStack Query", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const meta = makeMeta({ path: ".env", sensitive: true });
     const client = createStubClient(async () => ({
       meta,
@@ -138,7 +139,7 @@ describe("useFileRead and prefetchFilePreview", () => {
     await prefetchFilePreview(
       queryClient,
       client,
-      { environmentId: "env-1", rootHandle: "r1", path: ".env", revision: 1 },
+      { environmentKey: "env-1", rootHandle: "r1", path: ".env", revision: 1 },
       65_536,
       new AbortController().signal,
     );
@@ -150,11 +151,11 @@ describe("useFileRead and prefetchFilePreview", () => {
       expect(screen.getByTestId("status").textContent).toBe("ready");
     });
     expect(screen.getByTestId("text").textContent).toBe("SECRET=placeholder\n");
-    expect(queryClient.getQueriesData({ queryKey: filesReadAllKey() })).toEqual([]);
+    expect(queryClient.getQueriesData({ queryKey: filesReadAllKey("env-1") })).toEqual([]);
   });
 
   test("retains last read version in memory and transitions to gone when deleted on subsequent revision", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const meta = makeMeta({ path: "src/legacy.ts" });
     let deleted = false;
     const client = createStubClient(async () => {
@@ -189,7 +190,7 @@ describe("useFileRead and prefetchFilePreview", () => {
   });
 
   test("live-refreshes open sensitive files on watch update and transitions to gone on delete with zero cache", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const meta = makeMeta({ path: ".env", sensitive: true });
     let content = "SECRET=v1\n";
     const client = createStubClient(async () => ({
@@ -217,7 +218,7 @@ describe("useFileRead and prefetchFilePreview", () => {
     await waitFor(() => {
       expect(screen.getByTestId("text").textContent).toBe("SECRET=v2\n");
     });
-    expect(queryClient.getQueriesData({ queryKey: filesReadAllKey() })).toEqual([]);
+    expect(queryClient.getQueriesData({ queryKey: filesReadAllKey("env-1") })).toEqual([]);
     expect(getLastReadFile(queryClient, "env-1", "r1", ".env")).toBeUndefined();
 
     // Watch delete retains last-read in-memory content in component state with gone status and zero cache.
@@ -234,7 +235,46 @@ describe("useFileRead and prefetchFilePreview", () => {
     });
     expect(screen.getByTestId("gone").textContent).toBe("true");
     expect(screen.getByTestId("text").textContent).toBe("SECRET=v2\n");
-    expect(queryClient.getQueriesData({ queryKey: filesReadAllKey() })).toEqual([]);
+    expect(queryClient.getQueriesData({ queryKey: filesReadAllKey("env-1") })).toEqual([]);
     expect(getLastReadFile(queryClient, "env-1", "r1", ".env")).toBeUndefined();
   });
+});
+
+test("window focus refetches an unwatched file but leaves an acknowledged watch in charge", async () => {
+  const queryClient = createTestQueryClient();
+  const path = "src/app.ts";
+  const read = vi.fn(async () => ({
+    meta: makeMeta(),
+    bytes: new TextEncoder().encode("workspace"),
+    partial: false,
+  }));
+  let ready = true;
+  const client = { ...createStubClient(read), isWatchingRoot: () => ready };
+  const view = render(
+    withQueryClient(queryClient, <Harness client={client} path={path} revision={1} />),
+  );
+
+  try {
+    await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("ready"));
+    const key = filesReadQueryKey("env-1", "r1", path, 1);
+    const previous = queryClient.getQueryData(key);
+    queryClient.setQueryData(key, previous, { updatedAt: 1 });
+
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+
+    ready = false;
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  } finally {
+    view.unmount();
+    focusManager.setFocused(undefined);
+    queryClient.clear();
+  }
 });

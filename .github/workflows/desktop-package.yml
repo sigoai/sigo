@@ -49,8 +49,6 @@ jobs:
     env:
       VERSION: ${{ needs.release-tag.outputs.version }}
       SIGO_DESKTOP_SIGNED: ${{ vars.SIGO_DESKTOP_SIGNED == 'true' }}
-      # Terminal engine wasm uses the artifact pinned in wasm.json (sha256 verified); packagers do not need Zig.
-      SIGO_TERMINAL_VT_PREBUILT: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +69,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/setup-terminal-vt
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo run build --filter=@sigo/desktop...
         env:

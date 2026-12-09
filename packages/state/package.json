@@ -1,0 +1,30 @@
+{
+  "name": "@sigo/state",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js",
+    "./react": "./dist/react.js",
+    "./testing": "./dist/testing.js"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*",
+    "@tanstack/react-query": "^5.108.3",
+    "@types/react": "^19.3.0",
+    "react": "19.3.0"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.3",
+    "react": "^19.3.0"
+  }
+}

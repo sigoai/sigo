@@ -68,7 +68,7 @@ export interface BuildFilesRootSnapshotInput {
   readonly maxRows?: number | undefined;
 }
 
-export interface FilesSnapshotStore {
+export interface FilesSnapshotCache {
   save(snapshot: FilesRootSnapshot): Promise<void>;
   load(rootKey: string): Promise<FilesRootSnapshot | null>;
   loadLatestForEnvironment(
@@ -104,8 +104,8 @@ export const filesSnapshotDirSchema: z.ZodType<FilesSnapshotDir> = z.strictObjec
 
 export const filesRootSnapshotSchema: z.ZodType<FilesRootSnapshot> = z.strictObject({
   version: z.literal(FILES_SNAPSHOT_VERSION),
-  rootKey: z.string().min(1).max(512),
-  environmentId: z.string().min(1).max(256),
+  rootKey: z.string().min(1).max(2_048),
+  environmentId: z.string().min(1).max(1_536),
   terminalKey: z.string().min(1).max(512).optional(),
   root: filesRootInfoSchema,
   computerName: z.string().min(1).max(256).optional(),
@@ -329,16 +329,16 @@ export function formatFilesOfflineNoticeDetail(
   return `Showing files from ${formatFilesSnapshotAge(savedAtMs, nowMs)}. Files open again when the computer is back.`;
 }
 
-export interface MemoryFilesSnapshotStoreOptions {
+export interface MemoryFilesSnapshotCacheOptions {
   readonly maxRoots?: number | undefined;
   readonly maxRowsPerRoot?: number | undefined;
   readonly now?: (() => number) | undefined;
 }
 
-/** In-memory `FilesSnapshotStore` implementation (used for tests and fallback when IndexedDB is unavailable). */
-export function createMemoryFilesSnapshotStore(
-  options: MemoryFilesSnapshotStoreOptions = {},
-): FilesSnapshotStore {
+/** In-memory `FilesSnapshotCache` implementation (used for tests and fallback when IndexedDB is unavailable). */
+export function createMemoryFilesSnapshotCache(
+  options: MemoryFilesSnapshotCacheOptions = {},
+): FilesSnapshotCache {
   const maxRoots = options.maxRoots ?? FILES_SNAPSHOT_MAX_ROOTS;
   const maxRows = options.maxRowsPerRoot ?? FILES_SNAPSHOT_MAX_ROWS_PER_ROOT;
   const now = options.now ?? (() => Date.now());

@@ -5,12 +5,14 @@ import {
   formatFilesOfflineNoticeDetail,
   type FilesPrefetchController,
   type FilesTreeModel,
+  type FilesTreeStoreState,
 } from "@sigo/files/client";
 import {
   useFilesChanges,
   useFilesDirectoryLoader,
   useFilesSearch,
-  useFilesTreeSnapshot,
+  useFilesTreeState,
+  useShallow,
   useFilesWatch,
 } from "@sigo/files/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
@@ -23,12 +25,14 @@ import {
   desktopFileActionResultSchema,
   type DesktopWorkbench,
 } from "../desktop/desktop-workbench.ts";
-import { computerClient } from "../environment/environment-api.ts";
+import { computerClient, environmentKey } from "../environment/environment-api.ts";
+import { remoteFilesScope } from "../security/access-scopes.ts";
 import { useFocusedTerminal } from "../workbench/focused-terminal.ts";
 import { useShortcutHint } from "../workbench/shortcuts.ts";
 import { getTerminalPaneTarget } from "../workbench/terminal-pane-targets.ts";
 import type { TerminalControlSnapshot } from "../workbench/terminal-session-types.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
+import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 import { buildFileActionMenuItems, FilesRowContextMenu } from "./file-actions-menu.tsx";
 import { filesDiffRootPrefixKey } from "./file-diff-query.ts";
 import type { FilePeekTarget } from "./file-peek-state.ts";
@@ -204,6 +208,7 @@ export function FilesRail({
   const treeRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const workbench = useWorkbench();
+  const stores = useWorkbenchStores();
   const focusedTerminal = useFocusedTerminal();
   const hint = useShortcutHint("toggle-files");
 
@@ -212,6 +217,7 @@ export function FilesRail({
     ? `${focusedTerminal.coreId}:${focusedTerminal.address}`
     : undefined;
   const envClient = computerClient(workbench, targetEnvId);
+  const targetEnvironmentKey = environmentKey(envClient.target);
   const isRemoteComputer = envClient.target.via === "relay";
   const channelClient = open ? getFilesChannelClient(envClient, desktopBridge) : undefined;
 
@@ -247,7 +253,11 @@ export function FilesRail({
   }, [open, channelClient, isOffline, queryClient]);
 
   useFilesDirectoryLoader({
-    enabled: open,
+    queryClient,
+    environmentKey: targetEnvironmentKey,
+    rootNamespace: envClient.access ? remoteFilesScope(envClient.access.scope) : targetEnvId,
+    enabled: open && !envClient.access?.signal.aborted,
+    accessSignal: envClient.access?.signal,
     client: channelClient,
     model,
     offline: isOffline,
@@ -265,9 +275,29 @@ export function FilesRail({
     },
   });
 
-  const snapshot = useFilesTreeSnapshot(model);
+  const snapshot = useFilesTreeState(
+    model,
+    useShallow((state: FilesTreeStoreState) => ({
+      activeRootKey: state.activeRootKey,
+      activeRoot: state.activeRoot,
+      computerName: state.computerName,
+      isRemoteComputer: state.isRemoteComputer,
+      pinned: state.pinned,
+      rootLoading: state.rootLoading,
+      rootError: state.rootError,
+      changedOnly: state.changedOnly,
+      changes: state.changes,
+      filterOpen: state.filterOpen,
+      filterQuery: state.filterQuery,
+      filterLoading: state.filterLoading,
+      filterTotalMatches: state.filterTotalMatches,
+      filterTruncated: state.filterTruncated,
+    })),
+  );
 
   useFilesWatch({
+    queryClient,
+    environmentKey: targetEnvironmentKey,
     enabled: open && !computerOffline,
     client: channelClient,
     model,
@@ -275,7 +305,7 @@ export function FilesRail({
     rootHandle: snapshot.activeRoot?.handle,
     refreshToken,
     onWatchEvent: (event) => {
-      invalidateFilesQueriesOnWatchEvent(queryClient, targetEnvId, event);
+      invalidateFilesQueriesOnWatchEvent(queryClient, targetEnvironmentKey, event);
       if (
         model.getSnapshot().filterOpen &&
         (event.gitMetaChanged ||
@@ -284,7 +314,7 @@ export function FilesRail({
       ) {
         setSearchRefreshVersion((v) => v + 1);
       }
-      publishFilesWatchEvent(targetEnvId, event);
+      publishFilesWatchEvent(targetEnvironmentKey, event);
     },
   });
 
@@ -297,16 +327,18 @@ export function FilesRail({
     refreshToken,
     onSnapshot: (changesSnapshot) => {
       queryClient.setQueryData(
-        filesChangesQueryKey(targetEnvId, changesSnapshot.root),
+        filesChangesQueryKey(targetEnvironmentKey, changesSnapshot.root),
         changesSnapshot,
       );
       void queryClient.invalidateQueries({
-        queryKey: filesDiffRootPrefixKey(targetEnvId, changesSnapshot.root),
+        queryKey: filesDiffRootPrefixKey(targetEnvironmentKey, changesSnapshot.root),
       });
     },
   });
 
   useFilesSearch({
+    queryClient,
+    environmentKey: targetEnvironmentKey,
     enabled: open && !isOffline && !snapshot.activeRoot?.isRemoteMachine,
     client: channelClient,
     model,
@@ -398,7 +430,7 @@ export function FilesRail({
         address: focusedTerminal.address,
       }
     : undefined;
-  const targetTerminalHandle = getTerminalPaneTarget(targetReference);
+  const targetTerminalHandle = getTerminalPaneTarget(stores, targetReference);
   const targetTerminalName =
     focusedTerminal?.title ?? targetTerminalHandle?.title ?? focusedTerminal?.address;
   const activeRootPath = snapshot.activeRoot?.rootPath;
@@ -409,7 +441,7 @@ export function FilesRail({
     relativePath: string,
     expectedControl: TerminalControlSnapshot | undefined,
   ): Promise<void> {
-    const handle = getTerminalPaneTarget(targetReference);
+    const handle = getTerminalPaneTarget(stores, targetReference);
     if (!handle) {
       toast.error("No active terminal to insert into.");
       return;
@@ -629,7 +661,7 @@ export function FilesRail({
         <FilesTreeView
           treeRef={treeRef}
           model={model}
-          snapshot={snapshot}
+
           offline={isOffline}
           peekOpen={peekPath !== null}
           peekPath={peekPath}
@@ -654,7 +686,7 @@ export function FilesRail({
             const activeRoot = snapshot.activeRoot;
             if (!activeRoot) return;
             const absPath = joinRootAndRelativePath(activeRoot.rootPath, entry.path);
-            startFilesRailDrag(event.dataTransfer, {
+            startFilesRailDrag(stores, event.dataTransfer, {
               environmentId: targetEnvId,
               rootHandle: activeRoot.handle,
               relativePath: entry.path,
@@ -662,7 +694,7 @@ export function FilesRail({
               name: entry.name,
             });
           }}
-          onDragEndFile={endFilesRailDrag}
+          onDragEndFile={() => endFilesRailDrag(stores)}
           onHoverFile={(filePath) => {
             if (isOffline) {
               prefetchRef.current?.hoverEnd();
@@ -674,7 +706,7 @@ export function FilesRail({
               return;
             }
             prefetchRef.current?.hoverStart({
-              environmentId: targetEnvId,
+              environmentKey: targetEnvironmentKey,
               rootHandle: activeRoot.handle,
               path: filePath,
               revision: activeRoot.revision,

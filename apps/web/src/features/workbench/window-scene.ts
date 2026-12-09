@@ -1,9 +1,11 @@
+import { createStore, type StoreApi } from "@sigo/state";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { createContext, use } from "react";
 
 import { afterPaint } from "./after-paint.ts";
 import { spaceLink, workbenchLink } from "./workbench-links.ts";
 import { WorkbenchSelection, type PresentResult } from "./workbench-selection.ts";
+import type { WorkbenchNavigationState } from "./workbench-stores.tsx";
 
 export interface WindowWorkspaceTarget {
   kind: "workspace";
@@ -69,7 +71,7 @@ export interface WindowSceneRequest {
   waiting?: boolean;
 }
 
-interface WindowSceneState {
+export interface WindowSceneState {
   request?: WindowSceneRequest;
   /** `holding`: local redraw wait (<= 150 ms); entries, view, and URL stay put (switching in one frame after redraw) without blocking input. */
   phase: "idle" | "holding" | "opening" | "failed";
@@ -89,28 +91,43 @@ const TERMINAL_FOCUS_FRAMES = 120;
 export class WindowSceneHandoff {
   #controller: AbortController | undefined;
   #accepted: ((opened: boolean) => void) | undefined;
-  #listeners = new Set<() => void>();
-  #state: WindowSceneState = { phase: "idle" };
   /** Most recently completed target (in-place presentation skips notifications and records this for reselection and history comparison). */
   #displayed: WindowSceneTarget | undefined;
   /** Selection state and in-place presentation registry (SIGO-290). */
-  readonly selection = new WorkbenchSelection();
+  readonly selection: WorkbenchSelection;
+  readonly store: StoreApi<WorkbenchNavigationState>;
+  readonly #root: () => HTMLElement | undefined;
   /** Intent generation: deferred URL update after in-place presentation runs only if this is still the latest intent. */
   #presentation = 0;
   /** Focus element when this intent started (clicked entry or active terminal): used on failure to check whether the user has moved focus away. */
   #opener: Element | null = null;
 
-  snapshot = () => this.#state;
-  subscribe = (listener: () => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
+  constructor(
+    store = createStore<WorkbenchNavigationState>(() => ({
+      scene: { phase: "idle" },
+      choice: undefined,
+      focusedTerminal: undefined,
+      focusRequest: undefined,
+    })),
+    root: () => HTMLElement | undefined = () => undefined,
+  ) {
+    this.store = store;
+    this.#root = root;
+    this.selection = new WorkbenchSelection(store);
+  }
 
-  #set(state: WindowSceneState) {
-    this.#state = state;
-    for (const listener of this.#listeners) listener();
+  get #state() {
+    return this.store.getState().scene;
+  }
+
+  snapshot = () => this.#state;
+  subscribe = (listener: () => void) =>
+    this.store.subscribe((next, previous) => {
+      if (next.scene !== previous.scene) listener();
+    });
+
+  #set(scene: WindowSceneState) {
+    this.store.setState({ scene });
   }
 
   displayed(): WindowSceneTarget | undefined {
@@ -120,6 +137,7 @@ export class WindowSceneHandoff {
   reset() {
     this.cancel();
     this.#displayed = undefined;
+    this.#opener = null;
   }
 
   cancel = () => {
@@ -352,8 +370,10 @@ export class WindowSceneHandoff {
   #returnFocus() {
     if (typeof document === "undefined") return;
     const opener = this.#opener;
+    const presentation = this.#presentation;
     requestAnimationFrame(() => {
-      const shown = document.querySelector('.window-scene-slot[data-scene-role="active"]');
+      if (presentation !== this.#presentation) return;
+      const shown = this.#root()?.querySelector('.window-scene-slot[data-scene-role="active"]');
       const active = document.activeElement;
       if (!shown) return;
       if (active && active !== opener && active !== document.body) return;

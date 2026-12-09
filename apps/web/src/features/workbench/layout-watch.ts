@@ -6,15 +6,12 @@ import { useEffect } from "react";
 
 import { workbenchProof, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useLocalProjectionStreams } from "../environment/local-projection-streams.ts";
-import { mergeIncomingLayoutView } from "./layout-prediction.ts";
+import { layoutKey, layoutLiveKey } from "./layout-keys.ts";
+import { mergeLayoutView } from "./layout-prediction.ts";
 
 /** Layout stream reconnect interval: starts fast then backs off up to 10 s; query fallback polling keeps running while push is down. */
 const LIVE_RETRY_MIN_MS = 500;
 const LIVE_RETRY_MAX_MS = 10_000;
-
-function layoutLiveKey(client: EnvironmentClient | undefined, coreId: string) {
-  return ["layout-live", client?.target.environmentId ?? "", coreId] as const;
-}
 
 export function useLayoutPushAvailable(client: EnvironmentClient | undefined, coreId: string) {
   return (
@@ -105,16 +102,23 @@ export function useLayoutLiveBatch(
   useEffect(() => {
     const targets = coreKey ? coreKey.split("\0") : [];
     const firstTarget = targets[0];
-    if (!client || !streaming || !firstTarget) return;
+    if (!client || !streaming || !firstTarget || client.access?.signal.aborted) return;
     const activeClient = client;
     const primaryTarget = firstTarget;
-    const setLive = (targetCoreId: string, value: boolean) =>
-      queryClient.setQueryData(layoutLiveKey(activeClient, targetCoreId), value);
+    const setLive = (targetCoreId: string, value: boolean) => {
+      if (!activeClient.access?.signal.aborted)
+        queryClient.setQueryData(layoutLiveKey(activeClient, targetCoreId), value);
+    };
     const setAllLive = (value: boolean) => {
       for (const targetCoreId of targets) setLive(targetCoreId, value);
     };
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+    activeClient.access?.signal.addEventListener("abort", stop, { once: true });
     let attempt = 0;
 
     async function connect() {
@@ -130,9 +134,10 @@ export function useLayoutLiveBatch(
               setLive(targetCoreId, true);
             },
             onSnapshot: (targetCoreId, snapshot, places, home) => {
-              const queryKey = ["layout", activeClient.target.environmentId, targetCoreId] as const;
+              if (controller.signal.aborted) return;
+              const queryKey = layoutKey(activeClient, targetCoreId);
               queryClient.setQueryData<LayoutView>(queryKey, (current) =>
-                mergeIncomingLayoutView(current, {
+                mergeLayoutView(current, {
                   ...snapshot,
                   ...(places && { places }),
                   ...(home && { home }),
@@ -165,9 +170,9 @@ export function useLayoutLiveBatch(
 
     void connect();
     return () => {
-      controller.abort();
+      activeClient.access?.signal.removeEventListener("abort", stop);
+      stop();
       setAllLive(false);
-      if (timer) clearTimeout(timer);
     };
   }, [client, coreKey, streaming, queryClient]);
 }

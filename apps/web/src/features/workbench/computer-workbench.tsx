@@ -3,13 +3,15 @@ import { useEffect, useState } from "react";
 
 import { DesktopMissingService, MissingService } from "../account/account-states.tsx";
 import { selectedService } from "../account/service-choice.ts";
+import { environmentClient } from "../environment/environment-api.ts";
 import { registerLocalWindow } from "../environment/local-projection-streams.ts";
+import { useWebAccessState, webAccess } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
 import { useWindowHistory } from "./use-window-history.ts";
-import { WindowSceneContext, WindowSceneHandoff } from "./window-scene.ts";
 import { WorkbenchContext, workbenchForRoute } from "./workbench-context.ts";
 import { WorkbenchOverlaysProvider } from "./workbench-overlays.tsx";
 import { WorkbenchPage } from "./workbench-page.tsx";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 
 const route = getRouteApi("/computers/$environmentId");
 
@@ -20,18 +22,45 @@ export function ComputerWorkbench() {
   const search = route.useSearch();
   const localBrowser = !!context.local && !context.host;
   useEffect(() => (localBrowser ? registerLocalWindow() : undefined), [localBrowser]);
-  const [scene] = useState(() => new WindowSceneHandoff());
-  const initial = useWindowHistory(scene);
-  const workbench = workbenchForRoute(context, selectedService(search), environmentId);
-  if (!workbench) return context.host ? <DesktopMissingService /> : <MissingService />;
+  const [stores] = useState(createWorkbenchStores);
+  const initial = useWindowHistory(stores);
+  const initialWorkbench = workbenchForRoute(context, selectedService(search), environmentId);
+  const initialClient = initialWorkbench?.client;
+  const client = useWebAccessState(
+    () => initialClient && environmentClient(initialClient.target),
+    () => initialClient,
+  );
+  const workbench =
+    initialWorkbench && client && client !== initialClient
+      ? { ...initialWorkbench, client }
+      : initialWorkbench;
+  const serviceOrigin = workbench?.service?.origin;
+  const remote = workbench?.client.target.via === "relay";
+  const localEnvironmentId = context.local?.environmentId;
+  useEffect(
+    () =>
+      webAccess.listen((scope, affected, staleOnly) => {
+        if (scope.origin !== serviceOrigin) return;
+        if (staleOnly && !affected.some((entry) => entry.environmentId === environmentId)) return;
+        if (scope.kind === "service" || (remote && scope.environmentId === environmentId))
+          stores.reset(localEnvironmentId);
+      }),
+    [serviceOrigin, remote, environmentId, localEnvironmentId, stores],
+  );
   return (
-    <WindowSceneContext value={scene}>
-      <WorkbenchContext value={workbench}>
-        <WorkbenchOverlaysProvider>
-          <WorkbenchPage initial={initial} search={search} />
-          <SettingsDialog />
-        </WorkbenchOverlaysProvider>
-      </WorkbenchContext>
-    </WindowSceneContext>
+    <WorkbenchStoresProvider stores={stores}>
+      {workbench ? (
+        <WorkbenchContext value={workbench}>
+          <WorkbenchOverlaysProvider>
+            <WorkbenchPage initial={initial} search={search} />
+            <SettingsDialog />
+          </WorkbenchOverlaysProvider>
+        </WorkbenchContext>
+      ) : context.host ? (
+        <DesktopMissingService />
+      ) : (
+        <MissingService />
+      )}
+    </WorkbenchStoresProvider>
   );
 }

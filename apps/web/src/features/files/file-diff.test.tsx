@@ -2,7 +2,8 @@ import { createCodeHighlighter } from "@sigo/code-view";
 import { createCodeViewJsEngine } from "@sigo/code-view/js-engine";
 import type { FilesChannelClient, FilesFileDiffReply } from "@sigo/files/client";
 import type { FilesChangeEntry, FilesFileReadMeta } from "@sigo/files/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -112,7 +113,7 @@ function DiffQueryHarness({
   const state = useFileDiff({
     enabled,
     client,
-    environmentId: "env-1",
+    environmentKey: "env-1",
     rootHandle: "r1",
     path,
     revision: 1,
@@ -126,7 +127,7 @@ function DiffQueryHarness({
 
 describe("useFileDiff", () => {
   test("caches non-sensitive diffs in memory QueryClient and never caches sensitive .env diffs", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const client = makeStubClient(async (_root, path) => ({
       meta: {
         ...SAMPLE_DIFF.meta,
@@ -437,7 +438,7 @@ describe("FileDiffView & FilePeekSheet diff integration", () => {
   });
 
   test("useFileDiff live-refreshes open sensitive files on watch updates while keeping QueryClient empty", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     let added = 1;
     const client = makeStubClient(async () => ({
       meta: {
@@ -469,7 +470,7 @@ describe("FileDiffView & FilePeekSheet diff integration", () => {
       const state = useFileDiff({
         enabled: true,
         client,
-        environmentId: "env-1",
+        environmentKey: "env-1",
         rootHandle: "r1",
         path: ".env",
         revision: 1,
@@ -502,6 +503,6 @@ describe("FileDiffView & FilePeekSheet diff integration", () => {
     await waitFor(() => {
       expect(screen.getByTestId("diff-added").textContent).toBe("3");
     });
-    expect(queryClient.getQueriesData({ queryKey: filesDiffAllKey() })).toEqual([]);
+    expect(queryClient.getQueriesData({ queryKey: filesDiffAllKey("env-1") })).toEqual([]);
   });
 });

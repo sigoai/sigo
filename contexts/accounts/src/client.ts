@@ -35,6 +35,17 @@ export class AccountSessionExpired extends Error {
   override name = "AccountSessionExpired";
 }
 
+/** Account Service rejected a request with an HTTP status the caller can handle. */
+export class AccountRequestError extends Error {
+  override name = "AccountRequestError";
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /** Account service refused to sign a grant for this environment: it is not in the account (or belongs to another account). */
 export class GrantRefused extends Error {
   override name = "GrantRefused";
@@ -80,6 +91,7 @@ export class ServiceDiscoveryUnavailable extends Error {
 export interface AccountApiOptions {
   /** Locally stored account session token, or undefined when signed out. */
   bearer(): string | undefined | Promise<string | undefined>;
+  onSessionExpired?(bearer: string): void;
   /** Browser page origin: requires the service to allow it when probing (omitted on app and desktop, which do not use CORS). */
   webOrigin?: string;
   /** Browser and desktop refuse to follow redirects (RN fetch does not support this option, so mobile omits it). */
@@ -150,9 +162,15 @@ export class AccountApi {
       headers: authorized(token),
       signal,
     });
-    if (response.status === 401) return null;
-    if (!response.ok) throw new Error("Account service unavailable.");
-    return accountSessionSchema.parse(await response.json());
+    if (response.status === 401) {
+      this.#options.onSessionExpired?.(token);
+      return null;
+    }
+    if (!response.ok)
+      throw new AccountRequestError("Account service unavailable.", response.status);
+    const session = accountSessionSchema.parse(await response.json());
+    if (!session) this.#options.onSessionExpired?.(token);
+    return session;
   }
 
   /** "My computers": account computer quota and linked environments (including online status and environment public key). */
@@ -160,7 +178,7 @@ export class AccountApi {
     const response = await this.#authorized(new URL(ACCOUNT_ENVIRONMENTS_PATH, this.service), {
       signal,
     });
-    if (!response.ok) throw new Error("Environments unavailable.");
+    if (!response.ok) throw new AccountRequestError("Environments unavailable.", response.status);
     return accountEnvironmentsSchema.parse(await response.json());
   }
 
@@ -195,7 +213,7 @@ export class AccountApi {
     url.searchParams.set(DEVICE_USER_CODE_PARAM, userCode);
     const response = await this.#authorized(url, { signal });
     if (response.status === 400) return undefined;
-    if (!response.ok) throw new Error("Device code unavailable.");
+    if (!response.ok) throw new AccountRequestError("Device code unavailable.", response.status);
     return deviceReviewSchema.parse(await response.json());
   }
 
@@ -205,7 +223,7 @@ export class AccountApi {
       method: "POST",
       body: JSON.stringify({ userCode }),
     });
-    if (!response.ok) throw new Error("Device decision failed.");
+    if (!response.ok) throw new AccountRequestError("Device decision failed.", response.status);
   }
 
   /** "Add phone": issues a one-time sign-in handoff token (5 minutes). */
@@ -269,7 +287,10 @@ export class AccountApi {
       ...init,
       headers: authorized(token, init.body !== undefined),
     });
-    if (response.status === 401) throw new AccountSessionExpired("Account session expired.");
+    if (response.status === 401) {
+      this.#options.onSessionExpired?.(token);
+      throw new AccountSessionExpired("Account session expired.");
+    }
     return response;
   }
 

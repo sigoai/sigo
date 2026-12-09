@@ -1,29 +1,24 @@
-import { useSyncExternalStore } from "react";
+import { createStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 
 const channelName = "sigo:local-workbench-windows";
 const lockPrefix = channelName + "/";
-let singleWindow = true;
-const listeners = new Set<() => void>();
+const singleWindow = createStore(() => true);
 
 export function localProjectionStreams() {
-  return singleWindow;
+  return singleWindow.getState();
 }
 
 export function subscribeProjectionStreams(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return singleWindow.subscribe(listener);
 }
 
 export function useLocalProjectionStreams() {
-  return useSyncExternalStore(subscribeProjectionStreams, localProjectionStreams);
+  return useStore(singleWindow, (single) => single);
 }
 
 function publish(single: boolean) {
-  if (singleWindow === single) return;
-  singleWindow = single;
-  for (const listener of listeners) listener();
+  singleWindow.setState(single, true);
 }
 
 function announce(channel: BroadcastChannel, leaving: string | null = null) {

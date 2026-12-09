@@ -60,8 +60,9 @@ async function dragWriter(
   const axis = vertical ? 1 : 0;
   const initial = await probe();
   await expect.poll(screen).toContain(`GRID[${initial.grid.join("x")}]`);
-  const bounds = await canvas.boundingBox();
-  if (!bounds) throw new Error("探针画布不可见");
+  // The shared renderer canvas can span both panes. Measure the grid inside the writer pane.
+  const bounds = await sample.locator("[data-terminal-view] > div:first-child").boundingBox();
+  if (!bounds) throw new Error("The writer terminal surface is not visible.");
   const cell = (vertical ? bounds.height : bounds.width) / initial.grid[axis];
   await move(0, 1);
   await page.mouse.down();

@@ -1,4 +1,5 @@
 import type { LayoutView } from "@sigo/layout/client";
+import { queryKeys } from "@sigo/state/react";
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef } from "react";
 
@@ -43,7 +44,7 @@ export function useComputerLayouts(
     queries: cores.map((core) => {
       const coreEnabled = enabled && isCoreQueryable(core);
       return {
-        queryKey: ["computer-layout", connection.id, core.coreId],
+        queryKey: queryKeys.environment(connection.id, "layout", core.coreId),
         queryFn: ({ signal }: { signal: AbortSignal }) =>
           listLayout(connection, core.coreId, signal),
         enabled: coreEnabled,

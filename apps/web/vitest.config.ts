@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    dedupe: ["react", "react-dom"],
+    dedupe: ["react", "react-dom", "@tanstack/react-query"],
   },
   test: {
     name: "web",
@@ -16,7 +16,7 @@ export default defineConfig({
     // keep the cap strictly as a hang guard inside the test timeout so it fails first with the latest reading.
     expect: { poll: { timeout: 12_000 } },
     environment: "jsdom",
-    setupFiles: ["./src/ui/testing/setup.ts"],
+    setupFiles: ["../../tooling/state-test-setup.ts", "./src/ui/testing/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
   },
 });

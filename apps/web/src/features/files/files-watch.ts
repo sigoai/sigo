@@ -1,5 +1,8 @@
 import {
+  filesChangesQueryKey,
   filesDiffFilePrefixKey,
+  filesEnvironmentKey,
+  filesSearchRootPrefixKey,
   filesDiffRootPrefixKey,
   filesReadFilePrefixKey,
   filesReadRootPrefixKey,
@@ -8,6 +11,7 @@ import type { FilesWatchEvent } from "@sigo/files/contract";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { markFileGoneInCache } from "./file-read-query.ts";
+import { publishFilesWatchEvent } from "./files-watch-bus.ts";
 
 export {
   publishFilesWatchEvent,
@@ -20,45 +24,79 @@ export {
 // Web live-watch query invalidation for Files rail, open Peek, File panes, and Changes (ADR-0038, SIGO-423).
 // Invalidates the canonical `@sigo/files/client` query keys and marks deleted cached files as `gone` in one place.
 
-export function filesChangesQueryKey(environmentId: string, rootHandle: string): readonly string[] {
-  return ["files", "changes", environmentId, rootHandle];
-}
+export { filesChangesQueryKey };
 
 /** Invalidate affected file-content, diff, and working-tree change queries on a watch event. */
 export function invalidateFilesQueriesOnWatchEvent(
   queryClient: QueryClient,
-  environmentId: string,
+  environmentKey: string,
   event: FilesWatchEvent,
 ): void {
   if (event.overflow) {
     void queryClient.invalidateQueries({
-      queryKey: filesReadRootPrefixKey(environmentId, event.root),
+      queryKey: filesReadRootPrefixKey(environmentKey, event.root),
     });
     void queryClient.invalidateQueries({
-      queryKey: filesDiffRootPrefixKey(environmentId, event.root),
+      queryKey: filesDiffRootPrefixKey(environmentKey, event.root),
     });
   } else {
     for (const change of event.files) {
       if (change.kind === "delete") {
-        markFileGoneInCache(queryClient, environmentId, event.root, change.path);
+        markFileGoneInCache(queryClient, environmentKey, event.root, change.path);
       } else {
         void queryClient.invalidateQueries({
-          queryKey: filesReadFilePrefixKey(environmentId, event.root, change.path),
+          queryKey: filesReadFilePrefixKey(environmentKey, event.root, change.path),
         });
       }
       void queryClient.invalidateQueries({
-        queryKey: filesDiffFilePrefixKey(environmentId, event.root, change.path),
+        queryKey: filesDiffFilePrefixKey(environmentKey, event.root, change.path),
       });
     }
     if (event.gitMetaChanged) {
       void queryClient.invalidateQueries({
-        queryKey: filesDiffRootPrefixKey(environmentId, event.root),
+        queryKey: filesDiffRootPrefixKey(environmentKey, event.root),
       });
     }
   }
-  if (event.changesChanged) {
+  const previewRootKey = filesEnvironmentKey(environmentKey, "read-preview", event.root);
+  if (event.overflow) {
+    queryClient.removeQueries({ queryKey: previewRootKey });
+  } else {
+    for (const { path } of event.files) {
+      queryClient.removeQueries({ queryKey: [...previewRootKey, path] });
+    }
+  }
+  if (
+    event.overflow ||
+    event.gitMetaChanged ||
+    event.files.some(({ kind }) => kind === "create" || kind === "delete")
+  ) {
     void queryClient.invalidateQueries({
-      queryKey: filesChangesQueryKey(environmentId, event.root),
+      queryKey: filesSearchRootPrefixKey(environmentKey, event.root),
     });
   }
+  if (event.changesChanged || event.overflow) {
+    void queryClient.invalidateQueries({
+      queryKey: filesChangesQueryKey(environmentKey, event.root),
+    });
+  }
+}
+
+/** Catch up open files after the server acknowledges a watch that was interrupted. */
+export function refreshFilesAfterWatchReconnect(
+  queryClient: QueryClient,
+  environmentKey: string,
+  root: string,
+): void {
+  const gap = {
+    root,
+    seq: 0,
+    dirs: [],
+    files: [],
+    gitMetaChanged: true,
+    changesChanged: true,
+    overflow: true,
+  } satisfies FilesWatchEvent;
+  invalidateFilesQueriesOnWatchEvent(queryClient, environmentKey, gap);
+  publishFilesWatchEvent(environmentKey, gap);
 }

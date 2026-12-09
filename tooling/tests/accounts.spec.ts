@@ -49,12 +49,27 @@ test("Web signs in with GitHub to empty My computers, stays signed in on reload,
   );
   expect(token).toBeTruthy();
 
+  const keys = await page.evaluate((origin) => {
+    const owned = `sigo:snapshot-key-v2:${encodeURIComponent(origin)}:same-computer`;
+    const sibling = `sigo:snapshot-key-v2:${encodeURIComponent("https://another-service.test")}:same-computer`;
+    localStorage.setItem(owned, "A".repeat(43));
+    localStorage.setItem(sibling, "B".repeat(43));
+    return { owned, sibling };
+  }, service!.origin.origin);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
   const session = await service!.fetch("/api/auth/get-session", {
     headers: { Authorization: `Bearer ${token}` },
   });
   expect(await session.json()).toBeNull();
+  const snapshots = await page.evaluate(
+    ({ owned, sibling }) => ({
+      owned: localStorage.getItem(owned),
+      sibling: localStorage.getItem(sibling),
+    }),
+    keys,
+  );
+  expect(snapshots).toEqual({ owned: null, sibling: "B".repeat(43) });
   await page.reload();
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
 });

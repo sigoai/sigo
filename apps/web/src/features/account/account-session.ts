@@ -1,5 +1,12 @@
 import { readWebHandoff } from "@sigo/accounts/contract";
-import { queryOptions, skipToken, useQuery, type QueryClient } from "@tanstack/react-query";
+import {
+  accountEnvironmentsQueryOptions,
+  accountSessionQueryOptions,
+  clearServiceAccountQueries,
+  deviceReviewQueryOptions,
+  resetServiceAccountQueries,
+} from "@sigo/accounts/headless";
+import { isCancelledError, useQuery, type QueryClient } from "@tanstack/react-query";
 import { redirect, type ParsedLocation } from "@tanstack/react-router";
 import { z } from "zod";
 
@@ -24,58 +31,39 @@ export function readAccountNotice(value: unknown): AccountNotice | undefined {
   return value === "sign-in-failed" || value === "account-deleted" ? value : undefined;
 }
 
-/**
- * Account session: read once and keep cached permanently without expiration or GC. The workbench has no active subscriber for the session,
- * so with the default 5-minute gcTime, subsequent route guards would block on re-fetching the session, and a single fetch failure would
- * replace the whole page with an error state (unmounting the sidebar, Inbox, and terminal streams).
- * All session changes have explicit triggers: cleared on sign-out, account deletion, or service check failure; invalidated/removed on handoff or error retry.
- */
+/** The about: origin keys belong only to disabled observers. */
+const INERT_SERVICE = new URL("about:blank");
+
 export function accountSessionQuery(service: URL) {
-  return queryOptions({
-    queryKey: ["account", service.origin],
-    queryFn: ({ signal }) => readAccountSession(service, signal),
-    retry: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
+  return accountSessionQueryOptions(service.origin, (signal) =>
+    readAccountSession(service, signal),
+  );
 }
 
-/** Browser account session for workbench chrome; skipped when `service` is undefined (local-only or Desktop host). */
 export function useBrowserAccountSession(service: URL | undefined) {
-  const options = service ? accountSessionQuery(service) : undefined;
   return useQuery({
-    queryKey: options?.queryKey ?? ["account", "none"],
-    queryFn: options?.queryFn ?? skipToken,
-    retry: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
+    ...accountSessionQuery(service ?? INERT_SERVICE),
+    enabled: service !== undefined,
   });
 }
 
-/** Status refresh interval: Companion heartbeats report latency every 10 seconds. */
-const STATUS_REFRESH_MS = 10_000;
-
-/** Account computer quota and linked environments ("My computers"). */
 export function accountEnvironmentsQuery(service: URL) {
-  return queryOptions({
-    queryKey: ["account-environments", service.origin],
-    queryFn: ({ signal }) => readAccountEnvironments(service, signal),
-    retry: false,
-    refetchInterval: STATUS_REFRESH_MS,
+  return accountEnvironmentsQueryOptions(service.origin, (signal) =>
+    readAccountEnvironments(service, signal),
+  );
+}
+
+export function useBrowserAccountEnvironments(service: URL | undefined) {
+  return useQuery({
+    ...accountEnvironmentsQuery(service ?? INERT_SERVICE),
+    enabled: service !== undefined,
   });
 }
 
-/**
- * Current status of a `sigo login` device code; null when expired or invalid (React Query rejects undefined as query data).
- * Reading claims the device code; fetched once without refetching on window focus.
- */
 export function deviceReviewQuery(service: URL, userCode: string) {
-  return queryOptions({
-    queryKey: ["device-review", service.origin, userCode],
-    queryFn: async ({ signal }) => (await readDeviceReview(service, userCode, signal)) ?? null,
-    retry: false,
-    staleTime: Infinity,
-  });
+  return deviceReviewQueryOptions(service.origin, userCode, (signal) =>
+    readDeviceReview(service, userCode, signal),
+  );
 }
 
 /**
@@ -169,12 +157,18 @@ export async function requireAccount({
         state: { accountNotice: "sign-in-failed" },
         replace: true,
       });
-    queryClient.removeQueries({ queryKey: session.queryKey });
+    await resetServiceAccountQueries(queryClient, service.origin);
     throw back
       ? redirect({ href: back, replace: true })
       : redirect({ to: "/", search: {}, replace: true });
   }
-  if (!(await queryClient.ensureQueryData(session))) throw toSignIn(location);
+  try {
+    if (await queryClient.ensureQueryData(session)) return;
+  } catch (error) {
+    if (!isCancelledError(error) || queryClient.getQueryData(session.queryKey) !== null)
+      throw error;
+  }
+  throw toSignIn(location);
 }
 
 function toSignIn(location: ParsedLocation) {
@@ -197,7 +191,7 @@ export async function withAccountSession<T>(
     return await load();
   } catch (error) {
     if (!(error instanceof AccountSessionExpired)) throw error;
-    queryClient.setQueryData(accountSessionQuery(service).queryKey, null);
+    await clearServiceAccountQueries(queryClient, service.origin);
     throw toSignIn(location);
   }
 }

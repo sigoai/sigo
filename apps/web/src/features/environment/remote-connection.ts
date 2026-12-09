@@ -92,11 +92,21 @@ export interface RemoteConnection {
 export function remoteConnection(
   { environmentId }: RemoteEnvironment,
   account: RelayAccount,
+  lifetime?: AbortSignal,
 ): RemoteConnection {
   let environment: Promise<{ name: string; publicKey: string }> | undefined;
   let token: { value: Promise<string>; issuedAt: number } | undefined;
+  lifetime?.addEventListener(
+    "abort",
+    () => {
+      environment = undefined;
+      token = undefined;
+    },
+    { once: true },
+  );
   function readEnvironment() {
-    environment ??= account.environments().then((environments) => {
+    if (lifetime?.aborted) return Promise.reject(lifetime.reason);
+    environment ??= account.environments(lifetime).then((environments) => {
       const found = environments.find(({ id }) => id === environmentId);
       if (!found) throw new EnvironmentNotInAccountError("Environment is not in this account.");
       return { name: found.name, publicKey: found.publicKey };
@@ -108,14 +118,15 @@ export function remoteConnection(
     return environment;
   }
   return {
-    relay: () => account.relay(),
+    relay: () => account.relay(lifetime),
     environment: readEnvironment,
     async pin() {
       return (await readEnvironment()).publicKey;
     },
     credential() {
+      if (lifetime?.aborted) return Promise.reject(lifetime.reason);
       if (!token || Date.now() - token.issuedAt > TOKEN_REFRESH_MS) {
-        const value = account.token();
+        const value = account.token(lifetime);
         token = { value, issuedAt: Date.now() };
         value.catch(() => {
           if (token?.value === value) token = undefined;

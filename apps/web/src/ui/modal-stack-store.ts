@@ -1,11 +1,14 @@
+import { createStore } from "@sigo/state";
+
 type ModalStackListener = () => void;
 type SchedulePublication = (publish: () => void) => void;
 
 const EMPTY_MODAL_STACK: readonly string[] = [];
 
-interface ModalStackStore {
+export interface ModalStackStore {
   getServerSnapshot: () => readonly string[];
   getSnapshot: () => readonly string[];
+  readonly view: ReturnType<typeof createStore<readonly string[]>>;
   register: (id: string) => () => void;
   subscribe: (listener: ModalStackListener) => () => void;
 }
@@ -35,19 +38,16 @@ export function createModalStackStore(
   schedulePublication: SchedulePublication = publishAfterAnimationFrame,
 ): ModalStackStore {
   const stack: string[] = [];
-  const listeners = new Set<ModalStackListener>();
-  let publishedSnapshot = EMPTY_MODAL_STACK;
+  const view = createStore(() => EMPTY_MODAL_STACK);
 
   const publish = () => {
-    if (!hasSameEntries(publishedSnapshot, stack)) {
-      publishedSnapshot = [...stack];
-    }
-    listeners.forEach((listener) => listener());
+    if (!hasSameEntries(view.getState(), stack)) view.setState([...stack], true);
   };
 
-  const getSnapshot = () => publishedSnapshot;
+  const getSnapshot = view.getState;
 
   return {
+    view,
     getServerSnapshot: getSnapshot,
     getSnapshot,
     register(id: string) {
@@ -62,13 +62,6 @@ export function createModalStackStore(
         schedulePublication(publish);
       };
     },
-    subscribe(listener: ModalStackListener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: view.subscribe,
   };
 }
-
-export const modalStackStore = createModalStackStore();

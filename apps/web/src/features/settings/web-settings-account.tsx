@@ -142,9 +142,12 @@ function ComputerSection() {
           className="self-start"
           loading={logout.isPending}
           // After signing out, the workbench shows the signed-out reconnect state; close settings.
-          onClick={() =>
-            logout.mutate(undefined, { onSuccess: () => void navigate(closeSettingsLink()) })
-          }
+          onClick={() => {
+            void logout
+              .mutateAsync()
+              .catch(() => undefined)
+              .then(() => navigate(closeSettingsLink()));
+          }}
         >
           Sign out of this computer
         </Button>

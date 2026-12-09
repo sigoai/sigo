@@ -2,12 +2,15 @@ import {
   splitHighlightSegments,
   type FilesTreeModel,
   type FilesTreeRow,
-  type FilesTreeSnapshot,
+  type FilesTreeStoreState,
 } from "@sigo/files/client";
 import type { FilesChangeStatus } from "@sigo/files/contract";
+import { useFilesTreeRow, useFilesTreeState, useShallow } from "@sigo/files/headless";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  memo,
   useEffect,
+  useMemo,
   useLayoutEffect,
   useRef,
   type DragEvent,
@@ -41,7 +44,6 @@ export interface FilesTreeContextMenuRequest {
 
 export interface FilesTreeViewProps {
   readonly model: FilesTreeModel;
-  readonly snapshot: FilesTreeSnapshot;
   readonly offline?: boolean | undefined;
   readonly treeRef?: RefObject<HTMLDivElement | null> | undefined;
   readonly onActivateFile?: ((path: string) => void) | undefined;
@@ -129,9 +131,11 @@ function FileIcon({ quiet, isSymlink }: { readonly quiet: boolean; readonly isSy
   );
 }
 
-function FilesTreeRowItem({
-  row,
-  tabbable,
+// Virtualizer and keyboard updates can rebuild the list without changing its row inputs.
+const FilesTreeRowItem = memo(function FilesTreeRowItem({
+  model,
+  rowKey,
+  fallbackTabbable,
   top,
   offline,
   onClickEntry,
@@ -142,8 +146,9 @@ function FilesTreeRowItem({
   onDragStartEntry,
   onDragEndEntry,
 }: {
-  readonly row: FilesTreeRow;
-  readonly tabbable: boolean;
+  readonly model: FilesTreeModel;
+  readonly rowKey: string;
+  readonly fallbackTabbable: boolean;
   readonly top: number;
   readonly offline: boolean;
   readonly onClickEntry: (row: Extract<FilesTreeRow, { kind: "entry" }>) => void;
@@ -164,6 +169,9 @@ function FilesTreeRowItem({
     | undefined;
   readonly onDragEndEntry?: (() => void) | undefined;
 }) {
+  const row = useFilesTreeRow(model, rowKey);
+  if (!row) return null;
+  const tabbable = row.kind === "entry" && (row.focused || fallbackTabbable);
   const paddingLeft = INDENT_BASE + (row.level - 1) * INDENT_STEP;
 
   if (row.kind === "skeleton") {
@@ -339,11 +347,10 @@ function FilesTreeRowItem({
       {showExpandedDirHint && <span className="sr-only">Contains changes</span>}
     </div>
   );
-}
+});
 
 export function FilesTreeView({
   model,
-  snapshot,
   offline: offlineProp,
   treeRef,
   onActivateFile,
@@ -359,6 +366,24 @@ export function FilesTreeView({
   onOpenFilter,
   onCloseFilter,
 }: FilesTreeViewProps) {
+  const snapshot = useFilesTreeState(
+    model,
+    useShallow((state: FilesTreeStoreState) => ({
+      activeRootKey: state.activeRootKey,
+      rootName: state.activeRoot?.name,
+      offline: state.offline,
+      scrollRestoreVersion: state.scrollRestoreVersion,
+      focusedPath: state.focusedPath,
+      filterOpen: state.filterOpen,
+      filterQuery: state.filterQuery,
+      filterLoading: state.filterLoading,
+      filterError: state.filterError,
+      changedOnly: state.changedOnly,
+      rootLoading: state.rootLoading,
+      isGitRepo: state.changes?.isGitRepo,
+      rowKeys: state.rowKeys,
+    })),
+  );
   const offline = offlineProp ?? snapshot.offline;
   const scrollRef = useRef<HTMLDivElement>(null);
   const typeAheadBuffer = useRef("");
@@ -369,7 +394,7 @@ export function FilesTreeView({
   // TanStack Virtual returns functions that are unsafe to memoize; this component does not pass them to memoized children.
   // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual useVirtualizer returns non-memoizable helpers and is not passed to memoized children
   const virtualizer = useVirtualizer({
-    count: snapshot.rows.length,
+    count: snapshot.rowKeys.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_STRIDE,
     overscan: 8,
@@ -381,8 +406,8 @@ export function FilesTreeView({
     const restoreKey = `${snapshot.activeRootKey ?? ""}:${snapshot.scrollRestoreVersion}`;
     if (!container || lastRestoredKey.current === restoreKey) return;
     lastRestoredKey.current = restoreKey;
-    container.scrollTop = snapshot.scrollOffset;
-  }, [snapshot.activeRootKey, snapshot.scrollRestoreVersion, snapshot.scrollOffset]);
+    container.scrollTop = model.getSnapshot().scrollOffset;
+  }, [model, snapshot.activeRootKey, snapshot.scrollRestoreVersion]);
 
   // Move DOM focus to the target treeitem after keyboard navigation updates focusedPath.
   useEffect(() => {
@@ -395,7 +420,7 @@ export function FilesTreeView({
       `[role="treeitem"][data-files-path="${CSS.escape(targetPath)}"]`,
     );
     item?.focus({ preventScroll: true });
-  }, [snapshot.focusedPath, snapshot.rows]);
+  }, [snapshot.focusedPath, snapshot.rowKeys]);
 
   useEffect(() => {
     return () => {
@@ -450,10 +475,12 @@ export function FilesTreeView({
     ) {
       const currentPath = snapshot.focusedPath;
       if (!currentPath || !onContextMenuEntry) return;
-      const row = snapshot.rows.find(
-        (candidate): candidate is Extract<FilesTreeRow, { kind: "entry" }> =>
-          candidate.kind === "entry" && candidate.entry.path === currentPath,
-      );
+      const row = model
+        .getSnapshot()
+        .rows.find(
+          (candidate): candidate is Extract<FilesTreeRow, { kind: "entry" }> =>
+            candidate.kind === "entry" && candidate.entry.path === currentPath,
+        );
       if (!row) return;
       event.preventDefault();
       event.stopPropagation();
@@ -515,10 +542,12 @@ export function FilesTreeView({
         event.preventDefault();
         const currentPath = snapshot.focusedPath;
         if (!currentPath) return;
-        const row = snapshot.rows.find(
-          (candidate): candidate is Extract<FilesTreeRow, { kind: "entry" }> =>
-            candidate.kind === "entry" && candidate.entry.path === currentPath,
-        );
+        const row = model
+          .getSnapshot()
+          .rows.find(
+            (candidate): candidate is Extract<FilesTreeRow, { kind: "entry" }> =>
+              candidate.kind === "entry" && candidate.entry.path === currentPath,
+          );
         if (!row) return;
         if (row.entry.kind === "dir") {
           model.toggleExpanded(row.entry.path);
@@ -551,37 +580,18 @@ export function FilesTreeView({
     }
   }
 
-  function handleClickEntry(row: Extract<FilesTreeRow, { kind: "entry" }>): void {
-    model.focus(row.entry.path);
-    if (row.entry.kind === "dir") {
-      model.toggleExpanded(row.entry.path);
-    } else if (offline) {
-      onActivateFile?.(row.entry.path);
-    } else {
-      model.select(row.entry.path);
-      onActivateFile?.(row.entry.path);
-    }
-  }
-
-  function handleDoubleClickEntry(row: Extract<FilesTreeRow, { kind: "entry" }>): void {
-    if (row.entry.kind === "dir" || offline || !onOpenAsPane) return;
-    model.focus(row.entry.path);
-    model.select(row.entry.path);
-    onOpenAsPane(row.entry.path);
-  }
-
-  const firstEntryPath = snapshot.rows.find(
-    (row): row is Extract<FilesTreeRow, { kind: "entry" }> => row.kind === "entry",
-  )?.entry.path;
-  const tabbablePath = snapshot.focusedPath ?? firstEntryPath ?? null;
-  const rootLabel = snapshot.activeRoot?.name ?? "Files";
+  const fallbackTabbableKey =
+    snapshot.focusedPath === null
+      ? snapshot.rowKeys.find((key) => key.startsWith("entry:"))
+      : undefined;
+  const rootLabel = snapshot.rootName ?? "Files";
 
   const virtualItems = virtualizer.getVirtualItems();
   // Fallback in non-layout environments (jsdom) where ResizeObserver reports 0 height so rows still mount for unit tests.
   const renderedItems =
     virtualItems.length > 0
       ? virtualItems
-      : snapshot.rows.slice(0, 60).map((_, index) => ({
+      : snapshot.rowKeys.slice(0, 60).map((_, index) => ({
           index,
           start: index * ROW_STRIDE,
           key: index,
@@ -592,7 +602,7 @@ export function FilesTreeView({
     snapshot.filterQuery.trim().length > 0 &&
     !snapshot.filterLoading &&
     !snapshot.filterError &&
-    snapshot.rows.length === 0;
+    snapshot.rowKeys.length === 0;
 
   if (isFilterEmpty) {
     return (
@@ -604,9 +614,9 @@ export function FilesTreeView({
     );
   }
 
-  if (snapshot.changedOnly && !snapshot.rootLoading && snapshot.rows.length === 0) {
+  if (snapshot.changedOnly && !snapshot.rootLoading && snapshot.rowKeys.length === 0) {
     const emptyMessage =
-      snapshot.changes?.isGitRepo === false ? "Not a Git repository" : "No working-tree changes";
+      snapshot.isGitRepo === false ? "Not a Git repository" : "No working-tree changes";
     return (
       <div className="files-tree-scroll">
         <p role="status" className="files-tree-empty" data-slot="files-changed-empty">
@@ -631,36 +641,101 @@ export function FilesTreeView({
         style={{ height: Math.max(virtualizer.getTotalSize(), renderedItems.length * ROW_STRIDE) }}
         onKeyDown={handleKeyDown}
       >
-        {renderedItems.map((virtualRow) => {
-          const row = snapshot.rows[virtualRow.index];
-          if (!row) return null;
-          const isTabbable = row.kind === "entry" && row.entry.path === tabbablePath;
-          return (
-            <FilesTreeRowItem
-              key={row.key}
-              row={row}
-              tabbable={isTabbable}
-              top={virtualRow.start}
-              offline={offline}
-              onClickEntry={handleClickEntry}
-              onDoubleClickEntry={handleDoubleClickEntry}
-              onFocusEntry={(path) => model.focus(path)}
-              onHoverEntry={(path) => onHoverFile?.(path)}
-              onContextMenuEntry={
-                onContextMenuEntry
-                  ? (entry, event) => {
-                      model.focus(entry.path);
-                      if (entry.kind !== "dir" && !offline) model.select(entry.path);
-                      onContextMenuEntry({ entry, x: event.clientX, y: event.clientY });
-                    }
-                  : undefined
-              }
-              onDragStartEntry={onDragStartFile}
-              onDragEndEntry={onDragEndFile}
-            />
-          );
-        })}
+        <FilesTreeRows
+          model={model}
+          rowKeys={snapshot.rowKeys}
+          items={renderedItems}
+          fallbackTabbableKey={fallbackTabbableKey}
+          offline={offline}
+          onActivateFile={onActivateFile}
+          onOpenAsPane={onOpenAsPane}
+          onHoverFile={onHoverFile}
+          onContextMenuEntry={onContextMenuEntry}
+          onDragStartFile={onDragStartFile}
+          onDragEndFile={onDragEndFile}
+        />
       </div>
     </div>
   );
+}
+
+function FilesTreeRows({
+  model,
+  rowKeys,
+  items,
+  fallbackTabbableKey,
+  offline,
+  onActivateFile,
+  onOpenAsPane,
+  onHoverFile,
+  onContextMenuEntry,
+  onDragStartFile,
+  onDragEndFile,
+}: Pick<
+  FilesTreeViewProps,
+  | "model"
+  | "onActivateFile"
+  | "onOpenAsPane"
+  | "onHoverFile"
+  | "onContextMenuEntry"
+  | "onDragStartFile"
+  | "onDragEndFile"
+> & {
+  readonly rowKeys: readonly string[];
+  readonly items: readonly { readonly index: number; readonly start: number }[];
+  readonly fallbackTabbableKey: string | undefined;
+  readonly offline: boolean;
+}) {
+  // Stable action props keep mounted row subscriptions idle when the tree controls change.
+  const actions = useMemo(
+    () => ({
+      onClickEntry(row: Extract<FilesTreeRow, { kind: "entry" }>): void {
+        model.focus(row.entry.path);
+        if (row.entry.kind === "dir") {
+          model.toggleExpanded(row.entry.path);
+          return;
+        }
+        if (!offline) model.select(row.entry.path);
+        onActivateFile?.(row.entry.path);
+      },
+      onDoubleClickEntry(row: Extract<FilesTreeRow, { kind: "entry" }>): void {
+        if (row.entry.kind === "dir" || offline || !onOpenAsPane) return;
+        model.focus(row.entry.path);
+        model.select(row.entry.path);
+        onOpenAsPane(row.entry.path);
+      },
+      onFocusEntry(path: string): void {
+        model.focus(path);
+      },
+      onHoverEntry(path: string | null): void {
+        onHoverFile?.(path);
+      },
+      onContextMenuEntry: onContextMenuEntry
+        ? (entry: FilesTreeContextMenuRequest["entry"], event: MouseEvent<HTMLDivElement>) => {
+            model.focus(entry.path);
+            if (entry.kind !== "dir" && !offline) model.select(entry.path);
+            onContextMenuEntry({ entry, x: event.clientX, y: event.clientY });
+          }
+        : undefined,
+    }),
+    [model, offline, onActivateFile, onOpenAsPane, onHoverFile, onContextMenuEntry],
+  );
+
+  return items.map((item) => {
+    const rowKey = rowKeys[item.index];
+    if (!rowKey) return null;
+    return (
+      <FilesTreeRowItem
+        key={rowKey}
+        model={model}
+        rowKey={rowKey}
+        fallbackTabbable={rowKey === fallbackTabbableKey}
+        top={item.start}
+        offline={offline}
+        {...actions}
+        onDragStartEntry={onDragStartFile}
+        onDragEndEntry={onDragEndFile}
+      />
+    );
+  });
 }

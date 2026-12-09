@@ -3,12 +3,13 @@ import {
   FilesClientError,
   filesDiffFilePrefixKey,
   filesReadFilePrefixKey,
+  filesReadQueryKey,
   type FilesChannelClient,
   type FilesDirListReply,
 } from "@sigo/files/client";
 import type { FilesRootInfo, FilesWatchEvent } from "@sigo/files/contract";
 import { useFilesWatch } from "@sigo/files/headless";
-import { QueryClient } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
 import { act, render } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
@@ -167,7 +168,7 @@ describe("useFilesWatch and Web live-refresh integration", () => {
   });
 
   test("invalidates only affected open-file queries and notifies subscribed open Peek paths", () => {
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     const openFileChanges: string[] = [];
     const otherFileChanges: string[] = [];
@@ -209,4 +210,44 @@ describe("useFilesWatch and Web live-refresh integration", () => {
     stopOpen();
     stopOther();
   });
+});
+
+test("watch invalidation cannot cross Services with the same Environment ID and root", () => {
+  const queryClient = createTestQueryClient();
+  const target = "browser:https://first.test:computer";
+  const neighbor = "browser:https://second.test:computer";
+  for (const env of [target, neighbor]) {
+    queryClient.setQueryData(filesReadQueryKey(env, "root-1", "src/app.ts", 1), "read");
+    queryClient.setQueryData([...filesDiffFilePrefixKey(env, "root-1", "src/app.ts"), 1], "diff");
+    queryClient.setQueryData(filesChangesQueryKey(env, "root-1"), "changes");
+  }
+  invalidateFilesQueriesOnWatchEvent(queryClient, target, {
+    root: "root-1",
+    seq: 1,
+    dirs: ["src"],
+    files: [{ path: "src/app.ts", kind: "update" }],
+    gitMetaChanged: true,
+    changesChanged: true,
+  });
+  expect(
+    queryClient.getQueryState(filesReadQueryKey(target, "root-1", "src/app.ts", 1))?.isInvalidated,
+  ).toBe(true);
+  expect(
+    queryClient.getQueryState([...filesDiffFilePrefixKey(target, "root-1", "src/app.ts"), 1])
+      ?.isInvalidated,
+  ).toBe(true);
+  expect(queryClient.getQueryState(filesChangesQueryKey(target, "root-1"))?.isInvalidated).toBe(
+    true,
+  );
+  expect(
+    queryClient.getQueryState(filesReadQueryKey(neighbor, "root-1", "src/app.ts", 1))
+      ?.isInvalidated,
+  ).toBe(false);
+  expect(
+    queryClient.getQueryState([...filesDiffFilePrefixKey(neighbor, "root-1", "src/app.ts"), 1])
+      ?.isInvalidated,
+  ).toBe(false);
+  expect(queryClient.getQueryState(filesChangesQueryKey(neighbor, "root-1"))?.isInvalidated).toBe(
+    false,
+  );
 });

@@ -1,7 +1,9 @@
+import { accountQueryKeys } from "@sigo/accounts/headless";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { useRouter, useSearch } from "@tanstack/react-router";
 
 import { Alert, AlertDescription, Button } from "../../ui/index.ts";
+import { selectedService } from "./service-choice.ts";
 
 // Full-page states for account routes: no usable service in the URL, or unreachable account service (route guard / loader error state).
 
@@ -38,9 +40,16 @@ export function DesktopMissingService() {
 export function AccountLoadError() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const search = useSearch({ from: "__root__" });
+  const service = selectedService(search);
   async function retry() {
-    queryClient.removeQueries({ queryKey: ["account"] });
-    await queryClient.invalidateQueries();
+    if (service) {
+      queryClient.removeQueries({
+        queryKey: accountQueryKeys.session(service.origin),
+        exact: true,
+      });
+      await queryClient.invalidateQueries({ queryKey: accountQueryKeys.scope(service.origin) });
+    }
     await router.invalidate();
   }
   return (

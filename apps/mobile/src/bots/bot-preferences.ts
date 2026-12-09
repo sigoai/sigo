@@ -1,17 +1,7 @@
 import type { BotSummary } from "@sigo/bots/contract";
-import { getItemAsync, setItemAsync } from "expo-secure-store";
-import { useSyncExternalStore } from "react";
-import { z } from "zod";
+import { useStore } from "@sigo/state/react";
 
-// Local harmless mobile Bot list preferences (Mute & Pin per Decision 0014 / 0053).
-// Stored in SecureStore under `sigo.bots-prefs` (see docs/agents/storage-dictionary.md).
-
-export const BOT_PREFS_STORAGE_KEY = "sigo.bots-prefs";
-
-const botPrefsSchema = z.object({
-  muted: z.array(z.string()).default([]),
-  pinned: z.array(z.string()).default([]),
-});
+import { botPreferencesStore } from "../storage/preferences-storage.ts";
 
 export interface BotListPreferences {
   readonly muted: readonly string[];
@@ -37,24 +27,8 @@ export interface MobileBotRowModel {
   readonly pendingCount: number;
 }
 
-const EMPTY_PREFS: BotListPreferences = { muted: [], pinned: [] };
-
 export function botPrefKey(environmentId: string, botId: string): string {
   return `${environmentId}:${botId}`;
-}
-
-export function parseBotPreferences(raw: string | null): BotListPreferences {
-  if (!raw) return EMPTY_PREFS;
-  try {
-    const parsed = botPrefsSchema.safeParse(JSON.parse(raw));
-    if (!parsed.success) return EMPTY_PREFS;
-    return {
-      muted: [...new Set(parsed.data.muted)],
-      pinned: [...new Set(parsed.data.pinned)],
-    };
-  } catch {
-    return EMPTY_PREFS;
-  }
 }
 
 export function toggleBotPrefKey(
@@ -115,31 +89,11 @@ export function buildMobileBotRows(
     };
   });
 
-  return models.toSorted((a, b) => {
+  return models.sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     if (a.pendingCount > 0 !== b.pendingCount > 0) return a.pendingCount > 0 ? -1 : 1;
     return b.entry.bot.lastActivityAt - a.entry.bot.lastActivityAt;
   });
-}
-
-let currentPrefs: BotListPreferences = EMPTY_PREFS;
-let loadingPrefs: Promise<BotListPreferences> | undefined;
-const listeners = new Set<() => void>();
-
-function notify() {
-  for (const listener of listeners) listener();
-}
-
-export async function loadBotPreferences(): Promise<BotListPreferences> {
-  loadingPrefs ??= getItemAsync(BOT_PREFS_STORAGE_KEY)
-    .then((stored) => {
-      currentPrefs = parseBotPreferences(stored);
-      notify();
-      return currentPrefs;
-    })
-    .catch(() => currentPrefs);
-  await loadingPrefs;
-  return currentPrefs;
 }
 
 export async function toggleBotPreference(
@@ -147,27 +101,10 @@ export async function toggleBotPreference(
   environmentId: string,
   botId: string,
 ): Promise<BotListPreferences> {
-  await loadBotPreferences();
-  const previous = currentPrefs;
   const key = botPrefKey(environmentId, botId);
-  currentPrefs = toggleBotPrefKey(previous, kind, key);
-  notify();
-  try {
-    await setItemAsync(BOT_PREFS_STORAGE_KEY, JSON.stringify(currentPrefs));
-    return currentPrefs;
-  } catch (error) {
-    currentPrefs = previous;
-    notify();
-    throw error;
-  }
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  void loadBotPreferences();
-  return () => {
-    listeners.delete(listener);
-  };
+  const next = toggleBotPrefKey(botPreferencesStore.getState(), kind, key);
+  botPreferencesStore.setState(next);
+  return botPreferencesStore.getState();
 }
 
 export function useBotPreferences(): {
@@ -175,7 +112,7 @@ export function useBotPreferences(): {
   readonly toggleMute: (environmentId: string, botId: string) => void;
   readonly togglePin: (environmentId: string, botId: string) => void;
 } {
-  const prefs = useSyncExternalStore(subscribe, () => currentPrefs);
+  const prefs = useStore(botPreferencesStore, (value) => value);
   return {
     prefs,
     toggleMute: (environmentId, botId) => {

@@ -1,6 +1,7 @@
 import { accessSessionKeeper } from "@sigo/access/client";
 import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import ky from "ky";
 import { Profiler } from "react";
@@ -245,7 +246,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       keyScope: "local",
     };
 
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     render(
       <QueryClientProvider client={queryClient}>
         <Probe client={client} />
@@ -345,7 +346,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     };
 
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <Probe client={client} host={false} />
       </QueryClientProvider>,
     );
@@ -450,7 +451,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
 
     const client = makeRelayClient(mockFetch, "env-relay-revoke");
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <Probe client={client} host={false} />
       </QueryClientProvider>,
     );
@@ -507,7 +508,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
 
     const client = makeRelayClient(mockFetch, "env-relay-signout");
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <Probe client={client} host={false} />
       </QueryClientProvider>,
     );
@@ -572,7 +573,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     try {
       const client = makeRelayClient(mockFetch, environmentId);
       const { unmount } = render(
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={createTestQueryClient()}>
           <Probe client={client} host={false} />
         </QueryClientProvider>,
       );
@@ -585,7 +586,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       unmount();
       resetEnvironmentProjectionStores();
       render(
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={createTestQueryClient()}>
           <Probe client={client} host={false} />
         </QueryClientProvider>,
       );
@@ -638,7 +639,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       keyScope: "local",
     };
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <Probe client={client} host={true} />
       </QueryClientProvider>,
     );
@@ -740,7 +741,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
 
     function Harness({ mountLatePane }: { mountLatePane: boolean }) {
       return (
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={createTestQueryClient()}>
           <Profiler
             id="topology"
             onRender={() => {

@@ -6,6 +6,7 @@ import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef } from "
 
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
+import { requestOpenFilePeek } from "../files/file-pane-requests.ts";
 import { createTerminalFileLinkAction } from "../files/terminal-file-links.ts";
 import type {
   PeekSessionPolicy,
@@ -16,8 +17,7 @@ import type {
 import { startTerminalSession, type TerminalSession } from "./terminal-session.ts";
 import type { AttachTerminalViewport } from "./terminal-viewport.ts";
 import { WindowSceneContext } from "./window-scene.ts";
-
-const peekObservers = new Map<string, () => void>();
+import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 
 export interface TerminalConnectionOptions {
   client: EnvironmentClient;
@@ -84,6 +84,7 @@ export function useTerminalConnection(
     onConnectionEnd,
   } = options;
   const { environmentId, coreId, address } = reference;
+  const stores = useOptionalWorkbenchStores();
   const windowScene = useContext(WindowSceneContext);
   const desktopBridge = useDesktopBridge();
   const session = useRef<TerminalSession | null>(null);
@@ -115,12 +116,14 @@ export function useTerminalConnection(
     const key = JSON.stringify([environmentKey(client.target), coreId, address]);
     // Layout and Peek can receive the new layout in separate commits. Release the Peek's observer
     // before mounting its replacement even if the dialog has yet to leave the DOM.
-    peekObservers.get(key)?.();
+    const peekObservers = stores?.attachments.peekObservers;
+    peekObservers?.get(key)?.();
     const current = startTerminalSession({
       client,
       windowScene,
       reference: { environmentId, coreId, address },
       fileLinks: createTerminalFileLinkAction({
+        openPeek: (target) => requestOpenFilePeek(stores, target),
         client,
         desktopBridge,
         reference: { environmentId, coreId, address },
@@ -158,13 +161,13 @@ export function useTerminalConnection(
       onConnectionEnd: () => connectionEnded(),
     });
     session.current = current;
-    if (isPeek) peekObservers.set(key, dispose);
+    if (isPeek) peekObservers?.set(key, dispose);
     return dispose;
 
     function dispose() {
       if (session.current !== current) return;
       session.current = null;
-      if (peekObservers.get(key) === dispose) peekObservers.delete(key);
+      if (peekObservers?.get(key) === dispose) peekObservers.delete(key);
       current.dispose();
     }
     // Effect Events are excluded from deps per React rules; including them rebuilds the connection every render (638 subscriptions observed).
@@ -173,6 +176,7 @@ export function useTerminalConnection(
     client,
     desktopBridge,
     windowScene,
+    stores,
     environmentId,
     coreId,
     address,

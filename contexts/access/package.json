@@ -6,7 +6,8 @@
   "exports": {
     "./client": "./dist/client.js",
     "./contract": "./dist/contract.js",
-    "./server": "./dist/server.js"
+    "./server": "./dist/server.js",
+    "./headless": "./dist/headless/index.js"
   },
   "scripts": {
     "build": "tsdown",
@@ -15,9 +16,17 @@
   "dependencies": {
     "@sigo/accounts": "workspace:*",
     "@sigo/relay": "workspace:*",
+    "@sigo/state": "workspace:*",
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@sigo/typescript-config": "workspace:*"
+    "@sigo/typescript-config": "workspace:*",
+    "@tanstack/react-query": "^5.108.3",
+    "@types/react": "^19.3.0",
+    "react": "19.3.0"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.3",
+    "react": "^19.3.0"
   }
 }

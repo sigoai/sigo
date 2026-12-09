@@ -1,6 +1,8 @@
 import type { AccountSession } from "@sigo/accounts/contract";
+import { accountQueryKeys } from "@sigo/accounts/headless";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
-import { QueryClient } from "@tanstack/react-query";
+import { queryKeys, remoteEnvironmentKey } from "@sigo/state/react";
+import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -21,13 +23,13 @@ const ADA: AccountSession = {
 
 /** Pre-seed Account session (null = unauthenticated) and page data so route guards and loaders read directly from cache without making network requests. */
 function seededClient(account: AccountSession | null) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(["account", SERVICE], account);
-  client.setQueryData(["account-environments", SERVICE], { quota: 3, environments: [] });
+  const client = createTestQueryClient();
+  client.setQueryData(accountQueryKeys.session(SERVICE), account);
+  client.setQueryData(accountQueryKeys.environments(SERVICE), { quota: 3, environments: [] });
   return client;
 }
 
-function renderAt(path: string, queryClient = new QueryClient()) {
+function renderAt(path: string, queryClient = createTestQueryClient()) {
   const history = createMemoryHistory({ initialEntries: [path] });
   const router = createAppRouter({ queryClient }, history);
   render(<RouterProvider router={router} />);
@@ -72,7 +74,7 @@ describe("service validation", () => {
 
   test("valid service is preserved across in-app links", async () => {
     const queryClient = seededClient(ADA);
-    queryClient.setQueryData(["device-review", SERVICE, "ABCD2345"], { status: "approved" });
+    queryClient.setQueryData(accountQueryKeys.review(SERVICE, "ABCD2345"), { status: "approved" });
     renderAt(deviceHref("ABCD2345"), queryClient);
     expect(await screen.findByRole("heading", { name: "Device code already used" })).toBeVisible();
     const home = new URL(
@@ -104,7 +106,7 @@ describe("auth guards", () => {
 
   test("authenticated access to sign-in returns to redirect target", async () => {
     const queryClient = seededClient(ADA);
-    queryClient.setQueryData(["device-review", SERVICE, "ABCD2345"], { status: "pending" });
+    queryClient.setQueryData(accountQueryKeys.review(SERVICE, "ABCD2345"), { status: "pending" });
     const login = `/login?${new URLSearchParams({ service: SERVICE, redirect: deviceHref("ABCD2345") })}`;
     const router = renderAt(login, queryClient);
     expect(
@@ -137,7 +139,7 @@ describe("auth guards", () => {
       vi.fn(() => Promise.resolve(new Response(null, { status: 401 }))),
     );
     const queryClient = seededClient(ADA);
-    queryClient.removeQueries({ queryKey: ["account-environments", SERVICE] });
+    queryClient.removeQueries({ queryKey: accountQueryKeys.environments(SERVICE) });
     const router = renderAt(deviceHref("ABCD2345"), queryClient);
     expect(await screen.findByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/login");
@@ -145,7 +147,7 @@ describe("auth guards", () => {
       service: SERVICE,
       redirect: deviceHref("ABCD2345"),
     });
-    expect(queryClient.getQueryData(["account", SERVICE])).toBeNull();
+    expect(queryClient.getQueryData(accountQueryKeys.session(SERVICE))).toBeNull();
   });
 
   test("preloading device confirmation does not fetch the device code", async () => {
@@ -156,7 +158,7 @@ describe("auth guards", () => {
       to: "/device",
       search: { service: SERVICE, user_code: "ABCD2345" },
     });
-    expect(queryClient.getQueryState(["device-review", SERVICE, "ABCD2345"])).toBeUndefined();
+    expect(queryClient.getQueryState(accountQueryKeys.review(SERVICE, "ABCD2345"))).toBeUndefined();
     expect(vi.mocked(fetch).mock.calls.map(([input]) => String(input))).not.toContainEqual(
       expect.stringContaining("/api/auth/device"),
     );
@@ -226,7 +228,7 @@ function desktopContext(localEnvironmentId: string | undefined = LOCAL): RouterC
   return {
     host: desktop,
     local: { environmentId: localEnvironmentId },
-    queryClient: new QueryClient(),
+    queryClient: createTestQueryClient(),
   };
 }
 
@@ -283,14 +285,20 @@ describe("环境工作台路由", () => {
   test("a malformed legacy terminal link offers canonical workbench recovery", async () => {
     // Seed the authorized Computer so the router can render the invalid-parameter boundary.
     const queryClient = seededClient(ADA);
-    queryClient.setQueryData(["environment", "terminals", `browser:${SERVICE}:${OTHER}`], {
-      kind: "directory",
-      directory: {
-        environmentId: OTHER,
-        name: "Tokyo",
-        cores: [{ coreId: "c1", name: "", terminals: [] }],
+    queryClient.setQueryData(
+      queryKeys.environment(
+        remoteEnvironmentKey({ origin: SERVICE, environmentId: OTHER }),
+        "terminals",
+      ),
+      {
+        kind: "directory",
+        directory: {
+          environmentId: OTHER,
+          name: "Tokyo",
+          cores: [{ coreId: "c1", name: "", terminals: [] }],
+        },
       },
-    });
+    );
     renderAt(
       `/computers/${OTHER}/terminals/c1/${"t".repeat(300)}?service=${encodeURIComponent(SERVICE)}`,
       queryClient,
@@ -329,10 +337,16 @@ describe("设置弹窗", () => {
   /** Pre-seed this Computer's directory so the workbench renders immediately without waiting to connect. */
   function seededWorkbench() {
     const queryClient = seededClient(ADA);
-    queryClient.setQueryData(["environment", "terminals", `browser:${SERVICE}:${OTHER}`], {
-      kind: "directory",
-      directory: { environmentId: OTHER, name: "Tokyo", cores: [] },
-    });
+    queryClient.setQueryData(
+      queryKeys.environment(
+        remoteEnvironmentKey({ origin: SERVICE, environmentId: OTHER }),
+        "terminals",
+      ),
+      {
+        kind: "directory",
+        directory: { environmentId: OTHER, name: "Tokyo", cores: [] },
+      },
+    );
     return queryClient;
   }
 
@@ -511,12 +525,12 @@ describe("识别两个维度（ADR-0014）", () => {
 
   test("本机环境连接只看页面上的本机环境标记，与 Host 无关", () => {
     mark(LOCAL);
-    expect(detectRouterContext(new QueryClient()).local).toEqual({ environmentId: LOCAL });
-    expect(detectRouterContext(new QueryClient()).host).toBeUndefined();
+    expect(detectRouterContext(createTestQueryClient()).local).toEqual({ environmentId: LOCAL });
+    expect(detectRouterContext(createTestQueryClient()).host).toBeUndefined();
 
     const host = { titleBar: "native" } as unknown as DesktopWorkbench;
     window.desktopWorkbench = host;
-    const desktop = detectRouterContext(new QueryClient());
+    const desktop = detectRouterContext(createTestQueryClient());
     expect(desktop.local).toEqual({ environmentId: LOCAL });
     expect(desktop.host).toBe(host);
   });
@@ -526,11 +540,13 @@ describe("识别两个维度（ADR-0014）", () => {
       titleBar: "native",
       environmentId: LOCAL,
     } as unknown as DesktopWorkbench;
-    expect(detectRouterContext(new QueryClient()).local).toEqual({ environmentId: undefined });
+    expect(detectRouterContext(createTestQueryClient()).local).toEqual({
+      environmentId: undefined,
+    });
   });
 
   test("托管 Web：两个维度都没有", () => {
-    const context = detectRouterContext(new QueryClient());
+    const context = detectRouterContext(createTestQueryClient());
     expect(context.local).toBeUndefined();
     expect(context.host).toBeUndefined();
   });

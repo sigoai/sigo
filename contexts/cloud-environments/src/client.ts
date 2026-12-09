@@ -12,6 +12,7 @@ import {
   CLOUD_PLAN_PATH,
   CLOUD_USAGE_PATH,
   cloudEnvironmentMigrationExportPath,
+  cloudEnvironmentPath,
   cloudEnvironmentStatusSchema,
   cloudEnvironmentWakePath,
   cloudUsageSummarySchema,
@@ -38,18 +39,57 @@ function resolveFetch(custom?: typeof globalThis.fetch): typeof globalThis.fetch
   return custom ?? globalThis.fetch;
 }
 
+export class CloudRequestError extends Error {
+  override name = "CloudRequestError";
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /** Fetches the signed-in account's monthly cloud usage summary and Cloud environments list. */
-export async function fetchCloudUsage(options: CloudClientOptions): Promise<CloudUsageSummary> {
+export async function fetchCloudUsage(
+  options: CloudClientOptions,
+  signal?: AbortSignal,
+): Promise<CloudUsageSummary> {
   const response = await resolveFetch(options.fetch)(
     new URL(CLOUD_USAGE_PATH, options.serviceOrigin),
     {
       headers: { Authorization: `Bearer ${options.bearerToken}` },
+      ...(signal && { signal }),
     },
   );
   if (!response.ok) {
-    throw new Error(`Failed to fetch cloud usage (${response.status}).`);
+    throw new CloudRequestError(
+      `Failed to fetch cloud usage (${response.status}).`,
+      response.status,
+    );
   }
   return cloudUsageSummarySchema.parse(await response.json());
+}
+
+/** Read the current runtime status without requesting a wake. */
+export async function fetchCloudEnvironmentStatus(
+  options: CloudClientOptions,
+  environmentId: string,
+  signal?: AbortSignal,
+): Promise<CloudEnvironmentStatus> {
+  const response = await resolveFetch(options.fetch)(
+    new URL(cloudEnvironmentPath(environmentId), options.serviceOrigin),
+    {
+      headers: { Authorization: `Bearer ${options.bearerToken}` },
+      ...(signal && { signal }),
+    },
+  );
+  if (!response.ok) {
+    throw new CloudRequestError(
+      `Failed to fetch cloud environment (${response.status}).`,
+      response.status,
+    );
+  }
+  return cloudEnvironmentStatusSchema.parse(await response.json());
 }
 
 /** Provisions a Cloud environment under the signed-in account. */
@@ -69,7 +109,10 @@ export async function createCloudEnvironment(
     },
   );
   if (!response.ok) {
-    throw new Error(`Failed to provision cloud environment (${response.status}).`);
+    throw new CloudRequestError(
+      `Failed to provision cloud environment (${response.status}).`,
+      response.status,
+    );
   }
   return cloudEnvironmentStatusSchema.parse(await response.json());
 }

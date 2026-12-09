@@ -1,8 +1,8 @@
 import { shouldShowPlanBadge } from "@sigo/cloud-environments/headless";
 import { sidebarActionLabel } from "@sigo/keymap";
+import { useStore } from "@sigo/state/react";
 import { Link } from "@tanstack/react-router";
 import { PanelLeft, Plus, Search, Settings } from "lucide-react";
-import { useState } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { AccountIcon } from "../account/account-chrome.tsx";
@@ -11,47 +11,34 @@ import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { AddPhoneFooterButton } from "../devices/desktop-add-phone.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
+import { rememberSidebarCollapsed } from "./chrome-preferences.ts";
 import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
 import { runShortcut, useShortcutHint, useShortcutTargets } from "./shortcuts.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
+import { useWorkbenchStores } from "./workbench-stores.tsx";
 
 // Sidebar chrome (DeskShell board, decisions 0055 / 0058 / 0084): 44px header with a pinned sidebar toggle and new-terminal button,
 // full-width Search capsule, and 60px borderless footer (signed-in account row or Add phone + Account + Settings).
 
-const SIDEBAR_COLLAPSED_KEY = "sigo:sidebar-collapsed";
 const HEADER_ICON_BUTTON =
   "grid size-7.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-muted transition-colors duration-fast ease-standard hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40";
 
-function readStoredCollapsed(): boolean {
-  try {
-    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
-  } catch {
-    // Storage disabled: default to expanded for this session.
-    return false;
-  }
-}
-
-/**
- * Whether the sidebar is collapsed; persisted per device in `localStorage` (`sigo:sidebar-collapsed`) across refreshes and restarts.
- * Desktop renderer and Web have separate origins/session partitions, so one key is effectively per device.
- */
+/** Visibility is window-scoped, initialized from the remembered device preference. */
 export function useSidebarCollapsed() {
-  const [collapsed, setCollapsed] = useState(readStoredCollapsed);
+  const { chromeStore } = useWorkbenchStores();
+  const collapsed = useStore(chromeStore, ({ sidebarCollapsed }) => sidebarCollapsed);
   function toggle() {
-    const next = !collapsed;
-    setCollapsed(next);
-    try {
-      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
-    } catch {
-      // If persistence fails, it simply reopens expanded on restart without blocking this collapse.
-    }
+    const next = !chromeStore.getState().sidebarCollapsed;
+    chromeStore.setState({ sidebarCollapsed: next });
+    rememberSidebarCollapsed(next);
   }
   return { collapsed, toggle };
 }
 
 /** New terminal (`+`) button at the far right of the sidebar top row (DeskShell board); delegates to the active `new-terminal` shortcut handler. */
 export function SidebarNewTerminalButton() {
+  const stores = useWorkbenchStores();
   const desktop = useWorkbench().host;
   const hint = useShortcutHint("new-terminal", desktop);
   const targets = useShortcutTargets();
@@ -63,7 +50,7 @@ export function SidebarNewTerminalButton() {
       aria-label="New terminal"
       title={hint ? `New terminal ${hint}` : "New terminal"}
       disabled={!available}
-      onClick={() => runShortcut("new-terminal")}
+      onClick={() => runShortcut("new-terminal", stores)}
       className={HEADER_ICON_BUTTON}
     >
       <Plus width={16} height={16} aria-hidden="true" />

@@ -1,3 +1,4 @@
+import { DeviceTrustRevoked } from "@sigo/access/server";
 import type { CoreObservationRoute, CoreSessions } from "@sigo/environment/server";
 import {
   decodeTerminalRecords,
@@ -247,7 +248,8 @@ class DataChannel implements OpenChannel {
 
   #lostReason(): ChannelEndReason {
     if (this.#options.shuttingDown?.()) return "shutdown";
-    if (!this.#access.active()) return this.#access.relay ? "access_revoked" : "session_ended";
+    if (this.#lifetime.signal.reason instanceof DeviceTrustRevoked) return "access_revoked";
+    if (!this.#access.active()) return "session_ended";
     return "core_changed";
   }
 

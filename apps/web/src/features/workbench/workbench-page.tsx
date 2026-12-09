@@ -1,4 +1,5 @@
 import { createFilesTreeModel, type FilesTreeModel } from "@sigo/files/client";
+import { useStore } from "@sigo/state/react";
 import {
   sameTerminalReference,
   type TerminalDirectory,
@@ -13,15 +14,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import {
-  use,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   Alert,
@@ -68,6 +61,7 @@ import { getFilesChannelClient } from "../files/files-channel-registry.ts";
 import { useFilesRailOpen } from "../files/files-rail-state.ts";
 import { FilesRail, FilesRailToggleButton } from "../files/files-rail.tsx";
 import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
+import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
 import { computerSpaces } from "./computer-spaces.ts";
@@ -79,7 +73,6 @@ import { EmptyWorkArea } from "./empty-work-area.tsx";
 import { useFocusedTerminal } from "./focused-terminal.ts";
 import { layoutQuery } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
-import type { PeekTarget } from "./peek/peek-target.ts";
 import { TerminalPeekContext } from "./peek/terminal-peek-context.ts";
 import { TerminalPeek } from "./peek/terminal-peek.tsx";
 import { usePeekFocusRestore } from "./peek/use-peek-focus-restore.ts";
@@ -102,6 +95,7 @@ import { WorkbenchContext, computerWorkbench, useWorkbench } from "./workbench-c
 import { workbenchLink, workbenchSearchSchema, type WorkbenchSearch } from "./workbench-links.ts";
 import { WorkbenchSidebar } from "./workbench-sidebar.tsx";
 import { WorkbenchTabStatus } from "./workbench-status.tsx";
+import { useWorkbenchStores, type WorkbenchPeekState } from "./workbench-stores.tsx";
 import { Workspace, WorkbenchLayer } from "./workspace-layout.tsx";
 import { workspacePosition } from "./workspace-position.ts";
 
@@ -171,6 +165,8 @@ function useInvalidSpaceRedirect(
 }
 
 function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
+  const stores = useWorkbenchStores();
+  const { chromeStore } = stores;
   const { host, client, local, localEnvironmentId, environmentId } = useWorkbench();
   const desktop = host;
   const desktopBridge = useDesktopBridge();
@@ -193,10 +189,24 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   const { open: filesOpen, toggle: toggleFiles, setOpen: setFilesOpen } = useFilesRailOpen();
   useShortcut("toggle-files", toggleFiles);
   const [filesModel] = useState<FilesTreeModel>(() => createFilesTreeModel());
-  const [peekState, setPeekState] = useState<{
-    readonly target: PeekTarget | null;
-    readonly restoreFocus: boolean;
-  }>({ target: null, restoreFocus: true });
+  useEffect(
+    () =>
+      webAccess.listen((scope, affected) => {
+        const environments = scope.kind === "environment" ? [scope] : affected;
+        for (const environment of environments)
+          filesModel.clearEnvironment(remoteFilesScope(environment));
+      }),
+    [filesModel],
+  );
+  const peekState = useStore(chromeStore, ({ peek }) => peek);
+  function setPeekState(
+    next: WorkbenchPeekState | ((current: WorkbenchPeekState) => WorkbenchPeekState),
+  ) {
+    chromeStore.setState((state) => {
+      const peek = typeof next === "function" ? next(state.peek) : next;
+      return peek === state.peek ? state : { peek };
+    });
+  }
   const focusedTerminal = useFocusedTerminal();
   const windowScene = useWindowScene();
   const filePeekTarget = peekState.target?.kind === "file" ? peekState.target.target : null;
@@ -210,7 +220,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     );
   }
   useRegisterFilePeekOpener(openFilePeek);
-  const state = useSyncExternalStore(windowScene.subscribe, windowScene.snapshot);
+  const state = useStore(windowScene.store, ({ scene }) => scene);
   const request = state.request;
   const workbench = useWorkbench();
   // Environment query retains prior data when the computer is unreachable (disconnect or local core lost), so "had directory" matches what the main area shows.
@@ -288,18 +298,14 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   }, [initial, initialLive, state.phase, windowScene, client, cache, host]);
   // Which computer is presented in place (selection store), falling back to the URL. Subscribe only to environmentId so switching Spaces or tabs does not rerender the frame.
   const { selection } = windowScene;
-  const chosenEnvironment = useSyncExternalStore(
-    selection.subscribe,
-    () => selection.choice()?.environmentId,
-  );
+  const chosenEnvironment = useStore(selection.store, ({ choice }) => choice?.environmentId);
   const shownEnvironmentId = chosenEnvironment ?? environmentId;
   const terminalPeek = peekState.target?.kind === "terminal" ? peekState.target.reference : null;
   const peekClient = computerClient(workbench, terminalPeek?.environmentId ?? environmentId);
   const peekLayout = useQuery(layoutQuery(peekClient, terminalPeek?.coreId ?? "", !!terminalPeek));
-  const [peekLocation, setPeekLocation] = useState<string>();
   const terminalPeekVisible =
     terminalPeek !== null &&
-    peekLocation === routedPeekLocation &&
+    peekState.location === routedPeekLocation &&
     terminalPeek.environmentId === shownEnvironmentId &&
     !currentBot.page &&
     !legacyEntry &&
@@ -321,12 +327,12 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     )
       return false;
     if (terminalPeek && sameTerminalReference(terminalPeek, reference)) {
-      const sheet = document.querySelector<HTMLElement>(".terminal-peek");
+      const sheet = stores.attachments.root?.querySelector<HTMLElement>(".terminal-peek");
       const input = sheet?.querySelector<HTMLElement>(".terminal-viewport textarea:not(:disabled)");
       (input ?? sheet)?.focus({ preventScroll: true });
       return true;
     }
-    const position = workspacePosition();
+    const position = workspacePosition(stores);
     if (
       !terminalPeek &&
       focusedTerminal &&
@@ -338,8 +344,11 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     ) {
       terminalPeekFocus.rememberFocusTarget(focusedTerminal);
     }
-    setPeekLocation(peekSceneKey(location));
-    setPeekState({ target: { kind: "terminal", reference }, restoreFocus: true });
+    setPeekState({
+      target: { kind: "terminal", reference },
+      restoreFocus: true,
+      location: peekSceneKey(location),
+    });
     return true;
   }
 
@@ -352,9 +361,11 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     );
   }
 
-  if (terminalPeek && !terminalPeekVisible) {
-    setPeekState({ target: null, restoreFocus: false });
-  }
+  useLayoutEffect(() => {
+    if (terminalPeek && !terminalPeekVisible && chromeStore.getState().peek === peekState) {
+      chromeStore.setState({ peek: { target: null, restoreFocus: false } });
+    }
+  }, [terminalPeek, terminalPeekVisible, chromeStore, peekState]);
 
   // Mount another computer before its target scene is presented.
   const openingEnvironment =
@@ -412,15 +423,20 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     options?: OpenFilePaneOptions,
     knownKind?: "text" | "image" | "binary",
   ): void {
+    const peekAtStart = chromeStore.getState().peek;
     const targetClient = computerClient(workbench, target.environmentId);
     const channelClient = getFilesChannelClient(targetClient, desktopBridge);
     void pinFileTargetAsPane({
       target,
+      environmentKey: environmentKey(targetClient.target),
+      workspaceTarget: () => stores.layoutInteractionStore.getState().filePane,
       channelClient,
       queryClient: cache,
       knownKind,
       paneOptions: options,
-      onPinned: () => closeFilePeek(false),
+      onPinned: () => {
+        if (chromeStore.getState().peek === peekAtStart) closeFilePeek(false);
+      },
     });
   }
 
@@ -717,9 +733,9 @@ function ComputerMain({
   const { confirm, revoke, approve, deny } = useDeviceActions();
   const scene = useWindowScene();
   const { selection } = scene;
-  const chosenHere = useSyncExternalStore(
-    selection.subscribe,
-    () => selection.choice()?.environmentId === environmentId,
+  const chosenHere = useStore(
+    selection.store,
+    ({ choice }) => choice?.environmentId === environmentId,
   );
   const botPage = routed && bot.page && !chosenHere;
   // Navigating to a Bot conversation route (via sidebar Link, NewBotDialog, Cmd+K, or Back/Forward)

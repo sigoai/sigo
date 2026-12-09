@@ -1,7 +1,9 @@
 import {
   desktopAccountSchema,
+  desktopEnvironmentsSchema,
   desktopServiceResultSchema,
   type DesktopAccountState,
+  type DesktopEnvironments,
   type DesktopServiceResult,
 } from "@sigo/accounts/contract";
 import type {
@@ -9,7 +11,7 @@ import type {
   DesktopShortcutResult,
   DesktopShortcutSnapshot,
 } from "@sigo/keymap/desktop-contract";
-import { accountEnvironmentsSchema, type DeviceKey } from "@sigo/relay/contract";
+import type { DeviceKey } from "@sigo/relay/contract";
 import { z } from "zod";
 
 /**
@@ -109,7 +111,7 @@ export interface DesktopWorkbench {
     }): Promise<void>;
   };
   /** Invoked when the main-process Account state changes; returns an unsubscribe function. */
-  onAccountChange(listener: () => void): () => void;
+  onAccountChange(listener: (endedOrigin?: string) => void): () => void;
 }
 
 declare global {
@@ -125,20 +127,12 @@ export function readDesktopBridge(): DesktopWorkbench | undefined {
 
 export {
   desktopAccountSchema,
+  desktopEnvironmentsSchema,
   desktopServiceResultSchema,
   type DesktopAccountState,
+  type DesktopEnvironments,
   type DesktopServiceResult,
 };
-
-/** "My computers": computers and quota under the Account, with `self` marking this computer. */
-export const desktopEnvironmentsSchema = accountEnvironmentsSchema
-  .extend({
-    environments: z.array(
-      accountEnvironmentsSchema.shape.environments.element.extend({ self: z.boolean() }),
-    ),
-  })
-  .optional();
-export type DesktopEnvironments = NonNullable<z.infer<typeof desktopEnvironmentsSchema>>;
 
 /** Current value of the launch-at-login toggle (reflecting the system login item). */
 export const desktopLoginItemSchema = z.object({ openAtLogin: z.boolean() });

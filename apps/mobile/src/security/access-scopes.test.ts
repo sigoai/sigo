@@ -1,0 +1,142 @@
+import { queryKeys, remoteAccessStorageKey, remoteEnvironmentKey } from "@sigo/state/react";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { deleteItemAsync, setItemAsync } from "expo-secure-store";
+import { expect, it, vi } from "vitest";
+
+import { lastTerminalStore } from "../storage/preferences-storage.ts";
+import { terminalLink } from "../terminal-link.ts";
+import {
+  authorizeMobileEnvironment,
+  bindMobileAccessQueries,
+  restoreMobileAccessFences,
+  clearMobileEnvironment,
+  clearMobileService,
+  loadMobileSnapshotKey,
+  mobileAccess,
+  saveMobileSnapshotKey,
+} from "./access-scopes.ts";
+
+const { storage, sqlite, errors, resetBots } = vi.hoisted(() => ({
+  storage: new Map<string, string>(),
+  sqlite: new Map<string, string>(),
+  errors: { remove: "" },
+  resetBots: vi.fn(),
+}));
+
+vi.mock("@sigo/bots/headless", () => ({ resetBotClientState: resetBots }));
+vi.mock("expo-sqlite/kv-store", () => ({
+  default: {
+    getAllKeysSync: () => [...sqlite.keys()],
+    getItemSync: (key: string) => sqlite.get(key) ?? null,
+    setItemSync: (key: string, value: string) => sqlite.set(key, value),
+    removeItemSync(key: string) {
+      if (errors.remove === key) throw new Error("SQLite unavailable");
+      sqlite.delete(key);
+    },
+  },
+}));
+
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: vi.fn(async (name: string) => storage.get(name) ?? null),
+  setItemAsync: vi.fn(async (name: string, value: string) => {
+    storage.set(name, value);
+  }),
+  deleteItemAsync: vi.fn(async (name: string) => {
+    storage.delete(name);
+  }),
+}));
+
+it("erases only the revoked Computer across a late SecureStore write and a deletion retry", async () => {
+  const victim = mobileAccess.lease({ origin: "https://a.test", environmentId: "collision" });
+  const peer = mobileAccess.lease({ origin: "https://a.test", environmentId: "peer" });
+  const other = mobileAccess.lease({ origin: "https://b.test", environmentId: "collision" });
+  const firstKey = "A".repeat(43);
+  const otherKey = "B".repeat(43);
+  storage.set("sigo.snapshot-key.collision", firstKey);
+  storage.set("sigo.snapshot-key.unknown", firstKey);
+  expect(await loadMobileSnapshotKey(victim)).toBeUndefined();
+  expect(await loadMobileSnapshotKey(other)).toBeUndefined();
+  await saveMobileSnapshotKey(peer, firstKey);
+  await saveMobileSnapshotKey(other, otherKey);
+
+  const pending = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  vi.mocked(setItemAsync).mockImplementationOnce(async (name, value) => {
+    started.resolve();
+    await pending.promise;
+    storage.set(name, value);
+  });
+  const write = saveMobileSnapshotKey(victim, firstKey);
+  await started.promise;
+  const firstErase = clearMobileEnvironment(victim);
+  expect(victim.signal.aborted).toBe(true);
+  expect(await loadMobileSnapshotKey(victim)).toBeUndefined();
+  pending.resolve();
+  vi.mocked(deleteItemAsync).mockRejectedValueOnce(new Error("SecureStore unavailable"));
+  await Promise.allSettled([write, firstErase]);
+
+  expect(await loadMobileSnapshotKey(mobileAccess.lease(victim.scope))).toBeUndefined();
+  await authorizeMobileEnvironment(victim.scope);
+  expect(await loadMobileSnapshotKey(mobileAccess.lease(victim.scope))).toBeUndefined();
+  expect(await loadMobileSnapshotKey(peer)).toBe(firstKey);
+  expect(storage.has("sigo.snapshot-key.collision")).toBe(false);
+  expect(storage.get("sigo.snapshot-key.unknown")).toBe(firstKey);
+  storage.set("sigo.snapshot-key.peer", firstKey);
+  expect(await loadMobileSnapshotKey(other)).toBe(otherKey);
+  await clearMobileService(peer.scope.origin);
+  expect(storage.has("sigo.snapshot-key.peer")).toBe(false);
+  expect(await loadMobileSnapshotKey(peer)).toBeUndefined();
+  expect(await loadMobileSnapshotKey(other)).toBe(otherKey);
+});
+
+it("clears protected memory and retries SQLite erasure before the closed Computer can reopen", async () => {
+  const target = { origin: "https://sqlite.test", environmentId: "old" };
+  const lease = mobileAccess.lease(target);
+  const cache = createTestQueryClient();
+  const unbind = bindMobileAccessQueries(cache);
+  const key = queryKeys.environment(remoteEnvironmentKey(target), "bots", "detail");
+  const link = terminalLink(new URL(target.origin), target.environmentId, {
+    environmentId: target.environmentId,
+    coreId: "c",
+    address: "t",
+  });
+  lastTerminalStore.setState(link.href);
+  cache.setQueryData(key, "Protected conversation");
+  errors.remove = "sigo.last-terminal-link";
+
+  try {
+    await clearMobileEnvironment(lease);
+    expect(lease.signal.aborted).toBe(true);
+    expect(lastTerminalStore.getState()).toBeNull();
+    expect(cache.getQueryData(key)).toBeUndefined();
+    expect(resetBots).toHaveBeenCalledWith(cache, remoteEnvironmentKey(target));
+    await expect(authorizeMobileEnvironment(target)).rejects.toThrow("sigo.last-terminal-link");
+    expect(mobileAccess.lease(target).signal.aborted).toBe(true);
+    expect(sqlite.get("sigo.last-terminal-link")).toBe(link.href);
+
+    errors.remove = "";
+    await authorizeMobileEnvironment(target);
+    expect(mobileAccess.lease(target).signal.aborted).toBe(false);
+    expect(sqlite.has("sigo.last-terminal-link")).toBe(false);
+  } finally {
+    errors.remove = "";
+    unbind();
+    cache.clear();
+  }
+});
+
+it("restores a valid persisted revocation after a malformed SQLite record", async () => {
+  const scope = { origin: "https://restore.test", environmentId: "persisted" };
+  const good = "sigo.access-fence.environment." + remoteAccessStorageKey(scope);
+  const bad = "sigo.access-fence.environment.invalid";
+  sqlite.set(bad, "{bad JSON");
+  sqlite.set(good, JSON.stringify({ kind: "environment", ...scope }));
+  try {
+    restoreMobileAccessFences();
+    expect(mobileAccess.lease(scope).signal.aborted).toBe(true);
+    await authorizeMobileEnvironment(scope);
+    expect(sqlite.has(good)).toBe(false);
+  } finally {
+    sqlite.delete(bad);
+  }
+});

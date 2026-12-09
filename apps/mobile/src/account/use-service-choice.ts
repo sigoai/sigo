@@ -1,28 +1,21 @@
-import { useEffect, useState } from "react";
+import { useStore } from "@sigo/state/react";
 
-import { forgetRelayConnections } from "../environment/relay.ts";
+import { serviceChoiceStore } from "../storage/preferences-storage.ts";
 import { loadServiceChoice, saveServiceChoice } from "./service-choice.ts";
 
-/** Active Sigo service: loads the last selection on startup and persists changes immediately. */
-export function useServiceChoice() {
-  const [choice, setChoice] = useState<{ ready: boolean; service?: URL }>({ ready: false });
-
-  useEffect(() => {
-    let current = true;
-    void loadServiceChoice().then((service) => {
-      if (current) setChoice({ ready: true, ...(service && { service }) });
-    });
-    return () => {
-      current = false;
-    };
-  }, []);
-
-  function choose(service: URL) {
-    // Relay connections are cached per service; do not reuse old tunnels after switching services.
-    forgetRelayConnections();
-    setChoice({ ready: true, service });
-    void saveServiceChoice(service).catch(() => undefined);
+function chooseService(next: URL): boolean {
+  try {
+    saveServiceChoice(next);
+    return true;
+  } catch {
+    return false;
   }
+}
 
-  return { ...choice, choose };
+/** Active Sigo Service, with a synchronous snapshot on the first render. */
+export function useServiceChoice() {
+  const origin = useStore(serviceChoiceStore, (value) => value);
+  const service = loadServiceChoice(origin);
+
+  return { service, choose: chooseService };
 }

@@ -57,6 +57,7 @@ import { isDraggableHeaderTarget, usePaneDrag, type PaneDragController } from ".
 import { usePaneFontSize } from "./use-pane-font-size.ts";
 import { WindowSceneRole } from "./window-scene.ts";
 import { useComputerClient } from "./workbench-context.ts";
+import { useWorkbenchStores } from "./workbench-stores.tsx";
 import type { PanePosition } from "./workspace-position.ts";
 import { worktreeInfoAt } from "./worktree-rows.ts";
 
@@ -385,6 +386,7 @@ const WorkspacePane = memo(function WorkspacePane({
   const client = useComputerClient(environmentId);
   const entry = useEnvironmentTerminal(client, coreId, address);
   const live = entry?.state === "live" && !!address;
+  const stores = useWorkbenchStores();
   const activeFilesDrag = useActiveFilesDrag();
   const sendTargetHighlighted = useIsSendTargetHighlighted(paneId, live ? reference : undefined);
   const [fileDropOver, setFileDropOver] = useState(false);
@@ -451,21 +453,21 @@ const WorkspacePane = memo(function WorkspacePane({
     }),
   };
   function handleFileDragEnter(event: DragEvent<HTMLElement>): void {
-    if (!live || !hasFilesRailDragData(event.dataTransfer)) return;
+    if (!live || !hasFilesRailDragData(stores, event.dataTransfer)) return;
     event.preventDefault();
     dragDepthRef.current += 1;
     setFileDropOver(true);
   }
 
   function handleFileDragOver(event: DragEvent<HTMLElement>): void {
-    if (!live || !hasFilesRailDragData(event.dataTransfer)) return;
+    if (!live || !hasFilesRailDragData(stores, event.dataTransfer)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
     if (!fileDropOver) setFileDropOver(true);
   }
 
   function handleFileDragLeave(event: DragEvent<HTMLElement>): void {
-    if (!live || !hasFilesRailDragData(event.dataTransfer)) return;
+    if (!live || !hasFilesRailDragData(stores, event.dataTransfer)) return;
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
     if (dragDepthRef.current === 0) setFileDropOver(false);
   }
@@ -474,11 +476,11 @@ const WorkspacePane = memo(function WorkspacePane({
     dragDepthRef.current = 0;
     setFileDropOver(false);
     if (!live) return;
-    const payload = readFilesRailDropPayload(event.dataTransfer);
+    const payload = readFilesRailDropPayload(stores, event.dataTransfer);
     if (!payload) return;
     event.preventDefault();
-    endFilesRailDrag();
-    const handle = getTerminalPaneTarget(reference);
+    endFilesRailDrag(stores);
+    const handle = getTerminalPaneTarget(stores, reference);
     if (!handle) {
       toast.error(`Could not insert path into ${title}.`);
       return;

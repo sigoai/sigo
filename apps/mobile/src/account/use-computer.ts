@@ -1,5 +1,6 @@
+import { trustedDevicesQueryOptions, useAccessMutation } from "@sigo/access/headless";
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 import { decideApproval, listDevices } from "../environment-api.ts";
 import {
@@ -9,9 +10,6 @@ import {
 import type { EnvironmentConnection } from "../environment/connection.ts";
 import { useEnvironmentProjection } from "../environment/environment-projection.ts";
 import type { ComputerAccess } from "../environment/open-computer.ts";
-
-/** How often a trusted device refreshes pending approval requests (not directory polling). */
-const APPROVAL_REQUESTS_REFRESH_MS = 5_000;
 
 export type ComputerState = ComputerAccess | { kind: "loading" } | { kind: "failed" };
 
@@ -65,27 +63,21 @@ export function useComputerAccess(
 
 /** Trusted phone: polls pending approval requests on this computer to approve or deny. */
 export function useApprovalRequests(connection: EnvironmentConnection, enabled: boolean) {
-  const requests = useQuery({
-    queryKey: ["approval-requests", connection.id],
-    queryFn: ({ signal }) => listDevices(connection, signal),
-    select: ({ approvals }) => approvals,
-    enabled,
-    refetchInterval: enabled ? APPROVAL_REQUESTS_REFRESH_MS : false,
-    // Preserve previous requests on fetch failure and retry next interval.
-    retry: false,
-  });
-  const decision = useMutation({
-    mutationFn: ({ deviceId, choice }: { deviceId: string; choice: "approve" | "deny" }) =>
+  const scope = { kind: "environment", key: connection.id } as const;
+  const requests = useQuery(
+    trustedDevicesQueryOptions(scope, (signal) => listDevices(connection, signal), enabled),
+  );
+  const decision = useAccessMutation(
+    scope,
+    ({ deviceId, choice }: { deviceId: string; choice: "approve" | "deny" }) =>
       decideApproval(connection, deviceId, choice, AbortSignal.timeout(15_000)),
-    // Refetch regardless of outcome: removes resolved requests or syncs with the computer's actual state on failure.
-    onSettled: () => requests.refetch(),
-  });
+  );
 
   const onDecide = (deviceId: string, choice: "approve" | "deny") => {
     if (!decision.isPending) decision.mutate({ deviceId, choice });
   };
   return {
-    approvals: (enabled && requests.data) || [],
+    approvals: (enabled && requests.data?.approvals) || [],
     readAt: requests.dataUpdatedAt,
     pending: decision.isPending,
     failed: decision.isError,

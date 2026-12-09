@@ -6,8 +6,13 @@ import { readJson } from "../environment/connection.ts";
 import { loadOrCreateDevice } from "../environment/device-key.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { pinnedRelayConnection } from "../environment/relay.ts";
+import {
+  authorizeMobileEnvironment,
+  authorizeMobileService,
+  clearMobileService,
+} from "../security/access-scopes.ts";
 import { accountApi, AccountSessionExpired } from "./account-api.ts";
-import { signInWithAddDeviceLogin } from "./account-client.ts";
+import { readBearer, signInWithAddDeviceLogin } from "./account-client.ts";
 
 // Scanning the "Add phone" QR code: connects phone-side platform capabilities to the shared flow (@sigo/access/client).
 // The login handoff saves the session via expoClient; the Environment public key is checked against the QR fingerprint first,
@@ -21,7 +26,16 @@ export async function addThisPhone(code: AddDeviceCode, signal: AbortSignal): Pr
   const signer = await loadOrCreateDevice(scope);
   let connection: ReturnType<typeof pinnedRelayConnection> | undefined;
   const port: AddDevicePort = {
-    signIn: (login) => signInWithAddDeviceLogin(service, login),
+    async signIn(login) {
+      const previous = await readBearer(service);
+      const ok = await signInWithAddDeviceLogin(service, login);
+      if (ok) {
+        if (previous && previous !== (await readBearer(service)))
+          await clearMobileService(service.origin);
+        await authorizeMobileService(service.origin);
+      }
+      return ok;
+    },
     async environmentKey(keySignal) {
       try {
         const { environments } = await accountApi(service).readEnvironments(keySignal);
@@ -42,4 +56,6 @@ export async function addThisPhone(code: AddDeviceCode, signal: AbortSignal): Pr
     label: mobileDeviceLabel(),
   };
   await addDeviceWithCode(code, port, signal);
+  signal.throwIfAborted();
+  await authorizeMobileEnvironment({ origin: service.origin, environmentId: code.environmentId });
 }

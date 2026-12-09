@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ky from "ky";
 import { describe, expect, test, vi } from "vitest";
@@ -7,6 +8,7 @@ import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { DialogComputer } from "./new-terminal.ts";
 import { NewTerminalDialog } from "./new-terminal.tsx";
 import { WorkbenchContext, type Workbench } from "./workbench-context.ts";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 
 function makeLayout(version: number, extraTab?: { id: string; paneId: string; terminal: string }) {
   return {
@@ -82,9 +84,8 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       relayAccount: undefined,
     };
 
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const queryClient = createTestQueryClient();
+    const stores = createWorkbenchStores();
     const onCreated = vi.fn();
     const onClose = vi.fn();
 
@@ -107,16 +108,18 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
 
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext.Provider value={workbench}>
-          <NewTerminalDialog
-            computers={initialComputers}
-            current={{ environmentId: "env-1", coreId: "core-1", spaceId: "sp-a" }}
-            focused={undefined}
-            initialPlacement="tab"
-            onCreated={onCreated}
-            onClose={onClose}
-          />
-        </WorkbenchContext.Provider>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext.Provider value={workbench}>
+            <NewTerminalDialog
+              computers={initialComputers}
+              current={{ environmentId: "env-1", coreId: "core-1", spaceId: "sp-a" }}
+              focused={undefined}
+              initialPlacement="tab"
+              onCreated={onCreated}
+              onClose={onClose}
+            />
+          </WorkbenchContext.Provider>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -127,19 +130,21 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     // Enters outcome-unknown reconciliation (while still reconnecting, shows checking and disables submit).
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext.Provider value={workbench}>
-          <NewTerminalDialog
-            computers={makeComputers(
-              [{ address: "t7", name: null, title: "probe", state: "live" }],
-              { state: "reconnecting", generation: 1, freshness: "stale", lastSyncedAt: 100 },
-            )}
-            current={{ environmentId: "env-1", coreId: "core-1", spaceId: "sp-a" }}
-            focused={undefined}
-            initialPlacement="tab"
-            onCreated={onCreated}
-            onClose={onClose}
-          />
-        </WorkbenchContext.Provider>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext.Provider value={workbench}>
+            <NewTerminalDialog
+              computers={makeComputers(
+                [{ address: "t7", name: null, title: "probe", state: "live" }],
+                { state: "reconnecting", generation: 1, freshness: "stale", lastSyncedAt: 100 },
+              )}
+              current={{ environmentId: "env-1", coreId: "core-1", spaceId: "sp-a" }}
+              focused={undefined}
+              initialPlacement="tab"
+              onCreated={onCreated}
+              onClose={onClose}
+            />
+          </WorkbenchContext.Provider>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -154,22 +159,24 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     // Connection recovers and pushes a fresh shared directory snapshot (including t8): auto-reconciles to found_in_directory and never resends create.
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext.Provider value={workbench}>
-          <NewTerminalDialog
-            computers={makeComputers(
-              [
-                { address: "t7", name: null, title: "probe", state: "live" },
-                { address: "t8", name: null, title: "新任务", state: "live" },
-              ],
-              { state: "connected", generation: 2, freshness: "fresh", lastSyncedAt: 200 },
-            )}
-            current={{ environmentId: "env-1", coreId: "core-1", spaceId: "sp-a" }}
-            focused={undefined}
-            initialPlacement="tab"
-            onCreated={onCreated}
-            onClose={onClose}
-          />
-        </WorkbenchContext.Provider>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext.Provider value={workbench}>
+            <NewTerminalDialog
+              computers={makeComputers(
+                [
+                  { address: "t7", name: null, title: "probe", state: "live" },
+                  { address: "t8", name: null, title: "新任务", state: "live" },
+                ],
+                { state: "connected", generation: 2, freshness: "fresh", lastSyncedAt: 200 },
+              )}
+              current={{ environmentId: "env-1", coreId: "core-1", spaceId: "sp-a" }}
+              focused={undefined}
+              initialPlacement="tab"
+              onCreated={onCreated}
+              onClose={onClose}
+            />
+          </WorkbenchContext.Provider>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -216,7 +223,8 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       service: undefined,
       relayAccount: undefined,
     };
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
+    const stores = createWorkbenchStores();
     const onCreated = vi.fn();
 
     const makeComputers = (generation: number): DialogComputer[] => [
@@ -241,16 +249,18 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
 
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext.Provider value={workbench}>
-          <NewTerminalDialog
-            computers={makeComputers(1)}
-            current={{ environmentId: "env-late", coreId: "core-1", spaceId: "sp-a" }}
-            focused={undefined}
-            initialPlacement="tab"
-            onCreated={onCreated}
-            onClose={vi.fn()}
-          />
-        </WorkbenchContext.Provider>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext.Provider value={workbench}>
+            <NewTerminalDialog
+              computers={makeComputers(1)}
+              current={{ environmentId: "env-late", coreId: "core-1", spaceId: "sp-a" }}
+              focused={undefined}
+              initialPlacement="tab"
+              onCreated={onCreated}
+              onClose={vi.fn()}
+            />
+          </WorkbenchContext.Provider>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -262,16 +272,18 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     // Before the old receipt returns, the core session disconnected and recovered at generation = 2.
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext.Provider value={workbench}>
-          <NewTerminalDialog
-            computers={makeComputers(2)}
-            current={{ environmentId: "env-late", coreId: "core-1", spaceId: "sp-a" }}
-            focused={undefined}
-            initialPlacement="tab"
-            onCreated={onCreated}
-            onClose={vi.fn()}
-          />
-        </WorkbenchContext.Provider>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext.Provider value={workbench}>
+            <NewTerminalDialog
+              computers={makeComputers(2)}
+              current={{ environmentId: "env-late", coreId: "core-1", spaceId: "sp-a" }}
+              focused={undefined}
+              initialPlacement="tab"
+              onCreated={onCreated}
+              onClose={vi.fn()}
+            />
+          </WorkbenchContext.Provider>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -316,7 +328,8 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       service: undefined,
       relayAccount: undefined,
     };
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
+    const stores = createWorkbenchStores();
 
     const makeComputers = (
       generation: number,
@@ -337,18 +350,20 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
 
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext.Provider value={workbench}>
-          <NewTerminalDialog
-            computers={makeComputers(1, [
-              { address: "t7", name: null, title: "probe", state: "live" },
-            ])}
-            current={{ environmentId: "env-race", coreId: "core-1", spaceId: "sp-a" }}
-            focused={undefined}
-            initialPlacement="tab"
-            onCreated={vi.fn()}
-            onClose={vi.fn()}
-          />
-        </WorkbenchContext.Provider>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext.Provider value={workbench}>
+            <NewTerminalDialog
+              computers={makeComputers(1, [
+                { address: "t7", name: null, title: "probe", state: "live" },
+              ])}
+              current={{ environmentId: "env-race", coreId: "core-1", spaceId: "sp-a" }}
+              focused={undefined}
+              initialPlacement="tab"
+              onCreated={vi.fn()}
+              onClose={vi.fn()}
+            />
+          </WorkbenchContext.Provider>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -360,19 +375,21 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     // Simulate Companion reconnecting first, advancing to generation=2 and syncing a fresh shared directory with t8.
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext.Provider value={workbench}>
-          <NewTerminalDialog
-            computers={makeComputers(2, [
-              { address: "t7", name: null, title: "probe", state: "live" },
-              { address: "t8", name: null, title: "并发新建", state: "live" },
-            ])}
-            current={{ environmentId: "env-race", coreId: "core-1", spaceId: "sp-a" }}
-            focused={undefined}
-            initialPlacement="tab"
-            onCreated={vi.fn()}
-            onClose={vi.fn()}
-          />
-        </WorkbenchContext.Provider>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext.Provider value={workbench}>
+            <NewTerminalDialog
+              computers={makeComputers(2, [
+                { address: "t7", name: null, title: "probe", state: "live" },
+                { address: "t8", name: null, title: "并发新建", state: "live" },
+              ])}
+              current={{ environmentId: "env-race", coreId: "core-1", spaceId: "sp-a" }}
+              focused={undefined}
+              initialPlacement="tab"
+              onCreated={vi.fn()}
+              onClose={vi.fn()}
+            />
+          </WorkbenchContext.Provider>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 
@@ -409,33 +426,36 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       service: undefined,
       relayAccount: undefined,
     };
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
+    const stores = createWorkbenchStores();
     const onClose = vi.fn();
 
     render(
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext.Provider value={workbench}>
-          <NewTerminalDialog
-            computers={[
-              {
-                environmentId: "env-ui",
-                name: "MacBook Pro",
-                cores: [
-                  {
-                    coreId: "core-1",
-                    name: "default",
-                    terminals: [{ address: "t7", name: null, title: "probe", state: "live" }],
-                  },
-                ],
-              },
-            ]}
-            current={{ environmentId: "env-ui", coreId: "core-1", spaceId: "sp-a" }}
-            focused={undefined}
-            initialPlacement="tab"
-            onCreated={vi.fn()}
-            onClose={onClose}
-          />
-        </WorkbenchContext.Provider>
+        <WorkbenchStoresProvider stores={stores}>
+          <WorkbenchContext.Provider value={workbench}>
+            <NewTerminalDialog
+              computers={[
+                {
+                  environmentId: "env-ui",
+                  name: "MacBook Pro",
+                  cores: [
+                    {
+                      coreId: "core-1",
+                      name: "default",
+                      terminals: [{ address: "t7", name: null, title: "probe", state: "live" }],
+                    },
+                  ],
+                },
+              ]}
+              current={{ environmentId: "env-ui", coreId: "core-1", spaceId: "sp-a" }}
+              focused={undefined}
+              initialPlacement="tab"
+              onCreated={vi.fn()}
+              onClose={onClose}
+            />
+          </WorkbenchContext.Provider>
+        </WorkbenchStoresProvider>
       </QueryClientProvider>,
     );
 

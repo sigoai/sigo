@@ -3,25 +3,16 @@ import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { useSpaceChosen, useTabChosen, useTerminalChosen } from "./use-workbench-selection.ts";
-import { WindowSceneContext, type WindowSceneHandoff } from "./window-scene.ts";
+import { WindowSceneContext, WindowSceneHandoff } from "./window-scene.ts";
 import type { WorkbenchChoice } from "./workbench-selection.ts";
 
 // SIGO-296: each row subscribes only to whether it is selected. When selection changes from none to another row, this row's result is unchanged and must not rerender.
 
 function store() {
-  let choice: WorkbenchChoice | undefined;
-  const listeners = new Set<() => void>();
-  const selection = {
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    choice: () => choice,
-  };
-  const scene = { selection } as unknown as WindowSceneHandoff;
+  const scene = new WindowSceneHandoff();
   const choose = (next: WorkbenchChoice | undefined) => {
-    choice = next;
-    for (const listener of listeners) listener();
+    if (next) scene.selection.choose(next);
+    else scene.selection.clear();
   };
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(WindowSceneContext, { value: scene }, children);

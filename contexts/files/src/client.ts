@@ -17,6 +17,7 @@ export {
   type FilesChannelClient,
   type FilesChannelClientOptions,
   type FilesChannelState,
+  type FilesChannelStoreState,
   type FilesChannelStatus,
   type FilesClientErrorCode,
   type FilesClientTransport,
@@ -52,7 +53,11 @@ export {
   type FilesPrefetchTarget,
 } from "./client/files-prefetch.ts";
 export {
-  FILES_QUERY_NAMESPACE,
+  filesChangesQueryKey,
+  filesDirectoryQueryKey,
+  filesEnvironmentKey,
+  filesSearchQueryKey,
+  filesSearchRootPrefixKey,
   filesDiffAllKey,
   filesDiffFilePrefixKey,
   filesDiffQueryKey,
@@ -66,7 +71,7 @@ export {
 export {
   buildFilesRootSnapshot,
   countFilesRootSnapshotRows,
-  createMemoryFilesSnapshotStore,
+  createMemoryFilesSnapshotCache,
   FILES_SNAPSHOT_MAX_ROOTS,
   FILES_SNAPSHOT_MAX_ROWS_PER_ROOT,
   FILES_SNAPSHOT_VERSION,
@@ -81,10 +86,10 @@ export {
   type FilesRootSnapshot,
   type FilesSnapshotDir,
   type FilesSnapshotEntry,
-  type FilesSnapshotStore,
-  type MemoryFilesSnapshotStoreOptions,
+  type FilesSnapshotCache,
+  type MemoryFilesSnapshotCacheOptions,
   type PruneFilesSnapshotsResult,
-} from "./client/files-snapshot-store.ts";
+} from "./client/files-snapshot-cache.ts";
 export {
   createFilesTreeModel,
   type DirectoryLoadState,
@@ -95,6 +100,7 @@ export {
   type FilesTreeModel,
   type FilesTreeRow,
   type FilesTreeSnapshot,
+  type FilesTreeStoreState,
   type HydrateRootSnapshotOptions,
   type SetFocusedRootOptions,
 } from "./client/files-tree-model.ts";

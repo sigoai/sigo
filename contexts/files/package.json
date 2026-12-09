@@ -17,6 +17,7 @@
   "dependencies": {
     "@parcel/watcher": "2.6.0",
     "@sigo/environment": "workspace:*",
+    "@sigo/state": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "file-type": "22.3.0",
     "isbinaryfile": "6.0.0",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@sigo/typescript-config": "workspace:*",
+    "@tanstack/react-query": "^5.108.3",
     "@types/react": "^19.2.0"
   },
   "peerDependencies": {

@@ -1,7 +1,7 @@
 import { extractSelectedLinesText, formatSelectionReference } from "@sigo/code-view";
 import type { FilesTreeModel } from "@sigo/files/client";
 import type { FilesAgentWrite, FilesFileKind } from "@sigo/files/contract";
-import { useFilesTreeSnapshot } from "@sigo/files/headless";
+import { useFilesTreeState } from "@sigo/files/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -9,18 +9,16 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "../../ui/index.ts";
 import { desktopFileActionResultSchema } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { computerClient } from "../environment/environment-api.ts";
+import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useFocusedTerminal } from "../workbench/focused-terminal.ts";
 import { PeekPaneDropPreview } from "../workbench/peek/peek-pane-drop-preview.tsx";
 import { usePeekFocusRestore } from "../workbench/peek/use-peek-focus-restore.ts";
 import { usePeekShell } from "../workbench/peek/use-peek-shell.ts";
 import { consumeFocusKey } from "../workbench/shortcuts.ts";
-import {
-  getTerminalPaneTarget,
-  setHighlightedSendTarget,
-} from "../workbench/terminal-pane-targets.ts";
+import { getTerminalPaneTarget, highlightSendTarget } from "../workbench/terminal-pane-targets.ts";
 import type { TerminalControlSnapshot } from "../workbench/terminal-session-types.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
+import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 import { useLiveFileAgentWrite } from "./file-agent-write.ts";
 import { useFileDiff } from "./file-diff-query.ts";
 import { joinAbsoluteFilePath, type OpenFilePaneOptions } from "./file-pane-requests.ts";
@@ -42,7 +40,11 @@ import { useCodeLineSelection } from "./file-selection-toolbar.tsx";
 import { copyFileText } from "./file-view-shared.tsx";
 import { getFilesChannelClient } from "./files-channel-registry.ts";
 import { joinRootAndRelativePath, sendTextToTerminalTarget } from "./files-send-to-terminal.ts";
-import { invalidateFilesQueriesOnWatchEvent, publishFilesWatchEvent } from "./files-watch.ts";
+import {
+  refreshFilesAfterWatchReconnect,
+  invalidateFilesQueriesOnWatchEvent,
+  publishFilesWatchEvent,
+} from "./files-watch.ts";
 
 // Workbench Peek overlay (Decision 0081, FilePeek & FilePeekWide boards, SIGO-421):
 // positions the transient Peek sheet over the pane grid without altering CSS grid tracks or terminal PTY sizes,
@@ -110,6 +112,7 @@ function FilePeekOverlayOpen({
 }) {
   const workbench = useWorkbench();
   const desktopBridge = useDesktopBridge();
+  const stores = useWorkbenchStores();
   const focusedTerminal = useFocusedTerminal();
   const queryClient = useQueryClient();
   const [preferredWidth, setPreferredWidth] = useState<number>(readStoredPeekWidth);
@@ -124,15 +127,17 @@ function FilePeekOverlayOpen({
 
   const envClient = computerClient(workbench, target.environmentId);
   const channelClient = getFilesChannelClient(envClient, desktopBridge);
-  const targetKey = `${target.environmentId}\0${target.rootHandle}\0${target.path}`;
-  const treeSnapshot = useFilesTreeSnapshot(model);
+  const targetEnvironmentKey = environmentKey(envClient.target);
+  const targetKey = `${targetEnvironmentKey}\0${target.rootHandle}\0${target.path}`;
+  const treeRootHandle = useFilesTreeState(model, (state) => state.activeRoot?.handle);
   const activeRailRootHandle =
-    railActiveRootHandle !== undefined ? railActiveRootHandle : treeSnapshot.activeRoot?.handle;
+    railActiveRootHandle !== undefined ? railActiveRootHandle : treeRootHandle;
   const railWatchesTargetRoot = railOpen && activeRailRootHandle === target.rootHandle;
-  const changeEntry =
-    treeSnapshot.activeRoot?.handle === target.rootHandle
-      ? treeSnapshot.changes?.entries.find((entry) => entry.path === target.path)
-      : undefined;
+  const changeEntry = useFilesTreeState(model, (state) =>
+    state.activeRoot?.handle === target.rootHandle
+      ? state.changes?.entries.find((entry) => entry.path === target.path)
+      : undefined,
+  );
 
   const targetReference: TerminalReference | undefined = focusedTerminal
     ? {
@@ -141,7 +146,7 @@ function FilePeekOverlayOpen({
         address: focusedTerminal.address,
       }
     : undefined;
-  const targetTerminalHandle = getTerminalPaneTarget(targetReference);
+  const targetTerminalHandle = getTerminalPaneTarget(stores, targetReference);
   const targetTerminalName =
     focusedTerminal?.title ?? targetTerminalHandle?.title ?? focusedTerminal?.address;
   const absolutePath = joinRootAndRelativePath(target.rootPath, target.path);
@@ -151,7 +156,7 @@ function FilePeekOverlayOpen({
   const readState = useFileRead({
     enabled: true,
     client: channelClient,
-    environmentId: target.environmentId,
+    environmentKey: targetEnvironmentKey,
     rootHandle: target.rootHandle,
     path: target.path,
     revision: target.revision,
@@ -191,7 +196,7 @@ function FilePeekOverlayOpen({
   const diffState = useFileDiff({
     enabled: shouldFetchDiff,
     client: channelClient,
-    environmentId: target.environmentId,
+    environmentKey: targetEnvironmentKey,
     rootHandle: target.rootHandle,
     path: target.path,
     revision: target.revision,
@@ -210,16 +215,12 @@ function FilePeekOverlayOpen({
   const targetCoreId = targetReference?.coreId;
   const targetAddress = targetReference?.address;
   useEffect(() => {
-    if (!hasSelection || !targetEnvId || !targetCoreId || !targetAddress) {
-      setHighlightedSendTarget(null);
-      return;
-    }
-    setHighlightedSendTarget({
+    if (!hasSelection || !targetEnvId || !targetCoreId || !targetAddress) return;
+    return highlightSendTarget(stores, {
       paneId: targetPaneId,
       reference: { environmentId: targetEnvId, coreId: targetCoreId, address: targetAddress },
     });
-    return () => setHighlightedSendTarget(null);
-  }, [hasSelection, targetPaneId, targetEnvId, targetCoreId, targetAddress]);
+  }, [hasSelection, targetPaneId, targetEnvId, targetCoreId, targetAddress, stores]);
 
   // Reset captured selection control snapshot whenever the peeked file changes.
   useEffect(() => {
@@ -238,15 +239,20 @@ function FilePeekOverlayOpen({
         target.rootHandle,
         (event) => {
           if (disposed) return;
-          invalidateFilesQueriesOnWatchEvent(queryClient, target.environmentId, event);
+          invalidateFilesQueriesOnWatchEvent(queryClient, targetEnvironmentKey, event);
           if (event.agentWrites !== undefined) {
             model.setRootAgentWritesByHandle(event.root, event.agentWrites);
             const matched = event.agentWrites.find((item) => item.path === target.path);
             setFallbackAgentWrite({ key: targetKey, write: matched });
           }
-          publishFilesWatchEvent(target.environmentId, event);
+          publishFilesWatchEvent(targetEnvironmentKey, event);
         },
-        { signal: controller.signal },
+        {
+          signal: controller.signal,
+          onReconnect: () => {
+            refreshFilesAfterWatchReconnect(queryClient, targetEnvironmentKey, target.rootHandle);
+          },
+        },
       )
       .then((stop) => {
         if (disposed || controller.signal.aborted) {
@@ -270,7 +276,7 @@ function FilePeekOverlayOpen({
     channelClient,
     queryClient,
     model,
-    target.environmentId,
+    targetEnvironmentKey,
     target.rootHandle,
     target.path,
     targetKey,
@@ -344,7 +350,7 @@ function FilePeekOverlayOpen({
     expectedControl: TerminalControlSnapshot | undefined,
     updateSnapshot: (next: TerminalControlSnapshot | undefined) => void,
   ): Promise<void> {
-    const handle = getTerminalPaneTarget(targetReference);
+    const handle = getTerminalPaneTarget(stores, targetReference);
     if (!handle || !targetReference) {
       toast.error("No active terminal to insert into.");
       return;

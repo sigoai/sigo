@@ -1,3 +1,4 @@
+import type { BotConversationRead } from "@sigo/bots/client";
 import type {
   BotDecisionCardView,
   BotDeliveryProof,
@@ -5,11 +6,25 @@ import type {
   BotSummary,
   BotTask,
 } from "@sigo/bots/contract";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { botDetailQueryOptions, useBotConversationSubscription } from "@sigo/bots/headless";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render as renderView, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, test, vi } from "vitest";
 
+import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotProofDiffDialog } from "./bot-proof-viewers.tsx";
+
+function render(ui: ReactElement) {
+  const stores = createWorkbenchStores();
+  return renderView(ui, {
+    wrapper: ({ children }) => (
+      <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>
+    ),
+  });
+}
 
 vi.mock("../skills/bot-skills-section.tsx", () => ({
   BotSkillsSection: () => null,
@@ -280,4 +295,53 @@ describe("BotHomePanel Tasks & Materials tabs (SIGO-373)", () => {
     fireEvent.click(screen.getByRole("button", { name: /dist\/bundle\.js/i }));
     expect(screen.getByText(/File diff is oversized/i)).toBeDefined();
   });
+});
+
+test("renders a warm conversation on its first render while both live transports are pending", () => {
+  const queryClient = createTestQueryClient();
+  const client = {
+    environmentKey: "local:env_local",
+    environmentId: sampleBot.environmentId,
+    transport: {
+      postJson: vi.fn(() => new Promise<unknown>(() => undefined)),
+      openStream: vi.fn(() => new Promise<Response>(() => undefined)),
+    },
+    snapshots: {
+      readPresence: async () => null,
+      readConversation: async () => null,
+      readArchivePage: async () => null,
+    },
+  };
+  const detail = botDetailQueryOptions(client, sampleBot.id, false, () => false);
+  queryClient.setQueryData<BotConversationRead>(detail.queryKey, {
+    source: "live",
+    conversation: {
+      bot: sampleBot,
+      items: [],
+      tasks: [],
+      decisionCards: [],
+      proofs: [],
+      delegatedAnswers: [],
+      documents: [],
+      activeTurn: null,
+    },
+  });
+  const seen: (string | undefined)[] = [];
+  function Conversation() {
+    const model = useBotConversationSubscription(client, sampleBot.id, {});
+    seen.push(model.view.bot?.name);
+    return <h1>{model.view.bot?.name}</h1>;
+  }
+  const { unmount } = renderView(
+    <QueryClientProvider client={queryClient}>
+      <Conversation />
+    </QueryClientProvider>,
+  );
+  try {
+    expect(seen[0]).toBe("Iris");
+    expect(screen.getByRole("heading", { name: "Iris" })).toBeVisible();
+  } finally {
+    unmount();
+    queryClient.clear();
+  }
 });

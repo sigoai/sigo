@@ -52,8 +52,7 @@ export async function launchDesktop(
       ...(installedDesktop ? [] : ["-r", trayProbe, desktop]),
       `--user-data-dir=${join(root, "desktop")}`,
       "--use-mock-keychain",
-      // Linux equivalent of the mock keychain: headless CI has no Secret Service, so safeStorage would refuse to
-      // encrypt and the Desktop account session would not survive a relaunch. The basic store needs no keyring.
+      // Select the keyring-free backend that the test preload enables for safeStorage.
       ...(process.platform === "linux" ? ["--password-store=basic"] : []),
       // Headless Linux (xvfb in CI): Chromium no longer automatically uses SwiftShader for WebGL, so the renderer's WebGL2 fallback gets no context
       // and single-canvas initialization fails. Explicitly allow software rasterization.

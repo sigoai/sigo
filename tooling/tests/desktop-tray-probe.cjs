@@ -1,7 +1,10 @@
 // Preloaded into the Electron main process via `-r` by the desktop fixture (before the desktop entrypoint):
 // - Records the most recently set tray menu so tests can read the status line and click menu items via `globalThis.sigoTrayMenu`, leaving the native tray intact.
 // - Counts main-process forks of the Companion utility process (`globalThis.sigoUtilityForks`) to verify desktop does not compete for the lock when CLI Companion is running first.
-const { Tray, utilityProcess } = require("electron");
+const { safeStorage, Tray, utilityProcess } = require("electron");
+
+// Headless Linux has no keyring. Enable Electron's basic backend for the isolated test profile.
+if (process.platform === "linux") safeStorage.setUsePlainTextEncryption(true);
 
 const setContextMenu = Tray.prototype.setContextMenu;
 Tray.prototype.setContextMenu = function (menu) {

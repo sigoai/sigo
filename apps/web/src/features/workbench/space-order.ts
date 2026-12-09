@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { workbenchProof, type EnvironmentClient } from "../environment/environment-api.ts";
 import { mergeLayoutView, type LayoutView } from "./layout-api.ts";
+import { layoutKey } from "./layout-keys.ts";
 
 // Write sidebar Space order grouped by checkout back to the shared layout (SIGO-198, ADR-0022): Herdr App converges to the same order via space.move,
 // while Sigo writes the full order once (reorder-spaces). Write only when document order differs from grouped order, and never retry the same version back-to-back
@@ -116,12 +117,13 @@ export function useSpaceOrdering(
     onSuccess: ({ coreId, receipt }) => {
       retryAt.current.delete(coreId);
       retries.current.delete(coreId);
-      const environmentId = client?.target.environmentId ?? "";
-      queryClient.setQueryData<LayoutView>(["layout", environmentId, coreId], (current) =>
+      if (client?.access?.signal.aborted) return;
+      queryClient.setQueryData<LayoutView>(layoutKey(client, coreId), (current) =>
         mergeLayoutView(current, receipt.snapshot),
       );
     },
     onError: (error, { coreId, order }) => {
+      if (client?.access?.signal.aborted) return;
       const key = orderKey(order);
       // Permanent 4xx (401/403, unsupported_intent, etc.) will not change on retry: mark this target order abandoned until target order changes.
       if (permanentFailure(error)) {

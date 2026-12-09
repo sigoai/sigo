@@ -1,3 +1,4 @@
+import { accountQueryKeys } from "@sigo/accounts/headless";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 
@@ -49,6 +50,9 @@ export function DesktopServerRow({ server, official, signingIn }: DesktopServerR
   const [error, setError] = useState<string | undefined>(undefined);
 
   const switchService = useMutation({
+    mutationKey: accountQueryKeys.host(),
+    retry: false,
+    networkMode: "always",
     mutationFn: async (target: string | null): Promise<DesktopServiceResult> => {
       if (!desktop?.setService) return { ok: false, reason: "unreachable" };
       const parsed = desktopServiceResultSchema.safeParse(await desktop.setService(target));
@@ -60,7 +64,7 @@ export function DesktopServerRow({ server, official, signingIn }: DesktopServerR
         setError(undefined);
         setAddress("");
         setExpanded(false);
-        void queryClient.invalidateQueries({ queryKey: ["desktop-account"] });
+        void queryClient.invalidateQueries({ queryKey: accountQueryKeys.host() });
       } else {
         setError(desktopServiceErrorMessage(result));
       }

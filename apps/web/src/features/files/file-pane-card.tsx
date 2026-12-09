@@ -1,6 +1,7 @@
 import { isMarkdownPath, type LineRange } from "@sigo/code-view";
+import { filesEnvironmentKey } from "@sigo/files/client";
 import type { FilesAgentWrite, FilesChangeEntry, FilesChangesSnapshot } from "@sigo/files/contract";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Copy,
   Maximize2,
@@ -25,7 +26,9 @@ import {
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { environmentKey } from "../environment/environment-api.ts";
 import { useComputerClient } from "../workbench/workbench-context.ts";
+import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 import { CodeLineViewer } from "./code-line-viewer.tsx";
 import { useLiveFileAgentWrite } from "./file-agent-write.ts";
 import { filesDiffRootPrefixKey, useFileDiff } from "./file-diff-query.ts";
@@ -49,6 +52,7 @@ import {
   filesChangesQueryKey,
   invalidateFilesQueriesOnWatchEvent,
   publishFilesWatchEvent,
+  refreshFilesAfterWatchReconnect,
   subscribeFilesWatchEvents,
 } from "./files-watch.ts";
 import { MarkdownPreview } from "./markdown-preview.tsx";
@@ -508,7 +512,7 @@ function FilePaneConnectedDiffView({
   const diffState = useFileDiff({
     enabled: true,
     client: channelClient,
-    environmentId,
+    environmentKey: environmentKey(envClient.target),
     rootHandle,
     path,
     revision,
@@ -544,18 +548,19 @@ export function FilePaneCard({
   renderDiffContent,
   highlightClient,
 }: FilePaneCardProps) {
+  const stores = useWorkbenchStores();
   const envClient = useComputerClient(environmentId);
   const desktopBridge = useDesktopBridge();
   const channelClient = getFilesChannelClient(envClient, desktopBridge);
   const queryClient = useQueryClient();
-  const [changesSnapshot, setChangesSnapshot] = useState<FilesChangesSnapshot | null>(null);
+  const targetEnvironmentKey = environmentKey(envClient.target);
   const [paneAgentWrite, setPaneAgentWrite] = useState<{
     readonly key: string;
     readonly write: FilesAgentWrite | undefined;
   } | null>(null);
 
   const rootQuery = useQuery({
-    queryKey: ["files", "pane-root", environmentId, coreId, absolutePath],
+    queryKey: filesEnvironmentKey(targetEnvironmentKey, "pane-root", coreId, absolutePath),
     enabled: absolutePath.length > 0,
     staleTime: 60_000,
     retry: false,
@@ -573,12 +578,12 @@ export function FilePaneCard({
 
   const resolvedRoot = rootQuery.data?.root;
   const relativePath = rootQuery.data?.relativePath ?? "";
-  const paneFileKey = `${environmentId}\0${resolvedRoot?.handle ?? ""}\0${relativePath}`;
+  const paneFileKey = `${targetEnvironmentKey}\0${resolvedRoot?.handle ?? ""}\0${relativePath}`;
 
   const readState = useFileRead({
     enabled: Boolean(resolvedRoot && relativePath),
     client: channelClient,
-    environmentId,
+    environmentKey: targetEnvironmentKey,
     rootHandle: resolvedRoot?.handle ?? "",
     path: relativePath,
     revision: resolvedRoot?.revision ?? 1,
@@ -594,13 +599,13 @@ export function FilePaneCard({
   // Also observe published watch events from FilesRail / other panes so agent-write marks stay synchronized.
   useEffect(() => {
     if (!visible || !resolvedRoot || !relativePath) return;
-    return subscribeFilesWatchEvents(environmentId, resolvedRoot.handle, (event) => {
+    return subscribeFilesWatchEvents(targetEnvironmentKey, resolvedRoot.handle, (event) => {
       if (event.agentWrites !== undefined) {
         const matched = event.agentWrites.find((item) => item.path === relativePath);
         setPaneAgentWrite({ key: paneFileKey, write: matched });
       }
     });
-  }, [visible, environmentId, resolvedRoot, relativePath, paneFileKey]);
+  }, [visible, targetEnvironmentKey, resolvedRoot, relativePath, paneFileKey]);
 
   // Keep live file updates, agent-write marks, and working-tree `+N −M` stats fresh even when the Files rail is closed.
   useEffect(() => {
@@ -613,10 +618,15 @@ export function FilePaneCard({
       .watchRoot(
         resolvedRoot.handle,
         (event) => {
-          invalidateFilesQueriesOnWatchEvent(queryClient, environmentId, event);
-          publishFilesWatchEvent(environmentId, event);
+          invalidateFilesQueriesOnWatchEvent(queryClient, targetEnvironmentKey, event);
+          publishFilesWatchEvent(targetEnvironmentKey, event);
         },
-        { signal: controller.signal },
+        {
+          signal: controller.signal,
+          onReconnect: () => {
+            refreshFilesAfterWatchReconnect(queryClient, targetEnvironmentKey, resolvedRoot.handle);
+          },
+        },
       )
       .then((unsub) => {
         if (controller.signal.aborted) unsub();
@@ -631,10 +641,12 @@ export function FilePaneCard({
         resolvedRoot.handle,
         (snapshot) => {
           if (controller.signal.aborted) return;
-          setChangesSnapshot(snapshot);
-          queryClient.setQueryData(filesChangesQueryKey(environmentId, snapshot.root), snapshot);
+          queryClient.setQueryData(
+            filesChangesQueryKey(targetEnvironmentKey, snapshot.root),
+            snapshot,
+          );
           void queryClient.invalidateQueries({
-            queryKey: filesDiffRootPrefixKey(environmentId, snapshot.root),
+            queryKey: filesDiffRootPrefixKey(targetEnvironmentKey, snapshot.root),
           });
         },
         { signal: controller.signal },
@@ -652,7 +664,7 @@ export function FilePaneCard({
       unsubWatch?.();
       unsubChanges?.();
     };
-  }, [visible, resolvedRoot, channelClient, queryClient, environmentId]);
+  }, [visible, resolvedRoot, channelClient, queryClient, targetEnvironmentKey]);
 
   const effectiveReadState: FileReadViewState = rootQuery.isError
     ? {
@@ -677,16 +689,11 @@ export function FilePaneCard({
     fallbackAgentWrite: paneAgentWrite?.key === paneFileKey ? paneAgentWrite.write : undefined,
   });
 
-  const cachedChanges = resolvedRoot
-    ? (changesSnapshot ??
-      queryClient.getQueryData<FilesChangesSnapshot>(
-        filesChangesQueryKey(environmentId, resolvedRoot.handle),
-      ))
-    : undefined;
-  const fileChange =
-    cachedChanges && relativePath
-      ? cachedChanges.entries.find((entry) => entry.path === relativePath)
-      : undefined;
+  const { data: fileChange } = useQuery<FilesChangesSnapshot, Error, FilesChangeEntry | undefined>({
+    queryKey: filesChangesQueryKey(targetEnvironmentKey, resolvedRoot?.handle ?? ""),
+    queryFn: skipToken,
+    select: (snapshot) => snapshot.entries.find((entry) => entry.path === relativePath),
+  });
 
   const effectiveDiffRenderer: FilePaneDiffRenderer =
     renderDiffContent ??
@@ -735,7 +742,7 @@ export function FilePaneCard({
       onOpenFileLink={
         resolvedRoot
           ? (targetPath) => {
-              requestOpenFilePeek({
+              requestOpenFilePeek(stores, {
                 environmentId,
                 rootHandle: resolvedRoot.handle,
                 rootName: resolvedRoot.name,

@@ -1,0 +1,11 @@
+{
+  "extends": "@sigo/typescript-config/base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "isolatedDeclarations": true,
+    "noEmit": true,
+    "declaration": true
+  },
+  "include": ["src", "tsdown.config.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

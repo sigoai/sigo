@@ -21,6 +21,7 @@ import {
 } from "../workbench/window-scene.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { searchId, workbenchSearchSchema } from "../workbench/workbench-links.ts";
+import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 import { workspacePosition, type PanePosition } from "../workbench/workspace-position.ts";
 
 function matchesTerminal(node: LayoutNode | undefined, address: string) {
@@ -113,6 +114,7 @@ interface TerminalOpenOptions {
 
 /** Resolve the authorized target layout before choosing between pane focus and an observing Peek. */
 export function useOpenWorkbenchTerminal() {
+  const stores = useWorkbenchStores();
   const peek = useTerminalPeek();
   const navigate = useSceneNavigation();
   const router = useRouter();
@@ -126,7 +128,7 @@ export function useOpenWorkbenchTerminal() {
     { legacy = false }: TerminalOpenOptions = {},
   ): Promise<boolean> => {
     const { environmentId, coreId, address } = reference;
-    const visible = workspacePosition();
+    const visible = workspacePosition(stores);
     const startAddress = router.history.location;
     const location = router.parseLocation(startAddress);
     const [, params, leaf] = router.getMatchedRoutes(location.pathname);
@@ -232,7 +234,7 @@ export function useOpenWorkbenchTerminal() {
           core.coreId === coreId && core.terminals.some((terminal) => terminal.address === address),
       );
     const target = validated && cache.getQueryData(query.queryKey) ? latestTarget() : undefined;
-    if (target && !opensPeek && keepDisplayedScene(scene, target)) {
+    if (target && !opensPeek && keepDisplayedScene(stores, scene, target)) {
       peek?.close();
       if (target.kind === "workspace" && target.paneId) {
         const selector = `.window-scene-slot[data-scene-role="active"] .workspace-tree:not([hidden]) [data-layout-pane="${CSS.escape(target.paneId)}"]`;

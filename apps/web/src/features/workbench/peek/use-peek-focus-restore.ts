@@ -3,20 +3,23 @@ import { useLayoutEffect, useRef } from "react";
 
 import { focusTerminalPaneTarget } from "../terminal-pane-targets.ts";
 import { focusWhenReady, focusScene } from "../window-scene.ts";
+import { useWorkbenchStores, type WorkbenchStores } from "../workbench-stores.tsx";
 
 type FocusTarget = TerminalReference & { paneId?: string | undefined };
 
-function restoreTerminalFocusSync(target: FocusTarget | undefined): void {
-  if (target && !target.paneId && focusTerminalPaneTarget(target)) return;
+function restoreTerminalFocusSync(stores: WorkbenchStores, target: FocusTarget | undefined): void {
+  if (target && !target.paneId && focusTerminalPaneTarget(stores, target)) return;
   const preferredPaneId = target?.paneId;
+  const root = stores.attachments.root;
+  if (!root) return;
   const targetPanel =
-    document.querySelector<HTMLElement>(
+    root.querySelector<HTMLElement>(
       '.window-scene-slot[data-scene-role="active"] .workbench-layer:not([data-layer-hidden]) .workspace-tree:not([hidden])',
     ) ??
-    document.querySelector<HTMLElement>(
+    root.querySelector<HTMLElement>(
       '.window-scene-slot[data-scene-role="active"] .workbench-layer:not([data-layer-hidden])',
     ) ??
-    document.querySelector<HTMLElement>('.window-scene-slot[data-scene-role="active"]');
+    root.querySelector<HTMLElement>('.window-scene-slot[data-scene-role="active"]');
   if (!targetPanel) return;
   const preferred = preferredPaneId
     ? targetPanel.querySelector(`[data-layout-pane="${CSS.escape(preferredPaneId)}"]`)
@@ -29,6 +32,7 @@ function restoreTerminalFocusSync(target: FocusTarget | undefined): void {
 }
 
 export function usePeekFocusRestore(open: boolean, restoreFocusOnClose = true) {
+  const stores = useWorkbenchStores();
   const wasOpenRef = useRef(false);
   const preferredFocusTargetRef = useRef<FocusTarget>(undefined);
   const skipRestoreRef = useRef(false);
@@ -37,11 +41,12 @@ export function usePeekFocusRestore(open: boolean, restoreFocusOnClose = true) {
     if (wasOpenRef.current && !open) {
       const focusTarget = preferredFocusTargetRef.current;
       preferredFocusTargetRef.current = undefined;
-      if (restoreFocusOnClose && !skipRestoreRef.current) restoreTerminalFocusSync(focusTarget);
+      if (restoreFocusOnClose && !skipRestoreRef.current)
+        restoreTerminalFocusSync(stores, focusTarget);
       skipRestoreRef.current = false;
     }
     wasOpenRef.current = open;
-  }, [open, restoreFocusOnClose]);
+  }, [open, restoreFocusOnClose, stores]);
 
   return {
     rememberFocusTarget: (target: FocusTarget) => {

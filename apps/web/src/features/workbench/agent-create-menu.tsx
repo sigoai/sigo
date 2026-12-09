@@ -4,6 +4,7 @@ import {
   agentAvailabilitySchema,
   type AgentPreset,
 } from "@sigo/layout/contract";
+import { queryKeys } from "@sigo/state/react";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useLayoutEffect, useRef } from "react";
 
@@ -14,7 +15,11 @@ import {
   DropdownMenuLabel,
   DropdownMenuShortcut,
 } from "../../ui/index.ts";
-import { workbenchProof, type EnvironmentClient } from "../environment/environment-api.ts";
+import {
+  environmentKey,
+  workbenchProof,
+  type EnvironmentClient,
+} from "../environment/environment-api.ts";
 
 const names: Record<AgentPreset, string> = {
   claude: "Claude Code",
@@ -42,8 +47,16 @@ export function AgentCreateMenu({
   const group = useRef<HTMLDivElement>(null);
   const lastFocused = useRef<HTMLDivElement>(null);
   const query = useQuery({
-    queryKey: ["agent-availability", client?.target.environmentId, coreId, spaceId, terminal],
+    queryKey: queryKeys.environment(
+      client ? environmentKey(client.target) : "",
+      "agent-availability",
+      coreId,
+      spaceId,
+      terminal,
+    ),
     enabled: Boolean(client),
+    // Installed commands can change between openings of the Create menu.
+    staleTime: 0,
     networkMode: "always",
     retry: false,
     refetchOnWindowFocus: false,

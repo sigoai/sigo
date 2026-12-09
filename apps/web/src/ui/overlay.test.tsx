@@ -10,6 +10,10 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
 import {
+  createWorkbenchStores,
+  WorkbenchStoresProvider,
+} from "../features/workbench/workbench-stores.tsx";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -354,4 +358,51 @@ describe("HoverCard", () => {
     await user.hover(screen.getByText("core-1"));
     expect(await screen.findByText("Three running terminals")).toBeVisible();
   });
+});
+
+test("Workbench dialog stacks stay separate when both portal to the document body", async () => {
+  const first = createWorkbenchStores();
+  const second = createWorkbenchStores();
+  const { rerender } = render(
+    <WorkbenchStoresProvider stores={first}>
+      <Dialog open>
+        <DialogContent data-testid="first-dialog">
+          <DialogTitle>First workbench dialog</DialogTitle>
+          <DialogDescription>First workbench controls</DialogDescription>
+        </DialogContent>
+      </Dialog>
+    </WorkbenchStoresProvider>,
+  );
+  const firstDialog = screen.getByTestId("first-dialog");
+  const firstOverlay = document.querySelector('[data-slot="dialog-overlay"]');
+  expect(firstDialog.parentElement).toBe(document.body);
+  expect(firstDialog.style.zIndex).toBe("var(--z-modal)");
+  expect(firstOverlay).not.toBeNull();
+
+  rerender(
+    <>
+      <WorkbenchStoresProvider stores={first}>
+        <Dialog open>
+          <DialogContent data-testid="first-dialog">
+            <DialogTitle>First workbench dialog</DialogTitle>
+            <DialogDescription>First workbench controls</DialogDescription>
+          </DialogContent>
+        </Dialog>
+      </WorkbenchStoresProvider>
+      <WorkbenchStoresProvider stores={second}>
+        <Dialog open>
+          <DialogContent data-testid="second-dialog">
+            <DialogTitle>Second workbench dialog</DialogTitle>
+            <DialogDescription>Second workbench controls</DialogDescription>
+          </DialogContent>
+        </Dialog>
+      </WorkbenchStoresProvider>
+    </>,
+  );
+
+  await waitFor(() =>
+    expect(screen.getByTestId("second-dialog").style.zIndex).toBe("var(--z-modal)"),
+  );
+  expect(screen.getByTestId("first-dialog").style.zIndex).toBe("var(--z-modal)");
+  expect(document.querySelectorAll('[data-slot="dialog-overlay"]')).toHaveLength(2);
 });

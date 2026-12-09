@@ -243,13 +243,7 @@ export { useSheetBodyAlive } from "./infra/sheet/useSheetBodyAlive.ts";
 export type { SheetController, SheetOutcome } from "./infra/sheet/sheetSession.ts";
 export { SheetScrollView, type SheetScrollViewProps } from "./infra/sheet/SheetScrollView.tsx";
 export { SheetFlashList, type SheetFlashListProps } from "./infra/sheet/SheetFlashList.tsx";
-export {
-  dismissAllSheets,
-  isSheetOpen,
-  subscribeSheetIdle,
-  useIsSheetOpen,
-  useIsSheetOccludingScreen,
-} from "./infra/sheet-presence/sheetPresence.ts";
+export { useIsSheetOpen, useIsSheetOccludingScreen } from "./infra/sheet-presence/sheetPresence.ts";
 export { sheetBodyListMaxHeight } from "./infra/sheet/nativeSheetMetrics.ts";
 export { FormScrollView } from "./infra/form-scroll-view/FormScrollView.tsx";
 export {

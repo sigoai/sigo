@@ -1,10 +1,5 @@
-import {
-  answerDecisionCard,
-  createBot,
-  listBotInbox,
-  listBots,
-  replyDecisionCard,
-} from "@sigo/bots/client";
+import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
+import type { answerDecisionCard, replyDecisionCard } from "@sigo/bots/client";
 import type {
   AnswerDecisionCardRequest,
   BotSummary,
@@ -12,19 +7,19 @@ import type {
   CreateBotRequest,
   ReplyDecisionCardRequest,
 } from "@sigo/bots/contract";
+import { botActions, createBotOnEnvironment, useAccountBotQueries } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  cloudUsageQueryOptions,
+  useProvisionCloudEnvironment,
+} from "@sigo/cloud-environments/headless";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
 
-import { createMobileBotTransport } from "../environment-api.ts";
-import { relayConnectionFor } from "../environment/relay.ts";
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
 import type { AccountBotEntry } from "./bot-preferences.ts";
-import {
-  fetchMobileCloudUsage,
-  fetchMobileDecryptedPresence,
-  provisionMobileCloudEnvironment,
-  syncMobileSnapshotKey,
-} from "./cloud-snapshots.ts";
+import { mobileCloudOptions } from "./cloud-snapshots.ts";
+import { mobileBotTarget } from "./mobile-bot-target.ts";
 
 export interface AccountBotsSnapshot {
   readonly entries: readonly AccountBotEntry[];
@@ -47,202 +42,103 @@ export interface AccountBotsSnapshot {
   ) => ReturnType<typeof replyDecisionCard>;
 }
 
-interface PerEnvironmentBots {
-  readonly bots: readonly BotSummary[];
-  readonly inbox: readonly BotTaskInboxEntry[];
-  readonly online: boolean;
-  readonly environmentName: string;
-  readonly queuedEvents: number;
-  readonly quotaExhausted: boolean;
-}
-
-interface AccountBotsQueryData {
-  readonly byEnv: ReadonlyMap<string, PerEnvironmentBots>;
-  readonly cloudUsage: CloudUsageSummary | undefined;
-}
-
-const POLL_INTERVAL_MS = 10_000;
-
-async function fetchAccountBotsData(
-  service: URL,
-  computers: readonly AccountComputer[],
-  previous: ReadonlyMap<string, PerEnvironmentBots> | undefined,
-  signal: AbortSignal,
-): Promise<AccountBotsQueryData> {
-  const usage = await fetchMobileCloudUsage(service);
-  if (signal.aborted) {
-    return { byEnv: previous ?? new Map(), cloudUsage: usage };
-  }
-
-  const cloudById = new Map((usage?.environments ?? []).map((env) => [env.environmentId, env]));
-  const allTargets: readonly AccountComputer[] = [
-    ...computers,
-    ...(usage?.environments ?? [])
-      .filter((env) => !computers.some((c) => c.id === env.environmentId))
-      .map((env) => ({
-        id: env.environmentId,
-        name: env.name,
-        online: env.state === "running" && !usage?.exhausted,
-      })),
-  ];
-
-  const results = await Promise.all(
-    allTargets.map(async (computer) => {
-      const cloudEnv = cloudById.get(computer.id);
-      const quotaExhausted = Boolean(cloudEnv && usage?.exhausted);
-      const avoidWake =
-        !computer.online ||
-        quotaExhausted ||
-        (cloudEnv !== undefined && cloudEnv.state !== "running");
-
-      if (avoidWake) {
-        const presence = await fetchMobileDecryptedPresence(service, computer.id);
-        return {
-          computer,
-          ok: false as const,
-          snapshotBots: presence?.plaintext?.bots,
-          snapshotName: presence?.plaintext?.environmentName,
-          queuedEvents: presence?.queuedCount ?? 0,
-          quotaExhausted: quotaExhausted || Boolean(presence?.quotaExhausted),
-        };
-      }
-      try {
-        const transport = createMobileBotTransport(relayConnectionFor(service, computer.id));
-        const [botsRes, inboxRes] = await Promise.all([
-          listBots(transport, signal),
-          listBotInbox(transport, signal),
-        ]);
-        void syncMobileSnapshotKey(computer.id, transport);
-        return {
-          computer,
-          ok: true as const,
-          bots: botsRes.bots,
-          inbox: inboxRes.entries,
-          queuedEvents: 0,
-          quotaExhausted: false,
-        };
-      } catch {
-        const presence = await fetchMobileDecryptedPresence(service, computer.id);
-        return {
-          computer,
-          ok: false as const,
-          snapshotBots: presence?.plaintext?.bots,
-          snapshotName: presence?.plaintext?.environmentName,
-          queuedEvents: presence?.queuedCount ?? 0,
-          quotaExhausted: quotaExhausted || Boolean(presence?.quotaExhausted),
-        };
-      }
-    }),
-  );
-
-  const next = new Map<string, PerEnvironmentBots>();
-  for (const item of results) {
-    if (item.ok) {
-      next.set(item.computer.id, {
-        bots: item.bots,
-        inbox: item.inbox,
-        online: true,
-        environmentName: item.computer.name,
-        queuedEvents: 0,
-        quotaExhausted: false,
-      });
-    } else {
-      const cached = previous?.get(item.computer.id);
-      next.set(item.computer.id, {
-        bots: item.snapshotBots ?? cached?.bots ?? [],
-        inbox: cached?.inbox ?? [],
-        online: false,
-        environmentName: item.snapshotName ?? item.computer.name,
-        queuedEvents: item.queuedEvents,
-        quotaExhausted: item.quotaExhausted,
-      });
-    }
-  }
-
-  return { byEnv: next, cloudUsage: usage };
-}
-
-/**
- * Aggregates Bots and Bot Inbox tasks across all computers in the account over Relay via React Query.
- * Uses E2E-encrypted `BotPresenceSnapshot` with ZERO container wakes for offline local computers
- * and Hibernated/quota-exhausted Cloud environments.
- */
 export function useAccountBots(
   service: URL,
   computers: readonly AccountComputer[] | undefined,
   active: boolean,
 ): AccountBotsSnapshot {
   const queryClient = useQueryClient();
-  const computerSignature = (computers ?? [])
-    .map((computer) => `${computer.id}:${computer.online ? 1 : 0}:${computer.name}`)
-    .join("|");
-  const queryKey = ["mobile", "account-bots", service.origin, computerSignature] as const;
+  const origin = service.origin;
+  const cloudClient = () => mobileCloudOptions(service);
+  const usage = useQuery(
+    cloudUsageQueryOptions(origin, active && computers !== undefined ? cloudClient : undefined, {
+      staleTime: 5_000,
+      refetchInterval: 10_000,
+    }),
+  );
+  const provision = useProvisionCloudEnvironment(
+    origin,
+    cloudClient,
+    randomUUID,
+    useRefreshAccountEnvironments(origin),
+  );
+  const cloudUsage = usage.data ?? undefined;
+  const cloudById = new Map(cloudUsage?.environments.map((env) => [env.environmentId, env]));
+  const allComputers = [
+    ...(computers ?? []),
+    ...(cloudUsage?.environments ?? [])
+      .filter((env) => !computers?.some((computer) => computer.id === env.environmentId))
+      .map((env) => ({
+        id: env.environmentId,
+        name: env.name,
+        online: env.state === "running" && !cloudUsage?.exhausted,
+      })),
+  ];
 
-  const query = useQuery<AccountBotsQueryData>({
-    queryKey,
-    enabled: active && computers !== undefined,
-    placeholderData: keepPreviousData,
-    refetchInterval: active ? POLL_INTERVAL_MS : false,
-    staleTime: 5_000,
-    queryFn: ({ signal }) => {
-      const prev = queryClient.getQueryData<AccountBotsQueryData>(queryKey)?.byEnv;
-      return fetchAccountBotsData(service, computers ?? [], prev, signal);
-    },
+  const targets = allComputers.map((computer) => {
+    const cloud = cloudById.get(computer.id);
+    const quotaExhausted = Boolean(cloud && cloudUsage?.exhausted);
+    return Object.assign(mobileBotTarget(service, computer.id), {
+      name: computer.name,
+      quotaExhausted,
+      avoidWake:
+        !computer.online || quotaExhausted || (cloud !== undefined && cloud.state !== "running"),
+    });
   });
+  const { catalogs, entries: inboxTasks } = useAccountBotQueries(
+    targets,
+    active && computers !== undefined && !usage.isPending,
+  );
 
-  const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: ["mobile", "account-bots", service.origin] });
+  const entries = targets.flatMap((target, index) => {
+    const catalog = catalogs[index]?.data;
+    return (catalog?.bots ?? []).map((bot) => ({
+      environmentId: target.environmentId,
+      environmentName: catalog?.computerName ?? target.name,
+      online: !target.avoidWake && catalog?.source === "live",
+      queuedEvents: catalog?.queuedCount ?? 0,
+      quotaExhausted:
+        target.quotaExhausted ||
+        Boolean(catalog?.quotaExhausted) ||
+        bot.status === "quota_exhausted",
+      bot,
+    }));
+  });
+  const refresh = () => {
+    void usage.refetch();
+    for (const catalog of catalogs) void catalog.refetch();
   };
-
-  const entries: AccountBotEntry[] = [];
-  const inboxTasks: BotTaskInboxEntry[] = [];
-  const byEnv = query.data?.byEnv;
-  if (byEnv) {
-    for (const [environmentId, state] of byEnv) {
-      for (const bot of state.bots) {
-        entries.push({
-          environmentId,
-          environmentName: state.environmentName,
-          online: state.online,
-          queuedEvents: state.queuedEvents,
-          quotaExhausted: state.quotaExhausted || bot.status === "quota_exhausted",
-          bot,
-        });
-      }
-      if (state.online) {
-        inboxTasks.push(...state.inbox);
-      }
-    }
-  }
+  const actions = (environmentId: string, botId: string) =>
+    botActions(
+      queryClient,
+      targets.find((target) => target.environmentId === environmentId) ??
+        mobileBotTarget(service, environmentId),
+      botId,
+    );
 
   return {
     entries,
     inboxTasks,
-    cloudUsage: query.data?.cloudUsage,
-    loading: query.isPending && !query.data,
-    refresh: invalidate,
+    cloudUsage,
+    loading:
+      active &&
+      (usage.isPending || (catalogs.length > 0 && catalogs.every((query) => query.isPending))),
+    refresh,
     async provisionCloudEnvironment() {
-      const created = await provisionMobileCloudEnvironment(service);
-      invalidate();
+      const created = await provision.mutateAsync({});
       return created.environmentId;
     },
     async createBotOnEnvironment(environmentId, request) {
-      const transport = createMobileBotTransport(relayConnectionFor(service, environmentId));
-      const created = await createBot(transport, request, AbortSignal.timeout(25_000));
-      invalidate();
+      const created = await createBotOnEnvironment(
+        queryClient,
+        mobileBotTarget(service, environmentId),
+        request,
+      );
       return created.bot;
     },
-    async answerBotDecision(environmentId, request) {
-      const transport = createMobileBotTransport(relayConnectionFor(service, environmentId));
-      const result = await answerDecisionCard(transport, request, AbortSignal.timeout(25_000));
-      invalidate();
-      return result;
-    },
-    async replyBotDecision(environmentId, request) {
-      const transport = createMobileBotTransport(relayConnectionFor(service, environmentId));
-      const result = await replyDecisionCard(transport, request, AbortSignal.timeout(25_000));
-      invalidate();
-      return result;
-    },
+    answerBotDecision: (environmentId, { botId, ...request }) =>
+      actions(environmentId, botId).answer(request),
+    replyBotDecision: (environmentId, { botId, ...request }) =>
+      actions(environmentId, botId).reply(request),
   };
 }

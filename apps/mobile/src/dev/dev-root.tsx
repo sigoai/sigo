@@ -8,6 +8,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useAppFonts } from "../platform/theme/fonts.ts";
 import { ThemeProvider } from "../platform/theme/ThemeProvider.tsx";
 import { Sigo } from "../sigo.tsx";
+import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 import { GalleryScreen } from "./gallery/gallery-screen.tsx";
 
 export const GALLERY_LINK = "sigo://dev/gallery";
@@ -23,7 +24,9 @@ function GalleryApp({ onClose }: { readonly onClose: () => void }) {
     <GestureHandlerRootView style={styles.root}>
       <ThemeProvider>
         <SafeAreaProvider>
-          <GalleryScreen onClose={onClose} />
+          <SheetPresenceProvider>
+            <GalleryScreen onClose={onClose} />
+          </SheetPresenceProvider>
         </SafeAreaProvider>
       </ThemeProvider>
     </GestureHandlerRootView>

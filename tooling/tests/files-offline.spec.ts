@@ -62,7 +62,7 @@ async function findTerminalReference(
 async function readIdbSnapshots(page: Page): Promise<unknown[]> {
   return page.evaluate(async () => {
     return new Promise<unknown[]>((resolve, reject) => {
-      const req = indexedDB.open("sigo-files-snapshots", 1);
+      const req = indexedDB.open("sigo-files-snapshots");
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains("snapshots")) {

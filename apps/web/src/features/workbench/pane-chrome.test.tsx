@@ -1,8 +1,20 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import * as testingLibrary from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { PaneAttentionBar, PaneExitBar, PaneLostBar, TakeoverBanner } from "./pane-chrome.tsx";
 import { resolveWorkbench, WorkbenchContext } from "./workbench-context.ts";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
+
+function render(node: ReactElement) {
+  const stores = createWorkbenchStores();
+  return testingLibrary.render(node, {
+    wrapper: ({ children }) => (
+      <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>
+    ),
+  });
+}
 
 afterEach(() => {
   vi.useRealTimers();

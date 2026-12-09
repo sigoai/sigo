@@ -10,6 +10,7 @@ import {
   type TerminalLaunch,
   type WorktreeReceipt,
 } from "@sigo/layout/contract";
+import { useStore } from "@sigo/state/react";
 import { tabLabel, type ControlHolder, type TerminalDirectory } from "@sigo/terminals/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -22,7 +23,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type RefObject,
   type ReactNode,
 } from "react";
@@ -58,11 +58,7 @@ import { useCoreLink } from "./core-link.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
 import { EmptyWorkArea } from "./empty-work-area.tsx";
 import { captureFocus, returnFocus } from "./focus-return.ts";
-import {
-  clearFocusedTerminal,
-  focusedTerminalCwd,
-  publishFocusedTerminal,
-} from "./focused-terminal.ts";
+import { focusedTerminalCwd, publishFocusedTerminal } from "./focused-terminal.ts";
 import {
   directCreateErrorMessage,
   EndTargetChanged,
@@ -109,6 +105,7 @@ import {
 import { useComputerClient, useWorkbench } from "./workbench-context.ts";
 import type { PresentResult } from "./workbench-selection.ts";
 import { WorkbenchTabStatus } from "./workbench-status.tsx";
+import { useWorkbenchStores } from "./workbench-stores.tsx";
 import { useWorkspaceAdjustment } from "./workspace-adjustment.tsx";
 import { visiblePanel, WorkspaceNavigation } from "./workspace-navigation-actions.tsx";
 import { useWorkspacePosition, workspacePosition } from "./workspace-position.ts";
@@ -162,8 +159,7 @@ export function Workspace({
   const role = use(WindowSceneRole);
   const { selection } = useWindowScene();
   // Which core of this Computer is presented in place (selection store); falls back to URL. Subscribes only to core so switching Spaces or Tabs does not re-render here.
-  const chosenCore = useSyncExternalStore(selection.subscribe, () => {
-    const choice = selection.choice();
+  const chosenCore = useStore(selection.store, ({ choice }) => {
     return choice?.environmentId === environmentId ? choice.coreId : undefined;
   });
   const shown =
@@ -297,6 +293,7 @@ function CoreWorkspace({
   const openWorkspace = useOpenScene();
   const client = useComputerClient(environmentId);
   // All Tabs of all Spaces stay mounted (ADR-0028); switching presents in place (SIGO-290) without going through scene preparation and publish gates.
+  const stores = useWorkbenchStores();
   const windowScene = useWindowScene();
   // Selection store (SIGO-290): sidebar rows, Tabs, and Inbox rows each subscribe individually so a click frame only re-renders them;
   // the whole workbench (all mounted Tabs and Panes) re-renders on a deferred value instead of crowding the click frame. When the Tab bar switches Spaces, it needs the new Space's Tabs in the same frame using the immediate value.
@@ -312,10 +309,10 @@ function CoreWorkspace({
   // Selection cleared (full handoff published, workbench unmounted): fall back to URL-driven display. Only updates state when cleared, avoiding re-renders on every selection.
   useEffect(
     () =>
-      windowScene.selection.subscribe(() => {
-        if (!windowScene.selection.choice()) setPresented(undefined);
+      stores.navigationStore.subscribe((next, previous) => {
+        if (!next.choice && previous.choice) setPresented(undefined);
       }),
-    [windowScene],
+    [stores],
   );
   // When the local core disconnects, the workbench banner explains it; avoid duplicating unreadable-layout notices.
   const coreLink = useCoreLink();
@@ -461,6 +458,7 @@ function CoreWorkspace({
     anchor.focus({ preventScroll: true });
     if (document.activeElement === anchor && anchor.querySelector(".terminal-viewport"))
       requestPaneFocus(
+        stores,
         { environmentId, coreId: core.coreId, spaceId: space.id, tabId: tab.id, paneId: focused },
         input,
         { target: anchor },
@@ -571,7 +569,7 @@ function CoreWorkspace({
       if (
         remoteMounts &&
         !waitSettled.current &&
-        awaitRemoteTab(environmentId, core.coreId, nextTab?.root, openWhenReady, signal)
+        awaitRemoteTab(stores, environmentId, core.coreId, nextTab?.root, openWhenReady, signal)
       )
         return "waiting";
       // Local Computer (SIGO-299 fallback): when a terminal in the target Tab does not yet have the Pane's PTY size (reclaimed by another client or just mounted before reservation),
@@ -584,6 +582,7 @@ function CoreWorkspace({
         nextTab &&
         (windowRole !== "active" || nextSpace.id !== space?.id || nextTab.id !== tab?.id) &&
         awaitTabRedraw(
+          stores,
           (signal) => waitStage.prepare(tabKey(nextSpace.id, nextTab.id), signal),
           openWhenReady,
         )
@@ -662,8 +661,8 @@ function CoreWorkspace({
     focusWhenReady(() => visiblePanel(spaceKey, tabKeyId), wanted.focus);
   });
   useLayoutEffect(() => {
-    if (windowRole === "active") cancelPaneNavigation(focused);
-  }, [focused, windowRole]);
+    if (windowRole === "active") cancelPaneNavigation(stores, focused);
+  }, [focused, windowRole, stores]);
 
   function submit(
     intent: LayoutIntent,
@@ -776,7 +775,7 @@ function CoreWorkspace({
         fallback &&
         tab &&
         space &&
-        requestPaneFocus({
+        requestPaneFocus(stores, {
           environmentId,
           coreId: core.coreId,
           spaceId: space.id,
@@ -810,7 +809,7 @@ function CoreWorkspace({
       },
       (created) => {
         const paneId = created?.paneId ?? layoutIds({ id }).paneId;
-        const current = workspacePosition();
+        const current = workspacePosition(stores);
         const active = captureFocus();
         if (
           (active && active !== opener) ||
@@ -899,7 +898,7 @@ function CoreWorkspace({
       : undefined,
     (address, pin) => {
       if (!space || !tab || !focused || !layout.data) return false;
-      if (pin && locateTerminal(layout.data.value, address, workspacePosition())) {
+      if (pin && locateTerminal(layout.data.value, address, workspacePosition(stores))) {
         pin.onExisting();
         return true;
       }
@@ -919,7 +918,7 @@ function CoreWorkspace({
           () => {
             focusPane(paneId);
             setZoom(undefined);
-            requestPaneFocus({
+            requestPaneFocus(stores, {
               environmentId,
               coreId: core.coreId,
               spaceId: space.id,
@@ -1012,13 +1011,13 @@ function CoreWorkspace({
     );
   }
   function captureCreationOrigin() {
-    const origin = workspacePosition();
+    const origin = workspacePosition(stores);
     const scene = windowScene.snapshot();
     const opener = captureFocus();
     return () => {
       const active = captureFocus();
       return (
-        workspacePosition() === origin &&
+        workspacePosition(stores) === origin &&
         windowScene.snapshot() === scene &&
         (!active || active === opener)
       );
@@ -1031,14 +1030,14 @@ function CoreWorkspace({
         client,
         environmentId,
         coreId: core.coreId,
-        cwd: focusedTerminalCwd(environmentId, core.coreId),
+        cwd: focusedTerminalCwd(stores, environmentId, core.coreId),
       },
       { label: "Project", onCreated: refreshTerminals, shouldOpen: captureCreationOrigin() },
     );
   }
   function enterWorktreeProject({ spaceId, snapshot }: WorktreeReceipt) {
     refreshTerminals();
-    const position = workspacePosition();
+    const position = workspacePosition(stores);
     if (
       position?.environmentId === environmentId &&
       position.coreId === core.coreId &&
@@ -1166,7 +1165,7 @@ function CoreWorkspace({
 
   function selectTab(tabId: string, focus?: "output", inSpace = space, current = tab?.id) {
     if (!inSpace) return;
-    if (tabId !== current) cancelPaneNavigation();
+    if (tabId !== current) cancelPaneNavigation(stores);
     openWorkspace(
       {
         kind: "workspace",
@@ -1208,6 +1207,7 @@ function CoreWorkspace({
     anchor?.focus({ preventScroll: true });
     if (anchor && document.activeElement === anchor)
       requestPaneFocus(
+        stores,
         {
           environmentId,
           coreId: core.coreId,
@@ -1218,7 +1218,7 @@ function CoreWorkspace({
         request.input,
         { target: anchor },
       );
-  }, [environmentId, core.coreId, space?.id, tab?.id, focused]);
+  }, [environmentId, core.coreId, space?.id, tab?.id, focused, stores]);
 
   /** After closing the selected Tab, select the Tab to its right (or left if none), matching browser tabs. */
   function closeTab(tabId: string, inSpace = space, current = tab?.id) {
@@ -1399,7 +1399,7 @@ function CoreWorkspace({
   const focusPaneId = focusedNode?.type === "block" ? focusedNode.id : undefined;
   useLayoutEffect(() => {
     if (!focusAddress || windowRole === "hidden") return;
-    publishFocusedTerminal({
+    const release = publishFocusedTerminal(stores, {
       environmentId,
       coreId: core.coreId,
       address: focusAddress,
@@ -1409,13 +1409,9 @@ function CoreWorkspace({
     });
     // Focused terminal registered: Inbox now follows it, clearing any in-place presentation hint.
     windowScene.selection.settleFocus();
-    return () =>
-      clearFocusedTerminal({
-        environmentId,
-        coreId: core.coreId,
-        address: focusAddress,
-      });
+    return release;
   }, [
+    stores,
     environmentId,
     core.coreId,
     focusAddress,
@@ -1430,7 +1426,7 @@ function CoreWorkspace({
   const handlers: PaneActionHandlers = {
     focus(paneId) {
       if (windowRole !== "active") return;
-      cancelPaneNavigation(paneId);
+      cancelPaneNavigation(stores, paneId);
       focusPane(paneId);
     },
     toggleZoom,
@@ -1494,6 +1490,7 @@ function CoreWorkspace({
             focusPane(paneId);
             if (element.querySelector(".terminal-viewport"))
               requestPaneFocus(
+                stores,
                 { environmentId, coreId: core.coreId, spaceId: space.id, tabId: tab.id, paneId },
                 input,
                 { target: element, resumeSource },
@@ -1712,16 +1709,17 @@ function spaceEntryTab<Tab extends { id: string }>(
   return space.tabs.find(({ id }) => id === remembered.get(space.id)) ?? space.tabs[0];
 }
 
-function subscribeVisibility(change: () => void) {
-  document.addEventListener("visibilitychange", change);
-  return () => document.removeEventListener("visibilitychange", change);
-}
+const pageVisibility = {
+  getState: () => !document.hidden,
+  getInitialState: () => true,
+  subscribe(change: (next: boolean, previous: boolean) => void) {
+    const notify = () => change(!document.hidden, document.hidden);
+    document.addEventListener("visibilitychange", notify);
+    return () => document.removeEventListener("visibilitychange", notify);
+  },
+};
 
 /** Page is in the foreground: pages hidden in the background do not count as Pane-visible (do not take control). */
 function usePageVisible() {
-  return useSyncExternalStore(
-    subscribeVisibility,
-    () => !document.hidden,
-    () => true,
-  );
+  return useStore(pageVisibility, (visible) => visible);
 }

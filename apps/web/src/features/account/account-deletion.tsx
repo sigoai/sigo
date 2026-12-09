@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEndAccountSession } from "@sigo/accounts/headless";
 import { useNavigate } from "@tanstack/react-router";
 
 import {
@@ -15,7 +15,6 @@ import {
   Button,
 } from "../../ui/index.ts";
 import { AppleRevokeError, deleteAccount, StaleSessionError } from "./account-api.ts";
-import { accountSessionQuery } from "./account-session.ts";
 
 // Delete account: no dedicated board; placed at the bottom of "My computers" following WebEnvironments list style, using AlertDialog for confirmation.
 // Account deletion only touches the cloud: trusted devices on computers remain on each local environment, and the computer shows "Account unlinked" for the user to revoke if desired.
@@ -38,15 +37,12 @@ export function DeleteAccountSection({
   /** Number of computers on the account; undefined before loaded. */
   environments: number | undefined;
 }) {
-  const client = useQueryClient();
   const navigate = useNavigate();
-  const removal = useMutation({
-    mutationFn: () => deleteAccount(service),
-    onSuccess: async () => {
-      client.setQueryData(accountSessionQuery(service).queryKey, null);
-      await navigate({ to: "/login", state: { accountNotice: "account-deleted" } });
-    },
-  });
+  const removal = useEndAccountSession(
+    service.origin,
+    () => deleteAccount(service),
+    () => navigate({ to: "/login", state: { accountNotice: "account-deleted" } }),
+  );
   return (
     <section
       aria-labelledby="delete-account-title"

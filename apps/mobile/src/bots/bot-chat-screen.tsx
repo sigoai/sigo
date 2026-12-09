@@ -333,7 +333,9 @@ export function BotChatScreen({
   }
 
   function scrollToTask(taskId: string) {
-    const matchingCard = state.decisionCards.toReversed().find((card) => card.taskId === taskId);
+    const matchingCard = state.decisionCards.reduce<
+      (typeof state.decisionCards)[number] | undefined
+    >((latest, card) => (card.taskId === taskId ? card : latest), undefined);
     if (matchingCard) {
       const y = cardOffsetsRef.current.get(matchingCard.id);
       if (y !== undefined) {
@@ -418,9 +420,10 @@ export function BotChatScreen({
 
   const isQuotaExhausted =
     quotaExhaustedProp || Boolean(conv.quotaExhausted) || bot?.status === "quota_exhausted";
-  const localOffline = !isQuotaExhausted && bot?.runtime === "local" && !online;
+  const readOnly = !online || conv.readOnlySource === "snapshot";
+  const localOffline = !isQuotaExhausted && bot?.runtime === "local" && readOnly;
   const queuedEvents = conv.queuedEvents ?? 0;
-  const canSend = online && !isQuotaExhausted && !conv.sending && draft.trim().length > 0;
+  const canSend = !readOnly && !isQuotaExhausted && !conv.sending && draft.trim().length > 0;
 
   return (
     <View className="flex-1 flex-row bg-surface-grouped" testID="bot-chat-screen">
@@ -724,7 +727,7 @@ export function BotChatScreen({
                       }}
                       placeholder={bot ? `Message ${bot.name}` : "Message Bot"}
                       placeholderTextColor={colors.fgSubtle}
-                      editable={!localOffline}
+                      editable={!readOnly}
                       multiline
                       className="max-h-[120px] min-h-[44px] flex-1 px-4 py-2.5 text-title text-fg"
                     />

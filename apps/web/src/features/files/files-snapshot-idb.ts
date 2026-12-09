@@ -1,27 +1,27 @@
 import {
   buildFilesRootSnapshot,
-  createMemoryFilesSnapshotStore,
+  createMemoryFilesSnapshotCache,
   FILES_SNAPSHOT_MAX_ROOTS,
   FILES_SNAPSHOT_MAX_ROWS_PER_ROOT,
   parseFilesRootSnapshot,
   pruneFilesSnapshotsLru,
   type FilesRootSnapshot,
-  type FilesSnapshotStore,
+  type FilesSnapshotCache,
 } from "@sigo/files/client";
 
-// Direct browser IndexedDB implementation of `FilesSnapshotStore` (ADR-0039, ADR-0012, SIGO-426):
+// Direct browser IndexedDB implementation of `FilesSnapshotCache` (ADR-0039, ADR-0012, SIGO-426):
 // stores ONLY directory structure, Git change marks/summary, expansion state, root metadata, and timestamps
-// in database `sigo-files-snapshots` v1 (object store `snapshots`). NEVER stores file contents.
+// in database `sigo-files-snapshots` v2 (object store `snapshots`). NEVER stores file contents.
 // Enforces 20-root LRU retention and at most 20,000 rows per root, and clears immediately on sign-out or revocation.
 
 export const FILES_SNAPSHOT_IDB_NAME = "sigo-files-snapshots";
-export const FILES_SNAPSHOT_IDB_VERSION = 1;
+export const FILES_SNAPSHOT_IDB_VERSION = 2;
 export const FILES_SNAPSHOT_IDB_STORE = "snapshots";
 
 const ENVIRONMENT_INDEX = "byEnvironment";
 const ACCESSED_AT_INDEX = "byAccessedAt";
 
-export interface IndexedDbFilesSnapshotStoreOptions {
+export interface IndexedDbFilesSnapshotCacheOptions {
   readonly dbName?: string | undefined;
   readonly maxRoots?: number | undefined;
   readonly maxRowsPerRoot?: number | undefined;
@@ -36,15 +36,27 @@ function keyQuery(value: string): IDBValidKey | IDBKeyRange {
 function openSnapshotDatabase(idb: IDBFactory, dbName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = idb.open(dbName, FILES_SNAPSHOT_IDB_VERSION);
-    request.onupgradeneeded = () => {
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error("Files snapshot upgrade is blocked by another window."));
+    };
+    request.onupgradeneeded = (event) => {
       const db = request.result;
+      // Version 1 has no Service owner. Discard records whose provenance cannot be verified.
+      if (event.oldVersion === 1) db.deleteObjectStore(FILES_SNAPSHOT_IDB_STORE);
       if (!db.objectStoreNames.contains(FILES_SNAPSHOT_IDB_STORE)) {
         const store = db.createObjectStore(FILES_SNAPSHOT_IDB_STORE, { keyPath: "rootKey" });
         store.createIndex(ENVIRONMENT_INDEX, "environmentId", { unique: false });
         store.createIndex(ACCESSED_AT_INDEX, "accessedAt", { unique: false });
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      if (blocked) db.close();
+      else resolve(db);
+    };
     request.addEventListener("error", () =>
       reject(request.error ?? new Error("Failed to open Files snapshot IndexedDB.")),
     );
@@ -94,10 +106,10 @@ function extractRawKey(record: unknown): string | null {
   return typeof key === "string" && key.length > 0 ? key : null;
 }
 
-/** Create a direct-IndexedDB `FilesSnapshotStore` without any third-party wrapper library. */
-export function createIndexedDbFilesSnapshotStore(
-  options: IndexedDbFilesSnapshotStoreOptions = {},
-): FilesSnapshotStore {
+/** Create a direct-IndexedDB `FilesSnapshotCache` without any third-party wrapper library. */
+export function createIndexedDbFilesSnapshotCache(
+  options: IndexedDbFilesSnapshotCacheOptions = {},
+): FilesSnapshotCache {
   const dbName = options.dbName ?? FILES_SNAPSHOT_IDB_NAME;
   const maxRoots = options.maxRoots ?? FILES_SNAPSHOT_MAX_ROOTS;
   const maxRows = options.maxRowsPerRoot ?? FILES_SNAPSHOT_MAX_ROWS_PER_ROOT;
@@ -105,7 +117,7 @@ export function createIndexedDbFilesSnapshotStore(
   const idb = options.idb ?? (typeof indexedDB !== "undefined" ? indexedDB : undefined);
 
   if (!idb) {
-    return createMemoryFilesSnapshotStore({ maxRoots, maxRowsPerRoot: maxRows, now });
+    return createMemoryFilesSnapshotCache({ maxRoots, maxRowsPerRoot: maxRows, now });
   }
   const factory: IDBFactory = idb;
 
@@ -266,20 +278,20 @@ export function createIndexedDbFilesSnapshotStore(
   };
 }
 
-let sharedStore: FilesSnapshotStore | undefined;
-let overrideStore: FilesSnapshotStore | undefined;
+let sharedCache: FilesSnapshotCache | undefined;
+let overrideCache: FilesSnapshotCache | undefined;
 const clearListeners = new Set<(environmentId: string | null) => void>();
 
-/** Shared browser/Desktop `FilesSnapshotStore` backed by IndexedDB `sigo-files-snapshots` v1. */
-export function getBrowserFilesSnapshotStore(): FilesSnapshotStore {
-  if (overrideStore) return overrideStore;
-  sharedStore ??= createIndexedDbFilesSnapshotStore();
-  return sharedStore;
+/** Shared browser/Desktop `FilesSnapshotCache` backed by IndexedDB `sigo-files-snapshots` v2. */
+export function getBrowserFilesSnapshotCache(): FilesSnapshotCache {
+  if (overrideCache) return overrideCache;
+  sharedCache ??= createIndexedDbFilesSnapshotCache();
+  return sharedCache;
 }
 
-/** Override the shared browser snapshot store in unit tests; pass `undefined` to restore default. */
-export function setBrowserFilesSnapshotStoreForTests(store: FilesSnapshotStore | undefined): void {
-  overrideStore = store;
+/** Override the shared browser snapshot cache in unit tests; pass `undefined` to restore default. */
+export function setBrowserFilesSnapshotCacheForTests(cache: FilesSnapshotCache | undefined): void {
+  overrideCache = cache;
 }
 
 /** Subscribe to snapshot clear notifications (`null` means all environments cleared, string means one environmentId). */
@@ -302,7 +314,7 @@ function notifySnapshotsCleared(environmentId: string | null): void {
 export async function clearAllFilesSnapshots(): Promise<void> {
   notifySnapshotsCleared(null);
   try {
-    await getBrowserFilesSnapshotStore().clearAll();
+    await getBrowserFilesSnapshotCache().clearAll();
   } catch {
     // Non-fatal: private browsing or blocked IndexedDB should never block sign-out.
   }
@@ -312,7 +324,7 @@ export async function clearAllFilesSnapshots(): Promise<void> {
 export async function clearEnvironmentFilesSnapshots(environmentId: string): Promise<void> {
   notifySnapshotsCleared(environmentId);
   try {
-    await getBrowserFilesSnapshotStore().clearEnvironment(environmentId);
+    await getBrowserFilesSnapshotCache().clearEnvironment(environmentId);
   } catch {
     // Non-fatal: private browsing or blocked IndexedDB should never block logout or revocation handling.
   }

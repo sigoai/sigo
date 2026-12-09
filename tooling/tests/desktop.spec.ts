@@ -410,13 +410,13 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
     await tabs.getByRole("tab", { name: "Main" }).press("Enter");
     await expect(outputs).toHaveCount(1);
 
-    // G2 tab bar: Space breadcrumb stays hidden while sidebar is expanded; Tabs have status dots (probe terminal has no agent report, so Idle).
+    // The Project breadcrumb stays hidden with the sidebar expanded. Idle tabs omit the status badge.
     await expect(tabBar.locator('[data-slot="space-breadcrumb"]')).toHaveCount(0);
     await expect(tabs).toBeVisible();
     await expect(tabs.getByRole("tab", { name: "Main" })).toHaveAttribute("data-status", "idle");
     await expect(
       tabs.getByRole("tab", { name: "Main" }).locator('[data-slot="status-dot"]'),
-    ).toHaveAttribute("data-tone", "idle");
+    ).toHaveCount(0);
     // Sidebar `+` opens the New terminal dialog defaulting to New tab; cancelling creates nothing.
     await page.getByRole("button", { name: "New terminal" }).click();
     await expect(creating.getByRole("radio", { name: "New tab" })).toHaveAttribute(
@@ -635,8 +635,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
       .getByRole("link", { name: "desktop-probe", exact: true })
       .click();
     const reopenedGrid = page
-      .locator('[data-slot="pane-card"]:visible')
-      .filter({ has: page.getByRole("region", { name: "desktop-probe terminal" }) })
+      .getByRole("region", { name: "desktop-probe terminal", exact: true })
       .locator('[data-slot="pane-grid"]');
     await expect(reopenedGrid).toBeVisible();
     // Reconnect to the same program without extra input. The Pane shows the core grid.

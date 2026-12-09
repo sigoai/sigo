@@ -1,5 +1,6 @@
 import { AccountApi } from "@sigo/accounts/client";
 
+import { clearMobileService } from "../security/access-scopes.ts";
 import { readBearer } from "./account-client.ts";
 
 export { AccountSessionExpired, GrantRefused, type ServiceProbe } from "@sigo/accounts/client";
@@ -9,5 +10,15 @@ export { AccountSessionExpired, GrantRefused, type ServiceProbe } from "@sigo/ac
 
 /** Account API for a Service; throws AccountSessionExpired when the session is missing or returns 401. */
 export function accountApi(service: URL): AccountApi {
-  return new AccountApi(service, { bearer: () => readBearer(service) });
+  return new AccountApi(service, {
+    bearer: () => readBearer(service),
+    onSessionExpired(bearer) {
+      void readBearer(service)
+        .then((current) => {
+          if (current === bearer) return clearMobileService(service.origin);
+          return undefined;
+        })
+        .catch(() => undefined);
+    },
+  });
 }

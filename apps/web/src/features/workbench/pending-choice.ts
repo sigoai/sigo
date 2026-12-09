@@ -1,5 +1,5 @@
+import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useSyncExternalStore } from "react";
 
 import {
   useWindowScene,
@@ -38,7 +38,7 @@ export function pendingChoice(
  */
 function usePendingSelector<T>(select: (pending: PendingChoice | undefined) => T): T {
   const scene = useWindowScene();
-  return useSyncExternalStore(scene.subscribe, () => select(pendingChoice(scene.snapshot())));
+  return useStore(scene.store, (state) => select(pendingChoice(state.scene)));
 }
 
 /** Pending workspace: prefers the resolved target; undefined while an Inbox entry has not resolved its pane. */
