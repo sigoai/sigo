@@ -13,7 +13,7 @@ date: 2026-12-09
 
 ## Decision
 
-- **Growth**: one line stays a capsule. Several lines or any attachment turn it into a `radius-bubble` box with the send button pinned to the bottom right, so the shape matches the user bubble the message becomes.
+- **Growth**: one line stays a capsule. Several lines or any attachment turn it into a `radius-bubble` box with the send button pinned to the bottom right, so the shape matches the user bubble the message becomes. (Corners superseded by [0097](./0097-chat-composer-card-corners.md): `radius-card` at every height.)
 - **`@` file picker**:
   - Typing `@` opens a picker above the caret on `surface-popover`: file icon, name with the typed part emphasised, folder on the right, the first row selected.
   - `↑↓` move, `⏎` inserts the file as an inline chip, `esc` closes the picker and keeps the text.

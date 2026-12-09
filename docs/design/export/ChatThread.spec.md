@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:cbb64dab9359338f`
+- Source hash: `sha256:7ebd874cf1cbd891`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620
@@ -28,8 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| requestMode=options / terminal, status=open, activity=none | desktop | implemented | 0 |
-| requestMode=options / terminal, status=open, activity=none | web | implemented | 0 |
+| requestMode=options / terminal, status=open, activity=none | desktop | implemented | 1 |
+| requestMode=options / terminal, status=open, activity=none | web | implemented | 1 |
 | status=loading / notStarted / unavailable / error | desktop | not-started | 0 |
 | loadingOlder=true / false, jumpToLatest=true / false | desktop | not-started | 0 |
 | status=loading / notStarted / unavailable / error | web | not-started | 0 |
@@ -72,7 +72,7 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-done`, `--surface-card`, `--surface-float`
+`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-done`, `--surface-card`, `--surface-float`
 
 ## Structure
 
@@ -100,7 +100,6 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - “{{t.label}}”
       - “{{t.summary}}”
-      - if `{{t.ok}}`
   - p “All four sub-tickets are done:”
   - ul
     - each `{{tickets}}` as `k`
@@ -148,9 +147,10 @@ Only semantic elements, control flow (if / each) and component references are ke
   - label
     - “Message claude”
     - textarea placeholder=“Message claude; sending takes control”
-  - button aria-label=“Send” type=“button”
+  - button aria-label=“Add image or file” type=“button”
     - svg
-  - “⏎ Send · ⇧⏎ New line · Input goes to the same terminal”
+  - button aria-label=“Send” type=“button” title=“Send (⏎) · New line (⇧⏎)”
+    - svg
 
 ## Copy
 
@@ -174,8 +174,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “1 m 02 s · 3.2k tokens”
 - “Message claude”
 - “Message claude; sending takes control”
+- “Add image or file”
 - “Send”
-- “⏎ Send · ⇧⏎ New line · Input goes to the same terminal”
+- “Send (⏎) · New line (⇧⏎)”
 
 ### Script (default data and state-switched copy)
 
