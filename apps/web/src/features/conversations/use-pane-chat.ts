@@ -1,5 +1,5 @@
 import type { ConversationState } from "@sigo/conversations/client";
-import { CLAUDE_CODE_APP } from "@sigo/conversations/contract";
+import { CLAUDE_CODE_APP, type ConversationSendFailure } from "@sigo/conversations/contract";
 import { useConversation } from "@sigo/conversations/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
@@ -20,6 +20,8 @@ export interface PaneChat {
   readonly conversation: ConversationState;
   /** Opens the conversation again after an error. */
   readonly retry: () => void;
+  /** Types a message into the terminal (paste plus Enter) while its Chat shows. */
+  readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
 }
 
 /** Only Claude Code has a transcript source so far (ADR-0012); compares the raw `status.app`, not the display label. */
@@ -51,5 +53,6 @@ export function usePaneChat(
     setView,
     conversation,
     retry: () => conversations?.retry(reference),
+    send: (text) => conversations?.send(reference, text) ?? Promise.resolve("not_open"),
   };
 }

@@ -33,12 +33,19 @@ if 'no-pid-file' not in sys.argv[5:]:
 def report(state):
     print('\x1b]7501;state=' + state + ':app=' + app + '\x1b\\', end='', flush=True)
 report('idle')
+typed = 0
 for line in sys.stdin:
     if line.strip() == 'b':
         report('blocked:kind=question:msg=' + base64.b64encode('Push to origin?'.encode()).decode())
     elif line.strip() not in ('a', 'x'):
-        # Any other line answers the request.
+        # Any other line answers the request, and like Claude it lands in the transcript as the user's message.
         report('idle')
+        if line.strip():
+            typed += 1
+            record = {'type': 'user', 'uuid': 'typed-' + str(typed), 'isSidechain': False,
+                      'message': {'role': 'user', 'content': line.strip()}}
+            with open(transcript, 'a') as f:
+                f.write(json.dumps(record) + '\n')
     if line.strip() == 'a':
         record = {'type': 'assistant', 'uuid': 'appended-1', 'isSidechain': False,
                   'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'appended reply'}]}}

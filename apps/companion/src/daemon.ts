@@ -480,6 +480,7 @@ async function runCompanion(
   const conversationsChannels = new ConversationsChannels({
     coreSessions,
     environmentId,
+    terminalControl,
     shuttingDown: () => shutdown.signal.aborted,
   });
   /** Most recent away state reported by Local owner (desktop); undefined when never reported (CLI host), treated as away. */

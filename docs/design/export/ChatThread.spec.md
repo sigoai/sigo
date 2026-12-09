@@ -28,12 +28,12 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| requestMode=options / terminal, status=open, activity=none | desktop | implemented | 1 |
-| requestMode=options / terminal, status=open, activity=none | web | implemented | 1 |
-| status=loading / notStarted / unavailable / error | desktop | implemented | 1 |
+| requestMode=options / terminal, status=open, activity=none | desktop | implemented | 0 |
+| requestMode=options / terminal, status=open, activity=none | web | implemented | 0 |
+| status=loading / notStarted / unavailable / error | desktop | implemented | 0 |
 | jumpToLatest=true / false | desktop | implemented | 0 |
 | loadingOlder=true / false | desktop | not-started | 0 |
-| status=loading / notStarted / unavailable / error | web | implemented | 1 |
+| status=loading / notStarted / unavailable / error | web | implemented | 0 |
 | jumpToLatest=true / false | web | implemented | 0 |
 | loadingOlder=true / false | web | not-started | 0 |
 | activity=agents / collapsed | desktop | not-started | 0 |

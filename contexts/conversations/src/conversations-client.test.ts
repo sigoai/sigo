@@ -34,7 +34,10 @@ afterEach(() => rm(home, { recursive: true, force: true }));
 /** Client wired to a real channel session through an in-memory transport. */
 type Facts = { app: string | undefined; pid: number | undefined };
 
-function connected(facts: Facts | (() => Facts | undefined) = { app: "claude-code", pid: 100 }) {
+function connected(
+  facts: Facts | (() => Facts | undefined) = { app: "claude-code", pid: 100 },
+  send?: Parameters<typeof createConversationChannelSession>[0]["send"],
+) {
   const received: unknown[] = [];
   let opens = 0;
   const client = createConversationsClient({
@@ -44,6 +47,7 @@ function connected(facts: Facts | (() => Facts | undefined) = { app: "claude-cod
         claudeHome: home,
         notStartedPollMs: 20,
         resolveTerminal: async () => (typeof facts === "function" ? facts() : facts),
+        send,
         transport: {
           send: (text) => events.message(text),
           close: () => events.close(),
@@ -217,5 +221,36 @@ describe("conversations client", () => {
     await vi.waitFor(() => expect(attempts).toBe(2));
     expect(client.getState(REF).status).toBe("loading");
     client.dispose();
+  });
+
+  it("sends a message to an open conversation and resolves with its own reply", async () => {
+    const typed: string[] = [];
+    const { client } = connected(undefined, async (_reference, text) => {
+      typed.push(text);
+      return text === "wait" ? "blocked" : "sent";
+    });
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    await expect(
+      Promise.all([client.send(REF, "first"), client.send(REF, "wait")]),
+    ).resolves.toEqual(["sent", "blocked"]);
+    expect(typed).toEqual(["first", "wait"]);
+    stop();
+  });
+
+  it("refuses to send before Chat opens, and answers unknown when the channel drops mid-send", async () => {
+    let release: () => void = () => undefined;
+    const { client } = connected(
+      undefined,
+      () => new Promise((resolve) => (release = () => resolve("sent"))),
+    );
+    await expect(client.send(REF, "early")).resolves.toBe("not_open");
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    const inFlight = client.send(REF, "hello");
+    client.dispose();
+    await expect(inFlight).resolves.toBe("unknown");
+    release();
+    stop();
   });
 });

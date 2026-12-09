@@ -3,6 +3,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import {
   decodeConversationsResponse,
   type ConversationEntry,
+  type ConversationSendFailure,
   type ConversationsEndReason,
   type ConversationsErrorCode,
   type ConversationUnavailableReason,
@@ -53,6 +54,11 @@ export interface ConversationsClient {
   getState(reference: TerminalReference): ConversationState;
   /** Opens a subscription that ended in `error` again; any other state is left alone. */
   retry(reference: TerminalReference): void;
+  /**
+   * Types `text` into the watched terminal as paste plus Enter (ADR-0012). Only while its Chat is open or waiting for
+   * a first message; a dropped channel answers `unknown`, and nothing is ever resent.
+   */
+  send(reference: TerminalReference, text: string): Promise<"sent" | ConversationSendFailure>;
   dispose(): void;
 }
 
@@ -93,6 +99,8 @@ export function createConversationsClient(
   let reconnectAttempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   const pending: Uint8Array<ArrayBuffer>[] = [];
+  let nextSeq = 1;
+  const sends = new Map<number, (outcome: "sent" | ConversationSendFailure) => void>();
 
   // Frames wait until the transport exists and has reported open; either can happen first.
   const flush = (): void => {
@@ -122,6 +130,9 @@ export function createConversationsClient(
     ready = false;
     pending.length = 0;
     closing?.close();
+    // A send in flight may or may not have reached the terminal: the user checks, nothing is replayed.
+    for (const settle of sends.values()) settle("unknown");
+    sends.clear();
     if (final || disposed) {
       clearTimeout(reconnectTimer);
       reconnectTimer = undefined;
@@ -193,6 +204,11 @@ export function createConversationsClient(
       options.onEnd?.(frame.reason);
       return disconnect(FINAL_END_REASONS.has(frame.reason) ? frame.reason : undefined);
     }
+    if (frame.op === "sent" || frame.op === "send_failed") {
+      sends.get(frame.seq)?.(frame.op === "sent" ? "sent" : frame.reason);
+      sends.delete(frame.seq);
+      return;
+    }
     const subscription = bySubscriptionId(frame.id);
     if (!subscription) return;
     if (frame.op === "opened") {
@@ -258,6 +274,18 @@ export function createConversationsClient(
       // The server forgets a subscription once it reports an error, so the same id opens cleanly.
       setState(subscription, { status: "loading" });
       sendOpen(subscription);
+    },
+    send(reference, text) {
+      const subscription = subscriptions.get(conversationKey(reference));
+      const status = subscription?.state.status;
+      if (!subscription || (status !== "open" && status !== "notStarted"))
+        return Promise.resolve("not_open");
+      const seq = nextSeq++;
+      const outcome = new Promise<"sent" | ConversationSendFailure>((resolve) =>
+        sends.set(seq, resolve),
+      );
+      sendFrame({ id: subscription.id, op: "send", seq, text });
+      return outcome;
     },
     dispose: () => {
       disposed = true;

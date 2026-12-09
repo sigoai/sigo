@@ -563,6 +563,7 @@ const WorkspacePane = memo(function WorkspacePane({
             <PaneChatBody
               state={chat.conversation}
               request={chatRequest}
+              send={chat.send}
               onTerminal={() => chat.setView("terminal")}
               onRetry={chat.retry}
             />

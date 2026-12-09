@@ -17,6 +17,7 @@ import {
 import type { CoreSessions } from "@sigo/environment/server";
 import type { StreamTunnelRoute } from "@sigo/relay/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
+import type { TerminalControl } from "@sigo/terminals/server";
 import { z } from "zod";
 
 import {
@@ -29,6 +30,7 @@ import type { WorkbenchAccess } from "./workbench.ts";
 
 // Chat channel inside Companion (ADR-0012, SIGO-490): same stream-channel upgrade, Access authorization
 // (observe purpose, so viewing Chat needs what viewing the terminal needs), and Relay tunnel as Files.
+// Sending a message needs what typing into the terminal needs (ADR-0008: permission equals takeover).
 
 const terminalFactsSchema = z.object({
   foreground: z.object({ pid: z.number().int().positive().nullish() }).nullish(),
@@ -47,6 +49,8 @@ export const CONVERSATIONS_STREAM_ROUTE: StreamTunnelRoute = {
 export interface ConversationsChannelsOptions {
   readonly coreSessions: CoreSessions;
   readonly environmentId: string;
+  /** Types Chat messages into terminals; omitted (tests), every send is refused. */
+  readonly terminalControl?: Pick<TerminalControl, "send"> | undefined;
   readonly shuttingDown?: () => boolean;
   /** Overrides `~/.claude` (tests). */
   readonly claudeHome?: string | undefined;
@@ -96,6 +100,12 @@ export class ConversationsChannels {
       transport,
       claudeHome: this.#options.claudeHome ?? join(homedir(), ".claude"),
       resolveTerminal: (reference, signal) => this.#resolveTerminal(reference, signal),
+      send: async (reference, text, signal) => {
+        const control = this.#options.terminalControl;
+        if (!control || !access.mayControl()) return "forbidden";
+        if (reference.environmentId !== this.#options.environmentId) return "unavailable";
+        return control.send(reference, access.holder(), text, signal);
+      },
     });
     this.#sessions.add(session);
     cleanup = access.watch(lifetime);

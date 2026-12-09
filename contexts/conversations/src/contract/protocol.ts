@@ -20,6 +20,23 @@ export const CONVERSATIONS_MAX_SUBSCRIPTIONS: number = 8;
 
 const requestIdSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
+/** Longest message the composer sends in one paste. */
+export const MAX_CONVERSATION_MESSAGE_CHARS: number = 32_000;
+
+/**
+ * A message typed into the agent's terminal as one paste plus Enter (ADR-0012). Newlines and tabs are text; every other
+ * control character (C0, DEL, C1, line separators, bidi controls) is refused so a message cannot smuggle keystrokes.
+ */
+export const conversationMessageTextSchema: z.ZodString = z
+  .string()
+  .min(1)
+  .max(MAX_CONVERSATION_MESSAGE_CHARS)
+  .regex(
+    // oxlint-disable-next-line no-control-regex -- Intentionally reject control characters other than tab and newline
+    /^[^\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]+$/,
+  )
+  .refine((text) => text.trim().length > 0);
+
 export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{
@@ -28,11 +45,24 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
       reference: typeof terminalReferenceSchema;
     }>,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"close"> }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"send">;
+      seq: z.ZodNumber;
+      text: z.ZodString;
+    }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({ id: requestIdSchema, op: z.literal("open"), reference: terminalReferenceSchema }),
   /** Stops the subscription that `id` opened. */
   z.object({ id: requestIdSchema, op: z.literal("close") }),
+  /** Types `text` into the terminal of the subscription `id` (open, or waiting for its first message); `seq` pairs the reply. */
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("send"),
+    seq: requestIdSchema,
+    text: conversationMessageTextSchema,
+  }),
 ]);
 export type ConversationsRequest = z.infer<typeof conversationsRequestSchema>;
 
@@ -43,6 +73,19 @@ export const conversationsErrorCodeSchema: z.ZodEnum<{
   internal_error: "internal_error";
 }> = z.enum(["invalid_request", "terminal_not_found", "limit_exceeded", "internal_error"]);
 export type ConversationsErrorCode = z.infer<typeof conversationsErrorCodeSchema>;
+
+/**
+ * Why a message was not typed: the agent waits on a request (answer it first), this caller may not control terminals,
+ * the terminal cannot take input, the subscription is not open, or the outcome is unknown (check the terminal; never resent).
+ */
+export const conversationSendFailureSchema: z.ZodEnum<{
+  blocked: "blocked";
+  forbidden: "forbidden";
+  unavailable: "unavailable";
+  not_open: "not_open";
+  unknown: "unknown";
+}> = z.enum(["blocked", "forbidden", "unavailable", "not_open", "unknown"]);
+export type ConversationSendFailure = z.infer<typeof conversationSendFailureSchema>;
 
 export const conversationsEndReasonSchema: z.ZodEnum<{
   protocol_error: "protocol_error";
@@ -82,6 +125,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       op: z.ZodLiteral<"end">;
       reason: typeof conversationsEndReasonSchema;
     }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"sent">; seq: z.ZodNumber }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"send_failed">;
+      seq: z.ZodNumber;
+      reason: typeof conversationSendFailureSchema;
+    }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({
@@ -104,6 +154,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
   }),
   z.object({ id: requestIdSchema, op: z.literal("error"), code: conversationsErrorCodeSchema }),
   z.object({ id: z.literal(0), op: z.literal("end"), reason: conversationsEndReasonSchema }),
+  z.object({ id: requestIdSchema, op: z.literal("sent"), seq: requestIdSchema }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("send_failed"),
+    seq: requestIdSchema,
+    reason: conversationSendFailureSchema,
+  }),
 ]);
 export type ConversationsResponse = z.infer<typeof conversationsResponseSchema>;
 

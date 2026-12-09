@@ -7,6 +7,7 @@ import {
   CONVERSATIONS_MAX_SUBSCRIPTIONS,
   CONVERSATIONS_OPEN_LATEST_COUNT,
   decodeConversationsRequest,
+  type ConversationSendFailure,
   type ConversationsEndReason,
   type ConversationsResponse,
   type ConversationUnavailableReason,
@@ -45,6 +46,14 @@ export interface ConversationChannelSessionOptions {
     reference: TerminalReference,
     signal: AbortSignal,
   ) => Promise<ConversationTerminalFacts | undefined>;
+  /** Types a message into the terminal as paste plus Enter; omitted, every send is refused as `forbidden`. */
+  readonly send?:
+    | ((
+        reference: TerminalReference,
+        text: string,
+        signal: AbortSignal,
+      ) => Promise<"sent" | ConversationSendFailure>)
+    | undefined;
 }
 
 export interface ConversationChannelSession {
@@ -62,6 +71,8 @@ export function createConversationChannelSession(
   const lifetime = new AbortController();
   const tails = new Map<number, TranscriptTail>();
   const opening = new Set<number>();
+  /** Terminal of each live subscription (opening or open), so a send reaches only a terminal whose Chat is shown. */
+  const references = new Map<number, TerminalReference>();
   let closed = false;
 
   const send = (frame: ConversationsResponse): void => {
@@ -70,6 +81,7 @@ export function createConversationChannelSession(
   const stopTail = (id: number): void => {
     tails.get(id)?.stop();
     tails.delete(id);
+    references.delete(id);
   };
 
   async function open(id: number, reference: TerminalReference): Promise<void> {
@@ -78,6 +90,7 @@ export function createConversationChannelSession(
     } finally {
       // Whatever the outcome, `opening` only tracks opens in flight; open conversations live in `tails`.
       opening.delete(id);
+      if (!tails.has(id)) references.delete(id);
     }
   }
 
@@ -127,6 +140,20 @@ export function createConversationChannelSession(
     });
   }
 
+  async function sendMessage(id: number, seq: number, text: string): Promise<void> {
+    const reference = references.get(id);
+    if (!reference) return send({ id, op: "send_failed", seq, reason: "not_open" });
+    if (!options.send) return send({ id, op: "send_failed", seq, reason: "forbidden" });
+    const outcome = await options
+      .send(reference, text, lifetime.signal)
+      .catch(() => "unknown" as const);
+    send(
+      outcome === "sent"
+        ? { id, op: "sent", seq }
+        : { id, op: "send_failed", seq, reason: outcome },
+    );
+  }
+
   function end(reason: ConversationsEndReason): void {
     if (closed) return;
     send({ id: 0, op: "end", reason });
@@ -139,6 +166,7 @@ export function createConversationChannelSession(
     lifetime.abort();
     for (const id of tails.keys()) stopTail(id);
     opening.clear();
+    references.clear();
   }
 
   return {
@@ -150,6 +178,7 @@ export function createConversationChannelSession(
         opening.delete(request.id);
         return stopTail(request.id);
       }
+      if (request.op === "send") return void sendMessage(request.id, request.seq, request.text);
       if (
         opening.has(request.id) ||
         tails.has(request.id) ||
@@ -158,6 +187,7 @@ export function createConversationChannelSession(
         return send({ id: request.id, op: "error", code: "limit_exceeded" });
       }
       opening.add(request.id);
+      references.set(request.id, request.reference);
       void open(request.id, request.reference).catch(() => {
         send({ id: request.id, op: "error", code: "internal_error" });
       });

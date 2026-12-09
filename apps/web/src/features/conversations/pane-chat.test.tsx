@@ -1,5 +1,6 @@
 import type { ConversationState } from "@sigo/conversations/client";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ConversationSendFailure } from "@sigo/conversations/contract";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
 import { PaneChatBody } from "./pane-chat.tsx";
@@ -8,21 +9,29 @@ vi.mock("../desktop/use-desktop-bridge.ts", () => ({
   useDesktopBridge: () => undefined,
 }));
 
-function renderBody(state: ConversationState, onTerminal = vi.fn(), onRetry = vi.fn()) {
+function renderBody(
+  state: ConversationState,
+  onTerminal = vi.fn(),
+  onRetry = vi.fn(),
+  send: (text: string) => Promise<"sent" | ConversationSendFailure> = vi.fn(
+    async () => "sent" as const,
+  ),
+) {
   render(
     <PaneChatBody
       state={state}
       request={{ request: undefined, onKey: vi.fn() }}
+      send={send}
       onTerminal={onTerminal}
       onRetry={onRetry}
     />,
   );
-  return { onTerminal, onRetry };
+  return { onTerminal, onRetry, send };
 }
 
 describe("PaneChatBody", () => {
-  test("shows the conversation entries read-only, without a composer", () => {
-    renderBody({
+  test("shows the conversation entries with a composer that types into the terminal", async () => {
+    const { send } = renderBody({
       status: "open",
       conversationId: "c1",
       entries: [
@@ -32,7 +41,24 @@ describe("PaneChatBody", () => {
     });
     expect(screen.getByText("Add a retry")).toBeTruthy();
     expect(screen.getByText("Done, with backoff.")).toBeTruthy();
-    expect(screen.queryByRole("textbox")).toBeNull();
+    const box = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.change(box, { target: { value: "  ship it  " } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(send).toHaveBeenCalledWith("ship it");
+    await waitFor(() => expect(box).toHaveValue(""));
+  });
+
+  test("puts a message that did not go out back into the composer", async () => {
+    renderBody(
+      { status: "open", conversationId: "c1", entries: [] },
+      vi.fn(),
+      vi.fn(),
+      vi.fn(async () => "blocked" as const),
+    );
+    const box = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.change(box, { target: { value: "ship it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(box).toHaveValue("ship it"));
   });
 
   test("explains why Chat is unavailable and offers the terminal", () => {
@@ -58,6 +84,8 @@ describe("PaneChatBody", () => {
     renderBody({ status: "notStarted" });
     expect(screen.getByRole("status").textContent).toContain("No conversation yet");
     expect(screen.queryByRole("button", { name: "Open in terminal" })).toBeNull();
+    // The first message starts the conversation, so the composer is there before any entry.
+    expect(screen.getByRole("textbox", { name: "Message claude" })).toBeTruthy();
   });
 
   test("offers Try again after a load error, but not after the channel closed for good", () => {

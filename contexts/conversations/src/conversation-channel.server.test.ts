@@ -42,7 +42,10 @@ beforeEach(async () => {
 });
 afterEach(() => rm(home, { recursive: true, force: true }));
 
-function harness(facts: ConversationTerminalFacts | undefined) {
+function harness(
+  facts: ConversationTerminalFacts | undefined,
+  send?: Parameters<typeof createConversationChannelSession>[0]["send"],
+) {
   const sent: ConversationsResponse[] = [];
   const closed: string[] = [];
   const session = createConversationChannelSession({
@@ -50,6 +53,7 @@ function harness(facts: ConversationTerminalFacts | undefined) {
     latestCount: 2,
     notStartedPollMs: 20,
     resolveTerminal: async () => facts,
+    send,
     transport: {
       send: (text) => {
         const frame = decodeConversationsResponse(text);
@@ -209,5 +213,95 @@ describe("conversation channel", () => {
     await vi.waitFor(() => expect(h.sent).toHaveLength(11));
     expect(h.sent[10]).toMatchObject({ id: 11, op: "opened" });
     h.session.close();
+  });
+
+  describe("sending", () => {
+    const message = (id: number, seq: number, text: string) =>
+      JSON.stringify({ id, op: "send", seq, text });
+
+    it("types into the terminal of an open subscription and answers by seq", async () => {
+      await writeFile(transcript, user("u1", "one"));
+      const send = vi.fn(async () => "sent" as const);
+      const h = harness(claude, send);
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      h.session.receive(message(1, 7, "add a retry\nwith backoff"));
+      await vi.waitFor(() => expect(h.sent).toContainEqual({ id: 1, op: "sent", seq: 7 }));
+      expect(send).toHaveBeenCalledWith(REF, "add a retry\nwith backoff", expect.any(AbortSignal));
+      h.session.close();
+    });
+
+    it("sends the first message while the agent has no conversation yet", async () => {
+      const send = vi.fn(async () => "sent" as const);
+      const h = harness(claude, send);
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toEqual([{ id: 1, op: "not_started" }]));
+      h.session.receive(message(1, 1, "hello"));
+      await vi.waitFor(() => expect(h.sent).toContainEqual({ id: 1, op: "sent", seq: 1 }));
+      h.session.close();
+    });
+
+    it("refuses a subscription that is not open, and passes failures through", async () => {
+      const send = vi.fn(async () => "blocked" as const);
+      const h = harness({ app: undefined, pid: undefined }, send);
+      h.session.receive(message(3, 1, "hi"));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 3, op: "send_failed", seq: 1, reason: "not_open" }),
+      );
+      // A plain shell ends its subscription as unavailable, so it can never receive a message.
+      h.open(4);
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual(expect.objectContaining({ id: 4, op: "unavailable" })),
+      );
+      h.session.receive(message(4, 2, "hi"));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 4, op: "send_failed", seq: 2, reason: "not_open" }),
+      );
+      expect(send).not.toHaveBeenCalled();
+      h.session.close();
+    });
+
+    it("reports a blocked agent, no sender as forbidden, and a throwing sender as unknown", async () => {
+      await writeFile(transcript, user("u1", "one"));
+      const blocked = harness(claude, async () => "blocked");
+      blocked.open();
+      await vi.waitFor(() => expect(blocked.sent).toHaveLength(1));
+      blocked.session.receive(message(1, 1, "hi"));
+      await vi.waitFor(() =>
+        expect(blocked.sent).toContainEqual({
+          id: 1,
+          op: "send_failed",
+          seq: 1,
+          reason: "blocked",
+        }),
+      );
+      blocked.session.close();
+
+      const none = harness(claude);
+      none.open();
+      await vi.waitFor(() => expect(none.sent).toHaveLength(1));
+      none.session.receive(message(1, 1, "hi"));
+      await vi.waitFor(() =>
+        expect(none.sent).toContainEqual({ id: 1, op: "send_failed", seq: 1, reason: "forbidden" }),
+      );
+      none.session.close();
+
+      const broken = harness(claude, async () => {
+        throw new Error("boom");
+      });
+      broken.open();
+      await vi.waitFor(() => expect(broken.sent).toHaveLength(1));
+      broken.session.receive(message(1, 1, "hi"));
+      await vi.waitFor(() =>
+        expect(broken.sent).toContainEqual({ id: 1, op: "send_failed", seq: 1, reason: "unknown" }),
+      );
+      broken.session.close();
+    });
+
+    it("treats a message carrying control characters as a protocol error", () => {
+      const h = harness(claude, async () => "sent");
+      h.session.receive(message(1, 1, "rm -rf /\u001b[A"));
+      expect(h.closed).toEqual(["protocol_error"]);
+    });
   });
 });

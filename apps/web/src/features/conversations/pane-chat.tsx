@@ -1,7 +1,10 @@
 import type { ConversationState } from "@sigo/conversations/client";
-import type { ConversationUnavailableReason } from "@sigo/conversations/contract";
+import type {
+  ConversationSendFailure,
+  ConversationUnavailableReason,
+} from "@sigo/conversations/contract";
 
-import { ChatThread, type ChatThreadProps } from "../../ui/index.ts";
+import { ChatThread, toast, type ChatThreadProps } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyFileText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
@@ -21,6 +24,25 @@ const UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
 
 export function chatUnavailableCopy(reason: ConversationUnavailableReason): string {
   return UNAVAILABLE_COPY[reason];
+}
+
+const SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
+  blocked: "The agent is waiting on a request. Answer it first.",
+  forbidden: "This device can view this terminal but not type into it.",
+  unavailable: "This terminal can no longer take input.",
+  not_open: "Chat is not connected yet. Try again in a moment.",
+  unknown: "Could not confirm the message reached the terminal. Check it before sending again.",
+};
+
+/** Sends a composer message; anything but `sent` is explained, and the text goes back into the composer. */
+async function sendMessage(
+  send: (text: string) => Promise<"sent" | ConversationSendFailure>,
+  text: string,
+): Promise<boolean> {
+  const outcome = await send(text);
+  if (outcome === "sent") return true;
+  toast.error(SEND_FAILURE_COPY[outcome]);
+  return false;
 }
 
 /** The thread's status and its message for a conversation state (decision 0091). */
@@ -53,11 +75,13 @@ function threadStatus(
 export function PaneChatBody({
   state,
   request,
+  send,
   onTerminal,
   onRetry,
 }: {
   readonly state: ConversationState;
   readonly request: ChatRequestState;
+  readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
 }) {
@@ -77,6 +101,7 @@ export function PaneChatBody({
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
       request={request.request}
+      onSend={(text) => sendMessage(send, text)}
       onKey={request.onKey}
       onTerminal={onTerminal}
     />

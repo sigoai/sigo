@@ -190,6 +190,32 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("button", { name: /new message/ })).toBeNull();
   });
 
+  test("sending brings a scrolled-up list back to the latest", () => {
+    const first: ChatEntry[] = [{ kind: "user", id: "u1", text: "one" }];
+    const onSend = vi.fn();
+    const { rerender } = render(
+      <ChatThread entries={first} onSend={onSend} onKey={vi.fn()} onTerminal={vi.fn()} />,
+    );
+    const list = document.querySelector<HTMLElement>('[data-slot="chat-thread-list"]')!;
+    Object.defineProperty(list, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 300 });
+    list.scrollTop = 200;
+    fireEvent.scroll(list);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "ship it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSend).toHaveBeenCalledWith("ship it");
+    expect(list.scrollTop).toBe(1000);
+    rerender(
+      <ChatThread
+        entries={[...first, { kind: "user", id: "u2", text: "ship it" }]}
+        onSend={onSend}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /new message/ })).toBeNull();
+  });
+
   test("hides the request card and composer while the conversation cannot be shown", () => {
     render(
       <ChatThread

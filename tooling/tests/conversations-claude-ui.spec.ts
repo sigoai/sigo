@@ -17,7 +17,8 @@ import { layoutRpc } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 // Chat view in the workbench (SIGO-490): a Claude terminal's pane switches to Chat and shows the
-// transcript read-only, streaming new entries; plain terminals and other agents keep Chat disabled with a reason.
+// transcript, streaming new entries, and its composer types into the same terminal; plain terminals and other agents
+// keep Chat disabled with a reason.
 // Switching to Chat and back never resizes or re-claims the terminal (ADR-0012).
 // A blocked request shows as a card answered through Quick reply; answered elsewhere, it settles first (decision 0092).
 // Assistant text renders as chat-sized Markdown and a compaction summary as a collapsed boundary (decision 0089).
@@ -305,10 +306,12 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     );
     await expect(chatLayer.getByText("Lines 12\u201312 of 40")).toBeVisible();
     await chatLayer.screenshot({ path: test.info().outputPath("chat-tool-rows.png") });
-    // Read-only: no composer in the Chat layer (the inert terminal underneath keeps its own input).
-    await expect(
-      claudePane.locator('[data-slot="pane-card-chat"]').getByRole("textbox"),
-    ).toHaveCount(0);
+    // The composer types into the same terminal (paste plus Enter); the agent's transcript then shows the message (ADR-0012).
+    const composer = chatLayer.getByRole("textbox", { name: "Message claude" });
+    await composer.fill("hello from chat");
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("");
+    await expect(chatLayer.getByText("hello from chat")).toBeVisible({ timeout: 10_000 });
 
     // Scrolled up, an appended entry does not pull the list down; a capsule counts it (decision 0091).
     const list = chatLayer.locator('[data-slot="chat-thread-list"]');
@@ -348,6 +351,14 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(card).toContainText("Push to origin?", { timeout: 15_000 });
     // The card carries the wait, so the pane's reply bar steps aside.
     await expect(claudePane.locator('[data-slot="pane-attention"]')).toHaveCount(0);
+    // A message cannot slip into the waiting prompt: core refuses it, and the text stays in the composer.
+    await composer.fill("too early");
+    await composer.press("Enter");
+    await expect(
+      page.getByText("The agent is waiting on a request. Answer it first."),
+    ).toBeVisible();
+    await expect(composer).toHaveValue("too early");
+    await composer.fill("");
     await card.getByRole("button", { name: "Send Enter" }).click();
     await expect(card).toHaveCount(0, { timeout: 15_000 });
     // Answered here: the card just leaves, with no settled card.

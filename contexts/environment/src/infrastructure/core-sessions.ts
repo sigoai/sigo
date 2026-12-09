@@ -147,10 +147,13 @@ export interface CoreSession {
     grid: CoreGrid,
     signal: AbortSignal,
   ): ReturnType<typeof openActiveCore>;
-  /** Send named keys or pasted text + Enter without a viewer; throws `CoreInputUnavailable` if the terminal cannot accept input. */
+  /**
+   * Send named keys or pasted text + Enter without a viewer; throws `CoreInputUnavailable` if the terminal cannot accept input.
+   * `unlessBlocked` text is refused by core (`CoreRpcError` kind `blocked`) while the agent waits on a request.
+   */
   input(
     address: string,
-    input: { keys: readonly string[] } | { text: string },
+    input: { keys: readonly string[] } | { text: string; unlessBlocked?: boolean },
     signal: AbortSignal,
   ): Promise<void>;
 }

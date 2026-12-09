@@ -48,7 +48,8 @@ interface ChatThreadProps {
   /** Request card when the terminal is blocked, pinned above the composer; `requestMode` is determined by whether `options` are present. */
   request?: ChatRequest | undefined;
   /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). Omit for a read-only thread: no composer is shown. */
-  onSend?: ((text: string) => void) | undefined;
+  /** Sends a composer message; resolving `false` (not sent) puts the text back unless something new was typed. */
+  onSend?: ((text: string) => void | Promise<boolean>) | undefined;
   /** Renders `markdown` entries and compaction summaries; this library stays below the Markdown stack. */
   renderMarkdown?: ((text: string) => React.ReactNode) | undefined;
   /** Colours the lines of a file excerpt in an expanded tool row; they are drawn plain without it. */
@@ -80,6 +81,8 @@ function ChatThread({
   bare = false,
   className,
 }: ChatThreadProps) {
+  // Counts the user's own sends: each one brings the list back to the latest (decision 0091 only bars moving on its own).
+  const [sends, setSends] = useState(0);
   return (
     <div
       data-slot="chat-thread"
@@ -92,6 +95,7 @@ function ChatThread({
       {status === "open" ? (
         <ChatMessageList
           entries={entries}
+          sends={sends}
           renderMarkdown={renderMarkdown}
           renderToolLines={renderToolLines}
         />
@@ -116,7 +120,14 @@ function ChatThread({
               </m.div>
             )}
           </AnimatePresence>
-          {onSend && <ChatComposer onSend={onSend} />}
+          {onSend && (
+            <ChatComposer
+              onSend={(text) => {
+                setSends((count) => count + 1);
+                return onSend(text);
+              }}
+            />
+          )}
         </>
       )}
     </div>
@@ -134,10 +145,16 @@ type EntryRenderers = Pick<ChatThreadProps, "renderMarkdown" | "renderToolLines"
 
 function ChatMessageList({
   entries,
+  sends = 0,
   ...renderers
-}: { entries: readonly ChatEntry[] } & EntryRenderers) {
+}: { entries: readonly ChatEntry[]; sends?: number } & EntryRenderers) {
   const listRef = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
+  const [followedSends, setFollowedSends] = useState(sends);
+  if (sends !== followedSends) {
+    setFollowedSends(sends);
+    setFollowing(true);
+  }
   // The last entry the user had seen when they scrolled up; counting from it ignores pages loaded above.
   const [seenId, setSeenId] = useState<string | undefined>();
   const lastId = entries.at(-1)?.id;
@@ -327,13 +344,17 @@ function CompactionBoundary({
 }
 
 /** Composer (decision 0032): Enter sends, Shift+Enter inserts a newline; Enter during IME composition only commits candidates without sending. */
-function ChatComposer({ onSend }: { onSend: (text: string) => void }) {
+function ChatComposer({ onSend }: { onSend: NonNullable<ChatThreadProps["onSend"]> }) {
   const [draft, setDraft] = useState("");
   function send() {
     const text = draft.trim();
     if (!text) return;
-    onSend(text);
+    const sending = onSend(text);
     setDraft("");
+    // A message that did not go out is not lost: it comes back for the user to send again or edit.
+    void sending?.then((sent) => {
+      if (!sent) setDraft((current) => current || text);
+    });
   }
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
