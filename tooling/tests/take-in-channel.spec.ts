@@ -138,6 +138,20 @@ test("接管随数据通道：后台挂着不抢，切过去当帧画出、立�
         return grid !== initial.join() && grid === (await paneGrid(other))?.join();
       })
       .toBe(true);
+    // The first take can land at a provisional pane grid that the other device's next relayout corrects by one column; sample only
+    // after the PTY has held one size for a while so the later re-take is compared against the settled grid.
+    let settled = "";
+    await expect
+      .poll(
+        async () => {
+          const grid = (await ptyB()).join();
+          const stable = grid === settled && grid === (await paneGrid(other))?.join();
+          settled = grid;
+          return stable;
+        },
+        { intervals: [500] },
+      )
+      .toBe(true);
     const otherGrid = await ptyB();
 
     // This device (page) peeks at the second tab then returns to the first tab: t8 stays in a background tab.
