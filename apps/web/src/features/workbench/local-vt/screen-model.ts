@@ -87,9 +87,14 @@ export class ScreenModel implements ExternalTerminalModel {
   /** Changes (or arrived history pages) observed since the last sync, reported on the next sync. */
   #unreported = false;
 
+  /**
+   * @param historyArrived Called after a history page arrives; such changes come from the parser worker's
+   * reply, not a SAB frame, so an event-driven follow loop needs this to schedule the next sync.
+   */
   constructor(
     buffer: SharedArrayBuffer,
     fetchHistory?: (start: number, count: number) => Promise<HistoryPage>,
+    historyArrived?: () => void,
   ) {
     this.#reader = new ScreenReader(buffer);
     this.#history = new HistoryCache({
@@ -97,6 +102,7 @@ export class ScreenModel implements ExternalTerminalModel {
       arrived: () => {
         this.#unreported = true;
         this.#full = true;
+        historyArrived?.();
       },
       trimFrom: RECENT_SCROLLBACK_LINES,
     });

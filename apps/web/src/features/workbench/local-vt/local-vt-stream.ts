@@ -4,6 +4,7 @@
 // terminate immediately and clear the screen on revocation. Mount events are routed to takeover (LocalVtAttention) and input (LocalVtInput).
 import type { TerminalRenderer } from "@sigo/terminal-renderer/client";
 import { mountTerminalView, type TerminalFileLink, type TerminalView } from "@sigo/terminal-view";
+import { HEADER } from "@sigo/terminal-vt/screen";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import { isDevHudEnabled, latencyTracer } from "../../dev-hud/dev-hud-runtime.ts";
@@ -31,6 +32,15 @@ const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 8000;
 /** Timeout for restoring scrollback reading position after reflow while waiting for history pages at the new width; keeps browser position afterward. */
 const REFLOW_RESTORE_MS = 2000;
+/** Upper bound on one frame-counter wait, so a wait on a replaced SAB cannot hang. */
+const FRAME_WAIT_TIMEOUT_MS = 5000;
+
+type WaitAsync = (
+  view: Int32Array,
+  index: number,
+  value: number,
+  timeout: number,
+) => { async: boolean; value: Promise<string> | string };
 
 type StreamEvent = Extract<LocalMountEvent, { t: "screen" | "ready" | "unmounted" | "end" }>;
 
@@ -65,7 +75,14 @@ export class LocalVtStream {
   #retryDelay = RETRY_MIN_MS;
   #released = false;
   #finished = false;
+  /** Scheduled follow frame (0 when none). */
   #frame = 0;
+  /** Follow loop runs (view mounted); wakes before mount or after stop are ignored. */
+  #following = false;
+  /** Int32 view of the current screen SAB, used to wait on its frame counter. */
+  #words: Int32Array | undefined;
+  /** Outstanding frame-counter wait; a settled wait that is no longer current is ignored. */
+  #waiting: { words: Int32Array; seen: number } | undefined;
   /** Restore scrollback reading position after reflow (wait for history pages at new width): returns true when done; drops on timeout. */
   #restoreReflow: { run: () => boolean; until: number } | undefined;
   #detachViewport: ReturnType<AttachTerminalViewport> | undefined;
@@ -148,6 +165,8 @@ export class LocalVtStream {
     );
     this.#mount = attached;
     this.#mountAbort = new AbortController();
+    // New mount needs the current cell size (#syncCell runs in the follow pass).
+    this.#wake();
   }
 
   /** Detach stream (unmounted by policy or disconnected on remote environment): retain last frame and clear takeover state. */
@@ -182,7 +201,7 @@ export class LocalVtStream {
 
   /** Pane unmounted: stop frame loop, leave stage, and detach stream. */
   dispose(): void {
-    cancelAnimationFrame(this.#frame);
+    this.#stopFollowing();
     this.#leaveStage?.();
     this.#detachViewport?.dispose();
     clearTimeout(this.#retryTimer);
@@ -218,8 +237,10 @@ export class LocalVtStream {
         return this.#parts.ports.setGrid(this.#pty);
       case "grid": {
         const restore = this.#detachViewport?.rememberReflow(event.cols);
-        if (restore)
+        if (restore) {
           this.#restoreReflow = { run: restore, until: performance.now() + REFLOW_RESTORE_MS };
+          this.#wake();
+        }
         this.#drawn = { cols: event.cols, rows: event.rows };
         this.#parts.ports.viewer.terminal?.resize(event.cols, event.rows);
         // Local client determines grid (holds control or takeover sent): screen is laid out for this pane, no "full screen" zoom needed, restore base font size.
@@ -302,7 +323,7 @@ export class LocalVtStream {
         this.detach();
         this.#lease?.release();
         this.#lease = undefined;
-        cancelAnimationFrame(this.#frame);
+        this.#stopFollowing();
         view.cancelComposition();
         view.setInputEnabled(false);
         this.#detachViewport?.reveal();
@@ -356,7 +377,7 @@ export class LocalVtStream {
     this.detach();
     this.#leaveStage?.();
     this.#leaveStage = undefined;
-    cancelAnimationFrame(this.#frame);
+    this.#stopFollowing();
     const { viewer } = this.#parts.ports;
     viewer.terminal?.dispose();
     delete viewer.terminal;
@@ -377,15 +398,19 @@ export class LocalVtStream {
 
   #showScreen(buffer: SharedArrayBuffer) {
     this.#latency?.reset();
+    this.#words = new Int32Array(buffer);
     if (this.#model) this.#model.replace(buffer);
     else
-      this.#model = new ScreenModel(buffer, (start, count) =>
-        this.#mount ? this.#mount.history(start, count) : Promise.reject(new LocalQueryFailed()),
+      this.#model = new ScreenModel(
+        buffer,
+        (start, count) =>
+          this.#mount ? this.#mount.history(start, count) : Promise.reject(new LocalQueryFailed()),
+        this.#wake,
       );
     this.#parts.renderer.attachScreen(buffer);
+    this.#wake();
   }
 
-  /** Follow SAB frame by frame: refresh view (input layer, screen reader, cursor) whenever generation changes; renderer paints the screen itself. */
   /** Keep the local VT's cell size equal to the renderer's device-pixel cell, so kitty images size and place like the text (SIGO-304). */
   #syncCell() {
     const look = this.#parts.renderer.appearance;
@@ -398,10 +423,36 @@ export class LocalVtStream {
     mount.setCellSize(width, height);
   }
 
+  /** Start following once the view is mounted. */
+  #startFollowing() {
+    this.#following = true;
+    this.#follow();
+  }
+
+  /** Stop following: cancel the scheduled frame and drop any outstanding frame wait. */
+  #stopFollowing() {
+    this.#following = false;
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
+    this.#waiting = undefined;
+  }
+
+  /** Schedule one follow pass on the next animation frame (coalesces repeated wakes within a frame). */
+  #wake = () => {
+    if (!this.#following || this.#frame || this.#parts.ports.signal.aborted) return;
+    this.#frame = requestAnimationFrame(this.#follow);
+  };
+
+  /**
+   * One follow pass: refresh the view when the SAB or history changed. Keeps scheduling frames only while work is
+   * pending (unread frame, reflow restore); otherwise sleeps on the SAB frame counter so an idle pane costs no frames.
+   */
   #follow = () => {
-    if (this.#parts.ports.signal.aborted) return;
+    this.#frame = 0;
+    if (!this.#following || this.#parts.ports.signal.aborted) return;
     this.#syncCell();
-    if (this.#model?.sync()) {
+    const model = this.#model;
+    if (model?.sync()) {
       this.#parts.ports.viewer.terminal?.refresh();
       this.#parts.ports.onFrame?.(Date.now());
       this.#detachViewport?.historySynced();
@@ -409,8 +460,33 @@ export class LocalVtStream {
       if (restore && (restore.run() || performance.now() > restore.until))
         this.#restoreReflow = undefined;
     }
-    this.#frame = requestAnimationFrame(this.#follow);
+    const words = this.#words;
+    const seen = words ? Atomics.load(words, HEADER.frame) : undefined;
+    // Unread frame (writer was mid-publish during sync) or reflow restore still waiting for history pages: keep following.
+    if (this.#restoreReflow || (model && seen !== undefined && seen !== model.screenStamp().frame))
+      return this.#wake();
+    if (words && seen !== undefined) this.#awaitFrame(words, seen);
   };
+
+  /** Sleep until the writer publishes a frame after `seen` (it calls `Atomics.notify` on the frame counter). */
+  #awaitFrame(words: Int32Array, seen: number) {
+    const waitAsync = (Atomics as unknown as { waitAsync?: WaitAsync }).waitAsync;
+    // No waitAsync: fall back to per-frame polling.
+    if (!waitAsync) return this.#wake();
+    const current = this.#waiting;
+    if (current?.words === words && current.seen === seen) return;
+    const waiting = { words, seen };
+    this.#waiting = waiting;
+    // With timeout: a wait on a replaced SAB does not hang forever; a timed-out wait just runs one more pass.
+    const result = waitAsync(words, HEADER.frame, seen, FRAME_WAIT_TIMEOUT_MS);
+    const settled = () => {
+      if (this.#waiting !== waiting) return;
+      this.#waiting = undefined;
+      this.#wake();
+    };
+    if (result.async && typeof result.value !== "string") void result.value.then(settled);
+    else settled();
+  }
 
   #mountWhenReady() {
     const { ports, renderer } = this.#parts;
@@ -439,7 +515,7 @@ export class LocalVtStream {
             prepare: (signal: AbortSignal) => attention.prepareRedraw(signal),
           }),
       });
-    this.#follow();
+    this.#startFollowing();
     // Clicked before mounting (waiting for first screen): followLayout takes control once layout engine provides the grid.
     this.reportReady();
     // Pane visible on mount (opening terminal or switching to this tab) counts as gaining attention; background mounts do not (claim checks visibility).
@@ -513,7 +589,15 @@ export class LocalVtStream {
         },
       }),
       model: screen,
-      renderer,
+      // Appearance changes (font, DPR) change the device-pixel cell without a SAB frame: resend the cell size right away.
+      renderer: {
+        attach: (container) => renderer.attach(container),
+        configure: (look) => {
+          renderer.configure(look);
+          this.#syncCell();
+        },
+        overlay: (state) => renderer.overlay(state),
+      },
       host: localSearchHost({ search }, () => this.#model),
     });
     ports.viewer.look = look;
