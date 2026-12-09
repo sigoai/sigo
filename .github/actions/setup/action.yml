@@ -1,7 +1,7 @@
 name: Setup workspace
 description: >-
   pnpm, Node, dependencies, and the Rust toolchain the terminal renderer build needs (ADR-0018). Run after checkout.
-  Builds read and write the Sigo turbo remote cache (ADR-0041) through the TURBO_* variables set at workflow level.
+  Export the runner and compiler identities for Turbo task hashing.
 inputs:
   rust:
     description: Install Rust with the wasm32 target and the cached wasm-bindgen CLI.
@@ -45,3 +45,18 @@ runs:
         path: ${{ runner.os == 'macOS' && '~/Library/Caches/ms-playwright' || '~/.cache/ms-playwright' }}
         key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
         restore-keys: playwright-${{ runner.os }}-
+    - name: Record task runtime and toolchain
+      shell: bash
+      env:
+        INSTALL_RUST: ${{ inputs.rust }}
+        INSTALL_ZIG: ${{ inputs.terminal-vt }}
+      run: |
+        printf 'SIGO_CI_RUNTIME=%s/%s/%s/%s/%s/%s\n' \
+          "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-}" "${ImageVersion:-}" \
+          "$(node --version)" "$(pnpm --version)" >> "$GITHUB_ENV"
+        if [[ "$INSTALL_RUST" == true ]]; then
+          printf 'SIGO_CI_RUST=%s/%s\n' "$(rustc --version)" "$(cargo --version)" >> "$GITHUB_ENV"
+        fi
+        if [[ "$INSTALL_ZIG" == true ]]; then
+          printf 'SIGO_CI_ZIG=%s\n' "$(zig version)" >> "$GITHUB_ENV"
+        fi
