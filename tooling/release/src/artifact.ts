@@ -1,0 +1,228 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  createReadStream,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import JSON5 from "json5";
+import { z } from "zod";
+
+import { MIGRATIONS_DIRECTORY, shaSchema, TARGETS } from "./plan.ts";
+
+const MODE = "official-service";
+const MANIFEST = "release.json";
+export const digestSchema = z.string().regex(/^[0-9a-f]{64}$/u, "expected a SHA-256 digest");
+export const githubIdSchema = z.string().regex(/^[1-9][0-9]*$/u, "expected a positive GitHub ID");
+
+const originSchema = z.strictObject({
+  repository: z.literal("sigoai/sigo"),
+  ref: z.literal("refs/heads/main"),
+  workflowRef: z.enum([
+    "sigoai/sigo/.github/workflows/ci.yml@refs/heads/main",
+    "sigoai/sigo/.github/workflows/release.yml@refs/heads/main",
+  ]),
+  workflowSha: shaSchema,
+  run: githubIdSchema,
+  attempt: githubIdSchema,
+});
+
+const manifestSchema = z.strictObject({
+  schema: z.literal(1),
+  mode: z.literal(MODE),
+  sha: shaSchema,
+  origin: originSchema,
+});
+
+function githubOrigin(attempt: string | undefined) {
+  return originSchema.parse({
+    repository: process.env["GITHUB_REPOSITORY"],
+    ref: process.env["GITHUB_REF"],
+    workflowRef: process.env["GITHUB_WORKFLOW_REF"],
+    workflowSha: process.env["GITHUB_WORKFLOW_SHA"],
+    run: process.env["GITHUB_RUN_ID"],
+    attempt,
+  });
+}
+
+function tar(args: readonly string[]): string {
+  const result = spawnSync("tar", args, {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, LC_ALL: "C", TAR_OPTIONS: "" },
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`Could not process release archive: ${result.stderr}`);
+  return result.stdout;
+}
+
+async function digest(archive: string) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(archive)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+function json(path: string): unknown {
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+const wranglerEnvironmentSchema = z.looseObject({
+  build: z.never().optional(),
+  main: z.string().optional(),
+  assets: z.looseObject({ directory: z.literal("./dist") }).optional(),
+  d1_databases: z
+    .array(z.looseObject({ migrations_dir: z.literal("migrations").optional() }))
+    .optional(),
+});
+
+const wranglerConfigSchema = wranglerEnvironmentSchema.extend({
+  env: z.object({ staging: wranglerEnvironmentSchema, production: wranglerEnvironmentSchema }),
+});
+
+function validateConfig(input: unknown, runtimeVars: boolean) {
+  const config = wranglerConfigSchema.parse(input);
+  // Wrangler checks custom builds even for explicit entrypoints. Only the staged compiled
+  // entrypoint and fixed assets directory are available to the privileged CLI.
+  for (const settings of [config, config.env.staging, config.env.production]) {
+    if (runtimeVars && settings.assets) throw new Error("Unexpected Worker assets configuration");
+    if (!runtimeVars && settings.main) throw new Error("The Web release must be assets-only");
+  }
+  return config;
+}
+
+function checkLayout(directory: string, sha: string) {
+  const web = z.object({ service: z.literal("sigo-web"), sha: shaSchema, mode: z.literal(MODE) });
+  const version = web.safeParse(json(join(directory, "apps/web/dist/version.json")));
+  if (!version.success || version.data.sha !== sha) {
+    throw new Error("Web build does not report the candidate SHA and official-service mode");
+  }
+  readFileSync(join(directory, "apps/web/dist/index.html"));
+  if (
+    !readdirSync(join(directory, MIGRATIONS_DIRECTORY, "migrations")).some((file) =>
+      file.endsWith(".sql"),
+    )
+  ) {
+    throw new Error("Release archive has no D1 migrations");
+  }
+  for (const target of TARGETS) {
+    const app = join(directory, target.directory);
+    const config = validateConfig(json(join(app, "wrangler.json")), target.runtimeVars);
+    if (target.runtimeVars) {
+      if (
+        config.main !== "dist/index.js" ||
+        config.env.staging.main ||
+        config.env.production.main
+      ) {
+        throw new Error(`Invalid release entrypoint for ${target.name}`);
+      }
+      readFileSync(join(app, "dist/index.js"));
+    }
+  }
+}
+
+// Only the manifest, deployment configs, compiled outputs, and D1 SQL are present. Check both names
+// and entry types before extraction so tar cannot link or write outside of the fresh directory.
+const allowedPath =
+  /^(?:release\.json|apps(?:\/(?:web|relay|server)(?:\/(?:wrangler\.json|dist(?:\/[A-Za-z0-9_@.+-]+)*))?)?|apps\/server\/migrations(?:\/[A-Za-z0-9_.-]+\.sql)?)$/u;
+
+function checkTar(archive: string) {
+  const paths = tar(["-tzf", archive]).trimEnd().split("\n");
+  const entries = new Set<string>();
+  for (const path of paths) {
+    const name = path.replace(/\/$/u, "");
+    if (
+      !allowedPath.test(name) ||
+      name.split("/").some((part) => part === "." || part === "..") ||
+      entries.has(name)
+    ) {
+      throw new Error(`Unexpected release archive entry: ${name}`);
+    }
+    entries.add(name);
+  }
+  const details = tar(["-tvzf", archive]).trimEnd().split("\n");
+  if (details.length !== entries.size || details.some((line) => !/^[d-]/u.test(line))) {
+    throw new Error("Release archive contains a link or special file");
+  }
+}
+
+export async function packArtifact(workspace: string, archive: string, sha: string) {
+  const origin = githubOrigin(process.env["GITHUB_RUN_ATTEMPT"]);
+  const directory = mkdtempSync(join(tmpdir(), "sigo-release-pack-"));
+  try {
+    for (const target of TARGETS) {
+      const source = join(workspace, target.directory);
+      const destination = join(directory, target.directory);
+      mkdirSync(destination, { recursive: true });
+      const config = validateConfig(
+        JSON5.parse(readFileSync(join(source, "wrangler.jsonc"), "utf8")),
+        target.runtimeVars,
+      );
+      if (target.runtimeVars) {
+        config.main = "dist/index.js";
+      }
+      writeFileSync(join(destination, "wrangler.json"), JSON.stringify(config));
+      cpSync(join(source, "dist"), join(destination, "dist"), { recursive: true });
+    }
+    const source = join(workspace, MIGRATIONS_DIRECTORY, "migrations");
+    const destination = join(directory, MIGRATIONS_DIRECTORY, "migrations");
+    mkdirSync(destination);
+    for (const file of readdirSync(source, { withFileTypes: true })) {
+      if (file.isFile() && file.name.endsWith(".sql")) {
+        cpSync(join(source, file.name), join(destination, file.name));
+      }
+    }
+    checkLayout(directory, sha);
+    writeFileSync(
+      join(directory, MANIFEST),
+      JSON.stringify({ schema: 1, mode: MODE, origin, sha }),
+    );
+    const output = resolve(archive);
+    tar(["-czf", output, "-C", directory, MANIFEST, "apps"]);
+    checkTar(output);
+    return { digest: await digest(output), buildAttempt: origin.attempt };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+export async function withVerifiedArtifact<T>(
+  archive: string,
+  expectedDigest: string,
+  sha: string,
+  buildAttempt: string,
+  use: (directory: string) => T | Promise<T>,
+): Promise<T> {
+  if ((await digest(archive)) !== expectedDigest)
+    throw new Error("Release archive digest mismatch");
+  checkTar(archive);
+  const directory = mkdtempSync(join(tmpdir(), "sigo-release-verified-"));
+  try {
+    tar(["--no-same-owner", "--no-same-permissions", "-xzf", archive, "-C", directory]);
+    const result = manifestSchema.safeParse(json(join(directory, MANIFEST)));
+    if (!result.success) {
+      throw new Error(
+        "Release archive manifest is invalid or does not use the official-service mode",
+      );
+    }
+    const manifest = result.data;
+    if (manifest.sha !== sha) throw new Error("Release archive candidate SHA mismatch");
+    const origin = githubOrigin(buildAttempt);
+    for (const key of ["workflowRef", "workflowSha", "run", "attempt"] as const) {
+      if (manifest.origin[key] !== origin[key]) {
+        throw new Error("Release archive trusted build origin mismatch");
+      }
+    }
+    checkLayout(directory, sha);
+    return await use(directory);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}

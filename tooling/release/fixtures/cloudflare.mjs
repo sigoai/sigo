@@ -1,27 +1,47 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const directory = process.env.RELEASE_TEST_STATE;
-const productionPath = join(directory, "production.json");
 const baselinePath = join(directory, "baseline.json");
-const readProduction = () => JSON.parse(readFileSync(productionPath, "utf8"));
+const statePath = (environment) => join(directory, `${environment}.json`);
+const readEnvironment = (environment) => JSON.parse(readFileSync(statePath(environment), "utf8"));
 const record = (event) => appendFileSync(join(directory, "events"), `${event}\n`);
 
 function wrangler() {
   const [, , exec, name, command, action, ...args] = process.argv;
   if (exec !== "exec" || name !== "wrangler") throw new Error("Unexpected command");
-  const target = basename(process.cwd());
-  if (command === "d1" && action === "migrations") return;
-  const state = readProduction();
+  const options = [action, ...args];
+  const config = options[options.indexOf("--config") + 1];
+  const environment = options[options.indexOf("--env") + 1];
+  const target = basename(dirname(config));
+  if (command === "d1" && action === "migrations") {
+    if (
+      basename(config) !== "wrangler.json" ||
+      !existsSync(join(dirname(config), "migrations/0000_initial.sql"))
+    ) {
+      throw new Error("Expected migrations from the verified archive");
+    }
+    record(`migrations ${environment}`);
+    return;
+  }
+  const state = readEnvironment(environment);
   const current = state[target];
-  if (command === "deploy" && action === "--env") {
+  if (command === "deploy") {
+    if (
+      basename(config) !== "wrangler.json" ||
+      !args.includes("--no-bundle") ||
+      !args.includes("--no-autoconfig")
+    ) {
+      throw new Error("Expected pre-built deployment inputs from the verified archive");
+    }
+    record(`deploy ${environment} ${target}`);
     state[target] = {
       sha: "2222222222222222222222222222222222222222",
       version: `new-${target}`,
       previous: current,
     };
-    writeFileSync(productionPath, JSON.stringify(state));
+    writeFileSync(statePath(environment), JSON.stringify(state));
     return;
   }
   if (command === "deployments" && action === "status" && args.includes("--json")) {
@@ -42,8 +62,11 @@ function wrangler() {
   }
   if (command === "rollback" && (action === "--env" || action === current.previous?.version)) {
     if (!current.previous) throw new Error("No previous version");
+    if (existsSync(join(directory, `rollback-blocked-${target}`)))
+      throw new Error("Rollback failed");
+    record(`rollback ${environment} ${target}`);
     state[target] = { ...current.previous, previous: current };
-    writeFileSync(productionPath, JSON.stringify(state));
+    writeFileSync(statePath(environment), JSON.stringify(state));
     return;
   }
   throw new Error(`Unexpected Wrangler operation: ${command}`);
@@ -74,19 +97,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         : new Response(null, { status: 404 });
     }
 
-    const target = { "relay.sigo.sh": "relay", "api.sigo.sh": "server", "sigo.sh": "web" }[
+    const environment = url.hostname.endsWith("staging.sigo.sh") ? "staging" : "production";
+    const domain = environment === "staging" ? "staging.sigo.sh" : "sigo.sh";
+    const target = { [`relay.${domain}`]: "relay", [`api.${domain}`]: "server", [domain]: "web" }[
       url.hostname
     ];
     if (target && ["/version", "/version.json"].includes(url.pathname)) {
-      return Response.json({ sha: readProduction()[target].sha });
+      return Response.json({ sha: readEnvironment(environment)[target].sha });
     }
     if (target && url.pathname === "/.well-known/sigo") {
       return target === "server"
         ? Response.json({
             service: "sigo",
             version: 2,
-            relay: "https://relay.sigo.sh/",
-            web: "https://sigo.sh/",
+            relay: `https://relay.${domain}/`,
+            web: `https://${domain}/`,
           })
         : new Response(null, { status: 404 });
     }
@@ -96,8 +121,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (target === "relay" && url.pathname.endsWith("/browser"))
       return new Response(null, { status: 426 });
     if (target === "web" && url.pathname === "/") {
-      record("smoke web");
-      const failed = existsSync(join(directory, "unhealthy"));
+      record(`smoke ${environment} web`);
+      const failed = existsSync(
+        join(directory, environment === "production" ? "unhealthy" : "staging-unhealthy"),
+      );
       return new Response(null, { status: failed ? 503 : 200 });
     }
     throw new Error(`Unexpected request: ${url.origin}${url.pathname}`);
