@@ -7,6 +7,7 @@ import {
 
 import {
   decodeConversationsResponse,
+  isUnknownConversationsResponse,
   type ConversationCommand,
   type ConversationEntry,
   type ConversationImageFailure,
@@ -223,7 +224,18 @@ export function createConversationsClient(
 
   const receive = (data: string | Uint8Array): void => {
     const frame = decodeConversationsResponse(data);
-    if (!frame) return disconnect("protocol_error");
+    // A newer Companion's message this client does not know is skipped, not a broken channel.
+    if (!frame)
+      return isUnknownConversationsResponse(data) ? undefined : disconnect("protocol_error");
+    if (frame.op === "unsupported") {
+      // An older Companion without this request: it settles as not available, never retried.
+      if (frame.seq === undefined) return;
+      sends.get(frame.seq)?.("unavailable");
+      images.get(frame.seq)?.("unavailable");
+      commandLists.get(frame.seq)?.([]);
+      for (const pending of [sends, images, commandLists]) pending.delete(frame.seq);
+      return;
+    }
     if (frame.op === "end") {
       options.onEnd?.(frame.reason);
       return disconnect(FINAL_END_REASONS.has(frame.reason) ? frame.reason : undefined);

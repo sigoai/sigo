@@ -165,6 +165,42 @@ describe("conversations client", () => {
     expect(other.getState(REF)).toEqual({ status: "closed", reason: "protocol_error" });
   });
 
+  it("settles a request an older Companion does not know, and skips messages from a newer one", async () => {
+    const events: { current?: ConversationsTransportEvents } = {};
+    const client = createConversationsClient({
+      connect: (next) => {
+        events.current = next;
+        queueMicrotask(() => next.open());
+        return {
+          send: (bytes) => {
+            const frame = JSON.parse(new TextDecoder().decode(bytes)) as {
+              id: number;
+              op: string;
+              seq?: number;
+            };
+            if (frame.op === "open") {
+              next.message(
+                JSON.stringify({ id: frame.id, op: "opened", conversationId: "c1", entries: [] }),
+              );
+            } else {
+              next.message(JSON.stringify({ id: frame.id, op: "unsupported", seq: frame.seq }));
+            }
+          },
+          close: () => undefined,
+        };
+      },
+    });
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    await expect(client.commands(REF)).resolves.toEqual([]);
+    await expect(
+      client.uploadImage(REF, { type: "image/png", bytes: new Uint8Array([1]) }),
+    ).resolves.toBe("unavailable");
+    events.current!.message(JSON.stringify({ id: 1, op: "from_the_future", anything: [1] }));
+    expect(client.getState(REF).status).toBe("open");
+    stop();
+  });
+
   it("reloads and reopens every watched conversation after the channel drops", async () => {
     const connections: ConversationsTransportEvents[] = [];
     const sent: { op: string; id: number }[][] = [];

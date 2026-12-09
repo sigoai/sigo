@@ -197,6 +197,19 @@ describe("conversation channel", () => {
     expect(h.closed).toEqual(["protocol_error"]);
   });
 
+  it("answers a request it does not know as unsupported and keeps the channel; a malformed known one still ends it", async () => {
+    const h = harness(undefined);
+    h.session.receive(JSON.stringify({ id: 4, op: "from_the_future", seq: 9, extra: true }));
+    h.session.receive(JSON.stringify({ id: 5, op: "from_the_future" }));
+    expect(h.sent).toEqual([
+      { id: 4, op: "unsupported", seq: 9 },
+      { id: 5, op: "unsupported" },
+    ]);
+    expect(h.closed).toEqual([]);
+    h.session.receive(JSON.stringify({ id: 6, op: "send", seq: 1 }));
+    expect(h.closed).toEqual(["protocol_error"]);
+  });
+
   it("does not run out of subscriptions after many unavailable opens", async () => {
     await writeFile(join(home, "sessions", "100.json"), "{not json");
     await writeFile(transcript, user("u1", "one"));

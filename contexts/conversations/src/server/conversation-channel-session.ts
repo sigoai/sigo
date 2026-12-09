@@ -7,6 +7,7 @@ import {
   CONVERSATIONS_MAX_SUBSCRIPTIONS,
   CONVERSATIONS_OPEN_LATEST_COUNT,
   decodeConversationsRequest,
+  decodeUnknownConversationsRequest,
   type ConversationSendFailure,
   type ConversationsEndReason,
   type ConversationsResponse,
@@ -189,7 +190,13 @@ export function createConversationChannelSession(
     receive: (data) => {
       if (closed) return;
       const request = decodeConversationsRequest(data);
-      if (!request) return end("protocol_error");
+      if (!request) {
+        // A newer client asking for something this Companion does not have: say so and keep the channel.
+        const unknown = decodeUnknownConversationsRequest(data);
+        if (!unknown || unknown.id === 0) return end("protocol_error");
+        const { id, seq } = unknown;
+        return send({ id, op: "unsupported", ...(seq !== undefined && { seq }) });
+      }
       if (request.op === "close") {
         opening.delete(request.id);
         return stopTail(request.id);

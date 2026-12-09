@@ -210,6 +210,11 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"sent">; seq: z.ZodNumber }>,
     z.ZodObject<{
       id: z.ZodNumber;
+      op: z.ZodLiteral<"unsupported">;
+      seq: z.ZodOptional<z.ZodNumber>;
+    }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
       op: z.ZodLiteral<"send_failed">;
       seq: z.ZodNumber;
       reason: typeof conversationSendFailureSchema;
@@ -255,6 +260,8 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
   z.object({ id: requestIdSchema, op: z.literal("error"), code: conversationsErrorCodeSchema }),
   z.object({ id: z.literal(0), op: z.literal("end"), reason: conversationsEndReasonSchema }),
   z.object({ id: requestIdSchema, op: z.literal("sent"), seq: requestIdSchema }),
+  /** A request this side does not know yet (it is older than the asker); `seq` echoes the request's own. */
+  z.object({ id: requestIdSchema, op: z.literal("unsupported"), seq: requestIdSchema.optional() }),
   z.object({
     id: requestIdSchema,
     op: z.literal("send_failed"),
@@ -307,6 +314,41 @@ function decodeMessage<T>(schema: z.ZodType<T>, data: string | Uint8Array): T | 
   }
   const parsed = schema.safeParse(json);
   return parsed.success ? parsed.data : undefined;
+}
+
+const envelopeSchema = z.object({
+  id: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  op: z.string().min(1).max(64),
+  seq: requestIdSchema.optional().catch(undefined),
+});
+const requestOps = new Set<string>(
+  conversationsRequestSchema.options.map((option) => option.shape.op.value),
+);
+const responseOps = new Set<string>(
+  conversationsResponseSchema.options.map((option) => option.shape.op.value),
+);
+
+/**
+ * A well-formed message whose `op` this side does not know: the other side is newer. Each side answers or skips it
+ * instead of ending the channel, so a newer client still works with an older Companion and the other way round. A
+ * known op that fails its schema stays a protocol error (fail closed).
+ */
+function decodeUnknownOp(
+  data: string | Uint8Array,
+  known: ReadonlySet<string>,
+): { readonly id: number; readonly seq: number | undefined } | undefined {
+  const envelope = decodeMessage(envelopeSchema, data);
+  return envelope && !known.has(envelope.op) ? { id: envelope.id, seq: envelope.seq } : undefined;
+}
+
+export function decodeUnknownConversationsRequest(
+  data: string | Uint8Array,
+): { readonly id: number; readonly seq: number | undefined } | undefined {
+  return decodeUnknownOp(data, requestOps);
+}
+
+export function isUnknownConversationsResponse(data: string | Uint8Array): boolean {
+  return decodeUnknownOp(data, responseOps) !== undefined;
 }
 
 export function decodeConversationsRequest(

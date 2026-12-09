@@ -27,6 +27,8 @@ export {
   conversationsResponseSchema,
   decodeConversationsRequest,
   decodeConversationsResponse,
+  decodeUnknownConversationsRequest,
+  isUnknownConversationsResponse,
   MAX_CONVERSATION_MESSAGE_CHARS,
   MAX_CONVERSATIONS_MESSAGE_BYTES,
   type ConversationCommand,
