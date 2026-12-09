@@ -43,7 +43,8 @@ export async function handleSpacesApi(
       accountId: await accounts.authenticate(request),
       entitlement,
       now: () => Date.now(),
-      accountCanWrite: (accountId) => accountAcceptsRegistration(db, accountId),
+      // Accounts exposes "exists and is not being deleted" under its registration name.
+      accountNotDeleting: (accountId) => accountAcceptsRegistration(db, accountId),
     })) ?? new Response(null, { status: 404 });
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "no-store");

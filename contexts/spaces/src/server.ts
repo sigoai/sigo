@@ -7,12 +7,11 @@ export {
   spacesRouter,
   type SpacesContext,
 } from "./application/spaces-router.ts";
+export { purgeAccountSpaces, purgeExpiredSpaces } from "./infrastructure/space-deletion-store.ts";
 export {
-  createSpace,
   findSpace,
   listSpaces,
-  purgeAccountSpaces,
-  purgeExpiredSpaces,
-  type CreateSpaceResult,
   type SpacesDatabase,
-} from "./infrastructure/space-store.ts";
+  type WriteContext,
+} from "./infrastructure/space-queries.ts";
+export { createSpace, type CreateSpaceResult } from "./infrastructure/space-store.ts";

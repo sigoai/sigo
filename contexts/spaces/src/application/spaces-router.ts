@@ -1,18 +1,31 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
-import { implement, ORPCError, os as plain, type Router } from "@orpc/server";
+import {
+  implement,
+  ORPCError,
+  os as plain,
+  type ORPCErrorConstructorMap,
+  type Router,
+} from "@orpc/server";
 import type { SQL } from "drizzle-orm";
 
-import { SPACES_API_BASE_PATH, spacesContract, type SpacesContract } from "../contract.ts";
 import {
-  createSpace,
+  SPACES_API_BASE_PATH,
+  spacesContract,
+  type SpaceErrorMap,
+  type SpacesContract,
+} from "../contract.ts";
+import {
   deleteSpace,
-  findSpace,
   listDeletedSpaces,
-  listSpaces,
   restoreSpace,
-  updateSpace,
+} from "../infrastructure/space-deletion-store.ts";
+import {
+  findSpace,
+  listSpaces,
+  type SpaceRefusal,
   type SpacesDatabase,
-} from "../infrastructure/space-store.ts";
+} from "../infrastructure/space-queries.ts";
+import { createSpace, updateSpace } from "../infrastructure/space-store.ts";
 import type { SpaceEntitlement } from "./space-entitlement.ts";
 import { SPACES_OPENAPI_PATH, spacesOpenAPIDocument } from "./spaces-openapi.ts";
 
@@ -25,111 +38,90 @@ export interface SpacesContext {
   accountId: string | undefined;
   entitlement: SpaceEntitlement;
   now: () => number;
-  /** SQL predicate that is false while the Account is being deleted, so no Space is created during deletion. */
-  accountCanWrite?: (accountId: string) => SQL<boolean>;
+  /** SQL predicate that is false while the Account is being deleted, so no Space write lands during deletion. */
+  accountNotDeleting: (accountId: string) => SQL<boolean>;
 }
 
 const os = implement(spacesContract).$context<SpacesContext>();
 
+function sessionRequired() {
+  return new ORPCError("UNAUTHORIZED", { message: "session_required" });
+}
+
 const requireAccount = plain.$context<SpacesContext>().middleware(({ context, next }) => {
   const { accountId } = context;
-  if (!accountId) throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
+  if (!accountId) throw sessionRequired();
   return next({ context: { accountId } });
 });
 
 const authed = os.use(requireAccount);
 
+/** Writes ask the entitlement first, then run with one `WriteContext` (who, when, and the Account deletion guard). */
+const writer = authed.use(async ({ context, next, errors }) => {
+  const { accountId } = context;
+  if (!(await context.entitlement.allowsWrites(accountId))) throw errors.ENTITLEMENT_REQUIRED();
+  return next({
+    context: {
+      write: {
+        accountId,
+        now: context.now(),
+        accountNotDeleting: context.accountNotDeleting(accountId),
+      },
+    },
+  });
+});
+
+/** The one place a store refusal becomes a Space error. */
+function refusalError(refusal: SpaceRefusal, errors: ORPCErrorConstructorMap<SpaceErrorMap>) {
+  switch (refusal.reason) {
+    case "not_found":
+      return errors.NOT_FOUND();
+    case "owner_only":
+      return errors.OWNER_ONLY();
+    case "version_conflict":
+      return errors.VERSION_CONFLICT({ data: refusal.latest });
+    case "key_taken":
+      return errors.SPACE_KEY_TAKEN();
+    case "limit_reached":
+      return errors.SPACE_LIMIT_REACHED();
+    case "restore_expired":
+      return errors.RESTORE_EXPIRED();
+    case "account_deleting":
+      // The session belongs to an Account that is going away; answer as if it had already gone.
+      return sessionRequired();
+  }
+}
+
+function settle<T>(
+  result: { readonly ok: true; readonly space: T } | SpaceRefusal,
+  errors: ORPCErrorConstructorMap<SpaceErrorMap>,
+): T {
+  if (result.ok) return result.space;
+  throw refusalError(result, errors);
+}
+
 export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
-  create: authed.create.handler(async ({ input, context, errors }) => {
-    const { accountId, db, entitlement } = context;
-    if (!(await entitlement.allowsWrites(accountId))) throw errors.ENTITLEMENT_REQUIRED();
-    const result = await createSpace(db, {
-      accountId,
-      space: input,
-      now: context.now(),
-      ...(context.accountCanWrite && { accountCanWrite: context.accountCanWrite(accountId) }),
-    });
-    if (result.ok) return result.space;
-    if (result.reason === "key_taken") throw errors.SPACE_KEY_TAKEN();
-    if (result.reason === "limit_reached") throw errors.SPACE_LIMIT_REACHED();
-    throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
-  }),
+  create: writer.create.handler(async ({ input, context, errors }) =>
+    settle(await createSpace(context.db, context.write, input), errors),
+  ),
   list: authed.list.handler(({ context }) => listSpaces(context.db, context.accountId)),
   get: authed.get.handler(async ({ input, context, errors }) => {
     const space = await findSpace(context.db, context.accountId, input.id);
     if (!space) throw errors.NOT_FOUND();
     return space;
   }),
-  update: authed.update.handler(async ({ input, context, errors }) => {
-    const { accountId, db, entitlement } = context;
-    if (!(await entitlement.allowsWrites(accountId))) throw errors.ENTITLEMENT_REQUIRED();
-    const result = await updateSpace(db, {
-      accountId,
-      update: input,
-      now: context.now(),
-      ...(context.accountCanWrite && { accountCanWrite: context.accountCanWrite(accountId) }),
-    });
-    if (result.ok) return result.space;
-    switch (result.reason) {
-      case "not_found":
-        throw errors.NOT_FOUND();
-      case "owner_only":
-        throw errors.OWNER_ONLY();
-      case "version_conflict":
-        throw errors.VERSION_CONFLICT({ data: result.latest });
-      case "key_taken":
-        throw errors.SPACE_KEY_TAKEN();
-      case "account_unavailable":
-        throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
-    }
-  }),
-  delete: authed.delete.handler(async ({ input, context, errors }) => {
-    const { accountId, db, entitlement } = context;
-    if (!(await entitlement.allowsWrites(accountId))) throw errors.ENTITLEMENT_REQUIRED();
-    const result = await deleteSpace(db, {
-      accountId,
-      remove: input,
-      now: context.now(),
-      ...(context.accountCanWrite && { accountCanWrite: context.accountCanWrite(accountId) }),
-    });
-    if (result.ok) return result.space;
-    switch (result.reason) {
-      case "not_found":
-        throw errors.NOT_FOUND();
-      case "owner_only":
-        throw errors.OWNER_ONLY();
-      case "version_conflict":
-        throw errors.VERSION_CONFLICT({ data: result.latest });
-      case "account_unavailable":
-        throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
-    }
-  }),
+  update: writer.update.handler(async ({ input, context, errors }) =>
+    settle(await updateSpace(context.db, context.write, input), errors),
+  ),
+  delete: writer.delete.handler(async ({ input, context, errors }) =>
+    settle(await deleteSpace(context.db, context.write, input), errors),
+  ),
   listDeleted: authed.listDeleted.handler(({ context }) =>
     listDeletedSpaces(context.db, context.accountId, context.now()),
   ),
-  restore: authed.restore.handler(async ({ input, context, errors }) => {
-    const { accountId, db, entitlement } = context;
-    if (!(await entitlement.allowsWrites(accountId))) throw errors.ENTITLEMENT_REQUIRED();
-    const result = await restoreSpace(db, {
-      accountId,
-      spaceId: input.id,
-      now: context.now(),
-      ...(context.accountCanWrite && { accountCanWrite: context.accountCanWrite(accountId) }),
-    });
-    if (result.ok) return result.space;
-    switch (result.reason) {
-      case "not_found":
-        throw errors.NOT_FOUND();
-      case "owner_only":
-        throw errors.OWNER_ONLY();
-      case "restore_expired":
-        throw errors.RESTORE_EXPIRED();
-      case "limit_reached":
-        throw errors.SPACE_LIMIT_REACHED();
-      case "account_unavailable":
-        throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
-    }
-  }),
+  restore: writer.restore.handler(async ({ input, context, errors }) =>
+    settle(await restoreSpace(context.db, context.write, input.id), errors),
+  ),
 });
 
 const handler = new OpenAPIHandler(spacesRouter);

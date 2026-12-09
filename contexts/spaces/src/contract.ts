@@ -160,7 +160,7 @@ export const SPACE_ERROR_CODES = {
   restoreExpired: "RESTORE_EXPIRED",
 } as const;
 
-type SpaceErrorMap = {
+export type SpaceErrorMap = {
   NOT_FOUND: ErrorMapItem<Schema<unknown, unknown>>;
   SPACE_KEY_TAKEN: ErrorMapItem<Schema<unknown, unknown>>;
   SPACE_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
