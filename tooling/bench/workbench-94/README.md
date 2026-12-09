@@ -40,6 +40,12 @@ Reproducible same-machine desktop benchmark reproducing Sigo's heavy multi-proje
 - Post-change integrated JSON (`SIGO-463`): `docs/research/data/sigo-463-workbench-94-after.json`
 - Same-machine before/after comparison report (`SIGO-463`): `docs/research/data/sigo-463-workbench-94-comparison.md`
 
+## Attach Channels & Marginal Pane Memory (`SIGO-531`)
+
+- The desktop Companion reaches the isolated host core through a counting Unix-socket proxy (`attach-proxy.ts`, its own process, bytes forwarded unchanged). At the end of each steady window the report records open `terminal.attach` channels (observe / active), terminals holding more than one channel, and mounted terminals (`window.sigoTerminalRuntime.mounted()` after ADR-0047, live surface canvases before it). "Companion -> Core Sockets" now counts Companion connections to the proxy, which mirrors them one-to-one to the core.
+- `--marginal-panes <n>` (formal default `40`, smoke `0`) adds `n` idle never-shown panes after the workloads and reports the total physical footprint delta per added pane. Run it as its own pass so flood residue does not skew it: `--workloads idle --skip-k2p --marginal-panes 40`.
+- With the workbench runtime only the shown Tab has DOM; the topology check accepts runtime-mounted terminals instead of DOM Tabs. Background Presize is waited out before sampling.
+
 ## Usage
 
 ```sh

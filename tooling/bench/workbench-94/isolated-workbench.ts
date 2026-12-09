@@ -12,6 +12,7 @@ import {
   buildWorkbench94Topology,
   DEFAULT_WORKBENCH_94_SCALE,
   type LayoutSpaceSeed,
+  type LayoutTabSeed,
   type Workbench94Topology,
 } from "./topology.ts";
 import {
@@ -78,6 +79,11 @@ export interface IsolatedWorkbench94 {
   setWorkloadMode(mode: Workbench94WorkloadId | "stop"): void;
   readWorkloadCounters(): WorkloadCounterSnapshot;
   readTerminalScreen(address: string): string;
+  /**
+   * Marginal-memory probe (SIGO-531): spawn `count` more idle background shells and append them to the local layout as one more
+   * Project of 2-pane Tabs (never shown), returning their addresses.
+   */
+  addBackgroundPanes(count: number): Promise<string[]>;
   dispose(): Promise<void>;
 }
 
@@ -551,6 +557,44 @@ export async function startIsolatedWorkbench94(): Promise<IsolatedWorkbench94> {
       },
       readTerminalScreen(address: string): string {
         return execHc(host, ["read", address]);
+      },
+      async addBackgroundPanes(count: number): Promise<string[]> {
+        const indices = Array.from({ length: count }, (_, i) => i + 1);
+        const addresses = await mapInBatches(indices, 16, (idx) =>
+          spawnTerminalRpc(host.socketPath, {
+            cwd: host.root,
+            name: `marginal-shell-${idx}`,
+            argv: [
+              "/bin/sh",
+              "-c",
+              'printf "\\033[38;2;140;180;230m[marginal-%s]\\033[0m workspace session ready\\n" "$1"; exec /bin/sleep 7200',
+              "marginal",
+              String(idx),
+            ],
+          }),
+        );
+        const tabs: LayoutTabSeed[] = [];
+        for (let t = 0; t * 2 < addresses.length; t += 1) {
+          const pair = addresses.slice(t * 2, t * 2 + 2);
+          tabs.push({
+            id: `marginal-tab-${t + 1}`,
+            name: `Marginal ${t + 1}`,
+            root: {
+              id: `marginal-row-${t + 1}`,
+              type: "row",
+              children: pair.map((terminal, p) => ({
+                id: `marginal-${t + 1}-${p + 1}`,
+                type: "block",
+                content: { terminal },
+              })),
+            },
+          });
+        }
+        await seedLayoutDocument(host.socketPath, [
+          ...topology.localLayout.spaces,
+          { id: "marginal", name: "Marginal", folder: "", tabs },
+        ]);
+        return addresses;
       },
       dispose: stopCoresAndRemoveRoot,
     };
