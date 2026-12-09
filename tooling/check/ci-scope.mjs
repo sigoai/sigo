@@ -36,24 +36,26 @@ function diffFiles(base) {
     .filter(Boolean);
 }
 
+/** The tested PR merge commit's first parent is its target base. */
+export function ciBaseRef(event, before, candidate = "HEAD") {
+  if (event === "pull_request") return `${candidate}^1`;
+  if (event === "push" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(before) && !/^0+$/.test(before)) {
+    return before;
+  }
+  return null;
+}
+
 /** Files changed by this run's event, or null when the diff cannot be known. */
 function changedFiles(event, before) {
+  const base = ciBaseRef(event, before);
+  if (base === null) return null;
   try {
-    if (event === "pull_request") {
-      // The PR merge commit's first parent is the base branch head.
-      return diffFiles("HEAD^1");
-    }
-    if (
-      event === "push" &&
-      /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(before) &&
-      !/^0+$/.test(before)
-    ) {
-      try {
-        return diffFiles(before);
-      } catch {
-        git("fetch", "--no-tags", "--depth=1", "origin", before);
-        return diffFiles(before);
-      }
+    try {
+      return diffFiles(base);
+    } catch (error) {
+      if (event !== "push") throw error;
+      git("fetch", "--no-tags", "--depth=1", "origin", base);
+      return diffFiles(base);
     }
   } catch (error) {
     process.stderr.write(
