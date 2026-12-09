@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -111,6 +110,7 @@ import {
 } from "./bot-push-alerts.ts";
 import { createBotRunSupervisor } from "./bot-run-supervisor.ts";
 import { createBotSnapshotPublisher } from "./bot-snapshots.ts";
+import { botRuntimeNeededAtBoot, botsSqlitePath } from "./bot-state.ts";
 import {
   createCloudReporter,
   type CloudHeartbeatReportResult,
@@ -129,13 +129,14 @@ import {
 import {
   handleApi,
   handleLocalSession,
-  needsBotRuntime,
+  lazySubsystemsFor,
   type ApiCaller,
+  type LazySubsystem,
   type LocalRuntime,
 } from "./http.ts";
 import { acquireInstanceLock, type InstanceLock } from "./instance-lock.ts";
 import { LayoutWatchHub } from "./layout-watch.ts";
-import { createLivePreviewBroker } from "./live-preview.ts";
+import { createLivePreviewBroker, type LivePreviewBroker } from "./live-preview.ts";
 import {
   API_HEADERS,
   isTunnelRequest,
@@ -249,7 +250,7 @@ export interface CompanionOptions {
 export interface Companion {
   /** Actual listening port. */
   port: number;
-  /** Isolated loopback origin serving authenticated Live Previews (`http://127.0.0.1:<ephemeralPort>`). */
+  /** Isolated loopback origin serving authenticated Live Previews (`http://127.0.0.1:<ephemeralPort>`); unset until first use. */
   livePreviewOrigin(): string | undefined;
   /** Local workbench URL with a freshly signed single-use token (same as printed by `sigo start` and used by `sigo open`). */
   localWorkbenchUrl(): URL;
@@ -366,14 +367,15 @@ interface BotRuntimeDeps {
 
 /**
  * Bot runtime (ADR-0030, ADR-0031): Bots, Skills (with disk sync), Connectors, Model access (with CLI agent detection),
- * Routines, the Pi engine, and the Live Preview broker. A Desktop-hosted Companion builds it on first use (ADR-0047 decision 8).
+ * Routines, and the Pi engine. A Desktop-hosted Companion builds it on first use (ADR-0047 decision 8); the Live Preview
+ * listener is a separate lazily built subsystem.
  */
 async function createBotRuntime(deps: BotRuntimeDeps) {
   const { options, environmentId, coreSessions, identity, serviceOrigin } = deps;
   const { stateDirectory } = options;
   const sharedProjection = deps.projection;
   // Shared authoritative `bots.sqlite` + disposable `pi-engine.sqlite`.
-  const botsSqlite = openNodeSqliteStore(join(stateDirectory, "bots.sqlite"), { privateDir: true });
+  const botsSqlite = openNodeSqliteStore(botsSqlitePath(stateDirectory), { privateDir: true });
   runNamespaceMigrations(botsSqlite, [
     BOT_MIGRATIONS,
     SKILL_MIGRATIONS,
@@ -750,7 +752,6 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
   });
   const stopBotSnapshots = botSnapshots.start();
   const unsubConnectorGuardrails = connectorGuardrailBridge.attachBotEvents(bots, botBrainEngine);
-  const livePreview = createLivePreviewBroker();
   const botPushSource = createBotPushSource(bots, {
     isBotMuted: (botId) => routines.isBotNotificationsMuted(botId),
     ...(options.routines?.now !== undefined && { now: options.routines.now }),
@@ -768,14 +769,12 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     botBrainEngine,
     botRunSupervisor,
     botPushSource,
-    livePreview,
     /** Stop background publishers and close stores (after the loops started by `start` have settled). */
     async close() {
       unsubConnectorGuardrails();
       stopBotSnapshots();
       await botSnapshots.publishAllNow().catch(() => undefined);
       await bots.close();
-      livePreview.close();
       modelAccess.close();
       await botBrainEngine.close();
       botsSqlite.close();
@@ -942,8 +941,8 @@ async function runCompanion(
   const pendingApi = new Set<Promise<void>>();
   const shutdown = new AbortController();
   // Bot runtime (ADR-0047 decision 8): a Desktop-hosted Companion boots without it and builds it once, on the first
-  // Bot/Skills/Connectors/Model access/Routines/Live Preview request or Relay webhook, or right after listening when an
-  // earlier run left Bot state behind. A CLI Companion builds it during startup as before.
+  // Bot/Skills/Connectors/Model access/Routines request or Relay webhook, or right after listening when an earlier run
+  // left an enabled Bot or Routine (`botRuntimeNeededAtBoot`). A CLI Companion builds it during startup as before.
   const lazyBotRuntime = options.lazyBotRuntime ?? options.host === "desktop";
   const botPush = deferredBotPushSource();
   let botRuntime: BotRuntime | undefined;
@@ -965,12 +964,6 @@ async function runCompanion(
         await runtime.close();
         throw new Error("Companion is stopping.");
       }
-      try {
-        await runtime.livePreview.startIsolatedServer();
-      } catch (error) {
-        await runtime.close();
-        throw error;
-      }
       botRuntimeLoops = [
         runtime.botRunSupervisor.start(shutdown.signal),
         runtime.routinesRuntime.startScheduler(shutdown.signal),
@@ -989,10 +982,46 @@ async function runCompanion(
     });
     return botRuntimeLoading;
   }
-  /** Bot-runtime fields of the API options; only routes that `needsBotRuntime` read them, after `loadBotRuntime`. */
+  /** Bot-runtime fields of the API options; only routes whose `lazySubsystemsFor` lists it read them, after loading. */
   function loadedBotRuntime(): BotRuntime {
     if (!botRuntime) throw new Error("Bot runtime is not loaded.");
     return botRuntime;
+  }
+  // Live Preview listener (ADR-0047 decision 8): built on the first Live Preview route, `/preview/` page, or tunneled
+  // preview request, independently of the Bot runtime.
+  let livePreview: LivePreviewBroker | undefined;
+  let livePreviewLoading: Promise<LivePreviewBroker> | undefined;
+  function loadLivePreview(): Promise<LivePreviewBroker> {
+    livePreviewLoading ??= (async () => {
+      const broker = createLivePreviewBroker();
+      try {
+        await broker.startIsolatedServer();
+      } catch (error) {
+        broker.close();
+        throw error;
+      }
+      if (shutdown.signal.aborted) {
+        broker.close();
+        throw new Error("Companion is stopping.");
+      }
+      livePreview = broker;
+      return broker;
+    })();
+    livePreviewLoading.catch(() => {
+      if (!livePreview) livePreviewLoading = undefined;
+    });
+    return livePreviewLoading;
+  }
+  function loadedLivePreview(): LivePreviewBroker {
+    if (!livePreview) throw new Error("Live Preview is not loaded.");
+    return livePreview;
+  }
+  const loadSubsystem: Record<LazySubsystem, () => Promise<unknown>> = {
+    botRuntime: loadBotRuntime,
+    livePreview: loadLivePreview,
+  };
+  async function loadSubsystems(needs: readonly LazySubsystem[]): Promise<void> {
+    await Promise.all(needs.map((subsystem) => loadSubsystem[subsystem]()));
   }
   // Requests with open core streams; aborted together on core switch or shutdown.
   const coreStreams = new Set<AbortController>();
@@ -1099,9 +1128,7 @@ async function runCompanion(
       }
       if (path.startsWith("/preview/")) {
         track(
-          loadBotRuntime().then(({ livePreview }) =>
-            livePreview.handleMainOriginHttp(request, response),
-          ),
+          loadLivePreview().then((broker) => broker.handleMainOriginHttp(request, response)),
           response,
         );
         return;
@@ -1155,7 +1182,7 @@ async function runCompanion(
           return loadedBotRuntime().bots;
         },
         get livePreview() {
-          return loadedBotRuntime().livePreview;
+          return loadedLivePreview();
         },
         get skills() {
           return loadedBotRuntime().skills;
@@ -1174,7 +1201,8 @@ async function runCompanion(
         },
         runBotMigrationTransaction: (fn) => loadedBotRuntime().botsSqlite.transaction(fn),
       });
-    track(needsBotRuntime(path) ? loadBotRuntime().then(handled) : handled(), response);
+    const needs = lazySubsystemsFor(path);
+    track(needs.length > 0 ? loadSubsystems(needs).then(handled) : handled(), response);
   }
   const streamChannels: readonly StreamChannelRegistration[] = [
     terminalRecordsChannel(dataChannels),
@@ -1263,9 +1291,11 @@ async function runCompanion(
       projecting,
       reportingCloud,
       botRuntimeLoading,
+      livePreviewLoading,
     ]);
     await Promise.allSettled(botRuntimeLoops);
     await botRuntime?.close();
+    livePreview?.close();
     await cloudReporter?.reportHibernateNow().catch(() => false);
     notifications.close();
     marks.close();
@@ -1301,8 +1331,8 @@ async function runCompanion(
   origin = new URL(`http://127.0.0.1:${port}`);
   const credential = localOwner.publish(origin);
   console.log(`Listening at ${origin.origin}`);
-  if (lazyBotRuntime && existsSync(join(stateDirectory, "bots.sqlite"))) {
-    // An earlier run left Bot state (Bots or Routines may need to run): build it now, after the first screen is served.
+  if (lazyBotRuntime && botRuntimeNeededAtBoot(stateDirectory)) {
+    // An earlier run left an enabled Bot or Routine that must run: build it now, after the first screen is served.
     void loadBotRuntime().catch((error: unknown) => backgroundFailed("Bot runtime", error));
   }
 
@@ -1346,8 +1376,8 @@ async function runCompanion(
             }
             const parsed = previewProxyRequestSchema.safeParse(parsedJson);
             if (!parsed.success) return true;
-            void loadBotRuntime()
-              .then(({ livePreview }) => livePreview.handleTunneledRequest(parsed.data))
+            void loadLivePreview()
+              .then((broker) => broker.handleTunneledRequest(parsed.data))
               .then((res) => {
                 sendFrame(`${RELAY_PREVIEW_RESPONSE}${JSON.stringify(res)}`);
               })
@@ -1405,7 +1435,7 @@ async function runCompanion(
 
   return {
     port,
-    livePreviewOrigin: () => botRuntime?.livePreview.isolatedOrigin(),
+    livePreviewOrigin: () => livePreview?.isolatedOrigin(),
     localWorkbenchUrl: () => localWorkbenchUrl(credential, localOwner.issueToken()),
     core: async (signal) => reportCores(await coreSource(), signal),
     environmentId,
