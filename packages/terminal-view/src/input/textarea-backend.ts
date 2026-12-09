@@ -20,7 +20,12 @@ type PendingKey =
   /** keydown 229: IME inserts directly without composition (e.g. Hangul on Safari); also emit as committed text. */
   | "ime"
   /** Unhandled key by view or host: its default insertion is not terminal input; discard it. */
-  | "unhandled";
+  | "unhandled"
+  /**
+   * Plain printable key whose encoding waits for the input event: macOS IMEs (Chinese punctuation) substitute the inserted
+   * text without composition or keyCode 229, so keydown's `key` (Period) can differ from the inserted text (U+3002 ideographic full stop).
+   */
+  | { readonly deferred: KeyboardEvent };
 
 export const createTextareaBackend: CreateInputBackend = ({ parent, label, sink }) => {
   const textarea = document.createElement("textarea");
@@ -74,6 +79,12 @@ export const createTextareaBackend: CreateInputBackend = ({ parent, label, sink 
       return;
     }
     lastCommit = null;
+    // Untrusted (synthetic) events have no default insertion, so a deferred key would never resolve; encode them immediately.
+    if (event.isTrusted && isPlainPrintable(event)) {
+      pendingKey = { deferred: event };
+      event.stopPropagation();
+      return;
+    }
     if (sink.key(event)) {
       pendingKey = "none";
       event.preventDefault();
@@ -97,6 +108,7 @@ export const createTextareaBackend: CreateInputBackend = ({ parent, label, sink 
 
   const onCompositionStart = () => {
     composing = true;
+    pendingKey = "none";
     canceled = false;
     lastCommit = null;
     compositionOffset = textarea.selectionStart;
@@ -166,6 +178,13 @@ export const createTextareaBackend: CreateInputBackend = ({ parent, label, sink 
     const fromKey = pendingKey;
     pendingKey = "none";
     if (fromKey === "unhandled" || !inputType.startsWith("insert") || !data) return;
+    if (typeof fromKey === "object") {
+      // Inserted text matches the key: encode it as a key press (kitty reporting, legacy editing). Otherwise an IME
+      // replaced it, so send what was actually inserted.
+      if (data === fromKey.deferred.key) sink.key(fromKey.deferred);
+      else sink.text(data);
+      return;
+    }
     sink.text(data);
   };
 
@@ -220,6 +239,13 @@ export const createTextareaBackend: CreateInputBackend = ({ parent, label, sink 
   };
   return backend;
 };
+
+/** Single-character key without Ctrl / Alt / Meta; its text comes from the browser's default insertion. */
+function isPlainPrintable(event: KeyboardEvent): boolean {
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  const { key } = event;
+  return key.length === 1 || (key.length === 2 && (key.codePointAt(0) ?? 0) > 0xffff);
+}
 
 function clamp(value: number, max: number) {
   return Math.max(0, Math.min(max, value));

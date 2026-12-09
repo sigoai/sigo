@@ -124,6 +124,39 @@ describe("确认的文字", () => {
     expect(m.inputs).toEqual([text("👍")]);
   });
 
+  // macOS Chinese IMEs commit punctuation without composition: keydown carries the physical key (Period / Backslash),
+  // keyCode is not 229, and the inserted text is the IME's full-width substitute.
+  test.runIf(isChromium)(
+    "IME-substituted punctuation sends the inserted text, not the physical key",
+    async () => {
+      const m = await focused();
+      for (const [key, code, keyCode, substitute] of [
+        [".", "Period", 190, "。"],
+        ["\\", "Backslash", 220, "、"],
+        [",", "Comma", 188, "，"],
+        ["?", "Slash", 191, "？"],
+        ["^", "Digit6", 54, "……"],
+        ['"', "Quote", 222, "“"],
+      ] as const) {
+        // Shift (CDP modifier 8) for the shifted punctuation keys.
+        const modifiers = /[?^"]/.test(key) ? 8 : 0;
+        const base = { key, code, windowsVirtualKeyCode: keyCode, modifiers };
+        await cdp().send("Input.dispatchKeyEvent", { type: "keyDown", ...base, text: substitute });
+        await cdp().send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+      }
+      await userEvent.keyboard(".");
+      expect(m.inputs).toEqual([
+        text("。"),
+        text("、"),
+        text("，"),
+        text("？"),
+        text("……"),
+        text("“"),
+        { kind: "key", data: "." },
+      ]);
+    },
+  );
+
   test("宿主拒收的按键，其默认插入不算终端输入", async () => {
     const m = await focused({ shouldHandleKey: (event) => event.key !== "x" });
     await userEvent.keyboard("xy");
