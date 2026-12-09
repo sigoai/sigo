@@ -375,7 +375,7 @@ Deviations are recorded in one place only, in the manifest, and each carries a t
 
 ### Component · ChatThread desktop chat (ChatThread)
 
-- The thread still fills the pane edge to edge, its composer is the one-line capsule with a caption under it, and tool rows end with a status dot. Reason: Decisions 0096 (reading column), 0097 (two-row composer) and 0098 (status on the kind icon) land with the Chat view (SIGO-490 · Desktop requestMode=options / terminal, status=open, activity=none, Web requestMode=options / terminal, status=open, activity=none)
+- The composer and its caption are omitted when `onSend` is not given (read-only thread). Reason: The read-only Chat view ships before sending lands in SIGO-491; the board always shows the composer (SIGO-490 · Desktop requestMode=options / terminal, status=open, activity=none, Web requestMode=options / terminal, status=open, activity=none)
 
 ### Component · DeskShell desktop shell (DeskShell)
 

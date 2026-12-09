@@ -44,8 +44,8 @@ interface ChatThreadProps {
   entries: readonly ChatEntry[];
   /** Request card when the terminal is blocked, pinned above the composer; `requestMode` is determined by whether `options` are present. */
   request?: ChatRequest | undefined;
-  /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). */
-  onSend: (text: string) => void;
+  /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). Omit for a read-only thread: no composer is shown. */
+  onSend?: ((text: string) => void) | undefined;
   /** Key or option pressed on the Request card. */
   onKey: (key: string) => void;
   /** Request card "Handle in terminal" action: switches back to the terminal view. */
@@ -88,7 +88,7 @@ function ChatThread({
       {request && (
         <RequestCard {...request} onKey={onKey} onTerminal={onTerminal} className="mx-3" />
       )}
-      <ChatComposer onSend={onSend} />
+      {onSend && <ChatComposer onSend={onSend} />}
     </div>
   );
 }

@@ -18,6 +18,8 @@ import {
 } from "react";
 
 import { PaneCard, toast } from "../../ui/index.ts";
+import { PaneChatBody } from "../conversations/pane-chat.tsx";
+import { usePaneChat } from "../conversations/use-pane-chat.ts";
 import { rerunTerminal } from "../environment/environment-api.ts";
 import { useEnvironmentTerminal } from "../environment/environment-terminal-store.ts";
 import { FilePaneCard, UnknownPaneCard } from "../files/file-pane-card.tsx";
@@ -124,9 +126,6 @@ export class PaneActions implements PaneActionHandlers {
   refreshTerminals = () => this.#handlers.refreshTerminals();
   refreshLayout = () => this.#handlers.refreshLayout();
 }
-
-/** Disabled reason for the agent terminal's Chat view: conversation log reading (ADR-0012 data layer) is not wired yet. */
-const CHAT_NOT_CONNECTED_REASON = "Chat history is not available for this agent yet";
 
 export interface TabPanelProps {
   environmentId: string;
@@ -410,6 +409,7 @@ const WorkspacePane = memo(function WorkspacePane({
   });
   // Inbox entry: titlebar status icon, agent name, and Needs-you bar come from here; subscribes only to this terminal.
   const { entry: reported, attention } = usePaneInbox(reference);
+  const chat = usePaneChat(client, reference, live, reported?.agent);
   // Reported terminals use the foreground cwd from Inbox (tracks cd); regular terminals fall back to cwd from the directory.
   const worktreeInfo = worktreeInfoAt(repository, reported?.cwd ?? entry?.cwd);
   const metaParts = [agentLabel(reported?.agent ?? null), worktreeInfo?.name];
@@ -440,15 +440,12 @@ const WorkspacePane = memo(function WorkspacePane({
       close: { disabled: closeDisabled, onClose },
       end: { disabled: closeDisabled || !address, onEnd },
     }),
-    // Chat view data layer (ADR-0012) is not wired yet: keep Chat disabled in the menu with a reason instead of hiding it.
     ...(live && {
       view: {
-        current: "terminal",
-        chatAvailable: false,
-        reason: reported?.agent
-          ? CHAT_NOT_CONNECTED_REASON
-          : "Regular terminals have no chat history",
-        onView: () => undefined,
+        current: chat.view,
+        chatAvailable: chat.available,
+        reason: chat.reason,
+        onView: chat.setView,
       },
     }),
   };
@@ -558,6 +555,15 @@ const WorkspacePane = memo(function WorkspacePane({
             )
           }
           menu={<PaneMenuButton {...menu} />}
+          view={chat.view}
+          chatAvailable={chat.available}
+          chat={
+            <PaneChatBody
+              state={chat.conversation}
+              agent={agent ?? "agent"}
+              onTerminal={() => chat.setView("terminal")}
+            />
+          }
           notice={chrome?.banner}
           footer={
             exited ? (

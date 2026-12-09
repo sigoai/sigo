@@ -62,6 +62,8 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 
 Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and `onKey`.
 
+`onSend` is optional: without it the thread is read-only and the composer (with its helper caption) is not rendered. The read-only Chat view (SIGO-490) uses this until sending lands (SIGO-491); the board always shows the composer.
+
 ## Tokens
 
 - `surface-card`: background when not `bare`

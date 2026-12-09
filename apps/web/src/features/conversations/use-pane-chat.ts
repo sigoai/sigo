@@ -1,0 +1,54 @@
+import type { ConversationState } from "@sigo/conversations/client";
+import { CLAUDE_CODE_APP } from "@sigo/conversations/contract";
+import { useConversation } from "@sigo/conversations/headless";
+import type { TerminalReference } from "@sigo/terminals/contract";
+import { useState } from "react";
+
+import type { PaneCardView } from "../../ui/index.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { getConversationsClient } from "./conversations-channel-registry.ts";
+import { chatUnavailableCopy } from "./pane-chat.tsx";
+
+export interface PaneChat {
+  /** The view to show: Chat only while it is chosen and the terminal still has a Chat source. */
+  readonly view: PaneCardView;
+  readonly available: boolean;
+  /** Why Chat is disabled in the pane menu (meaningful only while `available` is false). */
+  readonly reason: string;
+  readonly setView: (view: PaneCardView) => void;
+  readonly conversation: ConversationState;
+}
+
+/** Only Claude Code has a transcript source so far (ADR-0012); compares the raw `status.app`, not the display label. */
+export function hasChatSource(app: string | null | undefined): boolean {
+  return app === CLAUDE_CODE_APP;
+}
+
+/**
+ * A pane's Chat view (ADR-0012): which view shows, whether Chat can be chosen, and the conversation. The
+ * conversation is subscribed only while Chat is showing, so Companion tails transcripts for visible panes only.
+ */
+export function usePaneChat(
+  client: EnvironmentClient,
+  reference: TerminalReference,
+  live: boolean,
+  app: string | null | undefined,
+): PaneChat {
+  const [chosen, setView] = useState<PaneCardView>("terminal");
+  const desktop = useDesktopBridge();
+  const available = live && hasChatSource(app);
+  const shown = chosen === "chat" && available;
+  // The registry caches one client per Environment, so this lookup is idempotent.
+  const conversation = useConversation(
+    shown ? getConversationsClient(client, desktop) : undefined,
+    reference,
+  );
+  return {
+    view: shown ? "chat" : "terminal",
+    available,
+    reason: chatUnavailableCopy(app ? "unsupported_agent" : "not_agent_terminal"),
+    setView,
+    conversation,
+  };
+}

@@ -60,8 +60,8 @@
       "status": "implemented",
       "deviations": [
         {
-          "what": "The thread still fills the pane edge to edge, its composer is the one-line capsule with a caption under it, and tool rows end with a status dot",
-          "why": "Decisions 0096 (reading column), 0097 (two-row composer) and 0098 (status on the kind icon) land with the Chat view",
+          "what": "The composer and its caption are omitted when `onSend` is not given (read-only thread)",
+          "why": "The read-only Chat view ships before sending lands in SIGO-491; the board always shows the composer",
           "ticket": "SIGO-490"
         }
       ]
@@ -81,8 +81,8 @@
       "status": "implemented",
       "deviations": [
         {
-          "what": "The thread still fills the pane edge to edge, its composer is the one-line capsule with a caption under it, and tool rows end with a status dot",
-          "why": "Decisions 0096 (reading column), 0097 (two-row composer) and 0098 (status on the kind icon) land with the Chat view",
+          "what": "The composer and its caption are omitted when `onSend` is not given (read-only thread)",
+          "why": "The read-only Chat view ships before sending lands in SIGO-491; the board always shows the composer",
           "ticket": "SIGO-490"
         }
       ]
