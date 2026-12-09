@@ -254,6 +254,7 @@ export {
 } from "./navigation-menu.tsx";
 export { NumberField, SuffixDivider } from "./number-field.tsx";
 export { ChatThread } from "./chat-thread.tsx";
+export type { ChatFileMatch, SearchChatFiles } from "./chat-composer.tsx";
 export type {
   ChatActivity,
   ChatEntry,

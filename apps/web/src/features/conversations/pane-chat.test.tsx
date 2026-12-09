@@ -142,7 +142,7 @@ describe("PaneChatBody", () => {
       <PaneChatBody
         state={state}
         request={{ request: undefined, onKey: vi.fn() }}
-        openFile={openFile}
+        files={{ open: openFile, search: vi.fn(async () => []) }}
         send={vi.fn(async () => "sent" as const)}
         onTerminal={vi.fn()}
         onRetry={vi.fn()}

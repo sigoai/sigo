@@ -23,9 +23,11 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
 | state=idle | desktop | implemented | 1 |
-| state=typing / mention / image | desktop | not-started | 0 |
+| state=mention | desktop | implemented | 1 |
+| state=typing / image | desktop | not-started | 0 |
 | state=idle | web | implemented | 1 |
-| state=typing / mention / image | web | not-started | 0 |
+| state=mention | web | implemented | 1 |
+| state=typing / image | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatComposer` into `docs/design/export/ChatComposer/`, 2×, not committed):
 
@@ -33,10 +35,10 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | --- | --- | --- |
 | state=idle | dark | `ChatComposer/state-idle.dark.png` |
 | state=idle | light | `ChatComposer/state-idle.light.png` |
-| state=typing | dark | `ChatComposer/state-typing.dark.png` |
-| state=typing | light | `ChatComposer/state-typing.light.png` |
 | state=mention | dark | `ChatComposer/state-mention.dark.png` |
 | state=mention | light | `ChatComposer/state-mention.light.png` |
+| state=typing | dark | `ChatComposer/state-typing.dark.png` |
+| state=typing | light | `ChatComposer/state-typing.light.png` |
 | state=image | dark | `ChatComposer/state-image.dark.png` |
 | state=image | light | `ChatComposer/state-image.light.png` |
 

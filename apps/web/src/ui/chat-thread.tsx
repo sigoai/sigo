@@ -1,7 +1,8 @@
-import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
+import { ArrowDown, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
+import { ChatComposer, type SearchChatFiles } from "./chat-composer.tsx";
 import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
 import {
   ChatToolRow,
@@ -67,6 +68,8 @@ interface ChatThreadProps {
   renderMarkdown?: ((text: string) => React.ReactNode) | undefined;
   /** Colours the lines of a file excerpt in an expanded tool row; they are drawn plain without it. */
   renderToolLines?: RenderToolLines | undefined;
+  /** Files for the composer's `@` picker; without it, `@` is plain text. */
+  searchFiles?: SearchChatFiles | undefined;
   /** Opens a tool row's file in the file peek; without it, file and edit footers have no `Open` action. */
   onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
   /** Key or option pressed on the Request card. */
@@ -93,6 +96,7 @@ function ChatThread({
   renderMarkdown,
   renderToolLines,
   onOpenFile,
+  searchFiles,
   onKey,
   onTerminal,
   bare = false,
@@ -146,6 +150,7 @@ function ChatThread({
                 setSends((count) => count + 1);
                 return onSend(text);
               }}
+              searchFiles={searchFiles}
             />
           )}
         </div>
@@ -390,63 +395,6 @@ function ChatRunningStrip({ activity }: { activity: ChatActivity }) {
         <span className="min-w-0 truncate text-fg-subtle tabular-nums">{activity.detail}</span>
       </div>
     </section>
-  );
-}
-
-function ChatComposer({ onSend }: { onSend: NonNullable<ChatThreadProps["onSend"]> }) {
-  const [draft, setDraft] = useState("");
-  function send() {
-    const text = draft.trim();
-    if (!text) return;
-    const sending = onSend(text);
-    setDraft("");
-    // A message that did not go out is not lost: it comes back for the user to send again or edit.
-    void sending?.then((sent) => {
-      if (!sent) setDraft((current) => current || text);
-    });
-  }
-  function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    send();
-  }
-  const blank = !draft.trim();
-  // Two rows (decision 0097): the draft on top, a toolbar with Send below. The `+` for images and files joins the
-  // toolbar when attachments land (decision 0090).
-  return (
-    <div
-      data-slot="chat-composer"
-      className="mx-3 mt-2.5 mb-3 box-border flex flex-col gap-2 rounded-card bg-surface-popover px-2 pt-3 pb-2 shadow-rest ring-[0.5px] ring-line-hair"
-    >
-      <label className="flex px-2">
-        <span className="sr-only">Message claude</span>
-        <textarea
-          rows={1}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Message claude; sending takes control"
-          className="field-sizing-content max-h-40 min-h-5 flex-1 resize-none border-0 bg-transparent p-0 text-body leading-5 text-fg outline-none placeholder:text-fg-subtle"
-        />
-      </label>
-      <div className="flex h-8 items-center justify-end gap-2">
-        <button
-          type="button"
-          aria-label="Send"
-          title="Send (⏎) · New line (⇧⏎)"
-          disabled={blank}
-          onClick={send}
-          className={cn(
-            "grid size-8 flex-none place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover",
-            blank
-              ? "cursor-default bg-fill-regular text-fg-muted"
-              : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
-          )}
-        >
-          <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.9} />
-        </button>
-      </div>
-    </div>
   );
 }
 

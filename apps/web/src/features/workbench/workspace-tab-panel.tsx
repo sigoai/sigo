@@ -19,6 +19,7 @@ import {
 
 import { PaneCard, toast, type ChatToolOpen } from "../../ui/index.ts";
 import { useChatActivity } from "../conversations/chat-activity.ts";
+import { chatFileSearch } from "../conversations/chat-mentions.ts";
 import { PaneChatBody } from "../conversations/pane-chat.tsx";
 import { useChatRequest } from "../conversations/use-chat-request.ts";
 import { usePaneChat } from "../conversations/use-pane-chat.ts";
@@ -27,6 +28,7 @@ import { rerunTerminal } from "../environment/environment-api.ts";
 import { useEnvironmentTerminal } from "../environment/environment-terminal-store.ts";
 import { FilePaneCard, UnknownPaneCard } from "../files/file-pane-card.tsx";
 import { requestOpenFilePeek } from "../files/file-pane-requests.ts";
+import { getFilesChannelClient } from "../files/files-channel-registry.ts";
 import {
   endFilesRailDrag,
   hasFilesRailDragData,
@@ -600,7 +602,16 @@ const WorkspacePane = memo(function WorkspacePane({
               state={chat.conversation}
               request={chatRequest}
               activity={chatActivity}
-              openFile={openChatFile}
+              files={{
+                open: openChatFile,
+                // The Files client is fetched on the first search, not on every render of the pane.
+                search: (query, signal) =>
+                  chatFileSearch(
+                    getFilesChannelClient(client, desktopBridge),
+                    reference,
+                    reported?.cwd ?? undefined,
+                  )(query, signal),
+              }}
               send={chat.send}
               onTerminal={() => chat.setView("terminal")}
               onRetry={chat.retry}

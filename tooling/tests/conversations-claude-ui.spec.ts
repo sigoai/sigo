@@ -329,6 +329,17 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await composer.press("Enter");
     await expect(composer).toHaveValue("");
     await expect(chatLayer.getByText("hello from chat")).toBeVisible({ timeout: 10_000 });
+    // `@` offers files from the terminal's folder; the pick goes in as a path the agent reads (decision 0090).
+    await composer.fill("Look at @a.ts");
+    const picker = chatLayer.getByRole("listbox", { name: "Files matching a.ts" });
+    await expect(picker.getByRole("option").first()).toContainText("a.tsapps/web", {
+      timeout: 10_000,
+    });
+    await chatLayer.screenshot({ path: test.info().outputPath("chat-file-picker.png") });
+    await composer.press("Enter");
+    await expect(picker).toHaveCount(0);
+    await expect(composer).toHaveValue(/^Look at @(\S*\/)?apps\/web\/a\.ts $/);
+    await composer.fill("");
 
     // Scrolled up, an appended entry does not pull the list down; a capsule counts it (decision 0091).
     const list = chatLayer.locator('[data-slot="chat-thread-list"]');

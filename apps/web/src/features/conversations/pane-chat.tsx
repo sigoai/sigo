@@ -10,6 +10,7 @@ import {
   type ChatActivity,
   type ChatThreadProps,
   type ChatToolOpen,
+  type SearchChatFiles,
 } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyFileText } from "../files/file-view-shared.tsx";
@@ -77,12 +78,18 @@ function threadStatus(
   }
 }
 
+/** The pane's files as Chat reaches them: open one in the file peek, or search for the `@` picker. */
+export interface PaneChatFiles {
+  readonly open: (open: ChatToolOpen) => void;
+  readonly search: SearchChatFiles;
+}
+
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
   state,
   request,
   activity,
-  openFile,
+  files,
   send,
   onTerminal,
   onRetry,
@@ -90,7 +97,7 @@ export function PaneChatBody({
   readonly state: ConversationState;
   readonly request: ChatRequestState;
   readonly activity?: ChatActivity | undefined;
-  readonly openFile?: ((open: ChatToolOpen) => void) | undefined;
+  readonly files?: PaneChatFiles | undefined;
   readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
@@ -106,12 +113,13 @@ export function PaneChatBody({
           path=""
           text={text}
           variant="chat"
-          onOpenFileLink={openFile && ((path) => openFile({ file: path }))}
+          onOpenFileLink={files && ((path) => files.open({ file: path }))}
           onCopyCode={(code) => void copyFileText(code, "Copied code", desktopBridge)}
         />
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
-      onOpenFile={openFile}
+      onOpenFile={files?.open}
+      searchFiles={files?.search}
       request={request.request}
       activity={activity}
       onSend={(text) => sendMessage(send, text)}

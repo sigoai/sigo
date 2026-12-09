@@ -1005,7 +1005,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
@@ -1020,7 +1020,26 @@
     {
       "board": "ChatComposer",
       "state": {
-        "state": "typing|mention|image"
+        "state": "mention"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "The picked file goes into the draft as `@path` text, not an inline chip; the picker opens once a character follows `@`",
+          "why": "The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads",
+          "ticket": "SIGO-491"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "typing|image"
       },
       "platform": "desktop",
       "target": {},
@@ -1034,7 +1053,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
@@ -1049,7 +1068,26 @@
     {
       "board": "ChatComposer",
       "state": {
-        "state": "typing|mention|image"
+        "state": "mention"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "The picked file goes into the draft as `@path` text, not an inline chip; the picker opens once a character follows `@`",
+          "why": "The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads",
+          "ticket": "SIGO-491"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "typing|image"
       },
       "platform": "web",
       "target": {},
