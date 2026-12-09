@@ -1,5 +1,5 @@
 import { spaceRestoreUntil, type Space } from "@sigo/spaces/contract";
-import { spaceErrorCode, useDeleteSpace, type SpacesApi } from "@sigo/spaces/headless";
+import { useDeleteSpace, type SpacesApi } from "@sigo/spaces/headless";
 import { useState, type ReactElement } from "react";
 
 import {
@@ -15,16 +15,10 @@ import {
   AlertDialogTrigger,
   Button,
 } from "../../ui/index.ts";
+import { spaceFailureMessage } from "./space-copy.ts";
 
 // Delete Space confirmation (board DeskBoardGeneral state `delete`, decision 0074, ADR-0043). Deleting is reversible for
 // 7 days, so there is no type-the-name step; the dialog names the restore deadline instead.
-
-const FAILURES: Record<string, string> = {
-  VERSION_CONFLICT: "This Space was changed somewhere else. Check it and try again.",
-  ENTITLEMENT_REQUIRED: "Deleting Spaces needs a subscription on this Service.",
-  OWNER_ONLY: "Only the Space Owner can delete this Space.",
-  NOT_FOUND: "This Space no longer exists.",
-};
 
 /** Restore deadline as the board writes it, for example `Dec 16`. */
 export function restoreDeadlineLabel(restoreUntil: number): string {
@@ -47,10 +41,7 @@ export function DeleteSpaceDialog({
   const remove = useDeleteSpace(api);
   // The deadline is fixed when the dialog opens, so the copy does not change while it is read.
   const [restoreUntil, setRestoreUntil] = useState<number | undefined>(undefined);
-  const code = remove.isError ? spaceErrorCode(remove.error) : undefined;
-  const failure = remove.isError
-    ? ((code && FAILURES[code]) ?? "Could not delete the Space. Try again.")
-    : undefined;
+  const failure = remove.isError ? spaceFailureMessage(remove.error, "delete") : undefined;
   return (
     <AlertDialog
       open={restoreUntil !== undefined}

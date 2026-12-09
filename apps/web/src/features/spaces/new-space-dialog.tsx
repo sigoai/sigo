@@ -1,6 +1,6 @@
 import {
   defaultSpaceColor,
-  isValidSpaceKey,
+  SPACE_ERROR_CODES,
   suggestSpaceKey,
   type Space,
   type SpaceColor,
@@ -13,6 +13,7 @@ import {
   Button,
   cn,
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -20,14 +21,16 @@ import {
   Spinner,
 } from "../../ui/index.ts";
 import { SpaceColorRadios } from "./space-color-radios.tsx";
+import {
+  ownedSpaceKeys,
+  SPACE_KEY_RULE,
+  spaceFailureMessage,
+  spaceKeyProblem,
+  spaceKeyProblemMessage,
+} from "./space-copy.ts";
 
 // New Space dialog (board DeskNewSpace, decision 0087): Name, a Space key suggested from the name until edited, and the
 // first unused Space color. The server stays authoritative for key conflicts (deleted Spaces and former keys included).
-
-const FAILURES: Record<string, string> = {
-  SPACE_LIMIT_REACHED: "You have reached the limit of 100 Spaces. Delete one to create another.",
-  ENTITLEMENT_REQUIRED: "Creating Spaces needs a subscription on this Service.",
-};
 
 export function NewSpaceDialog({
   api,
@@ -70,7 +73,7 @@ function NewSpaceForm({
 }) {
   const create = useCreateSpace(api);
   const nameInput = useRef<HTMLInputElement>(null);
-  const ownedKeys = new Set(spaces.filter(({ role }) => role === "owner").map(({ key }) => key));
+  const ownedKeys = ownedSpaceKeys(spaces);
   const usedColors = spaces.map(({ color }) => color);
   const [name, setName] = useState("");
   const [typedKey, setTypedKey] = useState<string | undefined>(undefined);
@@ -79,13 +82,14 @@ function NewSpaceForm({
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const key = typedKey ?? suggestSpaceKey(name, ownedKeys);
   const submitting = create.isPending;
-  const keyInvalid = key !== "" && !isValidSpaceKey(key);
-  const keyTaken = !keyInvalid && (ownedKeys.has(key) || key === serverTaken);
-  const keyError = keyInvalid || keyTaken;
-  const canCreate = name.trim() !== "" && isValidSpaceKey(key) && !keyTaken && !submitting;
-  let keyHelp = "2–5 letters, A–Z. Unique among your Spaces. You can change it later.";
-  if (keyInvalid) keyHelp = "Use 2–5 letters, A–Z.";
-  else if (keyTaken) keyHelp = `You already use ${key} for another Space or as a former key.`;
+  const keyProblem = spaceKeyProblem(key, ownedKeys, serverTaken);
+  // An empty key is not an error yet; it only keeps Create disabled.
+  const keyError = key !== "" && keyProblem !== undefined;
+  const canCreate = name.trim() !== "" && !keyProblem && !submitting;
+  const keyHelp =
+    keyError && keyProblem
+      ? spaceKeyProblemMessage(keyProblem, key)
+      : `${SPACE_KEY_RULE} Unique among your Spaces. You can change it later.`;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -94,9 +98,8 @@ function NewSpaceForm({
     try {
       onCreated(await create.mutateAsync({ name, key, color }));
     } catch (error) {
-      const code = spaceErrorCode(error);
-      if (code === "SPACE_KEY_TAKEN") setServerTaken(key);
-      else setFailure((code && FAILURES[code]) ?? "Could not create the Space. Try again.");
+      if (spaceErrorCode(error) === SPACE_ERROR_CODES.keyTaken) setServerTaken(key);
+      else setFailure(spaceFailureMessage(error, "create"));
     }
   }
 
@@ -125,15 +128,19 @@ function NewSpaceForm({
             Create a Space with a name, a Space key, and a color. Only you can see it until you
             invite people.
           </DialogDescription>
-          <button
-            type="button"
-            aria-label="Close"
-            disabled={submitting}
-            onClick={onCancel}
-            className="grid size-7 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle transition-colors outline-none hover:bg-fill-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-not-allowed"
-          >
-            <X aria-hidden="true" className="size-3" />
-          </button>
+          <DialogClose asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="small"
+              iconOnly
+              aria-label="Close"
+              disabled={submitting}
+              className="size-7 text-fg-subtle"
+            >
+              <X aria-hidden="true" className="size-3" />
+            </Button>
+          </DialogClose>
         </header>
 
         <div className="flex flex-col gap-4 px-5 pt-4 pb-5">

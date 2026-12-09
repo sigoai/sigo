@@ -1,15 +1,11 @@
-import {
-  spaceErrorCode,
-  useDeletedSpaces,
-  useRestoreSpace,
-  useSpaces,
-} from "@sigo/spaces/headless";
+import { useDeletedSpaces, useRestoreSpace, useSpaces } from "@sigo/spaces/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useState } from "react";
 
 import { Button, Skeleton } from "../../ui/index.ts";
 import { NewSpaceDialog } from "./new-space-dialog.tsx";
+import { spaceFailureMessage } from "./space-copy.ts";
 import { SpaceSettingsDialog } from "./space-settings-dialog.tsx";
 import { SpaceSwitcher } from "./space-switcher.tsx";
 import { useSpacesApi } from "./spaces-api.ts";
@@ -22,18 +18,6 @@ import {
 
 // Spaces view over the workbench main area (decisions 0069 / 0076): the Space top bar on the window ground and the inset
 // card below it. This first slice shows the switcher and an empty Task list; tabs, members, and Tasks come later.
-
-const RESTORE_FAILURES: Record<string, string> = {
-  RESTORE_EXPIRED: "The restore window for this Space has ended.",
-  SPACE_LIMIT_REACHED: "You already have 100 Spaces. Delete one before restoring another.",
-  ENTITLEMENT_REQUIRED: "Restoring Spaces needs a subscription on this Service.",
-  NOT_FOUND: "This Space no longer exists.",
-};
-
-function restoreFailure(error: unknown): string {
-  const code = spaceErrorCode(error);
-  return (code && RESTORE_FAILURES[code]) ?? "Could not restore the Space. Try again.";
-}
 
 export function SpacesView({
   requested,
@@ -85,7 +69,7 @@ function SignedInSpacesView({
         )}
         {restore.isError && (
           <p role="alert" className="m-0 truncate text-label text-danger">
-            {restoreFailure(restore.error)}
+            {spaceFailureMessage(restore.error, "restore")}
           </p>
         )}
       </header>
