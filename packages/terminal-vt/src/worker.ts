@@ -67,6 +67,39 @@ function capacity(value: number): number {
   return Math.ceil((value * 5) / 4 / 8) * 8;
 }
 
+/** A shrink to a grid covering less than this share of the SAB's cell capacity reallocates a compact SAB (ADR-0047 decision 4). */
+export const SCREEN_SHRINK_RATIO = 0.5;
+/** SABs at or below this cell capacity are already compact and never shrink further. */
+export const SCREEN_COMPACT_FLOOR_CELLS: number = 80 * 24;
+
+/** First SAB capacity: hinted mounts cover the hint and the grid exactly; unhinted mounts pad the grid. */
+function initialCapacity(
+  cols: number,
+  rows: number,
+  hint: { readonly cols: number; readonly rows: number } | undefined,
+): readonly [number, number] {
+  if (!hint) return [capacity(cols), capacity(rows)];
+  return [Math.max(cols, hint.cols), Math.max(rows, hint.rows)];
+}
+
+/**
+ * Compact capacity for a grid that fits `screen`, or undefined when the SAB should stay: the grid must cover less than
+ * {@link SCREEN_SHRINK_RATIO} of a capacity above the floor, and the padded compact capacity must actually be smaller
+ * (padding small grids to multiples of 8 can leave them under half of their own fresh capacity).
+ */
+function compactCapacity(
+  screen: ScreenWriter,
+  cols: number,
+  rows: number,
+): readonly [number, number] | undefined {
+  const cells = screen.capCols * screen.capRows;
+  if (cells <= SCREEN_COMPACT_FLOOR_CELLS || cols * rows >= cells * SCREEN_SHRINK_RATIO)
+    return undefined;
+  const compactCols = Math.min(capacity(cols), screen.capCols);
+  const compactRows = Math.min(capacity(rows), screen.capRows);
+  return compactCols * compactRows < cells ? [compactCols, compactRows] : undefined;
+}
+
 /** Clock used for coalescing intervals; tests inject a fake clock so interval expiry is deterministic rather than wall-clock timed. */
 export interface PublishClock {
   now(): number;
@@ -130,8 +163,10 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
         return;
       }
     } else entry.heldSince = undefined;
-    if (!entry.screen.fits(frame.cols, frame.rows)) {
-      entry.screen = new ScreenWriter(capacity(frame.cols), capacity(frame.rows));
+    const grow = !entry.screen.fits(frame.cols, frame.rows);
+    const compact = grow ? undefined : compactCapacity(entry.screen, frame.cols, frame.rows);
+    if (grow || compact) {
+      entry.screen = new ScreenWriter(...(compact ?? [capacity(frame.cols), capacity(frame.rows)]));
       // The reader drops kitty pixels with the old SAB: resend them with the new one.
       entry.images.clear();
       post({ t: "screen", id, buffer: entry.screen.buffer });
@@ -336,7 +371,9 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
           message.trackOutputCwd,
           message.scrollbackBytes,
         );
-        const screen = new ScreenWriter(capacity(message.cols), capacity(message.rows));
+        const screen = new ScreenWriter(
+          ...initialCapacity(message.cols, message.rows, message.hint),
+        );
         const entry: Mounted = {
           vt,
           screen,

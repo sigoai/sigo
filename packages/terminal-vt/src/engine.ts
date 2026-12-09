@@ -71,11 +71,22 @@ export interface EngineOptions {
   readonly module: WebAssembly.Module;
   /** Spawn a parser worker (entrypoint calls `startVtWorker`). */
   readonly spawn: () => WorkerPort;
-  /** Worker count, 2-4; defaults to half of CPU cores. */
+  /**
+   * Parser workers started up front, 1-2; defaults to 1. The pool grows to {@link MAX_PARSER_WORKERS} on its own once more than
+   * {@link MOUNTS_PER_WORKER_LIMIT} terminals are mounted or output stays above {@link HIGH_THROUGHPUT_BYTES_PER_SECOND}.
+   */
   readonly workers?: number;
+  /** Monotonic clock (ms) for throughput windows; defaults to `performance.now`. Tests inject a fake clock. */
+  readonly now?: () => number;
   /** Wasm memory limit per worker (bytes); exceeding it triggers recreation. Defaults to 512 MiB. */
   readonly memoryLimitBytes?: number;
   readonly onEvent?: (event: EngineEvent) => void;
+}
+
+/** Grid in cells. */
+export interface GridSize {
+  readonly cols: number;
+  readonly rows: number;
 }
 
 export interface MountOptions {
@@ -83,6 +94,12 @@ export interface MountOptions {
   readonly rows: number;
   readonly history?: HistoryTier;
   readonly trackOutputCwd?: boolean | undefined;
+  /**
+   * Layout-predicted target grid (ADR-0047 decision 4). The first screen SAB is sized to cover both this hint and the mount grid
+   * without headroom, instead of padding the mount grid (an unheld `200x120` grid would otherwise get a `256x152` buffer).
+   * The worker still replaces the SAB with a compact one once the grid shrinks below half of its capacity.
+   */
+  readonly sizeHint?: GridSize | undefined;
 }
 
 export interface WriteOptions {
@@ -104,6 +121,17 @@ function writeMessage(
 }
 
 export const DEFAULT_MEMORY_LIMIT_BYTES: number = 512 * 1024 * 1024;
+
+/** Upper bound of the elastic parser worker pool (ADR-0047 decision 5). */
+export const MAX_PARSER_WORKERS = 2;
+/** Mounting more terminals than this while running one worker adds the second worker. */
+export const MOUNTS_PER_WORKER_LIMIT = 32;
+/** Engine-wide output rate that counts as high throughput when sustained for {@link HIGH_THROUGHPUT_WINDOWS} windows. */
+export const HIGH_THROUGHPUT_BYTES_PER_SECOND: number = 1024 * 1024;
+/** Length of one throughput measurement window (ms). */
+export const THROUGHPUT_WINDOW_MS = 1000;
+/** Consecutive windows at or above the threshold before the pool grows (a single burst does not). */
+export const HIGH_THROUGHPUT_WINDOWS = 2;
 
 interface Pending {
   readonly resolve: (value: unknown) => void;
@@ -163,20 +191,58 @@ export class TerminalEngine {
   #prioritySlot: Slot | undefined;
   #nextRequest = 1;
   #disposed = false;
+  readonly #now: () => number;
+  /** Current throughput window: start time (undefined before the first write), bytes so far, consecutive hot windows. */
+  readonly #throughput: { start: number | undefined; bytes: number; hot: number } = {
+    start: undefined,
+    bytes: 0,
+    hot: 0,
+  };
 
   constructor(options: EngineOptions) {
     this.#options = options;
     this.#memoryLimit = options.memoryLimitBytes ?? DEFAULT_MEMORY_LIMIT_BYTES;
-    const cores = typeof navigator === "object" ? navigator.hardwareConcurrency : 4;
-    const count = Math.max(2, Math.min(4, Math.floor(options.workers ?? cores / 2)));
-    for (let index = 0; index < count; index += 1) {
-      const slot: Slot = { port: this.#spawn(() => slot), ids: new Set(), pending: new Map() };
-      this.#slots.push(slot);
-    }
+    this.#now = options.now ?? (() => performance.now());
+    const requested = Math.floor(options.workers ?? 1);
+    const count = Math.max(
+      1,
+      Math.min(MAX_PARSER_WORKERS, Number.isFinite(requested) ? requested : 1),
+    );
+    for (let index = 0; index < count; index += 1) this.#addWorker();
   }
 
+  /** Number of running parser workers (1-2). */
   get workers(): number {
     return this.#slots.length;
+  }
+
+  #addWorker(): Slot {
+    const slot: Slot = { port: this.#spawn(() => slot), ids: new Set(), pending: new Map() };
+    this.#slots.push(slot);
+    return slot;
+  }
+
+  /** Grow the pool to its upper bound; new mounts then land on the less loaded worker (existing terminals stay put). */
+  #grow(): void {
+    if (this.#disposed || this.#slots.length >= MAX_PARSER_WORKERS) return;
+    this.#addWorker();
+  }
+
+  /** Count output bytes per window; grow the pool after sustained high-throughput windows. */
+  #measure(bytes: number): void {
+    if (this.#slots.length >= MAX_PARSER_WORKERS) return;
+    const now = this.#now();
+    const window = this.#throughput;
+    window.start ??= now;
+    const elapsed = now - window.start;
+    if (elapsed >= THROUGHPUT_WINDOW_MS) {
+      const rate = (window.bytes * 1000) / elapsed;
+      window.hot = rate >= HIGH_THROUGHPUT_BYTES_PER_SECOND ? window.hot + 1 : 0;
+      window.start = now;
+      window.bytes = 0;
+      if (window.hot >= HIGH_THROUGHPUT_WINDOWS) this.#grow();
+    }
+    window.bytes += bytes;
   }
 
   #spawn(slot: () => Slot): WorkerPort {
@@ -284,6 +350,8 @@ export class TerminalEngine {
         rows: state.rows,
         scrollback: budget.lines,
         scrollbackBytes: budget.maxBytes,
+        // The remount already runs at the current grid: size its SAB exactly.
+        hint: { cols: state.cols, rows: state.rows },
       });
       if (state.cellWidth > 0 || state.cellHeight > 0)
         send(slot.port, {
@@ -370,10 +438,15 @@ export class TerminalEngine {
   }
 
   /** Mount a terminal (restarts at new dimensions if already mounted). Screen SAB arrives via `screen` event or `screen(id)`. */
-  mount(id: string, { cols, rows, history = "recent", trackOutputCwd }: MountOptions): void {
+  mount(
+    id: string,
+    { cols, rows, history = "recent", trackOutputCwd, sizeHint }: MountOptions,
+  ): void {
     if (this.#disposed) throw new Error("Terminal engine has been disposed.");
     this.#drainWrites();
     const existing = this.#terminals.get(id);
+    if (!existing && this.#terminals.size >= MOUNTS_PER_WORKER_LIMIT * this.#slots.length)
+      this.#grow();
     const slot =
       existing?.slot ??
       this.#slots.reduce((best, candidate) =>
@@ -400,6 +473,7 @@ export class TerminalEngine {
       scrollback: budget.lines,
       scrollbackBytes: budget.maxBytes,
       ...(trackOutputCwd && { trackOutputCwd }),
+      ...(sizeHint && { hint: { cols: sizeHint.cols, rows: sizeHint.rows } }),
     });
     if (cellWidth > 0 || cellHeight > 0)
       send(slot.port, { t: "cell", id, width: cellWidth, height: cellHeight });
@@ -438,6 +512,7 @@ export class TerminalEngine {
    */
   write(id: string, bytes: Uint8Array, options?: WriteOptions): void {
     if (!this.#terminals.has(id) || bytes.byteLength === 0) return;
+    this.#measure(bytes.byteLength);
     const transfer = options?.transfer === true;
     const traces = options?.traces;
     const entry = traces ? { bytes, transfer, traces } : { bytes, transfer };
@@ -544,7 +619,7 @@ export class TerminalEngine {
   }
 }
 
-/** Create a local terminal engine: spawns 2-4 parser workers, each loading the same wasm module. */
+/** Create a local terminal engine: starts one parser worker (elastic up to two), each loading the same wasm module. */
 export function createTerminalEngine(options: EngineOptions): TerminalEngine {
   return new TerminalEngine(options);
 }
