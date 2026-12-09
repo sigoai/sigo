@@ -69,6 +69,12 @@ describe("readAgentLaunch", () => {
 describe("agentExpiryWarning", () => {
   const now = Date.UTC(2026, 11, 9);
 
+  it("rounds a partial last day up to one day", () => {
+    expect(agentExpiryWarning(now + 60 * 60 * 1000, now)).toBe(
+      "WARN SIGO_TOKEN expires in 1 day (2026-12-09T01:00:00.000Z); create a new token in Settings.",
+    );
+  });
+
   it("warns when the token expires within 7 days", () => {
     expect(agentExpiryWarning(now + 3 * DAY_MS, now)).toBe(
       "WARN SIGO_TOKEN expires in 3 days (2026-12-12T00:00:00.000Z); create a new token in Settings.",
@@ -82,16 +88,16 @@ describe("agentExpiryWarning", () => {
 });
 
 describe("agentReadyLine", () => {
-  it("prints service, account and CDP endpoint on one line", () => {
-    expect(
-      agentReadyLine({
-        service: new URL("https://api.staging.sigo.sh"),
-        account: "ada@example.com",
-        cdp: "http://127.0.0.1:9333",
-      }),
-    ).toBe(
-      "READY service=https://api.staging.sigo.sh account=ada@example.com cdp=http://127.0.0.1:9333",
+  it("prints service, account id and CDP endpoint on one line, never the email", () => {
+    const line = agentReadyLine({
+      service: new URL("https://api.staging.sigo.sh"),
+      account: { id: "account-1", name: "Ada", email: "ada@example.com" },
+      cdp: "http://127.0.0.1:9333",
+    });
+    expect(line).toBe(
+      "READY service=https://api.staging.sigo.sh account=account-1 cdp=http://127.0.0.1:9333",
     );
+    expect(line).not.toContain("ada@example.com");
   });
 });
 
@@ -114,6 +120,21 @@ describe("signInWithToken", () => {
       expect(result).toEqual({ ok: false, reason: "rate_limited" });
       expect(agentFailureMessage("rate_limited", service)).toBe(
         `ERROR ${service.origin} is rate limiting sign-in attempts from this address; retry in a minute.`,
+      );
+    } finally {
+      server.close();
+    }
+  });
+
+  it("reports another failure status as a Service error, not as a rejected token", async () => {
+    const { service, server } = await serve(500);
+    try {
+      expect(await signInWithToken(service, generatePersonalAccessToken())).toEqual({
+        ok: false,
+        reason: "service_error",
+      });
+      expect(agentFailureMessage("service_error", service)).toBe(
+        `ERROR ${service.origin} could not verify SIGO_TOKEN right now; try again later.`,
       );
     } finally {
       server.close();

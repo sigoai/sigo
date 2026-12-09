@@ -3,6 +3,8 @@ import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
+import { AGENT_MODE_DEFAULT_SERVICE } from "@sigo/accounts/contract";
+
 import { scrubCoreEnvironment } from "./dev-core.ts";
 import { withoutToken } from "./dev-environment.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
@@ -70,9 +72,6 @@ export interface DevDesktop {
   stop(): Promise<void>;
 }
 
-/** Default Service for agent mode (mirrors `AGENT_DEFAULT_SERVICE` in apps/desktop); SIGO_SERVICE_ORIGIN overrides it. */
-const AGENT_SERVICE = "https://api.staging.sigo.sh";
-
 /** Electron arguments: the app directory, plus `--agent` in agent mode. */
 export function devDesktopArguments(desktop: string, agent: DevDesktopOptions["agent"]): string[] {
   return agent ? [desktop, "--agent"] : [desktop];
@@ -90,7 +89,7 @@ export function devDesktopEnvironment(
   // When inherited, this makes Electron run as Node and fail to open a window.
   delete scrubbed["ELECTRON_RUN_AS_NODE"];
   const service = options.agent
-    ? scrubbed["SIGO_SERVICE_ORIGIN"] || AGENT_SERVICE
+    ? scrubbed["SIGO_SERVICE_ORIGIN"] || AGENT_MODE_DEFAULT_SERVICE
     : scrubbed["SIGO_SERVICE_ORIGIN"] ||
       scrubbed["VITE_SIGO_OFFICIAL_SERVICE"] ||
       "https://api.sigo.sh";

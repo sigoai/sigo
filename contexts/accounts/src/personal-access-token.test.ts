@@ -11,6 +11,8 @@ import {
   hashPersonalAccessToken,
   parsePersonalAccessToken,
   PERSONAL_ACCESS_TOKEN_PATTERN,
+  personalAccessTokenExpiryWarning,
+  personalAccessTokenSessionStatus,
 } from "./contract.ts";
 
 // Known-good fixture computed independently (Python zlib.crc32 + base62 over the 30 random characters).
@@ -117,5 +119,32 @@ describe("scan-staged.sh", () => {
 
   test("passes a staged display prefix", () => {
     expect(scan(`export const prefix = "${FIXTURE.slice(0, 13)}";\n`).status).toBe(0);
+  });
+});
+
+describe("personal access token get-session status", () => {
+  test("classifies get-session statuses into token outcomes", () => {
+    expect(personalAccessTokenSessionStatus(200)).toBe("ok");
+    expect(personalAccessTokenSessionStatus(401)).toBe("token_rejected");
+    expect(personalAccessTokenSessionStatus(429)).toBe("rate_limited");
+    expect(personalAccessTokenSessionStatus(403)).toBe("service_error");
+    expect(personalAccessTokenSessionStatus(500)).toBe("service_error");
+  });
+});
+
+describe("personal access token expiry warning", () => {
+  const now = Date.UTC(2026, 0, 1);
+  const hour = 60 * 60 * 1000;
+
+  test("No expiry and tokens more than 7 days out do not warn", () => {
+    expect(personalAccessTokenExpiryWarning(null, now)).toBeUndefined();
+    expect(personalAccessTokenExpiryWarning(now + 7 * 24 * hour + 1, now)).toBeUndefined();
+  });
+
+  test("counts whole days up, never below one", () => {
+    expect(personalAccessTokenExpiryWarning(now + 7 * 24 * hour, now)).toEqual({ days: 7 });
+    expect(personalAccessTokenExpiryWarning(now + 25 * hour, now)).toEqual({ days: 2 });
+    expect(personalAccessTokenExpiryWarning(now + hour, now)).toEqual({ days: 1 });
+    expect(personalAccessTokenExpiryWarning(now - hour, now)).toEqual({ days: 1 });
   });
 });

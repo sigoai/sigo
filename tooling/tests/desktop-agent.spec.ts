@@ -11,6 +11,7 @@ import type { TestService } from "../../apps/server/test/service.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
 import {
   createdPersonalAccessTokenSchema,
+  personalAccessTokenSessionSchema,
   generatePersonalAccessToken,
 } from "../../contexts/accounts/src/contract.ts";
 import { accountEnvironmentsSchema } from "../../contexts/relay/src/contract.ts";
@@ -112,7 +113,11 @@ async function accountWithToken(expiresInDays: number | null = 30) {
   });
   expect(response.status).toBe(200);
   const { token } = createdPersonalAccessTokenSchema.parse(await response.json());
-  return { service, session, token };
+  const signedIn = await service.fetch("/api/auth/get-session", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const accountId = personalAccessTokenSessionSchema.parse(await signedIn.json()).user.id;
+  return { service, session, token, accountId };
 }
 
 test("--agent signs in with SIGO_TOKEN, links this computer, and prints one READY line @desktop", async () => {
@@ -136,7 +141,9 @@ test("--agent signs in with SIGO_TOKEN, links this computer, and prints one READ
     ready[0] ?? "",
   );
   expect(match?.[1]).toBe(account.service.origin.origin);
-  expect(match?.[2]).toBe("ada@example.test");
+  // The Account is named by id; the email never reaches stdout.
+  expect(match?.[2]).toBe(account.accountId);
+  expect(run.output()).not.toContain("ada@example.test");
   // The token expires within 7 days: a WARN line precedes READY.
   expect(run.output()).toMatch(/^WARN SIGO_TOKEN expires in 7 days/m);
   // The token never reaches stdout or stderr, and no encrypted session file is written.

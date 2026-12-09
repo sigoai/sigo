@@ -1,7 +1,11 @@
 import {
   ACCOUNT_AUTH_PATH,
+  AGENT_MODE_DEFAULT_SERVICE,
   parsePersonalAccessToken,
+  personalAccessTokenExpiryWarning,
   personalAccessTokenSessionSchema,
+  personalAccessTokenSessionStatus,
+  type PersonalAccessTokenSession,
 } from "@sigo/accounts/contract";
 import { readRelayOrigin } from "@sigo/relay/contract";
 
@@ -12,11 +16,6 @@ import { readRelayOrigin } from "@sigo/relay/contract";
 // Packaged builds ignore both `--agent` and SIGO_TOKEN; production sign-in stays OAuth-only.
 
 export const AGENT_FLAG = "--agent";
-/** Default Service for agent mode; SIGO_SERVICE_ORIGIN overrides it (e.g. a local Miniflare Service in tests). */
-export const AGENT_DEFAULT_SERVICE = "https://api.staging.sigo.sh";
-/** Warn when the token expires within this many days. */
-const EXPIRY_WARNING_DAYS = 7;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const SIGN_IN_TIMEOUT_MS = 10_000;
 
 export type AgentLaunch =
@@ -33,7 +32,7 @@ export function readAgentLaunch(
   const token = env["SIGO_TOKEN"]?.trim();
   if (!token) return { ok: false, reason: "missing_token" };
   if (!parsePersonalAccessToken(token).ok) return { ok: false, reason: "malformed_token" };
-  const service = readRelayOrigin(env["SIGO_SERVICE_ORIGIN"] || AGENT_DEFAULT_SERVICE);
+  const service = readRelayOrigin(env["SIGO_SERVICE_ORIGIN"] || AGENT_MODE_DEFAULT_SERVICE);
   if (!service) return { ok: false, reason: "invalid_service" };
   return { ok: true, service, token };
 }
@@ -54,18 +53,19 @@ export function agentFailureMessage(
       return `ERROR ${service?.origin ?? "the Service"} rejected SIGO_TOKEN (revoked, expired, or issued by another Service).`;
     case "rate_limited":
       return `ERROR ${service?.origin ?? "the Service"} is rate limiting sign-in attempts from this address; retry in a minute.`;
+    case "service_error":
+      return `ERROR ${service?.origin ?? "the Service"} could not verify SIGO_TOKEN right now; try again later.`;
     case "unreachable":
       return `ERROR Could not reach ${service?.origin ?? "the Service"} to sign in with SIGO_TOKEN.`;
   }
 }
 
-export interface AgentAccount {
-  id: string;
-  name: string;
-  email: string;
-}
+export type AgentAccount = PersonalAccessTokenSession["user"];
 
-export type AgentSignInFailure = { ok: false; reason: "rejected" | "rate_limited" | "unreachable" };
+export type AgentSignInFailure = {
+  ok: false;
+  reason: "rejected" | "rate_limited" | "service_error" | "unreachable";
+};
 
 /** Verify the token with `get-session` and read the Account plus the token's own expiry (`null` = No expiry). */
 export async function signInWithToken(
@@ -83,30 +83,35 @@ export async function signInWithToken(
     // Network failure or timeout: reported as unreachable without echoing request details.
     return { ok: false, reason: "unreachable" };
   }
-  // Too many invalid-token attempts from this IP (SIGO-535): the token itself may be fine, so do not call it invalid.
-  if (response.status === 429) {
+  // Shared rule (SIGO-535): 401 = unusable token, 429 = too many invalid tokens from this IP (the token may be fine).
+  const status = personalAccessTokenSessionStatus(response.status);
+  if (status !== "ok") {
     await response.body?.cancel();
-    return { ok: false, reason: "rate_limited" };
-  }
-  if (response.status === 401 || response.status === 403) {
-    await response.body?.cancel();
-    return { ok: false, reason: "rejected" };
+    return { ok: false, reason: status === "token_rejected" ? "rejected" : status };
   }
   const body = personalAccessTokenSessionSchema.safeParse(
     await response.json().catch(() => undefined),
   );
-  if (!response.ok || !body.success) return { ok: false, reason: "rejected" };
+  if (!body.success) return { ok: false, reason: "service_error" };
   return { ok: true, account: body.data.user, expiresAt: body.data.personalAccessToken.expiresAt };
 }
 
 /** WARN line when the token expires within 7 days; undefined otherwise. */
 export function agentExpiryWarning(expiresAt: number | null, now: number): string | undefined {
-  if (expiresAt === null || expiresAt - now > EXPIRY_WARNING_DAYS * DAY_MS) return undefined;
-  const days = Math.max(0, Math.ceil((expiresAt - now) / DAY_MS));
+  const warning = personalAccessTokenExpiryWarning(expiresAt, now);
+  if (!warning || expiresAt === null) return undefined;
+  const { days } = warning;
   return `WARN SIGO_TOKEN expires in ${days} ${days === 1 ? "day" : "days"} (${new Date(expiresAt).toISOString()}); create a new token in Settings.`;
 }
 
-/** The single line agents wait for once the Account session is verified and this Computer is linked. */
-export function agentReadyLine(ready: { service: URL; account: string; cdp: string }): string {
-  return `READY service=${ready.service.origin} account=${ready.account} cdp=${ready.cdp}`;
+/**
+ * The single line agents wait for once the Account session is verified and this Computer is linked.
+ * It names the Account by id only: stdout is captured by agent logs, so no email or other personal detail goes there.
+ */
+export function agentReadyLine(ready: {
+  service: URL;
+  account: AgentAccount;
+  cdp: string;
+}): string {
+  return `READY service=${ready.service.origin} account=${ready.account.id} cdp=${ready.cdp}`;
 }

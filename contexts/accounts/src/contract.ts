@@ -489,6 +489,12 @@ export * from "./personal-access-token.ts";
  */
 export const PERSONAL_ACCESS_TOKEN_PATH = "/personal-access-token";
 
+/**
+ * Service that development agent mode (`pnpm dev:desktop --agent`) signs in to when SIGO_SERVICE_ORIGIN is unset.
+ * Shared by the dev runner and Desktop main so both default to the same Service.
+ */
+export const AGENT_MODE_DEFAULT_SERVICE = "https://api.staging.sigo.sh";
+
 /** Expiration choices in days; `null` means No expiry. Settings preselects the default. */
 export const PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS = [7, 30, 90, 365] as const;
 export const DEFAULT_PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS = 90;

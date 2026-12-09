@@ -193,7 +193,11 @@ async function runLogin(args: readonly string[]): Promise<number> {
     stateDirectory,
     name,
   });
-  if (outcome.kind === "invalid_token" || outcome.kind === "token_rejected")
+  if (
+    outcome.kind === "invalid_token" ||
+    outcome.kind === "token_rejected" ||
+    outcome.kind === "rate_limited"
+  )
     return reportTokenFailure(outcome);
   if (outcome.kind === "linked") warnTokenExpiry(outcome.tokenExpiresAt);
   return reportLogin(outcome);

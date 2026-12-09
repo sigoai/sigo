@@ -85,3 +85,37 @@ export async function hashPersonalAccessToken(raw: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
+
+/**
+ * How a client reads the HTTP status of `get-session` sent with a personal access token. 401 means the token is unusable
+ * (malformed, unknown, expired, revoked, or from another Service); 429 means this IP sent too many unusable tokens and the
+ * token itself may be fine, so callers say "retry in a minute" instead of "invalid". Anything else is a Service failure.
+ */
+export type PersonalAccessTokenSessionStatus =
+  | "ok"
+  | "token_rejected"
+  | "rate_limited"
+  | "service_error";
+
+export function personalAccessTokenSessionStatus(status: number): PersonalAccessTokenSessionStatus {
+  if (status === 401) return "token_rejected";
+  if (status === 429) return "rate_limited";
+  return status >= 200 && status < 300 ? "ok" : "service_error";
+}
+
+/** Tokens expiring within this many days get a warning so automation can rotate them in time. */
+export const PERSONAL_ACCESS_TOKEN_EXPIRY_WARNING_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whole days left (rounded up, at least 1) when a token expires within the warning window; undefined for No expiry
+ * (`null`) or a later expiry. Shared by `sigo login --token` and Desktop agent mode so both warn the same way.
+ */
+export function personalAccessTokenExpiryWarning(
+  expiresAt: number | null,
+  now: number,
+): { days: number } | undefined {
+  if (expiresAt === null || expiresAt - now > PERSONAL_ACCESS_TOKEN_EXPIRY_WARNING_DAYS * DAY_MS)
+    return undefined;
+  return { days: Math.max(1, Math.ceil((expiresAt - now) / DAY_MS)) };
+}

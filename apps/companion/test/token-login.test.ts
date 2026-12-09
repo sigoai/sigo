@@ -200,6 +200,18 @@ test("a token the Service rejects (401) asks the user to create a new token and 
   expect(requests.map(({ path }) => path)).toEqual(["/api/auth/get-session"]);
 });
 
+test("a rate-limited sign-in (429) says to retry in a minute instead of calling the token invalid", async () => {
+  const { service, requests } = await startStub({ sessionStatus: 429 });
+
+  const result = await runLogin(service, ["--token", generatePersonalAccessToken()]);
+
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain("retry in a minute");
+  expect(result.stderr).not.toContain("did not accept personal access tokens");
+  expect(result.stderr).not.toContain("expired, revoked");
+  expect(requests.map(({ path }) => path)).toEqual(["/api/auth/get-session"]);
+});
+
 test("a token that expires within 7 days prints a warning; a later expiry does not", async () => {
   const soon = await startStub({ tokenExpiresAt: Date.now() + 3 * DAY_MS - 60_000 });
   const warned = await runLogin(soon.service, ["--token", generatePersonalAccessToken()]);

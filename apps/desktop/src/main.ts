@@ -34,6 +34,7 @@ import {
   agentReadyLine,
   readAgentLaunch,
   signInWithToken,
+  type AgentAccount,
   type AgentLaunch,
 } from "./agent-session.ts";
 import { readTerminalClipboard } from "./clipboard-image.ts";
@@ -159,11 +160,12 @@ function findDeepLink(argv: readonly string[]) {
   return argv.find((arg) => arg.startsWith(DESKTOP_PROTOCOL + ":"));
 }
 
-if (agentLaunch && !agentLaunch.ok) {
-  // Exiting above; do not start.
-} else if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
+/** Take the single-instance lock, queue deep links, and start once Electron is ready. */
+function launch() {
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
   app.on("open-url", (event, url) => {
     event.preventDefault();
     receiveDeepLink(url);
@@ -178,6 +180,9 @@ if (agentLaunch && !agentLaunch.ok) {
       app.exit(1);
     });
 }
+
+// A failed agent launch is already exiting above: it never takes the single-instance lock or starts.
+if (agentLaunch?.ok !== false) launch();
 
 function testRestartDelay(envName: string): number | undefined {
   if (app.isPackaged) return undefined;
@@ -865,11 +870,7 @@ async function start() {
 }
 
 /** Link this Computer, then print the single READY line (never the token); exits non-zero when linking fails. */
-async function announceAgent(
-  account: DesktopAccount,
-  service: URL,
-  signedIn: { id: string; email: string },
-) {
+async function announceAgent(account: DesktopAccount, service: URL, signedIn: AgentAccount) {
   const linked = await account.linkAgent();
   if (linked.outcome !== "linked") {
     console.error(`ERROR Could not link this computer to the Account (${linked.outcome}).`);
@@ -877,5 +878,5 @@ async function announceAgent(
     return;
   }
   const cdp = await agentCdpEndpoint();
-  console.log(agentReadyLine({ service, account: signedIn.email || signedIn.id, cdp }));
+  console.log(agentReadyLine({ service, account: signedIn, cdp }));
 }

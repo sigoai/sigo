@@ -94,7 +94,7 @@ Agents that need a signed-in Desktop in a worktree use a personal access token i
 # Once per worktree: put a token from Settings -> Personal access tokens into the gitignored .env.local
 printf 'SIGO_TOKEN=%s\n' "<token>" >> .env.local        # never commit or echo the token
 pnpm dev:desktop --agent --dev-core
-# ... READY service=https://api.staging.sigo.sh account=<email> cdp=http://127.0.0.1:<port>
+# ... READY service=https://api.staging.sigo.sh account=<account-id> cdp=http://127.0.0.1:<port>
 ```
 
 - Wait for the single `READY` line, then attach over CDP (for example Playwright `chromium.connectOverCDP(cdp)`); the workbench page is `sigo-local://workbench/`.

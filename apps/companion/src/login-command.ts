@@ -1,13 +1,10 @@
 import { createInterface } from "node:readline";
 
+import { personalAccessTokenExpiryWarning } from "@sigo/accounts/contract";
 import type { TokenLoginOutcome } from "@sigo/environment/server";
 
 // Input and output for `sigo login --token` / `SIGO_TOKEN` (ADR-0048). The token only lives in this process's memory:
 // it is never written to disk and never printed.
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** Tokens expiring within this window get a warning so automation can rotate them in time. */
-const EXPIRY_WARNING_MS = 7 * DAY_MS;
 
 export type LoginCredential =
   | { kind: "device_code" }
@@ -58,9 +55,16 @@ export async function readTokenFromStdin(): Promise<string> {
 
 /** Errors for token-specific outcomes; returns the exit code. */
 export function reportTokenFailure(
-  outcome: Extract<TokenLoginOutcome, { kind: "invalid_token" } | { kind: "token_rejected" }>,
+  outcome: Extract<
+    TokenLoginOutcome,
+    { kind: "invalid_token" } | { kind: "token_rejected" } | { kind: "rate_limited" }
+  >,
 ): number {
-  if (outcome.kind === "token_rejected")
+  if (outcome.kind === "rate_limited")
+    console.error(
+      "The service is rate limiting sign-in attempts from this address after too many invalid tokens; retry in a minute.",
+    );
+  else if (outcome.kind === "token_rejected")
     console.error(
       "This personal access token is expired, revoked, or was not issued by this service. " +
         "Create a new token in Settings > Personal access tokens and run sigo login again.",
@@ -76,8 +80,9 @@ export function reportTokenFailure(
 
 /** Warn on stderr when the token expires within 7 days; tokens with No expiry never warn. */
 export function warnTokenExpiry(expiresAt: number | null, now: number = Date.now()): void {
-  if (expiresAt === null || expiresAt - now > EXPIRY_WARNING_MS) return;
-  const days = Math.max(1, Math.ceil((expiresAt - now) / DAY_MS));
+  const warning = personalAccessTokenExpiryWarning(expiresAt, now);
+  if (!warning || expiresAt === null) return;
+  const { days } = warning;
   const date = new Date(expiresAt).toISOString().slice(0, 10);
   console.error(
     `Warning: this personal access token expires in ${days} ${days === 1 ? "day" : "days"} (${date}). ` +

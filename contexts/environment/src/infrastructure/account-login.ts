@@ -8,6 +8,8 @@ import {
   deviceTokenSchema,
   parsePersonalAccessToken,
   personalAccessTokenSessionSchema,
+  personalAccessTokenSessionStatus,
+  type PersonalAccessTokenSession,
   type DeviceCode,
 } from "@sigo/accounts/contract";
 import {
@@ -321,7 +323,39 @@ export type TokenLoginOutcome =
   /** Rejected locally before any request: wrong shape, or a mistyped character caught by the checksum. */
   | { kind: "invalid_token"; reason: "malformed" | "checksum" }
   /** The Service answered 401: the token is expired, revoked, unknown, or issued by another Service. */
-  | { kind: "token_rejected" };
+  | { kind: "token_rejected" }
+  /** The Service answered 429 (ADR-0048 invalid-token rate limit): the token may be fine, retry in a minute. */
+  | { kind: "rate_limited" };
+
+/**
+ * `get-session` with a Personal access token, classified by the shared contract rule: 401 -> token_rejected,
+ * 429 -> rate_limited, any other failure or an unexpected body -> LoginServiceError.
+ */
+async function readTokenSession(
+  service: URL,
+  token: string,
+  signal: AbortSignal | undefined,
+): Promise<
+  | { kind: "token_rejected" }
+  | { kind: "rate_limited" }
+  | { kind: "session"; session: PersonalAccessTokenSession }
+> {
+  const response = await request(service, ACCOUNT_AUTH_PATH + "/get-session", {
+    bearer: token,
+    signal,
+  });
+  const status = personalAccessTokenSessionStatus(response.status);
+  if (status === "token_rejected" || status === "rate_limited") {
+    await response.body?.cancel();
+    return { kind: status };
+  }
+  const session = personalAccessTokenSessionSchema.safeParse(await readJson(response));
+  if (status !== "ok" || !session.success)
+    throw new LoginServiceError(
+      `This Service did not accept personal access tokens (HTTP ${response.status}).`,
+    );
+  return { kind: "session", session: session.data };
+}
 
 export interface TokenLoginOptions {
   service: URL;
@@ -345,17 +379,11 @@ export async function loginEnvironmentWithToken(
   const { service, token, signal } = options;
   const parsed = parsePersonalAccessToken(token);
   if (!parsed.ok) return { kind: "invalid_token", reason: parsed.error };
-  const response = await request(service, ACCOUNT_AUTH_PATH + "/get-session", {
-    bearer: token,
-    signal,
-  });
-  if (response.status === 401) return { kind: "token_rejected" };
-  const session = personalAccessTokenSessionSchema.safeParse(await readJson(response));
-  if (!response.ok || !session.success)
-    throw new LoginServiceError("This Service did not accept personal access tokens.");
-  const { id, name, email } = session.data.user;
+  const read = await readTokenSession(service, token, signal);
+  if (read.kind !== "session") return read;
+  const { id, name, email } = read.session.user;
   const outcome = await registerEnvironmentLink({ ...options, bearer: token }, { id, name, email });
-  return { ...outcome, tokenExpiresAt: session.data.personalAccessToken.expiresAt };
+  return { ...outcome, tokenExpiresAt: read.session.personalAccessToken.expiresAt };
 }
 
 export type UnlinkOutcome =
@@ -472,16 +500,9 @@ export async function unlinkEnvironmentWithToken(
   const etag = status.etag;
   if (!etag) throw new LoginServiceError("This Service does not support unlinking this computer.");
 
-  const session = await request(service, ACCOUNT_AUTH_PATH + "/get-session", {
-    bearer: token,
-    signal,
-  });
-  if (session.status === 401) return { kind: "token_rejected" };
-  if (session.status === 429) return { kind: "rate_limited" };
-  const account = personalAccessTokenSessionSchema.safeParse(await readJson(session));
-  if (!session.ok || !account.success)
-    throw new LoginServiceError(`Account session unavailable (HTTP ${session.status}).`);
-  if (account.data.user.id !== link.accountId) return { kind: "wrong_account" };
+  const read = await readTokenSession(service, token, signal);
+  if (read.kind !== "session") return read;
+  if (read.session.user.id !== link.accountId) return { kind: "wrong_account" };
 
   return withAccountLinkMutation<TokenUnlinkOutcome>(stateDirectory, signal, async () => {
     const response = await request(service, accountEnvironmentPath(environmentId), {
