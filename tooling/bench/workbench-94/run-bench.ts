@@ -288,18 +288,21 @@ async function main(): Promise<void> {
       wb.setWorkloadMode(workloadId);
       await page.waitForTimeout(450);
 
-      // Phase A: Steady-state CPU, Physical footprint, Unix sockets, panel commits, longtask, and rAF sampling.
+      // Phase A: Steady-state CPU, Physical footprint, Unix sockets, panel commits, and longtask sampling.
+      // The rAF probe runs in its own window after the CPU window: a rAF loop keeps the renderer and GPU producing frames,
+      // so sampling CPU during it measured the probe itself (+0.7..+3 pp; SIGO-524 follow-up B1).
       await resetInPageStageProbe(page);
       const beforeProbe = await readStageProbeAndPanelCommits(page);
       const countersBefore = wb.readWorkloadCounters();
       const startedAt = Date.now();
       const resourceMonitor = startDesktopResourceMonitor(processMap, options.cpuSampleIntervalMs);
 
-      const rafIntervals = await measureRafIntervals(page, options.steadyDurationMs);
+      await page.waitForTimeout(options.steadyDurationMs);
       const countersAfter = wb.readWorkloadCounters();
       const afterProbe = await readStageProbeAndPanelCommits(page);
       const elapsedMs = Math.max(1, Date.now() - startedAt);
       const processes = await resourceMonitor.stop();
+      const rafIntervals = await measureRafIntervals(page, options.steadyDurationMs);
       // Companion connects to the counting proxy, which holds the matching connections to the core one-to-one.
       const unixSockets = await sampleCompanionUnixSockets({
         companionPid: processMap.companionPid,
