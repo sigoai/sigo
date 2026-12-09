@@ -27,7 +27,7 @@ Amber card pinned above the Chat view composer whenever an agent is blocked wait
 
 `requestMode=terminal` is used when option text is unavailable; `options` is used once structured options are available (SIGO-320). Code derives the mode from whether `options` is passed and sets `data-request-mode` on the root.
 
-`settled` turns the card neutral (`fill-faint`, `line-hair` ring) and replaces the options with who answered and the chosen answer, for example `Answered on iPhone · just now` with a `status-done` check; the card then leaves (decision [0092](../../../../docs/design/decisions/0092-request-card-answered-elsewhere.md)).
+`settled` turns the card neutral (`fill-faint`, `line-hair` ring) and replaces the options with who answered and the chosen answer, for example `Answered on iPhone · just now` with a `status-done` check, or `Answered in the terminal` when the input came straight from the terminal; the card then leaves (decision [0092](../../../../docs/design/decisions/0092-request-card-answered-elsewhere.md)). Header and question keep their type; the answer line shows the key (the matching option text when `options` are passed) or the text that was sent, and is omitted when unknown. Nothing on a settled card can be pressed.
 
 ## Props mapping
 
@@ -35,7 +35,7 @@ Amber card pinned above the Chat view composer whenever an agent is blocked wait
 | ------------- | --------------------- | ------------------------------------------------------------------------------------- |
 | `platform`    | —                     | Separate Web and Mobile components; this component is always `desk`                   |
 | `requestMode` | `options`             | Present selects `options`; omitted selects `terminal`                                 |
-| `settled`     | —                     | Not implemented yet: answered on another device or in the terminal (decision 0092)    |
+| `settled`     | `settled`             | `{ device, answer? }`: `device` null reads `Answered in the terminal`                 |
 | `waited`      | `waitedSince` + `now` | Passes start and current timestamps; formats `Waiting for reply · N min` (`just now`) |
 | `question`    | `question`            | Same name                                                                             |
 | `more`        | `others`              | Passes remaining count; hidden when 0                                                 |
@@ -66,7 +66,8 @@ Code also accepts `onKey` to emit the selected option key in `options` mode (exi
 
 ## Accessibility
 
-- Root `section` has `aria-label="Waiting for reply"`; decorative status icon is `aria-hidden`.
+- Root `section` has `aria-label="Waiting for reply"` (`Answered` when settled); decorative status icon is `aria-hidden`.
+- The settled header is a `role="status"` line, so the change is announced without moving focus.
 - Option buttons expose key plus text as their accessible name.
 - `Handle in terminal` is a `button`; `⌘J` uses `kbd`.
 
@@ -82,3 +83,5 @@ Code also accepts `onKey` to emit the selected option key in `options` mode (exi
 - Implementation still supports bare `keys` mode (`1`-`3`, `⏎`, `esc` + `Handle in terminal`) when `options` are absent; replacing `keys` mode with the `terminal`-only hint per decision [0057](../../../../docs/design/decisions/0057-mobile-inbox-cards-match-desktop.md) is tracked in SIGO-319.
 
 `⌘J` uses a `fill-regular` capsule keycap matching the board and pane attention bar.
+
+Settled, the question and the answer key use `fg-muted` instead of the board's `fg-subtle`: on `fill-faint` that reads 4.45:1 in dark (WCAG 1.4.3).

@@ -24,16 +24,14 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| kind=command / file / thinking, status=done, expanded=false | desktop | implemented | 1 |
-| kind=command / file / thinking, status=done, expanded=false | web | implemented | 1 |
-| kind=edit / search / other, status=done, expanded=false | desktop | not-started | 0 |
-| kind=edit / search / other, status=done, expanded=false | web | not-started | 0 |
-| kind=command, status=running / failed / interrupted, expanded=false | desktop | not-started | 0 |
-| kind=command, status=running / failed / interrupted, expanded=false | web | not-started | 0 |
-| kind=command / file / edit / search / thinking / other, status=done, expanded=true | desktop | not-started | 0 |
-| kind=command / file / edit / search / thinking / other, status=done, expanded=true | web | not-started | 0 |
-| kind=command, status=failed, expanded=true | desktop | not-started | 0 |
-| kind=command, status=failed, expanded=true | web | not-started | 0 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=false | desktop | implemented | 1 |
+| kind=command, status=running / failed / interrupted, expanded=false | desktop | implemented | 1 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=true | desktop | implemented | 2 |
+| kind=command, status=failed, expanded=true | desktop | implemented | 1 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=false | web | implemented | 1 |
+| kind=command, status=running / failed / interrupted, expanded=false | web | implemented | 1 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=true | web | implemented | 2 |
+| kind=command, status=failed, expanded=true | web | implemented | 1 |
 
 State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export/ChatToolRow/`, 2×, not committed):
 
@@ -43,12 +41,12 @@ State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export
 | kind=command, status=done, expanded=false | light | `ChatToolRow/kind-command__status-done__expanded-false.light.png` |
 | kind=file, status=done, expanded=false | dark | `ChatToolRow/kind-file__status-done__expanded-false.dark.png` |
 | kind=file, status=done, expanded=false | light | `ChatToolRow/kind-file__status-done__expanded-false.light.png` |
-| kind=thinking, status=done, expanded=false | dark | `ChatToolRow/kind-thinking__status-done__expanded-false.dark.png` |
-| kind=thinking, status=done, expanded=false | light | `ChatToolRow/kind-thinking__status-done__expanded-false.light.png` |
 | kind=edit, status=done, expanded=false | dark | `ChatToolRow/kind-edit__status-done__expanded-false.dark.png` |
 | kind=edit, status=done, expanded=false | light | `ChatToolRow/kind-edit__status-done__expanded-false.light.png` |
 | kind=search, status=done, expanded=false | dark | `ChatToolRow/kind-search__status-done__expanded-false.dark.png` |
 | kind=search, status=done, expanded=false | light | `ChatToolRow/kind-search__status-done__expanded-false.light.png` |
+| kind=thinking, status=done, expanded=false | dark | `ChatToolRow/kind-thinking__status-done__expanded-false.dark.png` |
+| kind=thinking, status=done, expanded=false | light | `ChatToolRow/kind-thinking__status-done__expanded-false.light.png` |
 | kind=other, status=done, expanded=false | dark | `ChatToolRow/kind-other__status-done__expanded-false.dark.png` |
 | kind=other, status=done, expanded=false | light | `ChatToolRow/kind-other__status-done__expanded-false.light.png` |
 | kind=command, status=running, expanded=false | dark | `ChatToolRow/kind-command__status-running__expanded-false.dark.png` |

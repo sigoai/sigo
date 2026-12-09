@@ -1,7 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { basename, dirname, posix, relative, sep } from "node:path";
 
-import { DeviceTrustRevoked } from "@sigo/access/server";
 import type { CoreSessions, ReadOnlyGitRunner } from "@sigo/environment/server";
 import {
   FILES_CHANNEL_CONTENT_TYPE,
@@ -43,7 +42,11 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import type { AgentProjection } from "@sigo/terminals/server";
 import { z } from "zod";
 
-import { authorizeObserveUpgrade, type StreamChannelRegistration } from "./stream-socket.ts";
+import {
+  authorizeObserveUpgrade,
+  lostChannelReason,
+  type StreamChannelRegistration,
+} from "./stream-socket.ts";
 import type { OpenChannel } from "./terminal-data-channel.ts";
 import type { WorkbenchAccess } from "./workbench.ts";
 
@@ -457,14 +460,7 @@ export class FilesChannels {
 
     cleanup = access.watch(lifetime);
     const onLost = () => {
-      const reason: FilesChannelEndReason = this.#options.shuttingDown?.()
-        ? "shutdown"
-        : lifetime.signal.reason instanceof DeviceTrustRevoked
-          ? "access_revoked"
-          : !access.active()
-            ? "session_ended"
-            : "core_changed";
-      session.end(reason);
+      session.end(lostChannelReason(access, lifetime.signal, this.#options.shuttingDown));
     };
     if (lifetime.signal.aborted) onLost();
     else lifetime.signal.addEventListener("abort", onLost, { once: true });

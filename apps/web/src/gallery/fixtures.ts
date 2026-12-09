@@ -1,6 +1,8 @@
 // Static fixtures for Component Gallery (SIGO-136): no core or network calls; snapshots rely solely on literals.
 // Time-dependent components read GALLERY_NOW; Playwright pins the page clock to the same instant.
 
+import type { ConversationEntry } from "@sigo/conversations/contract";
+
 /** Fixed "now" for Gallery pages: 2026-11-20 09:30 UTC. */
 export const GALLERY_NOW = new Date("2026-11-20T09:30:00Z");
 
@@ -54,7 +56,7 @@ export const GALLERY_CHAT_ENTRIES = [
         label: "pnpm check",
         // oxlint-disable-next-line sigo/no-emoji-icon -- Fixture simulates agent tool output text, not a UI icon.
         summary: "lint ✓ · types ✓ · boundaries ✓ · 412 passed",
-        done: true,
+        status: "done",
       },
       { id: "read", kind: "file", label: "Read", summary: "docs/agents/acceptance.md · 128 lines" },
       { id: "think", kind: "thinking", label: "Thinking · 12 s" },
@@ -93,3 +95,204 @@ export const GALLERY_REQUEST_OPTIONS = [
   { key: "2", text: "Wait for me to finish testing on Android" },
   { key: "3", text: "Other reply…" },
 ] as const;
+
+/** ChatBlocks `markdown` (decision 0089): the board's answer, as the Markdown an agent would write. */
+export const GALLERY_CHAT_BLOCKS_MARKDOWN = [
+  { kind: "user", id: "u", text: "Why do tool rows lose their status after I press esc?" },
+  {
+    kind: "markdown",
+    id: "a",
+    text: [
+      "Found it. The transcript adapter drops `tool_result` blocks that arrive after an interrupt, so the row never gets a status. The mapping rules are in [ADR-0012](https://example.com/adr-0012).",
+      "## What changed",
+      "- A turn that ends without a result marks its tools `interrupted`\n- `is_error` results map to `failed`",
+      '```ts\nfunction toolStatus(result: ToolResult | undefined) {\n  if (!result) return "interrupted";\n  return result.is_error ? "failed" : "done";\n}\n```',
+      "| Status | Dot | Reaches Inbox |\n| --- | --- | --- |\n| Running | Amber | No |\n| Failed | Danger | No |\n| Interrupted | Hollow ring | No |",
+      "> Interrupted is not an error: you stopped the turn.",
+      "1. Run `pnpm check`\n2. Tick acceptance in SIGO-490",
+    ].join("\n\n"),
+  },
+] as const;
+
+/** ChatBlocks `notices`: the compaction boundary between two turns. */
+export const GALLERY_CHAT_BLOCKS_NOTICES = [
+  {
+    kind: "markdown",
+    id: "a1",
+    text: "Transcript adapter and hook are merged. Moving on to the tool rows.",
+  },
+  {
+    kind: "compaction",
+    id: "c",
+    time: "12:40",
+    text: "Working on the SIGO-490 Chat view. Done: transcript adapter, `useConversation` hook. Next: tool row states and failure copy. The user wants danger, not Needs you, for failed tools.",
+  },
+  { kind: "user", id: "u", text: "Keep going with the tool rows" },
+  { kind: "markdown", id: "a2", text: "Adding the failed state to `ToolRow`, starting with" },
+] as const;
+
+const TOOL_AT = "2026-12-09T03:00:00.000Z";
+const toolAt = (seconds: number) => new Date(Date.parse(TOOL_AT) + seconds * 1000).toISOString();
+const commandCall = {
+  id: "c",
+  kind: "tool_call",
+  toolUseId: "t",
+  tool: "command",
+  name: "Bash",
+  text: "pnpm check",
+  at: TOOL_AT,
+} as const;
+const commandFailed = {
+  id: "r",
+  kind: "tool_result",
+  toolUseId: "t",
+  status: "failed",
+  exitCode: 1,
+  text: [
+    "> vitest run",
+    " FAIL  apps/web/src/ui/chat-thread.test.tsx › shows failed status",
+    " FAIL  apps/web/src/ui/chat-thread.test.tsx › keeps interrupted rows collapsed",
+    " FAIL  apps/web/src/ui/chat-thread.test.tsx › reads status to screen readers",
+    " Tests  3 failed | 409 passed (412)",
+  ].join("\n"),
+  lineCount: 5,
+  at: toolAt(21),
+} as const;
+
+/** Transcript entries behind each ChatToolRow board state, with the board's sample content. */
+export const GALLERY_CHAT_TOOL_ENTRIES = {
+  command: [
+    commandCall,
+    {
+      id: "r",
+      kind: "tool_result",
+      toolUseId: "t",
+      status: "done",
+      text: [
+        "> eslint . && tsc -b && pnpm boundaries",
+        // oxlint-disable-next-line sigo/no-emoji-icon -- Fixture simulates agent tool output text, not a UI icon.
+        "  lint        ✓ 0 problems",
+        // oxlint-disable-next-line sigo/no-emoji-icon -- Fixture simulates agent tool output text, not a UI icon.
+        "  types       ✓ 0 errors",
+        // oxlint-disable-next-line sigo/no-emoji-icon -- Fixture simulates agent tool output text, not a UI icon.
+        "  boundaries  ✓ 0 violations",
+        "> vitest run",
+        " Test Files  96 passed (96)",
+        "      Tests  412 passed (412)",
+      ].join("\n"),
+      lineCount: 7,
+      at: toolAt(38),
+    },
+  ],
+  commandRunning: [commandCall],
+  commandFailed: [commandCall, commandFailed],
+  commandInterrupted: [
+    commandCall,
+    { id: "r", kind: "tool_result", toolUseId: "t", status: "interrupted", text: "", lineCount: 0 },
+  ],
+  file: [
+    { ...commandCall, tool: "file", name: "Read", text: "apps/web/src/ui/chat-thread.tsx" },
+    {
+      id: "r",
+      kind: "tool_result",
+      toolUseId: "t",
+      status: "done",
+      text: [
+        'import { ChevronRight } from "lucide-react";',
+        "",
+        'export type ChatToolStatus = "running" | "done";',
+        "",
+        "export interface ChatTool {",
+        '  kind: "command" | "file" | "thinking";',
+        "  label: string;",
+        "  summary: string;",
+        "}",
+      ].join("\n"),
+      lineCount: 9,
+      firstLine: 12,
+      totalLines: 212,
+    },
+  ],
+  edit: [
+    { ...commandCall, tool: "edit", name: "Edit", text: "apps/web/src/ui/chat-thread.tsx" },
+    {
+      id: "r",
+      kind: "tool_result",
+      toolUseId: "t",
+      status: "done",
+      text: "",
+      lineCount: 0,
+      hunks: [
+        {
+          oldStart: 14,
+          newStart: 14,
+          lines: [
+            '-export type ChatToolStatus = "running" | "done";',
+            '+export type ChatToolStatus = "running" | "done" | "failed";',
+            " ",
+            " export interface ChatTool {",
+            '-  kind: "command" | "file" | "thinking";',
+            '+  kind: "command" | "file" | "edit" | "search" | "thinking" | "other";',
+            "   label: string;",
+            "+  status: ChatToolStatus;",
+            "+  detail?: string;",
+            " }",
+          ],
+        },
+      ],
+      added: 4,
+      removed: 2,
+    },
+  ],
+  search: [
+    { ...commandCall, tool: "search", name: "Grep", text: "ChatTool", scope: "apps/web" },
+    {
+      id: "r",
+      kind: "tool_result",
+      toolUseId: "t",
+      status: "done",
+      text: [
+        "apps/web/src/ui/chat-thread.tsx:14:export interface ChatTool {",
+        'apps/web/src/ui/chat-thread.tsx:31:  | { kind: "tools"; tools: readonly ChatTool[] }',
+        "apps/web/src/ui/chat-thread.tsx:162:function ToolRow({ tool }: { tool: ChatTool }) {",
+        'apps/web/src/ui/chat-thread.test.tsx:8:const tool: ChatTool = { kind: "command", … };',
+      ].join("\n"),
+      lineCount: 4,
+    },
+  ],
+  thinking: [
+    {
+      id: "k",
+      kind: "thinking",
+      text: "The failing tests expect a status on every tool row, but the transcript adapter only sets it when a tool result arrives. A tool cut off by an interrupted turn never gets one.\n\nDefault to interrupted when the turn ends without a result, then rerun the three tests.",
+    },
+  ],
+  other: [
+    {
+      ...commandCall,
+      tool: "other",
+      name: "WebFetch",
+      text: "https://code.claude.com/docs/en/hooks",
+      input: [
+        { key: "url", value: "https://code.claude.com/docs/en/hooks" },
+        { key: "prompt", value: "Which hook events receive session_id?" },
+      ],
+    },
+    {
+      id: "r",
+      kind: "tool_result",
+      toolUseId: "t",
+      status: "done",
+      text: "Every hook event receives session_id and transcript_path in its JSON input…",
+      lineCount: 1,
+      at: toolAt(1.2),
+    },
+  ],
+} satisfies Record<string, readonly ConversationEntry[]>;
+
+/** Composer callbacks for Chat gallery states: the toolbar shows `+` as on the ChatComposer board; nothing uploads. */
+export const GALLERY_CHAT_COMPOSER = {
+  searchFiles: async () => [],
+  attachImage: async () => undefined,
+  listCommands: async () => [],
+};

@@ -17,16 +17,25 @@ import {
   type ReactNode,
 } from "react";
 
-import { PaneCard, toast } from "../../ui/index.ts";
+import { PaneCard, toast, type ChatToolOpen } from "../../ui/index.ts";
+import { useChatActivity } from "../conversations/chat-activity.ts";
+import { chatFileSearch } from "../conversations/chat-mentions.ts";
+import { PaneChatBody } from "../conversations/pane-chat.tsx";
+import { useChatRequest } from "../conversations/use-chat-request.ts";
+import { usePaneChat } from "../conversations/use-pane-chat.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { rerunTerminal } from "../environment/environment-api.ts";
 import { useEnvironmentTerminal } from "../environment/environment-terminal-store.ts";
 import { FilePaneCard, UnknownPaneCard } from "../files/file-pane-card.tsx";
+import { requestOpenFilePeek } from "../files/file-pane-requests.ts";
+import { getFilesChannelClient } from "../files/files-channel-registry.ts";
 import {
   endFilesRailDrag,
   hasFilesRailDragData,
   readFilesRailDropPayload,
 } from "../files/files-drag.ts";
 import { sendTextToTerminalTarget } from "../files/files-send-to-terminal.ts";
+import { createTerminalFileLinkAction } from "../files/terminal-file-links.ts";
 import { tabKey, type CanvasStage } from "./canvas-stage.ts";
 import { useCoreLink } from "./core-link.ts";
 import {
@@ -124,9 +133,6 @@ export class PaneActions implements PaneActionHandlers {
   refreshTerminals = () => this.#handlers.refreshTerminals();
   refreshLayout = () => this.#handlers.refreshLayout();
 }
-
-/** Disabled reason for the agent terminal's Chat view: conversation log reading (ADR-0012 data layer) is not wired yet. */
-const CHAT_NOT_CONNECTED_REASON = "Chat history is not available for this agent yet";
 
 export interface TabPanelProps {
   environmentId: string;
@@ -410,6 +416,13 @@ const WorkspacePane = memo(function WorkspacePane({
   });
   // Inbox entry: titlebar status icon, agent name, and Needs-you bar come from here; subscribes only to this terminal.
   const { entry: reported, attention } = usePaneInbox(reference);
+  const chat = usePaneChat(client, reference, live, reported?.agent);
+  const chatRequest = useChatRequest(client, reported, attention, chat.view === "chat");
+  const chatActivity = useChatActivity(
+    reported,
+    chat.conversation.status === "open" ? chat.conversation.entries : [],
+    chat.view === "chat",
+  );
   // Reported terminals use the foreground cwd from Inbox (tracks cd); regular terminals fall back to cwd from the directory.
   const worktreeInfo = worktreeInfoAt(repository, reported?.cwd ?? entry?.cwd);
   const metaParts = [agentLabel(reported?.agent ?? null), worktreeInfo?.name];
@@ -417,6 +430,33 @@ const WorkspacePane = memo(function WorkspacePane({
     metaParts.push(worktreeInfo.branch);
   const baseMeta = metaParts.filter((part): part is string => Boolean(part)).join(" · ");
   const title = node.title || reported?.title || entry?.name || entry?.title || address || "Pane";
+  const desktopBridge = useDesktopBridge();
+  // Chat's Open file / Open diff take the terminal's own file-link path, resolved on the terminal's computer.
+  const openChatFile = (open: ChatToolOpen) => {
+    const cwd = reported?.cwd;
+    const file = open.file.startsWith("/")
+      ? open.file
+      : cwd && `${cwd.replace(/\/$/, "")}/${open.file}`;
+    if (!file) return;
+    const openLink = createTerminalFileLinkAction({
+      client,
+      desktopBridge,
+      reference,
+      computerName: coreLink.computerName,
+      terminalTitle: () => title,
+      openPeek: (target) =>
+        requestOpenFilePeek(stores, open.diff ? { ...target, defaultView: "diff" } : target),
+    });
+    const link = {
+      target: { kind: "path", value: file },
+      row: 0,
+      startCol: 0,
+      endCol: 0,
+    } as const;
+    void openLink("open", open.line ? { ...link, line: open.line } : link).then((opened) => {
+      if (!opened) toast.error("That file is not on this computer anymore");
+    });
+  };
   const onFocus = () => actions.focus(paneId);
   const onToggleExpand = () => actions.toggleZoom(paneId);
   const onSplit = (direction: "right" | "down") => actions.split(direction, paneId);
@@ -440,15 +480,12 @@ const WorkspacePane = memo(function WorkspacePane({
       close: { disabled: closeDisabled, onClose },
       end: { disabled: closeDisabled || !address, onEnd },
     }),
-    // Chat view data layer (ADR-0012) is not wired yet: keep Chat disabled in the menu with a reason instead of hiding it.
     ...(live && {
       view: {
-        current: "terminal",
-        chatAvailable: false,
-        reason: reported?.agent
-          ? CHAT_NOT_CONNECTED_REASON
-          : "Regular terminals have no chat history",
-        onView: () => undefined,
+        current: chat.view,
+        chatAvailable: chat.available,
+        reason: chat.reason,
+        onView: chat.setView,
       },
     }),
   };
@@ -558,6 +595,28 @@ const WorkspacePane = memo(function WorkspacePane({
             )
           }
           menu={<PaneMenuButton {...menu} />}
+          view={chat.view}
+          chatAvailable={chat.available}
+          chat={
+            <PaneChatBody
+              state={chat.conversation}
+              request={chatRequest}
+              activity={chatActivity}
+              files={{
+                open: openChatFile,
+                // The Files client is fetched on the first search, not on every render of the pane.
+                search: (query, signal) =>
+                  chatFileSearch(
+                    getFilesChannelClient(client, desktopBridge),
+                    reference,
+                    reported?.cwd ?? undefined,
+                  )(query, signal),
+              }}
+              agent={chat}
+              onTerminal={() => chat.setView("terminal")}
+              onRetry={chat.retry}
+            />
+          }
           notice={chrome?.banner}
           footer={
             exited ? (
@@ -573,7 +632,10 @@ const WorkspacePane = memo(function WorkspacePane({
               />
             ) : (
               chrome?.footer ||
-              (attention && <PaneAttentionBar {...attention} presented={presented} />)
+              // In Chat the request card carries the wait, so the reply bar steps aside (PaneCard `footer`).
+              (attention && !chatRequest.request && (
+                <PaneAttentionBar {...attention} presented={presented} />
+              ))
             )
           }
         >

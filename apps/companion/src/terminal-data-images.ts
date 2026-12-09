@@ -43,12 +43,13 @@ export type OpenImageLanding = (
   signal: AbortSignal,
 ) => Promise<ImageLanding>;
 
-const extensions = {
+/** File extension for each pasted image type. */
+export const terminalImageExtensions: Readonly<Record<TerminalImageType, string>> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/gif": "gif",
   "image/webp": "webp",
-} satisfies Record<TerminalImageType, string>;
+};
 
 /** Max concurrent pastes per mount; additional pastes immediately reply rejected. */
 const MAX_PASTES_PER_MOUNT = 4;
@@ -174,7 +175,7 @@ export class MountImages {
     const controller = new AbortController();
     const landing = this.#ports.open(
       route,
-      `sigo-clipboard.${extensions[record.imageType]}`,
+      `sigo-clipboard.${terminalImageExtensions[record.imageType]}`,
       record.total,
       controller.signal,
     );

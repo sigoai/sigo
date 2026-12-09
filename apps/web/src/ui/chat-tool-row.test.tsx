@@ -1,0 +1,118 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
+
+import { ChatToolRow, type ChatTool } from "./chat-tool-row.tsx";
+
+const output = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({ parts: [{ text: `line ${index + 1}` }] }));
+
+describe("ChatToolRow", () => {
+  test("reads its status to screen readers and expands in place to its output", () => {
+    const tool: ChatTool = {
+      id: "c",
+      kind: "command",
+      label: "pnpm test",
+      summary: "Exit 1 · 3 tests failed",
+      status: "failed",
+      block: { label: "Command output", lines: output(3), lead: "Exit 1", rest: " · 21 s" },
+    };
+    render(<ChatToolRow tool={tool} />);
+    const row = screen.getByRole("button", { name: /pnpm test/ });
+    expect(row).toHaveAccessibleName(/failed/);
+    expect(screen.queryByRole("region", { name: "Command output" })).toBeNull();
+    fireEvent.click(row);
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("region", { name: "Command output" }).textContent).toContain("line 3");
+    expect(screen.getByText("Exit 1")).toHaveClass("text-danger");
+  });
+
+  test("shows status on the kind icon, never as a mark at the end of the row", () => {
+    const row = (status: ChatTool["status"]) => {
+      const { container, unmount } = render(
+        <ChatToolRow tool={{ id: "c", kind: "command", label: "pnpm test", status }} />,
+      );
+      // The chevron comes first; the kind icon (or the spinner in its place) second.
+      const icon = container.querySelectorAll("svg")[1]?.getAttribute("class") ?? "";
+      const dot = container.querySelector(".size-1\\.5");
+      unmount();
+      return { icon, dot };
+    };
+    expect(row("running").icon).toContain("animate-spin");
+    expect(row("failed").icon).toContain("text-danger");
+    expect(row("done").icon).toContain("text-fg-muted");
+    expect(row("done").dot).toBeNull();
+  });
+
+  test("cuts a long body at twelve lines until Show all", () => {
+    const tool: ChatTool = {
+      id: "c",
+      kind: "command",
+      label: "pnpm check",
+      status: "done",
+      defaultExpanded: true,
+      block: { label: "Command output", lines: output(20), total: 412 },
+    };
+    render(<ChatToolRow tool={tool} />);
+    const region = screen.getByRole("region", { name: "Command output" });
+    expect(region.textContent).toContain("line 12");
+    expect(region.textContent).not.toContain("line 13");
+    fireEvent.click(screen.getByRole("button", { name: "Show all 412 lines" }));
+    expect(region.textContent).toContain("line 20");
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+
+  test("offers Open file in place of Show all when the caller can open files", () => {
+    const tool: ChatTool = {
+      id: "f",
+      kind: "file",
+      label: "Read",
+      status: "done",
+      defaultExpanded: true,
+      block: { label: "File excerpt", lines: output(20), open: { file: "/w/a.ts", line: 12 } },
+    };
+    const onOpen = vi.fn();
+    const { rerender } = render(<ChatToolRow tool={tool} onOpen={onOpen} />);
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open file" }));
+    expect(onOpen).toHaveBeenCalledWith({ file: "/w/a.ts", line: 12 });
+    // Without an opener (no file peek here), the body still opens in place.
+    rerender(<ChatToolRow tool={tool} />);
+    expect(screen.queryByRole("button", { name: "Open file" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show all 20 lines" })).toBeVisible();
+  });
+
+  test("names the diff action for an edit", () => {
+    const tool: ChatTool = {
+      id: "e",
+      kind: "edit",
+      label: "Edit",
+      status: "done",
+      defaultExpanded: true,
+      block: { label: "Changes", lines: output(2), open: { file: "/w/a.ts", diff: true } },
+    };
+    render(<ChatToolRow tool={tool} onOpen={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Open diff" })).toBeVisible();
+  });
+
+  test("keeps thinking with nothing to show as a plain row without a dot", () => {
+    render(<ChatToolRow tool={{ id: "k", kind: "thinking", label: "Thinking", thoughts: [] }} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("Thinking")).toBeInTheDocument();
+    expect(document.querySelector(".rounded-capsule")).toBeNull();
+  });
+
+  test("lets the caller colour a file excerpt", () => {
+    const renderLines = vi.fn(() => <span>coloured</span>);
+    const tool: ChatTool = {
+      id: "f",
+      kind: "file",
+      label: "Read",
+      status: "done",
+      defaultExpanded: true,
+      block: { label: "File excerpt", lines: output(2), path: "a.ts" },
+    };
+    render(<ChatToolRow tool={tool} renderLines={renderLines} />);
+    expect(renderLines).toHaveBeenCalledWith(tool.block?.lines, "a.ts");
+    expect(screen.getByRole("region", { name: "File excerpt" }).textContent).toBe("coloured");
+  });
+});

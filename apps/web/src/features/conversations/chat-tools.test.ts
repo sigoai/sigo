@@ -1,0 +1,223 @@
+import type { ConversationEntry } from "@sigo/conversations/contract";
+import { describe, expect, test } from "vitest";
+
+import type { ChatEntry, ChatTool } from "../../ui/index.ts";
+import { toChatEntries } from "./chat-entries.ts";
+
+type Call = Extract<ConversationEntry, { kind: "tool_call" }>;
+type Result = Extract<ConversationEntry, { kind: "tool_result" }>;
+
+const call = (id: string, fields: Partial<Call> & Pick<Call, "tool" | "name" | "text">): Call => ({
+  id,
+  kind: "tool_call",
+  toolUseId: `t-${id}`,
+  ...fields,
+});
+const result = (id: string, fields: Partial<Result> = {}): Result => ({
+  id: `r-${id}`,
+  kind: "tool_result",
+  toolUseId: `t-${id}`,
+  status: "done",
+  text: "",
+  lineCount: 0,
+  ...fields,
+});
+
+function rows(entries: readonly ConversationEntry[]): ChatTool[] {
+  return toChatEntries(entries).flatMap((entry: ChatEntry) =>
+    entry.kind === "tools" ? entry.tools : [],
+  );
+}
+const lineTexts = (tool: ChatTool | undefined) =>
+  tool?.block?.lines.map((line) => line.parts.map((part) => part.text).join("")) ?? [];
+
+describe("toChatEntries tool calls", () => {
+  test("puts consecutive thinking and tool calls in one block, split by messages", () => {
+    const entries: ConversationEntry[] = [
+      { id: "k1", kind: "thinking", text: "First idea.\n\nSecond idea." },
+      call("c1", { tool: "command", name: "Bash", text: "ls" }),
+      result("c1", { text: "a.ts", lineCount: 1 }),
+      { id: "a1", kind: "assistant", text: "Done." },
+      call("c2", { tool: "command", name: "Bash", text: "pwd" }),
+    ];
+    expect(toChatEntries(entries).map((entry) => [entry.kind, entry.id])).toEqual([
+      ["tools", "k1"],
+      ["markdown", "a1"],
+      ["tools", "c2"],
+    ]);
+    expect(rows(entries).map((row) => row.id)).toEqual(["k1", "c1", "c2"]);
+    expect(rows(entries)[0]).toEqual({
+      id: "k1",
+      kind: "thinking",
+      label: "Thinking",
+      thoughts: ["First idea.", "Second idea."],
+    });
+  });
+
+  test("a call without a result runs until the user speaks again, then reads as interrupted", () => {
+    const pending = call("c1", { tool: "command", name: "Bash", text: "sleep 9" });
+    expect(rows([pending])[0]).toMatchObject({ status: "running", summary: "Running" });
+    expect(lineTexts(rows([pending])[0])).toEqual(["$ sleep 9", "No output yet"]);
+    const later = rows([pending, { id: "u1", kind: "user", text: "stop" }])[0];
+    expect(later).toMatchObject({ status: "interrupted", summary: "Interrupted" });
+    expect(lineTexts(later)).toEqual(["$ sleep 9", "Stopped before it finished"]);
+  });
+
+  test("drops a result whose call fell outside the loaded entries", () => {
+    expect(toChatEntries([result("gone", { text: "x", lineCount: 1 })])).toEqual([]);
+  });
+});
+
+describe("toChatEntries command rows", () => {
+  test("summarises a finished command by its last line, with exit code and time in the footer", () => {
+    const [row] = rows([
+      call("c1", {
+        tool: "command",
+        name: "Bash",
+        text: "pnpm check",
+        at: "2026-12-09T03:00:00.000Z",
+      }),
+      result("c1", {
+        text: "lint ok\nTests 412 passed\n",
+        lineCount: 2,
+        at: "2026-12-09T03:00:21.000Z",
+      }),
+    ]);
+    expect(row).toMatchObject({
+      kind: "command",
+      label: "pnpm check",
+      status: "done",
+      summary: "Tests 412 passed",
+      block: { label: "Command output", lead: "Exit 0", rest: " · 21 s", total: 3 },
+    });
+    expect(lineTexts(row)).toEqual(["$ pnpm check", "lint ok", "Tests 412 passed", ""]);
+  });
+
+  test("leads a failed command with its exit code and says how much output Chat did not keep", () => {
+    const [row] = rows([
+      call("c1", { tool: "command", name: "Bash", text: "pnpm test" }),
+      result("c1", {
+        status: "failed",
+        exitCode: 1,
+        text: "FAIL a\n3 tests failed",
+        lineCount: 64,
+      }),
+    ]);
+    expect(row).toMatchObject({ status: "failed", summary: "Exit 1 · 3 tests failed" });
+    expect(row?.block).toMatchObject({ lead: "Exit 1", total: 65 });
+    expect(lineTexts(row).at(-1)).toBe("… 62 more lines in the terminal");
+  });
+});
+
+describe("toChatEntries file, edit, search and other rows", () => {
+  test("numbers a file excerpt from where it starts and says where it sits in the file", () => {
+    const [row] = rows([
+      call("c1", { tool: "file", name: "Read", text: "apps/web/a.ts" }),
+      result("c1", { text: "import x;\n", lineCount: 2, firstLine: 12, totalLines: 212 }),
+    ]);
+    expect(row).toMatchObject({
+      label: "Read",
+      summary: "apps/web/a.ts · 212 lines",
+      block: { label: "File excerpt", path: "apps/web/a.ts", rest: "Lines 12–13 of 212" },
+    });
+    expect(row?.block?.lines.map((line) => line.num)).toEqual(["12", "13"]);
+  });
+
+  test("opens a read file at its excerpt, and an edit at its first hunk in the diff view", () => {
+    const [read, edited] = rows([
+      call("c1", { tool: "file", name: "Read", text: "a.ts", file: "/w/a.ts" }),
+      result("c1", { text: "x\n", lineCount: 1, firstLine: 12, totalLines: 40 }),
+      call("c2", { tool: "edit", name: "Edit", text: "b.ts", file: "/w/b.ts" }),
+      result("c2", { hunks: [{ oldStart: 3, newStart: 5, lines: ["-a", "+b"] }] }),
+    ]);
+    expect(read?.block?.open).toEqual({ file: "/w/a.ts", line: 12 });
+    expect(edited?.block?.open).toEqual({ file: "/w/b.ts", line: 5, diff: true });
+  });
+
+  test("leaves out a subject the call does not name instead of leading with a separator", () => {
+    const [row] = rows([
+      call("c1", { tool: "file", name: "Read", text: "" }),
+      result("c1", { text: "x", lineCount: 1 }),
+    ]);
+    expect(row?.summary).toBe("1 line");
+  });
+
+  test("ends a failed read with the reason, in the row and in the footer", () => {
+    const [row] = rows([
+      call("c1", { tool: "file", name: "Read", text: "a.ts" }),
+      result("c1", { status: "failed", text: "File does not exist.", lineCount: 1 }),
+    ]);
+    expect(row).toMatchObject({
+      summary: "a.ts · File does not exist.",
+      block: { lead: "Failed", rest: " · File does not exist." },
+    });
+  });
+
+  test("draws an edit as a numbered diff and counts the whole change on the row", () => {
+    const [row] = rows([
+      call("c1", { tool: "edit", name: "Edit", text: "a.ts" }),
+      result("c1", {
+        hunks: [{ oldStart: 14, newStart: 14, lines: ["-old", "+new", " same", "+more"] }],
+        added: 2,
+        removed: 1,
+      }),
+    ]);
+    expect(row).toMatchObject({
+      label: "Edit",
+      summary: "a.ts",
+      counts: { added: 2, removed: 1 },
+      block: { label: "Changes", rest: "1 hunk" },
+    });
+    expect(
+      row?.block?.lines.map((line) => [
+        line.num,
+        line.sign,
+        line.parts.map((p) => p.text).join(""),
+      ]),
+    ).toEqual([
+      ["", " ", "@@ -14,2 +14,3 @@"],
+      ["14", "-", "old"],
+      ["14", "+", "new"],
+      ["15", " ", "same"],
+      ["16", "+", "more"],
+    ]);
+  });
+
+  test("groups search matches by file and underlines each match", () => {
+    const [row] = rows([
+      call("c1", { tool: "search", name: "Grep", text: "ChatTool", scope: "apps/web" }),
+      result("c1", {
+        text: "ui/a.tsx:14:export interface ChatTool {\nui/a.tsx:31:  tools: ChatTool[]\nui/b.tsx:8:const t: ChatTool",
+        lineCount: 3,
+      }),
+    ]);
+    expect(row).toMatchObject({
+      summary: '"ChatTool" in apps/web · 3 matches in 2 files',
+      block: { rest: "3 matches in 2 files", showAllLabel: "Show all" },
+    });
+    expect(lineTexts(row)[0]).toBe("ui/a.tsx · 2");
+    expect(row?.block?.lines[1]).toEqual({
+      num: "14",
+      parts: [{ text: "export interface " }, { text: "ChatTool", tone: "match" }, { text: " {" }],
+    });
+  });
+
+  test("names an MCP tool by its own part and lists its input and output", () => {
+    const [row] = rows([
+      call("c1", {
+        tool: "other",
+        name: "mcp__docs__fetch",
+        text: "https://example.com/a",
+        input: [{ key: "url", value: "https://example.com/a" }],
+      }),
+      result("c1", { text: "Hooks receive session_id.", lineCount: 1 }),
+    ]);
+    expect(row).toMatchObject({ kind: "other", label: "fetch", summary: "https://example.com/a" });
+    expect(lineTexts(row)).toEqual([
+      "Input",
+      'url: "https://example.com/a"',
+      "Output",
+      "Hooks receive session_id.",
+    ]);
+  });
+});

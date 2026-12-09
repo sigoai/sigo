@@ -1,0 +1,185 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import {
+  CONVERSATIONS_CHANNEL_CONTENT_TYPE,
+  CONVERSATIONS_CHANNEL_PATH,
+  CONVERSATIONS_CHANNEL_PROTOCOL,
+  MAX_CONVERSATIONS_MESSAGE_BYTES,
+  type ConversationsEndReason,
+} from "@sigo/conversations/contract";
+import {
+  createConversationChannelSession,
+  type ConversationChannelSession,
+  type ConversationChannelTransport,
+  type ConversationTerminalFacts,
+} from "@sigo/conversations/server";
+import type { CoreSessions } from "@sigo/environment/server";
+import type { StreamTunnelRoute } from "@sigo/relay/contract";
+import type { TerminalReference } from "@sigo/terminals/contract";
+import type { TerminalControl } from "@sigo/terminals/server";
+import { z } from "zod";
+
+import {
+  authorizeObserveUpgrade,
+  lostChannelReason,
+  type StreamChannelRegistration,
+} from "./stream-socket.ts";
+import type { OpenChannel, RecordTransport } from "./terminal-data-channel.ts";
+import { terminalImageExtensions } from "./terminal-data-images.ts";
+import { validTerminalImage } from "./terminal-image-format.ts";
+import { terminalImagePathArgument } from "./terminal-image-path.ts";
+import type { WorkbenchAccess } from "./workbench.ts";
+
+// Chat channel inside Companion (ADR-0012, SIGO-490): same stream-channel upgrade, Access authorization
+// (observe purpose, so viewing Chat needs what viewing the terminal needs), and Relay tunnel as Files.
+// Sending a message needs what typing into the terminal needs (ADR-0008: permission equals takeover).
+
+const terminalFactsSchema = z.object({
+  foreground: z.object({ pid: z.number().int().positive().nullish() }).nullish(),
+  status: z.object({ app: z.string().optional() }).nullish(),
+});
+
+export const CONVERSATIONS_STREAM_ROUTE: StreamTunnelRoute = {
+  path: CONVERSATIONS_CHANNEL_PATH,
+  protocol: CONVERSATIONS_CHANNEL_PROTOCOL,
+  contentType: CONVERSATIONS_CHANNEL_CONTENT_TYPE,
+  maxMessageBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
+  downstreamFraming: "message",
+  unavailableError: "conversations_unavailable",
+};
+
+export interface ConversationsChannelsOptions {
+  readonly coreSessions: CoreSessions;
+  readonly environmentId: string;
+  /** Types Chat messages into terminals; omitted (tests), every send is refused. */
+  readonly terminalControl?: Pick<TerminalControl, "send"> | undefined;
+  readonly shuttingDown?: () => boolean;
+  /** Overrides `~/.claude` (tests). */
+  readonly claudeHome?: string | undefined;
+}
+
+export class ConversationsChannels {
+  readonly #options: ConversationsChannelsOptions;
+  readonly #sessions = new Set<ConversationChannelSession>();
+
+  constructor(options: ConversationsChannelsOptions) {
+    this.#options = options;
+  }
+
+  get size(): number {
+    return this.#sessions.size;
+  }
+
+  authorize(
+    access: WorkbenchAccess,
+    proof: unknown,
+  ): "session_required" | "invalid_request" | "invalid_proof" | undefined {
+    return authorizeObserveUpgrade(access, proof);
+  }
+
+  async #resolveTerminal(
+    reference: TerminalReference,
+    signal: AbortSignal,
+  ): Promise<ConversationTerminalFacts | undefined> {
+    if (reference.environmentId !== this.#options.environmentId) return undefined;
+    const core = await this.#options.coreSessions.find(reference.coreId, signal);
+    if (!core) return undefined;
+    // Same lookup as the Files channel: a terminal core cannot return is reported as not found.
+    const raw = await core.terminal(reference.address, signal).catch(() => undefined);
+    const facts = terminalFactsSchema.safeParse(raw);
+    if (!facts.success) return undefined;
+    return {
+      app: facts.data.status?.app,
+      pid: facts.data.foreground?.pid ?? undefined,
+      remoteMachine: core.machine !== undefined,
+    };
+  }
+
+  open(access: WorkbenchAccess, transport: ConversationChannelTransport): OpenChannel {
+    const lifetime = new AbortController();
+    let cleanup: (() => void) | undefined;
+    const session = createConversationChannelSession({
+      transport,
+      claudeHome: this.#options.claudeHome ?? join(homedir(), ".claude"),
+      resolveTerminal: (reference, signal) => this.#resolveTerminal(reference, signal),
+      send: async (reference, text, signal) => {
+        const control = this.#options.terminalControl;
+        if (!control || !access.mayControl()) return "forbidden";
+        if (reference.environmentId !== this.#options.environmentId) return "unavailable";
+        return control.send(reference, access.holder(), text, signal);
+      },
+      // An image pasted into the composer lands next to the terminal like terminal image paste (ADR-0027); its path
+      // is only typed when the message is sent, so it needs what sending needs.
+      saveImage: async (reference, type, bytes, signal) => {
+        if (!this.#options.terminalControl || !access.mayControl()) return "forbidden";
+        if (reference.environmentId !== this.#options.environmentId) return "unavailable";
+        if (!validTerminalImage(bytes, type)) return "invalid";
+        const core = await this.#options.coreSessions.find(reference.coreId, signal);
+        if (!core?.putFile) return "unavailable";
+        const name = `sigo-chat.${terminalImageExtensions[type]}`;
+        const file = await core.putFile(reference.address, name, bytes, signal);
+        const path = file && terminalImagePathArgument(file.path, file.foreground);
+        return path ? { path } : "failed";
+      },
+    });
+    this.#sessions.add(session);
+    cleanup = access.watch(lifetime);
+    const stop = () => {
+      cleanup?.();
+      cleanup = undefined;
+      this.#sessions.delete(session);
+      session.close();
+    };
+    const onLost = () => {
+      session.end(lostChannelReason(access, lifetime.signal, this.#options.shuttingDown));
+      stop();
+    };
+    if (lifetime.signal.aborted) onLost();
+    else lifetime.signal.addEventListener("abort", onLost, { once: true });
+    return {
+      receive: (bytes) => session.receive(bytes),
+      close: () => {
+        stop();
+        if (!lifetime.signal.aborted) lifetime.abort();
+      },
+    };
+  }
+
+  closeAll(reason: ConversationsEndReason): void {
+    for (const session of this.#sessions) session.end(reason);
+    this.#sessions.clear();
+  }
+}
+
+const encoder = new TextEncoder();
+
+/** Chat channel over an in-process record transport (the Desktop-hosted MessagePort): one message per text frame. */
+export function conversationsRecordTransport(
+  transport: RecordTransport,
+): ConversationChannelTransport {
+  return {
+    send: (text) => void transport.send(encoder.encode(text)),
+    close: (reason) => transport.close(reason),
+  };
+}
+
+export function conversationsChannelRegistration(
+  channels: ConversationsChannels,
+): StreamChannelRegistration {
+  return {
+    route: CONVERSATIONS_STREAM_ROUTE,
+    protocolMismatchError: "conversations_protocol_mismatch",
+    authorize: (access, proof) => channels.authorize(access, proof),
+    open: (access, ws) => {
+      const channel = channels.open(access, {
+        send: (text) => ws.send(encoder.encode(text)),
+        close: (reason) => ws.close(reason === "protocol_error" ? 1002 : 1000, reason),
+      });
+      return {
+        message: (data) => channel.receive(data),
+        close: () => channel.close(),
+      };
+    },
+  };
+}

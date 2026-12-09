@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 
-import { accessSessionCookie } from "@sigo/access/server";
+import { accessSessionCookie, DeviceTrustRevoked } from "@sigo/access/server";
 import { DEFAULT_MAX_STREAM_MESSAGE_BYTES, type StreamTunnelRoute } from "@sigo/relay/contract";
 
 import { ownerAccess, type ApiCaller, type ApiOptions } from "./api-context.ts";
@@ -46,6 +46,17 @@ export function authorizeObserveUpgrade(
 ): "session_required" | "invalid_request" | "invalid_proof" | undefined {
   if (!access.active()) return "session_required";
   return access.authorize("observe", proof);
+}
+
+/** End reason sent to a streaming channel's client when its access lifetime is aborted (Files and Chat channels). */
+export function lostChannelReason(
+  access: WorkbenchAccess,
+  lifetime: AbortSignal,
+  shuttingDown: (() => boolean) | undefined,
+): "shutdown" | "access_revoked" | "session_ended" | "core_changed" {
+  if (shuttingDown?.()) return "shutdown";
+  if (lifetime.reason instanceof DeviceTrustRevoked) return "access_revoked";
+  return access.active() ? "core_changed" : "session_ended";
 }
 
 /** Local listener `upgrade` router; unregistered paths always return 404. */

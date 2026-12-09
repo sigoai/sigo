@@ -196,20 +196,30 @@ function PaneCard({
         )}
       </header>
       {notice}
-      {/* Unmount terminal body instead of display:none when switching to chat: a hidden canvas measures 0x0 and shrinks the PTY size. */}
-      {!showChat && (
-        <div data-slot="pane-card-content" className="min-h-0 flex-1 p-3">
+      {/* The terminal body stays mounted and laid out under Chat: unmounting it drops the canvas bindings and re-claims the
+          terminal on return (a takeover and a resize), and display:none measures 0x0 and shrinks the PTY. Chat covers it
+          instead, lifted above the shared terminal canvas (z-index 1) the way the terminal search bar is. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* Covered, the body turns invisible (layout kept): its floating controls stack above Chat, since cards share the canvas's stacking context. */}
+        <div
+          data-slot="pane-card-content"
+          inert={showChat}
+          className={cn("min-h-0 flex-1 p-3", showChat && "invisible")}
+        >
           {children}
         </div>
-      )}
-      {showChat && (
-        <div
-          data-slot="pane-card-chat"
-          className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]"
-        >
-          {chat}
-        </div>
-      )}
+        {showChat && (
+          <div
+            data-slot="pane-card-chat"
+            className={cn(
+              "absolute inset-0 z-2 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]",
+              focused ? "bg-surface-card" : "bg-surface-card-dim",
+            )}
+          >
+            {chat}
+          </div>
+        )}
+      </div>
       {footer}
     </section>
   );

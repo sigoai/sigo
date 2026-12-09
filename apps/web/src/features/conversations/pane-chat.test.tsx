@@ -1,0 +1,178 @@
+import type { ConversationState } from "@sigo/conversations/client";
+import type { ConversationSendFailure } from "@sigo/conversations/contract";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
+
+import { PaneChatBody } from "./pane-chat.tsx";
+
+vi.mock("../desktop/use-desktop-bridge.ts", () => ({
+  useDesktopBridge: () => undefined,
+}));
+
+function renderBody(
+  state: ConversationState,
+  onTerminal = vi.fn(),
+  onRetry = vi.fn(),
+  send: (text: string) => Promise<"sent" | ConversationSendFailure> = vi.fn(
+    async () => "sent" as const,
+  ),
+) {
+  render(
+    <PaneChatBody
+      state={state}
+      request={{ request: undefined, onKey: vi.fn() }}
+      agent={{ send, uploadImage: vi.fn(), commands: vi.fn(async () => []) }}
+      onTerminal={onTerminal}
+      onRetry={onRetry}
+    />,
+  );
+  return { onTerminal, onRetry, send };
+}
+
+describe("PaneChatBody", () => {
+  test("shows the conversation entries with a composer that types into the terminal", async () => {
+    const { send } = renderBody({
+      status: "open",
+      conversationId: "c1",
+      entries: [
+        { id: "u1", kind: "user", text: "Add a retry" },
+        { id: "a1", kind: "assistant", text: "Done, with backoff." },
+      ],
+    });
+    expect(screen.getByText("Add a retry")).toBeTruthy();
+    expect(screen.getByText("Done, with backoff.")).toBeTruthy();
+    const box = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.change(box, { target: { value: "  ship it  " } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(send).toHaveBeenCalledWith("ship it");
+    await waitFor(() => expect(box).toHaveValue(""));
+  });
+
+  test("puts a message that did not go out back into the composer", async () => {
+    renderBody(
+      { status: "open", conversationId: "c1", entries: [] },
+      vi.fn(),
+      vi.fn(),
+      vi.fn(async () => "blocked" as const),
+    );
+    const box = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.change(box, { target: { value: "ship it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(box).toHaveValue("ship it"));
+  });
+
+  test("explains why Chat is unavailable and offers the terminal", () => {
+    const { onTerminal } = renderBody({ status: "unavailable", reason: "unsupported_agent" });
+    const notice = screen.getByRole("status");
+    expect(notice.textContent).toContain("Chat isn't available for this terminal");
+    expect(notice.textContent).toContain(
+      "Chat is not available for this agent yet. The terminal view still works.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open in terminal" }));
+    expect(onTerminal).toHaveBeenCalledOnce();
+  });
+
+  test("shows a conversation-shaped skeleton while the conversation opens", () => {
+    renderBody({ status: "loading" });
+    expect(
+      screen.getByRole("status", { name: "Loading conversation" }).getAttribute("aria-busy"),
+    ).toBe("true");
+  });
+
+  test("says no conversation has started yet, without sending the user away", () => {
+    renderBody({ status: "notStarted" });
+    // The composer keeps its own (empty) status line for upload progress.
+    expect(screen.getByText(/No conversation yet/).closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Open in terminal" })).toBeNull();
+    // The first message starts the conversation, so the composer is there before any entry.
+    expect(screen.getByRole("textbox", { name: "Message claude" })).toBeTruthy();
+  });
+
+  test("offers Try again after a load error, but not after the channel closed for good", () => {
+    const { onRetry } = renderBody({ status: "error", code: "internal_error" });
+    expect(screen.getByRole("status").textContent).toContain("Couldn't load this conversation");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+    cleanup();
+    renderBody({ status: "closed", reason: "access_revoked" });
+    expect(screen.getByRole("status").textContent).toContain("lost its connection");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("renders assistant Markdown at chat size, captions code with Copy, and never renders raw HTML or images", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderBody({
+      status: "open",
+      conversationId: "c1",
+      entries: [
+        {
+          id: "a1",
+          kind: "assistant",
+          text: [
+            "## What changed",
+            "- **done**",
+            "```ts\nconst x = 1;\n```",
+            "<script>alert(1)</script>",
+            "![leak](https://example.com/p.png?d=secret)",
+          ].join("\n\n"),
+        },
+      ],
+    });
+    expect(screen.getByRole("heading", { level: 2, name: "What changed" })).toBeTruthy();
+    expect(screen.getByText("done").tagName).toBe("STRONG");
+    const figure = screen.getByRole("figure");
+    expect(figure.querySelector("figcaption")?.textContent).toContain("ts");
+    expect(figure.querySelector("pre")?.textContent).toBe("const x = 1;");
+    fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("const x = 1;"));
+    expect(document.querySelector("script")).toBeNull();
+    expect(document.querySelector("img")).toBeNull();
+    expect(screen.getByText("leak")).toBeTruthy();
+  });
+
+  test("opens a relative file link from a reply in the file peek, and leaves it as text without an opener", () => {
+    const state: ConversationState = {
+      status: "open",
+      conversationId: "c1",
+      entries: [{ id: "a1", kind: "assistant", text: "See [the view](apps/web/a.ts)." }],
+    };
+    const openFile = vi.fn();
+    render(
+      <PaneChatBody
+        state={state}
+        request={{ request: undefined, onKey: vi.fn() }}
+        files={{ open: openFile, search: vi.fn(async () => []) }}
+        agent={{
+          send: vi.fn(async () => "sent" as const),
+          uploadImage: vi.fn(),
+          commands: vi.fn(async () => []),
+        }}
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "the view" }));
+    expect(openFile).toHaveBeenCalledWith({ file: "apps/web/a.ts" });
+    cleanup();
+    renderBody(state);
+    expect(screen.queryByRole("link", { name: "the view" })).toBeNull();
+    expect(screen.getByText("the view")).toBeTruthy();
+  });
+
+  test("shows a compaction as a collapsed boundary that expands to the kept summary", () => {
+    renderBody({
+      status: "open",
+      conversationId: "c1",
+      entries: [{ id: "s1", kind: "compaction", text: "Kept **summary**" }],
+    });
+    const boundary = screen.getByRole("button", { name: "Context compacted" });
+    expect(boundary.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("region", { name: "Summary kept after compaction" })).toBeNull();
+    fireEvent.click(boundary);
+    expect(boundary.getAttribute("aria-expanded")).toBe("true");
+    const summary = screen.getByRole("region", { name: "Summary kept after compaction" });
+    expect(summary.querySelector("strong")?.textContent).toBe("summary");
+  });
+});

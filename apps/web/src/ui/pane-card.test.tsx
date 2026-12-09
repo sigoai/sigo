@@ -228,7 +228,10 @@ describe("PaneCard terminal | chat body", () => {
       </PaneCard>,
     );
     expect(screen.getByText("Chat body")).toBeInTheDocument();
-    expect(screen.queryByText("Terminal content")).toBeNull();
+    // The terminal stays mounted (no remount, no resize) but inert under Chat.
+    expect(
+      screen.getByText("Terminal content").closest('[data-slot="pane-card-content"]'),
+    ).toHaveAttribute("inert");
     expect(parts().card).toHaveClass("ring-status-attention-ring", "rounded-panel");
     expect(screen.getByRole("region", { name: "claude terminal" })).toBe(parts().card);
   });

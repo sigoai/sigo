@@ -23,6 +23,9 @@ electron.ipcRenderer.on("terminal-records-link", (event, link: unknown) => {
 electron.ipcRenderer.on("files-channel-link", (event, link: unknown) => {
   page.postMessage({ sigo: "files-channel-link", link }, "*", [...event.ports]);
 });
+electron.ipcRenderer.on("conversations-channel-link", (event, link: unknown) => {
+  page.postMessage({ sigo: "conversations-channel-link", link }, "*", [...event.ports]);
+});
 
 const serviceOrigin: unknown = electron.ipcRenderer.sendSync("account-service-origin");
 
@@ -59,6 +62,10 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
   // Files channel: request one from the main process; the reply arrives on window as `{sigo: "files-channel-link"}` (see above).
   filesChannel: {
     connect: (): void => electron.ipcRenderer.send("files-channel-connect"),
+  },
+  // Chat channel: request one from the main process; the reply arrives on window as `{sigo: "conversations-channel-link"}` (see above).
+  conversationsChannel: {
+    connect: (): void => electron.ipcRenderer.send("conversations-channel-connect"),
   },
   // Local-only OS file actions for this computer (ADR-0038, Decision 0081, SIGO-431).
   files: {

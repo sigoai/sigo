@@ -1,3 +1,4 @@
+import { CircleCheck } from "lucide-react";
 import type * as React from "react";
 
 import { cn } from "./lib/utils.ts";
@@ -16,8 +17,16 @@ const REQUEST_KEYS = [
   { key: "2", glyph: "2", label: "Send key 2" },
   { key: "3", glyph: "3", label: "Send key 3" },
   { key: "enter", glyph: "⏎", label: "Send Enter" },
-  { key: "escape", glyph: "esc", label: "Send Esc" },
+  { key: "esc", glyph: "esc", label: "Send Esc" },
 ] as const;
+
+/** Who answered a request elsewhere and with what (decision 0092). */
+interface RequestSettled {
+  /** Device that answered; null when the answer was typed in the terminal itself. */
+  device: string | null;
+  /** The key or text sent; omitted when unknown (typed in the terminal). */
+  answer?: { key: string } | { text: string } | undefined;
+}
 
 interface RequestCardProps extends Omit<React.ComponentProps<"section">, "children"> {
   /** Timestamp (ms) when waiting began; "Waiting for reply · N min" is computed inside the component using `now`. */
@@ -30,7 +39,9 @@ interface RequestCardProps extends Omit<React.ComponentProps<"section">, "childr
   others: number;
   /** Options emitted by core; switches to options mode (full-row option buttons) when provided, otherwise key mode (`1`-`3`, `⏎`, `esc`). */
   options?: readonly RequestOption[] | undefined;
-  /** Invoked when a key or option is pressed: receives the key name to send to the terminal (`1`, `enter`, `escape`, or option `key`). */
+  /** Answered somewhere else: the card turns neutral, says who answered and what, and offers nothing to press (decision 0092). */
+  settled?: RequestSettled | undefined;
+  /** Invoked when a key or option is pressed: receives the key name to send to the terminal (`1`, `enter`, `esc`, or option `key`). */
   onKey: (key: string) => void;
   /** "Handle in terminal": switches back to terminal view. */
   onTerminal: () => void;
@@ -46,11 +57,23 @@ function RequestCard({
   question,
   others,
   options,
+  settled,
   onKey,
   onTerminal,
   className,
   ...props
 }: RequestCardProps) {
+  if (settled) {
+    return (
+      <SettledCard
+        {...props}
+        className={className}
+        question={question}
+        options={options}
+        settled={settled}
+      />
+    );
+  }
   const waited = waitedLabel(waitedSince, now);
   return (
     <section
@@ -128,9 +151,53 @@ function RequestCard({
   );
 }
 
+/** The card after another device or the terminal answered: neutral surface, who answered, the dimmed question, and the answer. */
+function SettledCard({
+  question,
+  options,
+  settled: { device, answer },
+  className,
+  ...props
+}: Omit<React.ComponentProps<"section">, "children"> &
+  Pick<RequestCardProps, "question" | "options"> & { settled: RequestSettled }) {
+  const key = answer && "key" in answer ? answer.key : undefined;
+  const glyph = REQUEST_KEYS.find((item) => item.key === key)?.glyph ?? key;
+  const text = answer && "text" in answer ? answer.text : options?.find((o) => o.key === key)?.text;
+  return (
+    <section
+      {...props}
+      aria-label="Answered"
+      data-slot="request-card"
+      data-request-mode="settled"
+      className={cn(
+        "flex flex-col gap-2 rounded-card bg-fill-faint px-3 pt-2.5 pb-3 font-sans text-fg ring-1 ring-line-hair",
+        className,
+      )}
+    >
+      <div role="status" className="flex items-center gap-2 text-label text-fg-muted">
+        <CircleCheck
+          aria-hidden="true"
+          size={13}
+          strokeWidth={1.8}
+          className="flex-none text-status-done"
+        />
+        {device ? `Answered on ${device} · just now` : "Answered in the terminal"}
+      </div>
+      {/* Board dims the question to fg-subtle; on fill-faint that reads 4.45:1 in dark (WCAG 1.4.3), so fg-muted. */}
+      <p className="m-0 text-body leading-5 font-medium text-fg-muted">{question}</p>
+      {answer && (
+        <p className="m-0 flex items-center gap-2.5 text-body leading-5 text-fg">
+          {glyph && <span className="font-mono text-caption text-fg-muted">{glyph}</span>}
+          {text && <span className="min-w-0 truncate">{text}</span>}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /** Shared by key and option buttons: floating `surface-popover` capsule with `elevation-rest` and hairline ring. */
 const REPLY_BUTTON =
   "cursor-pointer rounded-capsule border-0 bg-surface-popover text-fg shadow-rest ring-[0.5px] ring-line-hair hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
 export { RequestCard };
-export type { RequestCardProps, RequestOption };
+export type { RequestCardProps, RequestOption, RequestSettled };

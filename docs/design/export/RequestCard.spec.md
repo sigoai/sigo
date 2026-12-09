@@ -31,7 +31,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desk, requestMode=options / terminal, settled=false | desktop | implemented | 1 |
 | platform=ios, requestMode=options / terminal, settled=false | ios | implemented | 1 |
-| platform=desk, requestMode=options, settled=true | desktop | not-started | 0 |
+| platform=desk, requestMode=options, settled=true | desktop | implemented | 2 |
 | platform=ios, settled=true, requestMode=options | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render RequestCard` into `docs/design/export/RequestCard/`, 2×, not committed):

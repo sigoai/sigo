@@ -40,6 +40,8 @@ export interface DesktopWorkbench {
    * replies asynchronously via a `{sigo: "files-channel-link"}` window message.
    */
   filesChannel?: { connect(): void };
+  /** Chat channel (ADR-0012, SIGO-490): negotiated like the Files channel, replying via `{sigo: "conversations-channel-link"}`. */
+  conversationsChannel?: { connect(): void };
   /** Local-only OS file actions for this computer (ADR-0038, Decision 0081, SIGO-431). */
   files?: {
     openPath(path: string): Promise<unknown>;

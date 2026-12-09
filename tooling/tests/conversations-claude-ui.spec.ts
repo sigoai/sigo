@@ -1,0 +1,492 @@
+import { execFileSync } from "node:child_process";
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import { terminalInboxSchema, type InboxRequest } from "../../contexts/terminals/src/contract.ts";
+import { FAKE_CLAUDE, FAKE_CLAUDE_SESSION_ID } from "./conversations-channel.ts";
+import { layoutRpc } from "./core-fixture.ts";
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+
+// Chat view in the workbench (SIGO-490): a Claude terminal's pane switches to Chat and shows the
+// transcript, streaming new entries, and its composer types into the same terminal; plain terminals and other agents
+// keep Chat disabled with a reason.
+// Switching to Chat and back never resizes or re-claims the terminal (ADR-0012).
+// A blocked request shows as a card answered through Quick reply; answered elsewhere, it settles first (decision 0092).
+// Assistant text renders as chat-sized Markdown and a compaction summary as a collapsed boundary (decision 0089).
+
+// Claude's own record shapes: the auto-compaction summary is a user-role record flagged `isCompactSummary`.
+const MARKDOWN_RECORDS = [
+  {
+    type: "user",
+    uuid: "compact-1",
+    isSidechain: false,
+    isCompactSummary: true,
+    timestamp: "2026-12-09T04:40:00.000Z",
+    message: { role: "user", content: "Kept summary of **earlier work**" },
+  },
+  {
+    type: "assistant",
+    uuid: "markdown-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:00.000Z",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "## Result\n\n- **done**\n\n```ts\nconst x = 1;\n```" }],
+    },
+  },
+  // A failed command and a file read, as Claude writes tool calls and their results (decision 0088).
+  {
+    type: "assistant",
+    uuid: "tool-call-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:10.000Z",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "tool_use", id: "toolu_e2e_1", name: "Bash", input: { command: "pnpm test" } },
+      ],
+    },
+  },
+  {
+    type: "user",
+    uuid: "tool-result-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:31.000Z",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_e2e_1",
+          content: "Exit code 1\n FAIL  a.test.ts › keeps rows\n3 tests failed",
+          is_error: true,
+        },
+      ],
+    },
+    toolUseResult: "Error: Exit code 1",
+  },
+  {
+    type: "assistant",
+    uuid: "tool-call-2",
+    isSidechain: false,
+    cwd: "/w",
+    timestamp: "2026-12-09T04:41:40.000Z",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "tool_use",
+          id: "toolu_e2e_2",
+          name: "Read",
+          input: { file_path: "/w/apps/web/a.ts" },
+        },
+      ],
+    },
+  },
+  {
+    type: "user",
+    uuid: "tool-result-2",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:41.000Z",
+    message: {
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "toolu_e2e_2", content: "12\tconst x = 1;" }],
+    },
+    toolUseResult: {
+      type: "text",
+      file: {
+        filePath: "/w/apps/web/a.ts",
+        content: "const x = 1;\n",
+        numLines: 1,
+        startLine: 12,
+        totalLines: 40,
+      },
+    },
+  },
+  {
+    type: "assistant",
+    uuid: "long-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:42:00.000Z",
+    message: {
+      role: "assistant",
+      // Long enough that the Chat list scrolls in any pane size.
+      content: [
+        {
+          type: "text",
+          text: Array.from(
+            { length: 60 },
+            (_, index) => `${index + 1}. Checked step ${index + 1}`,
+          ).join("\n"),
+        },
+      ],
+    },
+  },
+];
+
+const FIXTURE = new URL(
+  "../../contexts/conversations/test/fixtures/claude-real-shape.jsonl",
+  import.meta.url,
+);
+
+test("Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const hc = process.env.SIGO_TEST_HC;
+  test.skip(!hc, "Requires an isolated real hc");
+  const root = mkdtempSync("/tmp/sigo-chat-ui-");
+  const environment = {
+    PATH: process.env.PATH,
+    HOME: root,
+    HC_SOCKET: join(root, "hc.sock"),
+    XDG_RUNTIME_DIR: root,
+    XDG_CONFIG_HOME: root,
+    XDG_STATE_HOME: root,
+    XDG_DATA_HOME: root,
+    XDG_CACHE_HOME: root,
+  };
+  const core = (...args: string[]) =>
+    execFileSync(hc!, args, { env: environment, cwd: root, encoding: "utf8", timeout: 15_000 });
+  let local: LocalEnvironment | undefined;
+  let coreStarted = false;
+  try {
+    core("server", "start");
+    coreStarted = true;
+    mkdirSync(join(root, "bin"));
+    writeFileSync(join(root, "bin", "fake-claude.py"), FAKE_CLAUDE);
+    copyFileSync(FIXTURE, join(root, "fixture.jsonl"));
+    // A command of the user's own, which the composer's `/` menu offers with Claude Code's built-ins.
+    mkdirSync(join(root, ".claude", "commands"), { recursive: true });
+    writeFileSync(
+      join(root, ".claude", "commands", "standup.md"),
+      "---\ndescription: Write my standup\n---\nSummarize yesterday.\n",
+    );
+    // The read file exists on this computer, so Chat's Open file can show it in the file peek.
+    mkdirSync(join(root, "apps", "web"), { recursive: true });
+    writeFileSync(
+      join(root, "apps", "web", "a.ts"),
+      Array.from({ length: 40 }, (_, index) =>
+        index === 11 ? "const x = 1;" : `// ${index + 1}`,
+      ).join("\n"),
+    );
+    appendFileSync(
+      join(root, "fixture.jsonl"),
+      MARKDOWN_RECORDS.map(
+        (record) => `${JSON.stringify(record).replaceAll('"/w', `"${root}`)}\n`,
+      ).join(""),
+    );
+    const run = (...args: string[]) =>
+      (
+        JSON.parse(core("run", "--bg", "--no-parent", "--no-notify", ...args)) as {
+          address: string;
+        }
+      ).address;
+    const claude = run(
+      "--name",
+      "claude",
+      "python3",
+      "-u",
+      join(root, "bin", "fake-claude.py"),
+      root,
+      join(root, "fixture.jsonl"),
+      FAKE_CLAUDE_SESSION_ID,
+    );
+    const plain = run("--name", "plain", "python3", "-c", "import time; time.sleep(600)");
+    const codex = run(
+      "--name",
+      "codex",
+      "python3",
+      "-u",
+      join(root, "bin", "fake-claude.py"),
+      root,
+      join(root, "fixture.jsonl"),
+      FAKE_CLAUDE_SESSION_ID,
+      "codex",
+      "no-pid-file",
+    );
+    const doc = (await layoutRpc(environment.HC_SOCKET, "doc.get")).result as { version: number };
+    await layoutRpc(environment.HC_SOCKET, "doc.set", {
+      version: doc.version,
+      value: {
+        spaces: [
+          {
+            id: "space-chat",
+            name: "Chat",
+            folder: root,
+            tabs: [
+              {
+                id: "tab-chat",
+                name: "Main",
+                root: {
+                  type: "row",
+                  id: "tab-chat",
+                  children: [
+                    { id: "pane-claude", type: "block", content: { terminal: claude } },
+                    { id: "pane-plain", type: "block", content: { terminal: plain } },
+                    { id: "pane-codex", type: "block", content: { terminal: codex } },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    local = await startLocalEnvironment({ root, coreSocket: environment.HC_SOCKET });
+    await local.signIn(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(local.href);
+
+    const plainPane = page.locator('[data-layout-pane="pane-plain"]');
+    await expect(plainPane).toBeVisible({ timeout: 15_000 });
+    await plainPane.getByRole("button", { name: "Pane menu" }).click();
+    await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toBeDisabled();
+    await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toContainText(
+      "Regular terminals have no chat history",
+    );
+    await page.keyboard.press("Escape");
+
+    // Another agent: Chat stays disabled once its status arrives, with a reason that names the agent case.
+    const codexPane = page.locator('[data-layout-pane="pane-codex"]');
+    await expect(async () => {
+      await codexPane.getByRole("button", { name: "Pane menu" }).click();
+      await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toContainText(
+        "Chat is not available for this agent yet",
+        { timeout: 1000 },
+      );
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toBeDisabled();
+    await page.keyboard.press("Escape");
+
+    const claudePane = page.locator('[data-layout-pane="pane-claude"]');
+    await expect(claudePane).toBeVisible();
+    const ptySize = () => {
+      const { cols, rows } = JSON.parse(core("get", claude, "--json")) as {
+        cols: number;
+        rows: number;
+      };
+      return `${cols}x${rows}`;
+    };
+    // Opening the pane may size the terminal (size follows attention); let that settle, then Chat must not change it.
+    await page.waitForTimeout(1500);
+    const sizeBeforeChat = ptySize();
+    // The fake reports `app=claude-code` right after start; Chat enables once the status reaches the Inbox.
+    await expect(async () => {
+      await claudePane.getByRole("button", { name: "Pane menu" }).click();
+      await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toBeEnabled({
+        timeout: 1000,
+      });
+    }).toPass({ timeout: 20_000 });
+    await page.getByRole("menuitemradio", { name: /Chat/ }).click();
+
+    await expect(claudePane.getByText("[redacted user text]").first()).toBeVisible({
+      timeout: 15_000,
+    });
+    const chatLayer = claudePane.locator('[data-slot="pane-card-chat"]');
+    await expect(chatLayer.getByRole("heading", { name: "Result" })).toBeVisible();
+    await expect(chatLayer.locator("strong", { hasText: "done" })).toBeVisible();
+    await expect(
+      chatLayer.getByRole("figure").getByRole("button", { name: "Copy code" }),
+    ).toBeVisible();
+    const boundary = chatLayer.getByRole("button", { name: /^Context compacted · \d\d:\d\d$/ });
+    await expect(boundary).toHaveAttribute("aria-expanded", "false");
+    await boundary.click();
+    await expect(
+      chatLayer.getByRole("region", { name: "Summary kept after compaction" }).locator("strong"),
+    ).toHaveText("earlier work");
+    // Tool calls show as rows with their result; each opens in place to its output.
+    const failed = chatLayer.getByRole("button", {
+      name: /^pnpm test\s*Exit 1 · 3 tests failed\s*, failed$/,
+    });
+    await failed.click();
+    await expect(chatLayer.getByRole("region", { name: "Command output" })).toContainText(
+      "FAIL  a.test.ts",
+    );
+    await expect(chatLayer.getByText("· 21 s")).toBeVisible();
+    const read = chatLayer.getByRole("button", {
+      name: /^Read\s*apps\/web\/a\.ts · 40 lines\s*, done$/,
+    });
+    await read.click();
+    await expect(chatLayer.getByRole("region", { name: "File excerpt" })).toContainText(
+      "12const x = 1;",
+    );
+    await expect(chatLayer.getByText("Lines 12\u201312 of 40")).toBeVisible();
+    await chatLayer.screenshot({ path: test.info().outputPath("chat-tool-rows.png") });
+    // Open file shows the whole file in the peek, resolved on the terminal's computer (decision 0088).
+    await chatLayer.getByRole("button", { name: "Open file" }).click();
+    const peek = page.locator('[data-slot="file-peek"]');
+    await expect(peek.getByRole("heading", { name: "a.ts" })).toBeVisible({ timeout: 10_000 });
+    await expect(peek.getByRole("region", { name: "File content" })).toContainText("const x = 1;");
+    await page.keyboard.press("Escape");
+    await expect(peek).toHaveCount(0);
+    // The composer types into the same terminal (paste plus Enter); the agent's transcript then shows the message (ADR-0012).
+    const composer = chatLayer.getByRole("textbox", { name: "Message claude" });
+    await composer.fill("hello from chat");
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("");
+    await expect(chatLayer.getByText("hello from chat")).toBeVisible({ timeout: 10_000 });
+    // `@` offers files from the terminal's folder; the pick goes in as a path the agent reads (decision 0090).
+    await composer.fill("Look at @a.ts");
+    const picker = chatLayer.getByRole("listbox", { name: "Files matching a.ts" });
+    await expect(picker.getByRole("option").first()).toContainText("a.tsapps/web", {
+      timeout: 10_000,
+    });
+    await chatLayer.screenshot({ path: test.info().outputPath("chat-file-picker.png") });
+    await composer.press("Enter");
+    await expect(picker).toHaveCount(0);
+    await expect(composer).toHaveValue(/^Look at @(\S*\/)?apps\/web\/a\.ts $/);
+    // `@` alone lists the terminal's folder, and a path ending in `/` lists that folder, like Claude Code's own `@`.
+    await composer.fill("@");
+    await expect(
+      chatLayer.getByRole("listbox", { name: "Files" }).getByRole("option").first(),
+    ).toBeVisible({
+      timeout: 10_000,
+    });
+    await composer.fill("@apps/");
+    await expect(chatLayer.getByRole("option", { name: "web/" })).toBeVisible({ timeout: 10_000 });
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("@apps/web/");
+    await expect(chatLayer.getByRole("option", { name: "a.ts" })).toBeVisible({ timeout: 10_000 });
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("@apps/web/a.ts ");
+    await composer.fill("");
+    // An attached image is saved next to the terminal; sending puts its path before the text (decision 0090).
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    await chatLayer
+      .locator('[data-slot="chat-composer"] input[type="file"]')
+      .setInputFiles({ name: "shot.png", mimeType: "image/png", buffer: png });
+    await expect(chatLayer.getByRole("img", { name: "Pasted image 1" })).toBeVisible({
+      timeout: 10_000,
+    });
+    await composer.fill("see this");
+    await composer.press("Enter");
+    const sentImage = chatLayer.getByText(/sigo-chat\.png' see this$/);
+    await expect(sentImage).toBeVisible({ timeout: 10_000 });
+    const savedPath = /^'([^']+)'/.exec((await sentImage.textContent()) ?? "")?.[1];
+    expect(savedPath && readFileSync(savedPath).equals(png)).toBe(true);
+    // `/` lists Claude Code's commands and the user's own; Enter runs one, as in Claude Code's own input.
+    await composer.fill("/");
+    const commands = chatLayer.getByRole("listbox", { name: "Commands" });
+    await expect(commands.getByRole("option", { name: /^\/clear/ })).toBeVisible({
+      timeout: 10_000,
+    });
+    await chatLayer.screenshot({ path: test.info().outputPath("chat-commands.png") });
+    await composer.fill("/stand");
+    await expect(commands.getByRole("option").first()).toHaveText("/standupWrite my standup");
+    await composer.press("Enter");
+    await expect(chatLayer.getByText("/standup", { exact: true })).toBeVisible({ timeout: 10_000 });
+    // A command that opens a dialog brings up the terminal, where the dialog is.
+    await composer.fill("/model");
+    await composer.press("Enter");
+    await expect(claudePane.locator('[data-slot="pane-card-chat"]')).toHaveCount(0);
+    await claudePane.getByRole("button", { name: "Pane menu" }).click();
+    await page.getByRole("menuitemradio", { name: /Chat/ }).click();
+    await expect(composer).toBeVisible();
+
+    // Scrolled up, an appended entry does not pull the list down; a capsule counts it (decision 0091).
+    const list = chatLayer.locator('[data-slot="chat-thread-list"]');
+    expect(
+      await list.evaluate((element) => element.scrollHeight > element.clientHeight * 1.5),
+    ).toBe(true);
+    await list.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    // The agent appends to its transcript; the open Chat receives it without a refresh.
+    core("keys", claude, "a", "enter");
+    const capsule = chatLayer.getByRole("button", { name: "1 new message" });
+    await expect(capsule).toBeVisible({ timeout: 10_000 });
+    expect(await list.evaluate((element) => element.scrollTop)).toBe(0);
+    await chatLayer.screenshot({ path: test.info().outputPath("chat-jump-to-latest.png") });
+    await capsule.click();
+    await expect(chatLayer.getByRole("button", { name: /new message/ })).toHaveCount(0);
+    await expect(claudePane.getByText("appended reply")).toBeInViewport();
+    // While the agent works, a strip above the composer counts the turn's time and output tokens (decision 0093).
+    core("keys", claude, "w", "enter");
+    const strip = chatLayer.getByRole("region", { name: "Running" });
+    await expect(strip).toContainText(/^Working\d+ s · 3\.2k tokens$/, { timeout: 15_000 });
+    // Reading Chat never resizes the PTY (ADR-0012).
+    expect(ptySize()).toBe(sizeBeforeChat);
+
+    // Back to Terminal: the terminal was never unmounted, so returning neither re-claims nor resizes it.
+    await claudePane.getByRole("button", { name: "Pane menu" }).click();
+    await page.getByRole("menuitemradio", { name: /Terminal/ }).click();
+    await expect(claudePane.locator('[data-slot="pane-card-chat"]')).toHaveCount(0);
+    await expect(claudePane.locator('[data-slot="pane-card-content"]')).not.toHaveAttribute(
+      "inert",
+    );
+    await page.waitForTimeout(1500);
+    expect(ptySize()).toBe(sizeBeforeChat);
+
+    // A request waiting on the user shows as a card in Chat; its keys go through Quick reply (ADR-0012, ADR-0007).
+    await claudePane.getByRole("button", { name: "Pane menu" }).click();
+    await page.getByRole("menuitemradio", { name: /Chat/ }).click();
+    core("keys", claude, "b", "enter");
+    const card = chatLayer.getByRole("region", { name: "Waiting for reply" });
+    await expect(card).toContainText("Push to origin?", { timeout: 15_000 });
+    // Blocked is not working: the request card replaces the strip.
+    await expect(strip).toHaveCount(0);
+    // The card carries the wait, so the pane's reply bar steps aside.
+    await expect(claudePane.locator('[data-slot="pane-attention"]')).toHaveCount(0);
+    // A message cannot slip into the waiting prompt: core refuses it, and the text stays in the composer.
+    await composer.fill("too early");
+    await composer.press("Enter");
+    await expect(
+      page.getByText("The agent is waiting on a request. Answer it first."),
+    ).toBeVisible();
+    await expect(composer).toHaveValue("too early");
+    await composer.fill("");
+    await card.getByRole("button", { name: "Send Enter" }).click();
+    await expect(card).toHaveCount(0, { timeout: 15_000 });
+    // Answered here: the card just leaves, with no settled card.
+    await expect(chatLayer.getByRole("region", { name: "Answered" })).toHaveCount(0);
+
+    // Answered somewhere else first: the card turns neutral, says who answered and what, then leaves (decision 0092).
+    core("keys", claude, "b", "enter");
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    const owner = await local.owner();
+    let request: InboxRequest | null | undefined;
+    await expect(async () => {
+      const inbox = terminalInboxSchema.parse(await (await owner("/api/inbox")).json());
+      const blocked = inbox.entries.find(({ reference }) => reference.address === claude);
+      request = blocked?.state === "blocked" ? blocked.request : undefined;
+      expect(request).toBeTruthy();
+    }).toPass({ timeout: 10_000 });
+    // Not awaited yet: the receipt comes after a re-read, and the settled card only stays for a moment.
+    const reply = owner("/api/inbox/reply", { request, input: { kind: "text", text: "go" } });
+    const answered = chatLayer.getByRole("region", { name: "Answered" });
+    await expect(answered.getByRole("status")).toHaveText("Answered on this computer · just now", {
+      timeout: 15_000,
+    });
+    await expect(answered).toContainText("go");
+    // The PTY now outgrows the pane, yet the covered terminal's viewport controls stay hidden under Chat.
+    await expect(claudePane.getByRole("button", { name: "Fit view" })).toBeHidden();
+    await answered.screenshot({ path: test.info().outputPath("chat-request-settled.png") });
+    expect(await (await reply).json()).toMatchObject({ status: "sent" });
+    // A Quick reply takes control as the replier (ADR-0007), so the PTY size after it is not Chat's to keep.
+    await expect(answered).toHaveCount(0, { timeout: 10_000 });
+  } finally {
+    await local?.dispose();
+    if (coreStarted) {
+      try {
+        core("server", "stop");
+      } catch {
+        // The core may already be gone.
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -30,12 +30,16 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | requestMode=options / terminal, status=open, activity=none | desktop | implemented | 1 |
 | requestMode=options / terminal, status=open, activity=none | web | implemented | 1 |
-| status=loading / notStarted / unavailable / error | desktop | not-started | 0 |
-| loadingOlder=true / false, jumpToLatest=true / false | desktop | not-started | 0 |
-| status=loading / notStarted / unavailable / error | web | not-started | 0 |
-| loadingOlder=true / false, jumpToLatest=true / false | web | not-started | 0 |
-| activity=agents / collapsed | desktop | not-started | 0 |
-| activity=agents / collapsed | web | not-started | 0 |
+| status=loading / notStarted / unavailable / error | desktop | implemented | 1 |
+| jumpToLatest=true / false | desktop | implemented | 0 |
+| loadingOlder=true / false | desktop | not-started | 0 |
+| status=loading / notStarted / unavailable / error | web | implemented | 1 |
+| jumpToLatest=true / false | web | implemented | 0 |
+| loadingOlder=true / false | web | not-started | 0 |
+| activity=agents | desktop | partial | 1 |
+| activity=collapsed | desktop | not-started | 0 |
+| activity=agents | web | partial | 1 |
+| activity=collapsed | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):
 
@@ -53,14 +57,14 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | status=unavailable | light | `ChatThread/status-unavailable.light.png` |
 | status=error | dark | `ChatThread/status-error.dark.png` |
 | status=error | light | `ChatThread/status-error.light.png` |
-| loadingOlder=true, jumpToLatest=true | dark | `ChatThread/loadingOlder-true__jumpToLatest-true.dark.png` |
-| loadingOlder=true, jumpToLatest=true | light | `ChatThread/loadingOlder-true__jumpToLatest-true.light.png` |
-| loadingOlder=true, jumpToLatest=false | dark | `ChatThread/loadingOlder-true__jumpToLatest-false.dark.png` |
-| loadingOlder=true, jumpToLatest=false | light | `ChatThread/loadingOlder-true__jumpToLatest-false.light.png` |
-| loadingOlder=false, jumpToLatest=true | dark | `ChatThread/loadingOlder-false__jumpToLatest-true.dark.png` |
-| loadingOlder=false, jumpToLatest=true | light | `ChatThread/loadingOlder-false__jumpToLatest-true.light.png` |
-| loadingOlder=false, jumpToLatest=false | dark | `ChatThread/loadingOlder-false__jumpToLatest-false.dark.png` |
-| loadingOlder=false, jumpToLatest=false | light | `ChatThread/loadingOlder-false__jumpToLatest-false.light.png` |
+| jumpToLatest=true | dark | `ChatThread/jumpToLatest-true.dark.png` |
+| jumpToLatest=true | light | `ChatThread/jumpToLatest-true.light.png` |
+| jumpToLatest=false | dark | `ChatThread/jumpToLatest-false.dark.png` |
+| jumpToLatest=false | light | `ChatThread/jumpToLatest-false.light.png` |
+| loadingOlder=true | dark | `ChatThread/loadingOlder-true.dark.png` |
+| loadingOlder=true | light | `ChatThread/loadingOlder-true.light.png` |
+| loadingOlder=false | dark | `ChatThread/loadingOlder-false.dark.png` |
+| loadingOlder=false | light | `ChatThread/loadingOlder-false.light.png` |
 | activity=agents | dark | `ChatThread/activity-agents.dark.png` |
 | activity=agents | light | `ChatThread/activity-agents.light.png` |
 | activity=collapsed | dark | `ChatThread/activity-collapsed.dark.png` |

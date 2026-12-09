@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { isCoreFailure, isWriteOutcomeUnknown, type CoreSessions } from "@sigo/environment/server";
+import {
+  CoreRpcError,
+  isCoreFailure,
+  isWriteOutcomeUnknown,
+  type CoreSessions,
+} from "@sigo/environment/server";
 
 import {
   MAX_VIEWERS,
@@ -449,15 +454,21 @@ export class TerminalControl {
     input: QuickReplyInput,
     signal: AbortSignal,
   ): Promise<"sent" | "unavailable" | "unknown"> {
+    const key = targetKey(reference);
+    const previous = this.#records.get(key);
+    // Credit the reply before sending: the agent can leave blocked before the write resolves, and a stale check
+    // landing in between must already name this holder. An unknown outcome may have been delivered, so it keeps the credit.
+    this.#record(key, { holder, at: Date.now(), input });
     try {
       const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
       await core.input(reference.address, coreInputOf(input), signal);
     } catch (error) {
       if (isWriteOutcomeUnknown(error)) return "unknown";
+      if (previous) this.#record(key, previous);
+      else this.#records.delete(key);
       if (!isTerminalUnavailable(error)) throw error;
       return "unavailable";
     }
-    const key = targetKey(reference);
     this.#replied.set(key, holder);
     const group = this.#terminals.get(key);
     if (group?.lease) this.#release(group, group.lease);
@@ -465,7 +476,39 @@ export class TerminalControl {
       group.generation = randomUUID();
       this.#publish(group);
     }
-    this.#record(key, { holder, at: Date.now(), input });
+    return "sent";
+  }
+
+  /**
+   * A message from the Chat composer (ADR-0012): pasted plus Enter, refused by core while the agent waits on a request.
+   * It never resizes the PTY: a held lease keeps its viewer (and so the size); with none, `holder` takes input ownership
+   * as a Quick reply does.
+   */
+  async send(
+    reference: TerminalReference,
+    holder: ControlHolder,
+    text: string,
+    signal: AbortSignal,
+  ): Promise<"sent" | "blocked" | "unavailable" | "unknown"> {
+    try {
+      const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
+      await core.input(reference.address, { text, unlessBlocked: true }, signal);
+    } catch (error) {
+      if (isWriteOutcomeUnknown(error)) return "unknown";
+      if (error instanceof CoreRpcError && error.kind === "blocked") return "blocked";
+      if (!isTerminalUnavailable(error)) throw error;
+      return "unavailable";
+    }
+    const key = targetKey(reference);
+    this.#record(key, { holder, at: Date.now(), input: null });
+    const group = this.#terminals.get(key);
+    if (!group?.lease) {
+      this.#replied.set(key, holder);
+      if (group) {
+        group.generation = randomUUID();
+        this.#publish(group);
+      }
+    }
     return "sent";
   }
 

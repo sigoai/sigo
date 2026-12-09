@@ -1,0 +1,12 @@
+{"type":"mode","mode":"normal","sessionId":"s1"}
+{"type":"attachment","uuid":"a1","isSidechain":false,"sessionId":"s1","attachment":{"type":"hook"}}
+{"type":"user","uuid":"u1","isSidechain":false,"sessionId":"s1","timestamp":"2026-12-09T03:00:00.000Z","message":{"role":"user","content":"Add a retry to the fetch helper"}}
+{"type":"user","uuid":"u-meta","isSidechain":false,"isMeta":true,"sessionId":"s1","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>ignore</system-reminder>"}]}}
+{"type":"assistant","uuid":"a-think","isSidechain":false,"sessionId":"s1","timestamp":"2026-12-09T03:00:02.000Z","message":{"id":"msg_1","role":"assistant","content":[{"type":"thinking","thinking":"plan"}]}}
+{"type":"assistant","uuid":"a-text","isSidechain":false,"sessionId":"s1","timestamp":"2026-12-09T03:00:03.000Z","message":{"id":"msg_1","role":"assistant","content":[{"type":"text","text":"I will add a retry with backoff."}]}}
+{"type":"assistant","uuid":"a-tool","isSidechain":false,"sessionId":"s1","message":{"id":"msg_1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Edit","input":{}}]}}
+{"type":"user","uuid":"u-result","isSidechain":false,"sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}
+{"type":"assistant","uuid":"a-side","isSidechain":true,"sessionId":"s1","message":{"id":"msg_2","role":"assistant","content":[{"type":"text","text":"subagent chatter"}]}}
+{"type":"user","uuid":"u2","isSidechain":false,"sessionId":"s1","timestamp":"2026-12-09T03:01:00.000Z","message":{"role":"user","content":[{"type":"text","text":"Thanks"},{"type":"text","text":"also run tests"}]}}
+{"type":"future-record-kind","uuid":"x1"}
+not json at all

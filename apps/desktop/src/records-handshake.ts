@@ -1,4 +1,5 @@
 import { DESKTOP_WORKBENCH_HOST, DESKTOP_WORKBENCH_SCHEME } from "@sigo/accounts/contract";
+import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
 import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
 import { isRelayId } from "@sigo/relay/contract";
 import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
@@ -15,7 +16,13 @@ const WORKBENCH_ORIGIN = `${DESKTOP_WORKBENCH_SCHEME}://${DESKTOP_WORKBENCH_HOST
 const ALLOWED_STREAM_PATHS: ReadonlySet<string> = new Set([
   TERMINAL_RECORDS_PATH,
   FILES_CHANNEL_PATH,
+  CONVERSATIONS_CHANNEL_PATH,
 ]);
+
+/** Whether a loopback socket path is one of Companion's stream channels (terminal records, Files, Chat). */
+export function isStreamChannelPath(pathname: string): boolean {
+  return ALLOWED_STREAM_PATHS.has(pathname);
+}
 
 /** Current Local owner session cookie (`name=value`) for the window and the origin of its Companion. */
 export interface RecordsOwner {

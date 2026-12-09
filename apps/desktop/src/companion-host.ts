@@ -1,7 +1,7 @@
 import type { CompanionHolder, CompanionHostState } from "@sigo/environment/contract";
 import { utilityProcess, type MessagePortMain, type UtilityProcess } from "electron";
 
-import { companionMessageSchema } from "./companion-messages.ts";
+import { companionMessageSchema, type HostMessage } from "./companion-messages.ts";
 import { watchHolderExit } from "./holder-exit.ts";
 import type { CompanionDiagnosticEvent } from "./process-log.ts";
 
@@ -200,10 +200,7 @@ export class CompanionHost {
    * Returns false when not hosted here (CLI Companion serving, restarting, or dev mode), leaving the port untouched so the caller falls back to loopback WebSocket.
    */
   openRecords(port: MessagePortMain, cookie: string): boolean {
-    const child = this.#child;
-    if (!child || this.#state.state !== "running") return false;
-    child.postMessage({ kind: "records", cookie }, [port]);
-    return true;
+    return this.#handPort("records", port, cookie);
   }
 
   /**
@@ -211,9 +208,22 @@ export class CompanionHost {
    * Returns false when not hosted here so the caller falls back to loopback WebSocket.
    */
   openFiles(port: MessagePortMain, cookie: string): boolean {
+    return this.#handPort("files", port, cookie);
+  }
+
+  /** Hand a Chat channel port to the running Companion hosted by this host (ADR-0012, SIGO-490); same fallback as Files. */
+  openConversations(port: MessagePortMain, cookie: string): boolean {
+    return this.#handPort("conversations", port, cookie);
+  }
+
+  #handPort(
+    kind: "records" | "files" | "conversations",
+    port: MessagePortMain,
+    cookie: string,
+  ): boolean {
     const child = this.#child;
     if (!child || this.#state.state !== "running") return false;
-    child.postMessage({ kind: "files", cookie }, [port]);
+    child.postMessage({ kind, cookie } satisfies HostMessage, [port]);
     return true;
   }
 

@@ -1,0 +1,85 @@
+import { watch, type FSWatcher } from "node:fs";
+import { open } from "node:fs/promises";
+
+import type { ConversationEntry } from "../contract/entry.ts";
+import { parseClaudeLine } from "./claude-transcript.ts";
+
+export interface TranscriptTail {
+  /** Every entry present when the tail started, in transcript order. */
+  readonly initial: readonly ConversationEntry[];
+  stop(): void;
+}
+
+async function readFrom(path: string, offset: number): Promise<Buffer> {
+  const handle = await open(path, "r");
+  try {
+    const { size } = await handle.stat();
+    if (size <= offset) return Buffer.alloc(0);
+    const buffer = Buffer.alloc(size - offset);
+    await handle.read(buffer, 0, buffer.length, offset);
+    return buffer;
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Reads a transcript once, then watches it and emits only entries appended after the last complete
+ * line, deduplicated by source id. A half-written trailing line waits for its newline.
+ * shortcut: the initial read loads the whole file; page it by byte range when history pagination lands (SIGO-493).
+ */
+export async function startTranscriptTail(
+  path: string,
+  onEntries: (entries: readonly ConversationEntry[]) => void,
+): Promise<TranscriptTail> {
+  const seen = new Set<string>();
+  let offset = 0;
+  const consume = (chunk: Buffer): ConversationEntry[] => {
+    const end = chunk.lastIndexOf(0x0a);
+    if (end < 0) return [];
+    offset += end + 1;
+    const fresh: ConversationEntry[] = [];
+    for (const line of chunk.subarray(0, end).toString("utf8").split("\n")) {
+      const result = line.trim() === "" ? undefined : parseClaudeLine(line);
+      if (result?.kind !== "entries") continue;
+      for (const entry of result.entries) {
+        if (seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        fresh.push(entry);
+      }
+    }
+    return fresh;
+  };
+
+  const initial = consume(await readFrom(path, 0));
+  let stopped = false;
+  let reading = false;
+  let dirty = false;
+  const pump = async (): Promise<void> => {
+    if (reading) {
+      dirty = true;
+      return;
+    }
+    reading = true;
+    try {
+      for (;;) {
+        dirty = false;
+        const fresh = consume(await readFrom(path, offset));
+        if (!stopped && fresh.length > 0) onEntries(fresh);
+        if (!dirty || stopped) break;
+      }
+    } catch {
+      // The file can disappear mid-read (session removed); the channel just stops receiving.
+    } finally {
+      reading = false;
+    }
+  };
+  const watcher: FSWatcher = watch(path, () => void pump());
+  return {
+    initial,
+    stop: () => {
+      stopped = true;
+      watcher.close();
+    },
+  };
+}

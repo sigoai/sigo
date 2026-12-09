@@ -5,7 +5,7 @@ component: apps/web/src/ui/chat-thread.tsx#ChatThread
 
 # ChatThread (Desktop)
 
-Body of a pane card switched to the `Chat` view: conversation messages, collapsible tool-call rows, request card, and composer. Board [ChatThread](../../../../docs/design/ChatThread.dc.html), mounted `bare` inside [PaneCard](./pane-card.spec.md) via the `chat` slot; design decisions [0028](../../../../docs/design/decisions/0028-chat-shell-unchanged.md)–[0033](../../../../docs/design/decisions/0033-chat-generating.md). Purely presentational: callers map transcript records (ADR-0012) to `entries` and handle sending, keys, and switching back to Terminal via callbacks.
+Body of a pane card switched to the `Chat` view: conversation messages, collapsible tool-call rows, request card, and composer, in one centred column at most 720 wide with its gutters (decision 0096; the list still scrolls the full pane width). Board [ChatThread](../../../../docs/design/ChatThread.dc.html), mounted `bare` inside [PaneCard](./pane-card.spec.md) via the `chat` slot; design decisions [0028](../../../../docs/design/decisions/0028-chat-shell-unchanged.md)–[0033](../../../../docs/design/decisions/0033-chat-generating.md). Purely presentational: callers map transcript records (ADR-0012) to `entries` and handle sending, keys, and switching back to Terminal via callbacks.
 
 ## Structure
 
@@ -14,10 +14,13 @@ Body of a pane card switched to the `Chat` view: conversation messages, collapsi
   - `separator`: session divider (`role="separator"`, `line-hair` lines on both sides, e.g. `New conversation · 10:12`).
   - `user`: right-aligned bubble on `fill-regular`, radius 24 (`radius-bubble`, capsule on a single line), max width 78%.
   - `agent`: plain unboxed prose; `{ code }` spans use `fill-regular`, `radius-inner`, `accent`, monospace.
-  - `tools`: collapsible tool-call row (height 28, `radius-row`): chevron, kind icon (command / file / thinking), name (monospace for commands), truncated `fg-subtle` summary, `status-done` dot; expanding reveals raw `detail`.
+  - `markdown`: agent prose as Markdown source, drawn by `renderMarkdown` (plain text when it is omitted). The Chat view passes the shared Markdown renderer's `chat` variant, styled per [ChatBlocks](../../../../docs/design-system/components/ChatBlocks.spec.md) `markdown`.
+  - `compaction`: context boundary (decision [0089](../../../../docs/design/decisions/0089-chat-message-blocks.md)) styled like `separator`: `Context compacted · time` and a 9px chevron in a `button` with `aria-expanded`, collapsed by default. Expanded, a `section` labelled `Summary kept after compaction` shows the summary through `renderMarkdown` on `fill-faint`, `radius-row`, padding 8 / 12, 12 / 18 `fg-muted`, 8px below the boundary.
+  - `tools`: consecutive tool calls and thinking as [ChatToolRow](./chat-tool-row.tsx) rows (board [ChatToolRow](../../../../docs/design/ChatToolRow.dc.html), decision [0088](../../../../docs/design/decisions/0088-chat-tool-row-states.md)), 2px apart. A row is 28px (`radius-row`): chevron, kind icon (command / file / edit / search / thinking / other), name (monospace for commands, at most half the row), truncated `fg-subtle` summary, and `+N −M` on edits. Status sits on the kind icon (decision 0098): a `status-active` spinner replaces it while running, it turns `danger` when the tool failed, and it stays `fg-muted` when done or interrupted; there is no mark at the end of the row. An open row keeps `fill-hover` and indents its body 26px under the icon: thinking as `fg-muted` prose with a hairline on the left; every other kind as one `fill-faint` code surface (12/18 mono, numbered lines, diff sign column and `fill-diff-added` / `fill-diff-removed` tints) with a caption footer (lead in `danger` when failed). Bodies show 12 lines, then `Show all N lines`; file and edit footers instead offer `Open file` / `Open diff` when `onOpenFile` is given, which the Chat view routes to the file peek through the terminal's file-link resolution. A row with nothing to open is not a button. `renderToolLines` colours file excerpts (the Chat view uses the shared highlighter).
   - `checklist`: heading plus list of done dot, 64px monospace ID, and label.
-- Request card: pinned above the composer when `request` is provided, horizontal margin 12; see [RequestCard](./request-card.spec.md) (`platform=desk`).
-- Composer: margin 10 / 12 / 12, floating capsule styled like [MessageComposer](./message-composer.spec.md) (height 44, full capsule, `surface-float` + `elevation-rest` + 0.5px `line-hair`, decision 0055) without `+` or voice buttons; auto-growing textarea (`Message claude — sending takes control`) and 36px circular `fill-primary` send button (`fg-on-primary` arrow); helper caption below (`⏎ Send · ⇧⏎ New line · Sends to the same terminal`). `⏎` sends, `⇧⏎` inserts a newline, IME composition `Enter` only commits composition, and blank drafts do not send.
+- Request card: pinned above the composer when `request` is provided, horizontal margin 12; see [RequestCard](./request-card.spec.md) (`platform=desk`). It rises in and leaves with the standard presence motion; a settled request (`request.settled`) shows who answered before the caller drops it (decision [0092](../../../../docs/design/decisions/0092-request-card-answered-elsewhere.md)). The Chat view answers through Quick reply ([ADR-0007](../../../../docs/adr/0007-agent-status-inbox.md)), which checks the request is still current before sending, and omits the pane's reply bar while the card shows.
+- Composer: margin 10 / 12 / 12; a two-row floating box (decision 0097): `radius-card`, `surface-float` + `elevation-rest` + 0.5px `line-hair`, padding 12 / 8 / 8. Text on top (auto-growing textarea, `Message claude; sending takes control`, up to eight lines); a 32px toolbar below with a 28px ghost `+` (`Add image or file`) on the left and a 32px circular Send on the right, `fill-regular` and disabled while the draft is blank, `fill-primary` with a `fg-on-primary` arrow once there is text; status text such as uploads sits before Send. No caption under the box; Send's tooltip carries the keys. `⏎` sends, `⇧⏎` inserts a newline, IME composition `Enter` only commits composition, and blank drafts do not send. The `+` renders only once attachments land (0090); until then the toolbar holds Send alone. The composer lives in [chat-composer.tsx](./chat-composer.tsx).
+- `@` file picker (decision 0090), when `searchFiles` is given: `@` at the start or after a space, followed by at least one character, opens a 380-wide `surface-popover` list above the box (`elevation-overlay`, `radius-card`) with up to eight 32px rows: file icon, monospace name with the matched part in `fg` medium, folder right-aligned in `fg-subtle`; the first row is selected (`fill-selected`), and a hairline footer says `↑↓ Select · ⏎ Insert · esc Close`. `↑↓` move, `⏎` or `Tab` insert the file as `@path ` text, `esc` closes and keeps the text, and the same mention stays closed while typing on. The textarea keeps its textbox role and points at the list with `aria-controls` / `aria-activedescendant`. The Chat view searches the terminal's root over the Files channel and writes paths relative to the agent's folder when the file is inside it.
 
 ## Variants
 
@@ -50,17 +53,21 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 
 ## Props mapping
 
-| Board          | Code              | Notes                                                                                                        |
-| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| `requestMode`  | `request.options` | Derived from whether `options` is provided; omitting `request` hides the request card                        |
-| `onTerminal`   | `onTerminal`      | Same name: request card `Handle in terminal` action                                                          |
-| `bare`         | `bare`            | Same name: omits own card background when embedded inside `PaneCard`                                         |
-| `status`       | —                 | Not implemented yet; maps from the conversation state (`loading`, `open`, `unavailable`, `error`)            |
-| `loadingOlder` | —                 | Not implemented yet; true while the previous page is loading                                                 |
-| `jumpToLatest` | —                 | Not implemented yet; true while scrolled up with unseen entries below                                        |
-| `activity`     | —                 | Not implemented yet: `agents` while the turn or any subagent runs, `collapsed` when the user folds the strip |
+| Board          | Code              | Notes                                                                                                                                                            |
+| -------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requestMode`  | `request.options` | Derived from whether `options` is provided; omitting `request` hides the request card                                                                            |
+| `onTerminal`   | `onTerminal`      | Same name: request card `Handle in terminal` action                                                                                                              |
+| `bare`         | `bare`            | Same name: omits own card background when embedded inside `PaneCard`                                                                                             |
+| `status`       | `status`          | Same name, default `open`; the Chat view maps it from the conversation state, with `statusDetail` as the body line and `onRetry` behind `Try again`              |
+| `loadingOlder` | —                 | Not implemented yet; true while the previous page is loading                                                                                                     |
+| `jumpToLatest` | local state       | Shown while the list is scrolled more than 16px above the bottom and entries arrived after the last one seen                                                     |
+| `activity`     | `activity`        | Header only for now: `{ detail }` while the agent works, from its reported state and the turn's output tokens; subagent rows and `collapsed` come with subagents |
 
-Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and `onKey`.
+Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and `onKey`. `renderMarkdown` draws `markdown` entries and compaction summaries, and `renderToolLines` colours file excerpts in tool rows, so this library stays below the Markdown and highlighting stacks.
+
+`onSend` is optional: without it the thread is read-only and the composer is not rendered. When `onSend` returns a promise that resolves `false`, the message did not go out and the composer gets the text back (unless something new was typed). Each send brings a scrolled-up list back to the latest; decision 0091 only bars the list from moving on its own.
+
+The pane's Chat view types each message into the same terminal as one paste plus Enter (ADR-0012, SIGO-491). Core refuses it while the agent waits on a request, so a message never lands in a prompt; the toast says to answer the request first. A message with control characters other than newline and tab is refused by the channel. Sending never resizes the PTY: when nobody holds the terminal the sender takes input ownership, as a Quick reply does; when a viewer holds it (this device or another), its lease and size stay and the message goes through without moving ownership. ADR-0012 has the sender acquire ownership in that case too; that gap stays until ADR-0004 folds in the Chat exception.
 
 ## Tokens
 
@@ -72,8 +79,8 @@ Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and
 - `danger`: error state icon
 - `status-active`: running strip dots
 - `radius-card`: running strip frame
-- `surface-float`: composer capsule background
-- `elevation-rest`: composer capsule shadow
+- `surface-float`: composer background
+- `elevation-rest`: composer shadow
 - `fill-primary`: send button fill
 - `fg-on-primary`: send button icon
 - `fill-hover`: tool row hover fill
@@ -81,7 +88,7 @@ Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and
 - `line-focus`: keyboard focus ring
 - `fg`: body text
 - `fg-muted`: tool names and secondary list text
-- `fg-subtle`: divider label, summaries, composer caption
+- `fg-subtle`: divider label, summaries, composer placeholder and status text
 - `accent`: inline code text
 - `status-done`: tool and checklist completion dots
 - `radius-row`: tool row corner radius
@@ -92,7 +99,8 @@ Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and
 ## Accessibility
 
 - Session divider uses `role="separator"` with `aria-label` (`New conversation`).
-- Tool rows are `button` elements with `aria-expanded`; decorative icons and dots are `aria-hidden` while completion state is included in the accessible name.
+- Tool rows are `button` elements with `aria-expanded`; decorative icons and dots are `aria-hidden` while the status (`running`, `done`, `failed`, `interrupted`) is included in the accessible name. Code surfaces are labelled regions (`Command output`, `File excerpt`, `Changes`, `Search results`, `Tool input and output`) that take focus, since long lines scroll sideways; the message list is a focusable `Conversation` region for the same reason.
+- An open row draws its summary and line numbers in `fg-muted`: `fg-subtle` on `fill-hover` / `fill-faint` reads 4.45:1 in dark (WCAG 1.4.3).
 - Composer textarea has a visually hidden `label`; send button has `aria-label="Send"`.
 - Loading, the loading-older row and the centred states are `role="status"` (loading adds `aria-busy`), so screen readers hear the change. The jump-to-latest capsule is a `button` whose name includes the count (`3 new messages`); activating it scrolls to the bottom and hides it.
 

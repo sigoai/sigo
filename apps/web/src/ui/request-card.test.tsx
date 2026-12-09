@@ -33,7 +33,7 @@ describe("RequestCard", () => {
       ["Send key 2", "2"],
       ["Send key 3", "3"],
       ["Send Enter", "enter"],
-      ["Send Esc", "escape"],
+      ["Send Esc", "esc"],
     ] as const) {
       fireEvent.click(screen.getByRole("button", { name }));
       expect(onKey).toHaveBeenLastCalledWith(key);
@@ -92,5 +92,58 @@ describe("RequestCard", () => {
     const card = screen.getByRole("region", { name: "Waiting for reply" });
     expect(card).toHaveTextContent("Waiting for reply · 2 hr");
     expect(card).toHaveTextContent("3 more need you");
+  });
+
+  test("settled elsewhere: neutral card says who answered and what, with nothing left to press", () => {
+    const onKey = vi.fn();
+    const { rerender } = render(
+      <RequestCard
+        waitedSince={0}
+        now={minute}
+        question="Push now?"
+        others={2}
+        settled={{ device: "iPhone", answer: { key: "esc" } }}
+        onKey={onKey}
+        onTerminal={vi.fn()}
+      />,
+    );
+    const card = screen.getByRole("region", { name: "Answered" });
+    expect(card).toHaveClass("bg-fill-faint", "ring-line-hair");
+    expect(screen.getByRole("status")).toHaveTextContent("Answered on iPhone · just now");
+    expect(card).toHaveTextContent("Push now?");
+    expect(card).toHaveTextContent("esc");
+    expect(card).not.toHaveTextContent("more need you");
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+
+    rerender(
+      <RequestCard
+        waitedSince={0}
+        now={minute}
+        question="Pick one"
+        others={0}
+        options={[{ key: "2", text: "Wait for me" }]}
+        settled={{ device: null }}
+        onKey={onKey}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Answered in the terminal");
+    expect(screen.queryByText("Wait for me")).toBeNull();
+  });
+
+  test("settled with an option key shows the option's text", () => {
+    render(
+      <RequestCard
+        waitedSince={null}
+        now={0}
+        question="Pick one"
+        others={0}
+        options={[{ key: "2", text: "Wait for me" }]}
+        settled={{ device: "Pixel", answer: { key: "2" } }}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("region", { name: "Answered" })).toHaveTextContent("2Wait for me");
   });
 });

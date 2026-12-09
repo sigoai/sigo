@@ -39,14 +39,16 @@ process.parentPort.on("message", ({ data, ports }) => {
     for (const extra of ports) extra.close();
     return;
   }
-  // Stream channel ports (SIGO-289 terminal records, SIGO-420 Files channel): bytes flow directly between this port
-  // and the renderer without passing through the main process.
+  // Stream channel ports (SIGO-289 terminal records, SIGO-420 Files channel, SIGO-490 Chat channel): bytes flow directly
+  // between this port and the renderer without passing through the main process.
   if (message.data !== "stop") {
     if (!port) return;
     const { kind, cookie } = message.data;
     if (!companion) port.close();
     else if (kind === "files") {
       serveRecordPort(port, (transport) => companion.openLocalFiles(cookie, transport));
+    } else if (kind === "conversations") {
+      serveRecordPort(port, (transport) => companion.openLocalConversations(cookie, transport));
     } else {
       serveRecordPort(port, (transport) => companion.openLocalRecords(cookie, transport));
     }
