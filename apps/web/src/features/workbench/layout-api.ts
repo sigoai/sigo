@@ -152,14 +152,15 @@ export function layoutQuery(
   /** False when computer is offline, awaiting approval, or machine target is disconnected: skip polling and re-enable on recovery (SIGO-195 review A5). */
   enabled = true,
 ) {
+  const key = layoutKey(client, coreId);
   return queryOptions({
-    queryKey: layoutKey(client, coreId),
+    queryKey: key,
     enabled: Boolean(client && coreId && !client.access?.signal.aborted) && enabled,
     retry: false,
     // While push is live the poll only refreshes repository projections (branch, behind count), so it slows down: each poll costs
     // a proof, a Companion core lookup, and a full layout parse (SIGO-524 follow-up C6).
-    refetchInterval: (query) =>
-      enabled ? (isLayoutPushLive(query.queryKey) ? LAYOUT_PUSH_POLL_MS : LAYOUT_POLL_MS) : false,
+    refetchInterval: () =>
+      enabled ? (isLayoutPushLive(key) ? LAYOUT_PUSH_POLL_MS : LAYOUT_POLL_MS) : false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");
       const { proof, lease } = await workbenchProof(client, "layout-read", signal);
