@@ -544,7 +544,7 @@ describe("DesktopUpdates controller", () => {
             finishDownload = resolve;
           }),
       ),
-      quitAndInstall: vi.fn(),
+      quitAndInstall: vi.fn(async () => undefined),
     };
 
     const controller = new DesktopUpdates({
@@ -593,7 +593,7 @@ describe("DesktopUpdates controller", () => {
   test("never invokes adapter on Linux non-AppImage or Windows manual mode even when autoDownload is true", async () => {
     const adapter: NativeUpdaterAdapter = {
       download: vi.fn(async () => undefined),
-      quitAndInstall: vi.fn(),
+      quitAndInstall: vi.fn(async () => undefined),
     };
     const fetchManifest = async () => ({
       status: 200,
@@ -644,7 +644,7 @@ describe("DesktopUpdates controller", () => {
         }
         options?.onProgress?.({ percent: 65, transferredBytes: 650, totalBytes: 1000 });
       }),
-      quitAndInstall: vi.fn(),
+      quitAndInstall: vi.fn(async () => undefined),
     };
 
     const controller = new DesktopUpdates({
@@ -690,7 +690,7 @@ describe("DesktopUpdates controller", () => {
       download: vi.fn(async () => {
         throw new Error("network reset 10.0.0.8");
       }),
-      quitAndInstall: vi.fn(),
+      quitAndInstall: vi.fn(async () => undefined),
     };
 
     const controller = new DesktopUpdates({
@@ -779,16 +779,18 @@ describe("DesktopUpdates controller", () => {
     }
   });
 
-  test("coordinates explicit install restart, normal-quit silent install, error recovery, and paused rollout cancellation", async () => {
+  test("coordinates explicit install restart, normal-quit silent install, busy/error recovery, and paused rollout cancellation", async () => {
     let manifest = makeManifest({ version: "0.2.0" });
-    let failQuitForUpdate = true;
+    let quitMode: "busy" | "fail" | "ok" = "busy";
     const quitForUpdate = vi.fn(async (runInstall: () => void | Promise<void>) => {
-      if (failQuitForUpdate) throw new Error("restart failed");
+      if (quitMode === "busy") return false;
+      if (quitMode === "fail") throw new Error("restart failed");
       await runInstall();
+      return true;
     });
     const adapter: NativeUpdaterAdapter = {
       download: vi.fn(async () => undefined),
-      quitAndInstall: vi.fn(),
+      quitAndInstall: vi.fn(async () => undefined),
     };
 
     const controller = new DesktopUpdates({
@@ -806,31 +808,43 @@ describe("DesktopUpdates controller", () => {
     });
 
     expect(controller.hasDownloadedUpdate()).toBe(false);
-    expect(controller.applyDownloadedUpdateOnQuit()).toBe(false);
+    expect(await controller.applyDownloadedUpdateOnQuit()).toBe(false);
 
     await controller.check({ manual: false });
     await vi.waitFor(() => expect(controller.state().status).toBe("downloaded"));
     expect(controller.hasDownloadedUpdate()).toBe(true);
 
-    // Failed quitForUpdate restores downloaded state cleanly.
+    // Busy quitForUpdate (e.g. normal quit confirmation open) restores downloaded state without an error alert.
     await controller.install();
     expect(controller.state().status).toBe("downloaded");
+    expect(controller.state().errorMessage).toBeUndefined();
     expect(adapter.quitAndInstall).not.toHaveBeenCalled();
 
-    // Successful explicit install transitions to installing and calls quitAndInstall(false, true).
-    failQuitForUpdate = false;
+    // Failed quitForUpdate restores downloaded state with a concise redacted error message.
+    quitMode = "fail";
+    await controller.install();
+    expect(controller.state().status).toBe("downloaded");
+    expect(controller.state().errorMessage).toBe("Could not install the update. Please try again.");
+    expect(adapter.quitAndInstall).not.toHaveBeenCalled();
+
+    // Successful explicit install clears errorMessage, transitions to installing, and calls quitAndInstall(false, true).
+    quitMode = "ok";
     await controller.install();
     expect(controller.state().status).toBe("installing");
+    expect(controller.state().errorMessage).toBeUndefined();
     expect(adapter.quitAndInstall).toHaveBeenCalledWith({
       isSilent: false,
       isForceRunAfter: true,
     });
 
-    // Separate controller verifies normal-quit silent install (isSilent=true, isForceRunAfter=false)
-    // and emergency pause clearing downloaded state.
+    // Separate controller verifies normal-quit silent install (isSilent=true, isForceRunAfter=false),
+    // async quitAndInstall failure fallback to false, and emergency pause clearing downloaded state.
+    let failSilentInstall = true;
     const quitAdapter: NativeUpdaterAdapter = {
       download: vi.fn(async () => undefined),
-      quitAndInstall: vi.fn(),
+      quitAndInstall: vi.fn(async () => {
+        if (failSilentInstall) throw new Error("Squirrel.Mac signature failed");
+      }),
     };
     const forQuit = new DesktopUpdates({
       userData: root,
@@ -841,11 +855,15 @@ describe("DesktopUpdates controller", () => {
       arch: "arm64",
       adapter: quitAdapter,
       openExternal: async () => undefined,
+      onError: () => undefined,
       fetchManifest: async () => ({ status: 200, bodyText: JSON.stringify(manifest) }),
     });
     await forQuit.check({ manual: false });
     await vi.waitFor(() => expect(forQuit.state().status).toBe("downloaded"));
-    expect(forQuit.applyDownloadedUpdateOnQuit()).toBe(true);
+    expect(await forQuit.applyDownloadedUpdateOnQuit()).toBe(false);
+
+    failSilentInstall = false;
+    expect(await forQuit.applyDownloadedUpdateOnQuit()).toBe(true);
     expect(quitAdapter.quitAndInstall).toHaveBeenCalledWith({
       isSilent: true,
       isForceRunAfter: false,
@@ -856,6 +874,51 @@ describe("DesktopUpdates controller", () => {
     const afterPause = await forQuit.check({ manual: false });
     expect(afterPause.status).toBe("up_to_date");
     expect(forQuit.hasDownloadedUpdate()).toBe(false);
-    expect(forQuit.applyDownloadedUpdateOnQuit()).toBe(false);
+    expect(await forQuit.applyDownloadedUpdateOnQuit()).toBe(false);
+  });
+
+  test("preserves downloaded state and actions when a subsequent manual check fails, clearing error on retry", async () => {
+    let shouldFail = false;
+    const adapter: NativeUpdaterAdapter = {
+      download: vi.fn(async () => undefined),
+      quitAndInstall: vi.fn(async () => undefined),
+    };
+    const controller = new DesktopUpdates({
+      userData: root,
+      appVersion: "0.1.0",
+      isPackaged: true,
+      env: {},
+      platform: "darwin",
+      arch: "arm64",
+      adapter,
+      openExternal: async () => undefined,
+      onError: () => undefined,
+      fetchManifest: async () => {
+        if (shouldFail) throw new Error("ENETUNREACH 192.0.2.1");
+        return { status: 200, bodyText: JSON.stringify(makeManifest({ version: "0.2.0" })) };
+      },
+    });
+
+    await controller.check({ manual: false });
+    await vi.waitFor(() => expect(controller.state().status).toBe("downloaded"));
+    expect(controller.hasDownloadedUpdate()).toBe(true);
+
+    // Offline manual check fails: keep status=downloaded and installability while exposing redacted errorMessage.
+    shouldFail = true;
+    const failedCheck = await controller.check({ manual: true });
+    expect(failedCheck.status).toBe("downloaded");
+    expect(failedCheck.targetVersion).toBe("0.2.0");
+    expect(failedCheck.errorMessage).toBe("Could not check for updates. Please try again.");
+    expect(failedCheck.errorMessage).not.toContain("192.0.2.1");
+    expect(controller.hasDownloadedUpdate()).toBe(true);
+    expect(controller.menuItem().label).toBe("Restart to Update (v0.2.0)...");
+
+    // Retrying check once network recovers clears errorMessage and keeps downloaded state.
+    shouldFail = false;
+    const retried = await controller.check({ manual: true });
+    expect(retried.status).toBe("downloaded");
+    expect(retried.errorMessage).toBeUndefined();
+    expect(controller.hasDownloadedUpdate()).toBe(true);
+    expect(await controller.applyDownloadedUpdateOnQuit()).toBe(true);
   });
 });

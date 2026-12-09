@@ -8,7 +8,7 @@ import { expect, test, type ElectronApplication } from "@playwright/test";
 
 import { launchDesktop, quitDialogs } from "./desktop-fixture.ts";
 
-// Desktop in-app auto-update E2E (SIGO-542 + SIGO-545, ADR-0049): verifies anonymous manifest fetch
+// Desktop in-app auto-update E2E (SIGO-542 + SIGO-545, ADR-0051): verifies anonymous manifest fetch
 // over local mock HTTP, silent background failures vs. redacted manual errors, Settings General UI,
 // Sigo menu item synchronization across shortcut rebuilds, 0600 preference persistence across
 // restart, redacted IPC validation errors, and auto/manual download -> restart state transitions.

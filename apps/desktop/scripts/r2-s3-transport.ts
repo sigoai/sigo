@@ -29,7 +29,6 @@ export interface R2Transport {
   putObject(input: R2PutObjectInput): Promise<void>;
   headObject(key: string): Promise<R2ObjectMetadata | undefined>;
   getObject(key: string): Promise<R2GetObjectResult | undefined>;
-  deleteObject?(key: string): Promise<void>;
 }
 
 export interface S3R2Config {
@@ -95,7 +94,7 @@ function formatAmzDate(date: Date): { amzDate: string; dateStamp: string } {
 }
 
 function buildSignedHeaders(params: {
-  method: "PUT" | "HEAD" | "GET" | "DELETE";
+  method: "PUT" | "HEAD" | "GET";
   url: URL;
   payloadHash: string;
   accessKeyId: string;
@@ -220,7 +219,7 @@ export function createS3R2Transport(config: S3R2Config): R2Transport {
   }
 
   async function signedRequest(
-    method: "PUT" | "HEAD" | "GET" | "DELETE",
+    method: "PUT" | "HEAD" | "GET",
     key: string,
     body?: Uint8Array,
     extraHeaders?: Record<string, string>,
@@ -296,14 +295,6 @@ export function createS3R2Transport(config: S3R2Config): R2Transport {
         ...(cacheControl ? { cacheControl } : {}),
         ...(contentType ? { contentType } : {}),
       };
-    },
-
-    async deleteObject(key: string): Promise<void> {
-      const response = await signedRequest("DELETE", key);
-      if (response.status === 404 || response.ok) return;
-      throw new Error(
-        `R2 DELETE failed for bucket ${config.bucket} key ${key} (HTTP ${response.status}).`,
-      );
     },
   };
 }

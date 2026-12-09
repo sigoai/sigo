@@ -48,6 +48,7 @@ import {
   terminalRecordsChannels,
 } from "./terminal-records.ts";
 import { SigoTray, trayStatus, trayUpdateAction } from "./tray.ts";
+import { resolveUpdateOrigin } from "./update-manifest.ts";
 import { createElectronUpdaterAdapter } from "./updater-adapter.ts";
 import { DesktopUpdates, resolveStartupCheckDelayMs, updateChannels } from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
@@ -635,11 +636,14 @@ async function start() {
   });
 
   let syncUpdateMenu: (() => void) | undefined;
+  const resolvedUpdateOrigin = resolveUpdateOrigin(process.env.SIGO_UPDATES_URL);
   const desktopUpdates = new DesktopUpdates({
     userData: app.getPath("userData"),
     appVersion: app.getVersion(),
     isPackaged: app.isPackaged,
-    adapter: createElectronUpdaterAdapter(),
+    adapter: createElectronUpdaterAdapter({
+      allowUnpackaged: !app.isPackaged && resolvedUpdateOrigin?.isOverride === true,
+    }),
     quitForUpdate: (install) => quitGuard.quitForUpdate(install),
     openExternal: (url) => shell.openExternal(url),
     onChange: (snapshot) => {

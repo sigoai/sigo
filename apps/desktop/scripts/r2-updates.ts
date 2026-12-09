@@ -6,6 +6,8 @@ import {
   IMMUTABLE_CACHE_CONTROL,
   MANIFEST_CACHE_CONTROL,
   MANIFEST_PATH,
+  requiredReleaseArtifacts,
+  requiredReleaseFiles,
   semverSchema,
   updateManifestSchema,
   type UpdateManifest,
@@ -24,6 +26,8 @@ import {
 export {
   createS3R2Transport,
   DEFAULT_R2_BUCKET,
+  requiredReleaseArtifacts,
+  requiredReleaseFiles,
   resolveS3R2ConfigFromEnv,
   type R2GetObjectResult,
   type R2ObjectMetadata,
@@ -89,28 +93,6 @@ Environment (for live R2 access):
   R2_UPDATES_SESSION_TOKEN       Optional temporary session token
   R2_UPDATES_BUCKET              Optional bucket name (default: ${DEFAULT_R2_BUCKET})
   R2_UPDATES_ENDPOINT            Optional custom https S3 endpoint`;
-
-export function requiredReleaseArtifacts(version: string): readonly string[] {
-  const parsed = semverSchema.safeParse(version);
-  if (!parsed.success) {
-    throw new Error(`Invalid release version: ${version}`);
-  }
-  return [
-    "latest-mac.yml",
-    "latest-linux.yml",
-    "latest-linux-arm64.yml",
-    `Sigo-${version}-mac-arm64.zip`,
-    `Sigo-${version}-mac-arm64.zip.blockmap`,
-    `Sigo-${version}-mac-x64.zip`,
-    `Sigo-${version}-mac-x64.zip.blockmap`,
-    `Sigo-${version}-linux-x64.AppImage`,
-    `Sigo-${version}-linux-arm64.AppImage`,
-  ];
-}
-
-export function requiredReleaseFiles(version: string): readonly string[] {
-  return [...requiredReleaseArtifacts(version), "manifest.json"];
-}
 
 export function contentTypeForKey(key: string): string {
   if (key.endsWith(".json")) return "application/json; charset=utf-8";

@@ -22,6 +22,8 @@ import { z } from "zod";
 import {
   compareSemver,
   defaultReleaseNotesUrl,
+  RELEASE_CHANNEL_YML_FILES,
+  releaseArtifactNames,
   releaseUrlSchema,
   semverSchema,
   UPDATE_CHANNEL,
@@ -416,28 +418,30 @@ function toYamlFileEntry(artifact: GeneratedArtifactDigest): ElectronUpdaterFile
   };
 }
 
-function buildManifest(
-  version: string,
-  publishedAt: string,
-  releaseNotesUrl: string,
-  minimumVersion: string | undefined,
-  platformDownloadUrls: Partial<Record<UpdatePlatformKey, string>> | undefined,
-  platformModes: Partial<Record<UpdatePlatformKey, UpdatePlatformMode>> | undefined,
-): UpdateManifest {
+interface BuildManifestOptions {
+  readonly version: string;
+  readonly publishedAt: string;
+  readonly releaseNotesUrl: string;
+  readonly minimumVersion?: string;
+  readonly platformDownloadUrls?: Partial<Record<UpdatePlatformKey, string>>;
+  readonly platformModes?: Partial<Record<UpdatePlatformKey, UpdatePlatformMode>>;
+}
+
+function buildManifest(options: BuildManifestOptions): UpdateManifest {
   const platformPolicy = (key: UpdatePlatformKey) => ({
-    mode: platformModes?.[key] ?? DEFAULT_PLATFORM_MODES[key],
-    downloadUrl: platformDownloadUrls?.[key] ?? releaseNotesUrl,
+    mode: options.platformModes?.[key] ?? DEFAULT_PLATFORM_MODES[key],
+    downloadUrl: options.platformDownloadUrls?.[key] ?? options.releaseNotesUrl,
   });
 
   const candidate = {
     schemaVersion: 1 as const,
     channel: UPDATE_CHANNEL,
-    version,
-    publishedAt,
+    version: options.version,
+    publishedAt: options.publishedAt,
     paused: false,
-    ...(minimumVersion !== undefined && { minimumVersion }),
-    releaseNotesUrl,
-    feedPath: `releases/v${version}/`,
+    ...(options.minimumVersion !== undefined && { minimumVersion: options.minimumVersion }),
+    releaseNotesUrl: options.releaseNotesUrl,
+    feedPath: `releases/v${options.version}/`,
     platforms: {
       "darwin-arm64": platformPolicy("darwin-arm64"),
       "darwin-x64": platformPolicy("darwin-x64"),
@@ -455,9 +459,10 @@ function buildManifest(
   return parsed.data;
 }
 
-export async function generateUpdateManifests(
-  options: GenerateUpdateManifestsOptions,
-): Promise<GenerateUpdateManifestsResult> {
+function validateGenerateOptions(options: GenerateUpdateManifestsOptions): {
+  publishedAt: string;
+  releaseNotesUrl: string;
+} {
   if (!semverSchema.safeParse(options.version).success) {
     throw new UpdateManifestGenerationError(
       "invalid_version",
@@ -508,6 +513,52 @@ export async function generateUpdateManifests(
     }
   }
 
+  return { publishedAt, releaseNotesUrl };
+}
+
+function writeManifestOutputs(params: {
+  outputDir: string;
+  channelManifestPath?: string;
+  manifest: UpdateManifest;
+  latestMacYml: string;
+  latestLinuxYml: string;
+  latestLinuxArm64Yml: string;
+}): GenerateUpdateManifestsResult["files"] {
+  const [latestMacFile, latestLinuxFile, latestLinuxArm64File] = RELEASE_CHANNEL_YML_FILES;
+  mkdirSync(params.outputDir, { recursive: true });
+  const latestMacYmlPath = join(params.outputDir, latestMacFile);
+  const latestLinuxYmlPath = join(params.outputDir, latestLinuxFile);
+  const latestLinuxArm64YmlPath = join(params.outputDir, latestLinuxArm64File);
+  const manifestJsonPath = join(params.outputDir, "manifest.json");
+  const manifestContent = `${JSON.stringify(params.manifest, null, 2)}\n`;
+
+  writeFileSync(latestMacYmlPath, params.latestMacYml, "utf8");
+  writeFileSync(latestLinuxYmlPath, params.latestLinuxYml, "utf8");
+  writeFileSync(latestLinuxArm64YmlPath, params.latestLinuxArm64Yml, "utf8");
+  writeFileSync(manifestJsonPath, manifestContent, "utf8");
+
+  let channelManifestJsonPath: string | undefined;
+  if (params.channelManifestPath !== undefined) {
+    channelManifestJsonPath = resolve(params.channelManifestPath);
+    mkdirSync(dirname(channelManifestJsonPath), { recursive: true });
+    writeFileSync(channelManifestJsonPath, manifestContent, "utf8");
+  }
+
+  return {
+    manifestJson: manifestJsonPath,
+    ...(channelManifestJsonPath !== undefined && {
+      channelManifestJson: channelManifestJsonPath,
+    }),
+    latestMacYml: latestMacYmlPath,
+    latestLinuxYml: latestLinuxYmlPath,
+    latestLinuxArm64Yml: latestLinuxArm64YmlPath,
+  };
+}
+
+export async function generateUpdateManifests(
+  options: GenerateUpdateManifestsOptions,
+): Promise<GenerateUpdateManifestsResult> {
+  const { publishedAt, releaseNotesUrl } = validateGenerateOptions(options);
   const artifactsDir = resolve(options.artifactsDir);
   const outputDir = resolve(options.outputDir ?? artifactsDir);
   verifyArtifactsDirectoryFilenames(artifactsDir, options.version);
@@ -517,59 +568,61 @@ export async function generateUpdateManifests(
       ? parseChecksumsFile(resolve(options.checksumsFile))
       : undefined;
 
-  const macArm64ZipName = `Sigo-${options.version}-mac-arm64.zip`;
-  const macArm64BlockmapName = `${macArm64ZipName}.blockmap`;
-  const macX64ZipName = `Sigo-${options.version}-mac-x64.zip`;
-  const macX64BlockmapName = `${macX64ZipName}.blockmap`;
-  const linuxX64Name = `Sigo-${options.version}-linux-x64.AppImage`;
-  const linuxArm64Name = `Sigo-${options.version}-linux-arm64.AppImage`;
-
+  const artifactNames = releaseArtifactNames(options.version);
   const [macArm64Zip, macX64Zip, linuxX64AppImage, linuxArm64AppImage] = await Promise.all([
     inspectArtifact(
       artifactsDir,
-      macArm64ZipName,
+      artifactNames.macArm64Zip,
       ZIP_LOCAL_HEADER_MAGIC,
       "ZIP",
       expectedChecksums,
     ),
-    inspectArtifact(artifactsDir, macX64ZipName, ZIP_LOCAL_HEADER_MAGIC, "ZIP", expectedChecksums),
     inspectArtifact(
       artifactsDir,
-      linuxX64Name,
-      ELF_HEADER_MAGIC,
-      "ELF AppImage",
+      artifactNames.macX64Zip,
+      ZIP_LOCAL_HEADER_MAGIC,
+      "ZIP",
       expectedChecksums,
-      {
-        detectEmbeddedBlockMap: true,
-      },
     ),
     inspectArtifact(
       artifactsDir,
-      linuxArm64Name,
+      artifactNames.linuxX64AppImage,
       ELF_HEADER_MAGIC,
       "ELF AppImage",
       expectedChecksums,
-      {
-        detectEmbeddedBlockMap: true,
-      },
+      { detectEmbeddedBlockMap: true },
+    ),
+    inspectArtifact(
+      artifactsDir,
+      artifactNames.linuxArm64AppImage,
+      ELF_HEADER_MAGIC,
+      "ELF AppImage",
+      expectedChecksums,
+      { detectEmbeddedBlockMap: true },
     ),
   ]);
 
   verifyGzipBlockmap(
-    join(artifactsDir, macArm64BlockmapName),
-    macArm64BlockmapName,
+    join(artifactsDir, artifactNames.macArm64Blockmap),
+    artifactNames.macArm64Blockmap,
     macArm64Zip.size,
   );
-  verifyGzipBlockmap(join(artifactsDir, macX64BlockmapName), macX64BlockmapName, macX64Zip.size);
+  verifyGzipBlockmap(
+    join(artifactsDir, artifactNames.macX64Blockmap),
+    artifactNames.macX64Blockmap,
+    macX64Zip.size,
+  );
 
-  const manifest = buildManifest(
-    options.version,
+  const manifest = buildManifest({
+    version: options.version,
     publishedAt,
     releaseNotesUrl,
-    options.minimumVersion,
-    options.platformDownloadUrls,
-    options.platformModes,
-  );
+    ...(options.minimumVersion !== undefined && { minimumVersion: options.minimumVersion }),
+    ...(options.platformDownloadUrls !== undefined && {
+      platformDownloadUrls: options.platformDownloadUrls,
+    }),
+    ...(options.platformModes !== undefined && { platformModes: options.platformModes }),
+  });
 
   // Order x64 before arm64 to match electron-builder's Arch enum sort order in latest-mac.yml.
   const latestMacYml = renderElectronUpdaterYaml({
@@ -588,39 +641,23 @@ export async function generateUpdateManifests(
     releaseDate: publishedAt,
   });
 
-  mkdirSync(outputDir, { recursive: true });
-  const latestMacYmlPath = join(outputDir, "latest-mac.yml");
-  const latestLinuxYmlPath = join(outputDir, "latest-linux.yml");
-  const latestLinuxArm64YmlPath = join(outputDir, "latest-linux-arm64.yml");
-  const manifestJsonPath = join(outputDir, "manifest.json");
-  const manifestContent = `${JSON.stringify(manifest, null, 2)}\n`;
-
-  writeFileSync(latestMacYmlPath, latestMacYml, "utf8");
-  writeFileSync(latestLinuxYmlPath, latestLinuxYml, "utf8");
-  writeFileSync(latestLinuxArm64YmlPath, latestLinuxArm64Yml, "utf8");
-  writeFileSync(manifestJsonPath, manifestContent, "utf8");
-
-  let channelManifestJsonPath: string | undefined;
-  if (options.channelManifestPath !== undefined) {
-    channelManifestJsonPath = resolve(options.channelManifestPath);
-    mkdirSync(dirname(channelManifestJsonPath), { recursive: true });
-    writeFileSync(channelManifestJsonPath, manifestContent, "utf8");
-  }
+  const files = writeManifestOutputs({
+    outputDir,
+    ...(options.channelManifestPath !== undefined && {
+      channelManifestPath: options.channelManifestPath,
+    }),
+    manifest,
+    latestMacYml,
+    latestLinuxYml,
+    latestLinuxArm64Yml,
+  });
 
   return {
     manifest,
     latestMacYml,
     latestLinuxYml,
     latestLinuxArm64Yml,
-    files: {
-      manifestJson: manifestJsonPath,
-      ...(channelManifestJsonPath !== undefined && {
-        channelManifestJson: channelManifestJsonPath,
-      }),
-      latestMacYml: latestMacYmlPath,
-      latestLinuxYml: latestLinuxYmlPath,
-      latestLinuxArm64Yml: latestLinuxArm64YmlPath,
-    },
+    files,
     artifacts: {
       macArm64Zip,
       macX64Zip,

@@ -9,6 +9,7 @@ import {
   Skeleton,
   Switch,
 } from "../../ui/index.ts";
+import { resolvePrimaryDesktopUpdateAction } from "../desktop/desktop-update-action.ts";
 import type { DesktopUpdateSnapshot } from "../desktop/desktop-workbench.ts";
 import {
   useCheckForDesktopUpdates,
@@ -20,7 +21,7 @@ import {
   useSetDesktopAutoDownload,
 } from "../desktop/use-desktop-updates.ts";
 
-// Desktop-only "Updates" section inside Settings -> General (ADR-0049).
+// Desktop-only "Updates" section inside Settings -> General (ADR-0051).
 // No dedicated design board: reuses SettingsSection, SettingsGroup, SettingsRow, Progress, Switch, Button, and Alert.
 
 function statusDescription(snapshot: DesktopUpdateSnapshot): string {
@@ -79,6 +80,7 @@ export function DesktopUpdatesSection() {
   const openDownloadPage = useOpenDesktopDownloadPage();
 
   const snapshot = updates.data;
+  const primaryAction = snapshot ? resolvePrimaryDesktopUpdateAction(snapshot) : undefined;
   const checking = snapshot?.status === "checking" || check.isPending;
   const installing = snapshot?.status === "installing" || install.isPending;
   const downloadPercent = Math.round(snapshot?.progress?.percent ?? 0);
@@ -152,7 +154,7 @@ export function DesktopUpdatesSection() {
                     Release notes
                   </Button>
                 )}
-                {snapshot.status === "downloaded" ? (
+                {primaryAction?.kind === "install" && (
                   <Button
                     type="button"
                     variant="primary"
@@ -160,9 +162,10 @@ export function DesktopUpdatesSection() {
                     loading={installing}
                     onClick={() => install.mutate()}
                   >
-                    Restart to update
+                    {primaryAction.label}
                   </Button>
-                ) : snapshot.canAutoUpdate ? (
+                )}
+                {primaryAction?.kind === "download" && (
                   <Button
                     type="button"
                     variant="primary"
@@ -170,20 +173,19 @@ export function DesktopUpdatesSection() {
                     loading={download.isPending}
                     onClick={() => download.mutate()}
                   >
-                    Download update
+                    {primaryAction.label}
                   </Button>
-                ) : (
-                  snapshot.downloadUrl && (
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="small"
-                      disabled={openDownloadPage.isPending}
-                      onClick={() => openDownloadPage.mutate()}
-                    >
-                      Download update
-                    </Button>
-                  )
+                )}
+                {primaryAction?.kind === "open_download_page" && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="small"
+                    disabled={openDownloadPage.isPending}
+                    onClick={() => openDownloadPage.mutate()}
+                  >
+                    {primaryAction.label}
+                  </Button>
                 )}
               </SettingsRow>
             )}
@@ -201,7 +203,7 @@ export function DesktopUpdatesSection() {
           </SettingsRow>
         </SettingsGroup>
       )}
-      {snapshot?.status === "error" && snapshot.errorMessage && (
+      {snapshot?.errorMessage && (
         <Alert variant="destructive">
           <AlertDescription>{snapshot.errorMessage}</AlertDescription>
         </Alert>

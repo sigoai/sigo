@@ -40,6 +40,13 @@ function makeUpdatesBridge(initial: DesktopUpdateSnapshot) {
   const openReleaseNotes = vi.fn(async () => undefined);
   const openDownloadPage = vi.fn(async () => undefined);
 
+  const onChange = vi.fn((listener: (next: unknown) => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  });
+
   const updates: NonNullable<DesktopWorkbench["updates"]> = {
     state: async () => snapshot,
     check,
@@ -49,10 +56,7 @@ function makeUpdatesBridge(initial: DesktopUpdateSnapshot) {
     dismissVersion,
     openReleaseNotes,
     openDownloadPage,
-    onChange(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    onChange,
   };
   const host = {
     titleBar: "native" as const,
@@ -67,6 +71,8 @@ function makeUpdatesBridge(initial: DesktopUpdateSnapshot) {
     dismissVersion,
     openReleaseNotes,
     openDownloadPage,
+    onChange,
+    listenerCount: () => listeners.size,
   };
 }
 
@@ -378,5 +384,34 @@ describe("DesktopRequiredUpdateBanner", () => {
 
     expect(bridge.download).toHaveBeenCalledTimes(1);
     expect(bridge.openDownloadPage).not.toHaveBeenCalled();
+  });
+
+  test("shares a single ref-counted IPC onChange listener across multiple update consumers and unsubscribes on unmount", async () => {
+    const bridge = makeUpdatesBridge({
+      status: "available_manual",
+      currentVersion: "0.1.0",
+      autoDownload: true,
+      required: true,
+      canAutoUpdate: true,
+      targetVersion: "0.2.0",
+      releaseNotesUrl: releaseUrl,
+      downloadUrl: releaseUrl,
+    });
+
+    const view = renderWithHost(
+      <>
+        <DesktopUpdateToastHost />
+        <DesktopRequiredUpdateBanner />
+        <DesktopRequiredUpdateBanner />
+      </>,
+      bridge.host,
+    );
+
+    await screen.findAllByRole("region", { name: "Update required" });
+    expect(bridge.onChange).toHaveBeenCalledTimes(1);
+    expect(bridge.listenerCount()).toBe(1);
+
+    view.unmount();
+    expect(bridge.listenerCount()).toBe(0);
   });
 });

@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 
 import { Button } from "../../ui/index.ts";
 import { toast } from "../../ui/sonner.tsx";
+import { resolvePrimaryDesktopUpdateAction } from "./desktop-update-action.ts";
 import type { DesktopUpdateSnapshot } from "./desktop-workbench.ts";
 import {
   useDesktopUpdates,
@@ -57,7 +58,7 @@ export function useRequiredDesktopUpdate(): boolean {
 }
 
 /**
- * Root-mounted Desktop update toast synchronizer (ADR-0049): displays one persistent Sonner toast
+ * Root-mounted Desktop update toast synchronizer (ADR-0051): displays one persistent Sonner toast
  * per target version when an optional update is downloaded or available for manual download.
  * Dismissing via "Later" or the close button persists `dismissedVersion` in userData so the same
  * version is never shown again until a newer release arrives.
@@ -75,6 +76,7 @@ export function DesktopUpdateToastHost() {
   const status = visible ? snapshot.status : undefined;
   const targetVersion = visible ? snapshot.targetVersion : undefined;
   const canAutoUpdate = visible ? snapshot.canAutoUpdate : false;
+  const downloadUrl = visible ? snapshot.downloadUrl : undefined;
 
   useEffect(() => {
     if (!status || !targetVersion) {
@@ -86,7 +88,14 @@ export function DesktopUpdateToastHost() {
       return;
     }
 
-    const key = `${status}:${targetVersion}:${canAutoUpdate ? "auto" : "manual"}`;
+    const primaryAction = resolvePrimaryDesktopUpdateAction({
+      status,
+      canAutoUpdate,
+      ...(downloadUrl !== undefined && { downloadUrl }),
+    });
+    if (!primaryAction) return;
+
+    const key = `${status}:${targetVersion}:${primaryAction.kind}`;
     if (activeToastRef.current?.key === key) return;
 
     if (activeToastRef.current) {
@@ -95,7 +104,7 @@ export function DesktopUpdateToastHost() {
     const handle: ActiveUpdateToast = { key, suppressed: false };
     activeToastRef.current = handle;
 
-    const isDownloaded = status === "downloaded";
+    const isDownloaded = primaryAction.kind === "install";
     const title = isDownloaded
       ? `Sigo v${targetVersion} is ready`
       : `Sigo v${targetVersion} is available`;
@@ -110,15 +119,15 @@ export function DesktopUpdateToastHost() {
       duration: Number.POSITIVE_INFINITY,
       description,
       action: {
-        label: isDownloaded ? "Restart to update" : "Download update",
+        label: primaryAction.label,
         onClick: () => {
           handle.suppressed = true;
           if (activeToastRef.current === handle) activeToastRef.current = null;
-          if (isDownloaded) {
+          if (primaryAction.kind === "install") {
             installUpdate();
-          } else if (canAutoUpdate) {
+          } else if (primaryAction.kind === "download") {
             downloadUpdate();
-          } else {
+          } else if (primaryAction.kind === "open_download_page") {
             openDownloadPage();
           }
         },
@@ -142,6 +151,7 @@ export function DesktopUpdateToastHost() {
     status,
     targetVersion,
     canAutoUpdate,
+    downloadUrl,
     downloadUpdate,
     installUpdate,
     openDownloadPage,
@@ -181,7 +191,7 @@ function requiredBannerDetail(snapshot: RequiredUpdateBannerSnapshot): string {
 
 /**
  * Non-dismissible top-level workbench banner rendered when `manifest.minimumVersion` is strictly
- * greater than the running Desktop version (ADR-0049). Stays visible across Computer and Bot views
+ * greater than the running Desktop version (ADR-0051). Stays visible across Computer and Bot views
  * without terminating or interrupting running terminals.
  */
 export function DesktopRequiredUpdateBanner() {
@@ -193,6 +203,7 @@ export function DesktopRequiredUpdateBanner() {
 
   const snapshot = updates.data;
   if (!isRequiredDesktopUpdate(snapshot)) return null;
+  const primaryAction = resolvePrimaryDesktopUpdateAction(snapshot);
 
   return (
     <section
@@ -219,7 +230,7 @@ export function DesktopRequiredUpdateBanner() {
             Release notes
           </Button>
         )}
-        {snapshot.status === "downloaded" ? (
+        {primaryAction?.kind === "install" && (
           <Button
             type="button"
             variant="primary"
@@ -227,17 +238,15 @@ export function DesktopRequiredUpdateBanner() {
             loading={install.isPending}
             onClick={() => install.mutate()}
           >
-            Restart to update
+            {primaryAction.label}
           </Button>
-        ) : snapshot.status === "installing" ? (
+        )}
+        {(primaryAction?.kind === "installing" || primaryAction?.kind === "downloading") && (
           <Button type="button" variant="primary" size="small" loading disabled>
-            Restarting...
+            {primaryAction.label}
           </Button>
-        ) : snapshot.status === "downloading" ? (
-          <Button type="button" variant="primary" size="small" loading disabled>
-            Downloading...
-          </Button>
-        ) : snapshot.canAutoUpdate ? (
+        )}
+        {primaryAction?.kind === "download" && (
           <Button
             type="button"
             variant="primary"
@@ -245,20 +254,19 @@ export function DesktopRequiredUpdateBanner() {
             loading={download.isPending}
             onClick={() => download.mutate()}
           >
-            Download update
+            {primaryAction.label}
           </Button>
-        ) : (
-          snapshot.downloadUrl && (
-            <Button
-              type="button"
-              variant="primary"
-              size="small"
-              disabled={openDownloadPage.isPending}
-              onClick={() => openDownloadPage.mutate()}
-            >
-              Download update
-            </Button>
-          )
+        )}
+        {primaryAction?.kind === "open_download_page" && (
+          <Button
+            type="button"
+            variant="primary"
+            size="small"
+            disabled={openDownloadPage.isPending}
+            onClick={() => openDownloadPage.mutate()}
+          >
+            {primaryAction.label}
+          </Button>
         )}
       </div>
     </section>

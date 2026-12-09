@@ -31,7 +31,7 @@ interface StoredObject {
 
 class MemoryR2Transport implements R2Transport {
   readonly objects = new Map<string, StoredObject>();
-  readonly operations: Array<{ op: "put" | "head" | "get" | "delete"; key: string }> = [];
+  readonly operations: Array<{ op: "put" | "head" | "get"; key: string }> = [];
   failOnPutKey?: string;
   failOnHeadKey?: string;
   corruptHeadSizeKey?: string;
@@ -73,11 +73,6 @@ class MemoryR2Transport implements R2Transport {
       cacheControl: stored.cacheControl,
       contentType: stored.contentType,
     };
-  }
-
-  async deleteObject(key: string): Promise<void> {
-    this.operations.push({ op: "delete", key });
-    this.objects.delete(key);
   }
 }
 
@@ -396,7 +391,7 @@ describe("r2-updates rollbackChannel", () => {
     await publishRelease({ transport, dir: v1Dir });
     await publishRelease({ transport, dir: v2Dir });
 
-    await transport.deleteObject("releases/v0.1.0/Sigo-0.1.0-mac-arm64.zip.blockmap");
+    transport.objects.delete("releases/v0.1.0/Sigo-0.1.0-mac-arm64.zip.blockmap");
 
     await expect(rollbackChannel({ transport, version: "0.1.0" })).rejects.toThrow(
       "Missing or empty release objects for rollback to 0.1.0: releases/v0.1.0/Sigo-0.1.0-mac-arm64.zip.blockmap",

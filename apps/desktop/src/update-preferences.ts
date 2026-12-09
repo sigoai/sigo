@@ -13,10 +13,7 @@ export const storedUpdatePreferencesSchema = z.object({
   dismissedVersion: semverSchema.optional(),
 });
 
-export interface UpdatePreferences {
-  readonly autoDownload: boolean;
-  readonly dismissedVersion?: string;
-}
+export type UpdatePreferences = Readonly<z.infer<typeof storedUpdatePreferencesSchema>>;
 
 export const DEFAULT_UPDATE_PREFERENCES: UpdatePreferences = {
   autoDownload: true,

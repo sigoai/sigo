@@ -1,21 +1,36 @@
-import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 
 import type { MenuItemConstructorOptions } from "electron";
 import { z } from "zod";
 
 import {
+  fetchDefaultManifest,
+  type ManifestFetcher,
+  type ManifestFetchResult,
+} from "./update-fetch.ts";
+import {
+  buildUpdateMenuItem,
+  DESKTOP_UPDATE_MENU_ITEM_ID,
+  desktopUpdateProgressSchema,
+  desktopUpdateSnapshotSchema,
+  desktopUpdateStatusSchema,
+  updateChannels,
+  type DesktopUpdateProgress,
+  type DesktopUpdateSnapshot,
+  type DesktopUpdateStatus,
+  type UpdateMenuActions,
+} from "./update-ipc.ts";
+import {
   compareSemver,
   isAllowedReleaseLink,
-  isLoopbackHostname,
   parseSemver,
-  releaseUrlSchema,
   resolveFeedUrl,
   resolveManifestUrl,
   resolvePlatformKey,
   resolveUpdateOrigin,
   semverSchema,
   updateManifestSchema,
+  type UpdateManifest,
   type UpdatePlatformKey,
 } from "./update-manifest.ts";
 import {
@@ -26,65 +41,23 @@ import {
 } from "./update-preferences.ts";
 import type { NativeUpdaterAdapter, NativeUpdaterProgress } from "./updater-adapter.ts";
 
-/** Stable application menu item ID for the dynamic update action right below "About Sigo". */
-export const DESKTOP_UPDATE_MENU_ITEM_ID = "desktop-update-action";
-
-/** IPC channel names for Desktop update queries, mutations, and change notifications. */
-export const updateChannels = {
-  state: "desktop-updates-state",
-  check: "desktop-updates-check",
-  download: "desktop-updates-download",
-  install: "desktop-updates-install",
-  setAutoDownload: "desktop-updates-set-auto-download",
-  dismissVersion: "desktop-updates-dismiss-version",
-  openReleaseNotes: "desktop-updates-open-release-notes",
-  openDownloadPage: "desktop-updates-open-download-page",
-  changed: "desktop-updates-changed",
-} as const;
-
-export const desktopUpdateStatusSchema = z.enum([
-  "disabled",
-  "idle",
-  "checking",
-  "up_to_date",
-  "available_manual",
-  "downloading",
-  "downloaded",
-  "installing",
-  "error",
-]);
-
-export type DesktopUpdateStatus = z.infer<typeof desktopUpdateStatusSchema>;
-
-export const desktopUpdateProgressSchema = z.strictObject({
-  percent: z.number().min(0).max(100),
-  transferredBytes: z.number().nonnegative(),
-  totalBytes: z.number().nonnegative(),
-});
-
-export type DesktopUpdateProgress = z.infer<typeof desktopUpdateProgressSchema>;
-
-export const desktopUpdateSnapshotSchema = z.strictObject({
-  status: desktopUpdateStatusSchema,
-  currentVersion: z.string().min(1),
-  autoDownload: z.boolean(),
-  required: z.boolean(),
-  manualCheck: z.boolean().optional(),
-  targetVersion: semverSchema.optional(),
-  releaseNotesUrl: releaseUrlSchema.optional(),
-  downloadUrl: releaseUrlSchema.optional(),
-  canAutoUpdate: z.boolean(),
-  progress: desktopUpdateProgressSchema.optional(),
-  lastCheckedAt: z.number().int().nonnegative().optional(),
-  dismissedVersion: semverSchema.optional(),
-  errorMessage: z.string().min(1).optional(),
-});
-
-export type DesktopUpdateSnapshot = z.infer<typeof desktopUpdateSnapshotSchema>;
+export {
+  buildUpdateMenuItem,
+  DESKTOP_UPDATE_MENU_ITEM_ID,
+  desktopUpdateProgressSchema,
+  desktopUpdateSnapshotSchema,
+  desktopUpdateStatusSchema,
+  updateChannels,
+  type DesktopUpdateProgress,
+  type DesktopUpdateSnapshot,
+  type DesktopUpdateStatus,
+  type ManifestFetcher,
+  type ManifestFetchResult,
+  type UpdateMenuActions,
+};
 
 const MANIFEST_TIMEOUT_MS = 15_000;
-const MAX_MANIFEST_BYTES = 64 * 1024;
-/** Delay before the first background startup update check (10-15s window per ADR-0049). */
+/** Delay before the first background startup update check (10-15s window per ADR-0051). */
 export const DEFAULT_STARTUP_CHECK_DELAY_MS = 12_000;
 /** Periodic background update polling interval (4 hours). */
 export const PERIODIC_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
@@ -92,20 +65,7 @@ export const PERIODIC_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 export const RESUME_CHECK_MIN_INTERVAL_MS = 60 * 60 * 1000;
 const GENERIC_CHECK_ERROR = "Could not check for updates. Please try again.";
 const GENERIC_DOWNLOAD_ERROR = "Could not download the update. Please try again.";
-
-export interface ManifestFetchResult {
-  readonly status: number;
-  readonly bodyText: string;
-}
-
-export type ManifestFetcher = (url: URL, signal: AbortSignal) => Promise<ManifestFetchResult>;
-
-export interface UpdateMenuActions {
-  check(): void;
-  download(): void;
-  install(): void;
-  openDownloadPage(): void;
-}
+const GENERIC_INSTALL_ERROR = "Could not install the update. Please try again.";
 
 export interface UpdateSchedulerOptions {
   readonly startupDelayMs?: number;
@@ -120,7 +80,7 @@ export interface DesktopUpdatesOptions {
   readonly platform?: NodeJS.Platform;
   readonly arch?: string;
   readonly adapter?: NativeUpdaterAdapter;
-  readonly quitForUpdate?: (install: () => void | Promise<void>) => Promise<void>;
+  readonly quitForUpdate?: (install: () => void | Promise<void>) => Promise<boolean>;
   readonly openExternal: (url: string) => Promise<void>;
   readonly onChange?: (snapshot: DesktopUpdateSnapshot) => void;
   readonly onError?: (message: string, cause?: unknown) => void;
@@ -163,142 +123,8 @@ function runtimeSupportsAutoUpdate(
   if (platformKey === "linux-x64" || platformKey === "linux-arm64") {
     return Boolean(env.APPIMAGE?.trim());
   }
-  // Windows remains manual until Authenticode code signing is configured (ADR-0049).
+  // Windows remains manual until Authenticode code signing is configured (ADR-0051).
   return false;
-}
-
-/** Anonymous loopback HTTP GET that bypasses `HTTP_PROXY` / `NODE_USE_ENV_PROXY` via `agent: false`. */
-function fetchLoopbackManifest(url: URL, signal: AbortSignal): Promise<ManifestFetchResult> {
-  return new Promise((resolve, reject) => {
-    const req = httpRequest(
-      url,
-      {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        agent: false,
-        signal,
-      },
-      (res) => {
-        const status = res.statusCode ?? 0;
-        if (status >= 300 && status < 400) {
-          res.resume();
-          reject(new Error("Unexpected redirect while fetching update manifest."));
-          return;
-        }
-        const chunks: Buffer[] = [];
-        let bytes = 0;
-        res.on("data", (chunk: Buffer) => {
-          bytes += chunk.byteLength;
-          if (bytes > MAX_MANIFEST_BYTES) {
-            res.destroy(new Error("Update manifest exceeded maximum size."));
-            return;
-          }
-          chunks.push(chunk);
-        });
-        res.on("end", () => {
-          resolve({ status, bodyText: Buffer.concat(chunks).toString("utf8") });
-        });
-        res.on("error", reject);
-      },
-    );
-    req.on("error", reject);
-    req.end();
-  });
-}
-
-async function fetchDefaultManifest(url: URL, signal: AbortSignal): Promise<ManifestFetchResult> {
-  if (url.protocol === "http:" && isLoopbackHostname(url.hostname)) {
-    return fetchLoopbackManifest(url, signal);
-  }
-  if (url.protocol !== "https:") {
-    throw new Error("Refusing non-HTTPS update manifest URL.");
-  }
-  const response = await fetch(url, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-    credentials: "omit",
-    redirect: "error",
-    signal,
-  });
-  const reader = response.body?.getReader();
-  if (!reader) {
-    return { status: response.status, bodyText: "" };
-  }
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  for (;;) {
-    const part = await reader.read();
-    if (part.done) break;
-    bytes += part.value.byteLength;
-    if (bytes > MAX_MANIFEST_BYTES) {
-      await reader.cancel();
-      throw new Error("Update manifest exceeded maximum size.");
-    }
-    chunks.push(part.value);
-  }
-  return { status: response.status, bodyText: Buffer.concat(chunks).toString("utf8") };
-}
-
-/** Builds the dynamic `Sigo` application menu item displayed directly below "About Sigo". */
-export function buildUpdateMenuItem(
-  snapshot: DesktopUpdateSnapshot,
-  actions: UpdateMenuActions,
-): MenuItemConstructorOptions {
-  switch (snapshot.status) {
-    case "disabled":
-      return {
-        id: DESKTOP_UPDATE_MENU_ITEM_ID,
-        label: "Check for Updates...",
-        enabled: false,
-      };
-    case "checking":
-      return {
-        id: DESKTOP_UPDATE_MENU_ITEM_ID,
-        label: "Checking for Updates...",
-        enabled: false,
-      };
-    case "available_manual":
-      return {
-        id: DESKTOP_UPDATE_MENU_ITEM_ID,
-        label: snapshot.targetVersion
-          ? `Download Update (v${snapshot.targetVersion})...`
-          : "Download Update...",
-        enabled: true,
-        click: () => (snapshot.canAutoUpdate ? actions.download() : actions.openDownloadPage()),
-      };
-    case "downloading": {
-      const percent = Math.round(snapshot.progress?.percent ?? 0);
-      return {
-        id: DESKTOP_UPDATE_MENU_ITEM_ID,
-        label: `Downloading Update (${percent}%)...`,
-        enabled: false,
-      };
-    }
-    case "downloaded":
-      return {
-        id: DESKTOP_UPDATE_MENU_ITEM_ID,
-        label: snapshot.targetVersion
-          ? `Restart to Update (v${snapshot.targetVersion})...`
-          : "Restart to Update...",
-        enabled: true,
-        click: () => actions.install(),
-      };
-    case "installing":
-      return {
-        id: DESKTOP_UPDATE_MENU_ITEM_ID,
-        label: "Installing Update...",
-        enabled: false,
-      };
-    case "idle":
-    case "up_to_date":
-    case "error":
-      return {
-        id: DESKTOP_UPDATE_MENU_ITEM_ID,
-        label: "Check for Updates...",
-        enabled: true,
-        click: () => actions.check(),
-      };
-  }
 }
 
 function cloneSnapshot(snapshot: DesktopUpdateSnapshot): DesktopUpdateSnapshot {
@@ -308,8 +134,15 @@ function cloneSnapshot(snapshot: DesktopUpdateSnapshot): DesktopUpdateSnapshot {
   };
 }
 
+function stripTransientFields(
+  snapshot: DesktopUpdateSnapshot,
+): Omit<DesktopUpdateSnapshot, "errorMessage" | "manualCheck"> {
+  const { errorMessage: _ignoredError, manualCheck: _ignoredManual, ...rest } = snapshot;
+  return rest;
+}
+
 /**
- * Main-process Desktop update controller (ADR-0049): owns manifest checking, platform capability
+ * Main-process Desktop update controller (ADR-0051): owns manifest checking, platform capability
  * evaluation, concurrent check deduplication, error redaction, and `userData/update-preferences.json`.
  */
 export class DesktopUpdates {
@@ -318,7 +151,7 @@ export class DesktopUpdates {
   readonly #platformKey: UpdatePlatformKey | undefined;
   readonly #runtimeCanAutoUpdate: boolean;
   readonly #adapter: NativeUpdaterAdapter | undefined;
-  readonly #quitForUpdate: ((install: () => void | Promise<void>) => Promise<void>) | undefined;
+  readonly #quitForUpdate: ((install: () => void | Promise<void>) => Promise<boolean>) | undefined;
   readonly #openExternal: (url: string) => Promise<void>;
   readonly #onChange: ((snapshot: DesktopUpdateSnapshot) => void) | undefined;
   readonly #onError: (message: string, cause?: unknown) => void;
@@ -362,16 +195,12 @@ export class DesktopUpdates {
       !disabledByEnv && resolved !== undefined && (options.isPackaged || resolved.isOverride);
 
     this.#origin = enabled ? resolved.origin : undefined;
-    this.#snapshot = {
+    this.#snapshot = this.#withPreferences({
       status: enabled ? "idle" : "disabled",
       currentVersion,
-      autoDownload: this.#preferences.autoDownload,
       required: false,
       canAutoUpdate: enabled ? this.#runtimeCanAutoUpdate : false,
-      ...(this.#preferences.dismissedVersion !== undefined && {
-        dismissedVersion: this.#preferences.dismissedVersion,
-      }),
-    };
+    });
   }
 
   state(): DesktopUpdateSnapshot {
@@ -480,9 +309,8 @@ export class DesktopUpdates {
 
     const previous = cloneSnapshot(this.#snapshot);
     this.#inFlightManual = manual;
-    const { errorMessage: _ignoredError, ...withoutError } = previous;
     this.#setSnapshot({
-      ...withoutError,
+      ...stripTransientFields(previous),
       status: "checking",
       manualCheck: manual,
     });
@@ -516,20 +344,11 @@ export class DesktopUpdates {
     ) {
       return Promise.resolve(this.state());
     }
-    const {
-      errorMessage: _ignoredError,
-      progress: _ignoredProgress,
-      manualCheck: _ignoredManual,
-      ...rest
-    } = this.#snapshot;
-    const fallback: DesktopUpdateSnapshot = {
+    const { progress: _ignoredProgress, ...rest } = stripTransientFields(this.#snapshot);
+    const fallback = this.#withPreferences({
       ...rest,
       status: "available_manual",
-      autoDownload: this.#preferences.autoDownload,
-      ...(this.#preferences.dismissedVersion !== undefined && {
-        dismissedVersion: this.#preferences.dismissedVersion,
-      }),
-    };
+    });
     return this.#startDownload(fallback, this.#resolvedFeedUrl, { manual: true });
   }
 
@@ -537,29 +356,41 @@ export class DesktopUpdates {
   async install(): Promise<void> {
     if (!this.hasDownloadedUpdate() || !this.#quitForUpdate || !this.#adapter) return;
     const previous = cloneSnapshot(this.#snapshot);
+    const cleanPrevious = stripTransientFields(previous);
     const adapter = this.#adapter;
     this.#setSnapshot({
-      ...previous,
+      ...cleanPrevious,
       status: "installing",
     });
     try {
-      await this.#quitForUpdate(() => {
-        adapter.quitAndInstall({ isSilent: false, isForceRunAfter: true });
-      });
+      const started = await this.#quitForUpdate(() =>
+        adapter.quitAndInstall({ isSilent: false, isForceRunAfter: true }),
+      );
+      if (!started) {
+        // Another quit/confirmation flow is already pending; immediately restore downloaded state.
+        this.#setSnapshot(this.#withPreferences({ ...cleanPrevious, status: "downloaded" }));
+      }
     } catch (error: unknown) {
       this.#onError("Desktop update install failed.", error);
-      this.#setSnapshot(previous);
+      this.#setSnapshot(
+        this.#withPreferences({
+          ...cleanPrevious,
+          status: "downloaded",
+          errorMessage: GENERIC_INSTALL_ERROR,
+        }),
+      );
     }
   }
 
   /**
    * Silently applies a verified downloaded update during a normal user-initiated quit (without
-   * relaunching). Returns true when the native installer took over quitting.
+   * relaunching). Returns true when the native installer took over quitting; returns false on any
+   * error so `QuitGuard` always falls back cleanly to `app.quit()`.
    */
-  applyDownloadedUpdateOnQuit(): boolean {
+  async applyDownloadedUpdateOnQuit(): Promise<boolean> {
     if (!this.hasDownloadedUpdate() || !this.#adapter) return false;
     try {
-      this.#adapter.quitAndInstall({ isSilent: true, isForceRunAfter: false });
+      await this.#adapter.quitAndInstall({ isSilent: true, isForceRunAfter: false });
       return true;
     } catch (error: unknown) {
       this.#onError("Desktop silent update on quit failed.", error);
@@ -578,10 +409,7 @@ export class DesktopUpdates {
       }),
     };
     writeUpdatePreferences(this.#prefsFile, this.#preferences);
-    this.#setSnapshot({
-      ...this.#snapshot,
-      autoDownload: this.#preferences.autoDownload,
-    });
+    this.#setSnapshot(this.#withPreferences(this.#snapshot));
     return this.state();
   }
 
@@ -594,10 +422,7 @@ export class DesktopUpdates {
       dismissedVersion: parsed.data,
     };
     writeUpdatePreferences(this.#prefsFile, this.#preferences);
-    this.#setSnapshot({
-      ...this.#snapshot,
-      dismissedVersion: parsed.data,
-    });
+    this.#setSnapshot(this.#withPreferences(this.#snapshot));
     return this.state();
   }
 
@@ -615,126 +440,135 @@ export class DesktopUpdates {
     await this.#openExternal(target);
   }
 
-  async #performCheck(
+  async #fetchAndValidateManifest(
     origin: URL,
-    previous: DesktopUpdateSnapshot,
-  ): Promise<DesktopUpdateSnapshot> {
-    const manifestUrl = resolveManifestUrl(origin);
-    try {
-      const response = await this.#fetchManifest(
-        manifestUrl,
-        AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
-      );
-      if (response.status < 200 || response.status >= 300) {
-        throw new Error(`Manifest HTTP ${response.status}`);
-      }
-      const rawJson: unknown = JSON.parse(response.bodyText);
-      const parsed = updateManifestSchema.safeParse(rawJson);
-      if (!parsed.success) {
-        throw new Error("Invalid update manifest schema.");
-      }
-      const manifest = parsed.data;
-      const feedUrl = resolveFeedUrl(origin, manifest.feedPath);
-      if (!feedUrl) {
-        throw new Error("Invalid update feedPath.");
-      }
+  ): Promise<{ manifest: UpdateManifest; feedUrl: URL }> {
+    const response = await this.#fetchManifest(
+      resolveManifestUrl(origin),
+      AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`Manifest HTTP ${response.status}`);
+    }
+    const rawJson: unknown = JSON.parse(response.bodyText);
+    const parsed = updateManifestSchema.safeParse(rawJson);
+    if (!parsed.success) {
+      throw new Error("Invalid update manifest schema.");
+    }
+    const feedUrl = resolveFeedUrl(origin, parsed.data.feedPath);
+    if (!feedUrl) {
+      throw new Error("Invalid update feedPath.");
+    }
+    return { manifest: parsed.data, feedUrl };
+  }
 
-      const checkedAt = this.#now();
-      this.#lastCompletedCheckAt = checkedAt;
-      const base: DesktopUpdateSnapshot = {
-        status: "up_to_date",
-        currentVersion: this.#snapshot.currentVersion,
-        autoDownload: this.#preferences.autoDownload,
-        required: false,
-        canAutoUpdate: this.#runtimeCanAutoUpdate,
-        lastCheckedAt: checkedAt,
-        ...(this.#preferences.dismissedVersion !== undefined && {
-          dismissedVersion: this.#preferences.dismissedVersion,
-        }),
-      };
+  #evaluateManifest(
+    manifest: UpdateManifest,
+    feedUrl: URL,
+    checkedAt: number,
+  ): DesktopUpdateSnapshot {
+    const base = this.#withPreferences({
+      status: "up_to_date",
+      currentVersion: this.#snapshot.currentVersion,
+      required: false,
+      canAutoUpdate: this.#runtimeCanAutoUpdate,
+      lastCheckedAt: checkedAt,
+    });
 
-      // Emergency stop: paused manifest suppresses rollout immediately, including any downloaded build.
-      if (manifest.paused) {
-        this.#resolvedFeedUrl = undefined;
-        this.#downloadedVersion = undefined;
-        this.#setSnapshot(base);
-        return this.state();
-      }
-
-      // Monotonic semver upgrade check: reject downgrades and already-current builds.
-      const currentValid = parseSemver(this.#snapshot.currentVersion) !== undefined;
-      if (!currentValid || compareSemver(manifest.version, this.#snapshot.currentVersion) <= 0) {
-        this.#resolvedFeedUrl = undefined;
-        this.#downloadedVersion = undefined;
-        this.#setSnapshot(base);
-        return this.state();
-      }
-
-      const required =
-        manifest.minimumVersion !== undefined &&
-        compareSemver(this.#snapshot.currentVersion, manifest.minimumVersion) < 0;
-      const policy = this.#platformKey ? manifest.platforms[this.#platformKey] : undefined;
-      const effectiveCanAutoUpdate = this.#runtimeCanAutoUpdate && policy?.mode === "auto";
-      const downloadUrl = policy?.downloadUrl ?? manifest.releaseNotesUrl;
-
-      this.#resolvedFeedUrl = feedUrl;
-
-      // Preserve already-downloaded state when the same version is still latest.
-      if (this.#downloadedVersion === manifest.version && effectiveCanAutoUpdate) {
-        this.#setSnapshot({
-          ...base,
-          status: "downloaded",
-          required,
-          targetVersion: manifest.version,
-          releaseNotesUrl: manifest.releaseNotesUrl,
-          downloadUrl,
-          canAutoUpdate: true,
-        });
-        return this.state();
-      }
-
+    // Emergency stop: paused manifest suppresses rollout immediately, including any downloaded build.
+    if (manifest.paused) {
+      this.#resolvedFeedUrl = undefined;
       this.#downloadedVersion = undefined;
-      const availableSnapshot: DesktopUpdateSnapshot = {
+      this.#setSnapshot(base);
+      return this.state();
+    }
+
+    // Monotonic semver upgrade check: reject downgrades and already-current builds.
+    const currentValid = parseSemver(this.#snapshot.currentVersion) !== undefined;
+    if (!currentValid || compareSemver(manifest.version, this.#snapshot.currentVersion) <= 0) {
+      this.#resolvedFeedUrl = undefined;
+      this.#downloadedVersion = undefined;
+      this.#setSnapshot(base);
+      return this.state();
+    }
+
+    const required =
+      manifest.minimumVersion !== undefined &&
+      compareSemver(this.#snapshot.currentVersion, manifest.minimumVersion) < 0;
+    const policy = this.#platformKey ? manifest.platforms[this.#platformKey] : undefined;
+    const effectiveCanAutoUpdate = this.#runtimeCanAutoUpdate && policy?.mode === "auto";
+    const downloadUrl = policy?.downloadUrl ?? manifest.releaseNotesUrl;
+
+    this.#resolvedFeedUrl = feedUrl;
+
+    // Preserve already-downloaded state when the same version is still latest.
+    if (this.#downloadedVersion === manifest.version && effectiveCanAutoUpdate) {
+      this.#setSnapshot({
         ...base,
-        status: "available_manual",
+        status: "downloaded",
         required,
         targetVersion: manifest.version,
         releaseNotesUrl: manifest.releaseNotesUrl,
         downloadUrl,
-        canAutoUpdate: effectiveCanAutoUpdate,
-      };
-
-      if (effectiveCanAutoUpdate && this.#preferences.autoDownload && this.#adapter) {
-        void this.#startDownload(availableSnapshot, feedUrl, { manual: false });
-        return this.state();
-      }
-
-      this.#setSnapshot(availableSnapshot);
+        canAutoUpdate: true,
+      });
       return this.state();
-    } catch (error: unknown) {
-      this.#onError("Desktop update check failed.", error);
-      if (this.#inFlightManual) {
-        const { manualCheck: _ignoredManual, ...rest } = previous;
-        this.#setSnapshot({
-          ...rest,
-          status: "error",
-          autoDownload: this.#preferences.autoDownload,
-          ...(this.#preferences.dismissedVersion !== undefined && {
-            dismissedVersion: this.#preferences.dismissedVersion,
-          }),
+    }
+
+    this.#downloadedVersion = undefined;
+    const availableSnapshot: DesktopUpdateSnapshot = {
+      ...base,
+      status: "available_manual",
+      required,
+      targetVersion: manifest.version,
+      releaseNotesUrl: manifest.releaseNotesUrl,
+      downloadUrl,
+      canAutoUpdate: effectiveCanAutoUpdate,
+    };
+
+    if (effectiveCanAutoUpdate && this.#preferences.autoDownload && this.#adapter) {
+      void this.#startDownload(availableSnapshot, feedUrl, { manual: false });
+      return this.state();
+    }
+
+    this.#setSnapshot(availableSnapshot);
+    return this.state();
+  }
+
+  #handleCheckFailure(previous: DesktopUpdateSnapshot, error: unknown): DesktopUpdateSnapshot {
+    this.#onError("Desktop update check failed.", error);
+    const cleanPrevious = stripTransientFields(previous);
+    if (this.#inFlightManual) {
+      // Preserve an already-verified downloaded update while surfacing the check error for retry.
+      const nextStatus =
+        previous.status === "downloaded" && this.#downloadedVersion !== undefined
+          ? "downloaded"
+          : "error";
+      this.#setSnapshot(
+        this.#withPreferences({
+          ...cleanPrevious,
+          status: nextStatus,
           errorMessage: GENERIC_CHECK_ERROR,
-        });
-      } else {
-        // Background check failure stays silent and restores the previous stable snapshot.
-        this.#setSnapshot({
-          ...previous,
-          autoDownload: this.#preferences.autoDownload,
-          ...(this.#preferences.dismissedVersion !== undefined && {
-            dismissedVersion: this.#preferences.dismissedVersion,
-          }),
-        });
-      }
-      return this.state();
+        }),
+      );
+    } else {
+      // Background check failure stays silent and restores the previous stable snapshot.
+      this.#setSnapshot(this.#withPreferences(cleanPrevious));
+    }
+    return this.state();
+  }
+
+  async #performCheck(
+    origin: URL,
+    previous: DesktopUpdateSnapshot,
+  ): Promise<DesktopUpdateSnapshot> {
+    try {
+      const { manifest, feedUrl } = await this.#fetchAndValidateManifest(origin);
+      const checkedAt = this.#now();
+      this.#lastCompletedCheckAt = checkedAt;
+      return this.#evaluateManifest(manifest, feedUrl, checkedAt);
+    } catch (error: unknown) {
+      return this.#handleCheckFailure(previous, error);
     }
   }
 
@@ -782,38 +616,23 @@ export class DesktopUpdates {
       .download(feedUrl, { onProgress })
       .then(() => {
         this.#downloadedVersion = targetVersion;
-        const { progress: _ignoredProgress, errorMessage: _ignoredError, ...rest } = this.#snapshot;
-        this.#setSnapshot({
-          ...rest,
-          status: "downloaded",
-          autoDownload: this.#preferences.autoDownload,
-          ...(this.#preferences.dismissedVersion !== undefined && {
-            dismissedVersion: this.#preferences.dismissedVersion,
-          }),
-        });
+        const { progress: _ignoredProgress, ...rest } = stripTransientFields(this.#snapshot);
+        this.#setSnapshot(this.#withPreferences({ ...rest, status: "downloaded" }));
         return this.state();
       })
       .catch((error: unknown) => {
         this.#onError("Desktop update download failed.", error);
         if (this.#inFlightDownloadManual) {
-          this.#setSnapshot({
-            ...availableFallback,
-            status: "error",
-            autoDownload: this.#preferences.autoDownload,
-            ...(this.#preferences.dismissedVersion !== undefined && {
-              dismissedVersion: this.#preferences.dismissedVersion,
+          this.#setSnapshot(
+            this.#withPreferences({
+              ...availableFallback,
+              status: "error",
+              errorMessage: GENERIC_DOWNLOAD_ERROR,
             }),
-            errorMessage: GENERIC_DOWNLOAD_ERROR,
-          });
+          );
         } else {
           // Background auto-download failure stays silent and leaves the manual action available.
-          this.#setSnapshot({
-            ...availableFallback,
-            autoDownload: this.#preferences.autoDownload,
-            ...(this.#preferences.dismissedVersion !== undefined && {
-              dismissedVersion: this.#preferences.dismissedVersion,
-            }),
-          });
+          this.#setSnapshot(this.#withPreferences(availableFallback));
         }
         return this.state();
       })
@@ -824,6 +643,18 @@ export class DesktopUpdates {
 
     this.#inFlightDownload = run;
     return run;
+  }
+
+  #withPreferences(
+    snapshot: Omit<DesktopUpdateSnapshot, "autoDownload" | "dismissedVersion">,
+  ): DesktopUpdateSnapshot {
+    return {
+      ...snapshot,
+      autoDownload: this.#preferences.autoDownload,
+      ...(this.#preferences.dismissedVersion !== undefined && {
+        dismissedVersion: this.#preferences.dismissedVersion,
+      }),
+    };
   }
 
   #setSnapshot(next: DesktopUpdateSnapshot): void {

@@ -121,7 +121,7 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     electron.ipcRenderer.on("login-item-changed", notify);
     return () => electron.ipcRenderer.off("login-item-changed", notify);
   },
-  // In-app Desktop updates (ADR-0049): all network requests and preference persistence stay in main.
+  // In-app Desktop updates (ADR-0051): all network requests and preference persistence stay in main.
   updates: {
     state: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-updates-state"),
     check: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-updates-check"),

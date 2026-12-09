@@ -102,8 +102,10 @@ describe("QuitGuard", () => {
     expect(install).not.toHaveBeenCalled();
 
     finishStop();
-    await Promise.all([first, duplicate]);
+    const [firstStarted, duplicateStarted] = await Promise.all([first, duplicate]);
 
+    expect(firstStarted).toBe(true);
+    expect(duplicateStarted).toBe(false);
     expect(showMessageBoxMock).not.toHaveBeenCalled();
     expect(install).toHaveBeenCalledTimes(1);
     expect(quitMock).not.toHaveBeenCalled();
@@ -113,6 +115,35 @@ describe("QuitGuard", () => {
       "release-lock",
       "quit-and-install",
     ]);
+  });
+
+  test("quitForUpdate returns false when a normal quit confirmation dialog is already open and succeeds after user cancels", async () => {
+    let finishDialog!: (response: { response: number; checkboxChecked: boolean }) => void;
+    showMessageBoxMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishDialog = resolve;
+        }),
+    );
+
+    guard = new QuitGuard({
+      needsConfirmation: () => true,
+      beforeExit: async () => undefined,
+    });
+
+    emitBeforeQuit();
+    await vi.waitFor(() => expect(showMessageBoxMock).toHaveBeenCalledTimes(1));
+
+    const install = vi.fn();
+    await expect(guard.quitForUpdate(install)).resolves.toBe(false);
+    expect(install).not.toHaveBeenCalled();
+
+    // User cancels the confirmation dialog; subsequent quitForUpdate proceeds cleanly.
+    finishDialog({ response: 1, checkboxChecked: false });
+    await vi.waitFor(async () => {
+      expect(await guard!.quitForUpdate(install)).toBe(true);
+    });
+    expect(install).toHaveBeenCalledTimes(1);
   });
 
   test("quitForUpdate recovers guard state and re-acquires single-instance lock if install throws", async () => {
@@ -166,7 +197,7 @@ describe("QuitGuard", () => {
     expect(quitMock).not.toHaveBeenCalled();
   });
 
-  test("normal quit falls back to app.quit when beforeNormalQuit returns false or user has no pending update", async () => {
+  test("normal quit falls back to app.quit when beforeNormalQuit returns false, rejects asynchronously, or user has no pending update", async () => {
     const beforeNormalQuit = vi.fn(() => false);
     guard = new QuitGuard({
       needsConfirmation: () => false,
@@ -178,6 +209,27 @@ describe("QuitGuard", () => {
     await vi.waitFor(() => expect(quitMock).toHaveBeenCalledTimes(1));
     expect(beforeNormalQuit).toHaveBeenCalledTimes(1);
     expect(showMessageBoxMock).not.toHaveBeenCalled();
+
+    // Async rejection from silent update install (e.g. Squirrel.Mac signature error) must never trap quit.
+    guard.dispose();
+    quitMock.mockReset();
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const failingNormalQuit = vi.fn(async () => {
+        throw new Error("Squirrel.Mac signature verification failed");
+      });
+      guard = new QuitGuard({
+        needsConfirmation: () => false,
+        beforeExit: async () => undefined,
+        beforeNormalQuit: failingNormalQuit,
+      });
+
+      emitBeforeQuit();
+      await vi.waitFor(() => expect(quitMock).toHaveBeenCalledTimes(1));
+      expect(failingNormalQuit).toHaveBeenCalledTimes(1);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 
   test("OS shutdown (powerMonitor shutdown) skips confirmation and skips silent update install", async () => {

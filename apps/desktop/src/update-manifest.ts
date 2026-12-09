@@ -19,6 +19,21 @@ export const UPDATE_PLATFORM_KEYS = [
 
 export type UpdatePlatformKey = (typeof UPDATE_PLATFORM_KEYS)[number];
 
+export const RELEASE_CHANNEL_YML_FILES = [
+  "latest-mac.yml",
+  "latest-linux.yml",
+  "latest-linux-arm64.yml",
+] as const;
+
+export interface ReleaseArtifactNames {
+  readonly macArm64Zip: string;
+  readonly macArm64Blockmap: string;
+  readonly macX64Zip: string;
+  readonly macX64Blockmap: string;
+  readonly linuxX64AppImage: string;
+  readonly linuxArm64AppImage: string;
+}
+
 export function parseSemver(version: string): readonly [number, number, number] | undefined {
   const match = SEMVER_RE.exec(version);
   if (!match) return undefined;
@@ -198,4 +213,41 @@ export function resolvePlatformKey(
     if (key === candidate) return key;
   }
   return undefined;
+}
+
+/** Returns canonical Desktop auto-update archive and blockmap filenames for a release version. */
+export function releaseArtifactNames(version: string): ReleaseArtifactNames {
+  const parsed = semverSchema.safeParse(version);
+  if (!parsed.success) {
+    throw new Error(`Invalid release version: ${version}`);
+  }
+  const macArm64Zip = `Sigo-${version}-mac-arm64.zip`;
+  const macX64Zip = `Sigo-${version}-mac-x64.zip`;
+  return {
+    macArm64Zip,
+    macArm64Blockmap: `${macArm64Zip}.blockmap`,
+    macX64Zip,
+    macX64Blockmap: `${macX64Zip}.blockmap`,
+    linuxX64AppImage: `Sigo-${version}-linux-x64.AppImage`,
+    linuxArm64AppImage: `Sigo-${version}-linux-arm64.AppImage`,
+  };
+}
+
+/** Returns all immutable updater feed metadata and binary filenames required under `releases/vX.Y.Z/`. */
+export function requiredReleaseArtifacts(version: string): readonly string[] {
+  const names = releaseArtifactNames(version);
+  return [
+    ...RELEASE_CHANNEL_YML_FILES,
+    names.macArm64Zip,
+    names.macArm64Blockmap,
+    names.macX64Zip,
+    names.macX64Blockmap,
+    names.linuxX64AppImage,
+    names.linuxArm64AppImage,
+  ];
+}
+
+/** Returns every immutable object required under `releases/vX.Y.Z/`, including the versioned `manifest.json`. */
+export function requiredReleaseFiles(version: string): readonly string[] {
+  return [...requiredReleaseArtifacts(version), "manifest.json"];
 }

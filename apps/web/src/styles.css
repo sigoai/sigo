@@ -512,6 +512,19 @@
 .workbench-shell[data-update-banner="true"] .spaces-view {
   grid-row: panes-start / panes-end;
 }
+/* Keep row 1 (tabs) covered when Spaces is mounted above a Computer view with an active update banner, across wide and narrow viewports. */
+.workbench-shell[data-update-banner="true"]:has(> .spaces-view)::before {
+  content: "";
+  grid-area: tabs;
+  z-index: 2;
+  background: var(--surface-ground);
+}
+/* macOS hiddenInset titlebar clearance for non-shell Desktop screens (e.g. DesktopMissingService) so top banners never overlap traffic lights. */
+.desktop-titlebar-clearance {
+  flex: none;
+  height: 44px;
+  -webkit-app-region: drag;
+}
 [data-slot="bot-chat-shell"] main {
   max-width: none;
   margin: 0;
@@ -712,6 +725,9 @@
     position: fixed;
     inset: 0 0 auto;
     height: 44px;
+  }
+  & .workbench-shell[data-update-banner="true"]:has(> .spaces-view)::before {
+    -webkit-app-region: drag;
   }
 }
 

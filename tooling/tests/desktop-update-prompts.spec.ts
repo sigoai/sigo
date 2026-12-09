@@ -4,10 +4,11 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
+import { z } from "zod";
 
 import { clickTray, launchDesktop, trayLabels } from "./desktop-fixture.ts";
 
-// Desktop non-intrusive update prompts (SIGO-546, ADR-0049): verifies one-time Sonner toast
+// Desktop non-intrusive update prompts (SIGO-546, ADR-0051): verifies one-time Sonner toast
 // dismissal persistence across reload and app restart, re-showing on a newer release version,
 // dynamic system tray update entry placement and click handling, and the non-dismissible
 // minimumVersion upgrade banner persisting cleanly across Computer and Bot views.
@@ -209,7 +210,7 @@ test("minimumVersion renders a non-dismissible top banner across Computer and Bo
     ]);
 
   // Create a Bot and switch into its Bot view: banner stays persistently visible without overlapping the Bot header.
-  const botId = await window.evaluate(async () => {
+  const createdBot: unknown = await window.evaluate(async () => {
     const response = await fetch("/api/bots/create", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -220,9 +221,9 @@ test("minimumVersion renders a non-dismissible top banner across Computer and Bo
       }),
     });
     if (!response.ok) throw new Error(`Failed to create bot: ${response.status}`);
-    const data = (await response.json()) as { bot: { id: string } };
-    return data.bot.id;
+    return response.json();
   });
+  const botId = z.object({ bot: z.object({ id: z.string() }) }).parse(createdBot).bot.id;
 
   const envMatch = /\/computers\/([^/?#]+)/.exec(computerUrl);
   expect(envMatch?.[1]).toBeTruthy();

@@ -104,7 +104,7 @@ export interface DesktopWorkbench {
   loginItem: { state(): Promise<unknown>; set(openAtLogin: boolean): Promise<unknown> };
   /** Invoked when the launch-at-login setting changes automatically with the Account; returns an unsubscribe function. */
   onLoginItemChange(listener: () => void): () => void;
-  /** In-app Desktop updates (ADR-0049): all network requests and preference persistence stay in the main process. */
+  /** In-app Desktop updates (ADR-0051): all network requests and preference persistence stay in the main process. */
   updates?: {
     state(): Promise<unknown>;
     check(): Promise<unknown>;
@@ -181,7 +181,7 @@ export const desktopUpdateProgressSchema = z.strictObject({
 });
 export type DesktopUpdateProgress = z.infer<typeof desktopUpdateProgressSchema>;
 
-/** Validated Desktop update snapshot pushed by the main process (ADR-0049). */
+/** Validated Desktop update snapshot pushed by the main process (ADR-0051). */
 export const desktopUpdateSnapshotSchema = z.strictObject({
   status: desktopUpdateStatusSchema,
   currentVersion: z.string().min(1),

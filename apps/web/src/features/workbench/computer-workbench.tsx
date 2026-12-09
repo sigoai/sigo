@@ -59,6 +59,13 @@ export function ComputerWorkbench() {
         </WorkbenchContext>
       ) : context.host ? (
         <div className="flex min-h-dvh w-full flex-col">
+          {context.host.titleBar === "inset" && (
+            <div
+              aria-hidden="true"
+              data-slot="desktop-titlebar-clearance"
+              className="desktop-titlebar-clearance"
+            />
+          )}
           <DesktopRequiredUpdateBanner />
           <DesktopMissingService />
         </div>

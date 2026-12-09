@@ -233,4 +233,37 @@ describe("DesktopUpdatesSection", () => {
       within(section).getByRole("switch", { name: "Automatically download updates" }),
     ).toBeDisabled();
   });
+
+  test("keeps Restart to update available while surfacing errorMessage when a subsequent manual check fails after download", async () => {
+    const user = userEvent.setup();
+    const bridge = makeUpdatesBridge({
+      status: "downloaded",
+      currentVersion: "0.1.0",
+      autoDownload: true,
+      required: false,
+      canAutoUpdate: true,
+      targetVersion: "0.2.0",
+      releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+      downloadUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+      errorMessage: "Could not check for updates. Please try again.",
+    });
+    const host = {
+      titleBar: "native" as const,
+      updates: bridge.updates,
+    } as unknown as DesktopWorkbench;
+
+    renderWithHost(<DesktopUpdatesSection />, host);
+
+    const section = await screen.findByRole("region", { name: "Updates" });
+    expect(await within(section).findByText("Version 0.2.0 ready to install")).toBeVisible();
+    expect(
+      within(section).getByText("Could not check for updates. Please try again."),
+    ).toBeVisible();
+
+    // Both Check for updates (retry) and Restart to update remain actionable.
+    await user.click(within(section).getByRole("button", { name: "Check for updates" }));
+    expect(bridge.check).toHaveBeenCalledTimes(1);
+    await user.click(within(section).getByRole("button", { name: "Restart to update" }));
+    expect(bridge.install).toHaveBeenCalledTimes(1);
+  });
 });

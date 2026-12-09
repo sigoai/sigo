@@ -75,9 +75,10 @@ export class QuitGuard {
    * Controlled restart path for explicit in-app update installation: skips the online quit
    * confirmation dialog, awaits `beforeExit()` (`companion.stop()`), releases the single-instance
    * lock so the relaunched version is not blocked, and invokes `install()`.
+   * Returns `false` if another quit or confirmation flow is already in progress.
    */
-  async quitForUpdate(install: () => void | Promise<void>): Promise<void> {
-    if (this.#pending || this.#ready) return;
+  async quitForUpdate(install: () => void | Promise<void>): Promise<boolean> {
+    if (this.#pending || this.#ready) return false;
     this.#pending = true;
     let lockReleased = false;
     try {
@@ -86,6 +87,7 @@ export class QuitGuard {
       app.releaseSingleInstanceLock();
       lockReleased = true;
       await install();
+      return true;
     } catch (error: unknown) {
       this.#ready = false;
       if (lockReleased) {
