@@ -283,6 +283,7 @@ jobs:
           rust: "false"
           playwright-cache: "false"
           terminal-vt: "false"
+      - run: pnpm static:prepare
       - uses: ./.github/actions/setup-herdr-core
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
