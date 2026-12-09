@@ -1,7 +1,7 @@
 // Four-state status badge: status dot + status label. Values match web (Needs you / In progress / Done / Idle);
 // colors come from dedicated design-tokens status-* slots, with platform differences handled in token mode rather than here.
-import { useEffect } from "react";
-import { Text, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { AppState, Text, View } from "react-native";
 import Animated, {
   Easing,
   cancelAnimation,
@@ -42,28 +42,51 @@ export function statusColor(status: Status): ThemeColorKey {
 
 const DOT_SIZE = { sm: "h-[4px] w-[4px]", md: "h-[6px] w-[6px]" } as const;
 
-/** Ping loop matching web `animate-status-ping`: 1.25s, concentric scale 1 -> 2.6 while fading 0.85 -> 0, curve cubic-bezier(0, 0, 0.2, 1). */
+/**
+ * Ping matching web `animate-status-ping`: 1.25s, concentric scale 1 -> 2.6 while fading 0.85 -> 0, curve cubic-bezier(0, 0, 0.2, 1).
+ * ADR-0047: plays 3 pulses when the dot enters In progress, then rests on the static solid dot so the UI thread goes idle.
+ */
 const PING_DURATION = 1250;
+const PING_PULSES = 3;
 const PING_EASING = Easing.bezier(0, 0, 0.2, 1);
 
 /** Ring that pings outward behind the solid dot; only used for the `active` (In progress) status. */
 function PingRing({ bgClass, size }: { bgClass: string; size: keyof typeof DOT_SIZE }) {
-  const progress = useSharedValue(0);
+  const progress = useSharedValue(1);
   const reduceMotion = useReducedMotion();
+  const played = useRef(false);
 
   useEffect(() => {
-    if (reduceMotion) {
-      // Reduce Motion: stop the loop with the ring invisible, leaving the solid dot.
+    function settle() {
+      // Stop with the ring invisible, leaving the solid dot.
       cancelAnimation(progress);
       progress.value = 1;
+    }
+    function play() {
+      if (played.current) return;
+      played.current = true;
+      progress.value = 0;
+      progress.value = withRepeat(
+        withTiming(1, { duration: PING_DURATION, easing: PING_EASING }),
+        PING_PULSES,
+        false,
+      );
+    }
+    if (reduceMotion) {
+      settle();
       return;
     }
-    progress.value = withRepeat(
-      withTiming(1, { duration: PING_DURATION, easing: PING_EASING }),
-      -1,
-      false,
-    );
-    return () => cancelAnimation(progress);
+    if (AppState.currentState === "active") play();
+    // Backgrounding settles an in-flight ripple instead of replaying it on return; a dot that
+    // mounted in the background plays once the app first becomes active.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") play();
+      else settle();
+    });
+    return () => {
+      subscription.remove();
+      cancelAnimation(progress);
+    };
   }, [progress, reduceMotion]);
 
   const ringStyle = useAnimatedStyle(() => ({

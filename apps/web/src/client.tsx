@@ -8,6 +8,7 @@ import { redeemLocalToken } from "./features/environment/local-session.ts";
 import { startAppearance } from "./features/settings/appearance.ts";
 import { startFontWarmup } from "./features/workbench/font-warmup.ts";
 import { startShortcuts } from "./features/workbench/shortcuts.ts";
+import { startMotionActivity } from "./ui/lib/motion-activity.ts";
 
 const desktop = readDesktopBridge();
 // Apply theme and density to the root element first so the initial paint uses the user's preferences.
@@ -16,6 +17,8 @@ startAppearance();
 if (desktop?.titleBar === "inset") document.documentElement.dataset.titlebar = "inset";
 // Unified shortcut layer: the whole page listens once for keys, and components attach handlers via useShortcut.
 startShortcuts(desktop);
+// Pause decorative CSS motion (In progress status ping) while the window is unfocused or hidden (ADR-0047).
+startMotionActivity();
 // Dev HUD overlay (keystroke latency tracking, long frames): enabled only when `localStorage["sigo:dev-hud"] = "1"`, off by default.
 startDevHud();
 

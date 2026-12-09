@@ -89,3 +89,45 @@ test("默认偏好：motion 特性包懒加载成功，CSS 动画保持设计时
     spinner: "1s",
   });
 });
+
+test("In progress status ping pulses 3 times, pauses while the window is inactive, then rests with no running animation", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openWorkbench(page);
+  const ping = await page.evaluate(() => {
+    delete document.documentElement.dataset.motionPaused;
+    const node = document.createElement("span");
+    node.className = "animate-status-ping";
+    node.dataset.slot = "status-ping";
+    document.body.append(node);
+    const style = getComputedStyle(node);
+    const running = { iterations: style.animationIterationCount, state: style.animationPlayState };
+    document.documentElement.dataset.motionPaused = "";
+    const paused = getComputedStyle(node).animationPlayState;
+    delete document.documentElement.dataset.motionPaused;
+    return { running, paused, duration: style.animationDuration };
+  });
+  expect(ping).toEqual({
+    running: { iterations: "3", state: "running" },
+    paused: "paused",
+    duration: "1.25s",
+  });
+  // 3 x 1.25s, then the compositor has nothing left to tick: no status-ping animation remains.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            document
+              .getAnimations()
+              .filter(
+                (animation) =>
+                  animation instanceof CSSAnimation &&
+                  animation.animationName === "sigo-status-ping",
+              ).length,
+        ),
+      { timeout: 6000 },
+    )
+    .toBe(0);
+});

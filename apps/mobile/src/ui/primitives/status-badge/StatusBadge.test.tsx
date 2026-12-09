@@ -1,19 +1,44 @@
 import { act, type ReactElement } from "react";
 import { createRoot, type TestInstance } from "test-renderer";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { paletteFor } from "../../../platform/theme/palette.ts";
 import { STATUS_LABEL, StatusDot, StatusLabel, statusColor, type Status } from "./StatusBadge.tsx";
 
-vi.mock("react-native", () => ({ Text: "Text", View: "View" }));
+const motion = vi.hoisted(() => ({
+  appState: "active" as string,
+  appStateListeners: new Set<(state: string) => void>(),
+  reduceMotion: false,
+  repeats: [] as number[],
+  cancels: 0,
+}));
+
+vi.mock("react-native", () => ({
+  Text: "Text",
+  View: "View",
+  AppState: {
+    get currentState() {
+      return motion.appState;
+    },
+    addEventListener: (_type: string, listener: (state: string) => void) => {
+      motion.appStateListeners.add(listener);
+      return { remove: () => motion.appStateListeners.delete(listener) };
+    },
+  },
+}));
 vi.mock("react-native-reanimated", () => ({
   default: { View: "View" },
   Easing: { bezier: () => () => 0 },
-  cancelAnimation: () => {},
+  cancelAnimation: () => {
+    motion.cancels += 1;
+  },
   useAnimatedStyle: () => ({}),
-  useReducedMotion: () => false,
+  useReducedMotion: () => motion.reduceMotion,
   useSharedValue: (value: number) => ({ value }),
-  withRepeat: (value: unknown) => value,
+  withRepeat: (value: unknown, reps: number) => {
+    motion.repeats.push(reps);
+    return value;
+  },
   withTiming: (value: unknown) => value,
 }));
 
@@ -89,5 +114,54 @@ describe("StatusBadge", () => {
     expect(idleLabel?.props.className).toContain("text-status-idle");
     expect(idleLabel?.children.join("")).toBe(STATUS_LABEL.idle);
     await act(async () => idleRenderer.unmount());
+  });
+
+  describe("In progress ping ripple (ADR-0047)", () => {
+    beforeEach(() => {
+      motion.appState = "active";
+      motion.appStateListeners.clear();
+      motion.reduceMotion = false;
+      motion.repeats = [];
+      motion.cancels = 0;
+    });
+
+    it("pulses exactly 3 times on entering In progress and replays after re-entering", async () => {
+      const renderer = render(<StatusDot status="active" />);
+      expect(motion.repeats).toEqual([3]);
+
+      act(() => renderer.render(<StatusDot status="active" />));
+      expect(motion.repeats).toEqual([3]);
+
+      act(() => renderer.render(<StatusDot status="done" />));
+      act(() => renderer.render(<StatusDot status="active" />));
+      expect(motion.repeats).toEqual([3, 3]);
+      await act(async () => renderer.unmount());
+    });
+
+    it("skips the ripple under Reduce Motion", async () => {
+      motion.reduceMotion = true;
+      const renderer = render(<StatusDot status="active" />);
+      expect(motion.repeats).toEqual([]);
+      expect(byTestID(renderer.container, "status-dot-active").props.className).toContain(
+        "bg-status-active",
+      );
+      await act(async () => renderer.unmount());
+    });
+
+    it("stops the ripple while the app is in the background and does not start it there", async () => {
+      const renderer = render(<StatusDot status="active" />);
+      const cancelsBefore = motion.cancels;
+      act(() => {
+        motion.appState = "background";
+        for (const listener of motion.appStateListeners) listener("background");
+      });
+      expect(motion.cancels).toBeGreaterThan(cancelsBefore);
+      await act(async () => renderer.unmount());
+
+      motion.repeats = [];
+      const background = render(<StatusDot status="active" />);
+      expect(motion.repeats).toEqual([]);
+      await act(async () => background.unmount());
+    });
   });
 });
