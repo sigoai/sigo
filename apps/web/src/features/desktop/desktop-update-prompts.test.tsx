@@ -62,6 +62,7 @@ function makeUpdatesBridge(initial: DesktopUpdateSnapshot) {
   return {
     host,
     emit,
+    download,
     install,
     dismissVersion,
     openReleaseNotes,
@@ -127,7 +128,7 @@ describe("DesktopUpdateToastHost", () => {
     expect(bridge.dismissVersion).not.toHaveBeenCalled();
   });
 
-  test("shows persistent toast for available_manual update and opens download page on primary action", async () => {
+  test("shows persistent toast for available_manual update and opens download page when canAutoUpdate is false", async () => {
     const user = userEvent.setup();
     const bridge = makeUpdatesBridge({
       status: "available_manual",
@@ -146,6 +147,30 @@ describe("DesktopUpdateToastHost", () => {
     await user.click(screen.getByRole("button", { name: "Download update" }));
 
     expect(bridge.openDownloadPage).toHaveBeenCalledTimes(1);
+    expect(bridge.download).not.toHaveBeenCalled();
+    expect(bridge.dismissVersion).not.toHaveBeenCalled();
+  });
+
+  test("triggers in-app download from persistent toast when available_manual has canAutoUpdate true", async () => {
+    const user = userEvent.setup();
+    const bridge = makeUpdatesBridge({
+      status: "available_manual",
+      currentVersion: "0.1.0",
+      autoDownload: false,
+      required: false,
+      canAutoUpdate: true,
+      targetVersion: "0.2.0",
+      releaseNotesUrl: releaseUrl,
+      downloadUrl: releaseUrl,
+    });
+
+    renderWithHost(<DesktopUpdateToastHost />, bridge.host);
+
+    expect(await screen.findByText("Sigo v0.2.0 is available")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Download update" }));
+
+    expect(bridge.download).toHaveBeenCalledTimes(1);
+    expect(bridge.openDownloadPage).not.toHaveBeenCalled();
     expect(bridge.dismissVersion).not.toHaveBeenCalled();
   });
 
@@ -331,5 +356,27 @@ describe("DesktopRequiredUpdateBanner", () => {
     const restart = await within(banner).findByRole("button", { name: "Restart to update" });
     await user.click(restart);
     expect(bridge.install).toHaveBeenCalledTimes(1);
+  });
+
+  test("triggers in-app download from required banner when available_manual has canAutoUpdate true", async () => {
+    const user = userEvent.setup();
+    const bridge = makeUpdatesBridge({
+      status: "available_manual",
+      currentVersion: "0.1.0",
+      autoDownload: false,
+      required: true,
+      canAutoUpdate: true,
+      targetVersion: "0.2.0",
+      releaseNotesUrl: releaseUrl,
+      downloadUrl: releaseUrl,
+    });
+
+    renderWithHost(<DesktopRequiredUpdateBanner />, bridge.host);
+
+    const banner = await screen.findByRole("region", { name: "Update required" });
+    await user.click(within(banner).getByRole("button", { name: "Download update" }));
+
+    expect(bridge.download).toHaveBeenCalledTimes(1);
+    expect(bridge.openDownloadPage).not.toHaveBeenCalled();
   });
 });

@@ -17,6 +17,7 @@ export interface TrayUpdateAction {
 }
 
 export interface TrayUpdateHandlers {
+  download(): void;
   install(): void;
   openDownloadPage(): void;
 }
@@ -42,7 +43,7 @@ export function trayUpdateAction(
       label: snapshot.targetVersion
         ? `Download Update (v${snapshot.targetVersion})`
         : "Download Update",
-      click: () => handlers.openDownloadPage(),
+      click: () => (snapshot.canAutoUpdate ? handlers.download() : handlers.openDownloadPage()),
     };
   }
   return undefined;

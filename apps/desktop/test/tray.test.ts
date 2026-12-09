@@ -59,7 +59,7 @@ function latestLabels(): string[] {
 
 describe("trayUpdateAction", () => {
   test("returns undefined for non-actionable update statuses", () => {
-    const actions = { install: vi.fn(), openDownloadPage: vi.fn() };
+    const actions = { download: vi.fn(), install: vi.fn(), openDownloadPage: vi.fn() };
     const nonActionable: DesktopUpdateStatus[] = [
       "disabled",
       "idle",
@@ -77,9 +77,11 @@ describe("trayUpdateAction", () => {
   });
 
   test("returns Restart to Update (vX.Y.Z) and triggers install for downloaded updates", () => {
+    const download = vi.fn();
     const install = vi.fn();
     const openDownloadPage = vi.fn();
     const action = trayUpdateAction(makeSnapshot("downloaded", { targetVersion: "0.2.0" }), {
+      download,
       install,
       openDownloadPage,
     });
@@ -87,20 +89,38 @@ describe("trayUpdateAction", () => {
     expect(action?.label).toBe("Restart to Update (v0.2.0)");
     action?.click();
     expect(install).toHaveBeenCalledTimes(1);
+    expect(download).not.toHaveBeenCalled();
     expect(openDownloadPage).not.toHaveBeenCalled();
   });
 
-  test("returns Download Update (vX.Y.Z) and triggers openDownloadPage for available_manual updates", () => {
+  test("triggers in-app download for available_manual when canAutoUpdate is true, and opens download page when false", () => {
+    const download = vi.fn();
     const install = vi.fn();
     const openDownloadPage = vi.fn();
-    const action = trayUpdateAction(
-      makeSnapshot("available_manual", { targetVersion: "0.2.0", canAutoUpdate: false }),
-      { install, openDownloadPage },
+    const autoCapable = trayUpdateAction(
+      makeSnapshot("available_manual", {
+        targetVersion: "0.2.0",
+        autoDownload: false,
+        canAutoUpdate: true,
+      }),
+      { download, install, openDownloadPage },
     );
 
-    expect(action?.label).toBe("Download Update (v0.2.0)");
-    action?.click();
+    expect(autoCapable?.label).toBe("Download Update (v0.2.0)");
+    autoCapable?.click();
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(openDownloadPage).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+
+    const manualOnly = trayUpdateAction(
+      makeSnapshot("available_manual", { targetVersion: "0.2.0", canAutoUpdate: false }),
+      { download, install, openDownloadPage },
+    );
+
+    expect(manualOnly?.label).toBe("Download Update (v0.2.0)");
+    manualOnly?.click();
     expect(openDownloadPage).toHaveBeenCalledTimes(1);
+    expect(download).toHaveBeenCalledTimes(1);
     expect(install).not.toHaveBeenCalled();
   });
 });

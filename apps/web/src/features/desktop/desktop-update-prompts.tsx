@@ -7,6 +7,7 @@ import type { DesktopUpdateSnapshot } from "./desktop-workbench.ts";
 import {
   useDesktopUpdates,
   useDismissDesktopUpdateVersion,
+  useDownloadDesktopUpdate,
   useInstallDesktopUpdate,
   useOpenDesktopDownloadPage,
   useOpenDesktopReleaseNotes,
@@ -63,6 +64,7 @@ export function useRequiredDesktopUpdate(): boolean {
  */
 export function DesktopUpdateToastHost() {
   const updates = useDesktopUpdates();
+  const { mutate: downloadUpdate } = useDownloadDesktopUpdate();
   const { mutate: installUpdate } = useInstallDesktopUpdate();
   const { mutate: openDownloadPage } = useOpenDesktopDownloadPage();
   const { mutate: dismissUpdateVersion } = useDismissDesktopUpdateVersion();
@@ -72,6 +74,7 @@ export function DesktopUpdateToastHost() {
   const visible = shouldShowUpdateToast(snapshot);
   const status = visible ? snapshot.status : undefined;
   const targetVersion = visible ? snapshot.targetVersion : undefined;
+  const canAutoUpdate = visible ? snapshot.canAutoUpdate : false;
 
   useEffect(() => {
     if (!status || !targetVersion) {
@@ -83,7 +86,7 @@ export function DesktopUpdateToastHost() {
       return;
     }
 
-    const key = `${status}:${targetVersion}`;
+    const key = `${status}:${targetVersion}:${canAutoUpdate ? "auto" : "manual"}`;
     if (activeToastRef.current?.key === key) return;
 
     if (activeToastRef.current) {
@@ -98,7 +101,9 @@ export function DesktopUpdateToastHost() {
       : `Sigo v${targetVersion} is available`;
     const description = isDownloaded
       ? "Restart Sigo to switch to the new version. Running terminals stay untouched."
-      : "Download the latest installer from GitHub Releases.";
+      : canAutoUpdate
+        ? "Download the update in Sigo when you are ready."
+        : "Download the latest installer from GitHub Releases.";
 
     toast(title, {
       id: DESKTOP_UPDATE_TOAST_ID,
@@ -111,6 +116,8 @@ export function DesktopUpdateToastHost() {
           if (activeToastRef.current === handle) activeToastRef.current = null;
           if (isDownloaded) {
             installUpdate();
+          } else if (canAutoUpdate) {
+            downloadUpdate();
           } else {
             openDownloadPage();
           }
@@ -131,7 +138,15 @@ export function DesktopUpdateToastHost() {
         dismissUpdateVersion(targetVersion);
       },
     });
-  }, [status, targetVersion, installUpdate, openDownloadPage, dismissUpdateVersion]);
+  }, [
+    status,
+    targetVersion,
+    canAutoUpdate,
+    downloadUpdate,
+    installUpdate,
+    openDownloadPage,
+    dismissUpdateVersion,
+  ]);
 
   useEffect(
     () => () => {
@@ -158,7 +173,9 @@ function requiredBannerDetail(snapshot: RequiredUpdateBannerSnapshot): string {
     case "installing":
       return `Restarting Sigo to apply v${snapshot.targetVersion}. Running terminals stay untouched.`;
     default:
-      return `Version ${snapshot.currentVersion} is no longer supported. Download the latest installer to continue; running terminals stay untouched.`;
+      return snapshot.canAutoUpdate
+        ? `Version ${snapshot.currentVersion} is no longer supported. Download and restart to continue; running terminals stay untouched.`
+        : `Version ${snapshot.currentVersion} is no longer supported. Download the latest installer to continue; running terminals stay untouched.`;
   }
 }
 
@@ -169,6 +186,7 @@ function requiredBannerDetail(snapshot: RequiredUpdateBannerSnapshot): string {
  */
 export function DesktopRequiredUpdateBanner() {
   const updates = useDesktopUpdates();
+  const download = useDownloadDesktopUpdate();
   const install = useInstallDesktopUpdate();
   const openDownloadPage = useOpenDesktopDownloadPage();
   const openReleaseNotes = useOpenDesktopReleaseNotes();
@@ -218,6 +236,16 @@ export function DesktopRequiredUpdateBanner() {
         ) : snapshot.status === "downloading" ? (
           <Button type="button" variant="primary" size="small" loading disabled>
             Downloading...
+          </Button>
+        ) : snapshot.canAutoUpdate ? (
+          <Button
+            type="button"
+            variant="primary"
+            size="small"
+            loading={download.isPending}
+            onClick={() => download.mutate()}
+          >
+            Download update
           </Button>
         ) : (
           snapshot.downloadUrl && (

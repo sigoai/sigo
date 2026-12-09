@@ -12,8 +12,12 @@ import { clickTray, launchDesktop, trayLabels } from "./desktop-fixture.ts";
 // dynamic system tray update entry placement and click handling, and the non-dismissible
 // minimumVersion upgrade banner persisting cleanly across Computer and Bot views.
 
-function manifestBody(version: string, options?: { minimumVersion?: string }) {
+function manifestBody(
+  version: string,
+  options?: { minimumVersion?: string; mode?: "auto" | "manual" },
+) {
   const url = `https://github.com/sigoai/sigo/releases/tag/desktop-v${version}`;
+  const mode = options?.mode ?? "manual";
   return JSON.stringify({
     schemaVersion: 1,
     channel: "stable",
@@ -24,10 +28,10 @@ function manifestBody(version: string, options?: { minimumVersion?: string }) {
     releaseNotesUrl: url,
     feedPath: `releases/v${version}/`,
     platforms: {
-      "darwin-arm64": { mode: "auto", downloadUrl: url },
-      "darwin-x64": { mode: "auto", downloadUrl: url },
-      "linux-x64": { mode: "auto", downloadUrl: url },
-      "linux-arm64": { mode: "auto", downloadUrl: url },
+      "darwin-arm64": { mode, downloadUrl: url },
+      "darwin-x64": { mode, downloadUrl: url },
+      "linux-x64": { mode, downloadUrl: url },
+      "linux-arm64": { mode, downloadUrl: url },
       "win32-x64": { mode: "manual", downloadUrl: url },
     },
   });

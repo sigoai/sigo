@@ -651,6 +651,7 @@ async function start() {
   function syncTrayUpdate() {
     tray?.setUpdateAction(
       trayUpdateAction(desktopUpdates.state(), {
+        download: () => void desktopUpdates.download(),
         install: () => void desktopUpdates.install(),
         openDownloadPage: () => void desktopUpdates.openDownloadPage(),
       }),
