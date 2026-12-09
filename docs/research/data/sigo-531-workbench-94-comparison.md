@@ -116,3 +116,21 @@ Reading:
 - **60 Hz key-to-pixel:** p50 improves by about 10 ms over the SIGO-531 result but is still about 13 ms above the baseline. The 60 Hz target is therefore still missed. Phase-locking the busy tick to rAF (diagnosis item 3c) was not done.
 - **Renderer CPU:** back near the baseline. This is not a clean comparison, because the effective flood rate also fell to 22.5 to 27.0 MiB/s from 40.1 MiB/s. Lower throughput lowers CPU by itself.
 - **Open regression:** the flood throughput drop. The suspects are the stream changes (fastest-observer pacing, the splice log) or the deferred streaming-pane pulls. It is not yet bisected.
+
+## Round 2 (`feat/sigo-524-fix2`)
+
+Same command, run from a separate bench worktree with the shared check lock held. The host load average stayed between 25 and 51 throughout (other agents), so the throughput numbers below carry wide noise.
+
+**Flood throughput (open regression above).** Interleaved A/B with `--skip-k2p --marginal-panes 0`: review tip `4dc424e` 26.7 / 31.8 / 32.1 MiB/s, pre-review `3d41b40` 19.1 / 32.1 / 28.9 MiB/s. The two overlap, so the review fixes did not regress throughput; the 22.5 to 27.0 MiB/s reading came from host load. No code change.
+
+**Streaming tick phase-locked to rAF (SIGO-528, `669016a`).** The busy tick timer now fires `TICK_FRAME_LEAD_MS` (8 ms) early and draws in the next animation frame, so streaming draws land on vsync instead of between frames.
+
+| Metric                        | Baseline `2f80b87` | Before (`4dc424e`, same session) | Phase-locked (`669016a`) | Final (`be53c44`)                   |
+| ----------------------------- | ------------------ | -------------------------------- | ------------------------ | ----------------------------------- |
+| key-to-pixel 60 Hz p50 / p95  | 34.3 / 62.0 ms     | 38.1 / 49.4 ms                   | 31.2 / 50.4 ms           | not run (no 60 Hz display attached) |
+| key-to-pixel 120 Hz p50 / p95 | 17.5 / 54.3 ms     | 27.5 / 68.8 ms                   | 22.2 / 35.6 ms           | 23.4 / 46.8 ms                      |
+| Renderer CPU mean             | 47.0%              | 52.8%                            | 44.7%                    | 40.9%                               |
+| GPU submits/s                 | 105.2              | about 31                         | about 31                 | 32.6                                |
+| Effective flood rate          | 36.9 MiB/s         | 8.8 MiB/s                        | 13.8 MiB/s               | 30.4 MiB/s                          |
+
+**Title text in bundled Inter (SIGO-529, `9e92c9c`).** Renderer wasm grows by 146.6 KB (6,177,326 to 6,323,883 bytes): two Latin-subset Inter instances (about 124 KB) plus shaping code. At runtime the faces are copied once into the font stack (about 124 KB heap) and the chrome text atlas starts at 256 x 256 (R8 coverage and RGBA8 color pages, 320 KB GPU). `idle` renderer footprint, A/B in the same session: 552 MiB before, 534 MiB after (within run-to-run noise). The text sprite uploads it replaces are gone.

@@ -55,7 +55,10 @@ export interface ChromeFont {
 
 /** Design tokens the renderer draws pane chrome with (built from `@sigo/design-tokens` for the active theme). */
 export interface ChromeTokens {
-  /** CSS font family list of the UI font. */
+  /**
+   * CSS font family list of the UI font. Title bar text is drawn in the renderer's bundled Inter (identical on every platform); this list
+   * draws only the clusters Inter and the terminal fonts lack (CJK, color emoji).
+   */
   readonly fontFamily: string;
   readonly fonts: {
     readonly title: ChromeFont;
@@ -167,16 +170,16 @@ export type ChromePrimitive =
       readonly tint: ChromeColor;
     };
 
-/** Text measurement in CSS px for a CSS `font` (a canvas on the page; a fake in tests). */
+/** Text measurement in CSS px for a text role (the renderer's UI text engine, which also draws the text; a fake in tests). */
 export interface ChromeTextMeasure {
-  width(text: string, font: string): number;
-  /** Font bounding box ascent and descent. */
-  metrics(font: string): { readonly ascent: number; readonly descent: number };
+  width(text: string, font: ChromeFont): number;
+  /** UI font ascent and descent. */
+  metrics(font: ChromeFont): { readonly ascent: number; readonly descent: number };
 }
 
-/** CSS font shorthand for a role at `scale` (device pixels when scale is the DPR). */
-export function chromeFont(tokens: ChromeTokens, font: ChromeFont, scale = 1): string {
-  return `${font.weight} ${font.size * scale}px ${tokens.fontFamily}`;
+/** Roles at weight 600 and above draw the bold (SemiBold) face. */
+export function chromeBold(font: ChromeFont): boolean {
+  return font.weight >= 600;
 }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -327,8 +330,7 @@ export function layoutPaneChrome(
     },
   ];
   const text = (value: string, font: ChromeFont, color: ChromeColor, x: number, room: number) => {
-    const css = chromeFont(tokens, font);
-    const shown = ellipsize(value, room, (candidate) => measure.width(candidate, css));
+    const shown = ellipsize(value, room, (candidate) => measure.width(candidate, font));
     if (!shown) return;
     primitives.push({
       kind: "text",
@@ -336,7 +338,7 @@ export function layoutPaneChrome(
       font,
       color,
       x,
-      baseline: baselineIn(middle - font.lineHeight / 2, font.lineHeight, measure.metrics(css)),
+      baseline: baselineIn(middle - font.lineHeight / 2, font.lineHeight, measure.metrics(font)),
       clipRight: x + room,
     });
   };
@@ -356,7 +358,7 @@ export function layoutPaneChrome(
     trailing = true;
   }
   if (chrome.caption) {
-    const captionWidth = measure.width(chrome.caption, chromeFont(tokens, fonts.caption));
+    const captionWidth = measure.width(chrome.caption, fonts.caption);
     if (trailing) right -= metrics.trailingGap;
     right -= captionWidth;
     text(chrome.caption, fonts.caption, colors.caption, right, captionWidth);
@@ -377,10 +379,8 @@ export function layoutPaneChrome(
   x += metrics.icon + metrics.gap;
   const status = statusWidth(chrome.status, tokens);
   const room = Math.max(0, leadEnd - x - (status ? metrics.gap + status : 0));
-  const titleNatural = measure.width(chrome.title, chromeFont(tokens, fonts.title));
-  const subtitleNatural = chrome.subtitle
-    ? measure.width(chrome.subtitle, chromeFont(tokens, fonts.subtitle))
-    : 0;
+  const titleNatural = measure.width(chrome.title, fonts.title);
+  const subtitleNatural = chrome.subtitle ? measure.width(chrome.subtitle, fonts.subtitle) : 0;
   const natural = titleNatural + (chrome.subtitle ? metrics.gap + subtitleNatural : 0);
   const button = Math.min(natural, room);
   const titleWidth = Math.min(titleNatural, button);

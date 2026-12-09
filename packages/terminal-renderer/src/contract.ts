@@ -172,8 +172,10 @@ export type SurfaceChromeDraw =
   | {
       readonly kind: "text";
       readonly text: string;
-      /** CSS font shorthand in device pixels. */
-      readonly font: string;
+      /** Font size in device pixels (bundled Inter, drawn through the renderer's glyph atlas). */
+      readonly size: number;
+      /** Weight 600 (SemiBold) instead of 400. */
+      readonly bold: boolean;
       readonly color: number;
       readonly x: number;
       readonly baseline: number;

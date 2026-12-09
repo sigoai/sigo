@@ -513,6 +513,14 @@ impl FontStack {
         pen
     }
 
+    /// Ascent and descent of `face` (both positive) in device pixels at the current size.
+    pub fn line_metrics(&self, face: FaceId) -> (f32, f32) {
+        let face = &self.faces[usize::from(face.0)];
+        let metrics = face.swash().metrics(&[]);
+        let scale = self.size / f32::from(metrics.units_per_em.max(1));
+        (metrics.ascent * scale, metrics.descent * scale)
+    }
+
     /// Glyph ID for this character in the face (for tests and diagnostics).
     pub fn glyph_id(&self, face: FaceId, c: char) -> u16 {
         self.faces[usize::from(face.0)].swash().charmap().map(c)

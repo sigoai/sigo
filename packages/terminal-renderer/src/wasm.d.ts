@@ -4,6 +4,13 @@
 /** Load and instantiate wasm; defaults to `_bg.wasm` alongside the glue module. */
 export default function init(input?: { module_or_path?: string | URL }): Promise<unknown>;
 
+/** Advance width (CSS px) of a title bar run at `size` CSS px, exactly as the renderer lays it out (SIGO-529). */
+export function chromeTextWidth(text: string, bold: boolean, size: number): number;
+/** UI font ascent and descent (CSS px, both positive) at `size` CSS px. */
+export function chromeTextMetrics(size: number): Float32Array;
+/** CSS font-family list the renderer draws clusters the bundled fonts lack (CJK, emoji) with. */
+export function setChromeFallbackFamily(family: string): void;
+
 /** WebGPU device for one renderer module: all single surfaces and panes share device, queue, and pipelines (SIGO-187). */
 export class WebDevice {
   private constructor();
@@ -149,7 +156,7 @@ export class WebSurface {
   ): void;
   /** Define (or replace) vector icon `id` for native pane chrome (SIGO-529). */
   defineIcon(id: number, icon: import("./contract.ts").SurfaceIcon): void;
-  /** Drop cached chrome sprites (tokens, UI font, or DPR changed). */
+  /** Drop cached chrome sprites and text glyphs (tokens, UI font, or DPR changed). */
   clearChrome(): void;
   /** Rounded rect above the panes this frame (device pixels; radii tl, tr, br, bl; colors 0xRRGGBBAA; inside stroke). */
   chromeRect(
@@ -165,10 +172,11 @@ export class WebSurface {
     stroke: number,
     strokeWidth: number,
   ): void;
-  /** Text run above the panes this frame: CSS font in device pixels, pen at x / baseline, clipped to [clipLeft, clipRight). */
+  /** UI text run above the panes this frame through the glyph atlas: size in device pixels, SemiBold when bold, pen at x / baseline, clipped to [clipLeft, clipRight). */
   chromeText(
     text: string,
-    font: string,
+    size: number,
+    bold: boolean,
     color: number,
     x: number,
     baseline: number,

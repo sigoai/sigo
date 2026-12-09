@@ -147,49 +147,49 @@ fn fully_transparent_icons_have_no_sprite() {
     );
 }
 
-struct CountingText(u32);
-
-impl TextRaster for CountingText {
-    fn rasterize(&mut self, text: &str, _font: &str, _color: Rgba) -> Option<Sprite> {
-        self.0 += 1;
-        let width = u16::try_from(text.len() * 6).ok()?;
-        Some(Sprite {
-            width,
-            height: 12,
-            left: -1,
-            top: -10,
-            data: vec![255; usize::from(width) * 12 * 4],
-        })
+fn text_op(text: &str) -> ChromeOp {
+    ChromeOp::Text {
+        text: text.into(),
+        size: 26.0,
+        bold: true,
+        color: [255, 255, 255, 255],
+        x: 30.0,
+        baseline: 40.0,
+        clip: [0.0, 999.0],
     }
 }
 
-fn text_op(text: &str, x: f32, clip: [f32; 2]) -> ChromeOp {
-    ChromeOp::Text {
-        text: text.into(),
-        font: "600 26px sans-serif".into(),
-        color: [255, 255, 255, 255],
-        x,
-        baseline: 40.0,
-        clip,
-    }
+fn square_icon() -> HashMap<u32, VectorIcon> {
+    let mut icons = HashMap::default();
+    icons.insert(
+        7,
+        icon(
+            [0.0, 0.0, 10.0, 10.0],
+            vec![layer("M0 0H10V10H0Z", Some(Paint::Current))],
+        ),
+    );
+    icons
 }
 
 #[test]
-fn text_runs_are_cached_and_placed_from_the_baseline() {
+fn text_runs_rasterize_no_sprite_and_instances_name_their_op() {
     let mut atlas = SpriteAtlas::new(256, 256);
-    let mut raster = CountingText(0);
-    let icons = HashMap::default();
-    let ops = [text_op("build", 30.4, [20.0, 90.0])];
-    let first = build_instances(&ops, &mut atlas, &icons, &mut raster);
-    let again = build_instances(&ops, &mut atlas, &icons, &mut raster);
-    assert_eq!(raster.0, 1, "rasterized once");
-    assert_eq!(first, again);
-    let instance = first[0];
-    // Pen rounds to the device pixel (30) and the sprite offset (-1, -10) places its top-left.
-    assert_eq!(instance.rect, [29.0, 30.0, 30.0, 12.0]);
-    assert_eq!(instance.params[2], 1.0, "sprite kind");
-    assert_eq!([instance.clip[0], instance.clip[2]], [20.0, 90.0]);
-    assert_eq!(atlas.take_uploads().len(), 1);
+    let icons = square_icon();
+    let ops = [
+        text_op("build"),
+        ChromeOp::Icon {
+            icon: 7,
+            x: 0.0,
+            y: 0.0,
+            size: 16,
+            tint: RED,
+        },
+        text_op("main"),
+    ];
+    let instances = build_instances(&ops, &mut atlas, &icons);
+    assert_eq!(instances.len(), 1);
+    assert_eq!(instances[0].0, 1, "the icon is op 1");
+    assert_eq!(atlas.take_uploads().len(), 1, "only the icon is uploaded");
 }
 
 #[test]
@@ -212,7 +212,10 @@ fn rects_carry_premultiplied_paint_and_skip_invisible_ones() {
             stroke_width: 2.0,
         },
     ];
-    let instances = build_instances(&ops, &mut atlas, &icons, &mut CountingText(0));
+    let instances: Vec<ChromeInstance> = build_instances(&ops, &mut atlas, &icons)
+        .into_iter()
+        .map(|(_, instance)| instance)
+        .collect();
     assert_eq!(instances.len(), 1);
     let alpha = 128.0 / 255.0;
     assert_eq!(instances[0].fill, [alpha, alpha, alpha, alpha]);
@@ -223,23 +226,26 @@ fn rects_carry_premultiplied_paint_and_skip_invisible_ones() {
 #[test]
 fn a_full_page_grows_and_the_frame_is_rebuilt() {
     let mut atlas = SpriteAtlas::new(64, 128);
-    let mut raster = CountingText(0);
-    let icons = HashMap::default();
-    // Twelve 30x12 runs do not fit a 64px page (two per shelf, at most five shelves): the page doubles and every run is placed again.
-    let ops: Vec<ChromeOp> = (0..12)
-        .map(|index| text_op(&format!("runs{index}"), 0.0, [0.0, 999.0]))
+    let icons = square_icon();
+    // Twelve 30x30 icons (one per tint) do not fit a 64px page (four at most): the page doubles and every icon is placed again.
+    let ops: Vec<ChromeOp> = (0..12u8)
+        .map(|index| ChromeOp::Icon {
+            icon: 7,
+            x: 0.0,
+            y: 0.0,
+            size: 30,
+            tint: [index, 0, 0, 255],
+        })
         .collect();
-    let instances = build_instances(&ops, &mut atlas, &icons, &mut raster);
+    let instances = build_instances(&ops, &mut atlas, &icons);
     assert_eq!(instances.len(), 12);
     assert_eq!(atlas.size(), 128);
     assert!(atlas.generation() > 0);
     // Every placed slot lies inside the grown page.
-    assert!(
-        instances
-            .iter()
-            .all(|instance| instance.sprite[0] + instance.sprite[2] <= 128.0
-                && instance.sprite[1] + instance.sprite[3] <= 128.0)
-    );
+    assert!(instances.iter().all(
+        |(_, instance)| instance.sprite[0] + instance.sprite[2] <= 128.0
+            && instance.sprite[1] + instance.sprite[3] <= 128.0
+    ));
 }
 
 #[test]
@@ -260,14 +266,9 @@ fn icons_need_a_definition_and_cache_by_size_and_tint() {
         size,
         tint: RED,
     };
-    let instances = build_instances(
-        &[op(7, 16), op(8, 16), op(7, 32)],
-        &mut atlas,
-        &icons,
-        &mut CountingText(0),
-    );
+    let instances = build_instances(&[op(7, 16), op(8, 16), op(7, 32)], &mut atlas, &icons);
     assert_eq!(instances.len(), 2, "undefined icon 8 is skipped");
-    assert_eq!(instances[0].rect, [4.0, 6.0, 16.0, 16.0]);
-    assert_eq!(instances[1].rect, [4.0, 6.0, 32.0, 32.0]);
+    assert_eq!(instances[0].1.rect, [4.0, 6.0, 16.0, 16.0]);
+    assert_eq!(instances[1].1.rect, [4.0, 6.0, 32.0, 32.0]);
     assert_eq!(atlas.take_uploads().len(), 2);
 }

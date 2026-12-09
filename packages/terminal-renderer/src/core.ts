@@ -11,7 +11,7 @@ import type { WebRenderer } from "#wasm";
 
 import type { RendererCore } from "./client-types.ts";
 import type { RendererLook } from "./contract.ts";
-import { chooseBackend } from "./device.ts";
+import { chooseBackend, chromeTextEngine } from "./device.ts";
 import { registerLocalFonts, storeLocalFonts } from "./font-registry.ts";
 import {
   answerReads,
@@ -307,4 +307,5 @@ export const renderer: RendererCore = {
     return poolStats(panes.values());
   },
   storeLocalFonts,
+  chromeText: chromeTextEngine,
 };

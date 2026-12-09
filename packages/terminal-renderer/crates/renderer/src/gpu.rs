@@ -89,6 +89,20 @@ fn clamp_radii(radius: [f32; 4], width: f32, height: f32) -> [f32; 4] {
     r.map(|value| if value == 0.0 { 0.0 } else { value })
 }
 
+/// Glyph uniforms for text drawn over a whole `viewport` (device pixels): no origin, scroll, scale, or corner clip (pane chrome, SIGO-529).
+pub(crate) fn surface_glyph_uniforms(viewport: (u32, u32)) -> [u8; size_of::<Uniforms>()] {
+    let uniforms = Uniforms {
+        viewport: [viewport.0.max(1) as f32, viewport.1.max(1) as f32],
+        underline: [0.0; 2],
+        strike: [0.0; 2],
+        scroll: [0.0; 2],
+        origin: [0.0; 2],
+        scale: [1.0; 2],
+        radius: [0.0; 4],
+    };
+    bytemuck::cast(uniforms)
+}
+
 impl Uniforms {
     fn build(
         viewport: [f32; 2],
@@ -376,7 +390,7 @@ impl GpuShared {
 
     /// Per-surface native chrome state (SIGO-529).
     pub fn chrome(&self) -> ChromeLayer {
-        ChromeLayer::new(&self.device, &self.chrome)
+        ChromeLayer::new(&self.device, &self.chrome, &self.glyphs, self.limit())
     }
 
     /// Allocate a new set of atlas textures (two pages at initial side length).

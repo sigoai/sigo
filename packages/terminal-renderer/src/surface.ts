@@ -335,6 +335,11 @@ export function openSurface(wiring: SurfaceWiring): TerminalRendererSurface {
   void wiring.backend.then((chosen) => {
     backend = chosen;
     if (!chosen || disposed) return;
+    // The backend is chosen after the wasm module loaded, so the UI text engine that lays out title bars is ready now.
+    wiring.run((core) => {
+      const engine = core.chromeText();
+      if (engine) painter.setTextEngine(engine);
+    });
     if (parked) parkNow();
     else if (latest) applyLayout(latest);
   });

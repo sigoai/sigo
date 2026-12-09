@@ -1,31 +1,37 @@
-//! Wasm glue for native pane chrome (SIGO-529): the browser text rasterizer for title bar runs (the UI font stack, e.g. the system font, is
-//! only reachable through the browser) and the decoder for vector icon definitions passed from JS.
+//! Wasm glue for native pane chrome (SIGO-529): the browser fallback rasterizer for UI text clusters the bundled fonts cannot draw (CJK,
+//! color emoji), the page-wide UI text engine shared by layout measurement and drawing, and the decoder for vector icon definitions.
 
-use js_sys::{Array, Object, Reflect};
+use std::cell::RefCell;
+
+use js_sys::{Array, Float32Array, Object, Reflect};
 use swash::zeno::{Cap, Join};
 use wasm_bindgen::prelude::*;
 use web_sys::{OffscreenCanvas, OffscreenCanvasRenderingContext2d};
 
-use crate::chrome::{LinearGradient, Paint, Rgba, Sprite, TextRaster, VectorIcon, VectorLayer};
+use crate::atlas::Bitmap;
+use crate::chrome::{LinearGradient, Paint, Rgba, VectorIcon, VectorLayer};
+use crate::chrome_text::{UiPlatform, UiText};
 use crate::font::premultiply;
 
-/// Transparent margin around each text run so antialiasing and overhanging glyphs are kept whole.
-const TEXT_PAD: f64 = 2.0;
+/// Transparent margin around a fallback cluster so antialiasing and overhanging ink are kept whole.
+const PAD: f64 = 2.0;
 
 /// Unpack `0xRRGGBBAA`.
 pub fn rgba(value: u32) -> Rgba {
     value.to_be_bytes()
 }
 
-/// Draws title bar runs on an OffscreenCanvas 2D with the browser font stack and reads them back as premultiplied sprites.
-pub struct CanvasText {
+/// Draws fallback clusters on an OffscreenCanvas 2D in the UI font family (white, read back as coverage or premultiplied color), like the
+/// terminal's platform glyph rasterizer.
+pub struct CanvasUiPlatform {
     canvas: OffscreenCanvas,
     context: OffscreenCanvasRenderingContext2d,
+    family: String,
 }
 
-impl CanvasText {
-    pub fn new() -> Result<Self, JsValue> {
-        let canvas = OffscreenCanvas::new(256, 64)?;
+impl CanvasUiPlatform {
+    fn new() -> Result<Self, JsValue> {
+        let canvas = OffscreenCanvas::new(64, 64)?;
         let options = Object::new();
         Reflect::set(&options, &"willReadFrequently".into(), &JsValue::TRUE)?;
         let context = canvas
@@ -38,32 +44,51 @@ impl CanvasText {
             &"textRendering".into(),
             &"geometricPrecision".into(),
         )?;
-        Ok(Self { canvas, context })
+        Ok(Self {
+            canvas,
+            context,
+            family: "system-ui, sans-serif".into(),
+        })
+    }
+
+    fn font(&self, bold: bool, size: f32) {
+        let weight = if bold { 600 } else { 400 };
+        self.context
+            .set_font(&format!("{weight} {size}px {}", self.family));
     }
 }
 
-impl TextRaster for CanvasText {
-    fn rasterize(&mut self, text: &str, font: &str, color: Rgba) -> Option<Sprite> {
+/// Whether pixels drawn in white are colored (emoji): any opaque pixel whose color is noticeably non-white.
+pub(crate) fn is_colored(rgba: &[u8]) -> bool {
+    rgba.as_chunks::<4>().0.iter().any(|pixel| {
+        let [r, g, b, a] = *pixel;
+        a > 32 && (r.min(g).min(b) < 224)
+    })
+}
+
+impl UiPlatform for CanvasUiPlatform {
+    fn advance(&mut self, text: &str, bold: bool, size: f32) -> f32 {
+        self.font(bold, size);
+        self.context
+            .measure_text(text)
+            .map_or(0.0, |metrics| metrics.width() as f32)
+    }
+
+    fn rasterize(&mut self, text: &str, bold: bool, size: f32) -> Option<Bitmap> {
         let context = &self.context;
         let _ = context.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-        context.set_font(font);
+        self.font(bold, size);
         context.set_text_baseline("alphabetic");
         context.set_text_align("left");
         let metrics = context.measure_text(text).ok()?;
         let overhang = metrics.actual_bounding_box_left().max(0.0).ceil();
-        let ascent = metrics
-            .font_bounding_box_ascent()
-            .max(metrics.actual_bounding_box_ascent())
-            .ceil();
-        let descent = metrics
-            .font_bounding_box_descent()
-            .max(metrics.actual_bounding_box_descent())
-            .ceil();
+        let ascent = metrics.actual_bounding_box_ascent().max(0.0).ceil();
+        let descent = metrics.actual_bounding_box_descent().max(0.0).ceil();
         let width =
-            (metrics.width().max(metrics.actual_bounding_box_right()) + overhang + 2.0 * TEXT_PAD)
+            (metrics.width().max(metrics.actual_bounding_box_right()) + overhang + 2.0 * PAD)
                 .ceil();
-        let height = (ascent + descent + 2.0 * TEXT_PAD).ceil();
-        if !(width >= 1.0 && height >= 1.0) || width > 8192.0 || height > 1024.0 {
+        let height = (ascent + descent + 2.0 * PAD).ceil();
+        if !(width >= 1.0 && height >= 1.0) || width > 1024.0 || height > 1024.0 {
             return None;
         }
         let (w, h) = (width as u32, height as u32);
@@ -71,30 +96,93 @@ impl TextRaster for CanvasText {
             self.canvas.set_width(self.canvas.width().max(w));
             self.canvas.set_height(self.canvas.height().max(h));
             // Resizing resets the context state.
-            context.set_font(font);
+            self.font(bold, size);
             context.set_text_baseline("alphabetic");
             context.set_text_align("left");
         }
         context.clear_rect(0.0, 0.0, width, height);
-        let [r, g, b, a] = color;
-        context.set_fill_style_str(&format!("rgba({r}, {g}, {b}, {})", f64::from(a) / 255.0));
-        let pen_x = TEXT_PAD + overhang;
-        let pen_y = TEXT_PAD + ascent;
+        context.set_fill_style_str("#ffffff");
+        let pen_x = PAD + overhang;
+        let pen_y = PAD + ascent;
         context.fill_text(text, pen_x, pen_y).ok()?;
         let image = context.get_image_data(0.0, 0.0, width, height).ok()?;
-        let mut data = image.data().0;
-        if data.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0) {
+        let mut rgba = image.data().0;
+        let color = is_colored(&rgba);
+        let data = if color {
+            premultiply(&mut rgba);
+            rgba
+        } else {
+            rgba.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|pixel| pixel[3])
+                .collect()
+        };
+        if !color && data.iter().all(|alpha| *alpha == 0) {
             return None;
         }
-        premultiply(&mut data);
-        Some(Sprite {
+        Some(Bitmap {
             width: u16::try_from(w).ok()?,
             height: u16::try_from(h).ok()?,
-            left: -(pen_x as i32),
-            top: -(pen_y as i32),
+            left: -(pen_x as i16),
+            top: pen_y as i16,
+            color,
             data,
         })
     }
+}
+
+/// The page's UI text engine (main thread only): layout measurement and every surface's chrome text use the same fonts and fallback.
+pub struct UiTextEngine {
+    pub text: UiText,
+    pub platform: CanvasUiPlatform,
+}
+
+thread_local! {
+    static UI_TEXT: RefCell<Option<UiTextEngine>> = const { RefCell::new(None) };
+}
+
+/// Run `f` with the page's UI text engine (created on first use).
+pub fn with_ui_text<T>(f: impl FnOnce(&mut UiTextEngine) -> T) -> Result<T, JsValue> {
+    UI_TEXT.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(UiTextEngine {
+                text: UiText::new(),
+                platform: CanvasUiPlatform::new()?,
+            });
+        }
+        let engine = slot
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("UI text engine unavailable"))?;
+        Ok(f(engine))
+    })
+}
+
+/// Advance width (CSS pixels) of a title bar run at `size` CSS pixels, exactly as the renderer lays it out (SIGO-529).
+#[wasm_bindgen(js_name = chromeTextWidth)]
+pub fn chrome_text_width(text: &str, bold: bool, size: f32) -> Result<f32, JsError> {
+    with_ui_text(|engine| engine.text.measure(&mut engine.platform, text, bold, size))
+        .map_err(|error| JsError::new(&format!("{error:?}")))
+}
+
+/// UI font ascent and descent (CSS pixels, both positive) at `size` CSS pixels.
+#[wasm_bindgen(js_name = chromeTextMetrics)]
+pub fn chrome_text_metrics(size: f32) -> Result<Float32Array, JsError> {
+    let (ascent, descent) = with_ui_text(|engine| engine.text.metrics(size))
+        .map_err(|error| JsError::new(&format!("{error:?}")))?;
+    Ok(Float32Array::from(&[ascent, descent][..]))
+}
+
+/// CSS font-family list the platform fallback draws uncovered clusters (CJK, emoji) with: the UI font tokens.
+#[wasm_bindgen(js_name = setChromeFallbackFamily)]
+pub fn set_chrome_fallback_family(family: &str) -> Result<(), JsError> {
+    with_ui_text(|engine| {
+        // Fallback glyphs cached in the previous family are dropped when surfaces clear their chrome with the new tokens.
+        engine.platform.family.clear();
+        engine.platform.family.push_str(family);
+    })
+    .map_err(|error| JsError::new(&format!("{error:?}")))
 }
 
 fn get(value: &JsValue, key: &str) -> JsValue {

@@ -1,8 +1,9 @@
 // Client side of native pane chrome (SIGO-529): turns a layout's structured title bars, divider accent lines, and drag dims plus the injected
-// design tokens into device-pixel draws for the renderer module. Title bar layouts are cached per content and width, text widths per run, and
-// each vector icon is sent to the surface once; nothing here reads the DOM.
+// design tokens into device-pixel draws for the renderer module. Text is measured by the renderer's UI text engine (the same shaping that
+// draws it), title bar layouts are cached per content and width, text widths per run, and each vector icon is sent to the surface once;
+// nothing here reads the DOM.
 import {
-  chromeFont,
+  chromeBold,
   layoutPaneChrome,
   type ChromeColor,
   type ChromePaint,
@@ -81,56 +82,44 @@ function wireIcon(vector: ChromeVector): SurfaceIcon {
   };
 }
 
-/** Text measurement on a canvas with the page's fonts, cached per run. */
-function canvasMeasure(): ChromeTextMeasure & { reset(): void } {
-  let context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null | undefined;
+/** The renderer's UI text engine (wasm): measures title bar text exactly as the renderer draws it (CSS px). */
+export interface ChromeTextEngine {
+  width(text: string, bold: boolean, size: number): number;
+  /** UI font ascent and descent. */
+  metrics(size: number): { readonly ascent: number; readonly descent: number };
+  /** Font family list for clusters the bundled fonts lack (CJK, emoji). */
+  setFallbackFamily(family: string): void;
+}
+
+/** Engine measurement per text role, cached per run. */
+function engineMeasure(engine: ChromeTextEngine): ChromeTextMeasure {
   const widths = new Map<string, number>();
-  const metrics = new Map<string, { ascent: number; descent: number }>();
-  const get = () => {
-    if (context === undefined)
-      context =
-        typeof OffscreenCanvas === "undefined"
-          ? document.createElement("canvas").getContext("2d")
-          : new OffscreenCanvas(1, 1).getContext("2d");
-    return context;
-  };
+  const metrics = new Map<number, { ascent: number; descent: number }>();
   return {
     width(text, font) {
-      const key = `${font}\n${text}`;
+      const bold = chromeBold(font);
+      const key = `${font.size}\n${bold ? 1 : 0}\n${text}`;
       const known = widths.get(key);
       if (known !== undefined) return known;
-      const target = get();
-      if (!target) return 0;
-      target.font = font;
-      const width = target.measureText(text).width;
+      const width = engine.width(text, bold, font.size);
       if (widths.size > 4096) widths.clear();
       widths.set(key, width);
       return width;
     },
     metrics(font) {
-      const known = metrics.get(font);
+      const known = metrics.get(font.size);
       if (known) return known;
-      const target = get();
-      if (!target) return { ascent: 0, descent: 0 };
-      target.font = font;
-      const measured = target.measureText("Hg");
-      const value = {
-        ascent: measured.fontBoundingBoxAscent,
-        descent: measured.fontBoundingBoxDescent,
-      };
-      metrics.set(font, value);
+      const value = engine.metrics(font.size);
+      metrics.set(font.size, value);
       return value;
-    },
-    reset() {
-      widths.clear();
-      metrics.clear();
     },
   };
 }
 
 /** Per-surface painter: lays title bars out and converts everything to device-pixel draws. */
 export class ChromePainter {
-  readonly #measure = canvasMeasure();
+  #engine: ChromeTextEngine | undefined;
+  #measure: ChromeTextMeasure | undefined;
   readonly #layouts = new Map<string, readonly ChromePrimitive[]>();
   readonly #icons = new Map<string, number>();
   #tokens: ChromeTokens | undefined;
@@ -144,15 +133,30 @@ export class ChromePainter {
   setTokens(tokens: ChromeTokens | undefined): void {
     this.#tokens = tokens;
     this.#layouts.clear();
-    this.#measure.reset();
+    if (this.#engine) this.#measure = engineMeasure(this.#engine);
+    if (tokens) this.#engine?.setFallbackFamily(tokens.fontFamily);
     this.#stale = true;
   }
 
-  #layout(chrome: PaneChrome, tokens: ChromeTokens, width: number): readonly ChromePrimitive[] {
+  /** The renderer's UI text engine became available: title bars can be laid out from now on. */
+  setTextEngine(engine: ChromeTextEngine): void {
+    this.#engine = engine;
+    this.#measure = engineMeasure(engine);
+    if (this.#tokens) engine.setFallbackFamily(this.#tokens.fontFamily);
+    this.#layouts.clear();
+    this.#stale = true;
+  }
+
+  #layout(
+    chrome: PaneChrome,
+    tokens: ChromeTokens,
+    width: number,
+    measure: ChromeTextMeasure,
+  ): readonly ChromePrimitive[] {
     const key = JSON.stringify([chrome, width]);
     const known = this.#layouts.get(key);
     if (known) return known;
-    const primitives = layoutPaneChrome(chrome, tokens, width, this.#measure);
+    const primitives = layoutPaneChrome(chrome, tokens, width, measure);
     if (this.#layouts.size > 512) this.#layouts.clear();
     this.#layouts.set(key, primitives);
     return primitives;
@@ -173,6 +177,7 @@ export class ChromePainter {
     const tokens = this.#tokens;
     const clear = this.#stale;
     this.#stale = false;
+    const measure = this.#measure;
     if (!tokens) return { draws: [], icons: [], clear };
     const draws: SurfaceChromeDraw[] = [];
     const icons: SurfaceChromeFrame["icons"][number][] = [];
@@ -198,8 +203,11 @@ export class ChromePainter {
         strokeWidth: strokeWidth * dpr,
       });
     };
-    for (const { rect: card, chrome } of layout.titleBars ?? []) {
-      for (const primitive of this.#layout(chrome, tokens, card.width)) {
+    // Title bars wait for the text engine (it loads with the renderer module, before any surface draws).
+    const titleBars = measure ? (layout.titleBars ?? []) : [];
+    for (const { rect: card, chrome } of titleBars) {
+      if (!measure) break;
+      for (const primitive of this.#layout(chrome, tokens, card.width, measure)) {
         const x = card.x + primitive.x;
         if (primitive.kind === "rect") {
           rect(
@@ -213,7 +221,8 @@ export class ChromePainter {
           draws.push({
             kind: "text",
             text: primitive.text,
-            font: chromeFont(tokens, primitive.font, dpr),
+            size: primitive.font.size * dpr,
+            bold: chromeBold(primitive.font),
             color: packColor(primitive.color),
             x: x * dpr,
             baseline: (card.y + primitive.baseline) * dpr,

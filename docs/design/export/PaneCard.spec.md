@@ -52,9 +52,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell, head=true | desktop | partial | 4 |
+| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell, head=true | desktop | partial | 6 |
 | view=chat, chatAvailable=true, requestMode=options / terminal | desktop | implemented | 0 |
-| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell | web | partial | 4 |
+| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell | web | partial | 6 |
 | view=chat, chatAvailable=true, requestMode=options / terminal | web | implemented | 0 |
 | status=attention / active / idle / exited, focused=true / false, view=summary | desktop | not-started | 0 |
 | status=attention / active / idle / exited, focused=true / false, view=summary | web | not-started | 0 |

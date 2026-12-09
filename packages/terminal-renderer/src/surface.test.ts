@@ -562,6 +562,37 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
     expect(near(rgbAt(shot, 300, 126, container), 0xffffff)).toBe(true);
   });
 
+  test("draws title text in bundled Inter through the glyph atlas, with CJK from the platform fallback (SIGO-529)", async (context) => {
+    if (skip) return context.skip(skip);
+    const { surface, container, a } = await mountSurface(backend);
+    surface.setChromeTokens(CHROME_TOKENS);
+    const card = { x: 20, y: 20, width: 360, height: 140 };
+    const seq = surface.layout({
+      width: 600,
+      height: 300,
+      panes: [
+        {
+          renderer: a.renderer,
+          clip: { x: 20, y: 52, width: 360, height: 108 },
+          origin: { x: 8, y: 8 },
+        },
+      ],
+      titleBars: [{ rect: card, chrome: { ...TITLE_BAR, title: "构建中 Build" } }],
+    });
+    await surface.whenPresented(seq);
+    await expect
+      .poll(async () => near(rgbAt(await shoot(container), 300, 26, container), 0x2a3b4c))
+      .toBe(true);
+    const shot = await shoot(container);
+    // Three CJK clusters (platform fallback) right after the mark, then the Latin word in Inter.
+    expect(ink(shot, { x: 58, y: 26, width: 36, height: 14 }, container, 0x2a3b4c)).toBeGreaterThan(
+      30,
+    );
+    expect(
+      ink(shot, { x: 100, y: 26, width: 40, height: 14 }, container, 0x2a3b4c),
+    ).toBeGreaterThan(20);
+  });
+
   test("masks rounded pane corners to transparent with smooth anti-aliasing and restores square corners when cleared", async (context) => {
     if (skip) return context.skip(skip);
     const { surface, container, a } = await mountSurface(backend);

@@ -3,12 +3,12 @@
 //!
 //! The page lays a title bar out into three primitives (device pixels) and hands them to the surface each frame:
 //! - rounded rects (per-corner radii, fill, inside stroke) drawn analytically by the chrome shader,
-//! - text runs rasterized once by the platform (browser canvas on wasm) and cached as premultiplied RGBA sprites,
+//! - text runs shaped and rasterized glyph by glyph into a glyph atlas and drawn by the glyph pipeline ([`crate::chrome_text`]),
 //! - vector icons (SVG path data with solid, `currentColor`, or linear-gradient paint, strokes, blur, and clip paths) rasterized here with
 //!   `zeno` (the path rasterizer behind `swash`) and cached as sprites.
 //!
-//! Sprites are packed into one RGBA page with the glyph atlas shelf packer ([`crate::atlas`]); a full page is evicted and the frame's sprites
-//! are rebuilt, like the glyph atlas. Everything here is CPU-only and native-testable; [`crate::gpu_chrome`] uploads and draws it.
+//! Icon sprites are packed into one RGBA page with the glyph atlas shelf packer ([`crate::atlas`]); a full page is evicted and the frame's
+//! sprites are rebuilt, like the glyph atlas. Everything here is CPU-only and native-testable; [`crate::gpu_chrome`] uploads and draws it.
 
 use rustc_hash::FxHashMap as HashMap;
 use swash::zeno::{self, Cap, Fill, Join, Mask, Stroke, Transform};
@@ -67,12 +67,6 @@ pub struct Sprite {
     pub left: i32,
     pub top: i32,
     pub data: Vec<u8>,
-}
-
-/// Platform text rasterizer for title bar runs (browser canvas on wasm): draws `text` in a CSS `font` (device pixels) and `color` with its
-/// baseline origin at `(0, 0)`; the sprite offset places it. `None` when nothing is drawn.
-pub trait TextRaster {
-    fn rasterize(&mut self, text: &str, font: &str, color: Rgba) -> Option<Sprite>;
 }
 
 /// Premultiply a straight-alpha color into normalized floats.
@@ -349,16 +343,7 @@ pub fn rasterize_icon(icon: &VectorIcon, size: u32, tint: Rgba) -> Option<Sprite
 /// Identifies a cached chrome sprite.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SpriteKey {
-    Text {
-        text: String,
-        font: String,
-        color: Rgba,
-    },
-    Icon {
-        icon: u32,
-        size: u32,
-        tint: Rgba,
-    },
+    Icon { icon: u32, size: u32, tint: Rgba },
 }
 
 /// A sprite in the chrome page.
@@ -457,9 +442,13 @@ pub enum ChromeOp {
         stroke: Rgba,
         stroke_width: f32,
     },
+    /// A UI text run: laid out by [`crate::chrome_text::UiText`] and drawn by the glyph pipeline, not as a sprite.
     Text {
         text: String,
-        font: String,
+        /// Font size in device pixels.
+        size: f32,
+        /// CSS weight 600 and above.
+        bold: bool,
         color: Rgba,
         /// Pen position: left edge and baseline.
         x: f32,
@@ -521,18 +510,20 @@ fn sprite_instance(placed: Placed, x: f32, y: f32, clip: [f32; 4]) -> ChromeInst
     }
 }
 
+/// Instances of the frame's ops, each with the index of the op it came from (text ops have none).
+pub type OwnedInstances = Vec<(usize, ChromeInstance)>;
+
 /// Resolve ops into instances; on a full page either fail (`partial == false`) or return what was resolved so far.
 fn instances_once(
     ops: &[ChromeOp],
     atlas: &mut SpriteAtlas,
     icons: &HashMap<u32, VectorIcon>,
-    text: &mut dyn TextRaster,
     partial: bool,
-) -> Result<Vec<ChromeInstance>, AtlasFull> {
+) -> Result<OwnedInstances, AtlasFull> {
     let mut instances = Vec::with_capacity(ops.len());
-    for op in ops {
-        match resolve(op, atlas, icons, text) {
-            Ok(Some(instance)) => instances.push(instance),
+    for (index, op) in ops.iter().enumerate() {
+        match resolve(op, atlas, icons) {
+            Ok(Some(instance)) => instances.push((index, instance)),
             Ok(None) => {}
             Err(full) if !partial => return Err(full),
             Err(_) => break,
@@ -545,7 +536,6 @@ fn resolve(
     op: &ChromeOp,
     atlas: &mut SpriteAtlas,
     icons: &HashMap<u32, VectorIcon>,
-    text: &mut dyn TextRaster,
 ) -> Result<Option<ChromeInstance>, AtlasFull> {
     match op {
         ChromeOp::Rect {
@@ -571,32 +561,7 @@ fn resolve(
                 params: [*stroke_width, 1.0, 0.0, 0.0],
             }))
         }
-        ChromeOp::Text {
-            text: run,
-            font,
-            color,
-            x,
-            baseline,
-            clip,
-        } => {
-            if run.is_empty() || clip[1] <= clip[0] {
-                return Ok(None);
-            }
-            let key = SpriteKey::Text {
-                text: run.clone(),
-                font: font.clone(),
-                color: *color,
-            };
-            let placed = atlas.sprite(&key, || text.rasterize(run, font, *color))?;
-            Ok(placed.map(|placed| {
-                sprite_instance(
-                    placed,
-                    *x,
-                    *baseline,
-                    [clip[0], NO_CLIP[1], clip[1], NO_CLIP[3]],
-                )
-            }))
-        }
+        ChromeOp::Text { .. } => Ok(None),
         ChromeOp::Icon {
             icon,
             x,
@@ -620,18 +585,18 @@ fn resolve(
 
 /// Resolve the frame's ops into instances, rasterizing and packing sprites on first use. A full page is grown (or evicted at the cap) and
 /// the frame rebuilt; when even an empty page at the cap cannot hold the frame, the ops that do not fit are dropped.
+/// Text ops resolve to nothing here (see [`crate::chrome_text`]).
 pub fn build_instances(
     ops: &[ChromeOp],
     atlas: &mut SpriteAtlas,
     icons: &HashMap<u32, VectorIcon>,
-    text: &mut dyn TextRaster,
-) -> Vec<ChromeInstance> {
+) -> OwnedInstances {
     for _ in 0..4 {
-        if let Ok(instances) = instances_once(ops, atlas, icons, text, false) {
+        if let Ok(instances) = instances_once(ops, atlas, icons, false) {
             return instances;
         }
     }
-    instances_once(ops, atlas, icons, text, true).unwrap_or_default()
+    instances_once(ops, atlas, icons, true).unwrap_or_default()
 }
 
 #[cfg(test)]
