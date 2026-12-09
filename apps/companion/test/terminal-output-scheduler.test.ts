@@ -275,7 +275,7 @@ describe("TerminalOutputScheduler hidden mounts", () => {
       h.scheduler.registerMount(2, "foreground");
       h.scheduler.setHidden(1, true);
       for (let tick = 0; tick < 4; tick += 1) {
-        h.scheduler.push(1, spinner(tick), controller.signal);
+        void h.scheduler.push(1, spinner(tick), controller.signal);
         await vi.advanceTimersByTimeAsync(100);
       }
       expect(h.outputBytes(1)).toBe(0);
@@ -299,8 +299,8 @@ describe("TerminalOutputScheduler hidden mounts", () => {
       h.scheduler.registerMount(1, "agent");
       h.scheduler.registerMount(2, "foreground");
       h.scheduler.setHidden(1, true);
-      h.scheduler.push(1, spinner(0), controller.signal);
-      h.scheduler.push(2, Uint8Array.of(0x78), controller.signal);
+      void h.scheduler.push(1, spinner(0), controller.signal);
+      void h.scheduler.push(2, Uint8Array.of(0x78), controller.signal);
       await vi.advanceTimersByTimeAsync(5);
       expect(h.outputHex(2)).toBe("78");
       expect(h.outputBytes(1)).toBe(0);
@@ -317,14 +317,14 @@ describe("TerminalOutputScheduler hidden mounts", () => {
       const controller = new AbortController();
       h.scheduler.registerMount(1, "agent");
       h.scheduler.setHidden(1, true);
-      h.scheduler.push(1, spinner(0), controller.signal);
-      h.scheduler.push(1, spinner(1), controller.signal);
+      void h.scheduler.push(1, spinner(0), controller.signal);
+      void h.scheduler.push(1, spinner(1), controller.signal);
       await vi.advanceTimersByTimeAsync(10);
       expect(h.outputBytes(1)).toBe(0);
       h.scheduler.setHidden(1, false);
       expect(h.outputBytes(1)).toBe(12);
       // Shown again: later output flushes on the normal micro-batch window.
-      h.scheduler.push(1, spinner(2), controller.signal);
+      void h.scheduler.push(1, spinner(2), controller.signal);
       await vi.advanceTimersByTimeAsync(5);
       expect(h.outputBytes(1)).toBe(18);
       h.scheduler.dispose();
@@ -340,7 +340,7 @@ describe("TerminalOutputScheduler hidden mounts", () => {
       const controller = new AbortController();
       h.scheduler.registerMount(1, "agent");
       h.scheduler.setHidden(1, true);
-      h.scheduler.push(1, new Uint8Array(CHUNK).fill(0x41), controller.signal);
+      void h.scheduler.push(1, new Uint8Array(CHUNK).fill(0x41), controller.signal);
       await vi.advanceTimersByTimeAsync(5);
       expect(h.outputBytes(1)).toBe(CHUNK);
       h.scheduler.dispose();
@@ -359,11 +359,11 @@ describe("TerminalOutputScheduler hidden mounts after a size change", () => {
       h.scheduler.registerMount(1, "agent");
       h.scheduler.setHidden(1, true);
       h.scheduler.settle(1);
-      h.scheduler.push(1, Uint8Array.of(0x61), controller.signal);
+      void h.scheduler.push(1, Uint8Array.of(0x61), controller.signal);
       await vi.advanceTimersByTimeAsync(5);
       expect(h.outputHex(1)).toBe("61");
       await vi.advanceTimersByTimeAsync(HIDDEN_SETTLE_MS);
-      h.scheduler.push(1, Uint8Array.of(0x62), controller.signal);
+      void h.scheduler.push(1, Uint8Array.of(0x62), controller.signal);
       await vi.advanceTimersByTimeAsync(5);
       expect(h.outputHex(1)).toBe("61");
       await vi.advanceTimersByTimeAsync(HIDDEN_FLUSH_MS);
