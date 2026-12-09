@@ -138,6 +138,33 @@ describe("StatusBadge", () => {
       await act(async () => renderer.unmount());
     });
 
+    it("does not replay when a keyed dot remounts with an unchanged In progress status", async () => {
+      const pingKey = "remount-terminal";
+      const first = render(<StatusDot status="active" pingKey={pingKey} />);
+      expect(motion.repeats).toEqual([3]);
+      await act(async () => first.unmount());
+
+      // The row remounts (list recycling, screen revisit): same terminal, still In progress.
+      const again = render(<StatusDot status="active" pingKey={pingKey} />);
+      expect(motion.repeats).toEqual([3]);
+      expect(byTestID(again.container, "status-dot-active").props.className).toContain(
+        "bg-status-active",
+      );
+      await act(async () => again.unmount());
+    });
+
+    it("plays for a keyed dot whose terminal re-entered In progress while unmounted", async () => {
+      const pingKey = "hidden-transition-terminal";
+      const first = render(<StatusDot status="active" pingKey={pingKey} />);
+      await act(async () => first.unmount());
+      const other = render(<StatusDot status="attention" pingKey={pingKey} />);
+      await act(async () => other.unmount());
+
+      const again = render(<StatusDot status="active" pingKey={pingKey} />);
+      expect(motion.repeats).toEqual([3, 3]);
+      await act(async () => again.unmount());
+    });
+
     it("skips the ripple under Reduce Motion", async () => {
       motion.reduceMotion = true;
       const renderer = render(<StatusDot status="active" />);

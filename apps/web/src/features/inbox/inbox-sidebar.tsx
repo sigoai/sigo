@@ -153,6 +153,7 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
         </span>
         <StatusDot
           status={entry.group}
+          pingKey={entryKey(entry)}
           className="ml-0.5 transition-opacity group-focus-within:opacity-0 group-hover:opacity-0"
         />
       </Link>
@@ -193,7 +194,7 @@ function HelperRow({
         {entry.title}
       </UnreadTitle>
       <span className="flex-none text-caption text-fg-subtle">{elapsed(entry.since, now)}</span>
-      <StatusDot status={entry.group} className="ml-0.5" />
+      <StatusDot status={entry.group} pingKey={entryKey(entry)} className="ml-0.5" />
     </Link>
   );
 }

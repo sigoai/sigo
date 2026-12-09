@@ -37,6 +37,8 @@ const PaneCardChromeContext = createContext<
 interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   /** Status icon; `attention` adds a `status-attention-ring`, `exited` swaps to a red cross and `fg-muted` title. */
   status: PaneCardStatus;
+  /** Identity of the terminal shown (see `StatusDot` `pingKey`): its In progress ping does not replay when the card remounts with an unchanged status. */
+  pingKey?: string | undefined;
   /** Focused card: `surface-card`; unfocused: `surface-card-dim`. Both use `elevation-rest` (no lift on focus) and keep full content opacity. */
   focused: boolean;
   title: string;
@@ -88,6 +90,7 @@ interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
  */
 function PaneCard({
   status,
+  pingKey,
   focused,
   title,
   agent,
@@ -188,7 +191,7 @@ function PaneCard({
               </span>
             )}
           </button>
-          <PaneStatusIcon status={status} offline={offline} />
+          <PaneStatusIcon status={status} offline={offline} pingKey={pingKey} />
         </span>
         {(showViewSwitch || actions || menu) && (
           <div className="flex min-w-0 flex-none items-center gap-1.5">
@@ -266,7 +269,15 @@ function PaneCard({
   );
 }
 
-function PaneStatusIcon({ status, offline }: { status: PaneCardStatus; offline: boolean }) {
+function PaneStatusIcon({
+  status,
+  offline,
+  pingKey,
+}: {
+  status: PaneCardStatus;
+  offline: boolean;
+  pingKey: string | undefined;
+}) {
   if (status === "exited")
     return (
       <CircleX
@@ -285,7 +296,7 @@ function PaneStatusIcon({ status, offline }: { status: PaneCardStatus; offline: 
         className="size-2 flex-none rounded-capsule border border-fg-subtle"
       />
     );
-  return <StatusDot status={status} />;
+  return <StatusDot status={status} pingKey={pingKey} />;
 }
 
 export { AgentMark, PaneCard, PaneCardChromeContext };

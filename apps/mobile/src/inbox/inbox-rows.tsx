@@ -200,7 +200,7 @@ function EntryRow({
             {entry.title}
           </UnreadTitle>
         }
-        status={<StatusDot status={entry.group} />}
+        status={<StatusDot status={entry.group} pingKey={pingKey(entry.reference)} />}
         time={time}
         request={ask}
         tag={
@@ -276,7 +276,7 @@ function HelperRow({ entry, context }: { entry: InboxEntry; context: RowContext 
       onPress={() => context.onOpen(entry)}
       style={[styles.helper, { marginLeft: insets.nested, borderLeftColor: colors.line }]}
     >
-      <StatusDot status={entry.group} size="sm" />
+      <StatusDot status={entry.group} size="sm" pingKey={pingKey(entry.reference)} />
       <UnreadTitle unread={unread} numberOfLines={1} className="min-w-0 flex-1 text-body">
         {entry.title}
       </UnreadTitle>
@@ -288,6 +288,11 @@ function HelperRow({ entry, context }: { entry: InboxEntry; context: RowContext 
 }
 
 /** List key for an entry: resets inline reply and notices whenever the turn or blocked request changes. */
+/** Terminal identity for the In progress ping memory: rows remounting with an unchanged status do not replay it. */
+function pingKey({ environmentId, coreId, address }: TerminalReference): string {
+  return JSON.stringify([environmentId, coreId, address]);
+}
+
 function entryKey(entry: InboxEntry): string {
   return `${JSON.stringify(entry.reference)}:${entry.turn}:${entry.request?.blockedAt ?? ""}`;
 }

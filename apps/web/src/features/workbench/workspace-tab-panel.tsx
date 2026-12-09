@@ -27,6 +27,7 @@ import {
   readFilesRailDropPayload,
 } from "../files/files-drag.ts";
 import { sendTextToTerminalTarget } from "../files/files-send-to-terminal.ts";
+import { inboxTerminalKey } from "../inbox/inbox-visible-order.ts";
 import { tabKey, type CanvasStage } from "./canvas-stage.ts";
 import { useCoreLink } from "./core-link.ts";
 import {
@@ -524,6 +525,7 @@ const WorkspacePane = memo(function WorkspacePane({
           data-send-target={sendTargetHighlighted || undefined}
           focused={focused}
           status={exited ? "exited" : (reported?.group ?? "idle")}
+          pingKey={address ? inboxTerminalKey(reference) : undefined}
           title={title}
           agent={agent}
           meta={

@@ -70,4 +70,36 @@ describe("StatusBadge", () => {
     expect(replayed).not.toBeNull();
     expect(replayed).not.toBe(first);
   });
+
+  test("a keyed dot remounting with an unchanged In progress status does not replay the ping", () => {
+    const pingKey = "remount-terminal";
+    const first = render(<StatusDot status="active" pingKey={pingKey} />);
+    expect(first.container.querySelector('[data-slot="status-ping"]')).not.toBeNull();
+    first.unmount();
+
+    // A Tab revisit remounts the card: same terminal, still In progress.
+    const again = render(<StatusDot status="active" pingKey={pingKey} />);
+    expect(again.container.querySelector('[data-slot="status-dot"]')).not.toBeNull();
+    expect(again.container.querySelector('[data-slot="status-ping"]')).toBeNull();
+    again.unmount();
+  });
+
+  test("a keyed dot pings when its terminal entered In progress while it was unmounted", () => {
+    const pingKey = "hidden-transition-terminal";
+    render(<StatusDot status="active" pingKey={pingKey} />).unmount();
+    // Another surface (Inbox row) showed the terminal leave In progress meanwhile.
+    render(<StatusDot status="attention" pingKey={pingKey} />).unmount();
+
+    const { container } = render(<StatusDot status="active" pingKey={pingKey} />);
+    expect(container.querySelector('[data-slot="status-ping"]')).not.toBeNull();
+  });
+
+  test("a keyed dot still replays when its terminal re-enters In progress while mounted", () => {
+    const pingKey = "mounted-transition-terminal";
+    const { container, rerender } = render(<StatusDot status="active" pingKey={pingKey} />);
+    expect(container.querySelector('[data-slot="status-ping"]')).not.toBeNull();
+    rerender(<StatusDot status="attention" pingKey={pingKey} />);
+    rerender(<StatusDot status="active" pingKey={pingKey} />);
+    expect(container.querySelector('[data-slot="status-ping"]')).not.toBeNull();
+  });
 });
