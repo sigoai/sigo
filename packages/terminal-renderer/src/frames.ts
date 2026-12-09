@@ -584,7 +584,16 @@ export function markDirty(pane: Pane): void {
   if (pane.placed) schedule(false);
 }
 
-function runTick() {
+/**
+ * The tick asks for its animation frame this long before it is due, so it draws on the first vsync near the due time (about half a
+ * 60 Hz frame early, so on average it lands on time). Drawing streaming output at the start of a frame keeps it off the frame an interactive echo
+ * presents on (SIGO-528): a tick on a bare timer could submit mid-frame right before an echo and push the echo a vsync later.
+ */
+export const TICK_FRAME_LEAD_MS = 8;
+
+function runTick(owner: NonNullable<typeof tick>) {
+  // A frame requested by a tick that was since replaced or already drawn.
+  if (tick !== owner) return;
   tick = undefined;
   drawAll(true);
 }
@@ -594,7 +603,14 @@ function scheduleTick(delay: number) {
   const due = Math.max(performance.now(), lastTick + delay);
   if (tick && tick.due <= due) return;
   if (tick) clearTimeout(tick.timer);
-  tick = { timer: setTimeout(runTick, due - performance.now()), due };
+  const next: NonNullable<typeof tick> = {
+    timer: setTimeout(
+      () => nextFrame(() => runTick(next)),
+      Math.max(0, due - TICK_FRAME_LEAD_MS - performance.now()),
+    ),
+    due,
+  };
+  tick = next;
 }
 
 /**
