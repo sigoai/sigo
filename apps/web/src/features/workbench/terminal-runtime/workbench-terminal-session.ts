@@ -80,7 +80,8 @@ export interface ShellAdoption {
   release(): void;
 }
 
-const INITIAL: TerminalSessionView = {
+/** Session view before the first connection report (also the stand-in while a runtime-owned pane waits for its session). */
+export const INITIAL_SESSION_VIEW: TerminalSessionView = {
   status: "connecting",
   grid: undefined,
   error: "",
@@ -88,9 +89,11 @@ const INITIAL: TerminalSessionView = {
   recoveryGated: false,
 };
 
-type Update<T> = T | ((previous: T) => T);
+/** A value or an updater of the previous value (the shape of React `SetStateAction`, kept React-free). */
+export type Update<T> = T | ((previous: T) => T);
 
-function resolve<T>(update: Update<T>, current: T): T {
+/** Apply an `Update` to the current value. */
+export function resolveUpdate<T>(update: Update<T>, current: T): T {
   return typeof update === "function" ? (update as (previous: T) => T)(current) : update;
 }
 
@@ -116,7 +119,7 @@ export class WorkbenchTerminalSession implements RuntimeSession {
     this.#stores = stores;
     this.host = document.createElement("div");
     this.host.className = "terminal-canvas-host";
-    this.state = createStore<TerminalSessionView>(() => INITIAL);
+    this.state = createStore<TerminalSessionView>(() => INITIAL_SESSION_VIEW);
     // The terminal moved from Peek into the layout: release the Peek's observer before this mount opens.
     const { reference } = spec;
     stores.attachments.peekObservers.get(
@@ -241,8 +244,8 @@ export class WorkbenchTerminalSession implements RuntimeSession {
       setAttempt: () => queueMicrotask(() => this.restart()),
       setStatus: (status) => set({ status }),
       setGrid: (grid) => set({ grid }),
-      setError: (update) => set({ error: resolve(update, this.state.getState().error) }),
-      setNotice: (update) => set({ notice: resolve(update, this.state.getState().notice) }),
+      setError: (update) => set({ error: resolveUpdate(update, this.state.getState().error) }),
+      setNotice: (update) => set({ notice: resolveUpdate(update, this.state.getState().notice) }),
       setRecoveryGated: (recoveryGated) => set({ recoveryGated }),
       reportViewers: (viewers) => this.#shell?.reportViewers(viewers),
       onFrame: (at) => this.#shell?.onFrame(at),
