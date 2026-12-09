@@ -268,3 +268,264 @@ describe("Space API: create, list, get", () => {
     assert.equal(unknown.status, 404);
   });
 });
+
+describe("Space API: update", () => {
+  let service: TestService | undefined;
+  afterEach(async () => {
+    await service?.dispose();
+    service = undefined;
+  });
+
+  async function start(bindings?: Record<string, string>) {
+    service = await startService(bindings ? { bindings } : {});
+    return service;
+  }
+
+  function update(svc: TestService, account: TestAccount, id: unknown, body: unknown) {
+    return svc.fetch(`/v1/spaces/${String(id)}`, {
+      method: "PUT",
+      headers: headers(account.sessionToken),
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function get(svc: TestService, account: TestAccount, id: unknown) {
+    return json(
+      await svc.fetch(`/v1/spaces/${String(id)}`, { headers: headers(account.sessionToken) }),
+    );
+  }
+
+  async function addMember(svc: TestService, spaceId: unknown, account: TestAccount) {
+    await (
+      await svc.d1()
+    )
+      .prepare(
+        "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+      )
+      .bind(spaceId, account.accountId, Date.now())
+      .run();
+  }
+
+  test("the Owner changes name, key, and color with the expected version", async () => {
+    const svc = await start();
+    const owner = await createTestAccount(await svc.d1());
+    const created = await json(
+      await createSpace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+    );
+
+    const response = await update(svc, owner, created.id, {
+      name: "  Billing  ",
+      key: "BIL",
+      color: "tile-3",
+      version: 1,
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), WEB);
+    const updated = await json(response);
+    assert.deepEqual(
+      { ...updated, updatedAt: undefined },
+      {
+        ...created,
+        name: "Billing",
+        key: "BIL",
+        color: "tile-3",
+        version: 2,
+        updatedAt: undefined,
+      },
+    );
+    assert.ok(Number(updated.updatedAt) >= Number(created.updatedAt));
+    assert.deepEqual(await get(svc, owner, created.id), updated);
+  });
+
+  test("Members get OWNER_ONLY; non-members and deleted Spaces get NOT_FOUND", async () => {
+    const svc = await start();
+    const d1 = await svc.d1();
+    const owner = await createTestAccount(d1, { email: "owner@example.com" });
+    const member = await createTestAccount(d1, { email: "member@example.com" });
+    const stranger = await createTestAccount(d1, { email: "stranger@example.com" });
+    const space = await json(
+      await createSpace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+    );
+    const gone = await json(
+      await createSpace(svc, owner, { name: "Gone", key: "GON", color: "tile-1" }),
+    );
+    await addMember(svc, space.id, member);
+    await d1
+      .prepare("UPDATE spaces SET deleted_at = ? WHERE id = ?")
+      .bind(Date.now(), gone.id)
+      .run();
+    const body = { name: "Hijacked", key: "PAY", color: "tile-2", version: 1 };
+
+    const asMember = await update(svc, member, space.id, body);
+    assert.equal(asMember.status, 403);
+    assert.equal(await errorCode(asMember), "OWNER_ONLY");
+    for (const [account, id] of [
+      [stranger, space.id],
+      [owner, gone.id],
+      [owner, "01930000-0000-7000-8000-000000000000"],
+    ] as const) {
+      const response = await update(svc, account, id, body);
+      assert.equal(response.status, 404);
+      assert.equal(await errorCode(response), "NOT_FOUND");
+    }
+    assert.equal((await get(svc, owner, space.id)).name, "Payments");
+  });
+  test("a stale version gets VERSION_CONFLICT with the latest Space and changes nothing", async () => {
+    const svc = await start();
+    const owner = await createTestAccount(await svc.d1());
+    const created = await json(
+      await createSpace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+    );
+    const first = await json(
+      await update(svc, owner, created.id, {
+        name: "Billing",
+        key: "PAY",
+        color: "tile-1",
+        version: 1,
+      }),
+    );
+    assert.equal(first.version, 2);
+
+    const stale = await update(svc, owner, created.id, {
+      name: "Overwrite",
+      key: "OVR",
+      color: "tile-4",
+      version: 1,
+    });
+    assert.equal(stale.status, 409);
+    const body = await json(stale);
+    assert.equal(body.code, "VERSION_CONFLICT");
+    assert.deepEqual(body.data, first);
+    assert.deepEqual(await get(svc, owner, created.id), first);
+    // The stale write retired no key: OVR is still free and PAY is still current.
+    const fresh = await createSpace(svc, owner, { name: "Other", key: "OVR", color: "tile-1" });
+    assert.equal(fresh.status, 201);
+  });
+
+  test("a changed key stays reserved as an alias until the Space takes it back", async () => {
+    const svc = await start();
+    const d1 = await svc.d1();
+    const owner = await createTestAccount(d1, { email: "owner@example.com" });
+    const other = await createTestAccount(d1, { email: "other@example.com" });
+    const space = await json(
+      await createSpace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+    );
+    const renamed = await json(
+      await update(svc, owner, space.id, {
+        name: "Payments",
+        key: "PMT",
+        color: "tile-1",
+        version: 1,
+      }),
+    );
+    assert.equal(renamed.key, "PMT");
+
+    const reuse = await createSpace(svc, owner, { name: "New", key: "PAY", color: "tile-1" });
+    assert.equal(reuse.status, 409);
+    assert.equal(await errorCode(reuse), "SPACE_KEY_TAKEN");
+    // Another Owner's key space is separate.
+    assert.equal(
+      (await createSpace(svc, other, { name: "Theirs", key: "PAY", color: "tile-1" })).status,
+      201,
+    );
+
+    const back = await update(svc, owner, space.id, {
+      name: "Payments",
+      key: "PAY",
+      color: "tile-1",
+      version: 2,
+    });
+    assert.equal(back.status, 200);
+    assert.equal((await json(back)).key, "PAY");
+    const aliases = await d1
+      .prepare("SELECT key FROM space_key_aliases WHERE space_id = ? ORDER BY key")
+      .bind(space.id)
+      .all<{ key: string }>();
+    assert.deepEqual(
+      aliases.results.map(({ key }) => key),
+      ["PMT"],
+    );
+  });
+
+  test("a key used by another of the Owner's Spaces, deleted Spaces, or their former keys is taken", async () => {
+    const svc = await start();
+    const d1 = await svc.d1();
+    const owner = await createTestAccount(d1);
+    const space = await json(
+      await createSpace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+    );
+    const live = await json(
+      await createSpace(svc, owner, { name: "Platform", key: "PLT", color: "tile-2" }),
+    );
+    const gone = await json(
+      await createSpace(svc, owner, { name: "Gone", key: "GON", color: "tile-3" }),
+    );
+    await d1
+      .prepare("UPDATE spaces SET deleted_at = ? WHERE id = ?")
+      .bind(Date.now(), gone.id)
+      .run();
+    await d1
+      .prepare(
+        "INSERT INTO space_key_aliases (space_id, owner_account_id, key, retired_at) VALUES (?, ?, 'FMR', ?)",
+      )
+      .bind(live.id, owner.accountId, Date.now())
+      .run();
+
+    for (const key of ["PLT", "GON", "FMR"]) {
+      const response = await update(svc, owner, space.id, {
+        name: "Payments",
+        key,
+        color: "tile-1",
+        version: 1,
+      });
+      assert.equal(response.status, 409, key);
+      assert.equal(await errorCode(response), "SPACE_KEY_TAKEN", key);
+    }
+    const unchanged = await get(svc, owner, space.id);
+    assert.equal(unchanged.key, "PAY");
+    assert.equal(unchanged.version, 1);
+  });
+
+  test("invalid input is rejected and a denying entitlement refuses with ENTITLEMENT_REQUIRED", async () => {
+    const svc = await start();
+    const owner = await createTestAccount(await svc.d1());
+    const space = await json(
+      await createSpace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+    );
+    const valid = { name: "Payments", key: "PAY", color: "tile-1", version: 1 };
+    for (const body of [
+      { ...valid, name: " " },
+      { ...valid, key: "pay" },
+      { ...valid, color: "tile-9" },
+      { ...valid, version: 0 },
+      { name: "Payments", key: "PAY", color: "tile-1" },
+    ]) {
+      const response = await update(svc, owner, space.id, body);
+      assert.equal(response.status, 400, JSON.stringify(body));
+    }
+
+    const denied = await startService({ bindings: { SIGO_SPACE_ENTITLEMENT: "deny" } });
+    try {
+      const d1 = await denied.d1();
+      const deniedOwner = await createTestAccount(d1);
+      const now = Date.now();
+      await d1.batch([
+        d1
+          .prepare(
+            "INSERT INTO spaces (id, owner_account_id, name, key, color, version, created_at, updated_at) VALUES ('seeded', ?, 'Seeded', 'SEE', 'tile-1', 1, ?, ?)",
+          )
+          .bind(deniedOwner.accountId, now, now),
+        d1
+          .prepare(
+            "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES ('seeded', ?, 'owner', ?)",
+          )
+          .bind(deniedOwner.accountId, now),
+      ]);
+      const response = await update(denied, deniedOwner, "seeded", { ...valid, key: "SEE" });
+      assert.equal(response.status, 402);
+      assert.equal(await errorCode(response), "ENTITLEMENT_REQUIRED");
+    } finally {
+      await denied.dispose();
+    }
+  });
+});

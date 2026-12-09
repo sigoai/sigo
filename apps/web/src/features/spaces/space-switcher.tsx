@@ -15,7 +15,7 @@ import {
 } from "../../ui/index.ts";
 
 // Space switcher on the Space top bar (board DeskSpaceBar, decisions 0069 / 0076 / 0087): the open Space's tile and name,
-// and a menu of every Space with its key, then `New Space…` and `Space settings`.
+// and a menu of every Space with its key, then `New Space…` and `Space settings` (for the open Space).
 // `All Spaces` and `Recently deleted` arrive with the tickets that build them.
 
 const TONE = { "tile-1": 1, "tile-2": 2, "tile-3": 3, "tile-4": 4 } as const satisfies Record<
@@ -39,11 +39,13 @@ export function SpaceSwitcher({
   current,
   onSelect,
   onNewSpace,
+  onOpenSettings,
 }: {
   spaces: readonly Space[];
   current: Space | undefined;
   onSelect: (spaceId: string) => void;
   onNewSpace: () => void;
+  onOpenSettings: () => void;
 }) {
   // `New Space…` opens a dialog that takes focus; the menu must not pull focus back to its trigger as it closes.
   const handingOff = useRef(false);
@@ -108,7 +110,14 @@ export function SpaceSwitcher({
         >
           New Space…
         </DropdownMenuItem>
-        <DropdownMenuItem className="h-7.5 rounded-inner px-2 text-body" disabled>
+        <DropdownMenuItem
+          className="h-7.5 rounded-inner px-2 text-body"
+          disabled={!current}
+          onSelect={() => {
+            handingOff.current = true;
+            onOpenSettings();
+          }}
+        >
           Space settings
         </DropdownMenuItem>
       </DropdownMenuContent>

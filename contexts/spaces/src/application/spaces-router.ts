@@ -7,6 +7,7 @@ import {
   createSpace,
   findSpace,
   listSpaces,
+  updateSpace,
   type SpacesDatabase,
 } from "../infrastructure/space-store.ts";
 import type { SpaceEntitlement } from "./space-entitlement.ts";
@@ -52,6 +53,29 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
     const space = await findSpace(context.db, context.accountId, input.id);
     if (!space) throw errors.NOT_FOUND();
     return space;
+  }),
+  update: authed.update.handler(async ({ input, context, errors }) => {
+    const { accountId, db, entitlement } = context;
+    if (!(await entitlement.allowsWrites(accountId))) throw errors.ENTITLEMENT_REQUIRED();
+    const result = await updateSpace(db, {
+      accountId,
+      update: input,
+      now: context.now(),
+      ...(context.accountCanWrite && { accountCanWrite: context.accountCanWrite(accountId) }),
+    });
+    if (result.ok) return result.space;
+    switch (result.reason) {
+      case "not_found":
+        throw errors.NOT_FOUND();
+      case "owner_only":
+        throw errors.OWNER_ONLY();
+      case "version_conflict":
+        throw errors.VERSION_CONFLICT({ data: result.latest });
+      case "key_taken":
+        throw errors.SPACE_KEY_TAKEN();
+      case "account_unavailable":
+        throw new ORPCError("UNAUTHORIZED", { message: "session_required" });
+    }
   }),
 });
 

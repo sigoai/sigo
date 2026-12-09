@@ -77,17 +77,36 @@ export const getSpaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
   id: spaceIdSchema,
 });
 
+/** Full replacement of a Space's editable fields, guarded by the version the client last saw (ADR-0043). */
+export const updateSpaceInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  key: z.ZodString;
+  color: typeof spaceColorSchema;
+  version: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  name: spaceNameSchema,
+  key: spaceKeySchema,
+  color: spaceColorSchema,
+  version: z.number().int().min(1),
+});
+export type UpdateSpaceInput = z.infer<typeof updateSpaceInputSchema>;
+
 export const spaceListSchema: z.ZodArray<typeof spaceSchema> = z.array(spaceSchema);
 
 /**
  * Typed Space errors. `NOT_FOUND` covers non-members, deleted Spaces, and unknown ids alike so existence is never disclosed.
- * Later tickets add `OWNER_ONLY`, `VERSION_CONFLICT` (with the latest Space), and `RESTORE_EXPIRED` here.
+ * `VERSION_CONFLICT` carries the latest Space as `data` so the client can show it instead of overwriting it.
+ * Later tickets add `RESTORE_EXPIRED` here.
  */
 export const SPACE_ERROR_CODES = {
   notFound: "NOT_FOUND",
   keyTaken: "SPACE_KEY_TAKEN",
   limitReached: "SPACE_LIMIT_REACHED",
   entitlementRequired: "ENTITLEMENT_REQUIRED",
+  ownerOnly: "OWNER_ONLY",
+  versionConflict: "VERSION_CONFLICT",
 } as const;
 
 type SpaceErrorMap = {
@@ -95,6 +114,8 @@ type SpaceErrorMap = {
   SPACE_KEY_TAKEN: ErrorMapItem<Schema<unknown, unknown>>;
   SPACE_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
   ENTITLEMENT_REQUIRED: ErrorMapItem<Schema<unknown, unknown>>;
+  OWNER_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
+  VERSION_CONFLICT: ErrorMapItem<typeof spaceSchema>;
 };
 
 const spaceErrors: SpaceErrorMap = {
@@ -102,12 +123,19 @@ const spaceErrors: SpaceErrorMap = {
   SPACE_KEY_TAKEN: { status: 409, message: "Space key is already used by another of your Spaces" },
   SPACE_LIMIT_REACHED: { status: 409, message: "Space limit reached" },
   ENTITLEMENT_REQUIRED: { status: 402, message: "A Space entitlement is required" },
+  OWNER_ONLY: { status: 403, message: "Only the Space Owner can do this" },
+  VERSION_CONFLICT: {
+    status: 409,
+    message: "The Space changed since you last loaded it",
+    data: spaceSchema,
+  },
 };
 
 export type SpacesContract = {
   create: ContractProcedure<typeof createSpaceInputSchema, typeof spaceSchema, SpaceErrorMap, Meta>;
   list: ContractProcedure<Schema<unknown, unknown>, typeof spaceListSchema, SpaceErrorMap, Meta>;
   get: ContractProcedure<typeof getSpaceInputSchema, typeof spaceSchema, SpaceErrorMap, Meta>;
+  update: ContractProcedure<typeof updateSpaceInputSchema, typeof spaceSchema, SpaceErrorMap, Meta>;
 };
 
 const base = oc.errors(spaceErrors);
@@ -122,6 +150,10 @@ export const spacesContract: SpacesContract = {
   get: base
     .route({ method: "GET", path: "/spaces/{id}" })
     .input(getSpaceInputSchema)
+    .output(spaceSchema),
+  update: base
+    .route({ method: "PUT", path: "/spaces/{id}" })
+    .input(updateSpaceInputSchema)
     .output(spaceSchema),
 };
 

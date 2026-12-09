@@ -13,11 +13,14 @@ import {
 } from "@tanstack/react-query";
 
 import {
+  SPACE_ERROR_CODES,
   SPACES_API_PREFIX,
+  spaceSchema,
   spacesContract,
   type CreateSpaceInput,
   type Space,
   type SpacesContract,
+  type UpdateSpaceInput,
 } from "../contract.ts";
 
 // Shared client bindings for the Space API (ADR-0044): an oRPC client over the OpenAPI routes, React Query options
@@ -67,6 +70,13 @@ export function spaceErrorCode(error: unknown): string | undefined {
   return error instanceof ORPCError && typeof error.code === "string" ? error.code : undefined;
 }
 
+/** Latest Space carried by a `VERSION_CONFLICT`, or undefined for any other failure. */
+export function spaceConflict(error: unknown): Space | undefined {
+  if (spaceErrorCode(error) !== SPACE_ERROR_CODES.versionConflict) return undefined;
+  const parsed = spaceSchema.safeParse(error instanceof ORPCError ? error.data : undefined);
+  return parsed.success ? parsed.data : undefined;
+}
+
 /** Live Spaces the signed-in Account belongs to, oldest first. */
 export function useSpaces(api: SpacesApi): UseQueryResult<Space[]> {
   return useQuery(api.utils.list.queryOptions({ queryKey: spacesQueryKeys.list(api.origin) }));
@@ -90,6 +100,30 @@ export function useCreateSpace(api: SpacesApi): UseMutationResult<Space, Error, 
       onSuccess: async (space) => {
         queryClient.setQueryData(spacesQueryKeys.detail(api.origin, space.id), space);
         await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) });
+      },
+    }),
+  );
+}
+
+/**
+ * Replaces a Space's name, key, and color at the version the caller last saw. Success and `VERSION_CONFLICT` both
+ * write the server's Space into the cache, so the UI shows the latest values instead of silently overwriting them.
+ */
+export function useUpdateSpace(api: SpacesApi): UseMutationResult<Space, Error, UpdateSpaceInput> {
+  const queryClient = useQueryClient();
+  async function remember(space: Space) {
+    queryClient.setQueryData(spacesQueryKeys.detail(api.origin, space.id), space);
+    queryClient.setQueryData<Space[]>(spacesQueryKeys.list(api.origin), (list) =>
+      list?.map((item) => (item.id === space.id ? space : item)),
+    );
+    await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) });
+  }
+  return useMutation(
+    api.utils.update.mutationOptions({
+      onSuccess: (space) => remember(space),
+      onError: async (error) => {
+        const latest = spaceConflict(error);
+        if (latest) await remember(latest);
       },
     }),
   );

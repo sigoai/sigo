@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createSpacesApi, spaceErrorCode, spacesQueryKeys } from "./index.ts";
+import { createSpacesApi, spaceConflict, spaceErrorCode, spacesQueryKeys } from "./index.ts";
 
 const ORIGIN = "https://service.test";
 const SPACE = {
@@ -49,6 +49,26 @@ describe("createSpacesApi", () => {
       .catch((caught: unknown) => caught);
     expect(spaceErrorCode(error)).toBe("SPACE_KEY_TAKEN");
     expect(spaceErrorCode(new Error("offline"))).toBeUndefined();
+  });
+
+  it("updates a Space with PUT /v1/spaces/{id} and exposes the latest Space on a version conflict", async () => {
+    const latest = { ...SPACE, name: "Billing", version: 3 };
+    const { requests, fetch } = recordingFetch(() =>
+      Response.json(
+        { defined: true, code: "VERSION_CONFLICT", status: 409, message: "changed", data: latest },
+        { status: 409 },
+      ),
+    );
+    const api = createSpacesApi({ origin: ORIGIN, fetch });
+    const input = { id: SPACE.id, name: "Pay", key: "PAY", color: "tile-2", version: 1 } as const;
+    const error: unknown = await api.client.update(input).catch((caught: unknown) => caught);
+    const [request] = requests;
+    expect(request?.method).toBe("PUT");
+    expect(request?.url).toBe(`${ORIGIN}/v1/spaces/${SPACE.id}`);
+    expect(await request?.json()).toEqual({ name: "Pay", key: "PAY", color: "tile-2", version: 1 });
+    expect(spaceErrorCode(error)).toBe("VERSION_CONFLICT");
+    expect(spaceConflict(error)).toEqual(latest);
+    expect(spaceConflict(new Error("offline"))).toBeUndefined();
   });
 
   it("rejects responses that do not match the contract", async () => {

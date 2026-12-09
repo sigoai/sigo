@@ -5,25 +5,40 @@ import { useState } from "react";
 
 import { Button, Skeleton } from "../../ui/index.ts";
 import { NewSpaceDialog } from "./new-space-dialog.tsx";
+import { SpaceSettingsDialog } from "./space-settings-dialog.tsx";
 import { SpaceSwitcher } from "./space-switcher.tsx";
 import { useSpacesApi } from "./spaces-api.ts";
-import { shownSpaceId, spacesLink } from "./spaces-links.ts";
+import {
+  shownSpaceId,
+  spaceSettingsLink,
+  spacesLink,
+  type SpaceSettingsPage,
+} from "./spaces-links.ts";
 
 // Spaces view over the workbench main area (decisions 0069 / 0076): the Space top bar on the window ground and the inset
 // card below it. This first slice shows the switcher and an empty Task list; tabs, members, and Tasks come later.
 
-export function SpacesView({ requested }: { requested: string }) {
+export function SpacesView({
+  requested,
+  settings,
+}: {
+  requested: string;
+  /** Space settings page open over the view, if any. */
+  settings: SpaceSettingsPage | undefined;
+}) {
   const api = useSpacesApi();
   if (!api) return null;
-  return <SignedInSpacesView api={api} requested={requested} />;
+  return <SignedInSpacesView api={api} requested={requested} settings={settings} />;
 }
 
 function SignedInSpacesView({
   api,
   requested,
+  settings,
 }: {
   api: NonNullable<ReturnType<typeof useSpacesApi>>;
   requested: string;
+  settings: SpaceSettingsPage | undefined;
 }) {
   const navigate = useNavigate();
   const spaces = useSpaces(api);
@@ -39,6 +54,7 @@ function SignedInSpacesView({
           current={current}
           onSelect={(id) => void navigate(spacesLink(id))}
           onNewSpace={() => setCreating(true)}
+          onOpenSettings={() => void navigate(spaceSettingsLink())}
         />
         {current?.memberCount === 1 && (
           <span className="inline-flex flex-none items-center gap-1 pr-1.5 text-label text-fg-subtle">
@@ -70,6 +86,9 @@ function SignedInSpacesView({
         )}
         {current && <p>No tasks in {current.name} yet.</p>}
       </section>
+      {current && settings && (
+        <SpaceSettingsDialog api={api} space={current} spaces={list} page={settings} />
+      )}
       <NewSpaceDialog
         api={api}
         spaces={list}

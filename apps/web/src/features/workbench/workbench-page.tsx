@@ -515,7 +515,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
             </WorkbenchContext>
           );
         })}
-        {search.spaces && <SpacesView requested={search.spaces} />}
+        {search.spaces && <SpacesView requested={search.spaces} settings={search.spaceSettings} />}
         {legacyEntry && <Outlet />}
         {state.phase === "opening" && (
           <div

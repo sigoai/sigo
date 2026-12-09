@@ -1,14 +1,13 @@
 import {
   defaultSpaceColor,
   isValidSpaceKey,
-  SPACE_COLORS,
   suggestSpaceKey,
   type Space,
   type SpaceColor,
 } from "@sigo/spaces/contract";
 import { spaceErrorCode, useCreateSpace, type SpacesApi } from "@sigo/spaces/headless";
 import { Lock, X } from "lucide-react";
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import {
   Button,
@@ -20,16 +19,10 @@ import {
   Input,
   Spinner,
 } from "../../ui/index.ts";
+import { SpaceColorRadios } from "./space-color-radios.tsx";
 
 // New Space dialog (board DeskNewSpace, decision 0087): Name, a Space key suggested from the name until edited, and the
 // first unused Space color. The server stays authoritative for key conflicts (deleted Spaces and former keys included).
-
-const SWATCH = {
-  "tile-1": "bg-fg-on-tile-1",
-  "tile-2": "bg-fg-on-tile-2",
-  "tile-3": "bg-fg-on-tile-3",
-  "tile-4": "bg-fg-on-tile-4",
-} satisfies Record<SpaceColor, string>;
 
 const FAILURES: Record<string, string> = {
   SPACE_LIMIT_REACHED: "You have reached the limit of 100 Spaces. Delete one to create another.",
@@ -232,7 +225,6 @@ function NewSpaceForm({
   );
 }
 
-/** Four Space tile tones as a radio group with roving focus and arrow-key selection. */
 function ColorField({
   value,
   used,
@@ -244,53 +236,18 @@ function ColorField({
   disabled: boolean;
   onChange: (color: SpaceColor) => void;
 }) {
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const index = SPACE_COLORS.indexOf(value);
-    const next = SPACE_COLORS[(index + step + SPACE_COLORS.length) % SPACE_COLORS.length];
-    if (!next) return;
-    onChange(next);
-    event.currentTarget.querySelector<HTMLElement>(`[data-color="${next}"]`)?.focus();
-  }
   return (
     <div className="flex flex-col gap-1.5">
       <span id="new-space-color" className="text-body font-medium text-fg">
         Color
       </span>
-      <div
-        role="radiogroup"
+      <SpaceColorRadios
         aria-labelledby="new-space-color"
-        className="flex gap-1"
-        onKeyDown={onKeyDown}
-      >
-        {SPACE_COLORS.map((tile, index) => {
-          const checked = tile === value;
-          return (
-            <button
-              key={tile}
-              type="button"
-              role="radio"
-              data-color={tile}
-              aria-checked={checked}
-              aria-label={`Color ${index + 1}${used.includes(tile) ? "" : ", unused"}`}
-              tabIndex={checked ? 0 : -1}
-              disabled={disabled}
-              onClick={() => onChange(tile)}
-              className={cn(
-                "grid size-7 cursor-pointer place-items-center rounded-capsule border-0 p-0 outline-none focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-not-allowed",
-                checked ? "bg-fill-selected ring-2 ring-line-control ring-inset" : "bg-transparent",
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className={cn("block size-3.5 rounded-tile", SWATCH[tile])}
-              />
-            </button>
-          );
-        })}
-      </div>
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
+        name={(tile, index) => `Color ${index + 1}${used.includes(tile) ? "" : ", unused"}`}
+      />
     </div>
   );
 }

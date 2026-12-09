@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { SPACE_SETTINGS_PAGES } from "../spaces/spaces-links.ts";
+
 // Search schema and in-app links for the Environment workbench `/computers/$environmentId`. Sidebar Space selection, Inbox, Cmd+K,
 // and My computers all pass route params from here to router `Link` / `navigate`, while root retainSearchParams preserves `service`.
 // Terminal bookmarks enter through a nested child route (see ../terminals/terminal-links.ts).
@@ -15,13 +17,15 @@ export const searchId = z
 
 /**
  * `space` + `core`: active Project ("Space" in legacy layout code) in the main area and its core. `spaces` opens the shared
- * Spaces view over the main area: a Space id, or `open` for the first Space (see ../spaces/spaces-links.ts).
+ * Spaces view over the main area: a Space id, or `open` for the first Space, and `spaceSettings` the Space settings page
+ * open over it (see ../spaces/spaces-links.ts).
  * Drop invalid values and fall back to the default workbench view instead of blanking.
  */
 export const workbenchSearchSchema = z.object({
   space: searchId,
   core: searchId,
   spaces: searchId,
+  spaceSettings: z.enum(SPACE_SETTINGS_PAGES).optional().catch(undefined),
 });
 export type WorkbenchSearch = z.infer<typeof workbenchSearchSchema>;
 
