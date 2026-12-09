@@ -21,13 +21,15 @@ export async function nativeKey(
       win.focus();
       const contents = win.webContents;
       contents.focus();
-      contents.sendInputEvent({ type: "keyDown", keyCode: code, modifiers: mods });
-      for (let i = 0; i < repeats; i++) {
-        contents.sendInputEvent({
-          type: "keyDown",
-          keyCode: code,
-          modifiers: [...mods, "isautorepeat"],
-        });
+      // Electron injects keyDown and character insertion as separate events.
+      const printsCharacter = code.length === 1 && mods.every((modifier) => modifier === "shift");
+      const character = mods.includes("shift") ? code.toUpperCase() : code.toLowerCase();
+      for (let index = 0; index <= repeats; index++) {
+        const modifiers = index === 0 ? mods : [...mods, "isautorepeat" as const];
+        contents.sendInputEvent({ type: "keyDown", keyCode: code, modifiers });
+        if (printsCharacter) {
+          contents.sendInputEvent({ type: "char", keyCode: character, modifiers });
+        }
       }
       contents.sendInputEvent({ type: "keyUp", keyCode: code, modifiers: mods });
     },
