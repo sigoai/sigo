@@ -40,6 +40,12 @@ Reproducible same-machine desktop benchmark reproducing Sigo's heavy multi-proje
 - Post-change integrated JSON (`SIGO-463`): `docs/research/data/sigo-463-workbench-94-after.json`
 - Same-machine before/after comparison report (`SIGO-463`): `docs/research/data/sigo-463-workbench-94-comparison.md`
 
+## ADR-0047 Acceptance (`SIGO-531`)
+
+- Baseline / after JSON (two runs each): `docs/research/data/sigo-531-workbench-94-{baseline,after}{,-repeat}.json`
+- Marginal pane memory: `docs/research/data/sigo-531-workbench-94-marginal.json`; switch frame sampling: `docs/research/data/sigo-531-local-switch-frames.json`
+- Before/after report with target verdicts: `docs/research/data/sigo-531-workbench-94-comparison.md`
+
 ## Attach Channels & Marginal Pane Memory (`SIGO-531`)
 
 - The desktop Companion reaches the isolated host core through a counting Unix-socket proxy (`attach-proxy.ts`, its own process, bytes forwarded unchanged). At the end of each steady window the report records open `terminal.attach` channels (observe / active), terminals holding more than one channel, and mounted terminals (`window.sigoTerminalRuntime.mounted()` after ADR-0047, live surface canvases before it). "Companion -> Core Sockets" now counts Companion connections to the proxy, which mirrors them one-to-one to the core.

@@ -1,0 +1,939 @@
+{
+  "schemaVersion": 1,
+  "ticket": "SIGO-531-int-repeat",
+  "mode": "formal",
+  "measuredAt": "2026-12-09T12:40:51.140Z",
+  "env": {
+    "machine": "Mac14,10",
+    "chip": "Apple M2 Pro",
+    "os": "macOS 27.2.1 (26B131)",
+    "hcVersion": "hc 0.1.23",
+    "electronVersion": "45.4.1",
+    "sigoCommit": "bd2171c",
+    "windowPt": {
+      "width": 1440,
+      "height": 900
+    },
+    "retinaDisplay": {
+      "name": "Built-in Retina Display",
+      "refreshHz": 120,
+      "scaleFactor": 2
+    },
+    "connectedDisplays": [
+      {
+        "name": "Built-in Retina Display",
+        "refreshHz": 120,
+        "scaleFactor": 2,
+        "x": 0,
+        "y": 0,
+        "width": 1728,
+        "height": 1117
+      },
+      {
+        "name": "DELL U2421E (2)",
+        "refreshHz": 60,
+        "scaleFactor": 1,
+        "x": 1920,
+        "y": -1080,
+        "width": 1920,
+        "height": 1200
+      },
+      {
+        "name": "DELL U2421E (1)",
+        "refreshHz": 60,
+        "scaleFactor": 1,
+        "x": 0,
+        "y": -1200,
+        "width": 1920,
+        "height": 1200
+      }
+    ]
+  },
+  "topology": {
+    "configured": {
+      "localSpaces": 9,
+      "localTabs": 40,
+      "localMountedPanes": 90,
+      "localMountedLivePanes": 84,
+      "localMountedFinishedPanes": 6,
+      "localLiveTerminals": 90,
+      "localFinishedTerminals": 60,
+      "localTotalTerminals": 150,
+      "remoteSpaces": 1,
+      "remoteTabs": 4,
+      "remoteMountedPanes": 4,
+      "totalSpaces": 10,
+      "totalMountedTabs": 44,
+      "totalMountedPanes": 94,
+      "backgroundAgentPanes": 5
+    },
+    "verifiedDom": {
+      "mountedTabPanels": 1,
+      "mountedPaneCards": 2,
+      "mountedSurfaceCanvases": 2,
+      "mountedExitBars": 0,
+      "runtimeMounted": 88,
+      "windowInnerPt": {
+        "width": 1440,
+        "height": 900
+      },
+      "devicePixelRatio": 2
+    }
+  },
+  "workloads": [
+    {
+      "id": "idle",
+      "steadyDurationMs": 8035,
+      "effectiveRates": {
+        "durationSec": 8.035,
+        "neighborFramesDelta": 0,
+        "neighborBytesDelta": 0,
+        "neighborFramesPerSec": 0,
+        "neighborBytesPerSec": 0,
+        "neighborMiBPerSec": 0,
+        "agentTitleEventsDelta": 0,
+        "agentTitleEventsPerSec": 0
+      },
+      "processes": {
+        "sampleCount": 14,
+        "main": {
+          "pid": 2376,
+          "cpu": {
+            "n": 14,
+            "mean": 0.1714285714285714,
+            "peak": 1.4,
+            "min": 0
+          },
+          "rssMeanMiB": 188.75,
+          "rssPeakMiB": 204.640625,
+          "physicalFootprintBytes": 96798616,
+          "physicalFootprintPeakBytes": 131221400,
+          "physicalFootprintMiB": 92.3143539428711,
+          "physicalFootprintPeakMiB": 125.1424789428711
+        },
+        "renderer": {
+          "pid": 2415,
+          "cpu": {
+            "n": 14,
+            "mean": 1.157142857142857,
+            "peak": 2.8,
+            "min": 0.7
+          },
+          "rssMeanMiB": 536.7834821428571,
+          "rssPeakMiB": 537.25,
+          "physicalFootprintBytes": 588417424,
+          "physicalFootprintPeakBytes": 588417424,
+          "physicalFootprintMiB": 561.1585845947266,
+          "physicalFootprintPeakMiB": 561.1585845947266
+        },
+        "gpu": {
+          "pid": 2382,
+          "cpu": {
+            "n": 14,
+            "mean": 0.26428571428571435,
+            "peak": 0.4,
+            "min": 0.1
+          },
+          "rssMeanMiB": 85.28125,
+          "rssPeakMiB": 92.84375,
+          "physicalFootprintBytes": 142771376,
+          "physicalFootprintPeakBytes": 311706824,
+          "physicalFootprintMiB": 136.1573944091797,
+          "physicalFootprintPeakMiB": 297.2667922973633
+        },
+        "companion": {
+          "pid": 2410,
+          "cpu": {
+            "n": 14,
+            "mean": 0.08571428571428572,
+            "peak": 0.7,
+            "min": 0
+          },
+          "rssMeanMiB": 155.77901785714286,
+          "rssPeakMiB": 168.015625,
+          "physicalFootprintBytes": 128714072,
+          "physicalFootprintPeakBytes": 131794264,
+          "physicalFootprintMiB": 122.75130462646484,
+          "physicalFootprintPeakMiB": 125.68880462646484
+        },
+        "totalClient": {
+          "cpu": {
+            "n": 14,
+            "mean": 1.6785714285714286,
+            "peak": 5.3,
+            "min": 0.8999999999999999
+          },
+          "rssMeanMiB": 966.59375,
+          "rssPeakMiB": 1002.546875,
+          "physicalFootprintBytes": 956701488,
+          "physicalFootprintPeakBytes": 1163139912,
+          "physicalFootprintMiB": 912.3816375732422,
+          "physicalFootprintPeakMiB": 1109.2566604614258
+        }
+      },
+      "unixSockets": {
+        "companionToCoreSockets": 2,
+        "companionTotalUnixSockets": 2,
+        "coreBoundOrAcceptedSockets": 3
+      },
+      "panelCommits": {
+        "totalCommitsDelta": 0,
+        "commitsPerSec": 0,
+        "distinctPanelsCommitted": 0,
+        "maxSinglePanelCommitsDelta": 0
+      },
+      "stage": {
+        "durationMs": 8035,
+        "submitCount": 0,
+        "submitsPerSec": 0,
+        "submitCallCpuMs": null,
+        "gpuWorkMs": null,
+        "longTasks": {
+          "count": 0,
+          "over50MsCount": 0,
+          "totalMs": 0,
+          "maxMs": 0,
+          "p95Ms": 0
+        },
+        "raf": {
+          "summaryMs": {
+            "n": 960,
+            "min": 6.514999999999418,
+            "max": 15.016000000000531,
+            "mean": 8.341959375,
+            "p50": 8.334999999999127,
+            "p95": 9.674999999999272,
+            "p99": 10.260000000000218
+          },
+          "longFramesOver16": 0,
+          "longFramesOver33": 0
+        }
+      },
+      "keyStages": {
+        "samplesAttempted": 40,
+        "samplesHit": 40,
+        "keydownToGpuSubmitMs": {
+          "n": 40,
+          "min": 2.4200000166893005,
+          "max": 14.629999995231628,
+          "mean": 5.27637500166893,
+          "p50": 4.789999961853027,
+          "p95": 11.074999988079071,
+          "p99": 14.629999995231628
+        },
+        "keydownToGpuDoneMs": {
+          "n": 40,
+          "min": 4.269999980926514,
+          "max": 51.87999999523163,
+          "mean": 9.145625005662442,
+          "p50": 7.660000026226044,
+          "p95": 15.560000002384186,
+          "p99": 51.87999999523163
+        },
+        "keydownToNextRafMs": {
+          "n": 40,
+          "min": 12.384999990463257,
+          "max": 56.810000002384186,
+          "mean": 19.30550000369549,
+          "p50": 16.875,
+          "p95": 25.399999976158142,
+          "p99": 56.810000002384186
+        }
+      },
+      "keyToPixel": [
+        {
+          "driver": "window",
+          "requestedHz": 120,
+          "actualDisplayHz": 120,
+          "display": "Built-in Retina Display",
+          "matchedPhysicalDisplay": true,
+          "hits": 40,
+          "misses": 0,
+          "unstable": 0,
+          "p50Ms": 14.995208,
+          "p95Ms": 25.006875,
+          "p99Ms": 28.15575,
+          "meanMs": 16.73976455,
+          "minMs": 10.095708,
+          "maxMs": 28.15575
+        },
+        {
+          "driver": "window",
+          "requestedHz": 60,
+          "actualDisplayHz": 60,
+          "display": "DELL U2421E (2)",
+          "matchedPhysicalDisplay": true,
+          "hits": 40,
+          "misses": 0,
+          "unstable": 0,
+          "p50Ms": 20.539042,
+          "p95Ms": 46.056375,
+          "p99Ms": 47.32325,
+          "meanMs": 22.736479125000002,
+          "minMs": 4.636583,
+          "maxMs": 47.32325
+        }
+      ],
+      "attach": {
+        "channels": 88,
+        "observe": 3,
+        "active": 85,
+        "terminals": 88,
+        "duplicated": 0,
+        "opened": 173,
+        "mountedTerminals": 88
+      },
+      "foregroundCjkCheck": null
+    },
+    {
+      "id": "neighbor-10hz",
+      "steadyDurationMs": 8019,
+      "effectiveRates": {
+        "durationSec": 8.019,
+        "neighborFramesDelta": 80,
+        "neighborBytesDelta": 8160,
+        "neighborFramesPerSec": 9.976306272602569,
+        "neighborBytesPerSec": 1017.583239805462,
+        "neighborMiBPerSec": 0.0009704430006079311,
+        "agentTitleEventsDelta": 0,
+        "agentTitleEventsPerSec": 0
+      },
+      "processes": {
+        "sampleCount": 13,
+        "main": {
+          "pid": 2376,
+          "cpu": {
+            "n": 13,
+            "mean": 0.3153846153846154,
+            "peak": 1.8,
+            "min": 0
+          },
+          "rssMeanMiB": 164.59735576923077,
+          "rssPeakMiB": 166.734375,
+          "physicalFootprintBytes": 78530408,
+          "physicalFootprintPeakBytes": 131221400,
+          "physicalFootprintMiB": 74.8924331665039,
+          "physicalFootprintPeakMiB": 125.1424789428711
+        },
+        "renderer": {
+          "pid": 2415,
+          "cpu": {
+            "n": 13,
+            "mean": 6.323076923076924,
+            "peak": 15.8,
+            "min": 3
+          },
+          "rssMeanMiB": 207.828125,
+          "rssPeakMiB": 221.1875,
+          "physicalFootprintBytes": 498534800,
+          "physicalFootprintPeakBytes": 589613456,
+          "physicalFootprintMiB": 475.43983459472656,
+          "physicalFootprintPeakMiB": 562.2992095947266
+        },
+        "gpu": {
+          "pid": 2382,
+          "cpu": {
+            "n": 13,
+            "mean": 2.3999999999999995,
+            "peak": 5.5,
+            "min": 1.4
+          },
+          "rssMeanMiB": 80.57091346153847,
+          "rssPeakMiB": 84.90625,
+          "physicalFootprintBytes": 168117424,
+          "physicalFootprintPeakBytes": 311706824,
+          "physicalFootprintMiB": 160.3292694091797,
+          "physicalFootprintPeakMiB": 297.2667922973633
+        },
+        "companion": {
+          "pid": 2410,
+          "cpu": {
+            "n": 13,
+            "mean": 0.3461538461538462,
+            "peak": 0.8,
+            "min": 0.1
+          },
+          "rssMeanMiB": 99.4170673076923,
+          "rssPeakMiB": 99.96875,
+          "physicalFootprintBytes": 109839704,
+          "physicalFootprintPeakBytes": 131794264,
+          "physicalFootprintMiB": 104.75130462646484,
+          "physicalFootprintPeakMiB": 125.68880462646484
+        },
+        "totalClient": {
+          "cpu": {
+            "n": 13,
+            "mean": 9.384615384615385,
+            "peak": 19.900000000000002,
+            "min": 4.9
+          },
+          "rssMeanMiB": 552.4134615384615,
+          "rssPeakMiB": 572.5625,
+          "physicalFootprintBytes": 855022336,
+          "physicalFootprintPeakBytes": 1164335944,
+          "physicalFootprintMiB": 815.412841796875,
+          "physicalFootprintPeakMiB": 1110.3972854614258
+        }
+      },
+      "unixSockets": {
+        "companionToCoreSockets": 2,
+        "companionTotalUnixSockets": 2,
+        "coreBoundOrAcceptedSockets": 3
+      },
+      "panelCommits": {
+        "totalCommitsDelta": 0,
+        "commitsPerSec": 0,
+        "distinctPanelsCommitted": 0,
+        "maxSinglePanelCommitsDelta": 0
+      },
+      "stage": {
+        "durationMs": 8019,
+        "submitCount": 80,
+        "submitsPerSec": 9.976306272602569,
+        "submitCallCpuMs": {
+          "n": 80,
+          "min": 0,
+          "max": 0.025000035762786865,
+          "mean": 0.011812502145767212,
+          "p50": 0.009999990463256836,
+          "p95": 0.019999980926513672,
+          "p99": 0.025000035762786865
+        },
+        "gpuWorkMs": {
+          "n": 80,
+          "min": 1.3350000381469727,
+          "max": 4.245000004768372,
+          "mean": 2.1405624993145467,
+          "p50": 2.0550000071525574,
+          "p95": 2.935000002384186,
+          "p99": 4.245000004768372
+        },
+        "longTasks": {
+          "count": 0,
+          "over50MsCount": 0,
+          "totalMs": 0,
+          "maxMs": 0,
+          "p95Ms": 0
+        },
+        "raf": {
+          "summaryMs": {
+            "n": 961,
+            "min": 6.360000000000582,
+            "max": 10.339999999996508,
+            "mean": 8.333210197710729,
+            "p50": 8.334999999991851,
+            "p95": 9.860000000000582,
+            "p99": 10.28499999998894
+          },
+          "longFramesOver16": 0,
+          "longFramesOver33": 0
+        }
+      },
+      "keyStages": {
+        "samplesAttempted": 40,
+        "samplesHit": 40,
+        "keydownToGpuSubmitMs": {
+          "n": 40,
+          "min": 2.084999978542328,
+          "max": 17.90499997138977,
+          "mean": 7.248125003278256,
+          "p50": 6.835000038146973,
+          "p95": 12.520000040531158,
+          "p99": 17.90499997138977
+        },
+        "keydownToGpuDoneMs": {
+          "n": 40,
+          "min": 4.300000011920929,
+          "max": 22.290000021457672,
+          "mean": 10.096875008940696,
+          "p50": 9.310000002384186,
+          "p95": 16.4200000166893,
+          "p99": 22.290000021457672
+        },
+        "keydownToNextRafMs": {
+          "n": 40,
+          "min": 11.860000014305115,
+          "max": 33.37000000476837,
+          "mean": 20.091375003755093,
+          "p50": 18.605000019073486,
+          "p95": 29.860000014305115,
+          "p99": 33.37000000476837
+        }
+      },
+      "keyToPixel": [
+        {
+          "driver": "window",
+          "requestedHz": 120,
+          "actualDisplayHz": 120,
+          "display": "Built-in Retina Display",
+          "matchedPhysicalDisplay": true,
+          "hits": 40,
+          "misses": 0,
+          "unstable": 0,
+          "p50Ms": 16.842791,
+          "p95Ms": 26.768917,
+          "p99Ms": 27.84525,
+          "meanMs": 17.804238574999996,
+          "minMs": 9.778125,
+          "maxMs": 27.84525
+        },
+        {
+          "driver": "window",
+          "requestedHz": 60,
+          "actualDisplayHz": 60,
+          "display": "DELL U2421E (2)",
+          "matchedPhysicalDisplay": true,
+          "hits": 40,
+          "misses": 0,
+          "unstable": 0,
+          "p50Ms": 29.999458,
+          "p95Ms": 41.962583,
+          "p99Ms": 45.456333,
+          "meanMs": 30.093258350000006,
+          "minMs": 10.082917,
+          "maxMs": 45.456333
+        }
+      ],
+      "attach": {
+        "channels": 88,
+        "observe": 3,
+        "active": 85,
+        "terminals": 88,
+        "duplicated": 0,
+        "opened": 173,
+        "mountedTerminals": 88
+      },
+      "foregroundCjkCheck": null
+    },
+    {
+      "id": "agent-title-churn",
+      "steadyDurationMs": 8009,
+      "effectiveRates": {
+        "durationSec": 8.009,
+        "neighborFramesDelta": 0,
+        "neighborBytesDelta": 0,
+        "neighborFramesPerSec": 0,
+        "neighborBytesPerSec": 0,
+        "neighborMiBPerSec": 0,
+        "agentTitleEventsDelta": 401,
+        "agentTitleEventsPerSec": 50.06867274316394
+      },
+      "processes": {
+        "sampleCount": 13,
+        "main": {
+          "pid": 2376,
+          "cpu": {
+            "n": 13,
+            "mean": 0.2,
+            "peak": 1.2,
+            "min": 0
+          },
+          "rssMeanMiB": 165.50240384615384,
+          "rssPeakMiB": 166.96875,
+          "physicalFootprintBytes": 79398760,
+          "physicalFootprintPeakBytes": 131221400,
+          "physicalFootprintMiB": 75.7205581665039,
+          "physicalFootprintPeakMiB": 125.1424789428711
+        },
+        "renderer": {
+          "pid": 2415,
+          "cpu": {
+            "n": 13,
+            "mean": 2.046153846153846,
+            "peak": 8.6,
+            "min": 0.9
+          },
+          "rssMeanMiB": 238.12740384615384,
+          "rssPeakMiB": 246.125,
+          "physicalFootprintBytes": 489212328,
+          "physicalFootprintPeakBytes": 589613456,
+          "physicalFootprintMiB": 466.54923248291016,
+          "physicalFootprintPeakMiB": 562.2992095947266
+        },
+        "gpu": {
+          "pid": 2382,
+          "cpu": {
+            "n": 13,
+            "mean": 0.6692307692307694,
+            "peak": 5.2,
+            "min": 0.2
+          },
+          "rssMeanMiB": 80.046875,
+          "rssPeakMiB": 85.390625,
+          "physicalFootprintBytes": 95831216,
+          "physicalFootprintPeakBytes": 311706824,
+          "physicalFootprintMiB": 91.39176940917969,
+          "physicalFootprintPeakMiB": 297.2667922973633
+        },
+        "companion": {
+          "pid": 2410,
+          "cpu": {
+            "n": 13,
+            "mean": 1.015384615384615,
+            "peak": 2.2,
+            "min": 0.7
+          },
+          "rssMeanMiB": 102.33653846153847,
+          "rssPeakMiB": 102.734375,
+          "physicalFootprintBytes": 111609176,
+          "physicalFootprintPeakBytes": 131794264,
+          "physicalFootprintMiB": 106.43880462646484,
+          "physicalFootprintPeakMiB": 125.68880462646484
+        },
+        "totalClient": {
+          "cpu": {
+            "n": 13,
+            "mean": 3.930769230769231,
+            "peak": 17.2,
+            "min": 1.8
+          },
+          "rssMeanMiB": 586.0132211538462,
+          "rssPeakMiB": 599.875,
+          "physicalFootprintBytes": 776051480,
+          "physicalFootprintPeakBytes": 1164335944,
+          "physicalFootprintMiB": 740.1003646850586,
+          "physicalFootprintPeakMiB": 1110.3972854614258
+        }
+      },
+      "unixSockets": {
+        "companionToCoreSockets": 2,
+        "companionTotalUnixSockets": 2,
+        "coreBoundOrAcceptedSockets": 3
+      },
+      "panelCommits": {
+        "totalCommitsDelta": 0,
+        "commitsPerSec": 0,
+        "distinctPanelsCommitted": 0,
+        "maxSinglePanelCommitsDelta": 0
+      },
+      "stage": {
+        "durationMs": 8009,
+        "submitCount": 0,
+        "submitsPerSec": 0,
+        "submitCallCpuMs": null,
+        "gpuWorkMs": null,
+        "longTasks": {
+          "count": 0,
+          "over50MsCount": 0,
+          "totalMs": 0,
+          "maxMs": 0,
+          "p95Ms": 0
+        },
+        "raf": {
+          "summaryMs": {
+            "n": 960,
+            "min": 6.415000000008149,
+            "max": 16.955000000016298,
+            "mean": 8.342072916666682,
+            "p50": 8.330000000016298,
+            "p95": 9.825000000011642,
+            "p99": 10.255000000004657
+          },
+          "longFramesOver16": 1,
+          "longFramesOver33": 0
+        }
+      },
+      "keyStages": {
+        "samplesAttempted": 40,
+        "samplesHit": 40,
+        "keydownToGpuSubmitMs": {
+          "n": 40,
+          "min": 2,
+          "max": 15.439999997615814,
+          "mean": 5.413125002384186,
+          "p50": 4.9049999713897705,
+          "p95": 11.144999980926514,
+          "p99": 15.439999997615814
+        },
+        "keydownToGpuDoneMs": {
+          "n": 40,
+          "min": 3.9600000381469727,
+          "max": 34.714999973773956,
+          "mean": 9.053375001251698,
+          "p50": 7.7700000405311584,
+          "p95": 17.149999976158142,
+          "p99": 34.714999973773956
+        },
+        "keydownToNextRafMs": {
+          "n": 40,
+          "min": 8.75,
+          "max": 38.00499999523163,
+          "mean": 17.71812499910593,
+          "p50": 16.355000019073486,
+          "p95": 23.935000002384186,
+          "p99": 38.00499999523163
+        }
+      },
+      "keyToPixel": [
+        {
+          "driver": "window",
+          "requestedHz": 120,
+          "actualDisplayHz": 120,
+          "display": "Built-in Retina Display",
+          "matchedPhysicalDisplay": true,
+          "hits": 40,
+          "misses": 0,
+          "unstable": 0,
+          "p50Ms": 14.614916,
+          "p95Ms": 27.384833,
+          "p99Ms": 80.035834,
+          "meanMs": 17.976727049999997,
+          "minMs": 10.02025,
+          "maxMs": 80.035834
+        },
+        {
+          "driver": "window",
+          "requestedHz": 60,
+          "actualDisplayHz": 60,
+          "display": "DELL U2421E (2)",
+          "matchedPhysicalDisplay": true,
+          "hits": 40,
+          "misses": 0,
+          "unstable": 0,
+          "p50Ms": 19.500542,
+          "p95Ms": 35.6385,
+          "p99Ms": 43.874125,
+          "meanMs": 21.722440600000006,
+          "minMs": 10.933583,
+          "maxMs": 43.874125
+        }
+      ],
+      "attach": {
+        "channels": 88,
+        "observe": 3,
+        "active": 85,
+        "terminals": 88,
+        "duplicated": 0,
+        "opened": 173,
+        "mountedTerminals": 88
+      },
+      "foregroundCjkCheck": null
+    },
+    {
+      "id": "neighbor-cjk-flood",
+      "steadyDurationMs": 8024,
+      "effectiveRates": {
+        "durationSec": 8.024,
+        "neighborFramesDelta": 5475,
+        "neighborBytesDelta": 355995336,
+        "neighborFramesPerSec": 682.3280159521437,
+        "neighborBytesPerSec": 44366318.045862414,
+        "neighborMiBPerSec": 42.31101803385011,
+        "agentTitleEventsDelta": 0,
+        "agentTitleEventsPerSec": 0
+      },
+      "processes": {
+        "sampleCount": 9,
+        "main": {
+          "pid": 2376,
+          "cpu": {
+            "n": 9,
+            "mean": 0.6777777777777778,
+            "peak": 1.5,
+            "min": 0.4
+          },
+          "rssMeanMiB": 163.33333333333334,
+          "rssPeakMiB": 163.765625,
+          "physicalFootprintBytes": 79955816,
+          "physicalFootprintPeakBytes": 131221400,
+          "physicalFootprintMiB": 76.2518081665039,
+          "physicalFootprintPeakMiB": 125.1424789428711
+        },
+        "renderer": {
+          "pid": 2415,
+          "cpu": {
+            "n": 9,
+            "mean": 35.08888888888888,
+            "peak": 45.4,
+            "min": 29.2
+          },
+          "rssMeanMiB": 310.98090277777777,
+          "rssPeakMiB": 344.515625,
+          "physicalFootprintBytes": 613583440,
+          "physicalFootprintPeakBytes": 643942992,
+          "physicalFootprintMiB": 585.1587677001953,
+          "physicalFootprintPeakMiB": 614.1118927001953
+        },
+        "gpu": {
+          "pid": 2382,
+          "cpu": {
+            "n": 9,
+            "mean": 10.422222222222224,
+            "peak": 12.5,
+            "min": 9.2
+          },
+          "rssMeanMiB": 80.25694444444444,
+          "rssPeakMiB": 83.6875,
+          "physicalFootprintBytes": 182912200,
+          "physicalFootprintPeakBytes": 311706824,
+          "physicalFootprintMiB": 174.43866729736328,
+          "physicalFootprintPeakMiB": 297.2667922973633
+        },
+        "companion": {
+          "pid": 2410,
+          "cpu": {
+            "n": 9,
+            "mean": 26.61111111111111,
+            "peak": 40.4,
+            "min": 12.8
+          },
+          "rssMeanMiB": 153.27951388888889,
+          "rssPeakMiB": 174.1875,
+          "physicalFootprintBytes": 130401696,
+          "physicalFootprintPeakBytes": 170804640,
+          "physicalFootprintMiB": 124.36074829101562,
+          "physicalFootprintPeakMiB": 162.89199829101562
+        },
+        "totalClient": {
+          "cpu": {
+            "n": 9,
+            "mean": 72.8,
+            "peak": 96.69999999999999,
+            "min": 51.8
+          },
+          "rssMeanMiB": 707.8506944444445,
+          "rssPeakMiB": 765.390625,
+          "physicalFootprintBytes": 1006853152,
+          "physicalFootprintPeakBytes": 1257675856,
+          "physicalFootprintMiB": 960.2099914550781,
+          "physicalFootprintPeakMiB": 1199.4131622314453
+        }
+      },
+      "unixSockets": {
+        "companionToCoreSockets": 2,
+        "companionTotalUnixSockets": 2,
+        "coreBoundOrAcceptedSockets": 3
+      },
+      "panelCommits": {
+        "totalCommitsDelta": 0,
+        "commitsPerSec": 0,
+        "distinctPanelsCommitted": 0,
+        "maxSinglePanelCommitsDelta": 0
+      },
+      "stage": {
+        "durationMs": 8024,
+        "submitCount": 245,
+        "submitsPerSec": 30.533399800598207,
+        "submitCallCpuMs": {
+          "n": 245,
+          "min": 0.004999995231628418,
+          "max": 0.030000030994415283,
+          "mean": 0.011489796881773033,
+          "p50": 0.009999990463256836,
+          "p95": 0.01500004529953003,
+          "p99": 0.020000040531158447
+        },
+        "gpuWorkMs": {
+          "n": 245,
+          "min": 1.3050000071525574,
+          "max": 4.050000011920929,
+          "mean": 2.145795916294565,
+          "p50": 2.060000002384186,
+          "p95": 2.6800000071525574,
+          "p99": 3.8600000143051147
+        },
+        "longTasks": {
+          "count": 0,
+          "over50MsCount": 0,
+          "totalMs": 0,
+          "maxMs": 0,
+          "p95Ms": 0
+        },
+        "raf": {
+          "summaryMs": {
+            "n": 960,
+            "min": 6.3399999999965075,
+            "max": 10.334999999991851,
+            "mean": 8.332104166666644,
+            "p50": 8.329999999987194,
+            "p95": 9.964999999996508,
+            "p99": 10.320000000006985
+          },
+          "longFramesOver16": 0,
+          "longFramesOver33": 0
+        }
+      },
+      "keyStages": {
+        "samplesAttempted": 40,
+        "samplesHit": 40,
+        "keydownToGpuSubmitMs": {
+          "n": 40,
+          "min": 0.574999988079071,
+          "max": 19.819999992847443,
+          "mean": 7.549250005185604,
+          "p50": 7.6700000166893005,
+          "p95": 8.835000038146973,
+          "p99": 19.819999992847443
+        },
+        "keydownToGpuDoneMs": {
+          "n": 40,
+          "min": 2.899999976158142,
+          "max": 27.194999992847443,
+          "mean": 9.747000001370907,
+          "p50": 9.814999997615814,
+          "p95": 11.235000014305115,
+          "p99": 27.194999992847443
+        },
+        "keydownToNextRafMs": {
+          "n": 40,
+          "min": 7.639999985694885,
+          "max": 39.47499996423721,
+          "mean": 21.222749997675418,
+          "p50": 23.430000007152557,
+          "p95": 25.07499998807907,
+          "p99": 39.47499996423721
+        }
+      },
+      "keyToPixel": [
+        {
+          "driver": "window",
+          "requestedHz": 120,
+          "actualDisplayHz": 120,
+          "display": "Built-in Retina Display",
+          "matchedPhysicalDisplay": true,
+          "hits": 40,
+          "misses": 0,
+          "unstable": 0,
+          "p50Ms": 19.509375,
+          "p95Ms": 31.507708,
+          "p99Ms": 60.272958,
+          "meanMs": 20.219655125000003,
+          "minMs": 8.391792,
+          "maxMs": 60.272958
+        },
+        {
+          "driver": "window",
+          "requestedHz": 60,
+          "actualDisplayHz": 60,
+          "display": "DELL U2421E (2)",
+          "matchedPhysicalDisplay": true,
+          "hits": 40,
+          "misses": 0,
+          "unstable": 0,
+          "p50Ms": 62.973792,
+          "p95Ms": 75.494834,
+          "p99Ms": 79.261708,
+          "meanMs": 62.80864067500001,
+          "minMs": 45.746167,
+          "maxMs": 79.261708
+        }
+      ],
+      "attach": {
+        "channels": 88,
+        "observe": 3,
+        "active": 85,
+        "terminals": 88,
+        "duplicated": 0,
+        "opened": 173,
+        "mountedTerminals": 88
+      },
+      "foregroundCjkCheck": {
+        "token": "SIGO458_CJK_中文_日本語_한국어_OK",
+        "ptyMatched": true,
+        "screenMatched": true,
+        "imePreeditVerified": true,
+        "passed": true
+      }
+    }
+  ]
+}
