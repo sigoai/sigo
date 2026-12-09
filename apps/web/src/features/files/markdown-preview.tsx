@@ -6,6 +6,7 @@ import {
   splitCodeLines,
 } from "@sigo/code-view";
 import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
+import { Copy } from "lucide-react";
 import { toHast } from "mdast-util-to-hast";
 import {
   Children,
@@ -30,13 +31,22 @@ import { useSyntaxHighlight, type SyntaxHighlightClient } from "./syntax-highlig
 // - Renders via `hast-util-to-jsx-runtime` with module-level React components.
 // - Fenced code blocks share the exact same Web Worker syntax highlighter (`useSyntaxHighlight`) and scroll horizontally.
 // - Relative links open inside Peek; `#anchors` scroll within the article; unsafe schemes render as inert text.
+// - The `chat` variant (Decision 0089) sizes the article for a Chat message, captions code blocks with their
+//   language and a Copy button, and never loads images.
 
-export interface MarkdownPreviewProps {
+export interface MarkdownContentProps {
   readonly path: string;
   readonly text: string;
   readonly sensitive?: boolean | undefined;
   readonly onOpenFileLink?: ((targetPath: string) => void) | undefined;
   readonly highlightClient?: SyntaxHighlightClient | undefined;
+  /** `chat` renders inside a Chat message (Decision 0089); `document` is the file preview. */
+  readonly variant?: "document" | "chat" | undefined;
+  /** Copies a fenced code block's source; chat code blocks show `Copy` only when given. */
+  readonly onCopyCode?: ((code: string) => void) | undefined;
+}
+
+export interface MarkdownPreviewProps extends Omit<MarkdownContentProps, "variant" | "onCopyCode"> {
   readonly ariaLabel?: string | undefined;
 }
 
@@ -46,6 +56,8 @@ interface MarkdownRenderContextValue {
   readonly onOpenFileLink: ((targetPath: string) => void) | undefined;
   readonly highlightClient: SyntaxHighlightClient | undefined;
   readonly articleRef: RefObject<HTMLElement | null>;
+  readonly variant: "document" | "chat";
+  readonly onCopyCode: ((code: string) => void) | undefined;
 }
 
 const MarkdownRenderContext = createContext<MarkdownRenderContextValue | null>(null);
@@ -92,7 +104,7 @@ function MarkdownCodeBlock({
     client: ctx?.highlightClient,
   });
 
-  return (
+  const pre = (
     <pre
       className="file-peek-md-pre"
       data-slot="markdown-code-block"
@@ -120,6 +132,27 @@ function MarkdownCodeBlock({
         })()}
       </code>
     </pre>
+  );
+  if (ctx?.variant !== "chat") return pre;
+  const onCopyCode = ctx.onCopyCode;
+  return (
+    <figure className="file-peek-md-figure">
+      <figcaption className="file-peek-md-caption">
+        <span className="file-peek-md-caption-lang">{lang}</span>
+        {onCopyCode && (
+          <button
+            type="button"
+            aria-label="Copy code"
+            className="file-peek-md-copy"
+            onClick={() => onCopyCode(lines.join("\n"))}
+          >
+            <Copy aria-hidden="true" className="size-2.75" />
+            Copy
+          </button>
+        )}
+      </figcaption>
+      {pre}
+    </figure>
   );
 }
 
@@ -192,6 +225,11 @@ function MarkdownAnchor(props: ComponentPropsWithoutRef<"a">): ReactElement {
     );
   }
 
+  // Chat has no file root to resolve against, so relative links stay text instead of dead anchors.
+  if (ctx?.variant === "chat" && !ctx.onOpenFileLink) {
+    return <span className="file-peek-md-unsafe-link">{props.children}</span>;
+  }
+
   function handleFileClick(event: ReactMouseEvent<HTMLAnchorElement>): void {
     event.preventDefault();
     if (resolved.kind === "file") {
@@ -228,9 +266,11 @@ function MarkdownTable(props: ComponentPropsWithoutRef<"table">): ReactElement {
 }
 
 function MarkdownImage(props: ComponentPropsWithoutRef<"img">): ReactElement | null {
+  const ctx = useContext(MarkdownRenderContext);
   const src = typeof props.src === "string" ? props.src.trim() : "";
   const alt = typeof props.alt === "string" ? props.alt : "";
-  if (!/^https?:\/\//i.test(src)) {
+  // Chat never fetches images: agent output can carry attacker-chosen URLs that leak data when loaded.
+  if (ctx?.variant === "chat" || !/^https?:\/\//i.test(src)) {
     return alt ? <span className="file-peek-md-image-alt">{alt}</span> : null;
   }
   return <img src={src} alt={alt} loading="lazy" className="file-peek-md-image" />;
@@ -250,14 +290,16 @@ const MARKDOWN_COMPONENTS: Partial<Components> = {
   img: MarkdownImage,
 };
 
-export function MarkdownPreview({
+/** Markdown article without a scroll region: the file preview wraps it, Chat messages embed it. */
+export function MarkdownContent({
   path,
   text,
   sensitive = false,
   onOpenFileLink,
   highlightClient,
-  ariaLabel = "File content",
-}: MarkdownPreviewProps) {
+  variant = "document",
+  onCopyCode,
+}: MarkdownContentProps) {
   const articleRef = useRef<HTMLElement | null>(null);
   const mdast = parseMarkdownToMdast(text);
   // Strict security requirement (ADR-0039): allowDangerousHtml MUST stay false so raw HTML is never rendered.
@@ -277,19 +319,27 @@ export function MarkdownPreview({
         onOpenFileLink,
         highlightClient,
         articleRef,
+        variant,
+        onCopyCode,
       }}
     >
-      <div
-        role="region"
-        aria-label={ariaLabel}
-        className="file-peek-markdown-scroll"
-        data-slot="file-peek-markdown"
-        data-wrap={resolveWrapMode("markdown-preview")}
-      >
-        <article ref={articleRef} className="file-peek-markdown">
-          {content}
-        </article>
-      </div>
+      <article ref={articleRef} className="file-peek-markdown" data-variant={variant}>
+        {content}
+      </article>
     </MarkdownRenderContext>
+  );
+}
+
+export function MarkdownPreview({ ariaLabel = "File content", ...content }: MarkdownPreviewProps) {
+  return (
+    <div
+      role="region"
+      aria-label={ariaLabel}
+      className="file-peek-markdown-scroll"
+      data-slot="file-peek-markdown"
+      data-wrap={resolveWrapMode("markdown-preview")}
+    >
+      <MarkdownContent {...content} />
+    </div>
   );
 }

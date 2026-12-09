@@ -125,4 +125,36 @@ describe("ChatThread", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).toHaveBeenLastCalledWith("again");
   });
+
+  test("draws markdown entries through renderMarkdown, or as plain text without it", () => {
+    const entries: readonly ChatEntry[] = [{ kind: "markdown", id: "m", text: "**bold** text" }];
+    const { unmount } = render(
+      <ChatThread
+        entries={entries}
+        renderMarkdown={(text) => <em data-testid="md">{text}</em>}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("md").textContent).toBe("**bold** text");
+    unmount();
+    render(<ChatThread entries={entries} onKey={vi.fn()} onTerminal={vi.fn()} />);
+    expect(screen.getByText("**bold** text")).toBeTruthy();
+  });
+
+  test("labels a compaction boundary with its time and keeps the summary collapsed until opened", () => {
+    render(
+      <ChatThread
+        entries={[{ kind: "compaction", id: "c", text: "kept summary", time: "12:40" }]}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    const boundary = screen.getByRole("button", { name: "Context compacted · 12:40" });
+    expect(screen.queryByText("kept summary")).toBeNull();
+    fireEvent.click(boundary);
+    expect(screen.getByRole("region", { name: "Summary kept after compaction" }).textContent).toBe(
+      "kept summary",
+    );
+  });
 });

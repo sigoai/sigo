@@ -55,7 +55,7 @@ describe("Claude transcript adapter", () => {
 });
 
 describe("parseClaudeLine compaction summary", () => {
-  it("drops the auto-compaction summary Claude writes as a user record", () => {
+  it("surfaces the auto-compaction summary as its own kind, not a user message", () => {
     const line = JSON.stringify({
       type: "user",
       uuid: "u-summary",
@@ -66,6 +66,13 @@ describe("parseClaudeLine compaction summary", () => {
         content: "This session is being continued from a previous conversation",
       },
     });
-    expect(parseClaudeLine(line)).toEqual({ kind: "ignored" });
+    expect(parseClaudeLine(line)).toEqual({
+      kind: "entry",
+      entry: {
+        id: "u-summary",
+        kind: "compaction",
+        text: "This session is being continued from a previous conversation",
+      },
+    });
   });
 });

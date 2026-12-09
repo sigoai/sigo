@@ -75,15 +75,13 @@ export function parseClaudeLine(line: string): ClaudeLineResult {
   const { type, uuid, isSidechain, isMeta, isCompactSummary, timestamp, message } = record.data;
   if (IGNORED_TYPES.has(type)) return { kind: "ignored" };
   if (type !== "user" && type !== "assistant") return { kind: "unknown" };
-  // Subagent chatter, injected meta prompts, and the auto-compaction summary (a user-role record Claude
-  // writes itself, not something the user said) are not part of the visible conversation.
-  if (isSidechain || isMeta || isCompactSummary || !uuid) return { kind: "ignored" };
+  // Subagent chatter and injected meta prompts are not part of the visible conversation.
+  if (isSidechain || isMeta || !uuid) return { kind: "ignored" };
   const text = textOf(message?.content);
   if (text === "") return { kind: "ignored" };
-  return {
-    kind: "entry",
-    entry: { id: uuid, kind: type, text, ...(timestamp && { at: timestamp }) },
-  };
+  // The auto-compaction summary is a user-role record Claude writes itself, never something the user said.
+  const kind = isCompactSummary ? "compaction" : type;
+  return { kind: "entry", entry: { id: uuid, kind, text, ...(timestamp && { at: timestamp }) } };
 }
 
 export function parseClaudeTranscript(source: string): ParsedTranscript {

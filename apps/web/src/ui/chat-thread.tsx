@@ -28,6 +28,10 @@ type ChatEntry =
   | { kind: "separator"; id: string; label: string; time: string }
   | { kind: "user"; id: string; text: string }
   | { kind: "agent"; id: string; spans: readonly ChatSpan[] }
+  /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
+  | { kind: "markdown"; id: string; text: string }
+  /** Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary. */
+  | { kind: "compaction"; id: string; text: string; time?: string | undefined }
   | { kind: "tools"; id: string; tools: readonly ChatTool[] }
   /** List of completed items reported by the agent (ticket id + title). */
   | {
@@ -46,6 +50,8 @@ interface ChatThreadProps {
   request?: ChatRequest | undefined;
   /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). Omit for a read-only thread: no composer is shown. */
   onSend?: ((text: string) => void) | undefined;
+  /** Renders `markdown` entries and compaction summaries; this library stays below the Markdown stack. */
+  renderMarkdown?: ((text: string) => React.ReactNode) | undefined;
   /** Key or option pressed on the Request card. */
   onKey: (key: string) => void;
   /** Request card "Handle in terminal" action: switches back to the terminal view. */
@@ -63,6 +69,7 @@ function ChatThread({
   entries,
   request,
   onSend,
+  renderMarkdown,
   onKey,
   onTerminal,
   bare = false,
@@ -81,7 +88,7 @@ function ChatThread({
         {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows. */}
         <div className="mt-auto flex flex-col gap-3.5 text-body leading-5">
           {entries.map((entry) => (
-            <ChatEntryView key={entry.id} entry={entry} />
+            <ChatEntryView key={entry.id} entry={entry} renderMarkdown={renderMarkdown} />
           ))}
         </div>
       </div>
@@ -93,7 +100,13 @@ function ChatThread({
   );
 }
 
-function ChatEntryView({ entry }: { entry: ChatEntry }) {
+function ChatEntryView({
+  entry,
+  renderMarkdown,
+}: {
+  entry: ChatEntry;
+  renderMarkdown: ChatThreadProps["renderMarkdown"];
+}) {
   switch (entry.kind) {
     case "separator":
       return (
@@ -134,6 +147,10 @@ function ChatEntryView({ entry }: { entry: ChatEntry }) {
           )}
         </p>
       );
+    case "markdown":
+      return <MarkdownBlock text={entry.text} renderMarkdown={renderMarkdown} />;
+    case "compaction":
+      return <CompactionBoundary entry={entry} renderMarkdown={renderMarkdown} />;
     case "tools":
       return (
         <div className="flex flex-col gap-0.5">
@@ -158,6 +175,59 @@ function ChatEntryView({ entry }: { entry: ChatEntry }) {
         </div>
       );
   }
+}
+
+function MarkdownBlock({
+  text,
+  renderMarkdown,
+}: {
+  text: string;
+  renderMarkdown: ChatThreadProps["renderMarkdown"];
+}) {
+  return renderMarkdown ? (
+    <div className="min-w-0">{renderMarkdown(text)}</div>
+  ) : (
+    <p className="m-0 whitespace-pre-wrap">{text}</p>
+  );
+}
+
+function CompactionBoundary({
+  entry,
+  renderMarkdown,
+}: {
+  entry: Extract<ChatEntry, { kind: "compaction" }>;
+  renderMarkdown: ChatThreadProps["renderMarkdown"];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+        className="flex w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent p-0 text-caption text-fg-subtle focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+      >
+        <span aria-hidden="true" className="h-px flex-1 bg-line-hair" />
+        <span className="flex items-center gap-1">
+          {entry.time ? `Context compacted · ${entry.time}` : "Context compacted"}
+          <ChevronRight
+            aria-hidden="true"
+            strokeWidth={2}
+            className={cn("size-2.25", expanded && "rotate-90")}
+          />
+        </span>
+        <span aria-hidden="true" className="h-px flex-1 bg-line-hair" />
+      </button>
+      {expanded && (
+        <section
+          aria-label="Summary kept after compaction"
+          className="rounded-row bg-fill-faint px-3 py-2 text-body-sm text-fg-muted"
+        >
+          <MarkdownBlock text={entry.text} renderMarkdown={renderMarkdown} />
+        </section>
+      )}
+    </div>
+  );
 }
 
 const TOOL_ICONS = { command: SquareTerminal, file: FileText, thinking: Clock } as const;

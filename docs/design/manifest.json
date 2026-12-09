@@ -771,7 +771,45 @@
     {
       "board": "ChatBlocks",
       "state": {
-        "block": "markdown|attachments|notices|subagent|background|messages"
+        "block": "markdown"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/files/markdown-preview.tsx#MarkdownContent"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Markdown links keep a faint accent underline (40% of the link colour) instead of bare accent text",
+          "why": "Without an underline, dark accent on body text is about 2.3:1, which fails WCAG 1.4.1 link-in-text-block (axe in the Gallery); the board's links rely on colour alone",
+          "ticket": "SIGO-492"
+        }
+      ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "notices"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "Only the compaction boundary is drawn; interrupted, API error, and slash-command notice rows are not implemented yet",
+          "why": "The transcript reader surfaces compaction summaries first; the other notices need new entry kinds in a later Chat step",
+          "ticket": "SIGO-492"
+        }
+      ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "attachments|subagent|background|messages"
       },
       "platform": "desktop",
       "target": {},
@@ -781,7 +819,45 @@
     {
       "board": "ChatBlocks",
       "state": {
-        "block": "markdown|attachments|notices|subagent|background|messages"
+        "block": "markdown"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/markdown-preview.tsx#MarkdownContent"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Markdown links keep a faint accent underline (40% of the link colour) instead of bare accent text",
+          "why": "Without an underline, dark accent on body text is about 2.3:1, which fails WCAG 1.4.1 link-in-text-block (axe in the Gallery); the board's links rely on colour alone",
+          "ticket": "SIGO-492"
+        }
+      ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "notices"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "Only the compaction boundary is drawn; interrupted, API error, and slash-command notice rows are not implemented yet",
+          "why": "The transcript reader surfaces compaction summaries first; the other notices need new entry kinds in a later Chat step",
+          "ticket": "SIGO-492"
+        }
+      ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "attachments|subagent|background|messages"
       },
       "platform": "web",
       "target": {},

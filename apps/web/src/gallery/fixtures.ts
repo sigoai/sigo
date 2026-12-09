@@ -93,3 +93,38 @@ export const GALLERY_REQUEST_OPTIONS = [
   { key: "2", text: "Wait for me to finish testing on Android" },
   { key: "3", text: "Other reply…" },
 ] as const;
+
+/** ChatBlocks `markdown` (decision 0089): the board's answer, as the Markdown an agent would write. */
+export const GALLERY_CHAT_BLOCKS_MARKDOWN = [
+  { kind: "user", id: "u", text: "Why do tool rows lose their status after I press esc?" },
+  {
+    kind: "markdown",
+    id: "a",
+    text: [
+      "Found it. The transcript adapter drops `tool_result` blocks that arrive after an interrupt, so the row never gets a status. The mapping rules are in [ADR-0012](https://example.com/adr-0012).",
+      "## What changed",
+      "- A turn that ends without a result marks its tools `interrupted`\n- `is_error` results map to `failed`",
+      '```ts\nfunction toolStatus(result: ToolResult | undefined) {\n  if (!result) return "interrupted";\n  return result.is_error ? "failed" : "done";\n}\n```',
+      "| Status | Dot | Reaches Inbox |\n| --- | --- | --- |\n| Running | Amber | No |\n| Failed | Danger | No |\n| Interrupted | Hollow ring | No |",
+      "> Interrupted is not an error: you stopped the turn.",
+      "1. Run `pnpm check`\n2. Tick acceptance in SIGO-490",
+    ].join("\n\n"),
+  },
+] as const;
+
+/** ChatBlocks `notices`: the compaction boundary between two turns. */
+export const GALLERY_CHAT_BLOCKS_NOTICES = [
+  {
+    kind: "markdown",
+    id: "a1",
+    text: "Transcript adapter and hook are merged. Moving on to the tool rows.",
+  },
+  {
+    kind: "compaction",
+    id: "c",
+    time: "12:40",
+    text: "Working on the SIGO-490 Chat view. Done: transcript adapter, `useConversation` hook. Next: tool row states and failure copy. The user wants danger, not Needs you, for failed tools.",
+  },
+  { kind: "user", id: "u", text: "Keep going with the tool rows" },
+  { kind: "markdown", id: "a2", text: "Adding the failed state to `ToolRow`, starting with" },
+] as const;

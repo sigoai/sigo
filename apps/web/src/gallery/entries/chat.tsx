@@ -1,6 +1,13 @@
+import { MarkdownContent } from "../../features/files/markdown-preview.tsx";
 import { ChatThread, MessageComposer, RequestCard } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
-import { GALLERY_CHAT_ENTRIES, GALLERY_REQUEST, GALLERY_REQUEST_OPTIONS } from "../fixtures.ts";
+import {
+  GALLERY_CHAT_BLOCKS_MARKDOWN,
+  GALLERY_CHAT_BLOCKS_NOTICES,
+  GALLERY_CHAT_ENTRIES,
+  GALLERY_REQUEST,
+  GALLERY_REQUEST_OPTIONS,
+} from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
 // Chat view (SIGO-142): ChatThread and RequestCard requestMode=keys / options, sized to board preview.
@@ -35,6 +42,29 @@ function ChatThreadGallery() {
       </GalleryState>
     </>
   );
+}
+
+// ChatBlocks board (decision 0089), sized to its 640 x 580 preview, with Markdown drawn by the real Chat renderer.
+const CHAT_BLOCKS = [
+  { block: "markdown", entries: GALLERY_CHAT_BLOCKS_MARKDOWN },
+  { block: "notices", entries: GALLERY_CHAT_BLOCKS_NOTICES },
+] as const;
+
+function ChatBlocksGallery() {
+  return CHAT_BLOCKS.map(({ block, entries }) => (
+    <GalleryState key={block} title="Chat blocks" code={`block=${block}`}>
+      <div className="h-145 w-160 overflow-hidden rounded-card border border-line">
+        <ChatThread
+          entries={entries}
+          renderMarkdown={(text) => (
+            <MarkdownContent path="" text={text} variant="chat" onCopyCode={noop} />
+          )}
+          onKey={noop}
+          onTerminal={noop}
+        />
+      </div>
+    </GalleryState>
+  ));
 }
 
 function RequestCardGallery() {
@@ -100,6 +130,7 @@ function MessageComposerGallery() {
 
 export const chatEntries = {
   "chat-thread": { covers: [ChatThread], render: ChatThreadGallery },
+  "chat-blocks": { covers: [ChatThread], render: ChatBlocksGallery },
   "message-composer": { covers: [MessageComposer], render: MessageComposerGallery },
   "request-card": { covers: [RequestCard], render: RequestCardGallery },
 } satisfies GalleryGroup;

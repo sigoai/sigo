@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -11,6 +18,29 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 // Chat view in the workbench (SIGO-490): a Claude terminal's pane switches to Chat and shows the
 // transcript read-only, streaming new entries; plain terminals and other agents keep Chat disabled with a reason.
 // Switching to Chat and back never resizes or re-claims the terminal (ADR-0012).
+// Assistant text renders as chat-sized Markdown and a compaction summary as a collapsed boundary (decision 0089).
+
+// Claude's own record shapes: the auto-compaction summary is a user-role record flagged `isCompactSummary`.
+const MARKDOWN_RECORDS = [
+  {
+    type: "user",
+    uuid: "compact-1",
+    isSidechain: false,
+    isCompactSummary: true,
+    timestamp: "2026-12-09T04:40:00.000Z",
+    message: { role: "user", content: "Kept summary of **earlier work**" },
+  },
+  {
+    type: "assistant",
+    uuid: "markdown-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:00.000Z",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "## Result\n\n- **done**\n\n```ts\nconst x = 1;\n```" }],
+    },
+  },
+];
 
 const FIXTURE = new URL(
   "../../contexts/conversations/test/fixtures/claude-real-shape.jsonl",
@@ -44,6 +74,10 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "bin", "fake-claude.py"), FAKE_CLAUDE);
     copyFileSync(FIXTURE, join(root, "fixture.jsonl"));
+    appendFileSync(
+      join(root, "fixture.jsonl"),
+      MARKDOWN_RECORDS.map((record) => `${JSON.stringify(record)}\n`).join(""),
+    );
     const run = (...args: string[]) =>
       (
         JSON.parse(core("run", "--bg", "--no-parent", "--no-notify", ...args)) as {
@@ -151,6 +185,18 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(claudePane.getByText("[redacted user text]").first()).toBeVisible({
       timeout: 15_000,
     });
+    const chatLayer = claudePane.locator('[data-slot="pane-card-chat"]');
+    await expect(chatLayer.getByRole("heading", { name: "Result" })).toBeVisible();
+    await expect(chatLayer.locator("strong", { hasText: "done" })).toBeVisible();
+    await expect(
+      chatLayer.getByRole("figure").getByRole("button", { name: "Copy code" }),
+    ).toBeVisible();
+    const boundary = chatLayer.getByRole("button", { name: /^Context compacted · \d\d:\d\d$/ });
+    await expect(boundary).toHaveAttribute("aria-expanded", "false");
+    await boundary.click();
+    await expect(
+      chatLayer.getByRole("region", { name: "Summary kept after compaction" }).locator("strong"),
+    ).toHaveText("earlier work");
     // Read-only: no composer in the Chat layer (the inert terminal underneath keeps its own input).
     await expect(
       claudePane.locator('[data-slot="pane-card-chat"]').getByRole("textbox"),

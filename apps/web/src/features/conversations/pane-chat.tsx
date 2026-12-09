@@ -2,6 +2,9 @@ import type { ConversationState } from "@sigo/conversations/client";
 import type { ConversationUnavailableReason } from "@sigo/conversations/contract";
 
 import { Button, ChatThread, Empty, EmptyDescription } from "../../ui/index.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { copyFileText } from "../files/file-view-shared.tsx";
+import { MarkdownContent } from "../files/markdown-preview.tsx";
 import { toChatEntries } from "./chat-entries.ts";
 
 const UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
@@ -47,6 +50,7 @@ export function PaneChatBody({
   readonly agent: string;
   readonly onTerminal: () => void;
 }) {
+  const desktopBridge = useDesktopBridge();
   switch (state.status) {
     case "loading":
       return <Notice text={`Loading ${agent} conversation…`} />;
@@ -55,6 +59,14 @@ export function PaneChatBody({
         <ChatThread
           bare
           entries={toChatEntries(state.entries)}
+          renderMarkdown={(text) => (
+            <MarkdownContent
+              path=""
+              text={text}
+              variant="chat"
+              onCopyCode={(code) => void copyFileText(code, "Copied code", desktopBridge)}
+            />
+          )}
           onKey={() => undefined}
           onTerminal={onTerminal}
         />

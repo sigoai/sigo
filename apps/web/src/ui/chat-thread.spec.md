@@ -14,6 +14,8 @@ Body of a pane card switched to the `Chat` view: conversation messages, collapsi
   - `separator`: session divider (`role="separator"`, `line-hair` lines on both sides, e.g. `New conversation · 10:12`).
   - `user`: right-aligned bubble on `fill-regular`, radius 24 (`radius-bubble`, capsule on a single line), max width 78%.
   - `agent`: plain unboxed prose; `{ code }` spans use `fill-regular`, `radius-inner`, `accent`, monospace.
+  - `markdown`: agent prose as Markdown source, drawn by `renderMarkdown` (plain text when it is omitted). The Chat view passes the shared Markdown renderer's `chat` variant, styled per [ChatBlocks](../../../../docs/design-system/components/ChatBlocks.spec.md) `markdown`.
+  - `compaction`: context boundary (decision [0089](../../../../docs/design/decisions/0089-chat-message-blocks.md)) styled like `separator`: `Context compacted · time` and a 9px chevron in a `button` with `aria-expanded`, collapsed by default. Expanded, a `section` labelled `Summary kept after compaction` shows the summary through `renderMarkdown` on `fill-faint`, `radius-row`, padding 8 / 12, 12 / 18 `fg-muted`, 8px below the boundary.
   - `tools`: collapsible tool-call row (height 28, `radius-row`): chevron, kind icon (command / file / thinking), name (monospace for commands), truncated `fg-subtle` summary, `status-done` dot; expanding reveals raw `detail`.
   - `checklist`: heading plus list of done dot, 64px monospace ID, and label.
 - Request card: pinned above the composer when `request` is provided, horizontal margin 12; see [RequestCard](./request-card.spec.md) (`platform=desk`).
@@ -60,7 +62,7 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 | `jumpToLatest` | —                 | Not implemented yet; true while scrolled up with unseen entries below                                        |
 | `activity`     | —                 | Not implemented yet: `agents` while the turn or any subagent runs, `collapsed` when the user folds the strip |
 
-Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and `onKey`.
+Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and `onKey`. `renderMarkdown` draws `markdown` entries and compaction summaries, so this library stays below the Markdown stack.
 
 `onSend` is optional: without it the thread is read-only and the composer (with its helper caption) is not rendered. The read-only Chat view (SIGO-490) uses this until sending lands (SIGO-491); the board always shows the composer.
 
