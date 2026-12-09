@@ -26,6 +26,23 @@ describe("ChatToolRow", () => {
     expect(screen.getByText("Exit 1")).toHaveClass("text-danger");
   });
 
+  test("shows status on the kind icon, never as a mark at the end of the row", () => {
+    const row = (status: ChatTool["status"]) => {
+      const { container, unmount } = render(
+        <ChatToolRow tool={{ id: "c", kind: "command", label: "pnpm test", status }} />,
+      );
+      // The chevron comes first; the kind icon (or the spinner in its place) second.
+      const icon = container.querySelectorAll("svg")[1]?.getAttribute("class") ?? "";
+      const dot = container.querySelector(".size-1\\.5");
+      unmount();
+      return { icon, dot };
+    };
+    expect(row("running").icon).toContain("animate-spin");
+    expect(row("failed").icon).toContain("text-danger");
+    expect(row("done").icon).toContain("text-fg-muted");
+    expect(row("done").dot).toBeNull();
+  });
+
   test("cuts a long body at twelve lines until Show all", () => {
     const tool: ChatTool = {
       id: "c",

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type * as React from "react";
 
 import { cn } from "./lib/utils.ts";
+import { Spinner } from "./spinner.tsx";
 import { statusTone } from "./status-badge.tsx";
 
 // One tool call in the Chat stream (decisions 0030, 0088): a 28px row that expands in place to a quiet body.
@@ -102,7 +103,20 @@ function ChatToolRow({
           !expandable && "invisible",
         )}
       />
-      <Icon aria-hidden="true" strokeWidth={1.75} className="size-3.25 flex-none text-fg-muted" />
+      {/* Status sits on the kind icon, where the eye starts (decision 0098): a spinner while running, danger when it
+          failed; done and interrupted stay plain because the summary already ends with the result or the reason. */}
+      {tool.status === "running" ? (
+        <Spinner className={cn("size-3.25 flex-none", statusTone("active"))} />
+      ) : (
+        <Icon
+          aria-hidden="true"
+          strokeWidth={1.75}
+          className={cn(
+            "size-3.25 flex-none",
+            tool.status === "failed" ? "text-danger" : "text-fg-muted",
+          )}
+        />
+      )}
       <span
         className={cn(
           "min-w-0 shrink-0 truncate text-fg",
@@ -123,7 +137,6 @@ function ChatToolRow({
           <span className="text-fg-diff-removed">{`−${tool.counts.removed}`}</span>
         </span>
       )}
-      {tool.status && <ToolDot status={tool.status} />}
       {tool.status && <span className="sr-only">{STATUS_TEXT[tool.status]}</span>}
     </>
   );
@@ -161,27 +174,6 @@ function ChatToolRow({
         <ToolBlock block={tool.block} failed={tool.status === "failed"} renderLines={renderLines} />
       )}
     </div>
-  );
-}
-
-function ToolDot({ status }: { status: ChatToolStatus }) {
-  if (status === "interrupted") {
-    // A hollow idle ring reads as "did not finish" without alarm (decision 0088).
-    return (
-      <span
-        aria-hidden="true"
-        className="size-1.5 flex-none rounded-capsule text-status-idle shadow-[inset_0_0_0_1.5px_currentColor]"
-      />
-    );
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "size-1.5 flex-none rounded-capsule bg-current",
-        status === "failed" ? "text-danger" : statusTone(status === "running" ? "active" : "done"),
-      )}
-    />
   );
 }
 
