@@ -15,8 +15,11 @@ interface Env extends ApiEnv {
 }
 
 export default {
-  fetch(request, env) {
-    return handleApiRequest(request, env, env.RELAY_CONTROL, { spaceEntitlement: denyAllWrites });
+  fetch(request, env, context) {
+    return handleApiRequest(request, env, env.RELAY_CONTROL, {
+      spaceEntitlement: denyAllWrites,
+      waitUntil: (promise) => context.waitUntil(promise),
+    });
   },
 
   scheduled(_controller, env, context) {

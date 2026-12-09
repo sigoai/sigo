@@ -17,6 +17,7 @@ import {
   type AccountLifecycle,
   type AccountsDatabase,
   type AccountServiceConfig,
+  type AccountServiceRuntime,
   type AuthRuntime,
   type TypedTokenInput,
 } from "./auth.ts";
@@ -37,7 +38,10 @@ import { readPublicSigningKeys } from "./signing-keys.ts";
 export interface AccountService {
   /** Handles routes owned by accounts; returns undefined for unrelated requests to fall through to relay routes. */
   handle(request: Request): Promise<Response> | undefined;
-  /** Reads the Bearer account session from the request and returns the account id, or undefined if missing or expired. */
+  /**
+   * Reads the Bearer account session (or personal access token) from the request and returns the account id, or undefined if
+   * missing or expired. Throws `PersonalAccessTokenRateLimited` when the client IP sent too many invalid tokens.
+   */
   authenticate(request: Pick<Request, "headers">): Promise<string | undefined>;
   /**
    * Verifies an account JWT locally using this service's JWKS (iss and aud match the service origin, not expired) and returns the account id;
@@ -122,6 +126,7 @@ export function createAccountService(
   db: AccountsDatabase,
   config: AccountServiceConfig,
   lifecycle: AccountLifecycle = {},
+  runtime: AccountServiceRuntime = {},
 ): AccountService {
   const created: string[] = [];
   // Apple's client_secret is signed asynchronously on demand, so the better-auth instance is initialized lazily on first use.
@@ -134,6 +139,7 @@ export function createAccountService(
         lifecycle,
         created,
         config.apple && (await appleClientSecret(config.apple, config.apple.servicesId)),
+        runtime,
       ))());
   const cors = new WebCors(config.webOrigin);
   const forward = async (request: Request) =>

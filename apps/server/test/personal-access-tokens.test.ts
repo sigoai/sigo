@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 
 import {
-  accountSessionSchema,
   accountTokenSchema,
   authErrorSchema,
-  createdPersonalAccessTokenSchema,
   INVALID_PERSONAL_ACCESS_TOKEN_CODE,
   PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
   personalAccessTokenListSchema,
@@ -13,62 +11,21 @@ import {
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { afterEach, describe, test } from "vitest";
 
-import { fakeGitHub } from "./fake-github.ts";
-import { startService, type TestService } from "./service.ts";
-import { signInOnWeb } from "./web-sign-in.ts";
+import {
+  bearer,
+  created,
+  createToken,
+  DAY_MS,
+  environments,
+  getSession,
+  listTokens,
+  revokeToken,
+  signedIn,
+} from "./personal-access-tokens.ts";
+import type { TestService } from "./service.ts";
 
 // Seam 1: personal access tokens (ADR-0048) over the Service HTTP boundary. Each case signs in through fake GitHub OAuth,
 // creates a token with that interactive session, then uses the token as a Bearer credential.
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const TOKEN_PATH = "/api/auth/personal-access-token";
-
-function bearer(token: string) {
-  return { Authorization: `Bearer ${token}` };
-}
-
-function createToken(service: TestService, credential: string, body: unknown) {
-  return service.fetch(`${TOKEN_PATH}/create`, {
-    method: "POST",
-    headers: { ...bearer(credential), "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-}
-
-function listTokens(service: TestService, credential: string) {
-  return service.fetch(`${TOKEN_PATH}/list`, { headers: bearer(credential) });
-}
-
-function revokeToken(service: TestService, credential: string, id: string) {
-  return service.fetch(`${TOKEN_PATH}/revoke`, {
-    method: "POST",
-    headers: { ...bearer(credential), "Content-Type": "application/json" },
-    body: JSON.stringify({ id }),
-  });
-}
-
-async function created(service: TestService, session: string, body: unknown) {
-  const response = await createToken(service, session, body);
-  assert.equal(response.status, 200, await response.clone().text());
-  return createdPersonalAccessTokenSchema.parse(await response.json());
-}
-
-function environments(service: TestService, credential: string) {
-  return service.fetch("/v1/account/environments", { headers: bearer(credential) });
-}
-
-function getSession(service: TestService, credential: string) {
-  return service.fetch("/api/auth/get-session", { headers: bearer(credential) });
-}
-
-async function signedIn() {
-  const github = fakeGitHub();
-  const service = await startService({ outbound: github.outbound });
-  const session = await signInOnWeb(service, github);
-  const account = accountSessionSchema.parse(await (await getSession(service, session)).json());
-  assert.ok(account);
-  return { service, session, accountId: account.user.id };
-}
 
 describe("personal access tokens", () => {
   let service: TestService | undefined;

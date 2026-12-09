@@ -17,10 +17,12 @@ export { EnvironmentRelay } from "@sigo/relay-worker/relay";
 type Env = ApiEnv & RelayEnv;
 
 export default {
-  fetch(request, env) {
+  fetch(request, env, context) {
     if (isRelayPath(new URL(request.url))) return handleRelayRequest(request, env);
     const relay: RelayControlPort = createRelayControl(env.ENVIRONMENT_RELAY);
-    return handleApiRequest(request, env, relay);
+    return handleApiRequest(request, env, relay, {
+      waitUntil: (promise) => context.waitUntil(promise),
+    });
   },
 
   scheduled(_controller, env, context) {

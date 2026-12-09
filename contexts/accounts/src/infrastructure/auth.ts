@@ -21,7 +21,11 @@ import {
 } from "../contract.ts";
 import { addDeviceLogin } from "./add-device-login.ts";
 import { AppleRevokeFailed, revokeAppleTokens, type AppleConfig } from "./apple.ts";
-import { personalAccessToken } from "./personal-access-token.ts";
+import {
+  personalAccessToken,
+  PersonalAccessTokenRateLimited,
+  type PersonalAccessTokenOptions,
+} from "./personal-access-token.ts";
 import {
   accountIdentities,
   accounts,
@@ -160,6 +164,7 @@ function createAuth(
   lifecycle: AccountLifecycle,
   created: string[],
   appleSecret: string | undefined,
+  runtime: AccountServiceRuntime,
 ) {
   const apple = config.apple;
   return betterAuth({
@@ -273,7 +278,7 @@ function createAuth(
     },
     plugins: [
       // Runs before bearer(): `Bearer sigo_pat_...` becomes an in-memory account session and is limited to an allowlist (ADR-0048).
-      personalAccessToken(db),
+      personalAccessToken(db, { waitUntil: runtime.waitUntil }),
       bearer(),
       // Desktop: after sign-in in the system browser, the plugin issues a one-time authorization code (5 min) on callback, which the desktop main process swaps for a session via PKCE verifier.
       electron({ clientID: DESKTOP_CLIENT_ID, cookiePrefix: DESKTOP_COOKIE_PREFIX }),
@@ -298,6 +303,12 @@ function createAuth(
       }),
     ],
   });
+}
+
+/** Platform hooks from the Worker entry (the request's ExecutionContext). */
+export interface AccountServiceRuntime {
+  /** Keeps background writes (personal access token lastUsedAt) alive after the response; awaited inline when absent. */
+  waitUntil?: PersonalAccessTokenOptions["waitUntil"];
 }
 
 /** A cookie on the service origin: cleared by name and attributes once handoff completes. */
@@ -331,8 +342,9 @@ export function createAuthRuntime(
   lifecycle: AccountLifecycle,
   created: string[],
   appleSecret: string | undefined,
+  runtime: AccountServiceRuntime = {},
 ): AuthRuntime {
-  const auth = createAuth(db, config, lifecycle, created, appleSecret);
+  const auth = createAuth(db, config, lifecycle, created, appleSecret, runtime);
   return {
     handler: (request) => auth.handler(request),
     async sessionAccount(headers) {
@@ -341,6 +353,8 @@ export function createAuthRuntime(
       } catch (error) {
         // An unusable personal access token is rejected with 401; callers treat it like a missing session.
         if (error instanceof APIError && error.status === "UNAUTHORIZED") return undefined;
+        if (error instanceof APIError && error.status === "TOO_MANY_REQUESTS")
+          throw new PersonalAccessTokenRateLimited();
         throw error;
       }
     },

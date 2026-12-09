@@ -497,6 +497,15 @@ export const DEFAULT_PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS = 90;
 export const INVALID_PERSONAL_ACCESS_TOKEN_CODE = "INVALID_PERSONAL_ACCESS_TOKEN";
 /** 403 code for a valid token on a route outside its allowlist. */
 export const PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE = "PERSONAL_ACCESS_TOKEN_FORBIDDEN";
+/** Most unexpired tokens one account may hold; expired tokens stay listed but do not count. */
+export const PERSONAL_ACCESS_TOKEN_LIMIT = 50;
+/** 409 code from `create` when the account already holds `PERSONAL_ACCESS_TOKEN_LIMIT` unexpired tokens. */
+export const PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE = "PERSONAL_ACCESS_TOKEN_LIMIT_REACHED";
+/**
+ * 429 code once an IP has sent too many unusable tokens; `/v1/*` routes answer `{ error: "rate_limited" }` instead.
+ * Both carry `Retry-After`.
+ */
+export const PERSONAL_ACCESS_TOKEN_RATE_LIMITED_CODE = "PERSONAL_ACCESS_TOKEN_RATE_LIMITED";
 
 export const createPersonalAccessTokenSchema: z.ZodObject<{
   name: z.ZodString;

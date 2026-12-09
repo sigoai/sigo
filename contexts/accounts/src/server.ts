@@ -12,10 +12,12 @@ export {
   accountAcceptsRegistration,
   type AccountLifecycle,
   type AccountServiceConfig,
+  type AccountServiceRuntime,
   type AccountsDatabase,
 } from "./infrastructure/auth.ts";
 export { handleBootstrapGrant } from "./infrastructure/bootstrap-grant.ts";
 export { readAccountServiceConfig } from "./infrastructure/config.ts";
 export { readJsonBody, WebCors, type CorsPreflight } from "./infrastructure/http.ts";
+export { PersonalAccessTokenRateLimited } from "./infrastructure/personal-access-token.ts";
 export { type RateLimitRule } from "./infrastructure/rate-limit.ts";
 export { readPublicSigningKeys } from "./infrastructure/signing-keys.ts";

@@ -5,13 +5,16 @@ import {
   createAuthMiddleware,
   sessionMiddleware,
 } from "better-auth/api";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, or, sql } from "drizzle-orm";
 
 import {
   createPersonalAccessTokenSchema,
   INVALID_PERSONAL_ACCESS_TOKEN_CODE,
   PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
+  PERSONAL_ACCESS_TOKEN_LIMIT,
+  PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE,
   PERSONAL_ACCESS_TOKEN_PATH,
+  PERSONAL_ACCESS_TOKEN_RATE_LIMITED_CODE,
   revokePersonalAccessTokenSchema,
   type CreatedPersonalAccessToken,
   type PersonalAccessTokenSummary,
@@ -23,6 +26,7 @@ import {
   parsePersonalAccessToken,
 } from "../personal-access-token.ts";
 import type { AccountsDatabase } from "./auth.ts";
+import { consumeRateLimit, rateLimitExhausted, type RateLimitRule } from "./rate-limit.ts";
 import { accounts, personalAccessTokens } from "./schema.ts";
 
 // Personal access tokens (ADR-0048) as a better-auth plugin: create/list/revoke endpoints for interactive sessions, and a before hook
@@ -31,6 +35,17 @@ import { accounts, personalAccessTokens } from "./schema.ts";
 // (a row delete) takes effect on the next request.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** lastUsedAt is coarse: a use rewrites it only once the stored value is older than this. */
+const LAST_USED_RESOLUTION_MS = 5 * 60 * 1000;
+/**
+ * Unusable tokens (malformed, bad checksum, unknown, expired) per client IP. Valid tokens never count. Once exhausted, the IP is
+ * refused before the D1 lookup, so a limited client cannot keep probing for valid tokens.
+ */
+export const INVALID_PERSONAL_ACCESS_TOKEN_RATE_LIMIT: RateLimitRule = {
+  bucket: "personal-access-token-invalid",
+  max: 30,
+  windowSeconds: 60,
+};
 const SESSION_PATH = "/get-session";
 const ACCOUNT_JWT_PATH = "/token";
 /**
@@ -42,6 +57,7 @@ const TOKEN_ROUTES: ReadonlySet<string> = new Set([SESSION_PATH, ACCOUNT_JWT_PAT
 interface ResolvedToken {
   id: string;
   expiresAt: Date | null;
+  lastUsedAt: Date | null;
   createdAt: Date;
   user: {
     id: string;
@@ -66,6 +82,7 @@ async function resolveToken(
     .select({
       id: personalAccessTokens.id,
       expiresAt: personalAccessTokens.expiresAt,
+      lastUsedAt: personalAccessTokens.lastUsedAt,
       createdAt: personalAccessTokens.createdAt,
       user: {
         id: accounts.id,
@@ -126,7 +143,83 @@ const invalidToken = () =>
     message: "Invalid personal access token.",
   });
 
-export function personalAccessToken(db: AccountsDatabase): BetterAuthPlugin {
+const rateLimited = () =>
+  new APIError(
+    "TOO_MANY_REQUESTS",
+    {
+      code: PERSONAL_ACCESS_TOKEN_RATE_LIMITED_CODE,
+      message: "Too many invalid personal access tokens. Try again later.",
+    },
+    { "Retry-After": String(INVALID_PERSONAL_ACCESS_TOKEN_RATE_LIMIT.windowSeconds) },
+  );
+
+/** Records a use only when the stored time is missing or stale; the condition is repeated in SQL so concurrent uses write once. */
+async function recordUse(db: AccountsDatabase, token: ResolvedToken, now: number) {
+  const staleBefore = new Date(now - LAST_USED_RESOLUTION_MS);
+  await db
+    .update(personalAccessTokens)
+    .set({ lastUsedAt: new Date(now) })
+    .where(
+      and(
+        eq(personalAccessTokens.id, token.id),
+        or(
+          isNull(personalAccessTokens.lastUsedAt),
+          lte(personalAccessTokens.lastUsedAt, staleBefore),
+        ),
+      ),
+    );
+}
+
+/**
+ * Inserts the row unless the account already holds the limit of unexpired tokens. One statement, so concurrent creates cannot
+ * overshoot. Returns false when the limit was reached.
+ */
+async function insertWithinLimit(
+  db: AccountsDatabase,
+  row: typeof personalAccessTokens.$inferInsert & { expiresAt: Date | null; createdAt: Date },
+): Promise<boolean> {
+  const now = row.createdAt.getTime();
+  const result = await db.run(sql`
+    INSERT INTO personal_access_tokens (id, account_id, name, token_hash, display_prefix, expires_at, created_at)
+    SELECT ${row.id}, ${row.accountId}, ${row.name}, ${row.tokenHash}, ${row.displayPrefix},
+      ${row.expiresAt?.getTime() ?? null}, ${now}
+    WHERE (
+      SELECT COUNT(*) FROM personal_access_tokens
+      WHERE account_id = ${row.accountId} AND (expires_at IS NULL OR expires_at > ${now})
+    ) < ${PERSONAL_ACCESS_TOKEN_LIMIT}
+  `);
+  return result.meta.changes > 0;
+}
+
+/**
+ * Thrown by `AccountService.authenticate` when the client IP is limited for invalid tokens. The composition root maps it to 429,
+ * so `/v1/*` routes do not each need to handle it.
+ */
+export class PersonalAccessTokenRateLimited extends Error {
+  readonly retryAfterSeconds: number = INVALID_PERSONAL_ACCESS_TOKEN_RATE_LIMIT.windowSeconds;
+  constructor() {
+    super("Too many invalid personal access tokens from this client.");
+    this.name = "PersonalAccessTokenRateLimited";
+  }
+}
+
+export interface PersonalAccessTokenOptions {
+  /** Keeps background work (the lastUsedAt write) alive after the response; awaited inline when absent. */
+  waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
+}
+
+export function personalAccessToken(
+  db: AccountsDatabase,
+  options: PersonalAccessTokenOptions = {},
+): BetterAuthPlugin {
+  const background = async (work: Promise<void>) => {
+    const settled = work.catch((error: unknown) => {
+      // Never log the token; the error comes from D1, not from the request.
+      console.error("Recording personal access token use failed", error);
+    });
+    if (options.waitUntil) options.waitUntil(settled);
+    else await settled;
+  };
   return {
     id: "sigo-personal-access-token",
     hooks: {
@@ -137,15 +230,31 @@ export function personalAccessToken(db: AccountsDatabase): BetterAuthPlugin {
             return raw !== undefined && isPersonalAccessTokenBearer(raw);
           },
           handler: createAuthMiddleware(async (ctx) => {
-            const raw = readBearer(ctx.request?.headers ?? ctx.headers) ?? "";
+            const headers = ctx.request?.headers ?? ctx.headers ?? new Headers();
+            const raw = readBearer(headers) ?? "";
             if (!TOKEN_ROUTES.has(ctx.path))
               throw new APIError("FORBIDDEN", {
                 code: PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
                 message: "Personal access tokens cannot call this endpoint.",
               });
             const now = Date.now();
-            const token = await resolveToken(db, raw, now);
-            if (!token) throw invalidToken();
+            const client = { headers };
+            const [limited, token] = await Promise.all([
+              rateLimitExhausted(db, client, INVALID_PERSONAL_ACCESS_TOKEN_RATE_LIMIT, now),
+              resolveToken(db, raw, now),
+            ]);
+            if (limited) throw rateLimited();
+            if (!token) {
+              const allowed = await consumeRateLimit(
+                db,
+                client,
+                INVALID_PERSONAL_ACCESS_TOKEN_RATE_LIMIT,
+                now,
+              );
+              throw allowed ? invalidToken() : rateLimited();
+            }
+            if (!token.lastUsedAt || token.lastUsedAt.getTime() <= now - LAST_USED_RESOLUTION_MS)
+              await background(recordUse(db, token, now));
             const session = tokenSession(token, now);
             if (ctx.path === SESSION_PATH) {
               ctx.setHeader("cache-control", "no-store");
@@ -192,7 +301,11 @@ export function personalAccessToken(db: AccountsDatabase): BetterAuthPlugin {
                 : new Date(now + ctx.body.expiresInDays * DAY_MS),
             createdAt: new Date(now),
           };
-          await db.insert(personalAccessTokens).values(row);
+          if (!(await insertWithinLimit(db, row)))
+            throw new APIError("CONFLICT", {
+              code: PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE,
+              message: `An account can hold at most ${PERSONAL_ACCESS_TOKEN_LIMIT} active personal access tokens.`,
+            });
           const body: CreatedPersonalAccessToken = {
             id: row.id,
             name: row.name,
