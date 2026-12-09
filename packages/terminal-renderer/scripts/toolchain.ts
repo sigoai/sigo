@@ -35,7 +35,7 @@ export function hasWasmTarget(): boolean {
 
 /** Locked wasm-bindgen version in Cargo.lock: the CLI must match verbatim, otherwise generated glue and wasm will mismatch. */
 export function wasmBindgenVersion(root: string = packageRoot): string {
-  const lock = readFileSync(join(root, "Cargo.lock"), "utf8");
+  const lock = readFileSync(join(root, "Cargo.lock"), "utf8").replaceAll("\r\n", "\n");
   const match = /\[\[package\]\]\nname = "wasm-bindgen"\nversion = "([^"]+)"/.exec(lock);
   if (!match?.[1]) throw new Error("Cargo.lock 里没有 wasm-bindgen");
   return match[1];
