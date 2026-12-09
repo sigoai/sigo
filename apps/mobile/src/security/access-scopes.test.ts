@@ -140,3 +140,29 @@ it("restores a valid persisted revocation after a malformed SQLite record", asyn
     sqlite.delete(bad);
   }
 });
+
+it("composes context cleanup participants for Environment revokes and Service clears", async () => {
+  const scope = { origin: "https://participants.test", environmentId: "cloud_a" };
+  const cache = createTestQueryClient();
+  const status = queryKeys.service(scope.origin, "cloud", "status", scope.environmentId);
+  const siblingStatus = queryKeys.service(scope.origin, "cloud", "status", "cloud_b");
+  const session = queryKeys.service(scope.origin, "accounts", "session");
+  cache.setQueryData(status, { state: "running" });
+  cache.setQueryData(siblingStatus, { state: "running" });
+  cache.setQueryData(session, { name: "Current Account" });
+  const unbind = bindMobileAccessQueries(cache);
+  try {
+    await clearMobileEnvironment(mobileAccess.lease(scope));
+    expect(cache.getQueryData(status)).toBeUndefined();
+    expect(cache.getQueryData(siblingStatus)).toEqual({ state: "running" });
+    expect(cache.getQueryData(session)).toEqual({ name: "Current Account" });
+
+    await clearMobileService(scope.origin);
+    expect(cache.getQueryCache().find({ queryKey: session, exact: true })).toBeDefined();
+    expect(cache.getQueryData(session)).toBeNull();
+    expect(cache.getQueryData(siblingStatus)).toBeUndefined();
+  } finally {
+    unbind();
+    cache.clear();
+  }
+});

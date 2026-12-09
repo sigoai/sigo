@@ -10,6 +10,7 @@ import {
   bindWebAccessQueries,
   canUseWebLease,
   clearWebEnvironment,
+  clearWebService,
   getWebAccessLease,
   loadSnapshotKey,
   restoreWebAccessFences,
@@ -131,6 +132,32 @@ test("drops an old Service cache without an Environment lease and consumes its n
     expect(client.getQueryData(currentAccount)).toEqual({ name: "New Account" });
   } finally {
     stop();
+    unbind();
+    client.clear();
+  }
+});
+
+test("composes context cleanup participants for Environment revokes and Service clears", async () => {
+  const scope = { origin: "https://participants.example", environmentId: "cloud_a" };
+  const client = createSigoQueryClient();
+  const status = queryKeys.service(scope.origin, "cloud", "status", scope.environmentId);
+  const siblingStatus = queryKeys.service(scope.origin, "cloud", "status", "cloud_b");
+  const session = queryKeys.service(scope.origin, "accounts", "session");
+  client.setQueryData(status, { state: "running" });
+  client.setQueryData(siblingStatus, { state: "running" });
+  client.setQueryData(session, { name: "Current Account" });
+  const unbind = bindWebAccessQueries(client);
+  try {
+    await clearWebEnvironment(getWebAccessLease(scope));
+    expect(client.getQueryData(status)).toBeUndefined();
+    expect(client.getQueryData(siblingStatus)).toEqual({ state: "running" });
+    expect(client.getQueryData(session)).toEqual({ name: "Current Account" });
+
+    await clearWebService(scope.origin);
+    expect(client.getQueryCache().find({ queryKey: session, exact: true })).toBeDefined();
+    expect(client.getQueryData(session)).toBeNull();
+    expect(client.getQueryData(siblingStatus)).toBeUndefined();
+  } finally {
     unbind();
     client.clear();
   }

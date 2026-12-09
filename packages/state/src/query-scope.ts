@@ -28,7 +28,10 @@ export const queryKeys: {
  * declare their exceptions so this package never hard-codes another context's key shapes.
  */
 export interface ScopeCleanupParticipant {
-  /** Extra keys outside the scope's namespace that this scope owns (e.g. cloud status for an environment). */
+  /**
+   * Extra keys outside the scope's namespace that this scope owns (e.g. cloud status for an
+   * environment). Not consulted on `staleOnly` clears.
+   */
   owns?(key: QueryKey, scope: AccessScopeCleanup): boolean;
   /** Keys to keep instead of removing; `onKept` replaces their data. */
   keep?(key: QueryKey, scope: AccessScopeCleanup, staleOnly: boolean): boolean;
