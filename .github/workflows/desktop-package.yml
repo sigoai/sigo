@@ -293,6 +293,7 @@ jobs:
         env:
           SIGO_DESKTOP_SIGNED: ${{ github.event_name == 'push' && 'true' || 'false' }}
           SIGO_TEST_MAC_INTEL_ROSETTA: "1"
+          DEBUG: pw:browser
         run: |
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
           bash apps/desktop/scripts/verify-dmg.sh "installer/$INSTALLER" x86_64

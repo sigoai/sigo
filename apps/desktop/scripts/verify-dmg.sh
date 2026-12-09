@@ -57,12 +57,21 @@ if [[ "${SIGO_DESKTOP_SIGNED:-false}" == true ]]; then
   spctl --assess --type execute --verbose=4 "$app"
 fi
 
-SIGO_TEST_DESKTOP=1 SIGO_TEST_DESKTOP_EXECUTABLE="$app/Contents/MacOS/Sigo" \
+executable="$app/Contents/MacOS/Sigo"
+test_options=()
+if [[ "${SIGO_TEST_MAC_INTEL_ROSETTA:-0}" == 1 ]]; then
+  # Start the x64 runtime explicitly and allow time for first-launch translation.
+  executable="$root/launch-intel"
+  printf '#!/bin/bash\nexec /usr/bin/arch -x86_64 %q "$@"\n' "$app/Contents/MacOS/Sigo" > "$executable"
+  chmod +x "$executable"
+  test_options+=(--timeout=150000)
+fi
+SIGO_TEST_DESKTOP=1 SIGO_TEST_DESKTOP_EXECUTABLE="$executable" \
   pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop \
-  tooling/tests/desktop-hosting.spec.ts -g 'desktop protocol serves built web assets directly'
+  ${test_options[@]+"${test_options[@]}"} tooling/tests/desktop-hosting.spec.ts -g 'desktop protocol serves built web assets directly'
 
 if [[ -n "${SIGO_TEST_HC:-}" ]]; then
-  SIGO_TEST_DESKTOP=1 SIGO_TEST_DESKTOP_EXECUTABLE="$app/Contents/MacOS/Sigo" \
+  SIGO_TEST_DESKTOP=1 SIGO_TEST_DESKTOP_EXECUTABLE="$executable" \
     pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop \
-    tooling/tests/desktop-package.spec.ts
+    ${test_options[@]+"${test_options[@]}"} tooling/tests/desktop-package.spec.ts
 fi

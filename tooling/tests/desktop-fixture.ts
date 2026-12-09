@@ -57,7 +57,12 @@ export async function launchDesktop(
       ...(process.platform === "linux" ? ["--password-store=basic"] : []),
       // Use the hosted Apple Silicon runner's virtual Metal GPU for the Intel DMG under Rosetta.
       ...(intelUnderRosetta
-        ? ["--use-gl=angle", "--use-angle=metal", "--ignore-gpu-blocklist"]
+        ? [
+            "--use-gl=angle",
+            "--use-angle=metal",
+            "--ignore-gpu-blocklist",
+            "--enable-logging=stderr",
+          ]
         : []),
       ...(process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
       ...args,
@@ -80,7 +85,7 @@ export async function launchDesktop(
         ...env,
       }).filter((entry): entry is [string, string] => entry[1] !== undefined),
     ),
-    timeout: installedDesktop ? 30_000 : 10_000,
+    timeout: intelUnderRosetta ? 90_000 : installedDesktop ? 30_000 : 10_000,
   });
   // Stub system browser: record sign-in URLs desktop tries to open without altering OS deep-link handlers.
   await app.evaluate(({ app: electronApp, dialog, shell }) => {

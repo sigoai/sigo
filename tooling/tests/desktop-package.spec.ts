@@ -12,7 +12,8 @@ test("installed package discovers a local core and delivers terminal input @desk
   test.skip(!executable, "Requires a packaged desktop executable.");
   const hc = process.env.SIGO_TEST_HC;
   if (!hc) throw new Error("SIGO_TEST_HC is required for package acceptance.");
-  test.setTimeout(90_000);
+  const intelUnderRosetta = process.env.SIGO_TEST_MAC_INTEL_ROSETTA === "1";
+  test.setTimeout(intelUnderRosetta ? 150_000 : 90_000);
 
   const root = mkdtempSync(join(process.platform === "win32" ? homedir() : "/tmp", "sg-"));
   const session = `release-${process.pid}`;
@@ -68,7 +69,7 @@ test("installed package discovers a local core and delivers terminal input @desk
       })
       .toContain("Ready:");
     app = await launchDesktop(root, undefined, { env });
-    if (process.env.SIGO_TEST_MAC_INTEL_ROSETTA === "1") {
+    if (intelUnderRosetta) {
       const runtime = await app.evaluate(({ app: electronApp }) => ({
         arch: process.arch,
         translated: electronApp.runningUnderARM64Translation,
