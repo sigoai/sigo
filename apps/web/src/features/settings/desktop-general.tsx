@@ -14,6 +14,7 @@ import { DesktopCoreCard } from "../desktop/desktop-core.tsx";
 import { desktopLoginItemSchema, type DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { DesktopCompanion } from "./desktop-companion.tsx";
+import { DesktopUpdatesSection } from "./desktop-updates.tsx";
 
 // "General" settings page (desktop and local browser). No dedicated board (DeskAppearance nav includes "General"):
 // reuses Settings section headings and the switch row styling from "Require approval for new devices".
@@ -68,6 +69,7 @@ export function DesktopGeneral() {
   return (
     <>
       {desktop && <LoginItemSection />}
+      {desktop?.updates && <DesktopUpdatesSection />}
       <DesktopCompanion />
       <DesktopCoreCard />
     </>

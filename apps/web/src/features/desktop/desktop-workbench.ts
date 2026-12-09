@@ -104,6 +104,18 @@ export interface DesktopWorkbench {
   loginItem: { state(): Promise<unknown>; set(openAtLogin: boolean): Promise<unknown> };
   /** Invoked when the launch-at-login setting changes automatically with the Account; returns an unsubscribe function. */
   onLoginItemChange(listener: () => void): () => void;
+  /** In-app Desktop updates (ADR-0049): all network requests and preference persistence stay in the main process. */
+  updates?: {
+    state(): Promise<unknown>;
+    check(): Promise<unknown>;
+    download(): Promise<unknown>;
+    install(): Promise<void>;
+    setAutoDownload(enabled: boolean): Promise<unknown>;
+    dismissVersion(version: string): Promise<unknown>;
+    openReleaseNotes(): Promise<void>;
+    openDownloadPage(): Promise<void>;
+    onChange(listener: (snapshot: unknown) => void): () => void;
+  };
   /** Authenticated Live Preview window (Decision 0050): opens an isolated separate BrowserWindow with a one-time Companion grant. */
   livePreview?: {
     open(input: {
@@ -148,3 +160,41 @@ export const desktopFileActionResultSchema = z.discriminatedUnion("ok", [
   }),
 ]);
 export type DesktopFileActionResult = z.infer<typeof desktopFileActionResultSchema>;
+
+export const desktopUpdateStatusSchema = z.enum([
+  "disabled",
+  "idle",
+  "checking",
+  "up_to_date",
+  "available_manual",
+  "downloading",
+  "downloaded",
+  "installing",
+  "error",
+]);
+export type DesktopUpdateStatus = z.infer<typeof desktopUpdateStatusSchema>;
+
+export const desktopUpdateProgressSchema = z.strictObject({
+  percent: z.number().min(0).max(100),
+  transferredBytes: z.number().nonnegative(),
+  totalBytes: z.number().nonnegative(),
+});
+export type DesktopUpdateProgress = z.infer<typeof desktopUpdateProgressSchema>;
+
+/** Validated Desktop update snapshot pushed by the main process (ADR-0049). */
+export const desktopUpdateSnapshotSchema = z.strictObject({
+  status: desktopUpdateStatusSchema,
+  currentVersion: z.string().min(1),
+  autoDownload: z.boolean(),
+  required: z.boolean(),
+  manualCheck: z.boolean().optional(),
+  targetVersion: z.string().min(1).optional(),
+  releaseNotesUrl: z.string().url().optional(),
+  downloadUrl: z.string().url().optional(),
+  canAutoUpdate: z.boolean(),
+  progress: desktopUpdateProgressSchema.optional(),
+  lastCheckedAt: z.number().int().nonnegative().optional(),
+  dismissedVersion: z.string().min(1).optional(),
+  errorMessage: z.string().min(1).optional(),
+});
+export type DesktopUpdateSnapshot = z.infer<typeof desktopUpdateSnapshotSchema>;

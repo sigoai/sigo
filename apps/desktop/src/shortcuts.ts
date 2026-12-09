@@ -64,12 +64,14 @@ function installAppMenu(
   snapshot: DesktopShortcutSnapshot | undefined,
   dispatch: (id: DesktopMenuAction) => void,
   zoom: (action: DesktopPageZoom) => void,
+  updateItem: MenuItemConstructorOptions | undefined,
 ): void {
   const template: MenuItemConstructorOptions[] = [
     {
       label: "Sigo",
       submenu: [
         { role: "about", label: "About Sigo" },
+        ...(updateItem ? [updateItem] : []),
         { type: "separator" },
         ...menuItems("app", snapshot, dispatch),
         { type: "separator" },
@@ -110,10 +112,16 @@ function installAppMenu(
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+export interface DesktopShortcutMenuOptions {
+  /** Dynamic update action rendered immediately below "About Sigo" and preserved across rebuilds. */
+  readonly updateItem?: MenuItemConstructorOptions;
+}
+
 /** Native key events go straight to the page; this only dispatches explicit menu selections. */
-export function createDesktopShortcutMenu() {
+export function createDesktopShortcutMenu(options?: DesktopShortcutMenuOptions) {
   let target: BrowserWindow | undefined;
   let active: DesktopShortcutSnapshot | undefined;
+  let currentUpdateItem: MenuItemConstructorOptions | undefined = options?.updateItem;
   let request = 0;
 
   function render(snapshot?: DesktopShortcutSnapshot) {
@@ -131,11 +139,16 @@ export function createDesktopShortcutMenu() {
         });
       },
       (action) => pageZoom(target, action),
+      currentUpdateItem,
     );
   }
 
   render();
   return {
+    setUpdateItem(item: MenuItemConstructorOptions | undefined) {
+      currentUpdateItem = item;
+      render(active);
+    },
     attach(view: BrowserWindow) {
       target = view;
       render();

@@ -6,8 +6,13 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 
 import type { AccountNotice } from "./features/account/account-session.ts";
-import { readDesktopBridge, type DesktopWorkbench } from "./features/desktop/desktop-workbench.ts";
+import {
+  desktopUpdateSnapshotSchema,
+  readDesktopBridge,
+  type DesktopWorkbench,
+} from "./features/desktop/desktop-workbench.ts";
 import { readDesktopService } from "./features/desktop/host-relay-account.ts";
+import { desktopUpdatesQueryKey } from "./features/desktop/use-desktop-updates.ts";
 import { readLocalEnvironmentMark } from "./features/environment/local-session.ts";
 import {
   authorizeWebService,
@@ -104,6 +109,14 @@ export function getRouter() {
             });
         })
         .catch(() => undefined);
+    });
+    desktop.updates?.onChange((raw) => {
+      const parsed = desktopUpdateSnapshotSchema.safeParse(raw);
+      if (parsed.success) {
+        queryClient.setQueryData(desktopUpdatesQueryKey, parsed.data);
+      } else {
+        void queryClient.invalidateQueries({ queryKey: desktopUpdatesQueryKey });
+      }
     });
   }
   return createAppRouter(context);

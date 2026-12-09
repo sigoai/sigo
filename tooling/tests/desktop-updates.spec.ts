@@ -1,0 +1,265 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+
+import { expect, test, type ElectronApplication } from "@playwright/test";
+
+import { launchDesktop } from "./desktop-fixture.ts";
+
+// Desktop in-app auto-update tracer bullet (SIGO-542, ADR-0049): verifies anonymous manifest fetch
+// over local mock HTTP, silent background failures vs. redacted manual errors, Settings General UI,
+// Sigo menu item synchronization across shortcut rebuilds, 0600 preference persistence in userData,
+// and redacted IPC validation errors.
+
+const workbench = "sigo-local://workbench/";
+const releaseUrl = "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0";
+
+function manifestBody(version = "0.2.0") {
+  const url = `https://github.com/sigoai/sigo/releases/tag/desktop-v${version}`;
+  return JSON.stringify({
+    schemaVersion: 1,
+    channel: "stable",
+    version,
+    publishedAt: "2026-12-09T12:00:00Z",
+    paused: false,
+    releaseNotesUrl: url,
+    feedPath: `releases/v${version}/`,
+    platforms: {
+      "darwin-arm64": { mode: "auto", downloadUrl: url },
+      "darwin-x64": { mode: "auto", downloadUrl: url },
+      "linux-x64": { mode: "auto", downloadUrl: url },
+      "linux-arm64": { mode: "auto", downloadUrl: url },
+      "win32-x64": { mode: "manual", downloadUrl: url },
+    },
+  });
+}
+
+let root: string | undefined;
+let app: ElectronApplication | undefined;
+let server: Server | undefined;
+
+test.afterEach(async () => {
+  await app?.close();
+  if (server) {
+    await new Promise<void>((resolve) => server?.close(() => resolve()));
+  }
+  if (root) rmSync(root, { recursive: true, force: true });
+  app = undefined;
+  server = undefined;
+  root = undefined;
+});
+
+async function startMockUpdateServer(
+  handler: (req: { url: string | undefined; headers: IncomingHttpHeaders }) => {
+    status: number;
+    body: string;
+  },
+) {
+  const requests: { url: string | undefined; headers: IncomingHttpHeaders }[] = [];
+  server = createServer((req, res) => {
+    const entry = { url: req.url, headers: req.headers };
+    requests.push(entry);
+    const reply = handler(entry);
+    res.writeHead(reply.status, { "Content-Type": "application/json" });
+    res.end(reply.body);
+  });
+  await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { origin: `http://127.0.0.1:${port}`, requests };
+}
+
+test("Desktop updates handle silent background failure, manual error, manifest fetch, menu sync, 0600 prefs, and redacted IPC validation @desktop", async () => {
+  test.skip(
+    process.env.SIGO_TEST_DESKTOP !== "1",
+    "Requires a graphical session able to run Electron.",
+  );
+  test.setTimeout(90_000);
+  root = mkdtempSync("/tmp/hbdu-");
+
+  let mode: "error" | "available" = "error";
+  const mock = await startMockUpdateServer(() => {
+    if (mode === "error") {
+      return { status: 500, body: JSON.stringify({ error: "internal_secret_backend_failure" }) };
+    }
+    return { status: 200, body: manifestBody("0.2.0") };
+  });
+
+  app = await launchDesktop(root, undefined, {
+    env: {
+      SIGO_UPDATES_URL: mock.origin,
+      SIGO_TEST_APP_VERSION: "0.1.0",
+      SIGO_TEST_UPDATE_STARTUP_DELAY_MS: "50",
+    },
+  });
+  const electron = app;
+  const window = await electron.firstWindow({ timeout: 15_000 });
+
+  // Wait for the background startup check to hit the local mock server anonymously.
+  await expect.poll(() => mock.requests.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  expect(mock.requests[0]?.url).toBe("/stable/manifest.json");
+  expect(mock.requests[0]?.headers.authorization).toBeUndefined();
+  expect(mock.requests[0]?.headers.cookie).toBeUndefined();
+  expect(
+    Object.keys(mock.requests[0]?.headers ?? {}).some((name) => name.startsWith("x-sigo-")),
+  ).toBe(false);
+
+  // Open Settings -> General: background failure must remain silent (no error alert).
+  await window.goto(`${workbench}?settings=general`);
+  const updates = window.getByRole("region", { name: "Updates" });
+  await expect(updates.getByText("Version 0.1.0")).toBeVisible();
+  await expect(updates.getByRole("alert")).toHaveCount(0);
+
+  // Inspect Sigo menu: update item sits immediately below About Sigo.
+  const initialMenu = await electron.evaluate(({ Menu }) => {
+    const appMenu = Menu.getApplicationMenu();
+    const sigo = appMenu?.items.find((item) => item.label === "Sigo");
+    const items = sigo?.submenu?.items ?? [];
+    return {
+      firstRole: items[0]?.role,
+      firstLabel: items[0]?.label,
+      secondId: items[1]?.id,
+      secondLabel: items[1]?.label,
+      secondEnabled: items[1]?.enabled,
+    };
+  });
+  expect(initialMenu).toEqual({
+    firstRole: "about",
+    firstLabel: "About Sigo",
+    secondId: "desktop-update-action",
+    secondLabel: "Check for Updates...",
+    secondEnabled: true,
+  });
+
+  // Trigger manual check while server still returns 500: concise redacted error appears.
+  await updates.getByRole("button", { name: "Check for updates" }).click();
+  await expect(updates.getByRole("alert")).toContainText(
+    "Could not check for updates. Please try again.",
+  );
+  await expect(updates.getByRole("alert")).not.toContainText("internal_secret_backend_failure");
+
+  // Switch server to serve a valid 0.2.0 manifest and check again.
+  mode = "available";
+  await updates.getByRole("button", { name: "Check for updates" }).click();
+  await expect(updates.getByText("Version 0.2.0 available")).toBeVisible();
+  await expect(updates.getByRole("alert")).toHaveCount(0);
+
+  // Release notes and Download update open the validated GitHub Release URL.
+  await updates.getByRole("button", { name: "Release notes" }).click();
+  await updates.getByRole("button", { name: "Download update" }).click();
+  await expect
+    .poll(() => electron.evaluate(() => Reflect.get(globalThis, "openedUrls") as string[]))
+    .toEqual([releaseUrl, releaseUrl]);
+
+  // Verify Sigo menu item updated and survives a shortcut snapshot rebuild.
+  const readUpdateMenuItem = () =>
+    electron.evaluate(({ Menu }) => {
+      const sigo = Menu.getApplicationMenu()?.items.find((item) => item.label === "Sigo");
+      const second = sigo?.submenu?.items[1];
+      return { id: second?.id, label: second?.label, enabled: second?.enabled };
+    });
+  await expect.poll(readUpdateMenuItem).toEqual({
+    id: "desktop-update-action",
+    label: "Download Update (v0.2.0)...",
+    enabled: true,
+  });
+
+  // Force a shortcut snapshot rebuild via the real preload bridge and confirm menu item persists.
+  await window.evaluate(() =>
+    Reflect.get(window, "desktopWorkbench").shortcuts.sync({
+      document: "updates-e2e-doc",
+      generation: 99,
+      available: ["open-settings"],
+      confirmed: ["open-settings"],
+      sidebarCollapsed: false,
+    }),
+  );
+  await expect.poll(readUpdateMenuItem).toEqual({
+    id: "desktop-update-action",
+    label: "Download Update (v0.2.0)...",
+    enabled: true,
+  });
+
+  // Triggering the dynamic Sigo menu item executes the current update action (opens download URL).
+  await electron.evaluate(({ Menu }) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById("desktop-update-action");
+    if (!item?.enabled) throw new Error("Expected desktop-update-action menu item to be enabled.");
+    item.click();
+  });
+  await expect
+    .poll(() => electron.evaluate(() => Reflect.get(globalThis, "openedUrls") as string[]))
+    .toEqual([releaseUrl, releaseUrl, releaseUrl]);
+
+  // Toggle Automatically download updates and confirm 0600 persistence in userData (not SIGO_STATE_DIR).
+  const autoSwitch = updates.getByRole("switch", { name: "Automatically download updates" });
+  await expect(autoSwitch).toBeChecked();
+  await autoSwitch.click();
+  await expect(autoSwitch).not.toBeChecked();
+
+  const userDataPrefs = join(root, "desktop", "update-preferences.json");
+  const stateDirPrefs = join(root, "state", "update-preferences.json");
+  expect(existsSync(userDataPrefs)).toBe(true);
+  expect(existsSync(stateDirPrefs)).toBe(false);
+  expect(JSON.parse(readFileSync(userDataPrefs, "utf8"))).toEqual({ autoDownload: false });
+  expect(process.platform === "win32" ? 0o600 : statSync(userDataPrefs).mode & 0o777).toBe(0o600);
+
+  // Invalid IPC payloads return stable generic errors without leaking Zod internals.
+  const invalidToggle = await window.evaluate(() =>
+    Reflect.get(window, "desktopWorkbench")
+      .updates.setAutoDownload("yes")
+      .then(
+        () => "accepted",
+        (error: unknown) => String(error),
+      ),
+  );
+  expect(invalidToggle).toContain("Invalid update setting.");
+  expect(invalidToggle).not.toMatch(/expected|invalid_type|ZodError/);
+
+  const invalidDismiss = await window.evaluate(() =>
+    Reflect.get(window, "desktopWorkbench")
+      .updates.dismissVersion("not-a-semver")
+      .then(
+        () => "accepted",
+        (error: unknown) => String(error),
+      ),
+  );
+  expect(invalidDismiss).toContain("Invalid update version.");
+  expect(invalidDismiss).not.toMatch(/expected|invalid_string|invalid_format|ZodError/);
+});
+
+test("SIGO_DISABLE_AUTO_UPDATE=1 disables update checks and makes zero network requests @desktop", async () => {
+  test.skip(
+    process.env.SIGO_TEST_DESKTOP !== "1",
+    "Requires a graphical session able to run Electron.",
+  );
+  test.setTimeout(60_000);
+  root = mkdtempSync("/tmp/hbdu-off-");
+
+  const mock = await startMockUpdateServer(() => ({
+    status: 200,
+    body: manifestBody("0.2.0"),
+  }));
+
+  app = await launchDesktop(root, undefined, {
+    env: {
+      SIGO_UPDATES_URL: mock.origin,
+      SIGO_DISABLE_AUTO_UPDATE: "1",
+      SIGO_TEST_APP_VERSION: "0.1.0",
+      SIGO_TEST_UPDATE_STARTUP_DELAY_MS: "50",
+    },
+  });
+  const electron = app;
+  const window = await electron.firstWindow({ timeout: 15_000 });
+  await window.goto(`${workbench}?settings=general`);
+
+  const updates = window.getByRole("region", { name: "Updates" });
+  await expect(updates.getByText("Automatic updates are disabled in this build.")).toBeVisible();
+  await expect(updates.getByRole("button", { name: "Check for updates" })).toBeDisabled();
+
+  const menuItem = await electron.evaluate(({ Menu }) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById("desktop-update-action");
+    return { label: item?.label, enabled: item?.enabled };
+  });
+  expect(menuItem).toEqual({ label: "Check for Updates...", enabled: false });
+  expect(mock.requests).toHaveLength(0);
+});

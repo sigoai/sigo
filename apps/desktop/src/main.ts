@@ -47,6 +47,7 @@ import {
   terminalRecordsChannels,
 } from "./terminal-records.ts";
 import { SigoTray, trayStatus } from "./tray.ts";
+import { DesktopUpdates, resolveStartupCheckDelayMs, updateChannels } from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
 import { grantsWorkbenchPermission } from "./workbench-permissions.ts";
@@ -627,7 +628,54 @@ async function start() {
     return loginItem.set(openAtLogin);
   });
 
-  const shortcutMenu = createDesktopShortcutMenu();
+  let syncUpdateMenu: (() => void) | undefined;
+  const updates = new DesktopUpdates({
+    userData: app.getPath("userData"),
+    appVersion: app.getVersion(),
+    isPackaged: app.isPackaged,
+    openExternal: (url) => shell.openExternal(url),
+    onChange: (snapshot) => {
+      syncUpdateMenu?.();
+      window?.view.webContents.send(updateChannels.changed, snapshot);
+    },
+  });
+  const shortcutMenu = createDesktopShortcutMenu({ updateItem: updates.menuItem() });
+  syncUpdateMenu = () => shortcutMenu.setUpdateItem(updates.menuItem());
+  const stopStartupUpdateCheck = updates.scheduleStartupCheck(
+    resolveStartupCheckDelayMs(app.isPackaged, process.env),
+  );
+  ipcMain.handle(updateChannels.state, (event) => {
+    assertWorkbench(event);
+    return updates.state();
+  });
+  ipcMain.handle(updateChannels.check, (event) => {
+    assertWorkbench(event);
+    return updates.check({ manual: true });
+  });
+  ipcMain.handle(updateChannels.download, (event) => {
+    assertWorkbench(event);
+    return updates.download();
+  });
+  ipcMain.handle(updateChannels.install, (event) => {
+    assertWorkbench(event);
+    return updates.install();
+  });
+  ipcMain.handle(updateChannels.setAutoDownload, (event, enabled: unknown) => {
+    assertWorkbench(event);
+    return updates.setAutoDownload(enabled);
+  });
+  ipcMain.handle(updateChannels.dismissVersion, (event, version: unknown) => {
+    assertWorkbench(event);
+    return updates.dismissVersion(version);
+  });
+  ipcMain.handle(updateChannels.openReleaseNotes, (event) => {
+    assertWorkbench(event);
+    return updates.openReleaseNotes();
+  });
+  ipcMain.handle(updateChannels.openDownloadPage, (event) => {
+    assertWorkbench(event);
+    return updates.openDownloadPage();
+  });
   ipcMain.handle(shortcutChannels.snapshot, (event, raw: unknown) => {
     assertWorkbench(event);
     shortcutMenu.sync(raw);
@@ -719,7 +767,10 @@ async function start() {
     },
   );
   void refreshTray();
-  app.once("will-quit", stopPresence);
+  app.once("will-quit", () => {
+    stopPresence();
+    stopStartupUpdateCheck();
+  });
   // Do not open a window on login launch: only Companion runs in the background; open the workbench later from the Dock or tray.
   if (!launchedAtLogin(process.argv)) openWindow();
 }
