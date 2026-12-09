@@ -292,8 +292,9 @@ jobs:
                 | "\($job): \($actual), expected \($expected)")
             | if length == 0 then true else (join("; ") | error) end' <<< "$RESULTS"
   verification-shadow:
-    # Report what dependency-based CI would select using the actual results. ci-ok keeps its existing inputs.
+    # Report proposed checks while preserving the workflow conclusion used by manual release.
     if: ${{ !cancelled() }}
+    continue-on-error: true
     needs:
       [plan, static, types, rust, test, e2e, gallery-linux, renderer-gpu, e2e-real-core, desktop]
     runs-on: ubuntu-latest
