@@ -942,9 +942,19 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect.poll(() => page.evaluate(() => history.state.tabId)).toBe("tb-alpha-second");
     const slot = await active.elementHandle();
     if (!slot) throw new Error("缺少来源电脑的槽");
-    const shown = active.locator(".workspace-tree:not([hidden]) .terminal-viewport");
-    const viewport = await shown.elementHandle();
-    if (!viewport) throw new Error("缺少来源窗格");
+    // ADR-0047: only the shown Tab has DOM, so the terminal's identity is the runtime's mounted session, not a viewport element.
+    const runtimeTerminal = () =>
+      page.evaluate(() => {
+        const runtime = Reflect.get(window, "sigoTerminalRuntime") as
+          | {
+              mounted(): string[];
+              tabGrid(tab: string): { cols: number; rows: number } | undefined;
+            }
+          | undefined;
+        return { mounted: runtime?.mounted() ?? [], grid: runtime?.tabGrid("tb-alpha-second") };
+      });
+    await expect.poll(async () => (await runtimeTerminal()).grid).toBeDefined();
+    const source = await runtimeTerminal();
     await spaceRow(rows, "beta").click();
     await expect(active.getByRole("tablist", { name: "beta tabs" })).toBeVisible();
     await settled("Main");
@@ -955,12 +965,15 @@ test.describe("桌面汇总账号下的电脑", () => {
         (el) => el.isConnected && el.getAttribute("data-scene-role") === "hidden",
       ),
     ).toBe(true);
+    // The source terminal stays mounted by the runtime while its computer is in the background.
+    expect((await runtimeTerminal()).grid).toEqual(source.grid);
+    expect((await runtimeTerminal()).mounted).toEqual(expect.arrayContaining(source.mounted));
     const before = await page.evaluate(() => history.length);
     await page.goBack();
     await settled("第二标签");
-    expect(
-      await viewport.evaluate((el) => el.isConnected && !!el.closest('[data-scene-role="active"]')),
-    ).toBe(true);
+    await expect(active.locator(".terminal-viewport")).toBeVisible();
+    expect(await runtimeTerminal()).toMatchObject({ grid: source.grid });
+    expect((await runtimeTerminal()).mounted).toEqual(expect.arrayContaining(source.mounted));
     await expect
       .poll(() => page.evaluate(() => [history.length, history.state.tabId]))
       .toEqual([before, "tb-alpha-second"]);

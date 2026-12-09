@@ -447,12 +447,13 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
             };
             requestAnimationFrame(next);
           };
-          // Click once both the tab button and its (hidden) tab panel exist, so the click resolves against a layout that has the tab.
+          // Click once the tab button exists, so the click resolves against a layout that has the tab. Hidden Tabs have no panel DOM
+          // (ADR-0047), so the tab button is the first sign of the new layout.
           const observer = new MutationObserver(() => {
             const tab = document.querySelector<HTMLElement>(
               '[role="tablist"] [role="tab"][data-workspace-tab="a4"]',
             );
-            if (!tab || !document.querySelector('.workspace-tree[data-scene-tab="a4"]')) return;
+            if (!tab) return;
             observer.disconnect();
             const hooks = Reflect.get(window, "sigoRemoteMounts") as
               | Record<string, () => { ready: string[] }>

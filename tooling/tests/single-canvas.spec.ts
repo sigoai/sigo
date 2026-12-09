@@ -614,10 +614,9 @@ for (const backend of BACKENDS)
           return { pixel: decodePng(png).at(0, 0), card };
         };
         for (const dark of [true, false]) {
-          await page.evaluate(
-            (dark) => document.documentElement.classList.toggle("dark", dark),
-            dark,
-          );
+          // Switch through the system color scheme the appearance store follows (theme "system"), not by toggling `.dark` behind its back.
+          await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
+          await expect(page.locator("html")).toHaveClass(dark ? /\bdark\b/ : /^(?!.*\bdark\b)/);
           await expect
             .poll(
               async () => {

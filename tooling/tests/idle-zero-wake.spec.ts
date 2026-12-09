@@ -160,7 +160,6 @@ async function typeIntoEcho(page: Page, address: string) {
     .first()
     .click({ position: { x: 40, y: 40 } });
   await page.keyboard.type("zero-wake", { delay: 30 });
-  await page.waitForTimeout(500);
 }
 
 test.describe("Zero wake @perf", () => {
@@ -242,9 +241,11 @@ test.describe("Zero wake @perf", () => {
       // Positive control: typing in the visible pane presents through the probed WebGPU queue.
       const typed = await probe(page);
       await typeIntoEcho(page, echo);
-      expect((await probe(page)).submits - typed.submits, "submits while typing").toBeGreaterThan(
-        0,
-      );
+      await expect
+        .poll(async () => (await probe(page)).submits - typed.submits, {
+          message: "submits while typing",
+        })
+        .toBeGreaterThan(0);
 
       expect(report.runningAnimations, "running animations on a settled idle page").toEqual([]);
       expect(report.rafPerSecond).toBeLessThanOrEqual(IDLE_RAF_PER_SECOND);
@@ -364,9 +365,11 @@ test.describe("Zero wake @perf", () => {
       expect(textAfter).not.toBe(textBefore);
       const typed = await probe(page);
       await typeIntoEcho(page, echo);
-      expect((await probe(page)).submits - typed.submits, "submits while typing").toBeGreaterThan(
-        0,
-      );
+      await expect
+        .poll(async () => (await probe(page)).submits - typed.submits, {
+          message: "submits while typing",
+        })
+        .toBeGreaterThan(0);
 
       expect(report.submits, "foreground GPU submits during the hidden-Tab flood").toBe(0);
       expect(

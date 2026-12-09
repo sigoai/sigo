@@ -164,7 +164,6 @@ test("10 Projects / 40 Tabs / 84 terminals: all stay mounted in the runtime whil
     const later = await domNodes(page);
     expect(later).toBeLessThan(DOM_BUDGET);
     expect(await mounted(page)).toBe(total);
-    console.log("SIGO-530 DOM nodes", { first, later, terminals: total });
   } finally {
     await local?.dispose().catch(() => undefined);
     await core?.stop().catch(() => undefined);
