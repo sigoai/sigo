@@ -177,3 +177,24 @@ Goal: close the two missed hard targets (idle footprint, `agent-title-churn` CPU
 | Streaming byte-exact                                  | **Met**: Companion scheduler tests cover coalesced hidden output as one byte-exact record; flood throughput 22.9-35.9 MiB/s vs 23.4-24.5 MiB/s baseline.                                                                                                                                                 |
 
 **Open observation.** `neighbor-10hz` renderer CPU is higher than baseline in every after run (7.2-14.4% vs 5.3-6.2%) at the same 10 submits/s, with no panel commits. Not bisected; this branch does not touch the draw path, so the round-2 streaming tick on rAF (`669016a`) is the first suspect.
+
+## Regression follow-up (`feat/sigo-524-regress`)
+
+Interleaved A/B on one host (Electron, 120 Hz, `pnpm build:test`, `--marginal-panes 0 --key-stage-samples 0`), baseline `2f80b87` with the `df849f2` bench. Host 1-minute load average was 14-21 during every run below (other agents running), so single runs are noisy; ranges are reported.
+
+**`neighbor-cjk-flood` key-to-pixel p50 (120 Hz): fixed.** Instrumented runs on the pre-fix tip showed key -> output wake at 1.5 ms in both idle and flood, but output -> echo draw at 4.5 ms p50 under flood (0.0 ms idle). Since `9fc0a10` interactive output always draws on `setTimeout(0)`. While panes stream, Chromium runs the pending frame (their view work and tick draw) before that macrotask, so the echo misses the frame and presents a vsync later. The baseline drew it on rAF when a draw had just happened. Ruled out: rAF keepalive, drawing the flood every frame, MessageChannel instead of `setTimeout`. Fix (`8070ec3`, scoped in `f5751e9`): while a streaming tick is pending, interactive output also requests the next animation frame and draws in whichever of the two runs first. With no tick pending it still draws on the macrotask, and the `669016a` tick (rAF with a frame lead) is unchanged.
+
+| Run (in order) | flood k2p p50 / p90   | idle  | `neighbor-10hz` (renderer) | `agent-title-churn` | idle footprint              |
+| -------------- | --------------------- | ----- | -------------------------- | ------------------- | --------------------------- |
+| pre-fix tip x3 | 23.3 / 24.5 / 25.0 ms | -     | -                          | -                   | -                           |
+| ab2-fix-1      | 17.8 / 31.2 ms        | 0.45% | 9.39% (6.27)               | 2.29%               | 678 MiB total, renderer 332 |
+| ab2-base-1     | 17.7 / 41.3 ms        | 0.70% | 8.81% (5.07)               | 5.61%               | 1309 MiB                    |
+| ab2-fix-2      | 16.0 / 39.6 ms        | 0.49% | 11.41% (8.16)              | 3.46%               | 687 MiB                     |
+| ab2-base-2     | 17.9 / 46.2 ms        | 0.81% | 7.94% (4.48)               | 7.21%               | 1287 MiB                    |
+| ab2-fix-3      | 18.2 / 34.7 ms        | 0.59% | 13.69% (10.23)             | 4.64%               | 659 MiB                     |
+
+The first-round runs of the unscoped race (`8070ec3`) gave 15.9 / 18.1 / 16.8 ms against 20.7 / 21.2 ms for the baseline. Idle footprint in this session reads 659-687 MiB for both the pre-fix tip (685 MiB, `seq-tip-2`) and the fix, against 531-603 MiB in the earlier rounds, so the shift is host-side (memory pressure from parallel agents), not this change; the renderer stays 313-337 MiB. The <= 650 MiB target should be re-read on a quiet host. **60 Hz: unverified** (no 60 Hz display). By construction the race is never later than either path alone.
+
+**`neighbor-10hz` renderer CPU: smaller than reported, attributed, not fixed.** n10-only interleaved runs: base 4.9-5.7%, pre-fix tip 5.5-7.6% (mean +1.2 pp, not +3-8 pp). Per-thread `ps` deltas over 20 s (clean profile, no bench probes): main thread 6.6-6.9% and compositor 1.55% in both builds. The extra is on V8 `ThreadPoolForegroundWorker` threads: 2.7-3.8% tip vs 1.0-1.1% base. With `--js-flags=--single-threaded-gc` the gap disappears (renderer 9.72% tip vs 9.48% base), so it is concurrent GC work, not drawing, cadence or `669016a`. JS CPU profiles show no extra page JS. Page heap allocation sampling timed out on `HeapProfiler.stopSampling`, so the allocation source is open.
+
+**`agent-title-churn` total CPU: not reliably under 2.0%.** Pre-fix interleaved runs: 1.81-3.10%. After: 2.29-4.64% in the sequence above, where churn runs right after `neighbor-10hz` (renderer 0.74-2.94% varies with the preceding workload's GC). Baseline: 5.6-7.2%. A clean 30 s profile puts Companion main plus its V8 worker as the largest churn cost against idle (Companion 3.3% churn vs 0.3% idle). The Companion JS profile is spread across RPC session data, zod parsing, the data channel and machine-target reconcile, with no single hotspot. The title path through the glyph atlas (`9e92c9c`) is not the cost: renderer main thread is 0.4% under churn. No fix landed.
