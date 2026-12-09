@@ -44,6 +44,7 @@ import {
 } from "./app-signals.ts";
 import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
+import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
@@ -115,7 +116,8 @@ function TerminalScreen({
   const [refusal, setRefusal] = useState<AccessRefusal>();
   const [draft, setDraft] = useState("");
   const [replyUnconfirmed, setReplyUnconfirmed] = useState(false);
-  const environment = relayConnectionFor(link.service, link.environmentId);
+  const [reauthorized, setReauthorized] = useState<EnvironmentConnection>();
+  const environment = reauthorized ?? relayConnectionFor(link.service, link.environmentId);
   const projection = useEnvironmentProjection(
     environment,
     active && !refusal,
@@ -140,7 +142,7 @@ function TerminalScreen({
 
   async function reconnectRefused() {
     try {
-      await reconnectMobileEnvironment(link.service, link.environmentId);
+      setReauthorized(await reconnectMobileEnvironment(link.service, link.environmentId));
       setRefusal(undefined);
       setAttempt((current) => current + 1);
     } catch (error) {

@@ -173,13 +173,14 @@ export async function reconnectMobileEnvironment(service: URL, environmentId: st
   const signal = AbortSignal.timeout(10_000);
   if (!current.access?.signal.aborted) {
     await current.join(signal);
-    return;
+    return current;
   }
   const verification = relayConnection(service, environmentId, undefined, true);
   await verification.join(signal);
   verification.access?.signal.throwIfAborted();
   await authorizeMobileEnvironment({ origin: service.origin, environmentId });
   verification.access?.signal.throwIfAborted();
+  return relayConnectionFor(service, environmentId);
 }
 
 /**
