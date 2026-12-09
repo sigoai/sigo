@@ -14,6 +14,8 @@ name: Release
 # Routes / Custom Domains on sigo.sh, D1, and R2 edit; nothing else) and CLOUDFLARE_ACCOUNT_ID. Runtime secrets
 # (BETTER_AUTH_SECRET, OAuth, APNs, Expo) are set on the Workers by the operator with `wrangler secret put` and are
 # never read by CI.
+# Provision the private R2 bucket sigo-release-state before enabling production releases. Keep it unbound from
+# application Workers and grant the release token R2 object read/write access to the production.json record.
 on:
   workflow_call:
     inputs:
@@ -83,16 +85,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
           ref: ${{ needs.verify.outputs.sha }}
+          path: candidate
           persist-credentials: false
       - uses: ./.github/actions/release
         with:
           environment: staging
           sha: ${{ needs.verify.outputs.sha }}
           release: ${{ github.run_id }}
-          web-origin: https://staging.sigo.sh
           api-origin: https://api.staging.sigo.sh
-          relay-origin: https://relay.staging.sigo.sh
   production:
     needs: [verify, staging]
     runs-on: ubuntu-latest
@@ -106,16 +111,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
           ref: ${{ needs.verify.outputs.sha }}
+          path: candidate
           persist-credentials: false
       - uses: ./.github/actions/release
         with:
           environment: production
           sha: ${{ needs.verify.outputs.sha }}
           release: ${{ github.run_id }}
-          web-origin: https://sigo.sh
           api-origin: https://api.sigo.sh
-          relay-origin: https://relay.sigo.sh
   rollback:
     if: github.ref == 'refs/heads/main' && inputs.action == 'rollback'
     runs-on: ubuntu-latest
@@ -127,6 +135,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -134,4 +143,6 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node tooling/release/src/cli.ts rollback --env "${{ inputs.environment }}"
+      - env:
+          RELEASE_ENVIRONMENT: ${{ inputs.environment }}
+        run: node tooling/release/src/cli.ts rollback --env "$RELEASE_ENVIRONMENT"

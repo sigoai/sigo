@@ -95,3 +95,21 @@ export function reportsSha(body: unknown, sha: string): boolean {
 
 /** A full 40-character commit SHA; short or symbolic refs are rejected so probes compare exactly. */
 export const shaSchema = z.string().regex(/^[0-9a-f]{40}$/u, "expected a 40-character commit SHA");
+
+const versionBindingsSchema = z.object({
+  resources: z.object({
+    bindings: z.array(
+      z.object({ name: z.string(), type: z.string(), text: z.string().optional() }),
+    ),
+  }),
+});
+
+/** Reads the commit assigned to a particular version of the Relay or API Worker. */
+export function readRuntimeSha(json: string): string {
+  const metadata: unknown = JSON.parse(json);
+  const { resources } = versionBindingsSchema.parse(metadata);
+  const releaseSha = resources.bindings.find(
+    (binding) => binding.name === "SIGO_RELEASE_SHA" && binding.type === "plain_text",
+  );
+  return shaSchema.parse(releaseSha?.text);
+}
