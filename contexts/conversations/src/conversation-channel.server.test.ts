@@ -48,6 +48,7 @@ function harness(facts: ConversationTerminalFacts | undefined) {
   const session = createConversationChannelSession({
     claudeHome: home,
     latestCount: 2,
+    notStartedPollMs: 20,
     resolveTerminal: async () => facts,
     transport: {
       send: (text) => {
@@ -101,12 +102,50 @@ describe("conversation channel", () => {
   });
 
   it("answers unavailable with a reason instead of guessing", async () => {
-    await rm(join(home, "sessions", "100.json"));
+    await writeFile(join(home, "sessions", "100.json"), "{not json");
     await writeFile(transcript, user("u1", "one"));
     const h = harness(claude);
     h.open();
     await vi.waitFor(() => expect(h.sent).toHaveLength(1));
-    expect(h.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "no_session_for_pid" });
+    expect(h.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "invalid_session_file" });
+    h.session.close();
+  });
+
+  it("reports a conversation that has not started, then opens it once the agent writes its transcript", async () => {
+    const h = harness(claude);
+    h.open();
+    await vi.waitFor(() => expect(h.sent).toEqual([{ id: 1, op: "not_started" }]));
+    // Still waiting a few polls later: one not_started frame, not one per check.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(h.sent).toHaveLength(1);
+    await writeFile(transcript, user("u1", "first message"));
+    await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+    expect(h.sent[1]).toEqual({
+      id: 1,
+      op: "opened",
+      conversationId: SESSION,
+      entries: [{ id: "u1", kind: "user", text: "first message" }],
+    });
+    h.session.close();
+  });
+
+  it("waits for the agent's session file too, and stops waiting when the subscription closes", async () => {
+    await rm(join(home, "sessions", "100.json"));
+    const h = harness(claude);
+    h.open();
+    await vi.waitFor(() => expect(h.sent).toEqual([{ id: 1, op: "not_started" }]));
+    h.session.receive(JSON.stringify({ id: 1, op: "close" }));
+    await writeFile(
+      join(home, "sessions", "100.json"),
+      JSON.stringify({ pid: 100, sessionId: SESSION }),
+    );
+    await writeFile(transcript, user("u1", "one"));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(h.sent).toEqual([{ id: 1, op: "not_started" }]);
+    // The closed wait freed its slot: the same id opens again.
+    h.open(1);
+    await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+    expect(h.sent[1]).toMatchObject({ id: 1, op: "opened" });
     h.session.close();
   });
 
@@ -152,7 +191,7 @@ describe("conversation channel", () => {
   });
 
   it("does not run out of subscriptions after many unavailable opens", async () => {
-    await rm(join(home, "sessions", "100.json"));
+    await writeFile(join(home, "sessions", "100.json"), "{not json");
     await writeFile(transcript, user("u1", "one"));
     const h = harness(claude);
     // One at a time: concurrent opens are capped separately, this checks that finished opens free their slot.
@@ -161,7 +200,7 @@ describe("conversation channel", () => {
       await vi.waitFor(() => expect(h.sent).toHaveLength(id));
     }
     expect(h.sent.every((frame) => frame.op === "unavailable")).toBe(true);
-    // The agent starts and writes its pid file; the same channel can now open the conversation.
+    // The session file becomes readable; the same channel can now open the conversation.
     await writeFile(
       join(home, "sessions", "100.json"),
       JSON.stringify({ pid: 100, sessionId: SESSION }),

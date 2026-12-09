@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { TerminalReference } from "@sigo/terminals/contract";
 
 import {
@@ -7,6 +9,7 @@ import {
   decodeConversationsRequest,
   type ConversationsEndReason,
   type ConversationsResponse,
+  type ConversationUnavailableReason,
 } from "../contract.ts";
 import { resolveClaudeConversation } from "./claude-session.ts";
 import { chunkWithinBudget, latestWithinBudget } from "./frame-budget.ts";
@@ -26,10 +29,18 @@ export interface ConversationChannelTransport {
   close(reason: ConversationsEndReason): void;
 }
 
+/** Claude writes its session file at startup and its transcript on the first message: until then there is no conversation yet. */
+const NOT_STARTED_REASONS: ReadonlySet<ConversationUnavailableReason> = new Set([
+  "no_session_for_pid",
+  "transcript_not_found",
+]);
+
 export interface ConversationChannelSessionOptions {
   readonly transport: ConversationChannelTransport;
   readonly claudeHome: string;
   readonly latestCount?: number | undefined;
+  /** How often a subscription without a conversation yet checks again (default 1 s). */
+  readonly notStartedPollMs?: number | undefined;
   readonly resolveTerminal: (
     reference: TerminalReference,
     signal: AbortSignal,
@@ -47,6 +58,7 @@ export function createConversationChannelSession(
 ): ConversationChannelSession {
   const { transport, claudeHome } = options;
   const latestCount = options.latestCount ?? CONVERSATIONS_OPEN_LATEST_COUNT;
+  const notStartedPollMs = options.notStartedPollMs ?? 1000;
   const lifetime = new AbortController();
   const tails = new Map<number, TranscriptTail>();
   const opening = new Set<number>();
@@ -70,17 +82,35 @@ export function createConversationChannelSession(
   }
 
   async function openConversation(id: number, reference: TerminalReference): Promise<void> {
-    const facts = await options.resolveTerminal(reference, lifetime.signal);
-    if (lifetime.signal.aborted) return;
-    if (!facts) return send({ id, op: "error", code: "terminal_not_found" });
-    if (facts.app === undefined)
-      return send({ id, op: "unavailable", reason: "not_agent_terminal" });
-    if (facts.remoteMachine) return send({ id, op: "unavailable", reason: "remote_machine" });
-    if (facts.app !== CLAUDE_CODE_APP)
-      return send({ id, op: "unavailable", reason: "unsupported_agent" });
-    const resolved = await resolveClaudeConversation({ claudeHome, pid: facts.pid });
-    if (lifetime.signal.aborted) return;
-    if (!resolved.ok) return send({ id, op: "unavailable", reason: resolved.reason });
+    let waiting = false;
+    for (;;) {
+      const facts = await options.resolveTerminal(reference, lifetime.signal);
+      if (lifetime.signal.aborted || !opening.has(id)) return;
+      if (!facts) return send({ id, op: "error", code: "terminal_not_found" });
+      if (facts.app === undefined)
+        return send({ id, op: "unavailable", reason: "not_agent_terminal" });
+      if (facts.remoteMachine) return send({ id, op: "unavailable", reason: "remote_machine" });
+      if (facts.app !== CLAUDE_CODE_APP)
+        return send({ id, op: "unavailable", reason: "unsupported_agent" });
+      const resolved = await resolveClaudeConversation({ claudeHome, pid: facts.pid });
+      if (lifetime.signal.aborted || !opening.has(id)) return;
+      if (resolved.ok) return startConversation(id, resolved);
+      if (!NOT_STARTED_REASONS.has(resolved.reason))
+        return send({ id, op: "unavailable", reason: resolved.reason });
+      // Re-checks the terminal too, so an agent that exits before its first message ends as unavailable.
+      if (!waiting) send({ id, op: "not_started" });
+      waiting = true;
+      const paused = await sleep(notStartedPollMs, true, { signal: lifetime.signal }).catch(
+        () => false,
+      );
+      if (!paused) return;
+    }
+  }
+
+  async function startConversation(
+    id: number,
+    resolved: { readonly sessionId: string; readonly transcriptPath: string },
+  ): Promise<void> {
     const tail = await startTranscriptTail(resolved.transcriptPath, (entries) => {
       for (const chunk of chunkWithinBudget(entries)) send({ id, op: "entries", entries: chunk });
     });

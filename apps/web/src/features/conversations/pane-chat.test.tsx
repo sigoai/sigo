@@ -1,5 +1,5 @@
 import type { ConversationState } from "@sigo/conversations/client";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
 import { PaneChatBody } from "./pane-chat.tsx";
@@ -8,9 +8,9 @@ vi.mock("../desktop/use-desktop-bridge.ts", () => ({
   useDesktopBridge: () => undefined,
 }));
 
-function renderBody(state: ConversationState, onTerminal = vi.fn()) {
-  render(<PaneChatBody state={state} agent="claude" onTerminal={onTerminal} />);
-  return onTerminal;
+function renderBody(state: ConversationState, onTerminal = vi.fn(), onRetry = vi.fn()) {
+  render(<PaneChatBody state={state} onTerminal={onTerminal} onRetry={onRetry} />);
+  return { onTerminal, onRetry };
 }
 
 describe("PaneChatBody", () => {
@@ -29,15 +29,39 @@ describe("PaneChatBody", () => {
   });
 
   test("explains why Chat is unavailable and offers the terminal", () => {
-    const onTerminal = renderBody({ status: "unavailable", reason: "no_session_for_pid" });
-    expect(screen.getByText(/has not started a conversation/i)).toBeTruthy();
-    screen.getByRole("button", { name: /open in terminal/i }).click();
+    const { onTerminal } = renderBody({ status: "unavailable", reason: "unsupported_agent" });
+    const notice = screen.getByRole("status");
+    expect(notice.textContent).toContain("Chat isn't available for this terminal");
+    expect(notice.textContent).toContain(
+      "Chat is not available for this agent yet. The terminal view still works.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open in terminal" }));
     expect(onTerminal).toHaveBeenCalledOnce();
   });
 
-  test("shows a loading state while the conversation opens", () => {
+  test("shows a conversation-shaped skeleton while the conversation opens", () => {
     renderBody({ status: "loading" });
-    expect(screen.getByText(/loading/i)).toBeTruthy();
+    expect(
+      screen.getByRole("status", { name: "Loading conversation" }).getAttribute("aria-busy"),
+    ).toBe("true");
+  });
+
+  test("says no conversation has started yet, without sending the user away", () => {
+    renderBody({ status: "notStarted" });
+    expect(screen.getByRole("status").textContent).toContain("No conversation yet");
+    expect(screen.queryByRole("button", { name: "Open in terminal" })).toBeNull();
+  });
+
+  test("offers Try again after a load error, but not after the channel closed for good", () => {
+    const { onRetry } = renderBody({ status: "error", code: "internal_error" });
+    expect(screen.getByRole("status").textContent).toContain("Couldn't load this conversation");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+    cleanup();
+    renderBody({ status: "closed", reason: "access_revoked" });
+    expect(screen.getByRole("status").textContent).toContain("lost its connection");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   test("renders assistant Markdown at chat size, captions code with Copy, and never renders raw HTML or images", async () => {

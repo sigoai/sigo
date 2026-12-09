@@ -65,6 +65,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       op: z.ZodLiteral<"entries">;
       entries: z.ZodArray<typeof conversationEntrySchema>;
     }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"not_started"> }>,
     z.ZodObject<{
       id: z.ZodNumber;
       op: z.ZodLiteral<"unavailable">;
@@ -93,6 +94,8 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("entries"),
     entries: z.array(conversationEntrySchema),
   }),
+  // The agent has no conversation yet; the subscription stays open and sends `opened` once one starts.
+  z.object({ id: requestIdSchema, op: z.literal("not_started") }),
   z.object({
     id: requestIdSchema,
     op: z.literal("unavailable"),

@@ -14,6 +14,8 @@ import {
 
 export type ConversationState =
   | { readonly status: "loading" }
+  /** The agent has no conversation yet; becomes `open` by itself once one starts. */
+  | { readonly status: "notStarted" }
   | {
       readonly status: "open";
       readonly conversationId: string;
@@ -49,6 +51,8 @@ export interface ConversationsClient {
   /** Starts (or joins) a subscription; returns the unsubscribe function. The listener runs on every change. */
   watch(reference: TerminalReference, listener: (state: ConversationState) => void): () => void;
   getState(reference: TerminalReference): ConversationState;
+  /** Opens a subscription that ended in `error` again; any other state is left alone. */
+  retry(reference: TerminalReference): void;
   dispose(): void;
 }
 
@@ -206,6 +210,8 @@ export function createConversationsClient(
         ...subscription.state,
         entries: [...subscription.state.entries, ...fresh],
       });
+    } else if (frame.op === "not_started") {
+      setState(subscription, { status: "notStarted" });
     } else if (frame.op === "unavailable") {
       setState(subscription, { status: "unavailable", reason: frame.reason });
     } else {
@@ -246,6 +252,13 @@ export function createConversationsClient(
     },
     getState: (reference) =>
       subscriptions.get(conversationKey(reference))?.state ?? { status: "loading" },
+    retry(reference) {
+      const subscription = subscriptions.get(conversationKey(reference));
+      if (subscription?.state.status !== "error") return;
+      // The server forgets a subscription once it reports an error, so the same id opens cleanly.
+      setState(subscription, { status: "loading" });
+      sendOpen(subscription);
+    },
     dispose: () => {
       disposed = true;
       disconnect(undefined);

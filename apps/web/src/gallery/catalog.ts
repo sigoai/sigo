@@ -33,6 +33,7 @@ export const GALLERY_ENTRIES = [
   { id: "card", title: "Card" },
   { id: "carousel", title: "Carousel" },
   { id: "chat-thread", title: "ChatThread" },
+  { id: "chat-thread-states", title: "ChatThread States" },
   { id: "chat-blocks", title: "ChatBlocks" },
   { id: "checkbox", title: "Checkbox" },
   { id: "collapsible", title: "Collapsible" },

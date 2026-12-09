@@ -1,7 +1,7 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type { ConversationUnavailableReason } from "@sigo/conversations/contract";
 
-import { Button, ChatThread, Empty, EmptyDescription } from "../../ui/index.ts";
+import { ChatThread, type ChatThreadProps } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyFileText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
@@ -21,61 +21,58 @@ export function chatUnavailableCopy(reason: ConversationUnavailableReason): stri
   return UNAVAILABLE_COPY[reason];
 }
 
-function Notice({
-  text,
-  onTerminal,
-}: {
-  readonly text: string;
-  readonly onTerminal?: (() => void) | undefined;
-}) {
-  return (
-    <Empty role="status" className="min-h-0 gap-3">
-      <EmptyDescription className="text-body">{text}</EmptyDescription>
-      {onTerminal && (
-        <Button variant="secondary" size="small" onClick={onTerminal}>
-          Open in terminal
-        </Button>
-      )}
-    </Empty>
-  );
-}
-
-/** Chat view body for a pane: read-only conversation, or the reason Chat cannot show one. */
-export function PaneChatBody({
-  state,
-  agent,
-  onTerminal,
-}: {
-  readonly state: ConversationState;
-  readonly agent: string;
-  readonly onTerminal: () => void;
-}) {
-  const desktopBridge = useDesktopBridge();
+/** The thread's status and its message for a conversation state (decision 0091). */
+function threadStatus(
+  state: ConversationState,
+  onRetry: () => void,
+): Pick<ChatThreadProps, "status" | "statusDetail" | "onRetry"> {
   switch (state.status) {
     case "loading":
-      return <Notice text={`Loading ${agent} conversation…`} />;
+    case "notStarted":
     case "open":
-      return (
-        <ChatThread
-          bare
-          entries={toChatEntries(state.entries)}
-          renderMarkdown={(text) => (
-            <MarkdownContent
-              path=""
-              text={text}
-              variant="chat"
-              onCopyCode={(code) => void copyFileText(code, "Copied code", desktopBridge)}
-            />
-          )}
-          onKey={() => undefined}
-          onTerminal={onTerminal}
-        />
-      );
+      return { status: state.status };
     case "unavailable":
-      return <Notice text={chatUnavailableCopy(state.reason)} onTerminal={onTerminal} />;
+      return {
+        status: "unavailable",
+        statusDetail: `${chatUnavailableCopy(state.reason)}. The terminal view still works.`,
+      };
     case "error":
-      return <Notice text="Chat could not load this conversation" onTerminal={onTerminal} />;
+      return { status: "error", onRetry };
     case "closed":
-      return <Notice text="Chat connection closed" onTerminal={onTerminal} />;
+      // The channel ended for good (for example access was revoked): retrying here cannot help.
+      return {
+        status: "error",
+        statusDetail: "Chat lost its connection to this computer. The terminal is unaffected.",
+      };
   }
+}
+
+/** Chat view body for a pane: the read-only conversation, or why Chat cannot show one. */
+export function PaneChatBody({
+  state,
+  onTerminal,
+  onRetry,
+}: {
+  readonly state: ConversationState;
+  readonly onTerminal: () => void;
+  readonly onRetry: () => void;
+}) {
+  const desktopBridge = useDesktopBridge();
+  return (
+    <ChatThread
+      bare
+      entries={state.status === "open" ? toChatEntries(state.entries) : []}
+      {...threadStatus(state, onRetry)}
+      renderMarkdown={(text) => (
+        <MarkdownContent
+          path=""
+          text={text}
+          variant="chat"
+          onCopyCode={(code) => void copyFileText(code, "Copied code", desktopBridge)}
+        />
+      )}
+      onKey={() => undefined}
+      onTerminal={onTerminal}
+    />
+  );
 }

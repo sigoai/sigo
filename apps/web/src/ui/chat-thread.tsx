@@ -1,7 +1,8 @@
-import { ArrowUp, ChevronRight, Clock, FileText, SquareTerminal } from "lucide-react";
-import { useState } from "react";
+import { ArrowDown, ArrowUp, ChevronRight, Clock, FileText, SquareTerminal } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
+import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
 import { cn } from "./lib/utils.ts";
 import { RequestCard, type RequestCardProps } from "./request-card.tsx";
 
@@ -41,11 +42,20 @@ type ChatEntry =
       items: readonly { id: string; label: string }[];
     };
 
+/** What the thread shows in place of the message list (decision 0091); `open` is the conversation itself. */
+type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
+
 /** Data for the Request card; callbacks are supplied by ChatThread's `onKey` / `onTerminal`. */
 type ChatRequest = Omit<RequestCardProps, "onKey" | "onTerminal">;
 
 interface ChatThreadProps {
   entries: readonly ChatEntry[];
+  /** Replaces the message list while the conversation loads, has not started, or cannot be shown (default `open`). */
+  status?: ChatStatus | undefined;
+  /** Body line of the `unavailable` / `error` message, such as the reason; each status has a default. */
+  statusDetail?: string | undefined;
+  /** `error` state's `Try again`; the button is hidden without it. */
+  onRetry?: (() => void) | undefined;
   /** Request card when the terminal is blocked, pinned above the composer; `requestMode` is determined by whether `options` are present. */
   request?: ChatRequest | undefined;
   /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). Omit for a read-only thread: no composer is shown. */
@@ -67,6 +77,9 @@ interface ChatThreadProps {
  */
 function ChatThread({
   entries,
+  status = "open",
+  statusDetail,
+  onRetry,
   request,
   onSend,
   renderMarkdown,
@@ -84,7 +97,82 @@ function ChatThread({
         className,
       )}
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto px-5 pt-4 pb-3.5">
+      {status === "open" ? (
+        <ChatMessageList entries={entries} renderMarkdown={renderMarkdown} />
+      ) : status === "loading" ? (
+        <ChatSkeleton />
+      ) : (
+        <ChatStatusNotice
+          status={status}
+          detail={statusDetail}
+          onRetry={onRetry}
+          onTerminal={onTerminal}
+        />
+      )}
+      {/* Nobody types into, or answers for, a conversation they cannot see. */}
+      {status !== "unavailable" && status !== "error" && (
+        <>
+          {request && (
+            <RequestCard {...request} onKey={onKey} onTerminal={onTerminal} className="mx-3" />
+          )}
+          {onSend && <ChatComposer onSend={onSend} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** How far from the bottom still counts as reading the latest entries. */
+const FOLLOW_SLACK = 16;
+
+/**
+ * Messages pinned to the bottom (decision 0091): new entries follow automatically at the bottom; scrolled up, the
+ * list stays put and a capsule counts what arrived below.
+ */
+function ChatMessageList({
+  entries,
+  renderMarkdown,
+}: {
+  entries: readonly ChatEntry[];
+  renderMarkdown: ChatThreadProps["renderMarkdown"];
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [following, setFollowing] = useState(true);
+  // The last entry the user had seen when they scrolled up; counting from it ignores pages loaded above.
+  const [seenId, setSeenId] = useState<string | undefined>();
+  const lastId = entries.at(-1)?.id;
+  const unseen = following
+    ? 0
+    : entries.length - 1 - entries.findIndex((entry) => entry.id === seenId);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (following && list) list.scrollTop = list.scrollHeight;
+  }, [following, lastId]);
+
+  function onScroll() {
+    const list = listRef.current;
+    if (!list) return;
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight <= FOLLOW_SLACK;
+    if (atBottom === following) return;
+    setFollowing(atBottom);
+    if (!atBottom) setSeenId(lastId);
+  }
+
+  function jumpToLatest() {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+    setFollowing(true);
+  }
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={listRef}
+        data-slot="chat-thread-list"
+        onScroll={onScroll}
+        className="flex min-h-0 flex-1 flex-col overflow-auto px-5 pt-4 pb-3.5"
+      >
         {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows. */}
         <div className="mt-auto flex flex-col gap-3.5 text-body leading-5">
           {entries.map((entry) => (
@@ -92,10 +180,16 @@ function ChatThread({
           ))}
         </div>
       </div>
-      {request && (
-        <RequestCard {...request} onKey={onKey} onTerminal={onTerminal} className="mx-3" />
+      {unseen > 0 && (
+        <button
+          type="button"
+          onClick={jumpToLatest}
+          className="absolute bottom-2.5 left-1/2 flex h-7 -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-surface-popover pr-3 pl-2.5 text-label font-medium whitespace-nowrap text-fg shadow-overlay ring-[0.5px] ring-line-hair focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        >
+          <ArrowDown aria-hidden="true" className="size-3" strokeWidth={1.8} />
+          {unseen === 1 ? "1 new message" : `${unseen} new messages`}
+        </button>
       )}
-      {onSend && <ChatComposer onSend={onSend} />}
     </div>
   );
 }

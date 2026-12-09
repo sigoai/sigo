@@ -18,6 +18,8 @@ export interface PaneChat {
   readonly reason: string;
   readonly setView: (view: PaneCardView) => void;
   readonly conversation: ConversationState;
+  /** Opens the conversation again after an error. */
+  readonly retry: () => void;
 }
 
 /** Only Claude Code has a transcript source so far (ADR-0012); compares the raw `status.app`, not the display label. */
@@ -40,15 +42,14 @@ export function usePaneChat(
   const available = live && hasChatSource(app);
   const shown = chosen === "chat" && available;
   // The registry caches one client per Environment, so this lookup is idempotent.
-  const conversation = useConversation(
-    shown ? getConversationsClient(client, desktop) : undefined,
-    reference,
-  );
+  const conversations = shown ? getConversationsClient(client, desktop) : undefined;
+  const conversation = useConversation(conversations, reference);
   return {
     view: shown ? "chat" : "terminal",
     available,
     reason: chatUnavailableCopy(app ? "unsupported_agent" : "not_agent_terminal"),
     setView,
     conversation,
+    retry: () => conversations?.retry(reference),
   };
 }

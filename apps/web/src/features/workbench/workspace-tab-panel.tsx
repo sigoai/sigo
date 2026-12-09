@@ -560,8 +560,8 @@ const WorkspacePane = memo(function WorkspacePane({
           chat={
             <PaneChatBody
               state={chat.conversation}
-              agent={agent ?? "agent"}
               onTerminal={() => chat.setView("terminal")}
+              onRetry={chat.retry}
             />
           }
           notice={chrome?.banner}

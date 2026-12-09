@@ -44,6 +44,36 @@ function ChatThreadGallery() {
   );
 }
 
+function ChatThreadStatesGallery() {
+  return CHAT_STATUSES.map(({ status, detail }) => (
+    <GalleryState key={status} title="Desk chat view" code={`status=${status}`}>
+      <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
+        <ChatThread
+          entries={[]}
+          status={status}
+          statusDetail={detail}
+          onRetry={noop}
+          onSend={noop}
+          onKey={noop}
+          onTerminal={noop}
+        />
+      </div>
+    </GalleryState>
+  ));
+}
+
+// Decision 0091 states, with the board's unavailable reason.
+const CHAT_STATUSES = [
+  { status: "loading", detail: undefined },
+  { status: "notStarted", detail: undefined },
+  {
+    status: "unavailable",
+    detail:
+      "Claude Code 2.3.0 is newer than this version of Sigo supports. The terminal view still works.",
+  },
+  { status: "error", detail: undefined },
+] as const;
+
 // ChatBlocks board (decision 0089), sized to its 640 x 580 preview, with Markdown drawn by the real Chat renderer.
 const CHAT_BLOCKS = [
   { block: "markdown", entries: GALLERY_CHAT_BLOCKS_MARKDOWN },
@@ -130,6 +160,7 @@ function MessageComposerGallery() {
 
 export const chatEntries = {
   "chat-thread": { covers: [ChatThread], render: ChatThreadGallery },
+  "chat-thread-states": { covers: [ChatThread], render: ChatThreadStatesGallery },
   "chat-blocks": { covers: [ChatThread], render: ChatBlocksGallery },
   "message-composer": { covers: [MessageComposer], render: MessageComposerGallery },
   "request-card": { covers: [RequestCard], render: RequestCardGallery },

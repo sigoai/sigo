@@ -32,9 +32,9 @@ beforeEach(async () => {
 afterEach(() => rm(home, { recursive: true, force: true }));
 
 /** Client wired to a real channel session through an in-memory transport. */
-function connected(
-  facts: { app: string | undefined; pid: number | undefined } = { app: "claude-code", pid: 100 },
-) {
+type Facts = { app: string | undefined; pid: number | undefined };
+
+function connected(facts: Facts | (() => Facts | undefined) = { app: "claude-code", pid: 100 }) {
   const received: unknown[] = [];
   let opens = 0;
   const client = createConversationsClient({
@@ -42,7 +42,8 @@ function connected(
       opens += 1;
       const session = createConversationChannelSession({
         claudeHome: home,
-        resolveTerminal: async () => facts,
+        notStartedPollMs: 20,
+        resolveTerminal: async () => (typeof facts === "function" ? facts() : facts),
         transport: {
           send: (text) => events.message(text),
           close: () => events.close(),
@@ -83,6 +84,34 @@ describe("conversations client", () => {
     await vi.waitFor(() =>
       expect(client.getState(REF)).toEqual({ status: "unavailable", reason: "not_agent_terminal" }),
     );
+    client.dispose();
+  });
+
+  it("shows a conversation that has not started, then opens it once the agent writes its transcript", async () => {
+    await rm(transcript);
+    const { client } = connected();
+    client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF)).toEqual({ status: "notStarted" }));
+    await writeFile(transcript, user("u1", "first"));
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    client.dispose();
+  });
+
+  it("opens a conversation again on retry after an error, and leaves other states alone", async () => {
+    let known = false;
+    const { client, received } = connected(() =>
+      known ? { app: "claude-code", pid: 100 } : undefined,
+    );
+    client.watch(REF, () => undefined);
+    await vi.waitFor(() =>
+      expect(client.getState(REF)).toEqual({ status: "error", code: "terminal_not_found" }),
+    );
+    known = true;
+    client.retry(REF);
+    expect(client.getState(REF)).toEqual({ status: "loading" });
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    client.retry(REF);
+    expect(received.filter((frame) => (frame as { op: string }).op === "open")).toHaveLength(2);
     client.dispose();
   });
 

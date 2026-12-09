@@ -52,15 +52,15 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 
 ## Props mapping
 
-| Board          | Code              | Notes                                                                                                        |
-| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| `requestMode`  | `request.options` | Derived from whether `options` is provided; omitting `request` hides the request card                        |
-| `onTerminal`   | `onTerminal`      | Same name: request card `Handle in terminal` action                                                          |
-| `bare`         | `bare`            | Same name: omits own card background when embedded inside `PaneCard`                                         |
-| `status`       | —                 | Not implemented yet; maps from the conversation state (`loading`, `open`, `unavailable`, `error`)            |
-| `loadingOlder` | —                 | Not implemented yet; true while the previous page is loading                                                 |
-| `jumpToLatest` | —                 | Not implemented yet; true while scrolled up with unseen entries below                                        |
-| `activity`     | —                 | Not implemented yet: `agents` while the turn or any subagent runs, `collapsed` when the user folds the strip |
+| Board          | Code              | Notes                                                                                                                                               |
+| -------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requestMode`  | `request.options` | Derived from whether `options` is provided; omitting `request` hides the request card                                                               |
+| `onTerminal`   | `onTerminal`      | Same name: request card `Handle in terminal` action                                                                                                 |
+| `bare`         | `bare`            | Same name: omits own card background when embedded inside `PaneCard`                                                                                |
+| `status`       | `status`          | Same name, default `open`; the Chat view maps it from the conversation state, with `statusDetail` as the body line and `onRetry` behind `Try again` |
+| `loadingOlder` | —                 | Not implemented yet; true while the previous page is loading                                                                                        |
+| `jumpToLatest` | local state       | Shown while the list is scrolled more than 16px above the bottom and entries arrived after the last one seen                                        |
+| `activity`     | —                 | Not implemented yet: `agents` while the turn or any subagent runs, `collapsed` when the user folds the strip                                        |
 
 Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and `onKey`. `renderMarkdown` draws `markdown` entries and compaction summaries, so this library stays below the Markdown stack.
 

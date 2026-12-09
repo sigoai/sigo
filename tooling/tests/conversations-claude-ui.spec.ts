@@ -40,6 +40,25 @@ const MARKDOWN_RECORDS = [
       content: [{ type: "text", text: "## Result\n\n- **done**\n\n```ts\nconst x = 1;\n```" }],
     },
   },
+  {
+    type: "assistant",
+    uuid: "long-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:42:00.000Z",
+    message: {
+      role: "assistant",
+      // Long enough that the Chat list scrolls in any pane size.
+      content: [
+        {
+          type: "text",
+          text: Array.from(
+            { length: 60 },
+            (_, index) => `${index + 1}. Checked step ${index + 1}`,
+          ).join("\n"),
+        },
+      ],
+    },
+  },
 ];
 
 const FIXTURE = new URL(
@@ -202,9 +221,23 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       claudePane.locator('[data-slot="pane-card-chat"]').getByRole("textbox"),
     ).toHaveCount(0);
 
-    // The agent appends to its transcript; the open Chat shows it without a refresh.
+    // Scrolled up, an appended entry does not pull the list down; a capsule counts it (decision 0091).
+    const list = chatLayer.locator('[data-slot="chat-thread-list"]');
+    expect(
+      await list.evaluate((element) => element.scrollHeight > element.clientHeight * 1.5),
+    ).toBe(true);
+    await list.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    // The agent appends to its transcript; the open Chat receives it without a refresh.
     core("keys", claude, "a", "enter");
-    await expect(claudePane.getByText("appended reply")).toBeVisible({ timeout: 10_000 });
+    const capsule = chatLayer.getByRole("button", { name: "1 new message" });
+    await expect(capsule).toBeVisible({ timeout: 10_000 });
+    expect(await list.evaluate((element) => element.scrollTop)).toBe(0);
+    await chatLayer.screenshot({ path: test.info().outputPath("chat-jump-to-latest.png") });
+    await capsule.click();
+    await expect(chatLayer.getByRole("button", { name: /new message/ })).toHaveCount(0);
+    await expect(claudePane.getByText("appended reply")).toBeInViewport();
     // Reading Chat never resizes the PTY (ADR-0012).
     expect(ptySize()).toBe(sizeBeforeChat);
 

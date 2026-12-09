@@ -157,4 +157,52 @@ describe("ChatThread", () => {
       "kept summary",
     );
   });
+
+  test("follows new entries at the bottom; scrolled up, it stays put and counts them in a capsule", () => {
+    const first: ChatEntry[] = [{ kind: "user", id: "u1", text: "one" }];
+    const { rerender } = render(
+      <ChatThread entries={first} onKey={vi.fn()} onTerminal={vi.fn()} />,
+    );
+    const list = document.querySelector<HTMLElement>('[data-slot="chat-thread-list"]')!;
+    // jsdom has no layout: give the list a scrollable geometry.
+    Object.defineProperty(list, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 300 });
+    list.scrollTop = 200;
+    fireEvent.scroll(list);
+    const more: ChatEntry[] = [
+      ...first,
+      { kind: "user", id: "u2", text: "two" },
+      { kind: "user", id: "u3", text: "three" },
+    ];
+    rerender(<ChatThread entries={more} onKey={vi.fn()} onTerminal={vi.fn()} />);
+    expect(list.scrollTop).toBe(200);
+    fireEvent.click(screen.getByRole("button", { name: "2 new messages" }));
+    expect(list.scrollTop).toBe(1000);
+    expect(screen.queryByRole("button", { name: /new message/ })).toBeNull();
+    // Back at the bottom, the next entry follows without a capsule.
+    rerender(
+      <ChatThread
+        entries={[...more, { kind: "user", id: "u4", text: "four" }]}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /new message/ })).toBeNull();
+  });
+
+  test("hides the request card and composer while the conversation cannot be shown", () => {
+    render(
+      <ChatThread
+        entries={[]}
+        status="unavailable"
+        request={{ question: "Proceed?", waitedSince: 0, now: 0, others: 0 }}
+        onSend={vi.fn()}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("status").textContent).toContain("Chat isn't available");
+    expect(screen.queryByText("Proceed?")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
 });

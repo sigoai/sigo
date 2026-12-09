@@ -156,7 +156,10 @@ test("Chat for a Claude terminal shows the latest entries, streams appends, and 
       reference: { ...(await refOf(claude)), address: unstarted },
     });
     await expect.poll(() => channel.frames.length, { timeout: 10_000 }).toBe(5);
-    expect(channel.frames[4]).toEqual({ id: 4, op: "unavailable", reason: "no_session_for_pid" });
+    // No session yet means no conversation yet: the subscription waits instead of opening a guess.
+    expect(channel.frames[4]).toEqual({ id: 4, op: "not_started" });
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(channel.frames).toHaveLength(5);
     channel.close();
   } finally {
     await local?.dispose();
