@@ -37,6 +37,7 @@ type Facts = { app: string | undefined; pid: number | undefined };
 function connected(
   facts: Facts | (() => Facts | undefined) = { app: "claude-code", pid: 100 },
   send?: Parameters<typeof createConversationChannelSession>[0]["send"],
+  saveImage?: Parameters<typeof createConversationChannelSession>[0]["saveImage"],
 ) {
   const received: unknown[] = [];
   let opens = 0;
@@ -48,6 +49,7 @@ function connected(
         notStartedPollMs: 20,
         resolveTerminal: async () => (typeof facts === "function" ? facts() : facts),
         send,
+        saveImage,
         transport: {
           send: (text) => events.message(text),
           close: () => events.close(),
@@ -251,6 +253,48 @@ describe("conversations client", () => {
     client.dispose();
     await expect(inFlight).resolves.toBe("unknown");
     release();
+    stop();
+  });
+
+  it("uploads an image in 32 KiB slices and resolves with the saved path", async () => {
+    const saved: Buffer[] = [];
+    const { client, received } = connected(
+      undefined,
+      undefined,
+      async (_reference, _type, bytes) => {
+        saved.push(bytes);
+        return { path: "'/tmp/sigo-chat.png'" };
+      },
+    );
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    const bytes = Uint8Array.from({ length: 40_000 }, (_, index) => index % 251);
+    await expect(client.uploadImage(REF, { type: "image/png", bytes })).resolves.toEqual({
+      path: "'/tmp/sigo-chat.png'",
+    });
+    expect(saved[0]?.equals(Buffer.from(bytes))).toBe(true);
+    const slices = received.filter(
+      (frame): frame is { offset: number; last?: true } =>
+        (frame as { op?: string }).op === "image",
+    );
+    expect(slices.map(({ offset, last }) => [offset, last ?? false])).toEqual([
+      [0, false],
+      [32 * 1024, true],
+    ]);
+    stop();
+  });
+
+  it("refuses an image before Chat opens, and cancels one the user removed", async () => {
+    const { client, received } = connected(undefined, undefined, async () => ({ path: "x" }));
+    const bytes = new Uint8Array([1, 2, 3]);
+    await expect(client.uploadImage(REF, { type: "image/png", bytes })).resolves.toBe("not_open");
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    const removed = new AbortController();
+    const upload = client.uploadImage(REF, { type: "image/png", bytes }, removed.signal);
+    removed.abort();
+    await expect(upload).resolves.toBe("failed");
+    expect(received).toContainEqual(expect.objectContaining({ op: "image_cancel" }));
     stop();
   });
 });

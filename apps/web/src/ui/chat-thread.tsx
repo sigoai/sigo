@@ -2,6 +2,7 @@ import { ArrowDown, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
+import type { AttachChatImage } from "./chat-composer-images.tsx";
 import { ChatComposer, type SearchChatFiles } from "./chat-composer.tsx";
 import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
 import {
@@ -70,6 +71,8 @@ interface ChatThreadProps {
   renderToolLines?: RenderToolLines | undefined;
   /** Files for the composer's `@` picker; without it, `@` is plain text. */
   searchFiles?: SearchChatFiles | undefined;
+  /** Uploads an image pasted, dropped or picked into the composer; without it, images are not taken. */
+  attachImage?: AttachChatImage | undefined;
   /** Opens a tool row's file in the file peek; without it, file and edit footers have no `Open` action. */
   onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
   /** Key or option pressed on the Request card. */
@@ -97,6 +100,7 @@ function ChatThread({
   renderToolLines,
   onOpenFile,
   searchFiles,
+  attachImage,
   onKey,
   onTerminal,
   bare = false,
@@ -151,6 +155,7 @@ function ChatThread({
                 return onSend(text);
               }}
               searchFiles={searchFiles}
+              attachImage={attachImage}
             />
           )}
         </div>

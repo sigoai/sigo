@@ -1,7 +1,19 @@
-import { ArrowUp, File } from "lucide-react";
+import { ArrowUp, AtSign, File, ImagePlus, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
+import {
+  CHAT_IMAGE_TYPES,
+  ComposerImages,
+  useComposerImages,
+  type AttachChatImage,
+} from "./chat-composer-images.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./dropdown-menu.tsx";
 import { cn } from "./lib/utils.ts";
 
 /** A file the `@` picker offers: `mention` is the text inserted after `@`, `matches` mark the typed part of `name`. */
@@ -20,15 +32,18 @@ const MENTION = /(?:^|\s)@([^\s@]*)$/;
 const SEARCH_DELAY_MS = 120;
 
 /**
- * Two rows (decision 0097): the draft on top, a toolbar with Send below. `@` opens a file picker above the box
- * (decision 0090); the chosen file goes in as `@path` text, which is what the agent reads.
+ * Two rows (decision 0097): images and the draft on top, a toolbar with `+`, status and Send below. `@` opens a file
+ * picker above the box (decision 0090); the chosen file goes in as `@path` text, which is what the agent reads.
+ * Pasted, dropped or picked images upload at once; Send waits for them, then puts their paths before the text.
  */
 function ChatComposer({
   onSend,
   searchFiles,
+  attachImage,
 }: {
   onSend: (text: string) => void | Promise<boolean>;
   searchFiles?: SearchChatFiles | undefined;
+  attachImage?: AttachChatImage | undefined;
 }) {
   const [draft, setDraft] = useState("");
   const [caret, setCaret] = useState(0);
@@ -37,8 +52,10 @@ function ChatComposer({
   // Where the mention the user closed with esc starts, so it stays closed while they keep typing.
   const [dismissed, setDismissed] = useState<number>();
   const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const nextCaret = useRef<number | undefined>(undefined);
   const listId = useId();
+  const images = useComposerImages(attachImage);
 
   const typed = searchFiles ? MENTION.exec(draft.slice(0, caret))?.[1] : undefined;
   const start = typed === undefined ? -1 : caret - typed.length - 1;
@@ -84,15 +101,29 @@ function ChatComposer({
   }
 
   function send() {
-    const text = draft.trim();
-    if (!text) return;
-    const sending = onSend(text);
+    const typed = draft.trim();
+    if (!typed && images.images.length === 0) return;
     setDraft("");
     setCaret(0);
-    // A message that did not go out is not lost: it comes back for the user to send again or edit.
-    void sending?.then((sent) => {
-      if (!sent) setDraft((current) => current || text);
-    });
+    const deliver = (text: string) => {
+      if (!text) return;
+      // A message that did not go out is not lost: it comes back for the user to send again or edit.
+      void onSend(text)?.then((sent) => {
+        if (!sent) setDraft((current) => current || text);
+      });
+    };
+    if (images.images.length === 0) return deliver(typed);
+    // Images still uploading hold the message back until they finish; their paths go before the text.
+    void images.settle().then((paths) => deliver([...paths, typed].filter(Boolean).join(" ")));
+  }
+
+  /** `+` > Reference a file: an `@` at the caret, ready for the picker. */
+  function mentionFile() {
+    const before = draft.slice(0, caret);
+    const at = before === "" || /\s$/.test(before) ? "@" : " @";
+    setDraft(before + at + draft.slice(caret));
+    setCaret(caret + at.length);
+    nextCaret.current = caret + at.length;
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -122,10 +153,22 @@ function ChatComposer({
     send();
   }
 
-  const blank = !draft.trim();
+  const blank = !draft.trim() && images.images.length === 0;
+  const status =
+    images.uploading > 0
+      ? `Uploading ${images.uploading} ${images.uploading === 1 ? "image" : "images"} · sends when it finishes`
+      : "";
   return (
     <div
       data-slot="chat-composer"
+      onDragOver={(event) => {
+        if (attachImage && event.dataTransfer.types.includes("Files")) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (!images.add([...event.dataTransfer.files])) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       className="relative mx-3 mt-2.5 mb-3 box-border flex flex-col gap-2 rounded-card bg-surface-popover px-2 pt-3 pb-2 shadow-rest ring-[0.5px] ring-line-hair"
     >
       {open && (
@@ -137,6 +180,7 @@ function ChatComposer({
           onPick={insert}
         />
       )}
+      <ComposerImages images={images.images} onRemove={images.remove} />
       <label className="flex px-2">
         <span className="sr-only">Message claude</span>
         <textarea
@@ -148,6 +192,9 @@ function ChatComposer({
             setCaret(event.target.selectionStart);
           }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+          onPaste={(event) => {
+            if (images.add([...event.clipboardData.files])) event.preventDefault();
+          }}
           onKeyDown={onKeyDown}
           aria-autocomplete={searchFiles ? "list" : undefined}
           aria-controls={open ? listId : undefined}
@@ -156,7 +203,58 @@ function ChatComposer({
           className="field-sizing-content max-h-40 min-h-5 flex-1 resize-none border-0 bg-transparent p-0 text-body leading-5 text-fg outline-none placeholder:text-fg-subtle"
         />
       </label>
-      <div className="flex h-8 items-center justify-end gap-2">
+      <div className="flex h-8 items-center gap-2">
+        {(attachImage || searchFiles) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="Add image or file"
+              className="grid size-7 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-muted hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none data-[state=open]:bg-fill-hover"
+            >
+              <Plus aria-hidden="true" className="size-4" strokeWidth={1.6} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              side="top"
+              // Back to the draft, so typing goes on after a choice.
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                input.current?.focus();
+              }}
+            >
+              {attachImage && (
+                <DropdownMenuItem onSelect={() => picker.current?.click()}>
+                  <ImagePlus aria-hidden="true" />
+                  Attach image…
+                </DropdownMenuItem>
+              )}
+              {searchFiles && (
+                <DropdownMenuItem onSelect={mentionFile}>
+                  <AtSign aria-hidden="true" />
+                  Reference a file
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {attachImage && (
+          <input
+            ref={picker}
+            type="file"
+            accept={CHAT_IMAGE_TYPES}
+            multiple
+            hidden
+            onChange={(event) => {
+              images.add([...(event.target.files ?? [])]);
+              event.target.value = "";
+            }}
+          />
+        )}
+        <span
+          role="status"
+          className="min-w-0 flex-1 truncate text-right text-caption leading-4 text-fg-subtle"
+        >
+          {status}
+        </span>
         <button
           type="button"
           aria-label="Send"

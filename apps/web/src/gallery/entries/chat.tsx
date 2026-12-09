@@ -12,6 +12,7 @@ import type { GalleryGroup } from "../entry.ts";
 import {
   GALLERY_CHAT_BLOCKS_MARKDOWN,
   GALLERY_CHAT_BLOCKS_NOTICES,
+  GALLERY_CHAT_COMPOSER,
   GALLERY_CHAT_ENTRIES,
   GALLERY_CHAT_TOOL_ENTRIES,
   GALLERY_REQUEST,
@@ -37,6 +38,7 @@ function ChatThreadGallery() {
             <ChatThread
               entries={GALLERY_CHAT_ENTRIES}
               request={{ ...GALLERY_REQUEST, options }}
+              {...GALLERY_CHAT_COMPOSER}
               onSend={noop}
               onKey={noop}
               onTerminal={noop}
@@ -46,7 +48,13 @@ function ChatThreadGallery() {
       ))}
       <GalleryState title="Messages and composer without request" code="request=undefined">
         <div className="h-100 w-160 overflow-hidden rounded-card border border-line">
-          <ChatThread entries={GALLERY_CHAT_ENTRIES} onSend={noop} onKey={noop} onTerminal={noop} />
+          <ChatThread
+            entries={GALLERY_CHAT_ENTRIES}
+            {...GALLERY_CHAT_COMPOSER}
+            onSend={noop}
+            onKey={noop}
+            onTerminal={noop}
+          />
         </div>
       </GalleryState>
       <GalleryState title="Agent working: running strip above the composer" code="activity=agents">
@@ -54,6 +62,7 @@ function ChatThreadGallery() {
           <ChatThread
             entries={GALLERY_CHAT_ENTRIES}
             activity={{ detail: "1 m 02 s · 3.2k tokens" }}
+            {...GALLERY_CHAT_COMPOSER}
             onSend={noop}
             onKey={noop}
             onTerminal={noop}

@@ -82,7 +82,8 @@ describe("PaneChatBody", () => {
 
   test("says no conversation has started yet, without sending the user away", () => {
     renderBody({ status: "notStarted" });
-    expect(screen.getByRole("status").textContent).toContain("No conversation yet");
+    // The composer keeps its own (empty) status line for upload progress.
+    expect(screen.getByText(/No conversation yet/).closest('[role="status"]')).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Open in terminal" })).toBeNull();
     // The first message starts the conversation, so the composer is there before any entry.
     expect(screen.getByRole("textbox", { name: "Message claude" })).toBeTruthy();
@@ -142,7 +143,7 @@ describe("PaneChatBody", () => {
       <PaneChatBody
         state={state}
         request={{ request: undefined, onKey: vi.fn() }}
-        files={{ open: openFile, search: vi.fn(async () => []) }}
+        files={{ open: openFile, search: vi.fn(async () => []), upload: vi.fn() }}
         send={vi.fn(async () => "sent" as const)}
         onTerminal={vi.fn()}
         onRetry={vi.fn()}

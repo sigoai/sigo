@@ -118,6 +118,7 @@ import {
 } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import {
+  GALLERY_CHAT_COMPOSER,
   GALLERY_CHAT_ENTRIES,
   GALLERY_REQUEST,
   GALLERY_REQUEST_OPTIONS,
@@ -578,6 +579,7 @@ function PaneCardChatDemo({
             bare
             entries={GALLERY_CHAT_ENTRIES}
             request={{ ...GALLERY_REQUEST, options }}
+            {...GALLERY_CHAT_COMPOSER}
             onSend={noop}
             onKey={noop}
             onTerminal={() => setView("terminal")}

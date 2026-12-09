@@ -1,8 +1,10 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type {
+  ConversationImageFailure,
   ConversationSendFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
+import { terminalImageTypeSchema } from "@sigo/terminals/contract";
 
 import {
   ChatThread,
@@ -18,6 +20,8 @@ import { MarkdownContent } from "../files/markdown-preview.tsx";
 import { toChatEntries } from "./chat-entries.ts";
 import { HighlightedToolLines } from "./chat-tool-lines.tsx";
 import type { ChatRequestState } from "./use-chat-request.ts";
+// Type only: use-pane-chat imports this module's copy at runtime.
+import type { ChatImageUpload } from "./use-pane-chat.ts";
 
 const UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
   not_agent_terminal: "Regular terminals have no chat history",
@@ -40,6 +44,30 @@ const SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
   not_open: "Chat is not connected yet. Try again in a moment.",
   unknown: "Could not confirm the message reached the terminal. Check it before sending again.",
 };
+
+const IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> = {
+  forbidden: "This device can view this terminal but not type into it.",
+  invalid: "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.",
+  unavailable: "This terminal cannot take images right now.",
+  not_open: "Chat is not connected yet. Try again in a moment.",
+  failed: "The image did not upload. Try again.",
+};
+
+/** Uploads a composer image; resolves with its quoted path, or explains why not and resolves with nothing. */
+async function attachImage(
+  upload: ChatImageUpload,
+  image: Blob,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  const type = terminalImageTypeSchema.safeParse(image.type);
+  const outcome = type.success
+    ? await upload({ type: type.data, bytes: new Uint8Array(await image.arrayBuffer()) }, signal)
+    : "invalid";
+  if (typeof outcome !== "string") return outcome.path;
+  // The user removed it: nothing to explain.
+  if (!signal.aborted) toast.error(IMAGE_FAILURE_COPY[outcome]);
+  return undefined;
+}
 
 /** Sends a composer message; anything but `sent` is explained, and the text goes back into the composer. */
 async function sendMessage(
@@ -82,6 +110,8 @@ function threadStatus(
 export interface PaneChatFiles {
   readonly open: (open: ChatToolOpen) => void;
   readonly search: SearchChatFiles;
+  /** Saves an image pasted into the composer next to the terminal. */
+  readonly upload: ChatImageUpload;
 }
 
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
@@ -120,6 +150,7 @@ export function PaneChatBody({
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
       onOpenFile={files?.open}
       searchFiles={files?.search}
+      attachImage={files && ((image, signal) => attachImage(files.upload, image, signal))}
       request={request.request}
       activity={activity}
       onSend={(text) => sendMessage(send, text)}

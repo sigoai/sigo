@@ -1,7 +1,11 @@
 import type { ConversationState } from "@sigo/conversations/client";
-import { CLAUDE_CODE_APP, type ConversationSendFailure } from "@sigo/conversations/contract";
+import {
+  CLAUDE_CODE_APP,
+  type ConversationImageFailure,
+  type ConversationSendFailure,
+} from "@sigo/conversations/contract";
 import { useConversation } from "@sigo/conversations/headless";
-import type { TerminalReference } from "@sigo/terminals/contract";
+import type { TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
 
 import type { PaneCardView } from "../../ui/index.ts";
@@ -22,7 +26,14 @@ export interface PaneChat {
   readonly retry: () => void;
   /** Types a message into the terminal (paste plus Enter) while its Chat shows. */
   readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
+  /** Saves an image pasted into the composer next to the terminal; resolves with its quoted path. */
+  readonly uploadImage: ChatImageUpload;
 }
+
+export type ChatImageUpload = (
+  image: { readonly type: TerminalImageType; readonly bytes: Uint8Array },
+  signal: AbortSignal,
+) => Promise<{ readonly path: string } | ConversationImageFailure>;
 
 /** Only Claude Code has a transcript source so far (ADR-0012); compares the raw `status.app`, not the display label. */
 export function hasChatSource(app: string | null | undefined): boolean {
@@ -54,5 +65,7 @@ export function usePaneChat(
     conversation,
     retry: () => conversations?.retry(reference),
     send: (text) => conversations?.send(reference, text) ?? Promise.resolve("not_open"),
+    uploadImage: (image, signal) =>
+      conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
   };
 }

@@ -289,3 +289,9 @@ export const GALLERY_CHAT_TOOL_ENTRIES = {
     },
   ],
 } satisfies Record<string, readonly ConversationEntry[]>;
+
+/** Composer callbacks for Chat gallery states: the toolbar shows `+` as on the ChatComposer board; nothing uploads. */
+export const GALLERY_CHAT_COMPOSER = {
+  searchFiles: async () => [],
+  attachImage: async () => undefined,
+};

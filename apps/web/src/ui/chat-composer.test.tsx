@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { ChatComposer, type ChatFileMatch } from "./chat-composer.tsx";
 
@@ -65,5 +66,97 @@ describe("ChatComposer @ picker", () => {
     fireEvent.change(plain, { target: { value: "@chat" } });
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect(plain).not.toHaveAttribute("aria-autocomplete");
+  });
+});
+
+describe("ChatComposer images", () => {
+  beforeEach(() => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sigo-test");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+  });
+
+  const png = () => new File([new Uint8Array([1, 2, 3])], "shot.png", { type: "image/png" });
+
+  function renderWithImages() {
+    let finish: (text: string | undefined) => void = () => undefined;
+    const signals: AbortSignal[] = [];
+    const attachImage = vi.fn(
+      (_image: Blob, signal: AbortSignal) =>
+        new Promise<string | undefined>((resolve) => {
+          signals.push(signal);
+          finish = resolve;
+        }),
+    );
+    const onSend = vi.fn();
+    render(
+      <ChatComposer
+        onSend={onSend}
+        attachImage={attachImage}
+        searchFiles={vi.fn(async () => [])}
+      />,
+    );
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
+    return {
+      input,
+      onSend,
+      attachImage,
+      signals,
+      finish: async (text?: string) => {
+        await act(async () => finish(text));
+      },
+    };
+  }
+
+  test("a pasted image uploads as a thumbnail; Send waits for it, then puts its path before the text", async () => {
+    const { input, onSend, attachImage, finish } = renderWithImages();
+    fireEvent.paste(input, { clipboardData: { files: [png()] } });
+    expect(attachImage).toHaveBeenCalledOnce();
+    expect(screen.getByRole("group", { name: "1 image attached" })).toBeVisible();
+    expect(screen.getByRole("img", { name: "Pasted image 1, uploading" })).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Uploading 1 image · sends when it finishes",
+    );
+    fireEvent.change(input, { target: { value: "fix this" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+    await finish("'/tmp/sigo-chat.png'");
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("'/tmp/sigo-chat.png' fix this"));
+    expect(screen.queryByRole("group", { name: /attached/ })).toBeNull();
+    expect(input.value).toBe("");
+  });
+
+  test("removing an image cancels its upload, and a failed upload leaves the composer", async () => {
+    const { input, signals, finish } = renderWithImages();
+    fireEvent.paste(input, { clipboardData: { files: [png()] } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove image 1" }));
+    expect(signals[0]?.aborted).toBe(true);
+    expect(screen.queryByRole("img")).toBeNull();
+    fireEvent.paste(input, { clipboardData: { files: [png()] } });
+    await finish(undefined);
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  test("text and other files paste as usual", () => {
+    const { input, attachImage } = renderWithImages();
+    const pdf = new File(["%PDF"], "a.pdf", { type: "application/pdf" });
+    const event = fireEvent.paste(input, { clipboardData: { files: [pdf] } });
+    expect(event).toBe(true);
+    expect(attachImage).not.toHaveBeenCalled();
+  });
+
+  test("+ offers images and a file reference; Reference a file puts an @ at the caret", async () => {
+    const user = userEvent.setup();
+    const { input } = renderWithImages();
+    fireEvent.change(input, { target: { value: "look at" } });
+    await user.click(screen.getByRole("button", { name: "Add image or file" }));
+    expect(screen.getByRole("menuitem", { name: "Attach image…" })).toBeVisible();
+    await user.click(screen.getByRole("menuitem", { name: "Reference a file" }));
+    expect(input.value).toBe("look at @");
+    await waitFor(() => expect(input).toHaveFocus());
+  });
+
+  test("has no + when it can neither take images nor search files", () => {
+    render(<ChatComposer onSend={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Add image or file" })).toBeNull();
   });
 });

@@ -26,6 +26,9 @@ import {
   type StreamChannelRegistration,
 } from "./stream-socket.ts";
 import type { OpenChannel, RecordTransport } from "./terminal-data-channel.ts";
+import { terminalImageExtensions } from "./terminal-data-images.ts";
+import { validTerminalImage } from "./terminal-image-format.ts";
+import { terminalImagePathArgument } from "./terminal-image-path.ts";
 import type { WorkbenchAccess } from "./workbench.ts";
 
 // Chat channel inside Companion (ADR-0012, SIGO-490): same stream-channel upgrade, Access authorization
@@ -105,6 +108,19 @@ export class ConversationsChannels {
         if (!control || !access.mayControl()) return "forbidden";
         if (reference.environmentId !== this.#options.environmentId) return "unavailable";
         return control.send(reference, access.holder(), text, signal);
+      },
+      // An image pasted into the composer lands next to the terminal like terminal image paste (ADR-0027); its path
+      // is only typed when the message is sent, so it needs what sending needs.
+      saveImage: async (reference, type, bytes, signal) => {
+        if (!this.#options.terminalControl || !access.mayControl()) return "forbidden";
+        if (reference.environmentId !== this.#options.environmentId) return "unavailable";
+        if (!validTerminalImage(bytes, type)) return "invalid";
+        const core = await this.#options.coreSessions.find(reference.coreId, signal);
+        if (!core?.putFile) return "unavailable";
+        const name = `sigo-chat.${terminalImageExtensions[type]}`;
+        const file = await core.putFile(reference.address, name, bytes, signal);
+        const path = file && terminalImagePathArgument(file.path, file.foreground);
+        return path ? { path } : "failed";
       },
     });
     this.#sessions.add(session);

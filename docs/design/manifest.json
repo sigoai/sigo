@@ -1009,13 +1009,7 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": [
-        {
-          "what": "The composer toolbar has no `+` (Add image or file) yet; Send sits alone on the right",
-          "why": "Image paste and `@` file references (decision 0090) are not built yet; a `+` that opens nothing would mislead",
-          "ticket": "SIGO-491"
-        }
-      ]
+      "deviations": []
     },
     {
       "board": "ChatComposer",
@@ -1039,12 +1033,34 @@
     {
       "board": "ChatComposer",
       "state": {
-        "state": "typing|image"
+        "state": "typing"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "image"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner",
+          "why": "A large image on a slow link can take a while, and the user should not have to wait for it just to drop it",
+          "ticket": "SIGO-491"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
     },
     {
       "board": "ChatComposer",
@@ -1057,13 +1073,7 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": [
-        {
-          "what": "The composer toolbar has no `+` (Add image or file) yet; Send sits alone on the right",
-          "why": "Image paste and `@` file references (decision 0090) are not built yet; a `+` that opens nothing would mislead",
-          "ticket": "SIGO-491"
-        }
-      ]
+      "deviations": []
     },
     {
       "board": "ChatComposer",
@@ -1087,12 +1097,34 @@
     {
       "board": "ChatComposer",
       "state": {
-        "state": "typing|image"
+        "state": "typing"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "image"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner",
+          "why": "A large image on a slow link can take a while, and the user should not have to wait for it just to drop it",
+          "ticket": "SIGO-491"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
     },
     {
       "board": "DeskSettingsNav",

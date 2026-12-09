@@ -604,6 +604,7 @@ const WorkspacePane = memo(function WorkspacePane({
               activity={chatActivity}
               files={{
                 open: openChatFile,
+                upload: chat.uploadImage,
                 // The Files client is fetched on the first search, not on every render of the pane.
                 search: (query, signal) =>
                   chatFileSearch(

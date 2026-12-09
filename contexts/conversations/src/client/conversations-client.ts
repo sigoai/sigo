@@ -1,8 +1,14 @@
-import type { TerminalReference } from "@sigo/terminals/contract";
+import {
+  MAX_TERMINAL_IMAGE_BYTES,
+  TERMINAL_IMAGE_CHUNK_BYTES,
+  type TerminalImageType,
+  type TerminalReference,
+} from "@sigo/terminals/contract";
 
 import {
   decodeConversationsResponse,
   type ConversationEntry,
+  type ConversationImageFailure,
   type ConversationSendFailure,
   type ConversationsEndReason,
   type ConversationsErrorCode,
@@ -59,6 +65,15 @@ export interface ConversationsClient {
    * a first message; a dropped channel answers `unknown`, and nothing is ever resent.
    */
   send(reference: TerminalReference, text: string): Promise<"sent" | ConversationSendFailure>;
+  /**
+   * Uploads an image pasted into the composer and saves it next to the watched terminal (decision 0090); resolves with
+   * its path quoted for the terminal's shell. Aborting `signal` cancels it; a dropped channel answers `failed`.
+   */
+  uploadImage(
+    reference: TerminalReference,
+    image: { readonly type: TerminalImageType; readonly bytes: Uint8Array },
+    signal?: AbortSignal,
+  ): Promise<{ readonly path: string } | ConversationImageFailure>;
   dispose(): void;
 }
 
@@ -101,6 +116,7 @@ export function createConversationsClient(
   const pending: Uint8Array<ArrayBuffer>[] = [];
   let nextSeq = 1;
   const sends = new Map<number, (outcome: "sent" | ConversationSendFailure) => void>();
+  const images = new Map<number, (outcome: { path: string } | ConversationImageFailure) => void>();
 
   // Frames wait until the transport exists and has reported open; either can happen first.
   const flush = (): void => {
@@ -133,6 +149,8 @@ export function createConversationsClient(
     // A send in flight may or may not have reached the terminal: the user checks, nothing is replayed.
     for (const settle of sends.values()) settle("unknown");
     sends.clear();
+    for (const settle of images.values()) settle("failed");
+    images.clear();
     if (final || disposed) {
       clearTimeout(reconnectTimer);
       reconnectTimer = undefined;
@@ -207,6 +225,11 @@ export function createConversationsClient(
     if (frame.op === "sent" || frame.op === "send_failed") {
       sends.get(frame.seq)?.(frame.op === "sent" ? "sent" : frame.reason);
       sends.delete(frame.seq);
+      return;
+    }
+    if (frame.op === "image_saved" || frame.op === "image_failed") {
+      images.get(frame.seq)?.(frame.op === "image_saved" ? { path: frame.path } : frame.reason);
+      images.delete(frame.seq);
       return;
     }
     const subscription = bySubscriptionId(frame.id);
@@ -287,9 +310,58 @@ export function createConversationsClient(
       sendFrame({ id: subscription.id, op: "send", seq, text });
       return outcome;
     },
+    uploadImage(reference, { type, bytes }, signal) {
+      const subscription = subscriptions.get(conversationKey(reference));
+      const status = subscription?.state.status;
+      if (!subscription || (status !== "open" && status !== "notStarted"))
+        return Promise.resolve("not_open");
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_TERMINAL_IMAGE_BYTES)
+        return Promise.resolve("invalid");
+      if (signal?.aborted) return Promise.resolve("failed");
+      const { id } = subscription;
+      const seq = nextSeq++;
+      const outcome = new Promise<{ path: string } | ConversationImageFailure>((resolve) =>
+        images.set(seq, resolve),
+      );
+      signal?.addEventListener(
+        "abort",
+        () => {
+          const settle = images.get(seq);
+          if (!settle) return;
+          images.delete(seq);
+          settle("failed");
+          sendFrame({ id, op: "image_cancel", seq });
+        },
+        { once: true },
+      );
+      // shortcut: slices go out back to back with no per-slice receipt; add receipts if Relay needs flow control.
+      for (let offset = 0; offset < bytes.byteLength; offset += TERMINAL_IMAGE_CHUNK_BYTES) {
+        const last = offset + TERMINAL_IMAGE_CHUNK_BYTES >= bytes.byteLength;
+        const data = base64(bytes.subarray(offset, offset + TERMINAL_IMAGE_CHUNK_BYTES));
+        sendFrame({
+          id,
+          op: "image",
+          seq,
+          type,
+          total: bytes.byteLength,
+          offset,
+          data,
+          ...(last && { last }),
+        });
+      }
+      return outcome;
+    },
     dispose: () => {
       disposed = true;
       disconnect(undefined);
     },
   };
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = "";
+  // In pieces, so the argument list stays well under engine limits.
+  for (let at = 0; at < bytes.length; at += 0x2000)
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x2000));
+  return btoa(binary);
 }

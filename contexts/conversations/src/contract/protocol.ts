@@ -1,4 +1,9 @@
-import { terminalReferenceSchema } from "@sigo/terminals/contract";
+import {
+  MAX_TERMINAL_IMAGE_BYTES,
+  TERMINAL_IMAGE_CHUNK_BYTES,
+  terminalImageTypeSchema,
+  terminalReferenceSchema,
+} from "@sigo/terminals/contract";
 import { z } from "zod";
 
 import { conversationUnavailableReasonSchema } from "./availability.ts";
@@ -37,6 +42,45 @@ export const conversationMessageTextSchema: z.ZodString = z
   )
   .refine((text) => text.trim().length > 0);
 
+/** Images uploading at once on one channel; each is held in memory until it is saved. */
+export const CONVERSATIONS_MAX_IMAGE_UPLOADS: number = 4;
+
+/**
+ * One slice of an image pasted into the composer, saved next to the terminal like terminal image paste (ADR-0027):
+ * same types, 8 MiB limit and 32 KiB slices, base64 in the JSON message. `seq` names the upload; the slice with
+ * `last` asks for the file to be saved.
+ */
+const conversationImageSliceSchema: z.ZodObject<{
+  id: z.ZodNumber;
+  op: z.ZodLiteral<"image">;
+  seq: z.ZodNumber;
+  type: typeof terminalImageTypeSchema;
+  total: z.ZodNumber;
+  offset: z.ZodNumber;
+  data: z.ZodString;
+  last: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z.object({
+  id: requestIdSchema,
+  op: z.literal("image"),
+  seq: requestIdSchema,
+  type: terminalImageTypeSchema,
+  total: z.number().int().min(1).max(MAX_TERMINAL_IMAGE_BYTES),
+  offset: z.number().int().min(0).max(MAX_TERMINAL_IMAGE_BYTES),
+  data: z
+    .string()
+    .min(4)
+    .max(Math.ceil(TERMINAL_IMAGE_CHUNK_BYTES / 3) * 4)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  last: z.literal(true).optional(),
+});
+
+/** The user removed an image before it finished uploading. */
+const conversationImageCancelSchema: z.ZodObject<{
+  id: z.ZodNumber;
+  op: z.ZodLiteral<"image_cancel">;
+  seq: z.ZodNumber;
+}> = z.object({ id: requestIdSchema, op: z.literal("image_cancel"), seq: requestIdSchema });
+
 export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{
@@ -51,6 +95,8 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
       seq: z.ZodNumber;
       text: z.ZodString;
     }>,
+    typeof conversationImageSliceSchema,
+    typeof conversationImageCancelSchema,
   ]
 > = z.discriminatedUnion("op", [
   z.object({ id: requestIdSchema, op: z.literal("open"), reference: terminalReferenceSchema }),
@@ -63,6 +109,8 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
     seq: requestIdSchema,
     text: conversationMessageTextSchema,
   }),
+  conversationImageSliceSchema,
+  conversationImageCancelSchema,
 ]);
 export type ConversationsRequest = z.infer<typeof conversationsRequestSchema>;
 
@@ -86,6 +134,19 @@ export const conversationSendFailureSchema: z.ZodEnum<{
   unknown: "unknown";
 }> = z.enum(["blocked", "forbidden", "unavailable", "not_open", "unknown"]);
 export type ConversationSendFailure = z.infer<typeof conversationSendFailureSchema>;
+
+/**
+ * Why a pasted image was not saved: this caller may not control terminals, it is not an image of a supported type,
+ * the terminal cannot take files, the subscription is not open, or saving it failed.
+ */
+export const conversationImageFailureSchema: z.ZodEnum<{
+  forbidden: "forbidden";
+  invalid: "invalid";
+  unavailable: "unavailable";
+  not_open: "not_open";
+  failed: "failed";
+}> = z.enum(["forbidden", "invalid", "unavailable", "not_open", "failed"]);
+export type ConversationImageFailure = z.infer<typeof conversationImageFailureSchema>;
 
 export const conversationsEndReasonSchema: z.ZodEnum<{
   protocol_error: "protocol_error";
@@ -132,6 +193,18 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       seq: z.ZodNumber;
       reason: typeof conversationSendFailureSchema;
     }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"image_saved">;
+      seq: z.ZodNumber;
+      path: z.ZodString;
+    }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"image_failed">;
+      seq: z.ZodNumber;
+      reason: typeof conversationImageFailureSchema;
+    }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({
@@ -160,6 +233,19 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("send_failed"),
     seq: requestIdSchema,
     reason: conversationSendFailureSchema,
+  }),
+  /** The image is saved on the terminal's computer; `path` is quoted for its shell, ready to type. */
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("image_saved"),
+    seq: requestIdSchema,
+    path: z.string().min(1).max(4100),
+  }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("image_failed"),
+    seq: requestIdSchema,
+    reason: conversationImageFailureSchema,
   }),
 ]);
 export type ConversationsResponse = z.infer<typeof conversationsResponseSchema>;

@@ -45,6 +45,7 @@ afterEach(() => rm(home, { recursive: true, force: true }));
 function harness(
   facts: ConversationTerminalFacts | undefined,
   send?: Parameters<typeof createConversationChannelSession>[0]["send"],
+  saveImage?: Parameters<typeof createConversationChannelSession>[0]["saveImage"],
 ) {
   const sent: ConversationsResponse[] = [];
   const closed: string[] = [];
@@ -54,6 +55,7 @@ function harness(
     notStartedPollMs: 20,
     resolveTerminal: async () => facts,
     send,
+    saveImage,
     transport: {
       send: (text) => {
         const frame = decodeConversationsResponse(text);
@@ -213,6 +215,81 @@ describe("conversation channel", () => {
     await vi.waitFor(() => expect(h.sent).toHaveLength(11));
     expect(h.sent[10]).toMatchObject({ id: 11, op: "opened" });
     h.session.close();
+  });
+
+  describe("pasted images", () => {
+    const slice = (seq: number, offset: number, text: string, last = false, id = 1) =>
+      JSON.stringify({
+        id,
+        op: "image",
+        seq,
+        type: "image/png",
+        total: 6,
+        offset,
+        data: Buffer.from(text).toString("base64"),
+        ...(last && { last }),
+      });
+
+    it("puts the slices together in order, saves the image once and answers with its path", async () => {
+      await writeFile(transcript, user("u1", "one"));
+      const saveImage = vi.fn(async () => ({ path: "'/tmp/sigo-chat.png'" }));
+      const h = harness(claude, undefined, saveImage);
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      h.session.receive(slice(5, 0, "abc"));
+      h.session.receive(slice(5, 3, "def", true));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({
+          id: 1,
+          op: "image_saved",
+          seq: 5,
+          path: "'/tmp/sigo-chat.png'",
+        }),
+      );
+      expect(saveImage).toHaveBeenCalledOnce();
+      expect(saveImage).toHaveBeenCalledWith(
+        REF,
+        "image/png",
+        Buffer.from("abcdef"),
+        expect.any(AbortSignal),
+      );
+      h.session.close();
+    });
+
+    it("fails a slice out of order, drops a cancelled upload quietly, and refuses what is not open", async () => {
+      await writeFile(transcript, user("u1", "one"));
+      const saveImage = vi.fn(async () => ({ path: "x" }));
+      const h = harness(claude, undefined, saveImage);
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      h.session.receive(slice(1, 0, "abc"));
+      h.session.receive(slice(1, 4, "ef", true));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 1, op: "image_failed", seq: 1, reason: "failed" }),
+      );
+      h.session.receive(slice(2, 0, "abc"));
+      h.session.receive(JSON.stringify({ id: 1, op: "image_cancel", seq: 2 }));
+      h.session.receive(slice(2, 3, "def", true));
+      h.session.receive(slice(3, 0, "abc", false, 9));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 9, op: "image_failed", seq: 3, reason: "not_open" }),
+      );
+      expect(h.sent.filter((frame) => "seq" in frame && frame.seq === 2)).toEqual([]);
+      expect(saveImage).not.toHaveBeenCalled();
+      h.session.close();
+    });
+
+    it("refuses images when this caller cannot save them", async () => {
+      await writeFile(transcript, user("u1", "one"));
+      const h = harness(claude);
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      h.session.receive(slice(1, 0, "abc"));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 1, op: "image_failed", seq: 1, reason: "forbidden" }),
+      );
+      h.session.close();
+    });
   });
 
   describe("sending", () => {

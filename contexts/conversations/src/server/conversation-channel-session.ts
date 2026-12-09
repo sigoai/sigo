@@ -14,6 +14,7 @@ import {
 } from "../contract.ts";
 import { resolveClaudeConversation } from "./claude-session.ts";
 import { chunkWithinBudget, latestWithinBudget } from "./frame-budget.ts";
+import { ChatImageUploads, type SaveChatImage } from "./image-uploads.ts";
 import { startTranscriptTail, type TranscriptTail } from "./transcript-tail.ts";
 
 export interface ConversationTerminalFacts {
@@ -54,6 +55,8 @@ export interface ConversationChannelSessionOptions {
         signal: AbortSignal,
       ) => Promise<"sent" | ConversationSendFailure>)
     | undefined;
+  /** Saves an image pasted into the composer next to the terminal; omitted, every image is refused as `forbidden`. */
+  readonly saveImage?: SaveChatImage | undefined;
 }
 
 export interface ConversationChannelSession {
@@ -78,10 +81,12 @@ export function createConversationChannelSession(
   const send = (frame: ConversationsResponse): void => {
     if (!closed) transport.send(JSON.stringify(frame));
   };
+  const images = new ChatImageUploads(options.saveImage, send);
   const stopTail = (id: number): void => {
     tails.get(id)?.stop();
     tails.delete(id);
     references.delete(id);
+    images.drop(id);
   };
 
   async function open(id: number, reference: TerminalReference): Promise<void> {
@@ -167,6 +172,7 @@ export function createConversationChannelSession(
     for (const id of tails.keys()) stopTail(id);
     opening.clear();
     references.clear();
+    images.close();
   }
 
   return {
@@ -179,6 +185,8 @@ export function createConversationChannelSession(
         return stopTail(request.id);
       }
       if (request.op === "send") return void sendMessage(request.id, request.seq, request.text);
+      if (request.op === "image") return images.receive(request, references.get(request.id));
+      if (request.op === "image_cancel") return images.cancel(request.id, request.seq);
       if (
         opening.has(request.id) ||
         tails.has(request.id) ||

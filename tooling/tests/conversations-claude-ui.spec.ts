@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -340,6 +341,23 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(picker).toHaveCount(0);
     await expect(composer).toHaveValue(/^Look at @(\S*\/)?apps\/web\/a\.ts $/);
     await composer.fill("");
+    // An attached image is saved next to the terminal; sending puts its path before the text (decision 0090).
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    await chatLayer
+      .locator('[data-slot="chat-composer"] input[type="file"]')
+      .setInputFiles({ name: "shot.png", mimeType: "image/png", buffer: png });
+    await expect(chatLayer.getByRole("img", { name: "Pasted image 1" })).toBeVisible({
+      timeout: 10_000,
+    });
+    await composer.fill("see this");
+    await composer.press("Enter");
+    const sentImage = chatLayer.getByText(/sigo-chat\.png' see this$/);
+    await expect(sentImage).toBeVisible({ timeout: 10_000 });
+    const savedPath = /^'([^']+)'/.exec((await sentImage.textContent()) ?? "")?.[1];
+    expect(savedPath && readFileSync(savedPath).equals(png)).toBe(true);
 
     // Scrolled up, an appended entry does not pull the list down; a capsule counts it (decision 0091).
     const list = chatLayer.locator('[data-slot="chat-thread-list"]');
