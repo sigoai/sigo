@@ -1,8 +1,8 @@
 name: Set up isolated herdr-core
 description: >-
   Installs the pinned herdr-core release used by real-core Playwright specs on Linux x86_64 or
-  macOS arm64 runners, verifies its sha256, and exports SIGO_TEST_HC for later steps. Specs start
-  their own isolated cores from this binary.
+  macOS arm64 runners, verifies its sha256, and exposes hc on PATH and via SIGO_TEST_HC.
+  Specs start their own isolated cores from this binary.
 outputs:
   path:
     description: Absolute path of the installed herdr-core binary.
@@ -31,6 +31,8 @@ runs:
           "https://releases.herdr.dev/core/$HC_VERSION/herdr-core-$asset.tar.gz" -o "$archive"
         printf '%s  %s\n' "$sha256" "$archive" | shasum -a 256 --check
         tar -xzf "$archive" -C "$core_dir" herdr-core
-        test "$("$core_dir/herdr-core" --version)" = "hc $HC_VERSION"
-        printf 'SIGO_TEST_HC=%s/herdr-core\n' "$core_dir" >> "$GITHUB_ENV"
-        printf 'path=%s/herdr-core\n' "$core_dir" >> "$GITHUB_OUTPUT"
+        mv "$core_dir/herdr-core" "$core_dir/hc"
+        test "$("$core_dir/hc" --version)" = "hc $HC_VERSION"
+        printf '%s\n' "$core_dir" >> "$GITHUB_PATH"
+        printf 'SIGO_TEST_HC=%s/hc\n' "$core_dir" >> "$GITHUB_ENV"
+        printf 'path=%s/hc\n' "$core_dir" >> "$GITHUB_OUTPUT"

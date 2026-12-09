@@ -55,6 +55,8 @@ export function AgentCreateMenu({
       terminal,
     ),
     enabled: Boolean(client),
+    // Installed commands can change between openings of the Create menu.
+    staleTime: 0,
     networkMode: "always",
     retry: false,
     refetchOnWindowFocus: false,

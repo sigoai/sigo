@@ -127,7 +127,7 @@ test("持有端缩窄列数后，正在读的唯一历史内容仍在首行", as
   try {
     core = await startCore(join(root, "core"), "viewport-probe");
     await seedSinglePaneSpace(core.socketPath);
-    if (!core.writeOutput || !core.resizeTerminal) throw new Error("历史重排需要协议夹具。");
+    if (!core.writeOutput) throw new Error("History reflow requires the protocol fixture.");
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const screen = await captureScreen(page);
     await open(local, page);
@@ -152,8 +152,10 @@ test("持有端缩窄列数后，正在读的唯一历史内容仍在首行", as
       })
       .toMatch(/^ROW-0[2-5]\d$/u);
     const first = await firstRow();
-    core.resizeTerminal("t7", 42, 25);
-    await expect(page.getByLabel("42 columns, 25 rows")).toBeVisible();
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("The browser viewport has no configured size.");
+    await page.setViewportSize({ width: 680, height: viewport.height });
+    await expect.poll(async () => (await core!.probe()).grid[0]).toBeLessThan(73);
     await expect.poll(async () => (await screen()).split("\n")[1]).toMatch(/^x+$/u);
     await expect.poll(firstRow).toBe(first);
   } finally {

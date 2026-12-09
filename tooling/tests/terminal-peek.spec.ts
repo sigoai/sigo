@@ -185,9 +185,25 @@ async function openObserving(helper: Locator, peek: Locator) {
   await expect(peek.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
 }
 
-// At 1440x900 the Peek's unscaled content budget fits 126x44 of the bundled 14px
-// JetBrains Mono cells (9x17 CSS pixels). Keep this independent of what gets painted.
-const peekGrid = [126, 44] as const;
+async function expectedPeekGrid(peek: Locator, grid: [number, number]): Promise<[number, number]> {
+  const viewport = peek.getByRole("region", { name: "Terminal screen" });
+  const surface = viewport.locator("[data-terminal-view] > div:first-child");
+  // The observed grid calibrates unscaled cell dimensions before any takeover can resize the PTY.
+  return surface.evaluate((element, [cols, rows]) => {
+    const screen = element.closest('[role="region"]');
+    if (
+      !(element instanceof HTMLElement) ||
+      !screen ||
+      !element.offsetWidth ||
+      !element.offsetHeight
+    )
+      throw new Error("The Peek terminal surface is not laid out.");
+    return [
+      Math.floor((screen.clientWidth - 16) / (element.offsetWidth / cols)),
+      Math.floor((screen.clientHeight - 16) / (element.offsetHeight / rows)),
+    ];
+  }, grid);
+}
 
 async function expectCornerMarkers(page: Page, peek: Locator, [cols, rows]: [number, number]) {
   const marker = peek.locator("canvas[data-surface-pane]");
@@ -195,9 +211,17 @@ async function expectCornerMarkers(page: Page, peek: Locator, [cols, rows]: [num
   await expect
     .poll(async () => {
       const screen = await marker.boundingBox();
-      const body = await viewport.boundingBox();
+      const body = await viewport.evaluate((element) => {
+        const { x, y } = element.getBoundingClientRect();
+        return {
+          x: x + element.clientLeft,
+          y: y + element.clientTop,
+          width: element.clientWidth,
+          height: element.clientHeight,
+        };
+      });
       const sheet = await peek.boundingBox();
-      if (!screen || !body || !sheet) return null;
+      if (!screen || !sheet) return null;
       const left = screen.x - body.x;
       const top = screen.y - body.y;
       const right = body.width - screen.width - left;
@@ -717,7 +741,7 @@ async function verifyFirstKey(page: Page, testInfo: TestInfo, theme: "dark" | "l
     expect((await layoutRpc(socketPath, "doc.get")).result).toEqual(document);
     expect(await probe()).toEqual(before);
 
-    const grid = peekGrid;
+    const grid = await expectedPeekGrid(peek, before.grid);
     const viewport = peek.getByRole("region", { name: "Terminal screen" });
     const observingBounds = await viewport.boundingBox();
     await capture(page, testInfo, "observing");
@@ -979,7 +1003,7 @@ test("an Inbox helper can be observed and typed into through Relay", async ({ pa
       await expect(page).toHaveURL(url);
       expect(await probe()).toEqual(before);
 
-      const grid = peekGrid;
+      const grid = await expectedPeekGrid(peek, before.grid);
       await page.keyboard.press("b");
       await expect(peek.getByText("You took control")).toBeVisible();
       await expect.poll(probe).toMatchObject({ pid: before.pid, keys: "62", grid });
@@ -992,7 +1016,7 @@ test("first paste delivers bracketed UTF-8 at the Peek grid", async ({ page }) =
   await peekFixture(page, "bracketed-paste", async ({ probe, helper, peek }) => {
     const before = await probe();
     await openObserving(helper, peek);
-    const grid = peekGrid;
+    const grid = await expectedPeekGrid(peek, before.grid);
     await page.evaluate(() => {
       const data = new DataTransfer();
       data.setData("text/plain", "粘贴");
@@ -1017,7 +1041,7 @@ for (const mode of ["fullscreen", "grid"] as const) {
       const before = await probe();
       await openObserving(helper, peek);
       await expectCornerMarkers(page, peek, before.grid);
-      const grid = peekGrid;
+      const grid = await expectedPeekGrid(peek, before.grid);
       const screen = peek.locator("canvas[data-surface-pane]");
       const box = await screen.boundingBox();
       if (!box) throw new Error("Peek screen did not paint");

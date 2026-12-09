@@ -131,9 +131,10 @@ async function selectProbeColumns(
   startCol: number,
 ) {
   const { grid } = await probe();
-  const canvas = elements.output.locator("canvas").first();
-  const box = await canvas.boundingBox();
-  if (!box) throw new Error("Terminal canvas has not finished layout.");
+  // The shared renderer canvas can span multiple panes. Mouse coordinates use this terminal's surface.
+  const surface = elements.output.locator("[data-terminal-view] > div:first-child");
+  const box = await surface.boundingBox();
+  if (!box) throw new Error("Terminal surface has not finished layout.");
   const col = box.width / grid[0];
   const y = box.y + (0.5 * box.height) / grid[1];
   await page.mouse.click(box.x + 11.5 * col, y);
