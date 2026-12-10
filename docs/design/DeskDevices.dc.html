@@ -48,6 +48,10 @@ body{margin:0}
         </span>
         <button type="button" style="{{btn}}">Sign out</button>
       </section>
+      <!-- Link outcome (decision 0103): names the linked account when known; a key change points at the stale record below -->
+      <sc-if value="{{showLinkAlert}}" hint-placeholder-val="{{ false }}">
+        <div role="alert" style="{{alert}}">{{linkAlert}}</div>
+      </sc-if>
 
       </sc-if>
 
@@ -100,7 +104,7 @@ body{margin:0}
       <section style="display: flex; flex-direction: column; gap: 8px">
         <div style="display: flex; align-items: baseline; gap: 12px; padding: 0 12px">
           <h2 style="flex: 1; margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">My computers</h2>
-          <span style="font-size: 12px; color: var(--fg-subtle)">3 / 3 computers · phones and browsers don’t use up a slot</span>
+          <span style="font-size: 12px; color: var(--fg-subtle)">{{machineCount}} / 3 computers · phones and browsers don’t use up a slot</span>
         </div>
         <div style="{{group}}">
           <sc-for list="{{machines}}" as="m" hint-placeholder-count="3">
@@ -114,6 +118,8 @@ body{margin:0}
                 <span style="font-size: 12px; color: var(--fg-subtle)">{{m.meta}}</span>
               </span>
               <span style="font-size: 12px; color: var(--fg-muted)">{{m.status}}</span>
+              <!-- Offline computers other than this one can be removed to free a slot (decision 0103) -->
+              <sc-if value="{{m.canRemove}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Remove {{m.name}}" style="{{btn}}">Remove</button></sc-if>
             </div>
           </sc-for>
         </div>
@@ -182,9 +188,28 @@ body{margin:0}
       </div>
     </section>
   </div>
+
+  <!-- Remove computer: alert dialog stacked inside Settings, same pattern as token revoke (decisions 0100, 0103) -->
+  <sc-if value="{{removing}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+    <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body" style="{{dialogNarrow}}">
+      <h2 id="remove-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Remove home-mini?</h2>
+      <p id="remove-body" style="margin: 0; color: var(--fg-muted); line-height: 20px">It leaves My computers and frees a slot. To add it back, sign in on that computer again.</p>
+      <sc-if value="{{removeError}}" hint-placeholder-val="{{ false }}">
+        <p role="alert" style="margin: 0; display: flex; gap: 8px; font-size: 12px; line-height: 18px; color: var(--danger)">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-top: 2px"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 4.8v3.6M8 11v.1"></path></svg>
+          <span>{{removeError}}</span>
+        </p>
+      </sc-if>
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
+        <button type="button" style="{{ghostBtn}}">Cancel</button>
+        <button type="button" style="{{dangerBtn}}">{{removeLabel}}</button>
+      </div>
+    </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"account":{"editor":"enum","options":["signedIn","signedOut","signingIn","failed","cliLinked"],"default":"signedIn"},"selfHost":{"editor":"boolean","default":false},"requireApproval":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"account":{"editor":"enum","options":["signedIn","signedOut","signingIn","failed","cliLinked"],"default":"signedIn"},"selfHost":{"editor":"boolean","default":false},"requireApproval":{"editor":"boolean","default":false},"removal":{"editor":"enum","options":["none","confirm","removing","failed","linkChanged","pending"],"default":"none"},"link":{"editor":"enum","options":["linked","environmentTaken","keyChanged"],"default":"linked"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -195,11 +220,29 @@ class Component extends DCLogic {
     const rowAt = (first) => row + (first ? '' : ' margin-left: 16px; padding-left: 0; border-top: .5px solid var(--line-hair);');
     const dot = (c, hollow) => 'width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); box-sizing: border-box;' + (hollow ? ' border: 1.5px solid ' + c + ';' : ' background: ' + c + ';');
     const btnBase = 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
+    // Link outcome (decision 0103): keyChanged leaves an offline record with this computer's ID that is not "This computer"
+    const link = this.props.link ?? 'linked';
+    const keyChanged = link === 'keyChanged';
     const machines = [
-      { name: 'MacBook Pro', isSelf: true, meta: '2 cores · 14 terminals', status: 'Online', dotStyle: dot('var(--status-done)'), rowStyle: rowAt(true) },
-      { name: 'vps-tokyo', isSelf: false, meta: 'CLI sign-in · 1 core · 3 terminals', status: 'Online', dotStyle: dot('var(--status-done)'), rowStyle: rowAt(false) },
-      { name: 'home-mini', isSelf: false, meta: 'Last online Nov 21', status: 'Offline for 3 days', dotStyle: dot('var(--fg-subtle)', true), rowStyle: rowAt(false) }
+      keyChanged
+        ? { name: 'MacBook Pro', isSelf: false, meta: 'Linked Nov 2', status: 'Offline', dotStyle: dot('var(--fg-subtle)', true), rowStyle: rowAt(true), canRemove: true }
+        : { name: 'MacBook Pro', isSelf: true, meta: '2 cores · 14 terminals', status: 'Online', dotStyle: dot('var(--status-done)'), rowStyle: rowAt(true), canRemove: false },
+      { name: 'vps-tokyo', isSelf: false, meta: 'CLI sign-in · 1 core · 3 terminals', status: 'Online', dotStyle: dot('var(--status-done)'), rowStyle: rowAt(false), canRemove: false },
+      { name: 'home-mini', isSelf: false, meta: 'Last online Nov 21', status: 'Offline for 3 days', dotStyle: dot('var(--fg-subtle)', true), rowStyle: rowAt(false), canRemove: true }
     ];
+    const linkAlerts = {
+      environmentTaken: 'This computer is linked to ada-lab. Sign in as ada-lab, or remove it from that account\u2019s My computers, then sign in again.',
+      keyChanged: 'Your account still has an old record of this computer. Remove it from My computers below, and this computer links again.'
+    };
+    // Remove flow (decision 0103): confirm, in flight, then the three failures the API can return
+    const removal = this.props.removal ?? 'none';
+    const removeErrors = {
+      failed: 'Could not remove the computer. Check your network and try again.',
+      linkChanged: 'home-mini signed in again since this list loaded. Close this, check My computers, then try again.',
+      pending: 'Sigo is still disconnecting home-mini. Try again in a moment.'
+    };
+    const capsule = 'height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
+    const dialog = 'position: absolute; left: 50%; top: 50%; width: 400px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);';
     const dev = (kind, name, meta, activity, c) => ({
       name, meta, activity, dotStyle: dot(c),
       isPhone: kind === 'phone', isBrowser: kind === 'browser', rowStyle: rowAt(false)
@@ -232,7 +275,14 @@ class Component extends DCLogic {
       rowFirst: rowAt(true),
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform: this.props.platform ?? 'desktop',
-      machines, devices,
+      machines, devices, machineCount: machines.length,
+      showLinkAlert: link !== 'linked', linkAlert: linkAlerts[link] ?? '',
+      alert: 'padding: 12px 16px; border: 1px solid var(--line-hair); border-radius: var(--radius-card); background: var(--surface-card); color: var(--danger); font-size: 13px; line-height: 20px;',
+      removing: removal !== 'none', removeError: removeErrors[removal] ?? '',
+      removeLabel: removal === 'removing' ? 'Removing\u2026' : 'Remove computer',
+      dialogNarrow: dialog,
+      ghostBtn: capsule + ' background: var(--fill-strong); color: var(--fg); font-weight: 500;',
+      dangerBtn: capsule + ' background: var(--danger); color: var(--fg-on-danger); font-weight: 600;' + (removal === 'removing' ? ' opacity: .6;' : ''),
       group, groupPad: group + ' padding: 16px;',
       rowSep: rowAt(false),
       bannerStyle: 'display: flex; align-items: center; gap: 12px; padding: 12px 16px;',

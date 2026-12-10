@@ -19,6 +19,7 @@ import {
   environmentLinkMessage,
   environmentLinkedSchema,
   readRelayOrigin,
+  type EnvironmentTakenReason,
 } from "@sigo/relay/contract";
 
 import {
@@ -46,7 +47,7 @@ export type LoginOutcome =
   | { kind: "denied" }
   | { kind: "expired" }
   | { kind: "quota_reached"; account: LinkedAccount; quota: number }
-  | { kind: "environment_taken"; account: LinkedAccount };
+  | { kind: "environment_taken"; account: LinkedAccount; reason?: EnvironmentTakenReason };
 
 interface DeviceConfirmation {
   stateDirectory: string;
@@ -275,7 +276,11 @@ async function registerEnvironmentLink(
     if (error.success && error.data.error === "quota_reached")
       return { kind: "quota_reached", account, quota: error.data.quota };
     if (error.success && error.data.error === "environment_taken")
-      return { kind: "environment_taken", account };
+      return {
+        kind: "environment_taken",
+        account,
+        ...(error.data.reason && { reason: error.data.reason }),
+      };
     throw new LoginServiceError("Environment link failed.");
   });
 }

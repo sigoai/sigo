@@ -16,7 +16,11 @@ export function linkText(state: Extract<DesktopAccountState, { kind: "signed_in"
     case "quota_reached":
       return `Your account has reached its computer limit (${state.quota ?? "?"} / ${state.quota ?? "?"}). This computer was not linked. Phones and browsers don't use up a slot.`;
     case "environment_taken":
-      return "This computer is already linked to another account.";
+      return state.linkedTo
+        ? `This computer is linked to ${state.linkedTo}. Sign in as ${state.linkedTo}, or remove it from that account's My computers, then sign in again.`
+        : "This computer is linked to another account. Remove it from that account's My computers, then sign in again.";
+    case "key_changed":
+      return "Your account still has an old record of this computer. Remove it from My computers below, and this computer links again.";
     case "failed":
       return "This computer is not linked to your account yet: could not reach the account service.";
   }

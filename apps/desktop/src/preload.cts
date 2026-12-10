@@ -84,6 +84,8 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
   setService: (address: string | null): Promise<unknown> =>
     electron.ipcRenderer.invoke("account-set-service", address),
   environments: (): Promise<unknown> => electron.ipcRenderer.invoke("account-environments"),
+  removeEnvironment: (input: { environmentId: string; generation: string }): Promise<unknown> =>
+    electron.ipcRenderer.invoke("account-remove-environment", input),
   // Open other Environments under the Account via Relay: the main process only shares the Relay origin from Service discovery, the Account JWT for Relay admission, and a one-time grant signed for this device's public key.
   relay: {
     origin: (): Promise<unknown> => electron.ipcRenderer.invoke("relay-origin"),

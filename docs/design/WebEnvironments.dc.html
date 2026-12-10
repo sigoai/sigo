@@ -39,7 +39,8 @@ body{margin:0}
     </div>
 
     <div style="display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <sc-for list="{{envs}}" as="e" hint-placeholder-count="3">
+      <sc-for list="{{envs}}" as="e" hint-placeholder-count="4">
+        <sc-if value="{{e.canOpen}}" hint-placeholder-val="{{ true }}">
         <a href="{{e.href}}" style="{{e.rowStyle}}">
           <span style="width: 36px; height: 36px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; background: var(--fill-regular); color: var(--fg-muted)">
             <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
@@ -57,14 +58,47 @@ body{margin:0}
           </sc-if>
           <span style="width: 90px; text-align: right; font-size: 12px; color: var(--fg-muted)">{{e.action}}</span>
         </a>
+        </sc-if>
+        <!-- Offline: not a link; content dims, Remove stays full strength (decision 0103) -->
+        <sc-if value="{{e.canRemove}}" hint-placeholder-val="{{ false }}">
+        <div style="{{e.rowStyle}}">
+          <span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; opacity: .6">
+          <span style="width: 36px; height: 36px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; background: var(--fill-regular); color: var(--fg-muted)">
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
+          </span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="display: flex; align-items: center; gap: 8px">
+              <span style="font-size: 14px; font-weight: 600">{{e.name}}</span>
+              <span style="{{e.dotStyle}}"></span>
+              <span style="font-size: 12px; color: var(--fg-subtle)">{{e.status}}</span>
+            </span>
+            <span style="font-size: 12px; color: var(--fg-subtle)">{{e.meta}}</span>
+          </span>
+</span>
+          <button type="button" aria-label="Remove {{e.name}}" style="height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; flex: none">Remove</button>
+        </div>
+        </sc-if>
       </sc-for>
     </div>
 
     <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Install Sigo on a computer and sign in as alex-chen; it will appear here automatically. On servers without a GUI, run <code style="font-family: var(--font-mono); color: var(--fg-muted)">sigo login</code>.</p>
   </main>
+
+  <!-- Remove computer: same alert dialog as DeskDevices (decision 0103) -->
+  <sc-if value="{{confirming}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: fixed; inset: 0; background: var(--fill-scrim)"></div>
+    <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body" style="position: fixed; left: 50%; top: 50%; width: 400px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
+      <h2 id="remove-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Remove home-mini?</h2>
+      <p id="remove-body" style="margin: 0; color: var(--fg-muted); line-height: 20px">It leaves My computers and frees a slot. To add it back, sign in on that computer again.</p>
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
+        <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">Cancel</button>
+        <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--danger); color: var(--fg-on-danger); font: inherit; font-size: 12px; font-weight: 600">Remove computer</button>
+      </div>
+    </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"removal":{"editor":"enum","options":["none","confirm"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -73,17 +107,18 @@ class Component extends DCLogic {
       o = o || {};
       return {
         name, status, meta, needs: needs || '', hasNeeds: !!needs, action, href: o.href || '#',
+        canRemove: !!o.removable, canOpen: !o.removable,
         dotStyle: dot(c, o.hollow),
-        rowStyle: 'display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-decoration: none; color: var(--fg);' + (o.first ? '' : ' border-top: .5px solid var(--line-hair);') + (o.dim ? ' opacity: .6;' : '')
+        rowStyle: 'display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-decoration: none; color: var(--fg);' + (o.first ? '' : ' border-top: .5px solid var(--line-hair);') 
       };
     };
     const envs = [
       env('MacBook Pro', 'Online · 42 ms', '2 cores · 14 terminals · last used just now', 'var(--status-done)', '2 needs you', 'Open →', { first: true, href: 'MainCards.dc.html' }),
       env('vps-tokyo', 'Online · 118 ms', '1 core · 3 terminals · last used 2 hours ago', 'var(--status-done)', '', 'Open →'),
-      env('home-mini', 'Offline 3 days', 'Computer off or Sigo not running · last online Nov 21', 'var(--fg-subtle)', '', '', { hollow: true, dim: true }),
+      env('home-mini', 'Offline 3 days', 'Computer off or Sigo not running · last online Nov 21', 'var(--fg-subtle)', '', '', { hollow: true, removable: true }),
       env('studio-linux', 'Awaiting approval', 'This computer has new-device approval on · check verification code K7QM-2XFD on the computer', 'var(--status-attention)', '', '', { hollow: true })
     ];
-    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', envs };
+    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', envs, confirming: (this.props.removal ?? 'none') === 'confirm' };
   }
 }
 </script>

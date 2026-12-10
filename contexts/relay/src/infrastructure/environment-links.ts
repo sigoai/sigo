@@ -9,7 +9,8 @@ export type RelayDatabase = DrizzleD1Database<Record<string, unknown>>;
 
 export type LinkResult =
   | "linked"
-  | "different_key"
+  | "other_account"
+  | "key_changed"
   | "quota_reached"
   | "unlink_pending"
   | "account_unavailable";
@@ -84,7 +85,8 @@ export async function linkEnvironment(
   const link = rows[0];
   if (!link) return "quota_reached";
   // An environment belongs to only one account and cannot be re-linked with a different key.
-  if (link.accountId !== accountId || link.publicKey !== publicKey) return "different_key";
+  if (link.accountId !== accountId) return "other_account";
+  if (link.publicKey !== publicKey) return "key_changed";
   return link.unlinking ? "unlink_pending" : "linked";
 }
 
@@ -100,11 +102,16 @@ export async function listEnvironmentLinks(
   return rows.map((row) => row.environmentId);
 }
 
+// Rows created before generation was introduced use the original persisted link timestamp.
+const linkGeneration = sql<string>`coalesce(${environmentLinks.generation}, 'legacy-' || ${environmentLinks.linkedAt})`;
+
 export interface AccountEnvironment {
   environmentId: string;
   name: string | null;
   publicKey: string;
   linkedAt: Date;
+  /** Persisted link instance; its strong ETag guards DELETE. */
+  generation: string;
   unlinking: boolean;
 }
 
@@ -119,6 +126,7 @@ export function listAccountEnvironments(
       name: environmentLinks.name,
       publicKey: environmentLinks.publicKey,
       linkedAt: environmentLinks.linkedAt,
+      generation: linkGeneration,
       unlinking: environmentLinks.unlinking,
     })
     .from(environmentLinks)
@@ -135,9 +143,6 @@ export async function findEnvironmentLink(
   if (!state || state.unlinking) return;
   return { accountId: state.accountId, publicKey: state.publicKey };
 }
-
-// Rows created before generation was introduced use the original persisted link timestamp.
-const linkGeneration = sql<string>`coalesce(${environmentLinks.generation}, 'legacy-' || ${environmentLinks.linkedAt})`;
 
 export async function findEnvironmentLinkState(
   db: RelayDatabase,

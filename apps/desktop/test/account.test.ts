@@ -582,3 +582,111 @@ describe("DesktopAccount self-hosted server switching (SIGO-405)", () => {
     });
   });
 });
+
+describe("DesktopAccount environment_taken and computer removal (SIGO-553)", () => {
+  const SELF = "01234567-89ab-4def-8123-456789abcdef";
+  const GENERATION = "11111111-2222-4333-8444-555555555555";
+  const token = ["sigo", "pat", "y".repeat(36)].join("_");
+  const deletes: { path: string; ifMatch: string | null }[] = [];
+
+  function login(reason: "other_account" | "key_changed" | undefined, state = "environment_taken") {
+    return {
+      state,
+      service: SERVICE.origin,
+      userCode: null,
+      verificationUri: null,
+      expiresAt: null,
+      ...(reason && { reason }),
+    } as NonNullable<AccountLinkStatus["login"]>;
+  }
+
+  beforeEach(() => {
+    deletes.length = 0;
+    userDataDir = mkdtempSync(join(tmpdir(), "sigo-desktop-account-"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL, init: RequestInit = {}) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/v1/account/environments")
+          return Response.json({
+            quota: 3,
+            environments: [
+              {
+                id: SELF,
+                name: "old-mac",
+                publicKey: "a".repeat(87),
+                linkedAt: "2026-11-01T00:00:00.000Z",
+                online: false,
+                latencyMs: null,
+                lastSeenAt: null,
+                generation: GENERATION,
+              },
+            ],
+          });
+        if (url.pathname === `/v1/account/environments/${SELF}` && init.method === "DELETE") {
+          deletes.push({ path: url.pathname, ifMatch: new Headers(init.headers).get("If-Match") });
+          return new Response(null, { status: 204 });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    rmSync(userDataDir, { recursive: true, force: true });
+  });
+
+  function signedIn(environment: DesktopEnvironmentPort) {
+    return new DesktopAccount({
+      service: SERVICE,
+      environment,
+      onChange: () => undefined,
+      agent: { token, account: { id: "account-1", name: "Ada", email: "ada@example.test" } },
+    });
+  }
+
+  test("another account's link is named from this computer's local account link", async () => {
+    const status: AccountLinkStatus = {
+      linked: { service: SERVICE.origin, accountId: "account-2", accountName: "Grace" },
+      login: login("other_account"),
+    };
+    const account = signedIn(createEnvironment(status));
+    await account.linkAgent();
+    expect(await account.state()).toMatchObject({
+      kind: "signed_in",
+      link: "environment_taken",
+      linkedTo: "Grace",
+    });
+  });
+
+  test("a key change marks the stale record removable, and removing it links this computer again", async () => {
+    const results: AccountLinkStatus[] = [
+      { linked: null, login: login("key_changed") },
+      {
+        linked: { service: SERVICE.origin, accountId: "account-1", accountName: "Ada" },
+        login: login(undefined, "linked"),
+      },
+    ];
+    let links = 0;
+    const account = signedIn({
+      id: async () => SELF,
+      linkStatus: async () => results[Math.min(links, 1)]!,
+      link: async () => results[Math.min(links++, 1)]!,
+    });
+    await account.linkAgent();
+    expect(await account.state()).toMatchObject({ link: "key_changed" });
+    // The old record carries this computer's ID but not its key, so it is not "This computer".
+    expect((await account.environments())?.environments[0]).toMatchObject({
+      id: SELF,
+      self: false,
+    });
+
+    expect(await account.removeEnvironment(SELF, GENERATION)).toBe("removed");
+    expect(deletes).toEqual([
+      { path: `/v1/account/environments/${SELF}`, ifMatch: `"${GENERATION}"` },
+    ]);
+    expect(links).toBe(2);
+    expect(await account.state()).toMatchObject({ link: "linked" });
+  });
+});

@@ -61,7 +61,7 @@ describe("environment_links on D1", () => {
         environmentId,
         publicKey: key("b"),
       }),
-      "different_key",
+      "key_changed",
     );
     assert.equal(
       await linkEnvironment(db, {
@@ -69,7 +69,7 @@ describe("environment_links on D1", () => {
         environmentId,
         publicKey: key("a"),
       }),
-      "different_key",
+      "other_account",
     );
     assert.deepEqual(await listEnvironmentLinks(db, "b"), []);
   });

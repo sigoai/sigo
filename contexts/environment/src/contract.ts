@@ -1,3 +1,4 @@
+import { environmentTakenReasonSchema } from "@sigo/relay/contract";
 import { z } from "zod";
 
 // Cross-process Environment shapes: Companion single-instance lock holder, Desktop's hosting state for Companion, and core source/candidates.
@@ -373,6 +374,7 @@ export const accountLinkStatusSchema: z.ZodObject<{
       verificationUri: z.ZodNullable<z.ZodString>;
       expiresAt: z.ZodNullable<z.ZodNumber>;
       quota: z.ZodOptional<z.ZodNumber>;
+      reason: z.ZodOptional<typeof environmentTakenReasonSchema>;
     }>
   >;
 }> = z.object({
@@ -394,6 +396,8 @@ export const accountLinkStatusSchema: z.ZodObject<{
       expiresAt: z.number().int().nullable(),
       /** Computer quota on the Account when `quota_reached`. */
       quota: z.number().int().nonnegative().optional(),
+      /** Why the Computer could not link when `environment_taken`; absent when the Service did not say. */
+      reason: environmentTakenReasonSchema.optional(),
     })
     .nullable(),
 });

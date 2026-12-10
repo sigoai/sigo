@@ -78,6 +78,7 @@ const accountChannels = {
   setService: "account-set-service",
   serviceOrigin: "account-service-origin",
   environments: "account-environments",
+  removeEnvironment: "account-remove-environment",
   issueAddDeviceLogin: "account-issue-add-device-login",
   cancelAddDeviceLogin: "account-cancel-add-device-login",
   changed: "account-changed",
@@ -557,6 +558,15 @@ async function start() {
   ipcMain.handle(accountChannels.environments, (event) => {
     assertWorkbench(event);
     return account.environments();
+  });
+  const removeEnvironmentSchema = z.object({
+    environmentId: z.uuid(),
+    generation: z.string().min(1).max(128),
+  });
+  ipcMain.handle(accountChannels.removeEnvironment, async (event, input: unknown) => {
+    assertWorkbench(event);
+    const { environmentId, generation } = removeEnvironmentSchema.parse(input);
+    return (await account.removeEnvironment(environmentId, generation)) ?? "signed_out";
   });
   // Account material needed by the renderer to open other Environments under the Account via Relay (SIGO-167):
   // Bearer never leaves the main process; only expose the discovered Relay origin, a short-lived JWT for Relay admission, and a one-time grant signed for the renderer's device public key.

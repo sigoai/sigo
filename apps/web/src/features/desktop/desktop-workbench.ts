@@ -1,6 +1,7 @@
 import {
   desktopAccountSchema,
   desktopEnvironmentsSchema,
+  desktopRemoveEnvironmentResultSchema,
   desktopServiceResultSchema,
   type DesktopAccountState,
   type DesktopEnvironments,
@@ -67,6 +68,8 @@ export interface DesktopWorkbench {
   setService?: (address: string | null) => Promise<unknown>;
   /** "My computers"; undefined when signed out. */
   environments(): Promise<unknown>;
+  /** Remove an offline computer from "My computers" using its listed link generation (older Desktop builds lack it). */
+  removeEnvironment?: (input: { environmentId: string; generation: string }) => Promise<unknown>;
   /**
    * Account material required to open other computers on the Account via Relay (SIGO-167): the Account bearer
    * never leaves the main process. `origin` returns the Relay origin from the Service's discovery document
@@ -142,6 +145,7 @@ export function readDesktopBridge(): DesktopWorkbench | undefined {
 export {
   desktopAccountSchema,
   desktopEnvironmentsSchema,
+  desktopRemoveEnvironmentResultSchema,
   desktopServiceResultSchema,
   type DesktopAccountState,
   type DesktopEnvironments,

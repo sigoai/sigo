@@ -384,8 +384,14 @@ export type DesktopAccountState =
       server: string;
       /** Whether this service is the default/official server. */
       official: boolean;
-      link: "linked" | "quota_reached" | "environment_taken" | "failed";
+      /**
+       * `environment_taken`: another Account holds this Computer. `key_changed`: this Account still holds an older record of
+       * this Computer under a different key; removing it from My computers lets this Computer link again.
+       */
+      link: "linked" | "quota_reached" | "environment_taken" | "key_changed" | "failed";
       quota?: number | undefined;
+      /** Account this Computer is linked to locally when `environment_taken`, if Companion knows its name. */
+      linkedTo?: string | undefined;
       /**
        * `personal_access_token` when the session comes from a Personal access token (Desktop agent mode, SIGO-538): it cannot
        * manage tokens, so Settings hides that section. Absent for an interactive session. Never carries the token.
@@ -421,8 +427,9 @@ export const desktopAccountSchema: z.ZodType<DesktopAccountState> = z.discrimina
     provider: accountProviderSchema.optional(),
     server: z.string(),
     official: z.boolean(),
-    link: z.enum(["linked", "quota_reached", "environment_taken", "failed"]),
+    link: z.enum(["linked", "quota_reached", "environment_taken", "key_changed", "failed"]),
     quota: z.number().int().positive().optional(),
+    linkedTo: z.string().optional(),
     credential: z.literal("personal_access_token").optional(),
   }),
 ]);
@@ -440,6 +447,20 @@ export const desktopEnvironmentsSchema: z.ZodType<DesktopEnvironments | undefine
       ),
     })
     .optional();
+
+/**
+ * Result of removing a computer from "My computers" over IPC: `link_changed` means the list is stale (refresh and retry),
+ * `unlink_pending` means the Relay has not confirmed the disconnect (retry later).
+ */
+export const desktopRemoveEnvironmentResultSchema: z.ZodEnum<{
+  removed: "removed";
+  link_changed: "link_changed";
+  unlink_pending: "unlink_pending";
+  signed_out: "signed_out";
+}> = z.enum(["removed", "link_changed", "unlink_pending", "signed_out"]);
+export type DesktopRemoveEnvironmentResult = z.infer<typeof desktopRemoveEnvironmentResultSchema>;
+/** Service outcome of removing a computer; `signed_out` only arises on the Desktop IPC hop. */
+export type EnvironmentRemovalResult = Exclude<DesktopRemoveEnvironmentResult, "signed_out">;
 
 /** Structured result returned over IPC when validating and switching the Desktop Account Service. */
 export type DesktopServiceResult =

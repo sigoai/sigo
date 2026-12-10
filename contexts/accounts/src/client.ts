@@ -1,6 +1,8 @@
 import {
   ACCOUNT_ENVIRONMENTS_PATH,
+  accountEnvironmentPath,
   accountEnvironmentsSchema,
+  environmentLinkETag,
   bootstrapGrantPath,
   bootstrapGrantResponseSchema,
   type AccountEnvironments,
@@ -23,6 +25,7 @@ import {
   type AccountSession,
   type AddDeviceLogin,
   type DeviceReview,
+  type EnvironmentRemovalResult,
   type ServiceCheck,
 } from "./contract.ts";
 
@@ -99,8 +102,10 @@ export interface AccountApiOptions {
   timeoutMs?: number;
 }
 
-type RequestOptions = Omit<RequestInit, "signal" | "redirect"> & {
+type RequestOptions = Omit<RequestInit, "signal" | "redirect" | "headers"> & {
   signal?: AbortSignal | undefined;
+  /** Strong ETag precondition for conditional writes. */
+  ifMatch?: string;
 };
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -180,6 +185,26 @@ export class AccountApi {
     });
     if (!response.ok) throw new AccountRequestError("Environments unavailable.", response.status);
     return accountEnvironmentsSchema.parse(await response.json());
+  }
+
+  /**
+   * "My computers": remove a computer from the Account, guarded by the link generation read from the list. `link_changed` means
+   * the computer re-linked since the list was read (refresh and retry); `unlink_pending` means the Relay has not confirmed the
+   * disconnect yet (retry later). Removing an already-removed computer succeeds.
+   */
+  async removeEnvironment(
+    environmentId: string,
+    generation: string,
+    signal?: AbortSignal,
+  ): Promise<EnvironmentRemovalResult> {
+    const response = await this.#authorized(
+      new URL(accountEnvironmentPath(environmentId), this.service),
+      { method: "DELETE", ifMatch: environmentLinkETag(generation), signal },
+    );
+    if (response.status === 204) return "removed";
+    if (response.status === 412) return "link_changed";
+    if (response.status === 503) return "unlink_pending";
+    throw new AccountRequestError("Could not remove the computer.", response.status);
   }
 
   /** Account JWT (15 minutes): Relay checks it to admit tunnels; proves account identity only and cannot serve as an AccessSession. */
@@ -283,9 +308,13 @@ export class AccountApi {
   async #authorized(url: URL, init: RequestOptions) {
     const token = await this.#options.bearer();
     if (!token) throw new AccountSessionExpired("Account session required.");
+    const { ifMatch, ...rest } = init;
     const response = await this.#fetch(url, {
-      ...init,
-      headers: authorized(token, init.body !== undefined),
+      ...rest,
+      headers: {
+        ...authorized(token, init.body !== undefined),
+        ...(ifMatch && { "If-Match": ifMatch }),
+      },
     });
     if (response.status === 401) {
       this.#options.onSessionExpired?.(token);
@@ -294,7 +323,7 @@ export class AccountApi {
     return response;
   }
 
-  #fetch(url: URL, init: RequestOptions) {
+  #fetch(url: URL, init: Omit<RequestOptions, "ifMatch"> & { headers?: Record<string, string> }) {
     const { signal, ...rest } = init;
     const timeout = AbortSignal.timeout(this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     return fetch(url.href, {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
+import { createEnvironment, link } from "../../apps/server/test/environments.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { runDevices } from "./companion-fixture.ts";
@@ -194,4 +195,48 @@ test("desktop Account and devices: account and computers, new device notice, app
 
   await window.getByRole("button", { name: "Close settings" }).click();
   await expect(window.getByRole("link", { name: "Account and devices" })).toBeVisible();
+});
+
+test("desktop My computers: removes an offline computer after confirming; online and This computer rows offer no Remove @desktop", async ({
+  page,
+}) => {
+  test.skip(
+    process.env.SIGO_TEST_DESKTOP !== "1",
+    "Needs a graphical session that can run Electron.",
+  );
+  test.setTimeout(120_000);
+  root = mkdtempSync("/tmp/hbdv-");
+  const github = fakeGitHub();
+  site = await startAccountSite({ github });
+  const { service } = site;
+
+  app = await launchDesktop(root, service.origin);
+  const window = await app.firstWindow({ timeout: 10_000 });
+  await signInDesktop(app, window, service, github);
+  const computers = window.getByRole("region", { name: "My computers" });
+  const self = computers.getByRole("listitem", { name: hostname() });
+  await expect(self).toContainText("Online", { timeout: 20_000 });
+
+  // Seed a lost computer on the same account: linked, but it never connects to the Relay.
+  const sessionToken = await webSession(page, github, site.entry);
+  const session = (await (
+    await service.fetch("/api/auth/get-session", {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    })
+  ).json()) as { user: { id: string } };
+  const owner = { accountId: session.user.id, name: "", email: "", sessionToken };
+  expect((await link(service, owner, createEnvironment(), "home-mini")).status).toBe(200);
+
+  const lost = computers.getByRole("listitem", { name: "home-mini" });
+  await expect(lost).toContainText("Offline", { timeout: 20_000 });
+  await expect(computers).toContainText("2 / 3 computers");
+  await expect(self.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
+
+  await lost.getByRole("button", { name: "Remove home-mini" }).click();
+  const dialog = window.getByRole("alertdialog", { name: "Remove home-mini?" });
+  await dialog.getByRole("button", { name: "Remove computer" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(lost).toHaveCount(0);
+  await expect(computers).toContainText("1 / 3 computers");
+  await expect(self).toContainText("This computer");
 });

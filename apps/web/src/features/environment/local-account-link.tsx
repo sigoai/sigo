@@ -26,10 +26,24 @@ const failures: Record<string, string> = {
   denied: "Device code was denied. This computer was not linked to an account.",
   expired: "Device code expired. Please start again.",
   quota_reached:
-    "Your account has reached its computer limit. Unlink a computer in My computers and try again.",
-  environment_taken: "This computer is already linked to another account.",
+    "Your account has reached its computer limit. Remove a computer in My computers and try again.",
+  environment_taken:
+    "This computer is linked to another account. Remove it from that account's My computers, then try again.",
   failed: "Could not reach the account service. Check your network and try again.",
 };
+
+type Login = NonNullable<AccountLinkStatus["login"]>;
+
+/** `environment_taken` names the locally linked account when known, or points at a stale record on this account (decision 0103). */
+function failureText(login: Login, linked: AccountLinkStatus["linked"]) {
+  if (login.state !== "environment_taken") return failures[login.state];
+  if (login.reason === "key_changed")
+    return "Your account still has an old record of this computer. Remove it from My computers, then try again.";
+  const name = linked?.service === login.service ? linked.accountName : undefined;
+  return name
+    ? `This computer is linked to ${name}. Sign in as ${name}, or remove it from that account's My computers, then try again.`
+    : failures.environment_taken;
+}
 
 function accountLinkKey(client: EnvironmentClient, service: URL) {
   return queryKeys.environment(environmentKey(client.target), "account-link", service.origin);
@@ -137,7 +151,7 @@ export function LocalAccountLink({ service }: { service: URL }) {
         </div>
       </div>
     );
-  const failure = login && login.state !== "linked" ? failures[login.state] : undefined;
+  const failure = login && login.state !== "linked" ? failureText(login, linked) : undefined;
   return (
     <div className="flex flex-col items-start gap-2">
       {linked ? (

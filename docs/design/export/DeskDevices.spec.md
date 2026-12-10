@@ -3,7 +3,7 @@
 # Desktop · Account and devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:a034ba6f4b383f98`
+- Source hash: `sha256:f02b974e0d6a5ba6`
 - Page title: Sigo · Account and devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -20,6 +20,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `account` | enum | signedIn / signedOut / signingIn / failed / cliLinked | "signedIn" |
 | `selfHost` | boolean | true / false | false |
 | `requireApproval` | boolean | true / false | false |
+| `removal` | enum | none / confirm / removing / failed / linkChanged / pending | "none" |
+| `link` | enum | linked / environmentTaken / keyChanged | "linked" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -30,6 +32,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, requireApproval=true | web | implemented | 1 |
 | platform=web, requireApproval=false | web | implemented | 1 |
 | platform=desktop, account=signedOut / signingIn / failed / cliLinked | desktop | implemented | 0 |
+| platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | implemented | 0 |
+| platform=desktop, link=linked / environmentTaken / keyChanged | desktop | implemented | 0 |
 | platform=desktop, account=signedOut / signedIn, selfHost=true / false | desktop | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):
@@ -52,6 +56,24 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=desktop, account=failed | light | `DeskDevices/platform-desktop__account-failed.light.png` |
 | platform=desktop, account=cliLinked | dark | `DeskDevices/platform-desktop__account-cliLinked.dark.png` |
 | platform=desktop, account=cliLinked | light | `DeskDevices/platform-desktop__account-cliLinked.light.png` |
+| platform=desktop, removal=none | dark | `DeskDevices/platform-desktop__removal-none.dark.png` |
+| platform=desktop, removal=none | light | `DeskDevices/platform-desktop__removal-none.light.png` |
+| platform=desktop, removal=confirm | dark | `DeskDevices/platform-desktop__removal-confirm.dark.png` |
+| platform=desktop, removal=confirm | light | `DeskDevices/platform-desktop__removal-confirm.light.png` |
+| platform=desktop, removal=removing | dark | `DeskDevices/platform-desktop__removal-removing.dark.png` |
+| platform=desktop, removal=removing | light | `DeskDevices/platform-desktop__removal-removing.light.png` |
+| platform=desktop, removal=failed | dark | `DeskDevices/platform-desktop__removal-failed.dark.png` |
+| platform=desktop, removal=failed | light | `DeskDevices/platform-desktop__removal-failed.light.png` |
+| platform=desktop, removal=linkChanged | dark | `DeskDevices/platform-desktop__removal-linkChanged.dark.png` |
+| platform=desktop, removal=linkChanged | light | `DeskDevices/platform-desktop__removal-linkChanged.light.png` |
+| platform=desktop, removal=pending | dark | `DeskDevices/platform-desktop__removal-pending.dark.png` |
+| platform=desktop, removal=pending | light | `DeskDevices/platform-desktop__removal-pending.light.png` |
+| platform=desktop, link=linked | dark | `DeskDevices/platform-desktop__link-linked.dark.png` |
+| platform=desktop, link=linked | light | `DeskDevices/platform-desktop__link-linked.light.png` |
+| platform=desktop, link=environmentTaken | dark | `DeskDevices/platform-desktop__link-environmentTaken.dark.png` |
+| platform=desktop, link=environmentTaken | light | `DeskDevices/platform-desktop__link-environmentTaken.light.png` |
+| platform=desktop, link=keyChanged | dark | `DeskDevices/platform-desktop__link-keyChanged.dark.png` |
+| platform=desktop, link=keyChanged | light | `DeskDevices/platform-desktop__link-keyChanged.light.png` |
 | platform=desktop, account=signedOut, selfHost=true | dark | `DeskDevices/platform-desktop__account-signedOut__selfHost-true.dark.png` |
 | platform=desktop, account=signedOut, selfHost=true | light | `DeskDevices/platform-desktop__account-signedOut__selfHost-true.light.png` |
 | platform=desktop, account=signedOut, selfHost=false | dark | `DeskDevices/platform-desktop__account-signedOut__selfHost-false.dark.png` |
@@ -68,7 +90,7 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-ground`
 
 ## Structure
 
@@ -90,6 +112,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “zio-314”
         - “GitHub sign-in · official server · end-to-end encrypted”
         - button type=“button” “Sign out”
+      - if `{{showLinkAlert}}`
+        - div role=“alert” “{{linkAlert}}”
     - if `{{signedOut}}`
       - section aria-label=“Not signed in”
         - svg
@@ -120,12 +144,14 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{signedIn}}`
       - section
         - h2 “My computers”
-        - “3 / 3 computers · phones and browsers don’t use up a slot”
+        - “{{machineCount}} / 3 computers · phones and browsers don’t use up a slot”
         - each `{{machines}}` as `m`
           - “{{m.name}}”
           - if `{{m.isSelf}}` “This computer”
           - “{{m.meta}}”
           - “{{m.status}}”
+          - if `{{m.canRemove}}`
+            - button aria-label=“Remove {{m.name}}” type=“button” “Remove”
         - p
           - “Install Sigo on another computer and sign in to the same account, and it appears here automatically. Servers without a GUI run”
           - code “sigo login”
@@ -162,6 +188,16 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “New-device approval”
         - “When off, devices signed in to your account can connect directly. When on, even if your account is compromised, new devices must check a short code here before they can get in.”
         - button role=“switch” aria-label=“New-device approval” aria-checked=“{{approvalOn}}” type=“button”
+- if `{{removing}}`
+  - div role=“alertdialog” aria-modal=“true”
+    - h2 “Remove home-mini?”
+    - p “It leaves My computers and frees a slot. To add it back, sign in on that computer again.”
+    - if `{{removeError}}`
+      - p role=“alert”
+        - svg
+        - “{{removeError}}”
+    - button type=“button” “Cancel”
+    - button type=“button” “{{removeLabel}}”
 
 ## Copy
 
@@ -190,8 +226,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Use the official server”
 - “Continue”
 - “My computers”
-- “3 / 3 computers · phones and browsers don’t use up a slot”
+- “{{machineCount}} / 3 computers · phones and browsers don’t use up a slot”
 - “This computer”
+- “Remove {{m.name}}”
+- “Remove”
 - “Install Sigo on another computer and sign in to the same account, and it appears here automatically. Servers without a GUI run”
 - “.”
 - “Devices that can access this computer”
@@ -208,14 +246,23 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Revoke”
 - “New-device approval”
 - “When off, devices signed in to your account can connect directly. When on, even if your account is compromised, new devices must check a short code here before they can get in.”
+- “Remove home-mini?”
+- “It leaves My computers and frees a slot. To add it back, sign in on that computer again.”
 
 ### Script (default data and state-switched copy)
 
 - “MacBook Pro”
+- “Linked Nov 2”
+- “Offline”
 - “Online”
 - “CLI sign-in · 1 core · 3 terminals”
 - “Last online Nov 21”
 - “Offline for 3 days”
+- “This computer is linked to ada-lab. Sign in as ada-lab, or remove it from that account’s My computers, then sign in again.”
+- “Your account still has an old record of this computer. Remove it from My computers below, and this computer links again.”
+- “Could not remove the computer. Check your network and try again.”
+- “home-mini signed in again since this list loaded. Close this, check My computers, then try again.”
+- “Sigo is still disconnecting home-mini. Try again in a moment.”
 - “iPhone 17 Pro”
 - “QR code added · Nov 2”
 - “Observing dev:web”
@@ -231,3 +278,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The browser did not return to Sigo. Check your connection, then try again.”
 - “Try again”
 - “Sign in”
+- “Removing…”
+- “Remove computer”

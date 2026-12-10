@@ -59,7 +59,10 @@ function reportLogin(outcome: LoginOutcome): number {
       return 1;
     case "environment_taken":
       console.error(
-        `This computer is already linked to another account and was not moved to ${outcome.account.name}.`,
+        outcome.reason === "key_changed"
+          ? `Account ${outcome.account.name} still has an old record of this computer with a different key. ` +
+              "Remove it from My computers, then run sigo login again."
+          : `This computer is already linked to another account and was not moved to ${outcome.account.name}.`,
       );
       return 1;
   }

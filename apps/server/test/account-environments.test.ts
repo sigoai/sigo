@@ -18,7 +18,13 @@ async function list(service: TestService, account: TestAccount) {
   assert.equal(response.headers.get("access-control-allow-origin"), WEB);
   return (await response.json()) as {
     quota: number;
-    environments: { id: string; name: string; publicKey: string; linkedAt: string }[];
+    environments: {
+      id: string;
+      name: string;
+      publicKey: string;
+      linkedAt: string;
+      generation?: string;
+    }[];
   };
 }
 
@@ -168,9 +174,58 @@ describe("账号下的环境", () => {
     );
     assert.deepEqual(await link(service, other, environment), {
       status: 409,
-      body: { error: "environment_taken" },
+      body: { error: "environment_taken", reason: "other_account" },
     });
     assert.deepEqual((await list(service, other)).environments, []);
+  });
+
+  test("the list carries each link generation so the account can remove an offline computer", async () => {
+    service = await startService({ bindings: { SIGO_ENVIRONMENT_QUOTA: "1" } });
+    const owner = await createTestAccount(await service.d1());
+    const computer = createEnvironment();
+    assert.equal((await link(service, owner, computer)).status, 200);
+    const [listed] = (await list(service, owner)).environments;
+    assert.ok(listed?.generation);
+    // The listed generation is the same strong ETag the computer itself reads from link status.
+    assert.equal(`"${listed.generation}"`, await readLinkTag(service, owner, computer.id));
+    const remove = await service.fetch(`${PATH}/${computer.id}`, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${owner.sessionToken}`,
+        "If-Match": `"${listed.generation}"`,
+      },
+    });
+    assert.equal(remove.status, 204);
+    assert.deepEqual((await list(service, owner)).environments, []);
+    // The old link no longer admits the computer; signing in on it again links a new generation.
+    const status = await service.fetch("/v1/environment-link", {
+      method: "POST",
+      body: JSON.stringify({ accountId: owner.accountId, environmentId: computer.id }),
+    });
+    assert.deepEqual(await status.json(), { linked: false });
+    assert.equal((await link(service, owner, computer)).status, 200);
+    const [relinked] = (await list(service, owner)).environments;
+    assert.equal(relinked?.id, computer.id);
+    assert.notEqual(relinked?.generation, listed.generation);
+  });
+
+  test("environment_taken tells another account apart from a key change on the same account", async () => {
+    service = await startService();
+    const d1 = await service.d1();
+    const owner = await createTestAccount(d1);
+    const other = await createTestAccount(d1);
+    const environment = createEnvironment();
+    assert.equal((await link(service, owner, environment)).status, 200);
+    // Same Environment ID, rebuilt identity key: the old record still holds the ID on this account.
+    const rebuilt = { ...createEnvironment(), id: environment.id };
+    assert.deepEqual(await link(service, owner, rebuilt), {
+      status: 409,
+      body: { error: "environment_taken", reason: "key_changed" },
+    });
+    assert.deepEqual(await link(service, other, rebuilt), {
+      status: 409,
+      body: { error: "environment_taken", reason: "other_account" },
+    });
   });
 
   test("超出电脑配额时拒绝新环境并给出配额；已挂的环境仍可重新登录", async () => {

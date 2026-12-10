@@ -10,11 +10,18 @@ import {
   SettingsSection,
   Skeleton,
 } from "../../ui/index.ts";
+import {
+  removableComputer,
+  RemoveComputerDialog,
+  useComputerRemoval,
+  type RemovableComputer,
+} from "../computers/remove-computer.tsx";
 import { DesktopSignIn, linkText } from "../desktop/desktop-account.tsx";
 import type { DesktopAccountState, DesktopEnvironments } from "../desktop/desktop-workbench.ts";
 import {
   useDesktopAccount,
   useDesktopEnvironments,
+  useDesktopRemoveEnvironment,
   useDesktopSignOut,
 } from "../desktop/use-desktop.ts";
 import { useEnvironmentProjection } from "../environment/environment-projection.ts";
@@ -80,10 +87,13 @@ function ComputerRow({
   environment,
   now,
   scale,
+  onRemove,
 }: {
   environment: Environment;
   now: number;
   scale: string | undefined;
+  /** Offered only for offline computers other than this one (decision 0103). */
+  onRemove: (() => void) | undefined;
 }) {
   const { status, meta } = describe(environment, now, scale);
   return (
@@ -113,6 +123,17 @@ function ComputerRow({
       description={meta}
     >
       <span className="text-body-sm text-fg-muted">{status}</span>
+      {onRemove && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="small"
+          aria-label={`Remove ${environment.name}`}
+          onClick={onRemove}
+        >
+          Remove
+        </Button>
+      )}
     </SettingsRow>
   );
 }
@@ -121,6 +142,13 @@ function Computers() {
   const environments = useDesktopEnvironments(true);
   const scale = useLocalScale();
   const data = environments.data;
+  const desktopRemoval = useDesktopRemoveEnvironment();
+  const removal = useComputerRemoval(
+    desktopRemoval?.remove,
+    desktopRemoval?.refresh ?? (() => environments.refetch()),
+  );
+  const removable = (environment: Environment): RemovableComputer | undefined =>
+    desktopRemoval && removableComputer(environment);
   return (
     <SettingsSection
       title="My computers"
@@ -148,16 +176,21 @@ function Computers() {
       )}
       {data && (
         <SettingsGroup role="list" className="text-body">
-          {data.environments.map((environment) => (
-            <ComputerRow
-              key={environment.id}
-              environment={environment}
-              now={environments.dataUpdatedAt}
-              scale={scale}
-            />
-          ))}
+          {data.environments.map((environment) => {
+            const computer = removable(environment);
+            return (
+              <ComputerRow
+                key={environment.id}
+                environment={environment}
+                now={environments.dataUpdatedAt}
+                scale={scale}
+                onRemove={computer && (() => removal.start(computer))}
+              />
+            );
+          })}
         </SettingsGroup>
       )}
+      <RemoveComputerDialog removal={removal} />
       <p className="m-0 px-3 text-body-sm text-fg-subtle">
         Install Sigo on another computer and sign in to the same account, and it appears here
         automatically. Servers without a GUI run{" "}

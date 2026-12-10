@@ -66,6 +66,24 @@ describe("AccountApi", () => {
     );
   });
 
+  test("removeEnvironment releases an offline computer and refuses a stale generation", async () => {
+    service = await startService();
+    routeFetch(service);
+    const owner = await createTestAccount(await service.d1());
+    const environment = createEnvironment();
+    await link(service, owner, environment);
+    const api = new AccountApi(service.origin, { bearer: () => owner.sessionToken });
+
+    const [listed] = (await api.readEnvironments()).environments;
+    assert.ok(listed?.generation);
+    assert.equal(await api.removeEnvironment(listed.id, listed.generation), "removed");
+    assert.deepEqual((await api.readEnvironments()).environments, []);
+    // The computer comes back with a new link: the old generation must not remove it.
+    await link(service, owner, environment);
+    assert.equal(await api.removeEnvironment(listed.id, listed.generation), "link_changed");
+    assert.equal((await api.readEnvironments()).environments.length, 1);
+  });
+
   test("没有会话或会话失效：要会话的请求都抛 AccountSessionExpired，读账号得到 null", async () => {
     service = await startService();
     routeFetch(service);

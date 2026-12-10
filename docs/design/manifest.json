@@ -1589,6 +1589,19 @@
     },
     {
       "board": "WebEnvironments",
+      "state": {
+        "removal": "none|confirm"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/computers/remove-computer.tsx#RemoveComputerDialog"
+      },
+      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web My computers removes an offline computer after confirming and refuses a stale list without removing it",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "WebEnvironments",
       "state": {},
       "platform": "web",
       "target": {
@@ -4295,6 +4308,34 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/desktop-signed-out-account.spec.ts#desktop signed-out sidebar and Account phases: signedOut, signingIn, failed, and post-sign-in stay on Account page @desktop"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "desktop",
+        "removal": "none|confirm|removing|failed|linkChanged|pending"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/computers/remove-computer.tsx#RemoveComputerDialog"
+      },
+      "fixture": "e2e:tooling/tests/desktop-devices.spec.ts#desktop My computers: removes an offline computer after confirming; online and This computer rows offer no Remove @desktop",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "desktop",
+        "link": "linked|environmentTaken|keyChanged"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/desktop/desktop-account.tsx#linkText"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "implemented",
+      "deviations": []
     },
     {
       "platform": "desktop",

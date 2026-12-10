@@ -153,6 +153,11 @@ export function readAccountEnvironmentPath(pathname: string): string | undefined
   return isRelayId(id) ? id : undefined;
 }
 
+/** The strong ETag `If-Match` carries for one persisted EnvironmentLink generation. */
+export function environmentLinkETag(generation: string): string {
+  return `"${generation}"`;
+}
+
 /** A strong ETag for one persisted instance of an EnvironmentLink. */
 export function readEnvironmentLinkETag(etag: string | null): string | undefined {
   if (!etag || !etag.startsWith('"') || !etag.endsWith('"')) return;
@@ -196,20 +201,31 @@ export const environmentLinkedSchema: z.ZodObject<{ environmentId: z.ZodString }
   environmentId: z.string(),
 });
 
+/** Why an Environment ID is unavailable: another Account owns it, or this Account holds it under an older identity key. */
+export const environmentTakenReasonSchema: z.ZodEnum<{
+  other_account: "other_account";
+  key_changed: "key_changed";
+}> = z.enum(["other_account", "key_changed"]);
+export type EnvironmentTakenReason = z.infer<typeof environmentTakenReasonSchema>;
+
 /**
  * Stable error codes for failed registration: `session_required` (401), `invalid_request` / `invalid_proof` (400),
- * `quota_reached` (403, includes the account's environment quota), `environment_taken` (409, environment already belongs to another account or changed keys),
+ * `quota_reached` (403, includes the account's environment quota), `environment_taken` (409, with `reason`: the environment
+ * belongs to another account, or this account's record holds an older key; older Services omit `reason`),
  * `rate_limited` (429, too many requests from the same IP; also applies to GET list).
  */
 export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{ error: z.ZodLiteral<"quota_reached">; quota: z.ZodNumber }>,
     z.ZodObject<{
+      error: z.ZodLiteral<"environment_taken">;
+      reason: z.ZodOptional<typeof environmentTakenReasonSchema>;
+    }>,
+    z.ZodObject<{
       error: z.ZodEnum<{
         session_required: "session_required";
         invalid_request: "invalid_request";
         invalid_proof: "invalid_proof";
-        environment_taken: "environment_taken";
         rate_limited: "rate_limited";
         link_changed: "link_changed";
         link_precondition_required: "link_precondition_required";
@@ -221,11 +237,14 @@ export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
 > = z.discriminatedUnion("error", [
   z.object({ error: z.literal("quota_reached"), quota: z.number().int().nonnegative() }),
   z.object({
+    error: z.literal("environment_taken"),
+    reason: environmentTakenReasonSchema.optional(),
+  }),
+  z.object({
     error: z.enum([
       "session_required",
       "invalid_request",
       "invalid_proof",
-      "environment_taken",
       "rate_limited",
       "link_changed",
       "link_precondition_required",
@@ -240,6 +259,7 @@ export type EnvironmentLinkError = z.infer<typeof environmentLinkErrorSchema>;
  * `online` indicates Companion is currently connected to the Relay; `latencyMs` is Companion-to-Relay round-trip time (null when offline);
  * `lastSeenAt` is the most recent time seen online on the Relay (null if never connected).
  * `publicKey` is the registered environment public key: devices use it to verify the environment signature in the end-to-end handshake (implicitly trusting the linked Service).
+ * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
  */
 export const accountEnvironmentsSchema: z.ZodObject<{
   quota: z.ZodNumber;
@@ -252,6 +272,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       online: z.ZodBoolean;
       latencyMs: z.ZodNullable<z.ZodNumber>;
       lastSeenAt: z.ZodNullable<z.ZodCoercedDate>;
+      generation: z.ZodOptional<typeof environmentLinkGenerationSchema>;
     }>
   >;
 }> = z.object({
@@ -265,6 +286,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       online: z.boolean(),
       latencyMs: z.number().int().nonnegative().nullable(),
       lastSeenAt: z.coerce.date().nullable(),
+      generation: environmentLinkGenerationSchema.optional(),
     }),
   ),
 });

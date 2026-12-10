@@ -36,6 +36,9 @@ function finished(login: Pick<Login, "service">, outcome: LoginOutcome | "failed
     verificationUri: null,
     expiresAt: null,
     ...(outcome !== "failed" && outcome.kind === "quota_reached" && { quota: outcome.quota }),
+    ...(outcome !== "failed" &&
+      outcome.kind === "environment_taken" &&
+      outcome.reason && { reason: outcome.reason }),
   };
 }
 

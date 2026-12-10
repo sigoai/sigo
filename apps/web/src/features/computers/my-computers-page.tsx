@@ -1,19 +1,23 @@
+import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
-import { Alert, AlertDescription, cn } from "../../ui/index.ts";
+import { Alert, AlertDescription, Button, cn } from "../../ui/index.ts";
+import { AccountSessionExpired, removeAccountEnvironment } from "../account/account-api.ts";
 import { AccountHeader, LaptopIcon } from "../account/account-chrome.tsx";
 import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
+import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./remove-computer.tsx";
 
 // "My computers" (route `/`): WebEnvironments design board. The list is prefetched by the route loader,
 // falling back to route loading/error states when unavailable; it refreshes every 10 seconds and keeps
 // the previous list if a background refresh fails. Online status, latency, and last-seen time come from
 // the Relay: Companion comes online after connecting to EnvironmentRelay with the environment key, and
 // latency is the round-trip time from Companion to the Relay. Online computers show "Open ->", which
-// issues a Service-signed grant and opens their terminals over E2E encryption.
+// issues a Service-signed grant and opens their terminals over E2E encryption. Offline computers offer "Remove" behind a
+// confirm dialog (decision 0103).
 
 type Environment = AccountEnvironments["environments"][0];
 
@@ -45,7 +49,15 @@ function describe(environment: Environment, now: number) {
   };
 }
 
-function EnvironmentRow({ environment, now }: { environment: Environment; now: number }) {
+function EnvironmentRow({
+  environment,
+  now,
+  onRemove,
+}: {
+  environment: Environment;
+  now: number;
+  onRemove: (() => void) | undefined;
+}) {
   const { status, meta } = describe(environment, now);
   const content = (
     <>
@@ -70,13 +82,7 @@ function EnvironmentRow({ environment, now }: { environment: Environment; now: n
   );
   const row = "flex items-center gap-3.5 px-4 py-3.5";
   return (
-    <li
-      aria-label={environment.name}
-      className={cn(
-        "not-first:border-t not-first:border-line-hair",
-        !environment.online && "opacity-60",
-      )}
-    >
+    <li aria-label={environment.name} className="not-first:border-t not-first:border-line-hair">
       {environment.online ? (
         <Link
           {...workbenchLink(environment.id)}
@@ -86,7 +92,21 @@ function EnvironmentRow({ environment, now }: { environment: Environment; now: n
           <span className="w-22.5 flex-none text-right text-label text-fg-muted">Open →</span>
         </Link>
       ) : (
-        <div className={row}>{content}</div>
+        <div className={row}>
+          {/* Offline content fades; Remove stays at full strength (decision 0103). */}
+          <span className="flex min-w-0 flex-1 items-center gap-3.5 opacity-60">{content}</span>
+          {onRemove && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              aria-label={`Remove ${environment.name}`}
+              onClick={onRemove}
+            >
+              Remove
+            </Button>
+          )}
+        </div>
       )}
     </li>
   );
@@ -95,6 +115,16 @@ function EnvironmentRow({ environment, now }: { environment: Environment; now: n
 function EnvironmentList({ service }: { service: URL }) {
   const environments = useSuspenseQuery(accountEnvironmentsQuery(service));
   const { quota, environments: list } = environments.data;
+  const refresh = useRefreshAccountEnvironments(service.origin);
+  const removal = useComputerRemoval(async ({ id, generation }) => {
+    try {
+      return await removeAccountEnvironment(service, id, generation);
+    } catch (error) {
+      // An ended session leaves the page through the session query; the dialog just closes.
+      if (error instanceof AccountSessionExpired) return "signed_out";
+      throw error;
+    }
+  }, refresh);
   return (
     <>
       <p className="m-0 -mt-3 text-body-sm text-fg-muted">
@@ -120,15 +150,20 @@ function EnvironmentList({ service }: { service: URL }) {
           aria-label="Computers"
           className="ring-hairline m-0 flex list-none flex-col overflow-hidden rounded-card bg-surface-card p-0 shadow-rest ring-line-hair"
         >
-          {list.map((environment) => (
-            <EnvironmentRow
-              key={environment.id}
-              environment={environment}
-              now={environments.dataUpdatedAt}
-            />
-          ))}
+          {list.map((environment) => {
+            const computer = removableComputer(environment);
+            return (
+              <EnvironmentRow
+                key={environment.id}
+                environment={environment}
+                now={environments.dataUpdatedAt}
+                onRemove={computer && (() => removal.start(computer))}
+              />
+            );
+          })}
         </ul>
       )}
+      <RemoveComputerDialog removal={removal} />
     </>
   );
 }

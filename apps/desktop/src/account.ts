@@ -16,6 +16,7 @@ import {
   type DesktopAccountState,
   type DesktopServiceResult,
   type DesktopSignInFailure,
+  type EnvironmentRemovalResult,
 } from "@sigo/accounts/contract";
 import type { AccountLinkStatus } from "@sigo/environment/contract";
 import { readServiceAddress, type AccountEnvironments, type DeviceKey } from "@sigo/relay/contract";
@@ -46,8 +47,10 @@ const storedSessionSchema = z.object({
 type StoredSession = z.infer<typeof storedSessionSchema>;
 
 type LinkResult = {
-  outcome: "linked" | "quota_reached" | "environment_taken" | "failed";
+  outcome: "linked" | "quota_reached" | "environment_taken" | "key_changed" | "failed";
   quota?: number;
+  /** Locally linked Account name when another Account holds this Computer. */
+  linkedTo?: string;
 };
 
 /** The Account currently linked to this Computer (reported by Companion), or null if unlinked. */
@@ -58,8 +61,13 @@ function linkResult(status: AccountLinkStatus): LinkResult {
   const login = status.login;
   switch (login?.state) {
     case "linked":
-    case "environment_taken":
       return { outcome: login.state };
+    case "environment_taken": {
+      if (login.reason === "key_changed") return { outcome: "key_changed" };
+      const linked = status.linked;
+      const linkedTo = linked?.service === login.service ? linked.accountName : undefined;
+      return { outcome: login.state, ...(linkedTo && { linkedTo }) };
+    }
     case "quota_reached":
       return { outcome: login.state, ...(login.quota !== undefined && { quota: login.quota }) };
     default:
@@ -199,6 +207,7 @@ export class DesktopAccount {
         official,
         link: link.outcome,
         ...(link.quota !== undefined && { quota: link.quota }),
+        ...(link.linkedTo && { linkedTo: link.linkedTo }),
         ...(this.#agent && { credential: "personal_access_token" as const }),
       };
     }
@@ -344,13 +353,38 @@ export class DesktopAccount {
     const body = await this.#withSession((api) => api.readEnvironments());
     if (!body) return;
     // Unable to identify self while Companion is restarting: still list all computers, just without marking "This computer" this time.
-    const self = await this.#options.environment.id().catch(() => undefined);
+    // After a key change, the record with this Computer's ID holds the old key: it is a stale computer, not this one.
+    const self =
+      this.#link?.outcome === "key_changed"
+        ? undefined
+        : await this.#options.environment.id().catch(() => undefined);
     return {
       quota: body.quota,
       environments: body.environments.map((environment) =>
         Object.assign(environment, { self: environment.id === self }),
       ),
     };
+  }
+
+  /**
+   * "My computers": remove an offline computer from the Account, guarded by its listed link generation. Undefined when
+   * signed out. Once a slot or a stale record of this Computer is released, an unlinked Computer tries to link again.
+   */
+  async removeEnvironment(
+    environmentId: string,
+    generation: string,
+  ): Promise<EnvironmentRemovalResult | undefined> {
+    const service = this.#service;
+    const session = this.#session;
+    const result = await this.#withSession((api) =>
+      api.removeEnvironment(environmentId, generation),
+    );
+    if (result !== "removed" || !service || !session || this.#session !== session) return result;
+    if (this.#link?.outcome === "quota_reached" || this.#link?.outcome === "key_changed") {
+      await this.#linkEnvironment(service, session);
+      this.#options.onChange();
+    }
+    return result;
   }
 
   /** Account Service origin; when unset, desktop is local-only. */

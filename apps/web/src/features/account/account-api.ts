@@ -13,6 +13,7 @@ import {
   type AccountSession,
   type AddDeviceLogin,
   type DeviceReview,
+  type EnvironmentRemovalResult,
   type WebHandoff,
 } from "@sigo/accounts/contract";
 import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
@@ -178,6 +179,15 @@ export function readAccountEnvironments(
   signal?: AbortSignal,
 ): Promise<AccountEnvironments> {
   return withSession(service, (account) => account.readEnvironments(signal));
+}
+
+/** "My computers": remove an offline computer, guarded by the link generation read from the list (decision 0103). */
+export function removeAccountEnvironment(
+  service: URL,
+  environmentId: string,
+  generation: string,
+): Promise<EnvironmentRemovalResult> {
+  return withSession(service, (account) => account.removeEnvironment(environmentId, generation));
 }
 
 /** Account JWT (15 min): Relay admits browser tunnels with it; it only proves the account and cannot be used as an AccessSession. */
