@@ -1,4 +1,4 @@
-// Seam 1 fixture for personal access tokens (ADR-0048): management calls over HTTP and an OAuth-created account to own them.
+// Seam 1 fixture for personal access tokens (ADR-0050): management calls over HTTP and an OAuth-created account to own them.
 import assert from "node:assert/strict";
 
 import { accountSessionSchema, createdPersonalAccessTokenSchema } from "@sigo/accounts/contract";

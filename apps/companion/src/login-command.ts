@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import { personalAccessTokenExpiryWarning } from "@sigo/accounts/contract";
 import type { TokenLoginOutcome } from "@sigo/environment/server";
 
-// Input and output for `sigo login --token` / `SIGO_TOKEN` (ADR-0048). The token only lives in this process's memory:
+// Input and output for `sigo login --token` / `SIGO_TOKEN` (ADR-0050). The token only lives in this process's memory:
 // it is never written to disk and never printed.
 
 export type LoginCredential =

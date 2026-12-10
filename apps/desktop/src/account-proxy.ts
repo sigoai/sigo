@@ -18,7 +18,7 @@ export function isAccountProxyPath(path: string): boolean {
     // Space API (ADR-0044): the collection itself and every `/v1/spaces/...` route.
     path === "/v1/spaces" ||
     path.startsWith("/v1/spaces/") ||
-    // Personal access token management (ADR-0048): exactly list, create, and revoke, without a query.
+    // Personal access token management (ADR-0050): exactly list, create, and revoke, without a query.
     PERSONAL_ACCESS_TOKEN_ROUTES.has(path)
   );
 }

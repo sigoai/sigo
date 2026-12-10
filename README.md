@@ -143,7 +143,7 @@ SIGO_SERVICE_ORIGIN=https://<Worker> sigo login
 
 The terminal prints a device code and verification URL (`https://<Web site>/device?service=…&user_code=…`). Open it on your phone or browser while signed into the same account, confirm the code matches, and approve sign-in. Companion registers the `EnvironmentLink` using the environment identity key and then signs out of that temporary account session, storing only which service and account the environment is linked to. Each account can link up to 3 computers by default (configurable via the Worker variable `SIGO_ENVIRONMENT_QUOTA`); phones and browsers do not count toward the quota, and both the CLI and confirmation page explain when the quota is full. Afterwards, run `sigo start` (see [Starting Companion](#starting-companion) and [Running as a daemon](#running-as-a-daemon))—it automatically connects to the Relay advertised by the linked service's `/.well-known/sigo`.
 
-For unattended setup (CI, provisioning scripts), skip the device code with a Personal access token created in Settings → **Personal access tokens** ([ADR-0048](./docs/adr/0048-personal-access-tokens-for-cli-and-automation.md)):
+For unattended setup (CI, provisioning scripts), skip the device code with a Personal access token created in Settings → **Personal access tokens** ([ADR-0050](./docs/adr/0050-personal-access-tokens-for-cli-and-automation.md)):
 
 ```sh
 # Read the token from stdin so it stays out of shell history:

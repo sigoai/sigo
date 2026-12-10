@@ -486,7 +486,7 @@ export const desktopServiceResultSchema: z.ZodType<DesktopServiceResult> = z.dis
   ],
 );
 
-// ---- Personal access tokens (ADR-0048): format helpers plus the management API wire shapes. ----
+// ---- Personal access tokens (ADR-0050): format helpers plus the management API wire shapes. ----
 export * from "./personal-access-token.ts";
 
 /**

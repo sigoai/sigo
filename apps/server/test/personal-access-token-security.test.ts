@@ -28,7 +28,7 @@ import {
 } from "./personal-access-tokens.ts";
 import type { TestService } from "./service.ts";
 
-// Seam 1: personal access token hardening (ADR-0048) over the Service HTTP boundary. A leaked token must not take over or
+// Seam 1: personal access token hardening (ADR-0050) over the Service HTTP boundary. A leaked token must not take over or
 // destroy the account, introduce devices, or be brute-forced; expiry, the active-token cap, lastUsedAt, account deletion,
 // and signing out everywhere behave as specified.
 

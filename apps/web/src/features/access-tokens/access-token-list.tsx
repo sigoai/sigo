@@ -68,7 +68,7 @@ function ClockIcon() {
   );
 }
 
-/** Intro paragraph: what a token is for and what it can't do (ADR-0048). */
+/** Intro paragraph: what a token is for and what it can't do (ADR-0050). */
 export function AccessTokensIntro() {
   return (
     <p className="m-0 text-body leading-5 text-fg-muted">

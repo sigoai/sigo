@@ -324,7 +324,7 @@ export type TokenLoginOutcome =
   | { kind: "invalid_token"; reason: "malformed" | "checksum" }
   /** The Service answered 401: the token is expired, revoked, unknown, or issued by another Service. */
   | { kind: "token_rejected" }
-  /** The Service answered 429 (ADR-0048 invalid-token rate limit): the token may be fine, retry in a minute. */
+  /** The Service answered 429 (ADR-0050 invalid-token rate limit): the token may be fine, retry in a minute. */
   | { kind: "rate_limited" };
 
 /**
@@ -359,7 +359,7 @@ async function readTokenSession(
 
 export interface TokenLoginOptions {
   service: URL;
-  /** Personal access token (ADR-0048); used only for this registration, never persisted and never signed out. */
+  /** Personal access token (ADR-0050); used only for this registration, never persisted and never signed out. */
   token: string;
   stateDirectory: string;
   /** Display name shown in "My computers", typically the hostname. */
@@ -455,11 +455,11 @@ export type TokenUnlinkOutcome =
   | { kind: "invalid_token"; reason: "malformed" | "checksum" }
   /** The Service answered 401: the token is expired, revoked, unknown, or issued by another Service. */
   | { kind: "token_rejected" }
-  /** The Service answered 429 (ADR-0048 invalid-token rate limit or the environments limit): try again later. */
+  /** The Service answered 429 (ADR-0050 invalid-token rate limit or the environments limit): try again later. */
   | { kind: "rate_limited" };
 
 export interface TokenUnlinkOptions {
-  /** Personal access token (ADR-0048) for the linked Account; used only for this request, never persisted. */
+  /** Personal access token (ADR-0050) for the linked Account; used only for this request, never persisted. */
   token: string;
   stateDirectory: string;
   signal?: AbortSignal;

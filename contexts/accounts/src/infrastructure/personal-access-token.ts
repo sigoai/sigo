@@ -29,7 +29,7 @@ import type { AccountsDatabase } from "./auth.ts";
 import { consumeRateLimit, rateLimitExhausted, type RateLimitRule } from "./rate-limit.ts";
 import { accounts, personalAccessTokens } from "./schema.ts";
 
-// Personal access tokens (ADR-0048) as a better-auth plugin: create/list/revoke endpoints for interactive sessions, and a before hook
+// Personal access tokens (ADR-0050) as a better-auth plugin: create/list/revoke endpoints for interactive sessions, and a before hook
 // that routes `Authorization: Bearer sigo_pat_...` to a D1 lookup by SHA-256 hash. A valid token becomes an in-memory account session
 // (no session row), so `AccountService.authenticate`, Bootstrap grants, and `/api/auth/token` work unchanged. No caching: revocation
 // (a row delete) takes effect on the next request.

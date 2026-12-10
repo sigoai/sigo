@@ -11,7 +11,7 @@ import {
   type PersonalAccessTokenSummary,
 } from "@sigo/accounts/contract";
 
-// Personal access token management (ADR-0048) against the Account Service. The caller injects the transport: the Web
+// Personal access token management (ADR-0050) against the Account Service. The caller injects the transport: the Web
 // shell adds its Account Bearer itself, Desktop tunnels through the main-process proxy so the session never reaches
 // the renderer. Responses are validated; the full token appears only in the `create` result and is never cached.
 

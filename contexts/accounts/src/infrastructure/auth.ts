@@ -277,7 +277,7 @@ function createAuth(
         }),
     },
     plugins: [
-      // Runs before bearer(): `Bearer sigo_pat_...` becomes an in-memory account session and is limited to an allowlist (ADR-0048).
+      // Runs before bearer(): `Bearer sigo_pat_...` becomes an in-memory account session and is limited to an allowlist (ADR-0050).
       personalAccessToken(db, { waitUntil: runtime.waitUntil }),
       bearer(),
       // Desktop: after sign-in in the system browser, the plugin issues a one-time authorization code (5 min) on callback, which the desktop main process swaps for a session via PKCE verifier.

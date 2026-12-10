@@ -229,7 +229,7 @@ export const deviceAuthorizations: Table<
 });
 
 /**
- * Personal access tokens (ADR-0048): account credentials for scripts, CI, and the CLI. Only the SHA-256 `token_hash` is stored;
+ * Personal access tokens (ADR-0050): account credentials for scripts, CI, and the CLI. Only the SHA-256 `token_hash` is stored;
  * revocation deletes the row, expired rows stay listed until deleted, and rows cascade with the account.
  */
 export const personalAccessTokens: Table<

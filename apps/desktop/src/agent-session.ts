@@ -10,7 +10,7 @@ import {
 import { readRelayOrigin } from "@sigo/relay/contract";
 
 // Agent mode (`pnpm dev:desktop --agent`, SIGO-538): a development-only sign-in for coding agents. An unpackaged
-// Desktop launched with `--agent` signs in with the personal access token in SIGO_TOKEN (ADR-0048) instead of
+// Desktop launched with `--agent` signs in with the personal access token in SIGO_TOKEN (ADR-0050) instead of
 // browser OAuth, links this Computer to the Account, and prints one READY line with the CDP endpoint.
 // The token stays in main-process memory: it is never persisted, logged, printed, or handed to the renderer.
 // Packaged builds ignore both `--agent` and SIGO_TOKEN; production sign-in stays OAuth-only.

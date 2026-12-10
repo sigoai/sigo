@@ -18,7 +18,7 @@ import { accountEnvironmentsSchema } from "../../contexts/relay/src/contract.ts"
 import { startLocalService } from "./account-fixture.ts";
 import { runSigo, runSigoWithInput } from "./companion-fixture.ts";
 
-// `sigo login --token` / `SIGO_TOKEN` (ADR-0048) against a local Service (Miniflare + applied migrations): the real
+// `sigo login --token` / `SIGO_TOKEN` (ADR-0050) against a local Service (Miniflare + applied migrations): the real
 // Companion CLI links this computer with a Personal access token created over HTTP by a fake-GitHub OAuth session,
 // without any Device code. Asserts only external behavior: exit code and output, the Account's computer list,
 // and the files left in the state directory.

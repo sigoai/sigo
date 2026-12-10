@@ -24,7 +24,7 @@ import {
 } from "./personal-access-tokens.ts";
 import type { TestService } from "./service.ts";
 
-// Seam 1: personal access tokens (ADR-0048) over the Service HTTP boundary. Each case signs in through fake GitHub OAuth,
+// Seam 1: personal access tokens (ADR-0050) over the Service HTTP boundary. Each case signs in through fake GitHub OAuth,
 // creates a token with that interactive session, then uses the token as a Bearer credential.
 
 describe("personal access tokens", () => {

@@ -1,4 +1,4 @@
-// Personal access token format (ADR-0048): `sigo_pat_` + 30 base62 random characters + 6 base62 CRC32 checksum characters.
+// Personal access token format (ADR-0050): `sigo_pat_` + 30 base62 random characters + 6 base62 CRC32 checksum characters.
 // Pure WebCrypto-only helpers shared by the service, the `sigo` CLI, and the desktop main process; re-exported from `./contract`.
 // The checksum lets clients and secret scanners reject typos and random strings before any network request.
 
