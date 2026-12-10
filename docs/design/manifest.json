@@ -1600,7 +1600,8 @@
       "target": {
         "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
       },
-      "status": "not-started",
+      "fixture": "e2e:tooling/tests/last-used-provider.spec.ts#sign-in page marks the last used provider per service across sign-out",
+      "status": "implemented",
       "deviations": []
     },
     {

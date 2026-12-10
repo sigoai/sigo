@@ -9,6 +9,7 @@ import { Brand, LaptopIcon, LockIcon } from "./account-chrome.tsx";
 import { readAccountNotice, saveReturnPath, type AccountNotice } from "./account-session.ts";
 import { MissingService } from "./account-states.tsx";
 import { AppleMark, GitHubMark, GoogleMark } from "./brand-icons.tsx";
+import { readLastUsedProvider, saveLastUsedProvider } from "./last-used-provider.ts";
 import { leaveApp } from "./page-location.ts";
 import { selectedService } from "./service-choice.ts";
 import { ServiceFooter, serviceProblemMessage } from "./service-switch.tsx";
@@ -47,6 +48,7 @@ function SignInPage({
     retry: false,
   });
   const probe = metadata.data;
+  const lastUsedProvider = readLastUsedProvider(service);
   const availableProviders = probe?.ok
     ? desktopSignIn
       ? (() => {
@@ -107,6 +109,7 @@ function SignInPage({
                         : "gap-2.5 text-body-lg font-medium [&_svg]:size-4"
                     }
                     onClick={() => {
+                      saveLastUsedProvider(service, provider);
                       if (desktopSignIn) {
                         leaveApp(
                           desktopSignInHref(
@@ -123,7 +126,18 @@ function SignInPage({
                       leaveApp(signInHref(service, provider));
                     }}
                   >
-                    {label}
+                    <span>{label}</span>
+                    {lastUsedProvider === provider && (
+                      <span
+                        className={
+                          variant === "accent"
+                            ? "inline-flex h-5 items-center rounded-capsule bg-fill-primary-dim px-2 text-caption font-medium text-fg-on-accent"
+                            : "ring-hairline inline-flex h-5 items-center rounded-capsule bg-surface-card px-2 text-caption font-medium text-fg-muted ring-line"
+                        }
+                      >
+                        Last used
+                      </span>
+                    )}
                   </Button>
                 );
               })}

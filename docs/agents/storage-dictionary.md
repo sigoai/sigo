@@ -257,6 +257,7 @@ Local-owner credential ([ADR-0014](../adr/0014-one-environment-service-per-compu
 See the [Client Persisted Store Registry](#client-persisted-store-registry) for validated preference Stores.
 
 - `sigo-account:<serviceOrigin>` → account Bearer session token (`account-api.ts`); cleared on sign-out or session expiry.
+- `sigo:last-used-provider:<serviceOrigin>` → `github` | `google` (`last-used-provider.ts`), browser-local sign-in hint scoped by normalized Service origin (never uploaded to the service); survives sign-out so `/login` can mark the last used provider on subsequent visits, cleared only when replaced by another provider, when site data is cleared, or when signing in with an unbadged provider.
 - `sigo:viewport:<JSON [environmentId, coreId, tabId, paneId, address]>` (+ `:font`, `:history`, `:view`) → per-pane font size, scrollback offset, and `1` while the pane shows Chat (absent for the default Terminal view, ADR-0012).
 - `sigo:sidebar-collapsed` → `true` / `false` (`chrome-preferences.ts`), device-local.
 - `sigo:files-rail-open` → `true` / `false` (`chrome-preferences.ts`), device-local Files rail visibility toggle.
