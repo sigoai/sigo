@@ -29,9 +29,12 @@ test("本机回环页面跨源隔离（COEP require-corp）：crossOriginIsolate
     core = await startCore(join(root, "core"), "coi");
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const problems: string[] = [];
-    page.on("requestfailed", (request) =>
-      problems.push(`${request.url()} ${request.failure()?.errorText ?? ""}`),
-    );
+    page.on("requestfailed", (request) => {
+      const reason = request.failure()?.errorText ?? "";
+      // Ignore client-aborted fetches during route transitions; COEP/CORP blocks report ERR_BLOCKED_BY_RESPONSE*.
+      if (reason === "net::ERR_ABORTED") return;
+      problems.push(`${request.url()} ${reason}`);
+    });
     page.on("console", (message) => {
       if (/Cross-Origin|COEP|CORP|blocked/i.test(message.text())) problems.push(message.text());
     });
