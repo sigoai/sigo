@@ -9,6 +9,16 @@ const PERSONAL_ACCESS_TOKEN_ROUTES: ReadonlySet<string> = new Set(
   ),
 );
 
+const PUBLIC_ACCOUNT_PROXY_PATHS: ReadonlySet<string> = new Set([
+  // Public Space invitation preview by secret token (ADR-0052): works before Desktop signs in.
+  "/v1/spaces/invitations/preview",
+]);
+
+/** Whether `path` may be proxied through the main process even while Desktop is signed out. */
+export function isPublicAccountProxyPath(path: string): boolean {
+  return PUBLIC_ACCOUNT_PROXY_PATHS.has(path);
+}
+
 /** Whether `path` (pathname plus optional query) may be proxied with the Account bearer. */
 export function isAccountProxyPath(path: string): boolean {
   return (

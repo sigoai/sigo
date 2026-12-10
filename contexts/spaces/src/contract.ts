@@ -21,6 +21,16 @@ export const MAX_SPACES_PER_OWNER = 100;
 export const SPACE_RESTORE_DAYS = 7;
 /** The restore window in milliseconds. */
 export const SPACE_RESTORE_WINDOW_MS: number = SPACE_RESTORE_DAYS * 24 * 60 * 60 * 1000;
+/** Days a Space invitation stays valid before expiring (derived from `expires_at`, ADR-0052). */
+export const INVITATION_TTL_DAYS = 7;
+/** Invitation lifetime in milliseconds. */
+export const INVITATION_TTL_MS: number = INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000;
+/** Operational abuse cap: maximum active people (Owner, Members, and Guests combined) in one Space (ADR-0052). */
+export const MAX_MEMBERS_PER_SPACE = 200;
+/** Operational abuse cap: maximum invitations one Account may send in a rolling 24-hour window (ADR-0052). */
+export const MAX_INVITATIONS_PER_ACCOUNT_PER_DAY = 50;
+/** Rolling window for the per-Account daily invitation cap in milliseconds. */
+export const INVITATION_DAY_WINDOW_MS: number = 24 * 60 * 60 * 1000;
 
 export const SPACE_COLORS = ["tile-1", "tile-2", "tile-3", "tile-4"] as const;
 
@@ -37,6 +47,11 @@ export const spaceColorSchema: z.ZodEnum<{
 }> = z.enum(SPACE_COLORS);
 export const spaceRoleSchema: z.ZodEnum<{ owner: "owner"; member: "member"; guest: "guest" }> =
   z.enum(["owner", "member", "guest"]);
+/** Roles that can be assigned when inviting or admitting someone to a Space (never Owner). */
+export const spaceInviteRoleSchema: z.ZodEnum<{ member: "member"; guest: "guest" }> = z.enum([
+  "member",
+  "guest",
+]);
 /** How a person joined a Space (ADR-0052): created it, or via an invitation, the Invite link, an Access request, or a transfer. */
 export const spaceMemberViaSchema: z.ZodEnum<{
   created: "created";
@@ -49,6 +64,7 @@ export const spaceIdSchema: z.ZodString = z.string().min(1).max(64);
 
 export type SpaceColor = z.infer<typeof spaceColorSchema>;
 export type SpaceRole = z.infer<typeof spaceRoleSchema>;
+export type SpaceInviteRole = z.infer<typeof spaceInviteRoleSchema>;
 export type SpaceMemberVia = z.infer<typeof spaceMemberViaSchema>;
 
 /**
@@ -188,6 +204,219 @@ export type SpaceMember = z.infer<typeof spaceMemberSchema>;
 export const spaceMemberListSchema: z.ZodArray<typeof spaceMemberSchema> =
   z.array(spaceMemberSchema);
 
+/** One pending (non-expired) Space email invitation as shown in Space settings > Members > Pending. */
+export const spaceInvitationSchema: z.ZodObject<{
+  id: z.ZodString;
+  spaceId: z.ZodString;
+  email: z.ZodString;
+  role: typeof spaceInviteRoleSchema;
+  invitedBy: z.ZodObject<{ accountId: z.ZodString; name: z.ZodString }>;
+  createdAt: z.ZodNumber;
+  expiresAt: z.ZodNumber;
+  canRevoke: z.ZodBoolean;
+}> = z.object({
+  id: spaceIdSchema,
+  spaceId: spaceIdSchema,
+  email: z.string(),
+  role: spaceInviteRoleSchema,
+  invitedBy: z.object({ accountId: z.string(), name: z.string() }),
+  createdAt: z.number().int(),
+  expiresAt: z.number().int(),
+  canRevoke: z.boolean(),
+});
+export type SpaceInvitation = z.infer<typeof spaceInvitationSchema>;
+
+export const spaceInvitationListSchema: z.ZodArray<typeof spaceInvitationSchema> =
+  z.array(spaceInvitationSchema);
+
+export const createInvitationsInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  emails: z.ZodArray<z.ZodString>;
+  role: typeof spaceInviteRoleSchema;
+}> = z.object({
+  id: spaceIdSchema,
+  emails: z.array(z.string().trim().min(1).max(320)).min(1).max(50),
+  role: spaceInviteRoleSchema,
+});
+export type CreateInvitationsInput = z.infer<typeof createInvitationsInputSchema>;
+
+export const invitationCreateStatusSchema: z.ZodEnum<{
+  sent: "sent";
+  alreadyMember: "alreadyMember";
+  invalidEmail: "invalidEmail";
+  rateLimited: "rateLimited";
+  failed: "failed";
+}> = z.enum(["sent", "alreadyMember", "invalidEmail", "rateLimited", "failed"]);
+export type InvitationCreateStatus = z.infer<typeof invitationCreateStatusSchema>;
+
+export const invitationCreateItemSchema: z.ZodObject<{
+  email: z.ZodString;
+  status: typeof invitationCreateStatusSchema;
+  invitation: z.ZodOptional<typeof spaceInvitationSchema>;
+  resent: z.ZodOptional<z.ZodBoolean>;
+}> = z.object({
+  email: z.string(),
+  status: invitationCreateStatusSchema,
+  invitation: spaceInvitationSchema.optional(),
+  resent: z.boolean().optional(),
+});
+export type InvitationCreateItem = z.infer<typeof invitationCreateItemSchema>;
+
+export const createInvitationsOutputSchema: z.ZodObject<{
+  results: z.ZodArray<typeof invitationCreateItemSchema>;
+}> = z.object({
+  results: z.array(invitationCreateItemSchema),
+});
+export type CreateInvitationsOutput = z.infer<typeof createInvitationsOutputSchema>;
+
+export const listInvitationsInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+
+export const invitationActionInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  invitationId: z.ZodString;
+}> = z.object({
+  id: spaceIdSchema,
+  invitationId: spaceIdSchema,
+});
+export type InvitationActionInput = z.infer<typeof invitationActionInputSchema>;
+
+export const revokeInvitationOutputSchema: z.ZodObject<{
+  id: z.ZodString;
+  email: z.ZodString;
+  role: typeof spaceInviteRoleSchema;
+}> = z.object({
+  id: spaceIdSchema,
+  email: z.string(),
+  role: spaceInviteRoleSchema,
+});
+export type RevokeInvitationOutput = z.infer<typeof revokeInvitationOutputSchema>;
+
+export const invitationTokenSchema: z.ZodString = z.string().min(1).max(256);
+
+export const previewInvitationInputSchema: z.ZodObject<{ token: z.ZodString }> = z.object({
+  token: invitationTokenSchema,
+});
+export type PreviewInvitationInput = z.infer<typeof previewInvitationInputSchema>;
+
+export const invitationPreviewSpaceSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  color: typeof spaceColorSchema;
+  memberCount: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  name: z.string(),
+  color: spaceColorSchema,
+  memberCount: z.number().int(),
+});
+
+export const invitationPreviewViewerSchema: z.ZodObject<{
+  email: z.ZodString;
+  name: z.ZodString;
+  alreadyMember: z.ZodBoolean;
+  emailMatches: z.ZodBoolean;
+  canJoin: z.ZodBoolean;
+}> = z.object({
+  email: z.string(),
+  name: z.string(),
+  alreadyMember: z.boolean(),
+  emailMatches: z.boolean(),
+  canJoin: z.boolean(),
+});
+
+/**
+ * Public invitation preview by secret token (ADR-0052, board WebSpaceJoin). Dead-token states (`expired`, `revoked`)
+ * intentionally omit Space name and member list; `expired` carries only the inviter's name so the person knows whom to ask.
+ */
+export const previewInvitationOutputSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{
+      status: z.ZodLiteral<"pending">;
+      invitationId: z.ZodString;
+      space: typeof invitationPreviewSpaceSchema;
+      role: typeof spaceInviteRoleSchema;
+      invitedEmail: z.ZodString;
+      inviterName: z.ZodString;
+      members: z.ZodArray<z.ZodObject<{ name: z.ZodString }>>;
+      expiresAt: z.ZodNumber;
+      viewer: z.ZodOptional<typeof invitationPreviewViewerSchema>;
+    }>,
+    z.ZodObject<{
+      status: z.ZodLiteral<"alreadyMember">;
+      space: typeof invitationPreviewSpaceSchema;
+      viewer: z.ZodObject<{ email: z.ZodString; name: z.ZodString }>;
+    }>,
+    z.ZodObject<{
+      status: z.ZodLiteral<"expired">;
+      inviterName: z.ZodString;
+      viewer: z.ZodOptional<z.ZodObject<{ email: z.ZodString; name: z.ZodString }>>;
+    }>,
+    z.ZodObject<{
+      status: z.ZodLiteral<"revoked">;
+      viewer: z.ZodOptional<z.ZodObject<{ email: z.ZodString; name: z.ZodString }>>;
+    }>,
+  ]
+> = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("pending"),
+    invitationId: spaceIdSchema,
+    space: invitationPreviewSpaceSchema,
+    role: spaceInviteRoleSchema,
+    invitedEmail: z.string(),
+    inviterName: z.string(),
+    members: z.array(z.object({ name: z.string() })),
+    expiresAt: z.number().int(),
+    viewer: invitationPreviewViewerSchema.optional(),
+  }),
+  z.object({
+    status: z.literal("alreadyMember"),
+    space: invitationPreviewSpaceSchema,
+    viewer: z.object({ email: z.string(), name: z.string() }),
+  }),
+  z.object({
+    status: z.literal("expired"),
+    inviterName: z.string(),
+    viewer: z.object({ email: z.string(), name: z.string() }).optional(),
+  }),
+  z.object({
+    status: z.literal("revoked"),
+    viewer: z.object({ email: z.string(), name: z.string() }).optional(),
+  }),
+]);
+export type PreviewInvitationOutput = z.infer<typeof previewInvitationOutputSchema>;
+
+/** Accepts or declines an invitation either by secret email token (any signed-in Account) or by id (verified email match). */
+export const respondInvitationInputSchema: z.ZodObject<{
+  token: z.ZodOptional<z.ZodString>;
+  invitationId: z.ZodOptional<z.ZodString>;
+}> = z
+  .object({
+    token: invitationTokenSchema.optional(),
+    invitationId: spaceIdSchema.optional(),
+  })
+  .refine(({ token, invitationId }) => token !== undefined || invitationId !== undefined, {
+    message: "Either token or invitationId is required",
+  });
+export type RespondInvitationInput = z.infer<typeof respondInvitationInputSchema>;
+
+export const acceptInvitationOutputSchema: z.ZodObject<{
+  space: typeof spaceSchema;
+  alreadyMember: z.ZodBoolean;
+}> = z.object({
+  space: spaceSchema,
+  alreadyMember: z.boolean(),
+});
+export type AcceptInvitationOutput = z.infer<typeof acceptInvitationOutputSchema>;
+
+export const declineInvitationOutputSchema: z.ZodObject<{
+  declined: z.ZodLiteral<true>;
+}> = z.object({
+  declined: z.literal(true),
+});
+export type DeclineInvitationOutput = z.infer<typeof declineInvitationOutputSchema>;
+
 /**
  * Typed Space errors. `NOT_FOUND` covers non-members, deleted Spaces, and unknown ids alike so existence is never disclosed.
  * `VERSION_CONFLICT` carries the latest Space as `data` so the client can show it instead of overwriting it.
@@ -198,28 +427,48 @@ export const SPACE_ERROR_CODES = {
   notFound: "NOT_FOUND",
   keyTaken: "SPACE_KEY_TAKEN",
   limitReached: "SPACE_LIMIT_REACHED",
+  memberLimitReached: "SPACE_MEMBER_LIMIT_REACHED",
+  joinLimitReached: "JOIN_LIMIT_REACHED",
   entitlementRequired: "ENTITLEMENT_REQUIRED",
   ownerOnly: "OWNER_ONLY",
   guestReadOnly: "GUEST_READ_ONLY",
   versionConflict: "VERSION_CONFLICT",
   restoreExpired: "RESTORE_EXPIRED",
+  invitationExpired: "INVITATION_EXPIRED",
+  invitationRevoked: "INVITATION_REVOKED",
+  invitationAlreadyAccepted: "INVITATION_ALREADY_ACCEPTED",
+  invitationRateLimited: "INVITATION_RATE_LIMITED",
 } as const;
 
 export type SpaceErrorMap = {
   NOT_FOUND: ErrorMapItem<Schema<unknown, unknown>>;
   SPACE_KEY_TAKEN: ErrorMapItem<Schema<unknown, unknown>>;
   SPACE_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
+  SPACE_MEMBER_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
+  JOIN_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
   ENTITLEMENT_REQUIRED: ErrorMapItem<Schema<unknown, unknown>>;
   OWNER_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
   GUEST_READ_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
   VERSION_CONFLICT: ErrorMapItem<typeof spaceSchema>;
   RESTORE_EXPIRED: ErrorMapItem<Schema<unknown, unknown>>;
+  INVITATION_EXPIRED: ErrorMapItem<Schema<unknown, unknown>>;
+  INVITATION_REVOKED: ErrorMapItem<Schema<unknown, unknown>>;
+  INVITATION_ALREADY_ACCEPTED: ErrorMapItem<Schema<unknown, unknown>>;
+  INVITATION_RATE_LIMITED: ErrorMapItem<Schema<unknown, unknown>>;
 };
 
 const spaceErrors: SpaceErrorMap = {
   NOT_FOUND: { status: 404, message: "Space not found" },
   SPACE_KEY_TAKEN: { status: 409, message: "Space key is already used by another of your Spaces" },
   SPACE_LIMIT_REACHED: { status: 409, message: "Space limit reached" },
+  SPACE_MEMBER_LIMIT_REACHED: {
+    status: 409,
+    message: "This Space has reached its member limit",
+  },
+  JOIN_LIMIT_REACHED: {
+    status: 409,
+    message: "You have reached your plan limit for joining Spaces as a Member",
+  },
   ENTITLEMENT_REQUIRED: { status: 402, message: "A Space entitlement is required" },
   OWNER_ONLY: { status: 403, message: "Only the Space Owner can do this" },
   GUEST_READ_ONLY: { status: 403, message: "Guests can view, comment, and review, but can't edit" },
@@ -229,6 +478,13 @@ const spaceErrors: SpaceErrorMap = {
     data: spaceSchema,
   },
   RESTORE_EXPIRED: { status: 410, message: "The restore window for this Space has ended" },
+  INVITATION_EXPIRED: { status: 410, message: "This invitation expired" },
+  INVITATION_REVOKED: { status: 410, message: "This invitation is no longer valid" },
+  INVITATION_ALREADY_ACCEPTED: { status: 410, message: "This invitation has already been used" },
+  INVITATION_RATE_LIMITED: {
+    status: 429,
+    message: "You have reached the daily invitation limit",
+  },
 };
 
 export type SpacesContract = {
@@ -258,6 +514,50 @@ export type SpacesContract = {
     list: ContractProcedure<
       typeof listSpaceMembersInputSchema,
       typeof spaceMemberListSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+  };
+  invitations: {
+    create: ContractProcedure<
+      typeof createInvitationsInputSchema,
+      typeof createInvitationsOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    list: ContractProcedure<
+      typeof listInvitationsInputSchema,
+      typeof spaceInvitationListSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    revoke: ContractProcedure<
+      typeof invitationActionInputSchema,
+      typeof revokeInvitationOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    resend: ContractProcedure<
+      typeof invitationActionInputSchema,
+      typeof spaceInvitationSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    preview: ContractProcedure<
+      typeof previewInvitationInputSchema,
+      typeof previewInvitationOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    accept: ContractProcedure<
+      typeof respondInvitationInputSchema,
+      typeof acceptInvitationOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    decline: ContractProcedure<
+      typeof respondInvitationInputSchema,
+      typeof declineInvitationOutputSchema,
       SpaceErrorMap,
       Meta
     >;
@@ -300,6 +600,36 @@ export const spacesContract: SpacesContract = {
       .route({ method: "GET", path: "/spaces/{id}/members" })
       .input(listSpaceMembersInputSchema)
       .output(spaceMemberListSchema),
+  },
+  invitations: {
+    create: base
+      .route({ method: "POST", path: "/spaces/{id}/invitations" })
+      .input(createInvitationsInputSchema)
+      .output(createInvitationsOutputSchema),
+    list: base
+      .route({ method: "GET", path: "/spaces/{id}/invitations" })
+      .input(listInvitationsInputSchema)
+      .output(spaceInvitationListSchema),
+    revoke: base
+      .route({ method: "POST", path: "/spaces/{id}/invitations/{invitationId}/revoke" })
+      .input(invitationActionInputSchema)
+      .output(revokeInvitationOutputSchema),
+    resend: base
+      .route({ method: "POST", path: "/spaces/{id}/invitations/{invitationId}/resend" })
+      .input(invitationActionInputSchema)
+      .output(spaceInvitationSchema),
+    preview: base
+      .route({ method: "POST", path: "/spaces/invitations/preview" })
+      .input(previewInvitationInputSchema)
+      .output(previewInvitationOutputSchema),
+    accept: base
+      .route({ method: "POST", path: "/spaces/invitations/accept" })
+      .input(respondInvitationInputSchema)
+      .output(acceptInvitationOutputSchema),
+    decline: base
+      .route({ method: "POST", path: "/spaces/invitations/decline" })
+      .input(respondInvitationInputSchema)
+      .output(declineInvitationOutputSchema),
   },
 };
 

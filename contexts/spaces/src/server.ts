@@ -7,6 +7,19 @@ export {
   spacesRouter,
   type SpacesContext,
 } from "./application/spaces-router.ts";
+export {
+  revokePendingInvitationsByInviter,
+  type InvitationEmailDeliveryInput,
+  type InvitationEmailDeliveryStatus,
+  type SendInvitationEmail,
+} from "./infrastructure/invitation-store.ts";
+export {
+  admitMember,
+  checkCanJoinSpace,
+  countJoinedMemberSpaces,
+  type AdmitMemberInput,
+  type AdmitMemberResult,
+} from "./infrastructure/member-admission.ts";
 export { type MemberProfiles } from "./infrastructure/member-store.ts";
 export { purgeAccountSpaces, purgeExpiredSpaces } from "./infrastructure/space-deletion-store.ts";
 export {

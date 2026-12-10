@@ -1,4 +1,7 @@
-import { BASE_EMAIL_TEMPLATES } from "./templates.generated.ts";
+import {
+  BASE_EMAIL_TEMPLATES,
+  SPACE_INVITATION_EMAIL_TEMPLATES,
+} from "./templates.generated.ts";
 
 export interface BaseEmailAction {
   readonly label: string;
@@ -126,4 +129,47 @@ export function renderBaseEmail(content: BaseEmailContent): RenderedEmail {
     .trim();
 
   return { html, text };
+}
+
+export interface SpaceInvitationEmailContent {
+  readonly spaceName: string;
+  readonly inviterName: string;
+  readonly roleLabel: "Member" | "Guest";
+  readonly invitedEmail: string;
+  readonly joinUrl: string;
+}
+
+export interface RenderedSpaceInvitationEmail extends RenderedEmail {
+  readonly subject: string;
+}
+
+/**
+ * Renders the Space invitation email (ADR-0052, SIGO-583) from the precompiled React Email template.
+ * Escapes all values in HTML and validates the join URL scheme so Worker bundles remain React-free.
+ */
+export function renderSpaceInvitationEmail(
+  content: SpaceInvitationEmailContent,
+): RenderedSpaceInvitationEmail {
+  const validatedJoinUrl = validateActionUrl(content.joinUrl);
+  const subject = `${content.inviterName} invited you to join ${content.spaceName} on Sigo`;
+
+  const html = substitute(SPACE_INVITATION_EMAIL_TEMPLATES.htmlDocument, {
+    SPACE_NAME: escapeHtml(content.spaceName),
+    INVITER_NAME: escapeHtml(content.inviterName),
+    ROLE_LABEL: escapeHtml(content.roleLabel),
+    INVITED_EMAIL: escapeHtml(content.invitedEmail),
+    JOIN_URL: escapeHtml(validatedJoinUrl),
+  });
+
+  const text = substitute(SPACE_INVITATION_EMAIL_TEMPLATES.textDocument, {
+    SPACE_NAME: content.spaceName,
+    INVITER_NAME: content.inviterName,
+    ROLE_LABEL: content.roleLabel,
+    INVITED_EMAIL: content.invitedEmail,
+    JOIN_URL: validatedJoinUrl,
+  })
+    .replaceAll(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return { subject, html, text };
 }

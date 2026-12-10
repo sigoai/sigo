@@ -1,0 +1,748 @@
+import type { AccountProvider } from "@sigo/accounts/contract";
+import { clearServiceAccountQueries } from "@sigo/accounts/headless";
+import { readRelayOrigin } from "@sigo/relay/contract";
+import { SPACE_ERROR_CODES, type SpaceColor } from "@sigo/spaces/contract";
+import {
+  createSpacesApi,
+  spaceErrorCode,
+  spacesQueryKeys,
+  useAcceptInvitation,
+  useDeclineInvitation,
+  type SpacesApi,
+} from "@sigo/spaces/headless";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Clock } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  cn,
+  Skeleton,
+  SpaceTile,
+  Spinner,
+  toast,
+  type SpaceTileTone,
+} from "../../ui/index.ts";
+import {
+  probeService,
+  readAccountBearerToken,
+  signInHref,
+  signOutAccount,
+} from "../account/account-api.ts";
+import { Brand } from "../account/account-chrome.tsx";
+import {
+  accountEnvironmentsQuery,
+  saveReturnPath,
+  useBrowserAccountSession,
+} from "../account/account-session.ts";
+import { MissingService } from "../account/account-states.tsx";
+import { leaveApp } from "../account/page-location.ts";
+import { isOfficial, selectedService } from "../account/service-choice.ts";
+import { PROVIDERS } from "../account/sign-in-page.tsx";
+import { desktopProxyFetch } from "../desktop/desktop-proxy-fetch.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useDesktopAccount } from "../desktop/use-desktop.ts";
+import {
+  deriveSpaceJoinState,
+  invitationHeading,
+  memberAvatarSlots,
+  memberPresenceSummary,
+  type SpaceJoinState,
+} from "./space-join-state.ts";
+
+// Invitation preview and join flow (board WebSpaceJoin, decision 0105, ADR-0052).
+// Route `/join/$token`: works signed out or signed in on Web and Desktop (opened via deep link).
+
+const SPACE_TILE_TONE: Record<SpaceColor, SpaceTileTone> = {
+  "tile-1": 1,
+  "tile-2": 2,
+  "tile-3": 3,
+  "tile-4": 4,
+};
+
+// oxlint-disable-next-line sigo/blue-in-progress-only -- WebSpaceJoin board uses status-active-dim for the otherAccount notice (decision 0105)
+const OTHER_ACCOUNT_BG = "bg-status-active-dim";
+const OTHER_ACCOUNT_NOTICE_CLASS = `flex items-start gap-2.5 self-stretch rounded-card ${OTHER_ACCOUNT_BG} px-3.5 py-3 text-left`;
+// oxlint-disable-next-line sigo/blue-in-progress-only -- WebSpaceJoin board uses status-active for the otherAccount notice icon (decision 0105)
+const OTHER_ACCOUNT_ICON_CLASS = "mt-px flex-none text-status-active";
+
+const JOINED_REDIRECT_DELAY_MS = 600;
+
+function browserAuthFetch(token: string | undefined): (request: Request) => Promise<Response> {
+  if (!token) return (request) => fetch(request);
+  return (request) => {
+    const headers = new Headers(request.headers);
+    headers.set("Authorization", `Bearer ${token}`);
+    return fetch(new Request(request, { headers }));
+  };
+}
+
+function CheckBadgeIcon() {
+  return (
+    <svg
+      width="11"
+      height="11"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3.5 8.5l3 3 6-7" />
+    </svg>
+  );
+}
+
+function MailOffIcon() {
+  return (
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="6" width="17" height="12.5" rx="2" />
+      <path d="M4 7l8 6 8-6" />
+      <path d="M3 3l18 18" />
+    </svg>
+  );
+}
+
+function NoticeIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      className={OTHER_ACCOUNT_ICON_CLASS}
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="6.25" />
+      <path d="M8 5v3.5M8 11v.1" />
+    </svg>
+  );
+}
+
+function acceptFailureMessage(error: unknown): string {
+  switch (spaceErrorCode(error)) {
+    case SPACE_ERROR_CODES.invitationExpired:
+      return "This invitation has expired.";
+    case SPACE_ERROR_CODES.invitationRevoked:
+    case SPACE_ERROR_CODES.invitationAlreadyAccepted:
+      return "This invitation is no longer valid.";
+    case SPACE_ERROR_CODES.memberLimitReached:
+      return "This Space has reached its limit of 200 people.";
+    case SPACE_ERROR_CODES.joinLimitReached:
+      return "You have reached your plan limit for joining Spaces as a Member.";
+    default:
+      return "Could not join this Space. Try again.";
+  }
+}
+
+function joinHeading(state: SpaceJoinState): string {
+  switch (state.kind) {
+    case "signedOut":
+    case "ready":
+    case "otherAccount":
+      return invitationHeading(state.inviterName, state.space.name, state.role);
+    case "expired":
+      return "This invitation expired";
+    case "revoked":
+      return "This invitation is no longer valid";
+    case "alreadyMember":
+      return `You're already in ${state.space.name}`;
+    case "joined":
+      return `You joined ${state.space.name}`;
+  }
+}
+
+export interface SpaceJoinViewProps {
+  readonly state: SpaceJoinState;
+  readonly service: URL;
+  readonly providers: readonly AccountProvider[];
+  readonly providersPending: boolean;
+  readonly actionPending: boolean;
+  readonly actionError: string | undefined;
+  readonly onJoin: () => void;
+  readonly onDecline: () => void;
+  readonly onOpenSpace: (spaceId: string) => void;
+  readonly onSignIn: (provider: AccountProvider) => void;
+  readonly onUseAnotherAccount: () => void;
+}
+
+/** Pure presentational view matching `WebSpaceJoin` (decision 0105) across all 7 invitation states. */
+export function SpaceJoinView({
+  state,
+  service,
+  providers,
+  providersPending,
+  actionPending,
+  actionError,
+  onJoin,
+  onDecline,
+  onOpenSpace,
+  onSignIn,
+  onUseAnotherAccount,
+}: SpaceJoinViewProps) {
+  const heading = joinHeading(state);
+  const viewer = state.kind === "signedOut" ? undefined : state.viewer;
+  const showSpace =
+    state.kind === "signedOut" ||
+    state.kind === "ready" ||
+    state.kind === "otherAccount" ||
+    state.kind === "alreadyMember" ||
+    state.kind === "joined";
+  const showPeople =
+    state.kind === "signedOut" || state.kind === "ready" || state.kind === "otherAccount";
+  const showDisclosure = showPeople;
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-surface-ground font-sans text-body text-fg antialiased">
+      <header data-layout="plain">
+        <Brand />
+        <span className="flex-1" />
+        {viewer && (
+          <Link
+            to="/"
+            aria-label={`Signed in as ${viewer.email}`}
+            className="flex items-center gap-2 text-body-sm font-normal text-fg-muted no-underline hover:text-fg"
+          >
+            <span
+              aria-hidden="true"
+              className="grid size-6 place-items-center rounded-capsule bg-fill-regular text-caption font-semibold text-fg"
+            >
+              {viewer.name.trim().slice(0, 1).toLocaleUpperCase() || "?"}
+            </span>
+            <span>{viewer.email}</span>
+          </Link>
+        )}
+      </header>
+
+      <main className="mx-0 flex w-full max-w-none flex-1 items-start justify-center px-4 pt-22 pb-12">
+        <section
+          aria-label={heading}
+          className="ring-hairline box-border flex w-full max-w-105 flex-col items-center gap-6 rounded-panel bg-surface-card px-7 pt-8 pb-7 text-center shadow-rest ring-line-hair"
+        >
+          <div className="flex flex-col items-center gap-3.5">
+            {showSpace ? (
+              <div className="flex flex-col items-center gap-2">
+                <span className="relative inline-grid size-13 place-items-center">
+                  <SpaceTile
+                    name={state.space.name}
+                    tone={SPACE_TILE_TONE[state.space.color]}
+                    className="size-13 text-headline"
+                  />
+                  {state.kind === "joined" && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-capsule bg-status-done text-fg-on-primary ring-2 ring-surface-card"
+                    >
+                      <CheckBadgeIcon />
+                    </span>
+                  )}
+                </span>
+                <span className="text-body-lg font-semibold text-fg">{state.space.name}</span>
+              </div>
+            ) : (
+              <span
+                aria-hidden="true"
+                className="grid size-12 place-items-center rounded-capsule bg-fill-regular text-fg-muted"
+              >
+                {state.kind === "expired" ? (
+                  <Clock className="size-5.5" strokeWidth={1.8} />
+                ) : (
+                  <MailOffIcon />
+                )}
+              </span>
+            )}
+
+            <div className="flex flex-col gap-1.5">
+              <h1 className="m-0 text-headline font-semibold tracking-[-0.01em] text-fg">
+                {heading}
+              </h1>
+              {state.kind === "expired" && (
+                <p className="m-0 text-body-lg text-fg-muted">
+                  Ask {state.inviterName} for a new one.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {showPeople && (
+            <div className="flex items-center gap-2.5">
+              <span aria-hidden="true" className="flex">
+                {memberAvatarSlots(state.members, state.space.memberCount).map((slot, index) => (
+                  <span
+                    key={`${slot.label}-${index}`}
+                    className={cn(
+                      "grid size-6.5 place-items-center rounded-capsule text-caption font-semibold ring-2 ring-surface-card",
+                      index > 0 && "-ml-1.5",
+                      slot.overflow
+                        ? "bg-fill-regular text-fg-muted"
+                        : "bg-fill-strong text-fg",
+                    )}
+                  >
+                    {slot.label}
+                  </span>
+                ))}
+              </span>
+              <span className="text-body text-fg-muted">
+                {memberPresenceSummary(state.members, state.space.memberCount)}
+              </span>
+            </div>
+          )}
+
+          {state.kind === "otherAccount" && (
+            <div role="status" className={OTHER_ACCOUNT_NOTICE_CLASS}>
+              <NoticeIcon />
+              <p className="m-0 text-body-sm text-fg">
+                This invitation was sent to {state.invitedEmail}. You&apos;re signed in as{" "}
+                {state.viewer.email}.
+              </p>
+            </div>
+          )}
+
+          {actionError && (
+            <Alert variant="destructive" className="self-stretch text-left">
+              <AlertDescription>{actionError}</AlertDescription>
+            </Alert>
+          )}
+
+          {state.kind === "signedOut" && (
+            <div className="flex flex-col gap-2.5 self-stretch">
+              <h2 className="m-0 text-body font-semibold text-fg">Sign in to join</h2>
+              <div className="flex flex-col gap-2">
+                {providersPending && <Skeleton className="h-10 w-full rounded-capsule" />}
+                {providers.map((provider) => {
+                  const { label, icon, variant } = PROVIDERS[provider];
+                  return (
+                    <Button
+                      key={provider}
+                      type="button"
+                      variant={variant}
+                      size="large"
+                      leftIcon={icon}
+                      className={
+                        variant === "accent"
+                          ? "gap-2.5 text-body-lg font-semibold [&_svg]:size-4"
+                          : "gap-2.5 text-body-lg font-medium [&_svg]:size-4"
+                      }
+                      onClick={() => onSignIn(provider)}
+                    >
+                      <span>{label}</span>
+                    </Button>
+                  );
+                })}
+              </div>
+              <p className="m-0 text-body-sm text-fg-subtle">
+                Invitation for {state.invitedEmail}
+              </p>
+            </div>
+          )}
+
+          {state.kind === "ready" && (
+            <div className="flex flex-col gap-1 self-stretch">
+              <Button
+                type="button"
+                variant="accent"
+                size="large"
+                loading={actionPending}
+                className="text-body-lg font-semibold"
+                onClick={onJoin}
+              >
+                Join {state.space.name}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="medium"
+                disabled={actionPending}
+                className="text-fg-muted"
+                onClick={onDecline}
+              >
+                Decline
+              </Button>
+            </div>
+          )}
+
+          {state.kind === "otherAccount" && (
+            <div className="flex flex-col gap-1 self-stretch">
+              <Button
+                type="button"
+                variant="accent"
+                size="large"
+                loading={actionPending}
+                className="text-body-lg font-semibold"
+                onClick={onJoin}
+              >
+                Join as {state.viewer.email}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="medium"
+                disabled={actionPending}
+                className="text-fg-muted"
+                onClick={onUseAnotherAccount}
+              >
+                Use another account
+              </Button>
+            </div>
+          )}
+
+          {(state.kind === "expired" || state.kind === "revoked") && (
+            <div className="flex flex-col gap-1 self-stretch">
+              <Button
+                type="button"
+                variant="accent"
+                size="large"
+                disabled
+                className="text-body-lg font-semibold"
+              >
+                Request access
+              </Button>
+            </div>
+          )}
+
+          {state.kind === "alreadyMember" && (
+            <div className="flex flex-col gap-1 self-stretch">
+              <Button
+                type="button"
+                variant="accent"
+                size="large"
+                className="text-body-lg font-semibold"
+                onClick={() => onOpenSpace(state.space.id)}
+              >
+                Open {state.space.name}
+              </Button>
+            </div>
+          )}
+
+          {state.kind === "joined" && (
+            <p role="status" className="m-0 flex items-center gap-2 text-body text-fg-muted">
+              <Spinner className="size-3.5" />
+              Opening {state.space.name}…
+            </p>
+          )}
+
+          {showDisclosure && (
+            <p className="m-0 self-stretch border-t border-line-hair pt-4 text-body-sm text-fg-subtle">
+              You&apos;ll see every Task, Page, Design, and published evidence here, including what
+              already exists.
+            </p>
+          )}
+        </section>
+      </main>
+
+      <footer className="flex justify-center gap-1.5 p-5 text-body-sm text-fg-subtle">
+        Server · {isOfficial(service) ? "Official" : service.host}
+      </footer>
+    </div>
+  );
+}
+
+const route = getRouteApi("/join/$token");
+
+/** Route container for `/join/$token`: works on both Web and Desktop (opened via deep link). */
+export function SpaceJoinPage() {
+  const { token } = route.useParams();
+  const search = route.useSearch();
+  const context = route.useRouteContext();
+  const bridge = useDesktopBridge();
+  const service = selectedService(search) ?? readRelayOrigin(bridge?.service ?? undefined);
+
+  if (!service) return <MissingService />;
+  return (
+    <SpaceJoinWithService
+      key={`${service.origin}:${token}`}
+      service={service}
+      token={token}
+      isDesktop={Boolean(context.host)}
+      localEnvironmentId={context.local?.environmentId}
+    />
+  );
+}
+
+function SpaceJoinWithService({
+  service,
+  token,
+  isDesktop,
+  localEnvironmentId,
+}: {
+  service: URL;
+  token: string;
+  isDesktop: boolean;
+  localEnvironmentId: string | undefined;
+}) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const bridge = useDesktopBridge();
+  const desktopAccount = useDesktopAccount();
+  const browserSession = useBrowserAccountSession(isDesktop ? undefined : service);
+  const [joinedSpace, setJoinedSpace] = useState<
+    | { readonly id: string; readonly name: string; readonly color: SpaceColor; readonly memberCount: number }
+    | undefined
+  >(undefined);
+  const [actionError, setActionError] = useState<string | undefined>(undefined);
+
+  const authRevision = isDesktop
+    ? desktopAccount.data?.kind === "signed_in"
+      ? desktopAccount.data.email
+      : "signed-out"
+    : (browserSession.data?.user.id ?? "signed-out");
+
+  const api: SpacesApi =
+    isDesktop && bridge?.cloud
+      ? createSpacesApi({ origin: service.origin, fetch: desktopProxyFetch(bridge.cloud) })
+      : createSpacesApi({
+          origin: service.origin,
+          fetch: browserAuthFetch(readAccountBearerToken(service)),
+        });
+
+  const preview = useQuery({
+    ...api.utils.invitations.preview.queryOptions({
+      input: { token },
+      queryKey: [...spacesQueryKeys.invitationPreview(api.origin, token), authRevision],
+    }),
+    enabled: token.length > 0,
+    retry: false,
+  });
+  const accept = useAcceptInvitation(api);
+  const decline = useDeclineInvitation(api);
+
+  const metadata = useQuery({
+    queryKey: ["service-metadata", service.origin],
+    queryFn: ({ signal }) => probeService(service, signal),
+    enabled: !isDesktop && preview.data?.status === "pending" && !preview.data.viewer,
+    retry: false,
+  });
+
+  async function openSpace(spaceId: string) {
+    if (localEnvironmentId) {
+      await navigate({
+        to: "/computers/$environmentId",
+        params: { environmentId: localEnvironmentId },
+        search: { spaces: spaceId },
+        replace: true,
+      });
+      return;
+    }
+    try {
+      const envs = await queryClient.ensureQueryData(accountEnvironmentsQuery(service));
+      const first = envs.environments[0];
+      if (first) {
+        await navigate({
+          to: "/computers/$environmentId",
+          params: { environmentId: first.id },
+          search: { spaces: spaceId },
+          replace: true,
+        });
+        return;
+      }
+    } catch {
+      // Fall back to My computers when environments cannot be read.
+    }
+    await navigate({ to: "/", search: {}, replace: true });
+  }
+
+  // After joining, display the brief `joined` confirmation state, then open the Space with a welcome toast.
+  useEffect(() => {
+    if (!joinedSpace) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      toast.success(`Welcome to ${joinedSpace.name}`);
+      void (async () => {
+        if (localEnvironmentId) {
+          await navigate({
+            to: "/computers/$environmentId",
+            params: { environmentId: localEnvironmentId },
+            search: { spaces: joinedSpace.id },
+            replace: true,
+          });
+          return;
+        }
+        try {
+          const envs = await queryClient.ensureQueryData(accountEnvironmentsQuery(service));
+          const first = envs.environments[0];
+          if (cancelled) return;
+          if (first) {
+            await navigate({
+              to: "/computers/$environmentId",
+              params: { environmentId: first.id },
+              search: { spaces: joinedSpace.id },
+              replace: true,
+            });
+            return;
+          }
+        } catch {
+          // Fall back to My computers when environments cannot be read.
+        }
+        if (!cancelled) await navigate({ to: "/", search: {}, replace: true });
+      })();
+    }, JOINED_REDIRECT_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [joinedSpace, localEnvironmentId, navigate, queryClient, service]);
+
+  if (preview.isPending) {
+    return (
+      <div className="flex min-h-dvh flex-col bg-surface-ground font-sans text-body text-fg antialiased">
+        <header data-layout="plain">
+          <Brand />
+        </header>
+        <main className="mx-0 flex w-full max-w-none flex-1 items-start justify-center px-4 pt-22 pb-12">
+          <section
+            aria-label="Loading invitation"
+            className="ring-hairline box-border flex w-full max-w-105 flex-col items-center gap-6 rounded-panel bg-surface-card px-7 pt-8 pb-7 text-center shadow-rest ring-line-hair"
+          >
+            <Skeleton className="size-13 rounded-tile" />
+            <Skeleton className="h-7 w-64 rounded-inner" />
+            <Skeleton className="h-10 w-full rounded-capsule" />
+          </section>
+        </main>
+        <footer className="flex justify-center gap-1.5 p-5 text-body-sm text-fg-subtle">
+          Server · {isOfficial(service) ? "Official" : service.host}
+        </footer>
+      </div>
+    );
+  }
+
+  if (preview.isError || !preview.data) {
+    return (
+      <div className="flex min-h-dvh flex-col bg-surface-ground font-sans text-body text-fg antialiased">
+        <header data-layout="plain">
+          <Brand />
+        </header>
+        <main className="mx-0 flex w-full max-w-none flex-1 items-start justify-center px-4 pt-22 pb-12">
+          <section
+            aria-label="Could not load invitation"
+            className="ring-hairline box-border flex w-full max-w-105 flex-col items-center gap-5 rounded-panel bg-surface-card px-7 pt-8 pb-7 text-center shadow-rest ring-line-hair"
+          >
+            <h1 className="m-0 text-headline font-semibold text-fg">
+              Could not load invitation
+            </h1>
+            <p className="m-0 text-body text-fg-muted">
+              Check your connection and try again.
+            </p>
+            <Button
+              type="button"
+              variant="accent"
+              size="large"
+              className="w-full text-body-lg font-semibold"
+              onClick={() => void preview.refetch()}
+            >
+              Try again
+            </Button>
+          </section>
+        </main>
+        <footer className="flex justify-center gap-1.5 p-5 text-body-sm text-fg-subtle">
+          Server · {isOfficial(service) ? "Official" : service.host}
+        </footer>
+      </div>
+    );
+  }
+
+  const state = deriveSpaceJoinState(preview.data, joinedSpace);
+  const providers: readonly AccountProvider[] = isDesktop
+    ? ["github", "google"]
+    : metadata.data?.ok
+      ? metadata.data.metadata.providers
+      : [];
+
+  return (
+    <SpaceJoinView
+      state={state}
+      service={service}
+      providers={providers}
+      providersPending={!isDesktop && metadata.isPending}
+      actionPending={accept.isPending || decline.isPending}
+      actionError={actionError}
+      onJoin={() => {
+        setActionError(undefined);
+        accept.mutate(
+          { token },
+          {
+            onSuccess: ({ space }) => {
+              setJoinedSpace({
+                id: space.id,
+                name: space.name,
+                color: space.color,
+                memberCount: space.memberCount,
+              });
+            },
+            onError: (error) => {
+              setActionError(acceptFailureMessage(error));
+              void preview.refetch();
+            },
+          },
+        );
+      }}
+      onDecline={() => {
+        setActionError(undefined);
+        decline.mutate(
+          { token },
+          {
+            onSuccess: async () => {
+              if (localEnvironmentId) {
+                await navigate({
+                  to: "/computers/$environmentId",
+                  params: { environmentId: localEnvironmentId },
+                  search: {},
+                  replace: true,
+                });
+              } else {
+                await navigate({ to: "/", search: {}, replace: true });
+              }
+            },
+            onError: () => {
+              setActionError("Could not decline this invitation. Try again.");
+            },
+          },
+        );
+      }}
+      onOpenSpace={(spaceId) => void openSpace(spaceId)}
+      onSignIn={(provider) => {
+        if (isDesktop) {
+          void bridge?.signIn(provider);
+          return;
+        }
+        // Save the full `/join/<token>?service=...` path so OAuth handoff on `/` returns right back here.
+        saveReturnPath(service, `${location.pathname}${location.searchStr}`);
+        leaveApp(signInHref(service, provider));
+      }}
+      onUseAnotherAccount={() => {
+        setActionError(undefined);
+        if (isDesktop) {
+          void bridge?.signOut().then(() => preview.refetch());
+          return;
+        }
+        void signOutAccount(service)
+          .catch(() => {
+            // Local token is cleared even when the remote sign-out request fails.
+          })
+          .then(async () => {
+            await clearServiceAccountQueries(queryClient, service.origin);
+            await preview.refetch();
+          });
+      }}
+    />
+  );
+}

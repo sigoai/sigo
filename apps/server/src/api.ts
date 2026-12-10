@@ -188,6 +188,7 @@ async function routeAccount(
       accounts,
       config,
       entitlement: spaceEntitlement,
+      email,
     });
   }
   if (url.pathname === EMAIL_TEST_PATH) {

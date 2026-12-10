@@ -26,7 +26,7 @@ import { readServiceAddress, type AccountEnvironments, type DeviceKey } from "@s
 import { app, safeStorage, shell } from "electron";
 import { z } from "zod";
 
-import { isAccountProxyPath } from "./account-proxy.ts";
+import { isAccountProxyPath, isPublicAccountProxyPath } from "./account-proxy.ts";
 import {
   clearServiceOverride,
   readServiceOverride,
@@ -438,17 +438,17 @@ export class DesktopAccount {
   }): Promise<{ readonly status: number; readonly body: string } | undefined> {
     const service = this.#service;
     const session = this.#session;
-    if (!service || !session) return undefined;
+    if (!service) return undefined;
     if (!isAccountProxyPath(input.path)) {
       throw new Error("Unsupported cloud API path.");
     }
+    if (!session && !isPublicAccountProxyPath(input.path)) return undefined;
     const url = new URL(input.path, service);
     if (url.origin !== service.origin) {
       throw new Error("Cloud API path must stay on the configured service origin.");
     }
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${session.token}`,
-    };
+    const headers: Record<string, string> = {};
+    if (session) headers["Authorization"] = `Bearer ${session.token}`;
     if (input.body !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(url, {
       method: input.method,

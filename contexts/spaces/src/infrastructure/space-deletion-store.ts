@@ -10,7 +10,13 @@ import {
   type Space,
 } from "../contract.ts";
 import { roleRefusal } from "../domain/space-roles.ts";
-import { spaceKeyAliases, spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
+import {
+  spaceInvitations,
+  spaceKeyAliases,
+  spaceMemberEvents,
+  spaceMemberships,
+  spaces,
+} from "./schema.ts";
 import {
   findSpace,
   liveOwnedCount,
@@ -186,6 +192,7 @@ async function purgeSpaces(db: SpacesDatabase, doomed: SQL, extra?: SQL) {
   const ids = db.select({ id: spaces.id }).from(spaces).where(doomed);
   await db.batch([
     db.delete(spaceMemberships).where(or(inArray(spaceMemberships.spaceId, ids), extra)),
+    db.delete(spaceInvitations).where(inArray(spaceInvitations.spaceId, ids)),
     db.delete(spaceKeyAliases).where(inArray(spaceKeyAliases.spaceId, ids)),
     db.delete(spaceMemberEvents).where(inArray(spaceMemberEvents.spaceId, ids)),
     db.delete(spaces).where(doomed),

@@ -1,9 +1,10 @@
-import type { Space, SpaceMember } from "@sigo/spaces/contract";
-import { type SpacesApi, useSpaceMembers } from "@sigo/spaces/headless";
-import { Lock, Search } from "lucide-react";
+import type { Space, SpaceInvitation, SpaceMember } from "@sigo/spaces/contract";
+import { type SpacesApi, useSpaceInvitations, useSpaceMembers } from "@sigo/spaces/headless";
+import { Lock, Plus, Search } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button, SegmentedToggleGroup, SegmentedToggleGroupItem } from "../../ui/index.ts";
+import { SpaceInviteDialog } from "./space-invite-dialog.tsx";
 import {
   filterMembers,
   joinedLabel,
@@ -12,24 +13,28 @@ import {
   orderMembers,
   ROLE_LABEL,
 } from "./space-members.ts";
+import { SpacePendingInvitations } from "./space-pending-invitations.tsx";
 
-// Space settings > Members (board DeskBoardMembers, decision 0105): the read-only member list with the All / Members /
-// Guests filter and a name search. Every member reads it; only the Owner sees emails. Transitional: role changes and
-// removal (SIGO-584), the Pending filter and Invite people (SIGO-583), the Invitations group (SIGO-587, SIGO-588), and
-// Membership history (SIGO-584) arrive with their tickets.
+// Space settings > Members (board DeskBoardMembers, decision 0105): member list with All / Members / Guests / Pending
+// filter, name/email search, Invite people dialog, and Pending invitations management (Resend / Revoke with Undo).
 
-const FILTERS = [
+type MembersTab = MemberFilter | "pending";
+
+const BASE_FILTERS = [
   { value: "all", label: "All" },
   { value: "members", label: "Members" },
   { value: "guests", label: "Guests" },
 ] as const satisfies readonly { value: MemberFilter; label: string }[];
 
-function isFilter(value: string): value is MemberFilter {
-  return FILTERS.some((item) => item.value === value);
+function isMembersTab(value: string, allowPending: boolean): value is MembersTab {
+  return (
+    BASE_FILTERS.some((item) => item.value === value) || (allowPending && value === "pending")
+  );
 }
 
 export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Space }) {
   const members = useSpaceMembers(api, space.id);
+  const invitations = useSpaceInvitations(api, space.id, { enabled: space.canInvite });
   return (
     <>
       <p className="m-0 -mb-1 text-label text-fg-muted">
@@ -37,9 +42,12 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
       </p>
       {members.data ? (
         <MemberList
+          api={api}
+          space={space}
           members={members.data}
+          invitations={invitations.data ?? []}
           owner={space.role === "owner"}
-          now={members.dataUpdatedAt}
+          now={Math.max(members.dataUpdatedAt, invitations.dataUpdatedAt, Date.now())}
         />
       ) : members.isError ? (
         <div role="alert" className="flex items-center gap-3 text-label text-fg-muted">
@@ -64,21 +72,35 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
 }
 
 function MemberList({
+  api,
+  space,
   members,
+  invitations,
   owner,
   now,
 }: {
+  api: SpacesApi;
+  space: Space;
   members: readonly SpaceMember[];
+  invitations: readonly SpaceInvitation[];
   owner: boolean;
   now: number;
 }) {
-  const [filter, setFilter] = useState<MemberFilter>("all");
+  const [filter, setFilter] = useState<MembersTab>("all");
   const [query, setQuery] = useState("");
+  const [inviteOpen, setInviteOpen] = useState(false);
   const searchId = useId();
+  const activeFilter: MembersTab = filter === "pending" && !space.canInvite ? "all" : filter;
   const counts = memberCounts(members);
-  const rows = filterMembers(orderMembers(members), filter, query);
+  const rows =
+    activeFilter === "pending" ? [] : filterMembers(orderMembers(members), activeFilter, query);
   const ownerName = members.find(({ role }) => role === "owner")?.name;
   const filterLabel = owner ? "Filter by name or email" : "Filter by name";
+  const filters: readonly { value: MembersTab; label: string; count: number }[] = [
+    ...BASE_FILTERS.map((item) => ({ ...item, count: counts[item.value] })),
+    ...(space.canInvite ? [{ value: "pending" as const, label: "Pending", count: invitations.length }] : []),
+  ];
+
   return (
     <section aria-label="People" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2.5">
@@ -101,25 +123,46 @@ function MemberList({
           type="single"
           segmentSize="sm"
           aria-label="Show"
-          value={filter}
+          value={activeFilter}
           onValueChange={(next) => {
-            if (isFilter(next)) setFilter(next);
+            if (isMembersTab(next, space.canInvite)) setFilter(next);
           }}
         >
-          {FILTERS.map((item) => (
+          {filters.map((item) => (
             <SegmentedToggleGroupItem
               key={item.value}
               value={item.value}
-              aria-label={`${item.label}, ${counts[item.value]}`}
+              aria-label={`${item.label}, ${item.count}`}
               className="px-2.5"
             >
               {item.label}
-              <span className="ml-1.5 font-medium text-fg-subtle">{counts[item.value]}</span>
+              <span className="ml-1.5 font-medium text-fg-subtle">{item.count}</span>
             </SegmentedToggleGroupItem>
           ))}
         </SegmentedToggleGroup>
+        {space.canInvite && (
+          <Button
+            type="button"
+            variant="accent"
+            size="small"
+            aria-haspopup="dialog"
+            leftIcon={<Plus className="size-3" strokeWidth={2} />}
+            className="ml-auto h-7 rounded-capsule px-3 text-label font-semibold"
+            onClick={() => setInviteOpen(true)}
+          >
+            Invite people
+          </Button>
+        )}
       </div>
-      {rows.length > 0 ? (
+      {activeFilter === "pending" ? (
+        <SpacePendingInvitations
+          api={api}
+          space={space}
+          invitations={invitations}
+          query={query}
+          now={now}
+        />
+      ) : rows.length > 0 ? (
         <ul aria-label="Members" className="m-0 list-none border-t border-line-hair p-0">
           {rows.map((member) => (
             <MemberRow key={member.accountId} member={member} now={now} />
@@ -135,6 +178,15 @@ function MemberList({
           <Lock aria-hidden="true" className="size-3" />
           Only {ownerName}, the Owner, can change roles or remove people.
         </p>
+      )}
+      {space.canInvite && (
+        <SpaceInviteDialog
+          api={api}
+          space={space}
+          members={members}
+          open={inviteOpen}
+          onOpenChange={setInviteOpen}
+        />
       )}
     </section>
   );

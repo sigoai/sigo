@@ -149,6 +149,57 @@ export const spaceMemberEvents: Table<
   (table) => [index("space_member_events_space_idx").on(table.spaceId, table.createdAt)],
 );
 
+/**
+ * Email invitations to join a Space (ADR-0052). Single-use, revocable, and expiring after 7 days (derived from
+ * `expires_at`, never stored as a status). Tokens are 32 random bytes stored only as lowercase SHA-256 hex. At most
+ * one pending invitation exists per `(space_id, email)`; re-inviting rotates the token and extends `expires_at`.
+ */
+export const spaceInvitations: Table<
+  "space_invitations",
+  {
+    id: IsPrimaryKey<NotNull<Text<"id">>>;
+    spaceId: NotNull<Text<"space_id">>;
+    email: NotNull<Text<"email">>;
+    role: NotNull<Text<"role">>;
+    invitedBy: NotNull<Text<"invited_by">>;
+    tokenHash: NotNull<Text<"token_hash">>;
+    status: NotNull<Text<"status">>;
+    expiresAt: NotNull<Int<"expires_at">>;
+    createdAt: NotNull<Int<"created_at">>;
+    respondedAt: Int<"responded_at">;
+    acceptedBy: Text<"accepted_by">;
+  }
+> = sqliteTable(
+  "space_invitations",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id").notNull(),
+    email: text("email").notNull(),
+    role: text("role").notNull(),
+    invitedBy: text("invited_by").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    status: text("status").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+    respondedAt: integer("responded_at"),
+    acceptedBy: text("accepted_by"),
+  },
+  (table) => [
+    uniqueIndex("space_invitations_space_email_pending_idx")
+      .on(table.spaceId, table.email)
+      .where(sql`status = 'pending'`),
+    uniqueIndex("space_invitations_token_hash_idx").on(table.tokenHash),
+    index("space_invitations_space_status_idx").on(table.spaceId, table.status, table.createdAt),
+    index("space_invitations_email_status_idx").on(table.email, table.status),
+    index("space_invitations_inviter_created_idx").on(table.invitedBy, table.createdAt),
+    check("space_invitations_role_check", sql`role in ('member', 'guest')`),
+    check(
+      "space_invitations_status_check",
+      sql`status in ('pending', 'accepted', 'declined', 'revoked')`,
+    ),
+  ],
+);
+
 /** Former keys of a Space, kept reserved for its Owner so old Task numbers and links keep resolving. */
 export const spaceKeyAliases: Table<
   "space_key_aliases",

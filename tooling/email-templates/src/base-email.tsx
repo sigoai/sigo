@@ -124,6 +124,18 @@ const footerStyle: CSSProperties = {
   margin: 0,
 };
 
+export const emailStyles = {
+  body: bodyStyle,
+  container: containerStyle,
+  brand: brandStyle,
+  heading: headingStyle,
+  paragraph: paragraphStyle,
+  actionSection: actionSectionStyle,
+  button: buttonStyle,
+  divider: dividerStyle,
+  footer: footerStyle,
+} as const;
+
 export interface BaseEmailShellProps {
   readonly preview: string;
   readonly heading: string;

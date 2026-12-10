@@ -41,6 +41,7 @@ import { readTerminalClipboard } from "./clipboard-image.ts";
 import { CompanionClient, findServingCompanion, type OwnerSession } from "./companion-client.ts";
 import { CompanionEnvironment } from "./companion-environment.ts";
 import { CompanionHost } from "./companion-host.ts";
+import { parseSpaceJoinDeepLink, spaceJoinWorkbenchUrl } from "./deep-links.ts";
 import { watchPresence } from "./desktop-presence.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
 import { externalLinkTarget } from "./external-links.ts";
@@ -348,7 +349,18 @@ async function start() {
   // Other Environments under the Account are opened by the renderer via Web's Relay client (SIGO-167): the main process holds no device keys, so delete any pre-upgrade file.
   forgetLegacyDeviceKeys(app.getPath("userData"));
   if (!agent) loginItem.followAccount(account.signedIn);
-  deliverDeepLink = (url) => void account.handleDeepLink(url);
+  let pendingJoinUrl: string | undefined;
+  let openJoinWindow: ((url: string) => void) | undefined;
+  deliverDeepLink = (url) => {
+    const join = parseSpaceJoinDeepLink(url);
+    if (join) {
+      const target = spaceJoinWorkbenchUrl(workbenchUrl, join);
+      if (openJoinWindow) openJoinWindow(target);
+      else pendingJoinUrl = target;
+      return;
+    }
+    void account.handleDeepLink(url);
+  };
   for (const url of deepLinks.splice(0)) deliverDeepLink(url);
   // The SPA shell includes the local environment marker (same format as Companion's hosted local page): the local Environment id is provided via the page, not a Host API.
   // The id is fetched from Companion when first serving a page (waiting until Companion is serving), then remains constant.
@@ -794,7 +806,7 @@ async function start() {
     shortcutMenu.zoom(raw);
   });
 
-  function openWindow() {
+  function openWindow(initialUrl = workbenchUrl) {
     const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const width = Math.min(1280, workArea.width);
     const height = Math.min(900, workArea.height);
@@ -842,7 +854,7 @@ async function start() {
         (error: unknown) => console.error(error),
       );
     });
-    void view.loadURL(workbenchUrl).catch((error: unknown) => {
+    void view.loadURL(initialUrl).catch((error: unknown) => {
       if (!lifetime.signal.aborted) console.error(error);
     });
   }
@@ -855,6 +867,17 @@ async function start() {
     if (window.view.isMinimized()) window.view.restore();
     window.view.focus();
   }
+  openJoinWindow = (targetUrl: string) => {
+    if (!window) {
+      openWindow(targetUrl);
+      return;
+    }
+    if (window.view.isMinimized()) window.view.restore();
+    window.view.focus();
+    void window.view.loadURL(targetUrl).catch((error: unknown) => {
+      if (window && !window.lifetime.signal.aborted) console.error(error);
+    });
+  };
   app.on("activate", showWindow);
   app.on("second-instance", (_event, argv) => {
     showWindow();
@@ -880,7 +903,12 @@ async function start() {
     quitGuard.dispose();
   });
   // Do not open a window on login launch: only Companion runs in the background; open the workbench later from the Dock or tray.
-  if (!launchedAtLogin(process.argv)) openWindow();
+  if (pendingJoinUrl) {
+    openWindow(pendingJoinUrl);
+    pendingJoinUrl = undefined;
+  } else if (!launchedAtLogin(process.argv)) {
+    openWindow();
+  }
   if (agent && agentAccount) await announceAgent(account, agent.service, agentAccount);
 }
 

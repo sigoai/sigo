@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  deriveSpaceJoinState,
+  invitationHeading,
+  memberAvatarSlots,
+  memberPresenceSummary,
+} from "./space-join-state.ts";
+
+const SPACE = { id: "s1", name: "Payments", color: "tile-1" as const, memberCount: 5 };
+const BASE_PENDING = {
+  status: "pending" as const,
+  invitationId: "inv-1",
+  space: SPACE,
+  role: "member" as const,
+  invitedEmail: "mei@example.com",
+  inviterName: "Leen",
+  members: [{ name: "Leen" }, { name: "Ken" }, { name: "Ana" }, { name: "Sam" }],
+  expiresAt: 1_700_000_000_000,
+};
+
+describe("deriveSpaceJoinState", () => {
+  it("maps every preview outcome to the 7 WebSpaceJoin states", () => {
+    expect(deriveSpaceJoinState(BASE_PENDING).kind).toBe("signedOut");
+    expect(
+      deriveSpaceJoinState({
+        ...BASE_PENDING,
+        viewer: {
+          email: "mei@example.com",
+          name: "Mei",
+          alreadyMember: false,
+          emailMatches: true,
+          canJoin: true,
+        },
+      }).kind,
+    ).toBe("ready");
+    expect(
+      deriveSpaceJoinState({
+        ...BASE_PENDING,
+        viewer: {
+          email: "mei.w@gmail.com",
+          name: "Mei",
+          alreadyMember: false,
+          emailMatches: false,
+          canJoin: true,
+        },
+      }).kind,
+    ).toBe("otherAccount");
+    expect(deriveSpaceJoinState({ status: "expired", inviterName: "Leen" }).kind).toBe("expired");
+    expect(deriveSpaceJoinState({ status: "revoked" }).kind).toBe("revoked");
+    expect(
+      deriveSpaceJoinState({
+        status: "alreadyMember",
+        space: SPACE,
+        viewer: { email: "mei@example.com", name: "Mei" },
+      }).kind,
+    ).toBe("alreadyMember");
+    expect(
+      deriveSpaceJoinState(
+        {
+          ...BASE_PENDING,
+          viewer: {
+            email: "mei@example.com",
+            name: "Mei",
+            alreadyMember: false,
+            emailMatches: true,
+            canJoin: true,
+          },
+        },
+        SPACE,
+      ).kind,
+    ).toBe("joined");
+  });
+
+  it("formats headings, avatar stacks, and member presence summaries", () => {
+    expect(invitationHeading("Leen", "Payments", "member")).toBe(
+      "Leen invited you to join Payments as a Member",
+    );
+    expect(invitationHeading("Leen", "Payments", "guest")).toBe(
+      "Leen invited you to join Payments as a Guest",
+    );
+    expect(memberAvatarSlots(BASE_PENDING.members, 5)).toEqual([
+      { label: "L", overflow: false },
+      { label: "K", overflow: false },
+      { label: "A", overflow: false },
+      { label: "+2", overflow: true },
+    ]);
+    expect(memberPresenceSummary(BASE_PENDING.members, 5)).toBe("Leen, Ken, and 3 others are here");
+    expect(memberPresenceSummary([{ name: "Leen" }, { name: "Ken" }], 2)).toBe(
+      "Leen and Ken are here",
+    );
+    expect(memberPresenceSummary([{ name: "Leen" }], 1)).toBe("Leen is here");
+  });
+});

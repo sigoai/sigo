@@ -14,6 +14,17 @@ import {
   type SpaceErrorMap,
   type SpacesContract,
 } from "../contract.ts";
+import {
+  acceptInvitation,
+  createInvitations,
+  declineInvitation,
+  listPendingInvitations,
+  previewInvitation,
+  resendInvitation,
+  revokeInvitation,
+  type InvitationStoreRefusal,
+  type SendInvitationEmail,
+} from "../infrastructure/invitation-store.ts";
 import { listSpaceMembers, type MemberProfiles } from "../infrastructure/member-store.ts";
 import {
   deleteSpace,
@@ -35,11 +46,13 @@ import { SPACES_OPENAPI_PATH, spacesOpenAPIDocument } from "./spaces-openapi.ts"
 
 export interface SpacesContext {
   db: SpacesDatabase;
-  /** Account resolved from the Bearer session; undefined answers every call with `UNAUTHORIZED`. */
+  /** Account resolved from the Bearer session; undefined answers authenticated calls with `UNAUTHORIZED`. */
   accountId: string | undefined;
   entitlement: SpaceEntitlement;
   /** Names and emails of Accounts for member lists, served by the Accounts context. */
   memberProfiles: MemberProfiles;
+  /** Sends a Space invitation email through the Notifications context; injected by the API Worker. */
+  sendInvitationEmail: SendInvitationEmail;
   now: () => number;
   /** SQL predicate that is false while the Account is being deleted, so no Space write lands during deletion. */
   accountNotDeleting: (accountId: string) => SQL<boolean>;
@@ -75,7 +88,10 @@ const writer = authed.use(async ({ context, next, errors }) => {
 });
 
 /** The one place a store refusal becomes a Space error. */
-function refusalError(refusal: SpaceRefusal, errors: ORPCErrorConstructorMap<SpaceErrorMap>) {
+function refusalError(
+  refusal: SpaceRefusal | InvitationStoreRefusal,
+  errors: ORPCErrorConstructorMap<SpaceErrorMap>,
+) {
   switch (refusal.reason) {
     case "not_found":
       return errors.NOT_FOUND();
@@ -89,8 +105,20 @@ function refusalError(refusal: SpaceRefusal, errors: ORPCErrorConstructorMap<Spa
       return errors.SPACE_KEY_TAKEN();
     case "limit_reached":
       return errors.SPACE_LIMIT_REACHED();
+    case "member_limit_reached":
+      return errors.SPACE_MEMBER_LIMIT_REACHED();
+    case "join_limit_reached":
+      return errors.JOIN_LIMIT_REACHED();
     case "restore_expired":
       return errors.RESTORE_EXPIRED();
+    case "invitation_expired":
+      return errors.INVITATION_EXPIRED();
+    case "invitation_revoked":
+      return errors.INVITATION_REVOKED();
+    case "invitation_already_accepted":
+      return errors.INVITATION_ALREADY_ACCEPTED();
+    case "invitation_rate_limited":
+      return errors.INVITATION_RATE_LIMITED();
     case "account_deleting":
       // The session belongs to an Account that is going away; answer as if it had already gone.
       return sessionRequired();
@@ -137,6 +165,86 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
       );
       if (!members) throw errors.NOT_FOUND();
       return members;
+    }),
+  },
+  invitations: {
+    create: writer.invitations.create.handler(async ({ input, context, errors }) => {
+      const result = await createInvitations(
+        context.db,
+        {
+          memberProfiles: context.memberProfiles,
+          sendInvitationEmail: context.sendInvitationEmail,
+          entitlement: context.entitlement,
+        },
+        context.write,
+        input,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.output;
+    }),
+    list: authed.invitations.list.handler(async ({ input, context, errors }) => {
+      const result = await listPendingInvitations(
+        context.db,
+        context.memberProfiles,
+        context.accountId,
+        input.id,
+        context.now(),
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.invitations;
+    }),
+    revoke: writer.invitations.revoke.handler(async ({ input, context, errors }) => {
+      const result = await revokeInvitation(context.db, context.write, input);
+      if (!result.ok) throw refusalError(result, errors);
+      return result.revoked;
+    }),
+    resend: writer.invitations.resend.handler(async ({ input, context, errors }) => {
+      const result = await resendInvitation(
+        context.db,
+        {
+          memberProfiles: context.memberProfiles,
+          sendInvitationEmail: context.sendInvitationEmail,
+          entitlement: context.entitlement,
+        },
+        context.write,
+        input,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.invitation;
+    }),
+    // Public by secret token (no sign-in required, ADR-0052).
+    preview: os.invitations.preview.handler(({ input, context }) =>
+      previewInvitation(
+        context.db,
+        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+        input.token,
+        context.accountId,
+        context.now(),
+      ),
+    ),
+    accept: writer.invitations.accept.handler(async ({ input, context, errors }) => {
+      const result = await acceptInvitation(
+        context.db,
+        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+        context.write,
+        input,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.output;
+    }),
+    decline: authed.invitations.decline.handler(async ({ input, context, errors }) => {
+      const result = await declineInvitation(
+        context.db,
+        context.memberProfiles,
+        {
+          accountId: context.accountId,
+          now: context.now(),
+          accountNotDeleting: context.accountNotDeleting(context.accountId),
+        },
+        input,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return { declined: true as const };
     }),
   },
 });

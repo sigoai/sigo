@@ -1,4 +1,5 @@
 export {
+  spaceInvitations,
   spaceKeyAliases,
   spaceMemberEvents,
   spaceMemberships,

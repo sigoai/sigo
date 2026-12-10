@@ -9,6 +9,7 @@ export interface AccountProfile {
   readonly id: string;
   readonly name: string;
   readonly email: string;
+  readonly emailVerified: boolean;
 }
 
 /** D1 binds at most 100 parameters per statement; stay well under it. */
@@ -26,7 +27,12 @@ export async function readAccountProfiles(
   const rows = await Promise.all(
     chunks.map((ids) =>
       db
-        .select({ id: accounts.id, name: accounts.name, email: accounts.email })
+        .select({
+          id: accounts.id,
+          name: accounts.name,
+          email: accounts.email,
+          emailVerified: accounts.emailVerified,
+        })
         .from(accounts)
         .where(inArray(accounts.id, ids)),
     ),

@@ -1,0 +1,95 @@
+import type { SpaceInvitation, SpaceMember } from "@sigo/spaces/contract";
+import { z } from "zod";
+
+// Pure logic for Space email invitations UI (boards DeskBoardMembers & DeskSpaceShare, decision 0105, SIGO-583):
+// chip parsing & validation, expiry formatting with <24h attention highlight, and Pending filter search.
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const emailSchema = z.email();
+
+export type EmailChipKind = "valid" | "malformed" | "alreadyMember";
+
+export interface EmailChip {
+  readonly raw: string;
+  readonly normalized: string;
+  readonly kind: EmailChipKind;
+  readonly memberName?: string;
+}
+
+/** Splits pasted or typed email input on commas, semicolons, whitespace, and newlines. */
+export function splitEmailTokens(raw: string): string[] {
+  return raw
+    .split(/[\s,;]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+/** Classifies a single email token against the Space's known members (when emails are visible to the Owner). */
+export function classifyEmailChip(
+  raw: string,
+  members: readonly SpaceMember[],
+): EmailChip {
+  const trimmed = raw.trim();
+  const normalized = trimmed.toLowerCase();
+  if (!emailSchema.safeParse(normalized).success) {
+    return { raw: trimmed, normalized, kind: "malformed" };
+  }
+  const existing = members.find(
+    (member) => member.email !== undefined && member.email.toLowerCase() === normalized,
+  );
+  if (existing) {
+    return { raw: trimmed, normalized, kind: "alreadyMember", memberName: existing.name };
+  }
+  return { raw: trimmed, normalized, kind: "valid" };
+}
+
+/** Appends new tokens to an existing chip list without duplicating normalized addresses. */
+export function appendEmailChips(
+  current: readonly EmailChip[],
+  rawText: string,
+  members: readonly SpaceMember[],
+): EmailChip[] {
+  const tokens = splitEmailTokens(rawText);
+  if (tokens.length === 0) return [...current];
+  const seen = new Set(current.map((chip) => chip.normalized));
+  const next = [...current];
+  for (const token of tokens) {
+    const chip = classifyEmailChip(token, members);
+    if (seen.has(chip.normalized)) continue;
+    seen.add(chip.normalized);
+    next.push(chip);
+  }
+  return next;
+}
+
+/** True when an invitation expires in less than 24 hours and should be highlighted in `status-attention`. */
+export function isInvitationExpiringSoon(expiresAt: number, now: number): boolean {
+  return expiresAt - now < DAY_MS;
+}
+
+/** Formats `Expires in 6 days` or `Expires in 18 hours` (decision 0105, DeskBoardMembers). */
+export function invitationExpiryLabel(expiresAt: number, now: number): string {
+  const remaining = Math.max(0, expiresAt - now);
+  if (remaining < HOUR_MS) return "Expires in < 1 hour";
+  if (remaining < DAY_MS) {
+    const hours = Math.max(1, Math.floor(remaining / HOUR_MS));
+    return `Expires in ${hours} ${hours === 1 ? "hour" : "hours"}`;
+  }
+  const days = Math.max(1, Math.floor(remaining / DAY_MS));
+  return `Expires in ${days} ${days === 1 ? "day" : "days"}`;
+}
+
+/** Filters pending invitations by invitee email or inviter name. */
+export function filterInvitations(
+  invitations: readonly SpaceInvitation[],
+  query: string,
+): SpaceInvitation[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return [...invitations];
+  return invitations.filter((invitation) =>
+    [invitation.email, invitation.invitedBy.name].some((text) =>
+      text.toLocaleLowerCase().includes(needle),
+    ),
+  );
+}

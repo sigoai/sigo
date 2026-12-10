@@ -7,6 +7,7 @@ import {
   RecordingEmailSender,
   rateLimitEmails,
   renderBaseEmail,
+  renderSpaceInvitationEmail,
   selectEmailSender,
   type CloudflareEmailBinding,
   type EmailRateLimiter,
@@ -134,6 +135,57 @@ describe("renderBaseEmail", () => {
         heading: "Heading",
         paragraphs: ["Body"],
         action: { label: "Open", url },
+      }),
+    ).toThrow(/action URL/i);
+  });
+});
+
+describe("renderSpaceInvitationEmail", () => {
+  it("renders the Space name, inviter, role, join button, and 7-day expiry footer", () => {
+    const email = renderSpaceInvitationEmail({
+      spaceName: "Payments",
+      inviterName: "Leen",
+      roleLabel: "Member",
+      invitedEmail: "mei@example.com",
+      joinUrl: "https://sigo.sh/join/tok-123?service=https%3A%2F%2Fapi.sigo.sh",
+    });
+
+    expect(email.subject).toBe("Leen invited you to join Payments on Sigo");
+    expect(email.html).toContain("Leen invited you to join Payments as a Member");
+    expect(email.html).toContain("Join Payments");
+    expect(email.html).toContain(
+      'href="https://sigo.sh/join/tok-123?service=https%3A%2F%2Fapi.sigo.sh"',
+    );
+    expect(email.html).toContain("mei@example.com");
+    expect(email.html).toContain("7 days");
+    expect(email.html).not.toMatch(/\{\{[A-Z0-9_]+\}\}/);
+
+    expect(email.text).toContain("Leen invited you to join Payments as a Member");
+    expect(email.text).toContain("Join Payments");
+    expect(email.text).toContain("https://sigo.sh/join/tok-123?service=https%3A%2F%2Fapi.sigo.sh");
+    expect(email.text).toContain("mei@example.com");
+    expect(email.text).not.toMatch(/\{\{[A-Z0-9_]+\}\}/);
+  });
+
+  it("escapes user-controlled values and rejects non-http join URLs", () => {
+    const email = renderSpaceInvitationEmail({
+      spaceName: "<b>Pay</b>",
+      inviterName: "Leen & Co",
+      roleLabel: "Guest",
+      invitedEmail: "mei@example.com",
+      joinUrl: "https://sigo.sh/join/tok",
+    });
+    expect(email.html).not.toContain("<b>Pay</b>");
+    expect(email.html).toContain("&lt;b&gt;Pay&lt;/b&gt;");
+    expect(email.html).toContain("Leen &amp; Co");
+
+    expect(() =>
+      renderSpaceInvitationEmail({
+        spaceName: "Payments",
+        inviterName: "Leen",
+        roleLabel: "Member",
+        invitedEmail: "mei@example.com",
+        joinUrl: "javascript:alert(1)",
       }),
     ).toThrow(/action URL/i);
   });

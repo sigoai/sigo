@@ -9,6 +9,8 @@ import {
   EMAIL_PLACEHOLDERS,
   renderBaseEmailTemplates,
   renderGeneratedModule,
+  renderSpaceInvitationTemplates,
+  SPACE_INVITATION_PLACEHOLDERS,
 } from "./render.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -43,6 +45,17 @@ describe("email-templates codegen", () => {
     for (const value of Object.values(compiled)) {
       expect(value).not.toContain("placeholder.sigo.invalid");
     }
+  });
+
+  it("renders the Space invitation template with Space, inviter, role, email, and join URL placeholders", async () => {
+    const compiled = await renderSpaceInvitationTemplates();
+    for (const placeholder of Object.values(SPACE_INVITATION_PLACEHOLDERS)) {
+      expect(compiled.htmlDocument).toContain(placeholder);
+      expect(compiled.textDocument).toContain(placeholder);
+    }
+    expect(compiled.htmlDocument).toContain(`href="${SPACE_INVITATION_PLACEHOLDERS.joinUrl}"`);
+    expect(compiled.htmlDocument).not.toContain("placeholder.sigo.invalid");
+    expect(compiled.textDocument).not.toContain("placeholder.sigo.invalid");
   });
 
   it("matches the committed generated artifact deterministically with no React imports", async () => {

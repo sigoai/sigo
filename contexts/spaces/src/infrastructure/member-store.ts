@@ -12,10 +12,15 @@ import type { SpacesDatabase } from "./space-queries.ts";
 // D1 reads of Space membership (ADR-0052): the member list every member can read. Names and emails come from the
 // Accounts context through the `MemberProfiles` port, so this context never reads Account tables itself.
 
-/** Name and email of Accounts, looked up by id; ids with no Account are left out. */
-export type MemberProfiles = (
-  accountIds: readonly string[],
-) => Promise<readonly { readonly id: string; readonly name: string; readonly email: string }[]>;
+/** Name, email, and verification flag of Accounts, looked up by id; ids with no Account are left out. */
+export type MemberProfiles = (accountIds: readonly string[]) => Promise<
+  readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly email: string;
+    readonly emailVerified: boolean;
+  }[]
+>;
 
 /** The requester's role in a live Space, or undefined for non-members, deleted Spaces, and unknown ids alike. */
 async function viewerRole(

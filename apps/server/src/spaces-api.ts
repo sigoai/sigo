@@ -6,7 +6,12 @@ import {
   type AccountServiceConfig,
   type RateLimitRule,
 } from "@sigo/accounts/server";
-import { handleSpacesRequest, type SpaceEntitlement } from "@sigo/spaces/server";
+import { renderSpaceInvitationEmail, type EmailSender } from "@sigo/notifications/email";
+import {
+  handleSpacesRequest,
+  type SendInvitationEmail,
+  type SpaceEntitlement,
+} from "@sigo/spaces/server";
 
 import type { Database } from "./database.ts";
 
@@ -17,6 +22,35 @@ export const SPACES_RATE_LIMIT: RateLimitRule = { bucket: "spaces", max: 120, wi
 
 const PREFLIGHT = { methods: "GET, POST, PUT, DELETE", headers: "Authorization, Content-Type" };
 
+function invitationJoinUrl(config: AccountServiceConfig, token: string): string {
+  const url = new URL(`/join/${encodeURIComponent(token)}`, config.webOrigin ?? config.serviceOrigin);
+  url.searchParams.set("service", config.serviceOrigin);
+  return url.href;
+}
+
+function invitationEmailSender(
+  email: EmailSender,
+  config: AccountServiceConfig,
+): SendInvitationEmail {
+  return async ({ to, spaceName, inviterName, role, token, initiatorAccountId }) => {
+    const rendered = renderSpaceInvitationEmail({
+      spaceName,
+      inviterName,
+      roleLabel: role === "guest" ? "Guest" : "Member",
+      invitedEmail: to,
+      joinUrl: invitationJoinUrl(config, token),
+    });
+    const delivery = await email.send({
+      to,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      initiator: initiatorAccountId,
+    });
+    return delivery.status;
+  };
+}
+
 export async function handleSpacesApi(
   request: Request,
   deps: {
@@ -24,9 +58,10 @@ export async function handleSpacesApi(
     accounts: AccountService;
     config: AccountServiceConfig;
     entitlement: SpaceEntitlement;
+    email: EmailSender;
   },
 ): Promise<Response> {
-  const { db, accounts, config, entitlement } = deps;
+  const { db, accounts, config, entitlement, email } = deps;
   const cors = new WebCors(config.webOrigin);
   if (request.method === "OPTIONS") return cors.preflight(request, PREFLIGHT);
   if (!(await accounts.consumeRateLimit(request, SPACES_RATE_LIMIT))) {
@@ -44,6 +79,7 @@ export async function handleSpacesApi(
       accountId: await accounts.authenticate(request),
       entitlement,
       memberProfiles: (accountIds) => readAccountProfiles(db, accountIds),
+      sendInvitationEmail: invitationEmailSender(email, config),
       now: () => Date.now(),
       // Accounts exposes "exists and is not being deleted" under its registration name.
       accountNotDeleting: (accountId) => accountAcceptsRegistration(db, accountId),

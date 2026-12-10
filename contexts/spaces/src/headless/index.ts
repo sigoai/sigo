@@ -18,10 +18,19 @@ import {
   SPACES_API_BASE_PATH,
   spaceSchema,
   spacesContract,
+  type AcceptInvitationOutput,
+  type CreateInvitationsInput,
+  type CreateInvitationsOutput,
   type CreateSpaceInput,
+  type DeclineInvitationOutput,
   type DeletedSpace,
   type DeleteSpaceInput,
+  type InvitationActionInput,
+  type PreviewInvitationOutput,
+  type RespondInvitationInput,
+  type RevokeInvitationOutput,
   type Space,
+  type SpaceInvitation,
   type SpaceMember,
   type SpacesContract,
   type UpdateSpaceInput,
@@ -47,12 +56,17 @@ export const spacesQueryKeys: {
   detail(origin: string, id: string): readonly [...SpacesKey, "detail", string];
   deleted(origin: string): readonly [...SpacesKey, "deleted"];
   members(origin: string, id: string): readonly [...SpacesKey, "members", string];
+  invitations(origin: string, id: string): readonly [...SpacesKey, "invitations", string];
+  invitationPreview(origin: string, token: string): readonly [...SpacesKey, "invitationPreview", string];
 } = {
   scope: (origin) => queryKeys.service(origin, "spaces"),
   list: (origin) => queryKeys.service(origin, "spaces", "list"),
   detail: (origin, id) => queryKeys.service(origin, "spaces", "detail", id),
   deleted: (origin) => queryKeys.service(origin, "spaces", "deleted"),
   members: (origin, id) => queryKeys.service(origin, "spaces", "members", id),
+  invitations: (origin, id) => queryKeys.service(origin, "spaces", "invitations", id),
+  invitationPreview: (origin, token) =>
+    queryKeys.service(origin, "spaces", "invitationPreview", token),
 };
 
 /** Builds the Space API client for one Service origin; `fetch` attaches credentials and performs the request. */
@@ -140,6 +154,115 @@ export function useSpaceMembers(api: SpacesApi, id: string): UseQueryResult<Spac
       queryKey: spacesQueryKeys.members(api.origin, id),
     }),
   );
+}
+
+/** Pending (non-expired) invitations for one Space; enable only when `space.canInvite` is true. */
+export function useSpaceInvitations(
+  api: SpacesApi,
+  id: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<SpaceInvitation[]> {
+  return useQuery({
+    ...api.utils.invitations.list.queryOptions({
+      input: { id },
+      queryKey: spacesQueryKeys.invitations(api.origin, id),
+    }),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+/** Sends email invitations for a Space and refreshes its Pending invitations list. */
+export function useCreateInvitations(
+  api: SpacesApi,
+): UseMutationResult<CreateInvitationsOutput, Error, CreateInvitationsInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.invitations.create.mutationOptions({
+      onSuccess: async (_data, variables) => {
+        await queryClient.invalidateQueries({
+          queryKey: spacesQueryKeys.invitations(api.origin, variables.id),
+        });
+      },
+    }),
+  );
+}
+
+/** Revokes a pending invitation and removes it from the cached Pending list immediately. */
+export function useRevokeInvitation(
+  api: SpacesApi,
+): UseMutationResult<RevokeInvitationOutput, Error, InvitationActionInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.invitations.revoke.mutationOptions({
+      onSuccess: async (_data, variables) => {
+        queryClient.setQueryData<SpaceInvitation[]>(
+          spacesQueryKeys.invitations(api.origin, variables.id),
+          (list) => list?.filter((item) => item.id !== variables.invitationId),
+        );
+        await queryClient.invalidateQueries({
+          queryKey: spacesQueryKeys.invitations(api.origin, variables.id),
+        });
+      },
+    }),
+  );
+}
+
+/** Resends a pending invitation (rotates token and extends expiry by 7 days). */
+export function useResendInvitation(
+  api: SpacesApi,
+): UseMutationResult<SpaceInvitation, Error, InvitationActionInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.invitations.resend.mutationOptions({
+      onSuccess: async (updated, variables) => {
+        queryClient.setQueryData<SpaceInvitation[]>(
+          spacesQueryKeys.invitations(api.origin, variables.id),
+          (list) => list?.map((item) => (item.id === updated.id ? updated : item)),
+        );
+        await queryClient.invalidateQueries({
+          queryKey: spacesQueryKeys.invitations(api.origin, variables.id),
+        });
+      },
+    }),
+  );
+}
+
+/** Public invitation preview by secret token (works signed out or signed in). */
+export function useInvitationPreview(
+  api: SpacesApi,
+  token: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<PreviewInvitationOutput> {
+  return useQuery({
+    ...api.utils.invitations.preview.queryOptions({
+      input: { token },
+      queryKey: spacesQueryKeys.invitationPreview(api.origin, token),
+    }),
+    enabled: (options?.enabled ?? true) && token.length > 0,
+    retry: false,
+  });
+}
+
+/** Accepts a Space invitation by token or id and updates the cached Space list. */
+export function useAcceptInvitation(
+  api: SpacesApi,
+): UseMutationResult<AcceptInvitationOutput, Error, RespondInvitationInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.invitations.accept.mutationOptions({
+      onSuccess: async ({ space }) => {
+        queryClient.setQueryData(spacesQueryKeys.detail(api.origin, space.id), space);
+        await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) });
+      },
+    }),
+  );
+}
+
+/** Declines a Space invitation silently without notifying the inviter. */
+export function useDeclineInvitation(
+  api: SpacesApi,
+): UseMutationResult<DeclineInvitationOutput, Error, RespondInvitationInput> {
+  return useMutation(api.utils.invitations.decline.mutationOptions());
 }
 
 /** Creates a Space; on success the new Space is appended to the cached list and seeded as its own detail. */
