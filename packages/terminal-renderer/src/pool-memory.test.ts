@@ -69,6 +69,7 @@ const LOOK: TerminalRendererLook = {
 describe.each([{ backend: "auto" }, { backend: "webgl2" }] as const)(
   "ActiveRendererPool memory ($backend)",
   ({ backend }) => {
+    // Allow software WebGL2 more than the default 15 seconds to present all 40 pairs.
     test("80 terminals visited two at a time keep renderer wasm memory under 30 MiB", async (context) => {
       if (skip) return context.skip(skip);
       const gpu = createTestHost(backend);
@@ -124,6 +125,6 @@ describe.each([{ backend: "auto" }, { backend: "webgl2" }] as const)(
       expect(stats?.watching).toBe(2);
       expect(stats?.wasmBytes).toBeGreaterThan(0);
       expect(stats?.wasmBytes ?? Number.POSITIVE_INFINITY).toBeLessThan(30 * MIB);
-    });
+    }, 45_000);
   },
 );
