@@ -189,6 +189,55 @@ describe("ChatThread", () => {
     );
   });
 
+  test("folds a finished turn's work into a Worked for line that opens to its steps, which have no message actions", () => {
+    const onCopy = vi.fn();
+    render(
+      <ChatThread
+        entries={[
+          {
+            kind: "work",
+            id: "w",
+            label: "Worked for 4m 12s",
+            entries: [{ kind: "markdown", id: "m1", text: "Looking at the adapter." }],
+          },
+          { kind: "markdown", id: "m2", text: "Fixed.", time: "09:46" },
+        ]}
+        onCopy={onCopy}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    const fold = screen.getByRole("button", { name: "Worked for 4m 12s" });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Looking at the adapter.")).toBeNull();
+    fireEvent.click(fold);
+    expect(screen.getByRole("group", { name: "Worked for 4m 12s" }).textContent).toBe(
+      "Looking at the adapter.",
+    );
+    // Only the answer offers Copy; the step inside the fold does not.
+    expect(screen.getAllByRole("button", { name: "Copy message" })).toHaveLength(1);
+  });
+
+  test("offers a message's time and Copy, copying its text; without onCopy only the time remains", () => {
+    const onCopy = vi.fn();
+    const entries: readonly ChatEntry[] = [
+      { kind: "user", id: "u", text: "Fix it", time: "09:42" },
+      { kind: "markdown", id: "m", text: "Fixed **now**.", time: "09:46" },
+    ];
+    const { unmount } = render(
+      <ChatThread entries={entries} onCopy={onCopy} onKey={vi.fn()} onTerminal={vi.fn()} />,
+    );
+    expect(screen.getByText("09:42")).toBeTruthy();
+    const [userCopy, agentCopy] = screen.getAllByRole("button", { name: "Copy message" });
+    fireEvent.click(userCopy!);
+    fireEvent.click(agentCopy!);
+    expect(onCopy.mock.calls).toEqual([["Fix it"], ["Fixed **now**."]]);
+    unmount();
+    render(<ChatThread entries={entries} onKey={vi.fn()} onTerminal={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Copy message" })).toBeNull();
+    expect(screen.getByText("09:46")).toBeTruthy();
+  });
+
   test("follows new entries at the bottom; scrolled up, it stays put and counts them in a capsule", () => {
     const first: ChatEntry[] = [{ kind: "user", id: "u1", text: "one" }];
     const { rerender } = render(

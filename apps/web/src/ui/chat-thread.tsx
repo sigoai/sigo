@@ -1,4 +1,4 @@
-import { ArrowDown, ChevronRight } from "lucide-react";
+import { ArrowDown, ChevronRight, Copy } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
@@ -25,10 +25,13 @@ type ChatSpan = string | { code: string };
 type ChatEntry =
   /** Separator at conversation switches (`/clear`, resume), e.g., "New conversation · 10:12". */
   | { kind: "separator"; id: string; label: string; time?: string | undefined }
-  | { kind: "user"; id: string; text: string }
+  /** `time` (`HH:MM`) shows with Copy when the message is hovered or focused (decision 0101). */
+  | { kind: "user"; id: string; text: string; time?: string | undefined }
   | { kind: "agent"; id: string; spans: readonly ChatSpan[] }
   /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
-  | { kind: "markdown"; id: string; text: string }
+  | { kind: "markdown"; id: string; text: string; time?: string | undefined }
+  /** A finished turn's work before its answer, folded into one line such as "Worked for 4m 12s" (decision 0101). */
+  | { kind: "work"; id: string; label: string; entries: readonly ChatEntry[] }
   /** Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary. */
   | { kind: "compaction"; id: string; text: string; time?: string | undefined }
   | { kind: "tools"; id: string; tools: readonly ChatTool[] }
@@ -78,6 +81,8 @@ interface ChatThreadProps {
   onLoadOlder?: (() => void) | undefined;
   /** Opens a tool row's file in the file peek; without it, file and edit footers have no `Open` action. */
   onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
+  /** Copies a message's text from its hover actions; messages have no Copy without it. */
+  onCopy?: ((text: string) => void) | undefined;
   /** Key or option pressed on the Request card. */
   onKey: (key: string) => void;
   /** Request card "Handle in terminal" action: switches back to the terminal view. */
@@ -102,6 +107,7 @@ function ChatThread({
   renderMarkdown,
   renderToolLines,
   onOpenFile,
+  onCopy,
   composer,
   loadingOlder,
   onLoadOlder,
@@ -130,6 +136,7 @@ function ChatThread({
           renderMarkdown={renderMarkdown}
           renderToolLines={renderToolLines}
           onOpenFile={onOpenFile}
+          onCopy={onCopy}
         />
       ) : status === "loading" ? (
         <ChatSkeleton />
@@ -179,7 +186,10 @@ const OLDER_SLACK = 320;
  * Messages pinned to the bottom (decision 0091): new entries follow automatically at the bottom; scrolled up, the
  * list stays put and a capsule counts what arrived below.
  */
-type EntryRenderers = Pick<ChatThreadProps, "renderMarkdown" | "renderToolLines" | "onOpenFile">;
+type EntryRenderers = Pick<
+  ChatThreadProps,
+  "renderMarkdown" | "renderToolLines" | "onOpenFile" | "onCopy"
+>;
 
 function ChatMessageList({
   entries,
@@ -291,7 +301,13 @@ function ChatEntryView({
   renderMarkdown,
   renderToolLines,
   onOpenFile,
-}: { entry: ChatEntry } & EntryRenderers) {
+  onCopy,
+  step = false,
+}: {
+  entry: ChatEntry;
+  /** Inside an open "Worked for" fold: a step of the work, so no message actions. */
+  step?: boolean;
+} & EntryRenderers) {
   switch (entry.kind) {
     case "separator":
       return (
@@ -307,8 +323,9 @@ function ChatEntryView({
       );
     case "user":
       return (
-        <div className="max-w-[78%] self-end rounded-bubble bg-fill-regular px-3.5 py-2">
-          {entry.text}
+        <div className="group flex max-w-[78%] flex-col items-end gap-1 self-end">
+          <div className="rounded-bubble bg-fill-regular px-3.5 py-2">{entry.text}</div>
+          <MessageActions text={entry.text} time={entry.time} onCopy={onCopy} side="end" />
         </div>
       );
     case "agent":
@@ -331,7 +348,23 @@ function ChatEntryView({
         </p>
       );
     case "markdown":
-      return <MarkdownBlock text={entry.text} renderMarkdown={renderMarkdown} />;
+      return step ? (
+        <MarkdownBlock text={entry.text} renderMarkdown={renderMarkdown} />
+      ) : (
+        <div className="group flex flex-col gap-1">
+          <MarkdownBlock text={entry.text} renderMarkdown={renderMarkdown} />
+          <MessageActions text={entry.text} time={entry.time} onCopy={onCopy} side="start" />
+        </div>
+      );
+    case "work":
+      return (
+        <WorkFold
+          entry={entry}
+          renderMarkdown={renderMarkdown}
+          renderToolLines={renderToolLines}
+          onOpenFile={onOpenFile}
+        />
+      );
     case "compaction":
       return <CompactionBoundary entry={entry} renderMarkdown={renderMarkdown} />;
     case "tools":
@@ -366,6 +399,86 @@ function ChatEntryView({
         </div>
       );
   }
+}
+
+/**
+ * A message's time and Copy (decision 0101), shown while the message is hovered or holds focus. The row keeps its
+ * height when hidden, so the list does not move under the pointer.
+ */
+function MessageActions({
+  text,
+  time,
+  onCopy,
+  side,
+}: {
+  text: string;
+  time: string | undefined;
+  onCopy: ChatThreadProps["onCopy"];
+  /** `end` under the user's bubble (time first), `start` under the agent's message (Copy first). */
+  side: "start" | "end";
+}) {
+  if (!time && !onCopy) return null;
+  const timeLabel = time && <span className="px-1.5">{time}</span>;
+  return (
+    <div
+      data-slot="message-actions"
+      className={cn(
+        "flex h-6 items-center gap-0.5 text-caption text-fg-subtle opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100",
+        side === "end" && "flex-row-reverse",
+      )}
+    >
+      {onCopy && (
+        <button
+          type="button"
+          aria-label="Copy message"
+          onClick={() => onCopy(text)}
+          className="flex size-6 cursor-pointer items-center justify-center rounded-row border-0 bg-transparent p-0 text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        >
+          <Copy aria-hidden="true" className="size-3" strokeWidth={1.5} />
+        </button>
+      )}
+      {timeLabel}
+    </div>
+  );
+}
+
+/** "Worked for 4m 12s" (decision 0101): a finished turn's steps, folded above its answer, opening in place. */
+function WorkFold({
+  entry,
+  ...renderers
+}: { entry: Extract<ChatEntry, { kind: "work" }> } & EntryRenderers) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+        className="flex h-6 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent p-0 text-label text-fg-subtle hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+      >
+        <span className="flex flex-none items-center gap-1">
+          {entry.label}
+          <ChevronRight
+            aria-hidden="true"
+            strokeWidth={2}
+            className={cn("size-2.25", expanded && "rotate-90")}
+          />
+        </span>
+        <span aria-hidden="true" className="h-px flex-1 bg-line-hair" />
+      </button>
+      {expanded && (
+        <div
+          role="group"
+          aria-label={entry.label}
+          className="flex flex-col gap-3.5 border-0 border-l border-solid border-line-hair pl-3"
+        >
+          {entry.entries.map((step) => (
+            <ChatEntryView key={step.id} entry={step} step {...renderers} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function MarkdownBlock({

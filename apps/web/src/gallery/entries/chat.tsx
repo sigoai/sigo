@@ -14,6 +14,7 @@ import type { GalleryGroup } from "../entry.ts";
 import {
   GALLERY_CHAT_BLOCKS_MARKDOWN,
   GALLERY_CHAT_BLOCKS_NOTICES,
+  GALLERY_CHAT_BLOCKS_TURN,
   GALLERY_CHAT_COMPOSER,
   GALLERY_CHAT_ENTRIES,
   GALLERY_CHAT_TOOL_ENTRIES,
@@ -240,14 +241,17 @@ const CHAT_STATUSES = [
 const CHAT_BLOCKS = [
   { block: "markdown", entries: GALLERY_CHAT_BLOCKS_MARKDOWN },
   { block: "notices", entries: GALLERY_CHAT_BLOCKS_NOTICES },
+  { block: "turn", entries: GALLERY_CHAT_BLOCKS_TURN },
 ] as const;
 
 function ChatBlocksGallery() {
   return CHAT_BLOCKS.map(({ block, entries }) => (
     <GalleryState key={block} title="Chat blocks" code={`block=${block}`}>
-      <div className="h-145 w-160 overflow-hidden rounded-card border border-line">
+      {/* The board draws message actions as hovered; show them so the snapshot and axe cover them. */}
+      <div className="h-145 w-160 overflow-hidden rounded-card border border-line [&_[data-slot=message-actions]]:opacity-100">
         <ChatThread
           entries={entries}
+          onCopy={block === "turn" ? noop : undefined}
           renderMarkdown={(text) => (
             <MarkdownContent path="" text={text} variant="chat" onCopyCode={noop} />
           )}

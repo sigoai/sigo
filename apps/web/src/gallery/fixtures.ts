@@ -131,6 +131,49 @@ export const GALLERY_CHAT_BLOCKS_NOTICES = [
   { kind: "markdown", id: "a2", text: "Adding the failed state to `ToolRow`, starting with" },
 ] as const;
 
+/** ChatBlocks `block=turn` (decision 0101): a finished turn, its work folded above the answer. */
+export const GALLERY_CHAT_BLOCKS_TURN = [
+  {
+    kind: "user",
+    id: "u",
+    text: "Find why tool rows lose their status after a reload, and fix it.",
+    time: "09:42",
+  },
+  {
+    kind: "work",
+    id: "w",
+    label: "Worked for 4m 12s",
+    entries: [
+      {
+        kind: "tools",
+        id: "t",
+        tools: [
+          {
+            id: "r",
+            kind: "file",
+            label: "Read",
+            summary: "chat-tools.ts · 212 lines",
+            status: "done",
+          },
+          {
+            id: "c",
+            kind: "command",
+            label: "pnpm vitest run chat-tools",
+            summary: "3 failed",
+            status: "done",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    kind: "markdown",
+    id: "a",
+    text: "Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as `interrupted`, and the three failing tests pass.",
+    time: "09:46",
+  },
+] as const;
+
 const TOOL_AT = "2026-12-09T03:00:00.000Z";
 const toolAt = (seconds: number) => new Date(Date.parse(TOOL_AT) + seconds * 1000).toISOString();
 const commandCall = {

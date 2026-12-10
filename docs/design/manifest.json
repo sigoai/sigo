@@ -977,6 +977,19 @@
     {
       "board": "ChatBlocks",
       "state": {
+        "block": "turn"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
         "block": "attachments|subagent|background|messages"
       },
       "platform": "desktop",
@@ -1021,6 +1034,19 @@
           "ticket": "SIGO-492"
         }
       ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "turn"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "implemented",
+      "deviations": []
     },
     {
       "board": "ChatBlocks",

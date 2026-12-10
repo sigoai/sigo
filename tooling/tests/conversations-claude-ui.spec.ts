@@ -294,17 +294,24 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       timeout: 15_000,
     });
     const chatLayer = claudePane.locator('[data-slot="pane-card-chat"]');
-    await expect(chatLayer.getByRole("heading", { name: "Result" })).toBeVisible();
-    await expect(chatLayer.locator("strong", { hasText: "done" })).toBeVisible();
-    await expect(
-      chatLayer.getByRole("figure").getByRole("button", { name: "Copy code" }),
-    ).toBeVisible();
     const boundary = chatLayer.getByRole("button", { name: /^Context compacted · \d\d:\d\d$/ });
     await expect(boundary).toHaveAttribute("aria-expanded", "false");
     await boundary.click();
     await expect(
       chatLayer.getByRole("region", { name: "Summary kept after compaction" }).locator("strong"),
     ).toHaveText("earlier work");
+    // The turn after the compaction has finished: its answer shows, and the work before it folds into one line timed
+    // from its first record to its last (decision 0101).
+    await expect(chatLayer.getByText("Checked step 60", { exact: true })).toBeAttached();
+    await expect(chatLayer.getByRole("heading", { name: "Result" })).toHaveCount(0);
+    const work = chatLayer.getByRole("button", { name: /^Worked for \d/ }).last();
+    await expect(work).toHaveAttribute("aria-expanded", "false");
+    await work.click();
+    await expect(chatLayer.getByRole("heading", { name: "Result" })).toBeVisible();
+    await expect(chatLayer.locator("strong", { hasText: "done" })).toBeVisible();
+    await expect(
+      chatLayer.getByRole("figure").getByRole("button", { name: "Copy code" }),
+    ).toBeVisible();
     // Tool calls in a row fold into one line that says what ran and keeps the failure visible (decision 0100);
     // opened, each call is a row with its result that opens in place to its output.
     const group = chatLayer

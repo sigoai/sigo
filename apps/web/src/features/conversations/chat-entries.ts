@@ -3,11 +3,20 @@ import type { ConversationEntry } from "@sigo/conversations/contract";
 import type { ChatEntry, ChatTool } from "../../ui/index.ts";
 import { thinkingRow, toolRow, type ToolResult } from "./chat-tools.ts";
 
+/** A turn being mapped: its entries so far and the span of its records' timestamps. */
+interface Turn {
+  chat: ChatEntry[];
+  start?: string | undefined;
+  end?: string | undefined;
+}
+
 /**
  * Maps conversation entries to the Chat view's presentation shape, keeping the source id as the key. Consecutive
- * tool calls and thinking share one block of rows; each call takes its result from wherever it arrived.
+ * tool calls and thinking share one block of rows; each call takes its result from wherever it arrived. Once a turn
+ * has finished, everything before its answer folds into one "Worked for" entry (decision 0101); pass `live` while the
+ * agent works or waits on a request, so the current turn keeps every step in view.
  */
-export function toChatEntries(entries: readonly ConversationEntry[]): ChatEntry[] {
+export function toChatEntries(entries: readonly ConversationEntry[], live = false): ChatEntry[] {
   const results = new Map<string, ToolResult>();
   for (const entry of entries)
     if (entry.kind === "tool_result") results.set(entry.toolUseId, entry);
@@ -18,15 +27,32 @@ export function toChatEntries(entries: readonly ConversationEntry[]): ChatEntry[
   );
 
   const chat: ChatEntry[] = [];
+  let turn: Turn = { chat: [] };
   let tools: ChatTool[] | undefined;
+  const endTurn = (finished: boolean) => {
+    chat.push(...foldTurn(turn, finished));
+    turn = { chat: [] };
+    tools = undefined;
+  };
   entries.forEach((entry, index) => {
+    if (entry.kind === "user" || entry.kind === "compaction" || entry.kind === "new_conversation") {
+      endTurn(true);
+      chat.push(messageEntry(entry));
+      // The work of the next turn is timed from the user's message.
+      if (entry.kind === "user") turn.start = entry.at;
+      return;
+    }
+    if (entry.at) {
+      turn.start ??= entry.at;
+      turn.end = entry.at;
+    }
     if (entry.kind === "tool_result") return;
     // Claude writes thinking blocks whose text is omitted; with nothing to open they get no row (decision 0100).
     if (entry.kind === "thinking" && entry.text.trim() === "") return;
     if (entry.kind === "tool_call" || entry.kind === "thinking") {
       if (!tools) {
         tools = [];
-        chat.push({ kind: "tools", id: entry.id, tools });
+        turn.chat.push({ kind: "tools", id: entry.id, tools });
       }
       tools.push(
         entry.kind === "tool_call"
@@ -36,9 +62,35 @@ export function toChatEntries(entries: readonly ConversationEntry[]): ChatEntry[
       return;
     }
     tools = undefined;
-    chat.push(messageEntry(entry));
+    turn.chat.push(messageEntry(entry));
   });
+  endTurn(!live);
   return chat;
+}
+
+/** A finished turn keeps its answer, the messages after its last step, and folds the steps before it (decision 0101). */
+function foldTurn({ chat, start, end }: Turn, finished: boolean): ChatEntry[] {
+  const answerFrom = chat.findLastIndex((entry) => entry.kind !== "markdown") + 1;
+  if (!finished || answerFrom === 0) return chat;
+  const work = chat.slice(0, answerFrom);
+  const first = work[0];
+  if (!first) return chat;
+  return [
+    { kind: "work", id: `work-${first.id}`, label: workedFor(start, end), entries: work },
+    ...chat.slice(answerFrom),
+  ];
+}
+
+/** "Worked for 4m 12s", from the user's message to the turn's last record; "Worked" when either time is missing. */
+export function workedFor(start: string | undefined, end: string | undefined): string {
+  const ms = start && end ? Date.parse(end) - Date.parse(start) : Number.NaN;
+  if (!Number.isFinite(ms) || ms < 0) return "Worked";
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  const parts = h > 0 ? [`${h}h`, `${m}m`] : m > 0 ? [`${m}m`, `${s}s`] : [`${s}s`];
+  return `Worked for ${parts.join(" ")}`;
 }
 
 function messageEntry(
@@ -49,9 +101,9 @@ function messageEntry(
 ): ChatEntry {
   switch (entry.kind) {
     case "user":
-      return { kind: "user", id: entry.id, text: entry.text };
+      return { kind: "user", id: entry.id, text: entry.text, time: clockTime(entry.at) };
     case "assistant":
-      return { kind: "markdown", id: entry.id, text: entry.text };
+      return { kind: "markdown", id: entry.id, text: entry.text, time: clockTime(entry.at) };
     case "compaction":
       return { kind: "compaction", id: entry.id, text: entry.text, time: clockTime(entry.at) };
     case "new_conversation":

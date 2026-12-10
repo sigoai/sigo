@@ -24,9 +24,13 @@ const result = (id: string, fields: Partial<Result> = {}): Result => ({
 });
 
 function rows(entries: readonly ConversationEntry[]): ChatTool[] {
-  return toChatEntries(entries).flatMap((entry: ChatEntry) =>
-    entry.kind === "tools" ? entry.tools : [],
-  );
+  const tools = (entry: ChatEntry): ChatTool[] =>
+    entry.kind === "tools"
+      ? [...entry.tools]
+      : entry.kind === "work"
+        ? entry.entries.flatMap(tools)
+        : [];
+  return toChatEntries(entries).flatMap(tools);
 }
 const lineTexts = (tool: ChatTool | undefined) =>
   tool?.block?.lines.map((line) => line.parts.map((part) => part.text).join("")) ?? [];
@@ -40,7 +44,7 @@ describe("toChatEntries tool calls", () => {
       { id: "a1", kind: "assistant", text: "Done." },
       call("c2", { tool: "command", name: "Bash", text: "pwd" }),
     ];
-    expect(toChatEntries(entries).map((entry) => [entry.kind, entry.id])).toEqual([
+    expect(toChatEntries(entries, true).map((entry) => [entry.kind, entry.id])).toEqual([
       ["tools", "k1"],
       ["markdown", "a1"],
       ["tools", "c2"],

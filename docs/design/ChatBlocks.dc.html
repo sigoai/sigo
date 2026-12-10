@@ -197,6 +197,29 @@ body{margin:0}
     <p style="margin: 0">Review confirms the gap I'm fixing. Interrupted comes next.</p>
   </sc-if>
 
+  <!-- A finished turn (decision 0101): the user's message, the work folded into one "Worked for" line that opens to it, then the
+       answer. Hovering or focusing a message shows its time and Copy underneath (drawn here as hovered) -->
+  <sc-if value="{{isTurn}}" hint-placeholder-val="{{ false }}">
+    <div style="align-self: flex-end; max-width: 78%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
+      <div style="padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Find why tool rows lose their status after a reload, and fix it.</div>
+      <div style="{{s.actions}}">
+        <span style="padding: 0 6px">09:42</span>
+        <button type="button" aria-label="Copy message" style="{{s.action}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"></rect><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"></path></svg></button>
+      </div>
+    </div>
+    <button type="button" aria-expanded="false" style="width: 100%; height: 24px; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: transparent; color: var(--fg-subtle); font: inherit; font-size: 12px">
+      <span style="flex: none; display: flex; align-items: center; gap: 4px">Worked for 4m 12s<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"></path></svg></span>
+      <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
+    </button>
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <p style="margin: 0">Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as <code style="{{s.code}}">interrupted</code>, and the three failing tests pass.</p>
+      <div style="{{s.actions}}">
+        <button type="button" aria-label="Copy message" style="{{s.action}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"></rect><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"></path></svg></button>
+        <span style="padding: 0 6px">09:46</span>
+      </div>
+    </div>
+  </sc-if>
+
   <!-- Agent messages (Codex spawn_agent / send_message / wait_agent, decision 0089): sends and waits read as rows with who and what, replies expand in place -->
   <sc-if value="{{isMessages}}" hint-placeholder-val="{{ false }}">
     <p style="margin: 0">Splitting this: an explorer maps the rollout format while a worker drafts the adapter.</p>
@@ -259,7 +282,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"block":{"editor":"enum","options":["markdown","attachments","notices","subagent","background","messages"],"default":"markdown"},"$preview":{"width":640,"height":580}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"block":{"editor":"enum","options":["markdown","attachments","notices","subagent","background","messages","turn"],"default":"markdown"},"$preview":{"width":640,"height":580}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -267,7 +290,7 @@ class Component extends DCLogic {
     const T = (t, c) => ({ t, st: 'color: var(--syntax-' + c + ');' });
     return {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      isMarkdown: block === 'markdown', isAttachments: block === 'attachments', isNotices: block === 'notices', isSubagent: block === 'subagent', isBackground: block === 'background', isMessages: block === 'messages',
+      isMarkdown: block === 'markdown', isAttachments: block === 'attachments', isNotices: block === 'notices', isSubagent: block === 'subagent', isBackground: block === 'background', isMessages: block === 'messages', isTurn: block === 'turn',
       codeLines: [
         [T('function', 'keyword'), T(' toolStatus', 'function'), T('(', 'operator'), T('result', 'variable'), T(': ', 'operator'), T('ToolResult', 'type'), T(' | ', 'operator'), T('undefined', 'number'), T(') {', 'operator')],
         [T('  if', 'keyword'), T(' (!', 'operator'), T('result', 'variable'), T(') ', 'operator'), T('return', 'keyword'), T(' "interrupted"', 'string'), T(';', 'operator')],
@@ -284,6 +307,8 @@ class Component extends DCLogic {
         { label: 'rg -n requestMode apps/web', summary: '9 matches', labelStyle: 'flex: none; color: var(--fg); font-family: var(--font-mono);' }
       ],
       s: {
+        actions: 'display: flex; align-items: center; gap: 2px; font-size: 11px; line-height: 16px; color: var(--fg-subtle);',
+        action: 'width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle);',
         bubble: 'align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular);',
         code: 'font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--accent);',
         link: 'color: var(--accent); text-decoration: none;',

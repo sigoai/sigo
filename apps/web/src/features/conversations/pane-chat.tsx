@@ -137,7 +137,12 @@ export function PaneChatBody({
   return (
     <ChatThread
       bare
-      entries={state.status === "open" ? toChatEntries(state.entries) : []}
+      // While the agent works or waits on the user, the current turn keeps its steps in view (decision 0101).
+      entries={
+        state.status === "open"
+          ? toChatEntries(state.entries, activity != null || request.request != null)
+          : []
+      }
       {...threadStatus(state, onRetry)}
       renderMarkdown={(text) => (
         <MarkdownContent
@@ -150,6 +155,7 @@ export function PaneChatBody({
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
       onOpenFile={files?.open}
+      onCopy={(text) => void copyFileText(text, "Copied message", desktopBridge)}
       composer={{
         searchFiles: files?.search,
         attachImage: (image, signal) => attachImage(agent.uploadImage, image, signal),
