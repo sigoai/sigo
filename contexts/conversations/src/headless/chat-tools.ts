@@ -1,6 +1,5 @@
-import type { ConversationEntry } from "@sigo/conversations/contract";
-
-import type { ChatTool, ChatToolLine, ChatToolSpan } from "../../ui/index.ts";
+import type { ConversationEntry } from "../contract.ts";
+import type { ChatTool, ChatToolLine, ChatToolSpan } from "./chat-view-types.ts";
 
 // Tool rows for the Chat view (decision 0088): what each kind says on its row, in its body and in its footer.
 

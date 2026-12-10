@@ -1,3 +1,8 @@
+import type {
+  ChatSubagent,
+  ChatSubagentStatus,
+  ChatSubagentTool,
+} from "@sigo/conversations/headless";
 import { ChevronRight, Workflow } from "lucide-react";
 import { useState } from "react";
 
@@ -7,35 +12,6 @@ import { statusTone } from "./status-badge.tsx";
 // A subagent in the Chat stream (decision 0089, board ChatBlocks `subagent` / `background`): one group on fill-faint
 // with its type, task, tool count, time and status; running shows its latest action, expanded shows its tools and
 // result.
-
-type ChatSubagentStatus = "running" | "done" | "failed" | "interrupted";
-
-/** One tool the subagent used, as a nested line: what it is and its one-line result. */
-interface ChatSubagentTool {
-  id: string;
-  label: string;
-  summary: string;
-  status: ChatSubagentStatus;
-  /** The label is a command line. */
-  mono?: boolean | undefined;
-}
-
-interface ChatSubagent {
-  /** The kind of subagent, such as `Explore`. */
-  type: string;
-  task: string;
-  /** Tool count and time, with `Background ·` in front for a background subagent. */
-  meta: string;
-  status: ChatSubagentStatus;
-  background?: boolean | undefined;
-  /** While it runs: its latest action, a verb and what it acts on. */
-  activity?: { verb: string; subject: string } | undefined;
-  /** A background subagent's finish: when, and the id of the notice that holds its result. */
-  finished?: { time?: string | undefined; notice: string } | undefined;
-  tools: readonly ChatSubagentTool[];
-  result?: string | undefined;
-  defaultExpanded?: boolean | undefined;
-}
 
 /** Nested tools shown before `N more tools` (decision 0089). */
 const NESTED_SHOWN = 3;

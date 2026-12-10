@@ -1,7 +1,6 @@
-import type { ConversationEntry } from "@sigo/conversations/contract";
-
-import type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool } from "../../ui/index.ts";
+import type { ConversationEntry } from "../contract.ts";
 import { clockTime, type ToolCall, type ToolResult } from "./chat-tools.ts";
+import type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool } from "./chat-view-types.ts";
 
 // Subagents in the Chat view (decision 0089): the group an Agent call becomes, its nested tools, and the notice a
 // background subagent's finish becomes.

@@ -52,3 +52,6 @@ export function useConversation(
 ): ConversationState {
   return useStore(client ? storeFor(client, reference) : idleStore, (state) => state);
 }
+
+export { startsTurn, toChatEntries, workedFor } from "./chat-entries.ts";
+export type * from "./chat-view-types.ts";

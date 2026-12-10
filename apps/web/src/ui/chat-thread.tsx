@@ -1,3 +1,4 @@
+import type { ChatEntry, ChatSpan } from "@sigo/conversations/headless";
 import {
   ArrowDown,
   ChevronRight,
@@ -12,15 +13,10 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { ChatComposer, type ChatComposerOptions } from "./chat-composer.tsx";
-import { ChatSubagentGroup, chatNoticeAnchor, type ChatSubagent } from "./chat-subagent-group.tsx";
+import { ChatSubagentGroup, chatNoticeAnchor } from "./chat-subagent-group.tsx";
 import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
 import { ChatToolGroup } from "./chat-tool-group.tsx";
-import {
-  ChatToolRow,
-  type ChatTool,
-  type ChatToolOpen,
-  type RenderToolLines,
-} from "./chat-tool-row.tsx";
+import { ChatToolRow, type ChatToolOpen, type RenderToolLines } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
 import { AnimatePresence, m, presence } from "./motion/index.ts";
 import { RequestCard, type RequestCardProps } from "./request-card.tsx";
@@ -28,54 +24,6 @@ import { Spinner } from "./spinner.tsx";
 import { statusTone } from "./status-badge.tsx";
 
 // Presentation shape for the chat view: describes only what the UI renders; callers map it from conversation logs (ADR-0012 data layer) or fixtures.
-
-/** Body text span: strings are plain text; `{ code }` is inline code (monospace, subtle background, `accent` text). */
-type ChatSpan = string | { code: string };
-
-type ChatEntry =
-  /** Separator at conversation switches (`/clear`, resume), e.g., "New conversation · 10:12". */
-  | { kind: "separator"; id: string; label: string; time?: string | undefined }
-  /** `time` (`HH:MM`) shows with Copy when the message is hovered or focused (decision 0102). */
-  | { kind: "user"; id: string; text: string; time?: string | undefined }
-  | { kind: "agent"; id: string; spans: readonly ChatSpan[] }
-  /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
-  /** `answer`: a finished turn's answer, which shows its time and Copy on hover; the steps of a turn do not (decision 0102). */
-  | { kind: "markdown"; id: string; text: string; time?: string | undefined; answer?: boolean }
-  /** A slash or `!` command the user ran, as typed, with the first line it printed (decision 0089). */
-  | {
-      kind: "command";
-      id: string;
-      command: string;
-      output?: string | undefined;
-      time?: string | undefined;
-    }
-  /**
-   * A quiet row for something the agent was told, such as a background task finishing (decision 0089). A background
-   * subagent's finish adds `detail` after the text and a two-line `preview` of its result.
-   */
-  | {
-      kind: "notice";
-      id: string;
-      text: string;
-      detail?: string | undefined;
-      preview?: string | undefined;
-      tone: "done" | "failed" | "stopped";
-      time?: string | undefined;
-    }
-  /** A subagent the agent started, with its nested tools and result (decision 0089). */
-  | { kind: "subagent"; id: string; agent: ChatSubagent }
-  /** A finished turn's work before its answer, folded into one line such as "Worked for 4m 12s" (decision 0102). */
-  | { kind: "work"; id: string; label: string; entries: readonly ChatEntry[] }
-  /** Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary. */
-  | { kind: "compaction"; id: string; text: string; time?: string | undefined }
-  | { kind: "tools"; id: string; tools: readonly ChatTool[] }
-  /** List of completed items reported by the agent (ticket id + title). */
-  | {
-      kind: "checklist";
-      id: string;
-      title: string;
-      items: readonly { id: string; label: string }[];
-    };
 
 /** What the thread shows in place of the message list (decision 0091); `open` is the conversation itself. */
 type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";

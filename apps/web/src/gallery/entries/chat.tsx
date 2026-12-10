@@ -1,4 +1,5 @@
-import { toChatEntries } from "../../features/conversations/chat-entries.ts";
+import { toChatEntries } from "@sigo/conversations/headless";
+
 import { HighlightedToolLines } from "../../features/conversations/chat-tool-lines.tsx";
 import { MarkdownContent } from "../../features/files/markdown-preview.tsx";
 import {

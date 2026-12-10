@@ -1,8 +1,7 @@
-import type { ConversationEntry } from "@sigo/conversations/contract";
-
-import type { ChatEntry, ChatTool } from "../../ui/index.ts";
+import type { ConversationEntry } from "../contract.ts";
 import { subagentGroup, subagentNotice } from "./chat-subagents.ts";
 import { clockTime, thinkingRow, toolRow, type ToolCall, type ToolResult } from "./chat-tools.ts";
+import type { ChatEntry, ChatTool } from "./chat-view-types.ts";
 
 type Notice = Extract<ConversationEntry, { kind: "notice" }>;
 

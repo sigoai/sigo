@@ -4,6 +4,7 @@ import type {
   ConversationSendFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
+import { toChatEntries } from "@sigo/conversations/headless";
 import { terminalImageTypeSchema } from "@sigo/terminals/contract";
 
 import {
@@ -17,7 +18,6 @@ import {
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyFileText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
-import { toChatEntries } from "./chat-entries.ts";
 import { HighlightedToolLines } from "./chat-tool-lines.tsx";
 import type { ChatRequestState } from "./use-chat-request.ts";
 // Type only: use-pane-chat imports this module's copy at runtime.
