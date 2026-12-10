@@ -4,6 +4,7 @@ import process from "node:process";
 import { test } from "vitest";
 
 import { main } from "./cli.mjs";
+import { createBuiltInProbes } from "./probes.mjs";
 
 function makeProbes(overrides = {}) {
   return {
@@ -202,6 +203,11 @@ const READY_DESIGN_STATUS = {
   render: {
     chromium: { available: true, detail: "/cache/chromium" },
     fonts: { available: true, detail: "16 bundled font file(s) in tooling/design/fonts" },
+    simulator: {
+      available: true,
+      detail: "iOS simulator iPhone 17 Pro (BBB) booted",
+      remedy: null,
+    },
   },
 };
 
@@ -606,6 +612,56 @@ test("designRender reports browser and bundled fonts with remedies for what is m
   assert.equal(garbage.designRender.available, false);
   assert.match(garbage.designRender.detail, /unexpected/i);
   assert.equal(garbage.canvasSync.available, false);
+});
+
+test("designRender reports iOS simulator readiness as a detail without making Web render unavailable", async () => {
+  const ready = await runStatusJson({ system: makeSystem() });
+  assert.match(ready.designRender.detail, /iOS simulator iPhone 17 Pro \(BBB\) booted/);
+
+  const noSimulator = await runStatusJson({
+    system: makeSystem({
+      run: designStatusRun({
+        ...READY_DESIGN_STATUS,
+        render: {
+          ...READY_DESIGN_STATUS.render,
+          simulator: {
+            available: false,
+            detail: "xcrun simctl unavailable: not found",
+            remedy: "Install Xcode with an iOS simulator runtime",
+          },
+        },
+      }),
+    }),
+  });
+  assert.equal(noSimulator.designRender.available, true);
+  assert.equal(noSimulator.designRender.remedy, null);
+  assert.match(
+    noSimulator.designRender.detail,
+    /iOS simulator capture unavailable: xcrun simctl unavailable: not found \(remedy: Install Xcode with an iOS simulator runtime\)/,
+  );
+});
+
+test("one probe's abort does not cancel the design status the other probe shares", async () => {
+  let calls = 0;
+  const probes = createBuiltInProbes(
+    makeSystem({
+      run: async (command, args, options = {}) => {
+        if (isDesignStatus(command, args)) {
+          calls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          if (options.signal?.aborted) throw new Error("design status aborted");
+        }
+        return defaultRun(command, args);
+      },
+    }),
+  );
+  const first = new AbortController();
+  const canvas = probes.canvasSync(first.signal);
+  first.abort();
+  const render = await probes.designRender(new AbortController().signal);
+  await canvas;
+  assert.equal(calls, 1);
+  assert.equal(render.available, true, render.detail);
 });
 
 test("canvasSync and designRender share one design CLI call", async () => {

@@ -12,6 +12,7 @@ import type {
   ImplementationCapture,
   ImplementationSource,
 } from "./conformance.ts";
+import { errorMessage } from "./errors.ts";
 import { RENDER_DPR } from "./render-shots.ts";
 
 /**
@@ -20,7 +21,8 @@ import { RENDER_DPR } from "./render-shots.ts";
  * installed on the simulator with Metro serving it (`pnpm --filter @sigo/mobile ios --device <UDID>`); without one, every
  * state is missing its screenshot rather than failing.
  *
- * Capture link protocol, shared with `apps/mobile/src/dev/gallery/capture-screen.tsx`: the app is relaunched with the link
+ * Capture link protocol, shared with `apps/mobile/src/dev/gallery/capture-screen.tsx`. Paired protocol definition:
+ * apps/mobile/src/dev/gallery/gallery-capture.ts (the app side); change both together. the app is relaunched with the link
  * in the {@link CAPTURE_SETTING} launch argument (a deep link would raise the iOS "Open in Sigo?" prompt). With `component`,
  * `state` (space-separated `axis=value` pairs), `scheme` and optional `width` (points), the app renders the Gallery state of that component that matches the board state, at the given
  * width, horizontally centred {@link CAPTURE_INSET} points below the top edge on the chroma background, or paints the whole screen in
@@ -75,14 +77,21 @@ const simctlListSchema = z.object({
   ),
 });
 
+export type SimulatorDevice = z.infer<typeof simctlListSchema>["devices"][string][number];
+
+/** Available iOS simulator devices with their state (`Booted`, `Shutdown`, ...); rejects when `xcrun simctl` is missing. */
+export async function listIosSimulators(): Promise<SimulatorDevice[]> {
+  const { stdout } = await run("xcrun", ["simctl", "list", "devices", "available", "--json"]);
+  const list = simctlListSchema.parse(JSON.parse(stdout));
+  return Object.entries(list.devices)
+    .filter(([runtime]) => runtime.includes("iOS"))
+    .flatMap(([, devices]) => devices);
+}
+
 /** `xcrun simctl`, as in the verify-mobile skill's iOS reference. */
 export const simctlDriver = (metroPort?: number): SimulatorDriver => ({
   devices: async () => {
-    const { stdout } = await run("xcrun", ["simctl", "list", "devices", "booted", "--json"]);
-    const list = simctlListSchema.parse(JSON.parse(stdout));
-    const booted = Object.entries(list.devices)
-      .filter(([runtime]) => runtime.includes("iOS"))
-      .flatMap(([, devices]) => devices.filter((device) => device.state === "Booted"));
+    const booted = (await listIosSimulators()).filter((device) => device.state === "Booted");
     return Promise.all(
       booted.map(async ({ udid, name }) => ({
         udid,
@@ -122,8 +131,6 @@ export const simctlDriver = (metroPort?: number): SimulatorDriver => ({
     }
   },
 });
-
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The simulator to capture on, or why there is none. */
 async function pickDevice(
@@ -175,7 +182,7 @@ type Screen =
 /** Reads one screenshot against the capture protocol and crops the state, resized to the board render's scale. */
 async function readScreen(png: Buffer): Promise<Screen> {
   const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  const is = (x: number, y: number, colour: readonly number[]) => {
+  const pixelIs = (x: number, y: number, colour: readonly number[]) => {
     const offset = (y * info.width + x) * info.channels;
     return colour.every(
       (channel, index) => Math.abs(data[offset + index]! - channel) <= COLOUR_TOLERANCE,
@@ -183,19 +190,19 @@ async function readScreen(png: Buffer): Promise<Screen> {
   };
   // Read along the centre column: simulator screenshots mask the rounded display corners.
   const centre = Math.floor(info.width / 2);
-  if (is(centre, 0, CAPTURE_NO_MATCH)) return { kind: "no-match" };
-  if (!is(centre, 0, CAPTURE_CHROMA)) return { kind: "other" };
+  if (pixelIs(centre, 0, CAPTURE_NO_MATCH)) return { kind: "no-match" };
+  if (!pixelIs(centre, 0, CAPTURE_CHROMA)) return { kind: "other" };
   let top = 0;
-  while (top < info.height && is(centre, top, CAPTURE_CHROMA)) top += 1;
+  while (top < info.height && pixelIs(centre, top, CAPTURE_CHROMA)) top += 1;
   if (top === info.height) return { kind: "other" };
   const scale = top / CAPTURE_INSET;
   if (scale < 1) return { kind: "other" };
   let height = 0;
-  while (top + height < info.height && !is(centre, top + height, CAPTURE_CHROMA)) height += 1;
+  while (top + height < info.height && !pixelIs(centre, top + height, CAPTURE_CHROMA)) height += 1;
   let left = centre;
-  while (left > 0 && !is(left - 1, top, CAPTURE_CHROMA)) left -= 1;
+  while (left > 0 && !pixelIs(left - 1, top, CAPTURE_CHROMA)) left -= 1;
   let right = centre;
-  while (right < info.width && !is(right, top, CAPTURE_CHROMA)) right += 1;
+  while (right < info.width && !pixelIs(right, top, CAPTURE_CHROMA)) right += 1;
   const width = right - left;
   const crop = sharp(png).extract({ left, top, width, height });
   const resized = crop.resize(

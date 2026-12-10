@@ -10,6 +10,8 @@ import { promisify } from "node:util";
 
 import { z } from "zod";
 
+import { designStatusSchema } from "../design/src/status.ts";
+
 const execFileAsync = promisify(execFile);
 
 export const CAPABILITY_NAMES = [
@@ -26,6 +28,8 @@ export const CAPABILITY_NAMES = [
 const DESIGN_CLI = fileURLToPath(new URL("../design/src/cli.ts", import.meta.url));
 const BROWSER_REMEDY = "pnpm exec playwright install chromium";
 const FONTS_REMEDY = "git checkout -- tooling/design/fonts";
+/** The shared `design status` run has its own deadline, so one probe's abort cannot cancel it for the other. */
+const DESIGN_STATUS_TIMEOUT_MS = 3000;
 
 const DEV_CORE_SESSION = "sigo-dev";
 const MULTICA_WORKSPACE_SLUG = "sigo";
@@ -50,22 +54,6 @@ export const FALLBACK_REMEDIES = {
   canvasSync: "pnpm design:sync",
   designRender: `${BROWSER_REMEDY} && ${FONTS_REMEDY}`,
 };
-
-const readinessSchema = z.object({ available: z.boolean(), detail: z.string() });
-
-const designStatusSchema = z.object({
-  canvas: z.discriminatedUnion("ok", [
-    z.object({
-      ok: z.literal(true),
-      version: z.string().nullable(),
-      changed: z.array(z.string()),
-      removed: z.array(z.string()),
-      canvasConfigured: z.boolean(),
-    }),
-    z.object({ ok: z.literal(false), error: z.string() }),
-  ]),
-  render: z.object({ chromium: readinessSchema, fonts: readinessSchema }),
-});
 
 const devCoreStatusSchema = z.object({
   pid: z.number().int().positive(),
@@ -409,12 +397,20 @@ async function probeCanvasSync(designStatus) {
   };
 }
 
+/** The iOS simulator only matters for mobile conformance, so it is a sub-detail that never makes designRender unavailable. */
+function simulatorNote(simulator) {
+  const remedy = simulator.remedy ? ` (remedy: ${simulator.remedy})` : "";
+  return simulator.available
+    ? `; ${simulator.detail}${remedy}`
+    : `; iOS simulator capture unavailable: ${simulator.detail}${remedy}`;
+}
+
 async function probeDesignRender(designStatus) {
-  const { chromium, fonts } = (await designStatus).render;
+  const { chromium, fonts, simulator } = (await designStatus).render;
   if (chromium.available && fonts.available) {
     return {
       available: true,
-      detail: `Chromium (${chromium.detail}) and ${fonts.detail}`,
+      detail: `Chromium (${chromium.detail}) and ${fonts.detail}${simulatorNote(simulator)}`,
       remedy: null,
     };
   }
@@ -425,21 +421,22 @@ async function probeDesignRender(designStatus) {
   ];
   return {
     available: false,
-    detail: missing.map((item) => item.detail).join("; "),
+    detail: `${missing.map((item) => item.detail).join("; ")}${simulatorNote(simulator)}`,
     remedy: remedies.join(" && "),
   };
 }
 
 export function createBuiltInProbes(system) {
-  // Both design probes read one `design status --json` run; started lazily by whichever probe runs first.
+  // Both design probes read one `design status --json` run, started lazily by whichever probe runs first. It runs under
+  // its own deadline rather than the first probe's signal, so aborting that probe leaves the other one its result.
   let designStatus;
-  const sharedDesignStatus = (signal) => {
-    designStatus ??= readDesignStatus(system, signal);
+  const sharedDesignStatus = () => {
+    designStatus ??= readDesignStatus(system, AbortSignal.timeout(DESIGN_STATUS_TIMEOUT_MS));
     return designStatus;
   };
   return {
-    canvasSync: (signal) => probeCanvasSync(sharedDesignStatus(signal)),
-    designRender: (signal) => probeDesignRender(sharedDesignStatus(signal)),
+    canvasSync: () => probeCanvasSync(sharedDesignStatus()),
+    designRender: () => probeDesignRender(sharedDesignStatus()),
     gui: (signal) => probeGui(system, signal),
     hc: (signal) => probeHc(system, signal),
     devCore: (signal) => probeDevCore(system, signal),

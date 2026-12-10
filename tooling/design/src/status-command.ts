@@ -3,6 +3,7 @@ import process from "node:process";
 
 import { chromium } from "@playwright/test";
 
+import { listIosSimulators } from "./simulator-source.ts";
 import { designStatus } from "./status.ts";
 
 export const STATUS_USAGE = "status [--json] [--root dir]";
@@ -29,6 +30,7 @@ export async function runStatusCommand(
   const status = await designStatus(root, {
     canvasConfigured: Boolean(process.env.SIGO_DESIGN_CANVAS_URL),
     resolveChromium: () => Promise.resolve(chromium.executablePath()),
+    listSimulators: listIosSimulators,
   });
   if (json) {
     console.log(JSON.stringify(status));
@@ -47,5 +49,9 @@ export async function runStatusCommand(
   );
   console.log(
     `Render fonts: ${render.fonts.available ? "ok" : "missing"} (${render.fonts.detail})`,
+  );
+  const { simulator } = render;
+  console.log(
+    `iOS simulator: ${simulator.available ? "ok" : "missing"} (${simulator.detail})${simulator.remedy === null ? "" : `; remedy: ${simulator.remedy}`}`,
   );
 }

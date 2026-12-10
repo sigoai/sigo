@@ -10,6 +10,7 @@ import type {
   ImplementationCapture,
   ImplementationSource,
 } from "./conformance.ts";
+import { errorMessage } from "./errors.ts";
 import { DETERMINISTIC_ARGS, RENDER_DPR } from "./render-shots.ts";
 import { FIXED_THEME } from "./shots.ts";
 
@@ -47,7 +48,7 @@ const CONTENT_TYPES: Record<string, string> = {
   ".ttf": "font/ttf",
 };
 
-function tokens(code: string): [string, string][] {
+function statePairs(code: string): [string, string][] {
   return code
     .split(/\s+/)
     .filter(Boolean)
@@ -72,7 +73,7 @@ export function matchGalleryState(
   for (const code of codes) {
     let score = 0;
     let contradicts = false;
-    for (const [axis, value] of tokens(code)) {
+    for (const [axis, value] of statePairs(code)) {
       const expected = state[axis];
       if (expected === undefined) continue;
       if (expected === value) score += 1;
@@ -124,7 +125,7 @@ function buildFailure(error: unknown): string {
         (text) =>
           /failed to resolve|^Error:/i.test(text) && !text.startsWith("Error: Build failed"),
       ) ??
-    (error instanceof Error ? error.message.split("\n")[0] : String(error)) ??
+    errorMessage(error).split("\n")[0] ??
     "unknown error";
   return /failed to resolve/i.test(detail)
     ? `${detail} (build the workspace packages first: pnpm turbo run build --filter=@sigo/web^...)`
@@ -220,14 +221,10 @@ export function gallerySource(
       const browser = await chromium.launch({ args: DETERMINISTIC_ARGS });
       try {
         const context = await serveDist(root, browser);
-        const results: ImplementationCapture[] = [];
         const pages = new Map<string, { page: Page; codes: string[] } | string>();
-        for (const request of requests) {
-          results.push(await captureOne(request));
-        }
-        return results;
 
-        async function open(id: string, theme: string) {
+        /** Opens one Gallery page per page id and theme (cached); a string is why it did not load. */
+        async function openGalleryPage(id: string, theme: string) {
           const key = `${id}/${theme}`;
           const known = pages.get(key);
           if (known !== undefined) return known;
@@ -248,23 +245,21 @@ export function gallerySource(
             opened = { page, codes };
           } catch (error) {
             await page.close();
-            const detail = (error instanceof Error ? error.message : String(error))
-              .replace(/\s+/g, " ")
-              .slice(0, 200);
+            const detail = errorMessage(error).replace(/\s+/g, " ").slice(0, 200);
             opened = `Gallery page ${id} did not load: ${detail}`;
           }
           pages.set(key, opened);
           return opened;
         }
 
-        async function captureOne(request: ConformanceRequest): Promise<ImplementationCapture> {
+        async function captureState(request: ConformanceRequest): Promise<ImplementationCapture> {
           if (request.fixture.kind !== "gallery")
             return missing(`The Gallery source cannot capture ${request.fixture.kind} fixtures`);
           const { id } = request.fixture;
           const theme = request.shot.theme === FIXED_THEME ? "dark" : request.shot.theme;
           if (theme !== "dark" && theme !== "light")
             return missing(`The Gallery has no ${theme} theme`);
-          const opened = await open(id, theme);
+          const opened = await openGalleryPage(id, theme);
           if (typeof opened === "string") return missing(opened);
           const code = matchGalleryState(opened.codes, request.shot.state);
           if (code === undefined)
@@ -281,6 +276,12 @@ export function gallerySource(
           });
           return { status: "captured", png };
         }
+
+        const results: ImplementationCapture[] = [];
+        for (const request of requests) {
+          results.push(await captureState(request));
+        }
+        return results;
       } finally {
         await browser.close();
       }
