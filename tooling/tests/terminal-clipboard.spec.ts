@@ -90,7 +90,13 @@ async function enterClipboardProbe(
   await output.press("Enter");
   const input = page.getByRole("textbox", { name: "Terminal input" });
   await expect(input).toBeFocused();
-  if (probe) await expect.poll(async () => (await probe()).grid).not.toEqual(initial);
+  if (probe) {
+    await expect.poll(async () => (await probe()).grid).not.toEqual(initial);
+    // Wait until the browser's local VT has rendered row 0 before measuring cells or drag-selecting.
+    await expect(
+      output.getByRole("list", { name: "Terminal output" }).getByRole("listitem").first(),
+    ).toContainText("KEYS[");
+  }
   return { output, input };
 }
 

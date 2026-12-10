@@ -88,7 +88,9 @@ for (const { name, rate, kind, text } of CASES) {
       await output.hover();
       await expect
         .poll(async () => {
-          await page.mouse.wheel(0, 2000);
+          // Scroll down by the same magnitude used to reach the top so trimmed-history floods
+          // (~7500 lines/s) cannot evict past a small wheel step and pin scrollTop back at 0.
+          await page.mouse.wheel(0, 200_000);
           return boundary.count();
         })
         .toBe(0);

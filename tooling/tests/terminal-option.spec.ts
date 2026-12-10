@@ -9,7 +9,14 @@ import { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey } from "./desktop-keyboard.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
-test.skip(process.platform !== "darwin" || !process.env.SIGO_TEST_HC, "需要 macOS 和真实隔离 core");
+// Keep platform gating in beforeEach rather than at file scope so Playwright's cross-OS sharding
+// sees the same active test count during Linux discovery and macOS e2e-real-core runs.
+test.beforeEach(() => {
+  test.skip(
+    process.platform !== "darwin" || !process.env.SIGO_TEST_HC,
+    "Requires macOS and an isolated real core.",
+  );
+});
 
 async function terminalInput(page: Page, name: string) {
   await page.getByRole("link", { name, exact: true }).click();
