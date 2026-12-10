@@ -21,7 +21,7 @@ The production build profile pins `EXPO_PUBLIC_SIGO_SERVICE_ORIGIN=https://api.s
 ### 1. Preflight
 
 - `git status --short` is empty: `eas.json` sets `requireCommit`, and EAS builds a clone of `HEAD`.
-- `apps/mobile/credentials/asc-api-key.p8` exists. If missing, copy it from `/Users/ziyi/repos/siglahq/sigla/apps/mobile/credentials/asc-api-key.p8` or ask the operator.
+- `apps/mobile/credentials/asc-api-key.p8` exists. If missing, place the `.p8` file for key `M9A3N4S9Z6` there (from App Store Connect or the team credential store) or ask the operator.
 - `eas --version` satisfies `cli.version` in `eas.json`; `fastlane` and `pod` are on `PATH`; a full Xcode is installed under `/Applications` (the script sets `DEVELOPER_DIR` when `xcode-select` points at Command Line Tools).
 - Marketing version: `expo.version` in `app.json`. The build number is managed remotely by EAS (`appVersionSource: remote` + `autoIncrement`), so only bump `expo.version` for a new user-facing release.
 
