@@ -19,7 +19,10 @@
 // Independent of transport and parse engine: effects go through ports so unit tests drive this directly.
 import { MountUplink } from "@sigo/terminals/client";
 import {
+  TERMINAL_IMAGE_CHUNK_BYTES,
+  TERMINAL_RECORDS_FILE_VERSION,
   TERMINAL_RECORDS_REPLY_VERSION,
+  type FileUploadStatus,
   TERMINAL_RECORDS_TRACE_VERSION,
   type ControlRecord,
   type InputReceipt,
@@ -32,6 +35,17 @@ import type { FromChannel, ToChannel } from "./channel-protocol.ts";
 
 /** Timeout waiting for take receipt after sending take: Companion normally replies after openActive (a few hundred ms). */
 export const TAKE_RECEIPT_TIMEOUT_MS = 5000;
+
+const UPLOAD_WINDOW_BYTES = TERMINAL_IMAGE_CHUNK_BYTES * 8;
+const UPLOAD_IDLE_TIMEOUT_MS = 40_000;
+
+type FileUpload = Extract<ToChannel, { t: "fileUpload" }>;
+interface PendingFile {
+  readonly request: FileUpload;
+  sent: number;
+  acknowledged: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
 
 type ImageMessage = Extract<ToChannel, { t: "image" }>;
 /**
@@ -73,6 +87,7 @@ export class ChannelMount {
   /** Pane is visible (foreground tab or workbench scene slot); in background tabs, local terminal leases are suspended and owner is none. */
   #visible: boolean;
   #owner: ControlRecord["owner"] = "none";
+  #file: PendingFile | undefined;
   /** Items queued while waiting for a take receipt. */
   readonly #queue: Sending[] = [];
   /** Rejected inputs waiting for the main thread to retake (retake posted, take not yet received); new inputs during this window also queue to preserve order. */
@@ -173,6 +188,7 @@ export class ChannelMount {
 
   /** Terminal is blank after engine rebuild: unmount and remount the same mountId so Companion restarts from a full screen. */
   restart() {
+    this.#cancelFile();
     this.#restarting = true;
     this.#retakeAfterRestart ||= this.#owner === "self";
     this.#ports.send({ kind: "unmount", mountId: this.id });
@@ -193,6 +209,7 @@ export class ChannelMount {
 
   setVisible(visible: boolean) {
     this.#visible = visible;
+    if (!visible) this.#cancelFile();
     this.#ports.send({ kind: "visibility", mountId: this.id, visible });
   }
 
@@ -235,6 +252,7 @@ export class ChannelMount {
       ...(record.owner === "other" && { holder: record.holder }),
       viewers: record.viewers,
     });
+    if (this.#file && !this.#holdsFileEpoch(this.#file.request.epoch)) this.#cancelFile();
   }
 
   /** Take control + RESIZE (without waiting for receipt): local display reflows immediately to target size. */
@@ -273,12 +291,14 @@ export class ChannelMount {
   }
 
   /** Guarded paste input (SIGO-431): receipted and never retried on stale_epoch/not_held so concurrent takeovers abort cleanly. */
-  guardedInput(guardedId: number, data: Uint8Array) {
-    if (data.byteLength === 0) {
+  guardedInput(guardedId: number, data: Uint8Array, heldEpoch?: number) {
+    if (data.byteLength === 0 || (heldEpoch !== undefined && !this.#holdsFileEpoch(heldEpoch))) {
       this.#ports.post({ t: "guardedInput", mountId: this.id, guardedId, result: "aborted" });
       return;
     }
-    this.#submit({ kind: "input", data, guardedId });
+    const item = { kind: "input", data, guardedId } as const;
+    if (heldEpoch !== undefined) this.#write(item);
+    else this.#submit(item);
   }
 
   /** First following output on this mount, a proxy for echo on a general terminal stream. */
@@ -306,7 +326,91 @@ export class ChannelMount {
     this.#submit({ kind: "image", image });
   }
 
+  uploadFile(request: FileUpload) {
+    this.#cancelFile();
+    if ((this.#ports.revision() ?? 0) < TERMINAL_RECORDS_FILE_VERSION)
+      return this.#fileStatus(request.pasteId, { result: "unsupported" });
+    if (!this.#holdsFileEpoch(request.epoch))
+      return this.#fileStatus(request.pasteId, { result: "rejected" });
+    const file: PendingFile = { request, sent: 0, acknowledged: 0 };
+    this.#file = file;
+    this.#refreshFileTimer(file);
+    this.#sendFileWindow(file);
+  }
+
+  fileUploaded(status: { pasteId: number } & FileUploadStatus) {
+    const file = this.#file;
+    if (!file || file.request.pasteId !== status.pasteId) return;
+    if (status.result === "progress") {
+      if (status.received <= file.acknowledged || status.received > file.sent) return;
+      file.acknowledged = status.received;
+      this.#refreshFileTimer(file);
+      if (file.sent < file.request.data.length) this.#sendFileWindow(file);
+    } else {
+      clearTimeout(file.timer);
+      this.#file = undefined;
+    }
+    this.#fileStatus(
+      status.pasteId,
+      status.result === "progress"
+        ? { result: status.result, received: status.received }
+        : status.result === "done"
+          ? { result: status.result, path: status.path }
+          : { result: status.result },
+    );
+  }
+
+  #holdsFileEpoch(epoch: number) {
+    return (
+      this.#owner === "self" &&
+      this.#visible &&
+      !this.#holding &&
+      !this.#restarting &&
+      this.#uplink.epoch === epoch
+    );
+  }
+
+  #sendFileWindow(file: PendingFile) {
+    const { pasteId, name, data, epoch } = file.request;
+    const total = data.length;
+    do {
+      const offset = file.sent;
+      const chunk = data.subarray(offset, offset + TERMINAL_IMAGE_CHUNK_BYTES);
+      this.#ports.send({
+        kind: "file_upload",
+        mountId: this.id,
+        pasteId,
+        epoch,
+        name,
+        total,
+        offset,
+        data: chunk,
+      });
+      file.sent += chunk.length;
+    } while (file.sent < total && file.sent < file.acknowledged + UPLOAD_WINDOW_BYTES);
+  }
+
+  #refreshFileTimer(file: PendingFile) {
+    clearTimeout(file.timer);
+    file.timer = setTimeout(() => this.#cancelFile("failed"), UPLOAD_IDLE_TIMEOUT_MS);
+  }
+
+  #fileStatus(pasteId: number, status: FileUploadStatus) {
+    this.#ports.post({ t: "fileUploaded", mountId: this.id, pasteId, status });
+  }
+
+  #cancelFile(result: "rejected" | "failed" = "rejected", notifyCompanion = true) {
+    const file = this.#file;
+    if (!file) return;
+    this.#file = undefined;
+    clearTimeout(file.timer);
+    const { pasteId } = file.request;
+    if (notifyCompanion) this.#ports.send({ kind: "paste_cancel", mountId: this.id, pasteId });
+    this.#fileStatus(pasteId, { result });
+  }
+
   cancelPaste(pasteId: number) {
+    if (this.#file?.request.pasteId === pasteId) return this.#cancelFile();
     const queued = this.#queue.findIndex(
       (item) => item.kind === "image" && item.image.pasteId === pasteId,
     );
@@ -406,6 +510,7 @@ export class ChannelMount {
    * report `unknown` and never replay.
    */
   end() {
+    this.#cancelFile("rejected", false);
     this.#reportUnknown(...sendings(this.#uplink.takeInflight()));
     this.discard();
   }

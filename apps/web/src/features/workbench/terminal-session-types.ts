@@ -3,6 +3,7 @@
 import type { TerminalView } from "@sigo/terminal-view";
 import type {
   ControlHolder,
+  FileUploadStatus,
   InboxEntry,
   TerminalGrid,
   TerminalReference,
@@ -35,6 +36,8 @@ export interface TerminalControlSnapshot {
 export interface GuardedPasteOptions {
   /** Control snapshot captured when the user initiated selection/drag/menu; aborts if another device took control since. */
   readonly expectedControl?: TerminalControlSnapshot | undefined;
+  /** File upload can commit only under the lease captured before any bytes were sent. */
+  readonly heldEpoch?: number;
 }
 
 export type GuardedPasteResult =
@@ -50,6 +53,16 @@ export type GuardedPasteResult =
 export interface TakeoverNotice {
   holder: ControlHolder | undefined;
   banner: boolean;
+}
+
+export type FileLandingResult = Exclude<FileUploadStatus, { result: "progress" }>;
+
+export interface TerminalFileUploadBinding {
+  readonly signal: AbortSignal;
+  getControlSnapshot(): TerminalControlSnapshot;
+  upload(file: File, onProgress: (received: number) => void): Promise<FileLandingResult>;
+  insert(text: string): Promise<GuardedPasteResult>;
+  dispose(): void;
 }
 
 export interface ViewerConnection {
@@ -81,6 +94,10 @@ export interface ViewerConnection {
     pasteImage(image: Blob, bracketed: boolean, signal: AbortSignal): Promise<"written" | "unsent">;
     /** Current control ownership snapshot for guarded paste conflict checks (SIGO-431). */
     controlSnapshot(): TerminalControlSnapshot;
+    bindFileUpload(
+      expected: TerminalControlSnapshot,
+      signal: AbortSignal,
+    ): TerminalFileUploadBinding | undefined;
     /**
      * Guarded single-line text paste over the terminal data channel (ADR-0028, Decision 0012, SIGO-431):
      * strips CR/LF so Enter is never pressed, implicitly takes control when Observing, and aborts without

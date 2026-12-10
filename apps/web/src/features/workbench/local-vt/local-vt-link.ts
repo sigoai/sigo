@@ -115,6 +115,7 @@ export async function observeLocalVt(
   const attentionListener = listenForAttention(ports, attention);
   ports.viewer.localVt = {
     pasteImage: input.pasteImage,
+    bindFileUpload: input.bindFileUpload,
     controlSnapshot: () => attention.controlSnapshot(),
     guardedPaste: input.guardedPaste,
     visibilityChanged(visible) {

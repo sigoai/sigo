@@ -132,6 +132,8 @@ export class WorkbenchTerminalSession implements RuntimeSession {
       getControlSnapshot: () => this.controlSnapshot(),
       captureAttachment: () => captureTerminalAttachment(this.connection),
       guardedPaste: (text, options) => this.guardedPaste(text, options),
+      bindFileUpload: (expected, signal) =>
+        this.connection.current?.localVt?.bindFileUpload(expected, signal),
       focus: () => this.#shell?.focus(),
     });
     this.#start();

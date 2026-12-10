@@ -268,3 +268,5 @@ export function readTerminalLink(search: string):
 }
 
 export * from "./image-paste-contract.ts";
+
+export * from "./file-upload-contract.ts";

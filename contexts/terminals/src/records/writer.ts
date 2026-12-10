@@ -1,11 +1,13 @@
-// Record encoding: serialize `TerminalRecord` into length-prefixed bytes (see format.ts for wire format).
 import type { ControlHolder } from "../control-holder.ts";
+// Record encoding: serialize `TerminalRecord` into length-prefixed bytes (see format.ts for wire format).
+import { MAX_TERMINAL_UPLOAD_PATH_BYTES } from "../file-upload-contract.ts";
 import { terminalImageTypes } from "../image-paste-contract.ts";
 import { terminalReferenceSchema } from "../reference.ts";
 import {
   checkBytes,
   checkCell,
   checkGrid,
+  checkFileUpload,
   checkId,
   codeOf,
   MAX_RECORD_VIEWERS,
@@ -19,6 +21,7 @@ import {
   CHANNEL_END_REASONS,
   CONTROL_OWNERS,
   INPUT_REJECTIONS,
+  FILE_UPLOAD_STATUSES,
   MAX_TERMINAL_INPUT_CHUNK_BYTES,
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
   MAX_TERMINAL_RECORD_BYTES,
@@ -52,9 +55,9 @@ class Writer {
     new DataView(part.buffer).setFloat64(0, value, true);
     this.#push(part);
   }
-  str(value: string) {
+  str(value: string, maxBytes = MAX_STRING_BYTES) {
     const encoded = new TextEncoder().encode(value);
-    if (encoded.length > MAX_STRING_BYTES) outOfRange("string");
+    if (encoded.length > maxBytes) outOfRange("string");
     this.u16(encoded.length);
     this.#push(encoded);
   }
@@ -177,6 +180,25 @@ function writeFields(writer: Writer, record: TerminalRecord) {
     case "output":
       checkBytes(record.data, MAX_TERMINAL_OUTPUT_CHUNK_BYTES, "output");
       writer.bytes(record.data);
+      return;
+    case "file_upload":
+      checkFileUpload(record);
+      writer.u32(record.pasteId);
+      writer.u32(record.epoch);
+      writer.u32(record.total);
+      writer.u32(record.offset);
+      writer.str(record.name);
+      writer.bytes(record.data);
+      return;
+    case "file_uploaded":
+      checkId(record.pasteId, "pasteId");
+      writer.u32(record.pasteId);
+      writer.u8(codeOf(FILE_UPLOAD_STATUSES, record.result, "file upload result") + 1);
+      if (record.result === "progress") {
+        checkId(record.received, "uploaded bytes");
+        writer.u32(record.received);
+      }
+      if (record.result === "done") writer.str(record.path, MAX_TERMINAL_UPLOAD_PATH_BYTES);
       return;
     case "image":
       checkImage(record);

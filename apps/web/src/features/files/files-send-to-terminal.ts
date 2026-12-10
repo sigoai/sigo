@@ -54,7 +54,7 @@ export function encodeGuardedPasteBytes(raw: string, bracketed: boolean): Uint8A
   return encoder.encode(payload);
 }
 
-function holderDisplayName(holder: ControlHolder | undefined): string | undefined {
+export function holderDisplayName(holder: ControlHolder | undefined): string | undefined {
   if (!holder) return undefined;
   if (holder.kind === "computer") return "This computer";
   return holder.name ?? undefined;
