@@ -5,8 +5,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { readBoardSource } from "./board-source.ts";
-import { readBoards, DESIGN_DIR } from "./boards.ts";
-import { CANVAS_SYNC_PATH, planCanvasSync, recordCanvasSync } from "./canvas-sync.ts";
+import { readBoards } from "./boards.ts";
+import { CANVAS_COMMANDS, CANVAS_USAGE, runCanvasCommand } from "./canvas-cli.ts";
 import { DESIGN_CHECKS, checkDesign } from "./check.ts";
 import { compareOutput, planFixtures } from "./fixture-plan.ts";
 import { generateDesign } from "./generate.ts";
@@ -286,51 +286,11 @@ if (command === "generate") {
     .flatMap((counts) => Object.values(counts))
     .reduce((sum, count) => sum + count, 0);
   console.log(`Tightened ${LITERAL_BASELINE_PATH}: ${total} legacy literal color(s) remain.`);
-} else if (command === "sync") {
-  // Lists board files whose content differs from the last canvas publish. Runs design:check first so nothing broken is published.
-  const problems = checkDesign(root).filter((problem) => problem.level === "error");
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`  [${problem.check}] ${problem.message}`);
-    fail("design:sync stopped: fix the errors above first (pnpm design:check).");
-  }
-  const plan = planCanvasSync(root);
-  const dir = join(root, DESIGN_DIR);
-  if (args.includes("--json")) {
-    // Machine-readable input for publish_files (mode patch). Removed files are listed separately.
-    console.log(
-      JSON.stringify({
-        version: plan.record.version,
-        files: plan.changed.map((name) => ({ as: `project/${name}`, path: join(dir, name) })),
-        remove: plan.removed.map((name) => `project/${name}`),
-      }),
-    );
-    process.exit(0);
-  }
-  console.log(`Canvas record version: ${plan.record.version ?? "(none yet)"}`);
-  if (plan.changed.length === 0 && plan.removed.length === 0) {
-    console.log("Canvas is up to date with the repo. Nothing to publish.");
-  } else {
-    console.log("Publish these files to the canvas artifact (as project/<name>, mode patch):");
-    for (const name of plan.changed) console.log(`  ${join(dir, name)}  →  project/${name}`);
-    if (plan.removed.length > 0) {
-      console.log("Remove these from the artifact (deleted in the repo):");
-      for (const name of plan.removed) console.log(`  project/${name}`);
-    }
-    console.log("After a successful publish, run: pnpm design:sync:record <artifact-version-id>");
-  }
-  console.log(
-    "Token stylesheets are not in this list; they follow the canvas-stylesheets.json flow (design:check reports them as pending).",
-  );
-} else if (command === "sync:record") {
-  const version = args[0];
-  if (!version) fail("Usage: sync:record <artifact-version-id>");
-  const record = recordCanvasSync(root, version);
-  console.log(
-    `Recorded ${Object.keys(record.files).length} file hash(es) for canvas version ${version} in ${CANVAS_SYNC_PATH}.`,
-  );
+} else if (command !== undefined && CANVAS_COMMANDS.includes(command)) {
+  runCanvasCommand(command, args, root, fail);
 } else {
   console.error(
-    "Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board…] [--state axis=value]… [--theme theme] [--out dir]|baseline|fixtures [board…] [--out dir] [--gallery-origin URL] [--dry-run]|sync|sync:record <version>",
+    `Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board…] [--state axis=value]… [--theme theme] [--out dir]|baseline|fixtures [board…] [--out dir] [--gallery-origin URL] [--dry-run]|${CANVAS_USAGE}`,
   );
   process.exit(2);
 }

@@ -33,6 +33,8 @@
     "design:baseline": "node tooling/design/src/cli.ts baseline",
     "design:sync": "node tooling/design/src/cli.ts sync",
     "design:sync:record": "node tooling/design/src/cli.ts sync:record",
+    "design:publish:prepare": "node tooling/design/src/cli.ts publish:prepare",
+    "design:publish:compare": "node tooling/design/src/cli.ts publish:compare",
     "test": "pnpm test:unit && pnpm test:e2e && pnpm test:gallery",
     "test:unit": "pnpm tokens:check && pnpm design:check && pnpm static:prepare && pnpm db:check && pnpm --filter @sigo/mobile bundle:check && pnpm test:unit:run",
     "test:unit:run": "node tooling/check/run-unit-tests.mjs",
