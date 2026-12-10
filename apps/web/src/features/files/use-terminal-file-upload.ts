@@ -12,9 +12,17 @@ import {
 
 export function useTerminalFileUpload() {
   const [state, setState] = useState<TerminalUploadState | null>(null);
-  const current = useRef<{ controller: AbortController; cancelable: boolean } | undefined>(
-    undefined,
-  );
+  const current = useRef<
+    | {
+        controller: AbortController;
+        phase: "starting" | "uploading" | "inserting" | "settled";
+      }
+    | undefined
+  >(undefined);
+
+  function canStart() {
+    return current.current?.phase !== "inserting";
+  }
   useEffect(
     () => () => {
       const operation = current.current;
@@ -31,9 +39,10 @@ export function useTerminalFileUpload() {
     computer: string,
     focus?: () => void,
   ) {
+    if (!canStart()) return;
     current.current?.controller.abort();
     const controller = new AbortController();
-    const operation = { controller, cancelable: false };
+    const operation: NonNullable<typeof current.current> = { controller, phase: "starting" };
     current.current = operation;
     const binding = expected && target?.bindFileUpload?.(expected, controller.signal);
     if (!binding) {
@@ -47,7 +56,8 @@ export function useTerminalFileUpload() {
     focus?.();
     void uploadFilesIntoTerminal(items, computer, binding, (next) => {
       if (current.current !== operation) return;
-      operation.cancelable = next.kind === "uploading";
+      operation.phase =
+        next.kind === "uploading" || next.kind === "inserting" ? next.kind : "settled";
       setState(next);
     }).finally(() => {
       binding.dispose();
@@ -58,9 +68,10 @@ export function useTerminalFileUpload() {
   return {
     state,
     start,
+    canStart,
     cancel: () => {
       const operation = current.current;
-      if (!operation?.cancelable) return;
+      if (operation?.phase !== "uploading") return;
       current.current = undefined;
       operation.controller.abort();
       setState(fileUploadFailure("Upload canceled. No paths were inserted."));

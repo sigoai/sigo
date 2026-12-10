@@ -7,6 +7,7 @@ import {
 import { z } from "zod";
 
 import { controlHolderSchema } from "./control-holder.ts";
+import { terminalUploadNameSchema } from "./file-upload-contract.ts";
 import { MAX_TERMINAL_IMAGE_BYTES } from "./image-paste-contract.ts";
 import { terminalProgramSchema } from "./programs.ts";
 import { referencePart, terminalReferenceSchema, type TerminalReference } from "./reference.ts";
@@ -38,11 +39,7 @@ export const terminalScreenshotStageSchema: z.ZodObject<{
   base64: z.ZodBase64;
 }> = z.object({
   target: terminalReferenceSchema.refine(({ address }) => !address.includes("/")),
-  name: z
-    .string()
-    .min(1)
-    .max(255)
-    .refine((name) => name !== "." && name !== ".." && !/[\\/\p{Cc}]/u.test(name)),
+  name: terminalUploadNameSchema,
   base64: z.base64().max(MAX_SCREENSHOT_BASE64_BYTES),
 });
 export const terminalScreenshotStageReplySchema: z.ZodObject<{ path: z.ZodString }> = z.object({

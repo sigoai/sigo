@@ -186,7 +186,7 @@ export function useTerminalClipboard(
             guardedPaste: (text, options) => local.guardedPaste(text, options),
           },
           paths,
-          { expectedControl },
+          { expectedControl, singleRecord: true },
         );
         if (!ownsFeedback()) return;
         if (result.status === "unknown")

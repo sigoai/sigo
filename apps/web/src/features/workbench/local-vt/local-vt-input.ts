@@ -31,6 +31,7 @@ import type {
   TerminalFileUploadBinding,
   ViewerConnection,
 } from "../terminal-session-types.ts";
+import { TAKE_RECEIPT_TIMEOUT_MS } from "./channel-mount.ts";
 import type { LocalChannel, LocalMount } from "./local-channel.ts";
 import type { LocalVtAttention } from "./local-vt-attention.ts";
 import type { ScreenModel } from "./screen-model.ts";
@@ -212,15 +213,27 @@ export class LocalVtInput {
     const { viewer, attention, mount, paused, element } = this.#ports;
     const target = mount();
     const pane = element.closest('[data-slot="pane-card"]') ?? element;
-    const valid = () =>
+    const { inputRevision, visibilityRevision } = viewer;
+    const visible = () =>
       target === mount() &&
+      pane.isConnected &&
       pane.contains(element) &&
       viewer.visible &&
+      viewer.inputRevision === inputRevision &&
+      viewer.visibilityRevision === visibilityRevision &&
       !paused() &&
-      attention.ownsInput() &&
-      attention.controlSnapshot().epoch === expected.epoch &&
       !element.closest("[inert], [hidden]");
-    if (!target || !valid() || expected.owner !== "self" || outer.aborted || viewer.signal.aborted)
+    const initial = attention.controlSnapshot();
+    if (
+      !target ||
+      !visible() ||
+      initial.owner === "other" ||
+      expected.owner !== initial.owner ||
+      expected.epoch !== initial.epoch ||
+      (initial.owner === "self" && !attention.ownsInput()) ||
+      outer.aborted ||
+      viewer.signal.aborted
+    )
       return undefined;
 
     viewer.cancelClipboard?.();
@@ -252,29 +265,66 @@ export class LocalVtInput {
       },
       { signal },
     );
+    let epoch = initial.owner === "self" && attention.ownsInput() ? initial.epoch : undefined;
+    const valid = () =>
+      !signal.aborted &&
+      visible() &&
+      epoch !== undefined &&
+      attention.ownsInput() &&
+      attention.controlSnapshot().epoch === epoch;
+    let takeId: number | undefined;
+    let settleControl: (() => void) | undefined;
+    attention.watchControl((event) => {
+      const current = attention.controlSnapshot();
+      if (epoch !== undefined) {
+        if (!valid()) cancel();
+      } else if (!event || current.owner === "other" || !visible()) {
+        cancel();
+      } else if (takeId === undefined) {
+        if (current.owner !== initial.owner || current.epoch !== initial.epoch) cancel();
+      } else if (event.takeId === takeId) {
+        if (event.take !== "taken" || !attention.ownsInput()) {
+          cancel();
+          return;
+        }
+        epoch = current.epoch;
+        settleControl?.();
+      }
+    }, signal);
+    const holdControl = async () => {
+      if (epoch !== undefined || signal.aborted || !visible()) return;
+      takeId = attention.takeForInput();
+      if (takeId === undefined) return;
+      await new Promise<void>((resolve) => {
+        const timeout = window.setTimeout(cancel, TAKE_RECEIPT_TIMEOUT_MS);
+        const finish = () => {
+          window.clearTimeout(timeout);
+          signal.removeEventListener("abort", finish);
+          settleControl = undefined;
+          resolve();
+        };
+        settleControl = finish;
+        signal.addEventListener("abort", finish, { once: true });
+      });
+    };
     return {
       signal,
       getControlSnapshot: () => attention.controlSnapshot(),
       upload: async (file, onProgress) => {
         try {
+          await holdControl();
           const data = new Uint8Array(await file.arrayBuffer());
-          if (signal.aborted || !valid()) return { result: "rejected" };
-          return await this.#uploadFile(
-            target,
-            file.name,
-            expected.epoch,
-            data,
-            onProgress,
-            signal,
-          );
+          if (!valid() || epoch === undefined) return { result: "rejected" };
+          return await this.#uploadFile(target, file.name, epoch, data, onProgress, signal);
         } catch {
           return { result: signal.aborted ? "rejected" : "failed" };
         }
       },
       insert: async (text) => {
-        if (signal.aborted || !valid()) return { status: "aborted", reason: "taken_over" };
+        await holdControl();
+        if (!valid() || epoch === undefined) return { status: "aborted", reason: "taken_over" };
         detach();
-        return this.guardedPaste(text, { expectedControl: expected, heldEpoch: expected.epoch });
+        return this.guardedPaste(text, { expectedControl: initial, heldEpoch: epoch });
       },
       dispose: cancel,
     };
@@ -340,17 +390,21 @@ export class LocalVtInput {
       };
     }
     const bytes = encodeGuardedPasteBytes(text, model.getMode(2004));
+    if (bytes.byteLength === 0) return { status: "aborted", reason: "unavailable" };
     if (
-      bytes.byteLength === 0 ||
-      (heldEpoch !== undefined && bytes.byteLength > MAX_TERMINAL_INPUT_CHUNK_BYTES)
+      (heldEpoch !== undefined || options?.singleRecord) &&
+      bytes.byteLength > MAX_TERMINAL_INPUT_CHUNK_BYTES
     ) {
-      return { status: "aborted", reason: "unavailable" };
+      return { status: "aborted", reason: "too_large" };
     }
     this.#ports.viewer.cancelClipboard?.();
     if (heldEpoch === undefined) this.#ports.attention.takeForInput();
     const guardedId = target.guardedInput(bytes, heldEpoch);
     const outcome = await new Promise<"accepted" | "aborted" | "unknown">((resolve) => {
-      this.#guarded.set(guardedId, { resolve, unknownIfDisconnected: heldEpoch !== undefined });
+      this.#guarded.set(guardedId, {
+        resolve,
+        unknownIfDisconnected: heldEpoch !== undefined || options?.singleRecord === true,
+      });
     });
     if (outcome === "accepted") return { status: "sent" };
     if (outcome === "unknown") return { status: "unknown" };
@@ -374,7 +428,7 @@ export class LocalVtInput {
     this.#pastes.delete(pasteId);
   }
 
-  /** Mount ended: treat any pending pastes and guarded inputs as aborted/unsent. */
+  /** Mount ended: unresolved file-path receipts may already have reached the terminal. */
   settlePastes(): void {
     for (const settle of this.#pastes.values()) settle("rejected");
     this.#pastes.clear();

@@ -22,7 +22,7 @@ body{margin:0}
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"step":{"editor":"enum","options":["menu","drop","localDrop","observingDrop","uploading","done","batch","failed","unknown"],"default":"menu"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Decision 0106: insert local paths on this computer, or upload regular files across computers and paste the landed paths together.
+    // Decision 0111: insert local paths on this computer, or upload regular files across computers and paste the landed paths together.
     // Entry points: pane menu "Insert file…" ⌘⇧O, same-named command in the command palette, drag a file into the pane. Reuses image-paste target binding, authorization, cancel and receipt (ADR-0027)
     // Feedback shows in the strip at the top of the pane; the terminal stays usable during upload, and the user's later input takes priority
     const step = this.props.step ?? 'menu';

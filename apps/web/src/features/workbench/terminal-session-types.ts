@@ -39,13 +39,15 @@ export interface GuardedPasteOptions {
   readonly expectedControl?: TerminalControlSnapshot | undefined;
   /** File upload can commit only under the lease captured before any bytes were sent. */
   readonly heldEpoch?: number;
+  /** File paths must be submitted as one indivisible input record. */
+  readonly singleRecord?: boolean;
 }
 
 export type GuardedPasteResult =
   | { readonly status: "sent" }
   | {
       readonly status: "aborted";
-      readonly reason: "taken_over" | "unavailable";
+      readonly reason: "taken_over" | "unavailable" | "too_large";
       readonly holder?: ControlHolder | undefined;
     }
   | { readonly status: "unknown" };
@@ -95,6 +97,7 @@ export interface ViewerConnection {
     pasteImage(image: Blob, bracketed: boolean, signal: AbortSignal): Promise<"written" | "unsent">;
     /** Current control ownership snapshot for guarded paste conflict checks (SIGO-431). */
     controlSnapshot(): TerminalControlSnapshot;
+    captureMount(): () => boolean;
     bindFileUpload(
       expected: TerminalControlSnapshot,
       signal: AbortSignal,

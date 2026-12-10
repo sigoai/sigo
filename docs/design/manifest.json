@@ -3391,11 +3391,11 @@
       },
       "fixture": "e2e:tooling/tests/terminal-file-drop.spec.ts#drops a Desktop file into the local terminal as an absolute path without Enter",
       "status": "implemented",
-      "deviations": [
+      "legacyDeviations": [
         {
           "ticket": "SIGO-600",
           "what": "The overlay reuses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "why": "Decision 0106 uses the existing Files rail overlay for native file drops."
+          "reason": "Decision 0111 uses the existing Files rail overlay for native file drops."
         }
       ]
     },
@@ -3410,11 +3410,11 @@
       },
       "fixture": "e2e:tooling/tests/terminal-file-drop.spec.ts#blocks Desktop file drops while Observing and after a takeover during the drag",
       "status": "implemented",
-      "deviations": [
+      "legacyDeviations": [
         {
           "ticket": "SIGO-600",
           "what": "The overlay reuses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "why": "Decision 0106 uses the existing Files rail overlay for native file drops."
+          "reason": "Decision 0111 uses the existing Files rail overlay for native file drops."
         }
       ]
     },
@@ -3438,11 +3438,11 @@
       },
       "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#uploads a Web file to a Remote machine and inserts the landed path without Enter",
       "status": "implemented",
-      "deviations": [
+      "legacyDeviations": [
         {
           "ticket": "SIGO-602",
           "what": "The overlay uses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "why": "Decision 0106 uses the Files rail overlay for OS file drops."
+          "reason": "Decision 0111 uses the Files rail overlay for OS file drops."
         }
       ]
     },
@@ -3457,11 +3457,11 @@
       },
       "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#rejects unsupported items and inserts the landed paths together in drop order",
       "status": "implemented",
-      "deviations": [
+      "legacyDeviations": [
         {
           "ticket": "SIGO-602",
-          "what": "The action buttons use shared Button capsules. A full progress bar stays visible until terminal insertion is acknowledged.",
-          "why": "The shared controls preserve keyboard interaction, and upload completion precedes terminal confirmation."
+          "what": "The action buttons use shared Button capsules. Progress is indeterminate and cancelable while the target finishes saving; the full bar appears during path insertion.",
+          "reason": "The shared controls preserve keyboard interaction. The target must confirm that the file is saved before paths can be inserted."
         }
       ]
     },
@@ -3476,11 +3476,11 @@
       },
       "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#uploads a Web file to a Remote machine and inserts the landed path without Enter",
       "status": "implemented",
-      "deviations": [
+      "legacyDeviations": [
         {
           "ticket": "SIGO-602",
           "what": "The overlay uses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "why": "Decision 0106 uses the Files rail overlay for OS file drops."
+          "reason": "Decision 0111 uses the Files rail overlay for OS file drops."
         }
       ]
     },
@@ -3495,11 +3495,11 @@
       },
       "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#rejects unsupported items and inserts the landed paths together in drop order",
       "status": "implemented",
-      "deviations": [
+      "legacyDeviations": [
         {
           "ticket": "SIGO-602",
-          "what": "The action buttons use shared Button capsules. A full progress bar stays visible until terminal insertion is acknowledged.",
-          "why": "The shared controls preserve keyboard interaction, and upload completion precedes terminal confirmation."
+          "what": "The action buttons use shared Button capsules. Progress is indeterminate and cancelable while the target finishes saving; the full bar appears during path insertion.",
+          "reason": "The shared controls preserve keyboard interaction. The target must confirm that the file is saved before paths can be inserted."
         }
       ]
     },
@@ -3514,11 +3514,11 @@
       },
       "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#refuses an upload after control changes during the drag",
       "status": "implemented",
-      "deviations": [
+      "legacyDeviations": [
         {
           "ticket": "SIGO-602",
           "what": "The overlay uses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "why": "Decision 0106 uses the Files rail overlay for OS file drops."
+          "reason": "Decision 0111 uses the Files rail overlay for OS file drops."
         }
       ]
     },

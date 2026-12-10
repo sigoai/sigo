@@ -6,7 +6,7 @@ import type {
   TerminalFileUploadBinding,
 } from "../workbench/terminal-session-types.ts";
 import { holderDisplayName } from "./files-send-to-terminal.ts";
-import { formatLocalFileDrop } from "./local-file-drop.ts";
+import { containsFilePathControlCharacter, formatLocalFileDrop } from "./local-file-drop.ts";
 
 type ClipboardUploadFile = {
   kind: "clipboard-file";
@@ -37,6 +37,7 @@ export type TerminalUploadState =
       title: string;
       computer: string;
       received: number;
+      finishing: boolean;
       total: number;
       detail: string;
     }
@@ -97,6 +98,17 @@ export async function uploadFilesIntoTerminal(
   binding: TerminalFileUploadBinding,
   update: (state: TerminalUploadState) => void,
 ): Promise<void> {
+  if (
+    items.some((item) =>
+      containsFilePathControlCharacter(item.kind === "file" ? item.file.name : item.name),
+    )
+  ) {
+    return update({
+      kind: "failed",
+      title: "File drop unavailable",
+      detail: "A filename contains a control character.",
+    });
+  }
   const { files, failures } = prepareUpload(items);
   const details = () => failures.join(" ");
   let total = files.reduce((sum, file) => sum + file.size, 0);
@@ -111,11 +123,14 @@ export async function uploadFilesIntoTerminal(
     let fileReceived = 0;
     const progress = (chunkReceived = 0) => {
       fileReceived = chunkReceived;
+      const transferred = received + chunkReceived;
+      const finishing = transferred === total;
       update({
         kind: "uploading",
-        title: `Sending ${uploads}`,
+        title: finishing ? "Finishing upload" : `Sending ${uploads}`,
         computer,
-        received: received + chunkReceived,
+        finishing,
+        received: transferred,
         total,
         detail: details(),
       });
@@ -140,6 +155,13 @@ export async function uploadFilesIntoTerminal(
     }
     if (landing.result === "done") {
       fileReceived = file.size;
+      if (containsFilePathControlCharacter(landing.path)) {
+        return update({
+          kind: "failed",
+          title: "File drop unavailable",
+          detail: "An uploaded path contains a control character. No paths were inserted.",
+        });
+      }
       if (formatLocalFileDrop([landing.path])) paths.push(landing.path);
       else failures.push(`${file.name} was uploaded, but its path cannot be inserted.`);
     } else failures.push(`${file.name} could not be uploaded to ${computer}.`);
@@ -157,11 +179,18 @@ export async function uploadFilesIntoTerminal(
       detail: "Check the terminal command line before trying again.",
     });
   }
-  if (result.status === "aborted")
+  if (result.status === "aborted") {
+    if (result.reason === "too_large")
+      return update(
+        fileUploadFailure(
+          "The uploaded paths are too large to insert together. No paths were inserted.",
+        ),
+      );
     return update(
       uploadControlFailure(binding.getControlSnapshot()) ??
         fileUploadFailure("Terminal control or connection changed. No paths were inserted."),
     );
+  }
   update({
     kind: "done",
     title: paths.length === 1 ? "Path inserted" : `${paths.length} paths inserted`,

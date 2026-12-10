@@ -24,7 +24,7 @@ export type SendToTerminalOutcome =
   | { readonly status: "sent"; readonly text: string }
   | {
       readonly status: "aborted";
-      readonly reason: "taken_over" | "unavailable" | "empty";
+      readonly reason: "taken_over" | "unavailable" | "empty" | "too_large";
       readonly holderName?: string | undefined;
     }
   | { readonly status: "unknown" };

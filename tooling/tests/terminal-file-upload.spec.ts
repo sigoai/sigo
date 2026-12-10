@@ -22,7 +22,7 @@ import {
   machineProbeName,
   withClipboardMachine,
 } from "./clipboard-machine-fixture.ts";
-import { cleanUp, evidenceDir, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { cleanUp, evidenceDir, layoutRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey } from "./desktop-keyboard.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
@@ -134,6 +134,109 @@ test("uploads a Web file to a Remote machine and inserts the landed path without
       await local.dispose();
     }
   });
+});
+
+test("a Web drop focuses an unowned split pane and inserts only into its PTY", async ({ page }) => {
+  test.skip(!hc, "Requires an isolated real core and two PTY probes");
+  const root = mkdtempSync("/tmp/sigo-split-file-");
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let local: LocalEnvironment | undefined;
+  try {
+    const started = await startCore(join(root, "core files"), "source-probe", undefined, {
+      extraTerminals: ["destination-probe"],
+    });
+    core = started;
+    const [destination] = started.extraAddresses;
+    if (!destination || !started.probeExtra) throw new Error("Split probe did not start.");
+    const targetProbe = started.probeExtra;
+    const reply = await layoutRpc(started.socketPath, "doc.set", {
+      version: 0,
+      value: {
+        spaces: [
+          {
+            id: "probe-space",
+            name: "Upload workspace",
+            folder: "",
+            tabs: [
+              {
+                id: "probe-tab",
+                name: "Upload tab",
+                root: {
+                  id: "split",
+                  type: "row",
+                  children: [
+                    { id: "probe-pane", type: "block", content: { terminal: "t7" } },
+                    { id: "destination-pane", type: "block", content: { terminal: destination } },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(reply.result).toEqual({ version: 1 });
+    // A background browser has visible panes but acquires no automatic attention lease.
+    await page.addInitScript(() =>
+      Object.defineProperty(document, "hasFocus", { value: () => false }),
+    );
+    local = await startLocalEnvironment({ root, coreSocket: started.socketPath });
+    await local.signIn(page);
+    await page.goto(local.href);
+    await page.getByRole("button", { name: "Upload workspace", exact: true }).click();
+    const source = page.locator('[data-layout-pane="probe-pane"]');
+    const target = page.locator('[data-layout-pane="destination-pane"]');
+    await source.getByRole("region", { name: "Terminal screen" }).press("Enter");
+    const sourceInput = source.getByRole("textbox", { name: "Terminal input" });
+    await expect(sourceInput).toBeFocused();
+    const before = await started.probe();
+    await sourceInput.press("x");
+    const sourceKeys = before.keys + "78";
+    await expect.poll(started.probe).toMatchObject({ keys: sourceKeys });
+    await expect(source.locator('[data-slot="pane-card"]')).toHaveAttribute("data-focused", "true");
+    await expect(target.locator('[data-slot="pane-card"]')).toHaveAttribute(
+      "data-focused",
+      "false",
+    );
+    const screen = target.getByRole("region", { name: "Terminal screen" });
+    const files = [{ name: "split.log", text: "destination" }];
+    await dispatchFiles(screen, "hover", files);
+    await expect(page.getByRole("region", { name: "Release to send file" })).toContainText(
+      /Upload to .+ and insert path/u,
+    );
+    await dispatchFiles(screen, "drop", files);
+    await expect(target.locator('[data-slot="pane-card"]')).toHaveAttribute("data-focused", "true");
+    await expect(target.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+    await expect(uploadStrip(page)).toContainText("Path inserted");
+    const path = join(
+      root,
+      "core files",
+      "herdr-core",
+      "core files",
+      "files",
+      destination,
+      "split.log",
+    );
+    const bytes = Buffer.from(`'${path}' `).toString("hex");
+    await expect.poll(() => targetProbe(0)).toMatchObject({ keys: bytes });
+    const sourceAfter = await started.probe();
+    expect(sourceAfter).toMatchObject({ keys: sourceKeys });
+    expect(readFileSync(path, "utf8")).toBe("destination");
+    writeFileSync(
+      join(evidenceDir("SIGO-599"), "unowned-split-drop.json"),
+      JSON.stringify(
+        { sourceKeys, sourceAfter, destination: await targetProbe(0), path, bytes },
+        null,
+        2,
+      ),
+    );
+  } finally {
+    await cleanUp(
+      () => local?.dispose(),
+      () => core?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
 });
 
 test("rejects unsupported items and inserts the landed paths together in drop order", async ({
@@ -261,7 +364,8 @@ test("cancels a pending Remote machine upload without delivering PTY input", asy
       await dispatchFiles(screen, "drop", [{ name: "will-cancel.log", size: 100_000 }]);
       await expect.poll(proxy.release).toBeTruthy();
       const strip = uploadStrip(page);
-      await expect(strip.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+      await expect(strip).toContainText("Finishing upload");
+      await expect(strip.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow", /.+/u);
       await page.screenshot({ path: join(evidenceDir("SIGO-602"), "uploading.dark.png") });
       expect(
         await strip.evaluate(async (element) => {

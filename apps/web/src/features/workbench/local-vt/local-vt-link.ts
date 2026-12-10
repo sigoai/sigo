@@ -117,6 +117,10 @@ export async function observeLocalVt(
     pasteImage: input.pasteImage,
     bindFileUpload: input.bindFileUpload,
     controlSnapshot: () => attention.controlSnapshot(),
+    captureMount() {
+      const mount = stream.mount;
+      return () => mount !== undefined && mount === stream.mount;
+    },
     guardedPaste: input.guardedPaste,
     visibilityChanged(visible) {
       if (!visible) attention.hidden();

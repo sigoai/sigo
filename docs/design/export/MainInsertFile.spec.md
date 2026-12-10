@@ -3,7 +3,7 @@
 # Desktop · Workbench · Insert file (MainInsertFile)
 
 - Source: [MainInsertFile.dc.html](../MainInsertFile.dc.html)
-- Source hash: `sha256:5f05063a4c38144d`
+- Source hash: `sha256:998c6f227ba9c1de`
 - Page title: Sigo Workbench · Insert file
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -23,14 +23,14 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | step=menu | desktop | not-started | 0 |
-| step=localDrop | desktop | implemented | 1 |
-| step=observingDrop | desktop | implemented | 1 |
+| step=localDrop | desktop | implemented | 0 |
+| step=observingDrop | desktop | implemented | 0 |
 | step=menu | web | not-started | 0 |
-| step=drop | desktop | implemented | 1 |
-| step=uploading / done / batch / failed / unknown | desktop | implemented | 1 |
-| step=drop | web | implemented | 1 |
-| step=uploading / done / batch / failed / unknown | web | implemented | 1 |
-| step=observingDrop | web | implemented | 1 |
+| step=drop | desktop | implemented | 0 |
+| step=uploading / done / batch / failed / unknown | desktop | implemented | 0 |
+| step=drop | web | implemented | 0 |
+| step=uploading / done / batch / failed / unknown | web | implemented | 0 |
+| step=observingDrop | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render MainInsertFile` into `docs/design/export/MainInsertFile/`, 2×, not committed):
 

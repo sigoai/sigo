@@ -27,9 +27,11 @@ export function TerminalFileUploadFeedback({
   const inProgress = state.kind === "uploading" || state.kind === "inserting";
   const progress =
     state.kind === "uploading"
-      ? state.total > 0
-        ? Math.round((state.received * 100) / state.total)
-        : 0
+      ? state.finishing
+        ? undefined
+        : state.total > 0
+          ? Math.floor((state.received * 100) / state.total)
+          : 0
       : 100;
   const canChoose = state.kind === "failed" || (state.kind === "done" && state.partial);
   return (
@@ -66,7 +68,11 @@ export function TerminalFileUploadFeedback({
             aria-valuenow={progress}
             className="h-0.75 overflow-hidden rounded-capsule bg-fill-strong"
           >
-            <div className="h-full rounded-capsule bg-accent" style={{ width: `${progress}%` }} />
+            {progress === undefined ? (
+              <div className="h-full w-1/3 animate-pulse rounded-capsule bg-accent motion-reduce:animate-none" />
+            ) : (
+              <div className="h-full rounded-capsule bg-accent" style={{ width: `${progress}%` }} />
+            )}
           </div>
         )}
         {state.detail && (

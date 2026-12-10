@@ -35,9 +35,11 @@ export function captureTerminalAttachment(connection: { current: ViewerConnectio
   const viewer = connection.current;
   if (!viewer) return () => false;
   const { terminal, visibilityRevision, inputRevision } = viewer;
+  const mounted = viewer.localVt?.captureMount();
   return () =>
     connection.current === viewer &&
     !!terminal &&
+    !!mounted?.() &&
     viewer.terminal === terminal &&
     viewer.visible &&
     !viewer.signal.aborted &&

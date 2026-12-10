@@ -39,7 +39,15 @@ async function withDropProbe(
         environments: async () => undefined,
         onCompanionChange: () => () => {},
         onAccountChange: () => () => {},
-        getPathForFile: (file: File) => file.name,
+        getPathForFile: (file: File) => (file.name === "synthetic.log" ? "" : file.name),
+        files: {
+          stageScreenshot(file: File) {
+            if (file.name !== "/temporary/held-screenshot.png") return undefined;
+            return new Promise<string>((resolve) => {
+              Reflect.set(window, "releaseScreenshotDrop", () => resolve("/landed/Screenshot.png"));
+            });
+          },
+        },
         ...(paths && { clipboard: { read: async () => ({ kind: "files", paths }) } }),
       });
     }, clipboardPaths);
@@ -176,6 +184,62 @@ test("rejects the whole Desktop drop when any path contains a control character"
   });
 });
 
+test("rejects a Desktop path batch whose UTF-8 exceeds one record with brackets", async ({
+  page,
+}) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core and PTY probe");
+  await withDropProbe(
+    page,
+    async (pane, probe) => {
+      // The quoted payload fits in 64 KiB alone, but the terminal's DEC 2004 envelope pushes it over.
+      const path = `/example/${"终".repeat(21_840)}`;
+      const bytes = Buffer.byteLength(`'${path}' `);
+      expect(bytes).toBeLessThan(64 * 1024);
+      expect(bytes + Buffer.byteLength("\x1b[200~\x1b[201~")).toBeGreaterThan(64 * 1024);
+      await dispatchDrop(terminalScreen(pane), "drop", [path]);
+      await expect(page.getByText("File drop unavailable", { exact: true })).toBeVisible();
+      await pane.getByRole("textbox", { name: "Terminal input" }).press("x");
+      await expect.poll(probe).toMatchObject({ keys: "78" });
+    },
+    "bracketed-paste",
+  );
+});
+
+test("does not insert a staged Desktop screenshot after focus leaves the drop pane and returns", async ({
+  page,
+}) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core and PTY probe");
+  await withDropProbe(page, async (pane, probe) => {
+    const input = pane.getByRole("textbox", { name: "Terminal input" });
+    const tab = page.getByRole("tab", { name: "探针标签" });
+    await tab.focus();
+    await dispatchDrop(terminalScreen(pane), "drop", ["/temporary/held-screenshot.png"]);
+    await expect
+      .poll(() => page.evaluate(() => typeof Reflect.get(window, "releaseScreenshotDrop")))
+      .toBe("function");
+    await expect(input).toBeFocused();
+    await tab.focus();
+    await expect(tab).toBeFocused();
+    await input.focus();
+    await page.evaluate(async () => {
+      Reflect.get(window, "releaseScreenshotDrop")();
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    await input.press("x");
+    await expect.poll(probe).toMatchObject({ keys: "78" });
+  });
+});
+
+test("uploads a readable Desktop file that has no native path", async ({ page }) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core and PTY probe");
+  await withDropProbe(page, async (pane, probe) => {
+    await dispatchDrop(terminalScreen(pane), "drop", ["synthetic.log"]);
+    await expect(pane.getByText("Path inserted", { exact: true })).toBeVisible();
+    const { keys } = await probe();
+    expect(Buffer.from(keys, "hex").toString()).toMatch(/\/files\/t7\/synthetic\.log'? $/u);
+  });
+});
+
 test("blocks Desktop file drops while Observing and after a takeover during the drag", async ({
   page,
   browser,
@@ -217,11 +281,13 @@ test("stages a dropped macOS temporary screenshot in the terminal's core files @
   test.setTimeout(45_000);
   const root = realpathSync(mkdtempSync("/tmp/sigo-shot-"));
   const source = join(root, "TemporaryItems", "NSIRD_sigo_test", "Screenshot.png");
+  const invalid = join(dirname(source), "Invalid.png");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
   try {
     mkdirSync(dirname(source), { recursive: true });
     writeFileSync(source, samplePng);
+    writeFileSync(invalid, "This is not a PNG.");
     core = await startCore(join(root, "core"), "screenshot-drop-probe", undefined, {
       mode: "bracketed-paste",
     });
@@ -235,27 +301,33 @@ test("stages a dropped macOS temporary screenshot in the terminal's core files @
     await expect(terminal.getByRole("listitem").first()).toContainText("KEYS[");
     const box = await terminal.boundingBox();
     if (!box) throw new Error("Terminal has no viewport.");
-    await app.evaluate(
-      async ({ BrowserWindow }, params) => {
-        const window = BrowserWindow.getAllWindows()[0];
-        if (!window) throw new Error("No Desktop window.");
-        const protocol = window.webContents.debugger;
-        if (!protocol.isAttached()) protocol.attach();
-        try {
-          for (const type of ["dragEnter", "dragOver", "drop"]) {
-            await protocol.sendCommand("Input.dispatchDragEvent", { type, ...params });
+    const desktop = app;
+    const dropNative = (path: string) =>
+      desktop.evaluate(
+        async ({ BrowserWindow }, params) => {
+          const window = BrowserWindow.getAllWindows()[0];
+          if (!window) throw new Error("No Desktop window.");
+          const protocol = window.webContents.debugger;
+          if (!protocol.isAttached()) protocol.attach();
+          try {
+            for (const type of ["dragEnter", "dragOver", "drop"]) {
+              await protocol.sendCommand("Input.dispatchDragEvent", { type, ...params });
+            }
+          } finally {
+            protocol.detach();
           }
-        } finally {
-          protocol.detach();
-        }
-      },
-      {
-        x: box.x + box.width / 2,
-        y: box.y + box.height / 2,
-        data: { files: [source], items: [], dragOperationsMask: 1 },
-      },
-    );
+        },
+        {
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+          data: { files: [path], items: [], dragOperationsMask: 1 },
+        },
+      );
     const paste = async () => Buffer.from((await core?.probe())?.keys ?? "", "hex").toString();
+    await dropNative(invalid);
+    await expect(page.getByText("File drop unavailable", { exact: true })).toBeVisible();
+    expect(await paste()).toBe("");
+    await dropNative(source);
     const opening = "\x1b[200~";
     const closing = " \x1b[201~";
     await expect.poll(async () => (await paste()).endsWith(closing)).toBe(true);

@@ -1,3 +1,5 @@
+import { extname } from "node:path";
+
 import { OWNER_ACCESS_PATHS } from "@sigo/access/contract";
 import {
   ACCOUNT_LINK_PATH,
@@ -22,11 +24,13 @@ import {
   handoffFocusSchema,
   handoffPresenceSchema,
   terminalScreenshotStageSchema,
+  type TerminalImageType,
 } from "@sigo/terminals/contract";
 
 import type { ApiRoute, OwnerContext, OwnerHandler } from "./api-context.ts";
 import { readJson, reject, send } from "./http-io.ts";
 import { handleOwnerAccess } from "./owner-access.ts";
+import { validTerminalImage } from "./terminal-image-format.ts";
 
 // Local owner-only endpoints (ADR-0014): Account linking and environment identity, local runtime state (core selection,
 // connection log, Companion status), handoff reporting, and `/api/access/*` device management and "Add phone".
@@ -68,6 +72,14 @@ const selectCore: OwnerHandler = async ({ request, response, options }) => {
   }
 };
 
+const screenshotTypes = new Map<string, TerminalImageType>([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".gif", "image/gif"],
+  [".webp", "image/webp"],
+]);
+
 /** Desktop reads the temporary image; Companion resolves the selected local core and owns its file transfer. */
 const stageTerminalScreenshot: OwnerHandler = async ({ request, response, options }) => {
   const parsed = terminalScreenshotStageSchema.safeParse(
@@ -78,7 +90,8 @@ const stageTerminalScreenshot: OwnerHandler = async ({ request, response, option
 
   const { target, name, base64 } = parsed.data;
   const bytes = Buffer.from(base64, "base64");
-  if (!bytes.length || bytes.length > MAX_TERMINAL_IMAGE_BYTES)
+  const type = screenshotTypes.get(extname(name).toLowerCase());
+  if (!type || bytes.length > MAX_TERMINAL_IMAGE_BYTES || !validTerminalImage(bytes, type))
     return reject(response, 400, "invalid_request");
   const pending = new AbortController();
   const abort = () => pending.abort();
