@@ -269,6 +269,7 @@ export type {
   ChatSpan,
   ChatThreadProps,
 } from "./chat-thread.tsx";
+export type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool } from "./chat-subagent-group.tsx";
 export { ChatToolLines, ChatToolRow } from "./chat-tool-row.tsx";
 export { ChatToolGroup } from "./chat-tool-group.tsx";
 export type {

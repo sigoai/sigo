@@ -31,6 +31,8 @@ export function toolRow(
       return { ...row, ...editRow(call, result, status) };
     case "search":
       return { ...row, ...searchRow(call, result, status) };
+    // Subagents get their own group (chat-subagents.ts); one nested deeper still reads as a tool.
+    case "agent":
     case "other":
       return { ...row, ...otherRow(call, result, status) };
   }
@@ -342,4 +344,11 @@ function dotted(...parts: readonly string[]): string {
 
 function plural(count: number, word: string, many = `${word}s`): string {
   return `${count} ${count === 1 ? word : many}`;
+}
+
+/** `HH:MM` in local time for a transcript timestamp; undefined when absent or unparseable. */
+export function clockTime(at: string | undefined): string | undefined {
+  const date = at ? new Date(at) : undefined;
+  if (!date || Number.isNaN(date.getTime())) return undefined;
+  return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
 }

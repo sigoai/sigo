@@ -6,6 +6,16 @@ import { z } from "zod";
 
 const idSchema: z.ZodString = z.string().min(1).max(256);
 const atSchema: z.ZodOptional<z.ZodString> = z.string().max(64).optional();
+/** Characters of a background subagent's result its finish notice keeps; the notice previews two lines of it. */
+export const NOTICE_RESULT_MAX_CHARS: number = 2000;
+/** On a subagent's own tool calls and results: the `toolUseId` of the call that started it (decision 0089). */
+const parentSchema: z.ZodOptional<z.ZodString> = idSchema.optional();
+const countSchema: z.ZodOptional<z.ZodNumber> = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(1_000_000_000)
+  .optional();
 
 /**
  * Output tokens the agent reported for the model message this entry came from. One message can span several entries
@@ -54,14 +64,18 @@ const thinkingEntrySchema: z.ZodObject<{
   usage: usageSchema,
 });
 
-/** What a tool does, for its icon and body (decision 0088); tools Sigo does not know are `other`. */
+/**
+ * What a tool does, for its icon and body (decision 0088); `agent` starts a subagent (decision 0089); tools Sigo does
+ * not know are `other`.
+ */
 export const conversationToolKindSchema: z.ZodEnum<{
   command: "command";
   file: "file";
   edit: "edit";
   search: "search";
+  agent: "agent";
   other: "other";
-}> = z.enum(["command", "file", "edit", "search", "other"]);
+}> = z.enum(["command", "file", "edit", "search", "agent", "other"]);
 export type ConversationToolKind = z.infer<typeof conversationToolKindSchema>;
 
 const toolCallEntrySchema: z.ZodObject<{
@@ -74,6 +88,8 @@ const toolCallEntrySchema: z.ZodObject<{
   scope: z.ZodOptional<z.ZodString>;
   file: z.ZodOptional<z.ZodString>;
   input: z.ZodOptional<z.ZodArray<z.ZodObject<{ key: z.ZodString; value: z.ZodString }>>>;
+  agentType: z.ZodOptional<z.ZodString>;
+  parent: typeof parentSchema;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
 }> = z.object({
@@ -94,6 +110,9 @@ const toolCallEntrySchema: z.ZodObject<{
     .array(z.object({ key: z.string().max(256), value: z.string().max(4096) }))
     .max(16)
     .optional(),
+  /** The kind of subagent an `agent` tool starts, such as `Explore`; `text` is its task. */
+  agentType: z.string().max(256).optional(),
+  parent: parentSchema,
   at: atSchema,
   usage: usageSchema,
 });
@@ -122,6 +141,10 @@ const toolResultEntrySchema: z.ZodObject<{
   hunks: z.ZodOptional<z.ZodArray<typeof toolHunkSchema>>;
   added: z.ZodOptional<z.ZodNumber>;
   removed: z.ZodOptional<z.ZodNumber>;
+  background: z.ZodOptional<z.ZodBoolean>;
+  toolCount: typeof countSchema;
+  durationMs: typeof countSchema;
+  parent: typeof parentSchema;
   at: z.ZodOptional<z.ZodString>;
 }> = z.object({
   id: idSchema,
@@ -140,6 +163,12 @@ const toolResultEntrySchema: z.ZodObject<{
   hunks: z.array(toolHunkSchema).optional(),
   added: z.number().int().min(0).optional(),
   removed: z.number().int().min(0).optional(),
+  /** Subagents: started in the background, so it is still running; its finish arrives later as a notice. */
+  background: z.boolean().optional(),
+  /** Subagents: tools it used and how long it ran, once it finished. */
+  toolCount: countSchema,
+  durationMs: countSchema,
+  parent: parentSchema,
   at: atSchema,
 });
 
@@ -162,7 +191,8 @@ const commandOutputEntrySchema: z.ZodObject<{
 /**
  * Something the agent was told rather than the user wrote, drawn as a quiet row: a background task it started has
  * finished (decision 0089). `text` is the agent's one-line summary; `tone` is how the task ended. `midTurn`: it arrived
- * while the agent was working, so it belongs to that turn instead of starting one.
+ * while the agent was working, so it belongs to that turn instead of starting one. A background task's finish also
+ * names the call that started it (`toolUseId`); a subagent's carries its result, tool count and time.
  */
 const noticeEntrySchema: z.ZodObject<{
   id: z.ZodString;
@@ -170,6 +200,10 @@ const noticeEntrySchema: z.ZodObject<{
   text: z.ZodString;
   tone: z.ZodEnum<{ done: "done"; failed: "failed"; stopped: "stopped" }>;
   midTurn: z.ZodOptional<z.ZodBoolean>;
+  toolUseId: z.ZodOptional<z.ZodString>;
+  result: z.ZodOptional<z.ZodString>;
+  toolCount: typeof countSchema;
+  durationMs: typeof countSchema;
   at: z.ZodOptional<z.ZodString>;
 }> = z.object({
   id: idSchema,
@@ -177,6 +211,11 @@ const noticeEntrySchema: z.ZodObject<{
   text: z.string(),
   tone: z.enum(["done", "failed", "stopped"]),
   midTurn: z.boolean().optional(),
+  toolUseId: idSchema.optional(),
+  /** Start of what the subagent reported, for a two-line preview. */
+  result: z.string().max(NOTICE_RESULT_MAX_CHARS).optional(),
+  toolCount: countSchema,
+  durationMs: countSchema,
   at: atSchema,
 });
 

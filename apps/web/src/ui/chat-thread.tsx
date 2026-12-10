@@ -12,6 +12,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { ChatComposer, type ChatComposerOptions } from "./chat-composer.tsx";
+import { ChatSubagentGroup, chatNoticeAnchor, type ChatSubagent } from "./chat-subagent-group.tsx";
 import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
 import { ChatToolGroup } from "./chat-tool-group.tsx";
 import {
@@ -48,14 +49,21 @@ type ChatEntry =
       output?: string | undefined;
       time?: string | undefined;
     }
-  /** A quiet row for something the agent was told, such as a background task finishing (decision 0089). */
+  /**
+   * A quiet row for something the agent was told, such as a background task finishing (decision 0089). A background
+   * subagent's finish adds `detail` after the text and a two-line `preview` of its result.
+   */
   | {
       kind: "notice";
       id: string;
       text: string;
+      detail?: string | undefined;
+      preview?: string | undefined;
       tone: "done" | "failed" | "stopped";
       time?: string | undefined;
     }
+  /** A subagent the agent started, with its nested tools and result (decision 0089). */
+  | { kind: "subagent"; id: string; agent: ChatSubagent }
   /** A finished turn's work before its answer, folded into one line such as "Worked for 4m 12s" (decision 0102). */
   | { kind: "work"; id: string; label: string; entries: readonly ChatEntry[] }
   /** Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary. */
@@ -397,6 +405,8 @@ function ChatEntryView({
       return <CompactionBoundary entry={entry} renderMarkdown={renderMarkdown} />;
     case "notice":
       return <NoticeRow entry={entry} />;
+    case "subagent":
+      return <ChatSubagentGroup agent={entry.agent} />;
     case "command":
       return <CommandRow entry={entry} />;
     case "tools":
@@ -494,7 +504,7 @@ function CommandRow({ entry }: { entry: Extract<ChatEntry, { kind: "command" }> 
 /** ChatBlocks notice row (decision 0089): what happened, how it ended on the icon, and when. */
 function NoticeRow({ entry }: { entry: Extract<ChatEntry, { kind: "notice" }> }) {
   const Icon = { done: CircleCheck, failed: TriangleAlert, stopped: CircleStop }[entry.tone];
-  return (
+  const row = (
     <div role="note" className={NOTE_ROW_CLASS}>
       <Icon
         aria-hidden="true"
@@ -506,11 +516,24 @@ function NoticeRow({ entry }: { entry: Extract<ChatEntry, { kind: "notice" }> })
         )}
       />
       {/* A stopped task or an interruption stays quiet; a finish or failure reads in fg (board ChatBlocks). */}
-      <span className={cn("min-w-0 flex-1", entry.tone !== "stopped" && "text-fg")}>
-        {entry.text}
+      <span className="min-w-0 flex-1">
+        <span className={cn(entry.tone !== "stopped" && "text-fg")}>{entry.text}</span>
+        {entry.detail && ` · ${entry.detail}`}
       </span>
       {entry.time && <span className="flex-none">{entry.time}</span>}
     </div>
+  );
+  if (!entry.preview) return row;
+  // A subagent's finish holds its result, so its group can point down to it (board ChatBlocks `background`).
+  return (
+    <section
+      id={chatNoticeAnchor(entry.id)}
+      aria-label={entry.text}
+      className="flex flex-col gap-0.5"
+    >
+      {row}
+      <p className="m-0 mr-2 ml-7.25 line-clamp-2 text-label text-fg-muted">{entry.preview}</p>
+    </section>
   );
 }
 

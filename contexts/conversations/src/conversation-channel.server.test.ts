@@ -175,6 +175,92 @@ describe("conversation channel", () => {
     h.session.close();
   });
 
+  describe("subagents", () => {
+    const agentCall = (uuid: string, toolUseId: string) =>
+      JSON.stringify({
+        type: "assistant",
+        uuid,
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: toolUseId,
+              name: "Agent",
+              input: { description: "Map records", subagent_type: "Explore", prompt: "brief" },
+            },
+          ],
+        },
+      }) + "\n";
+    const nestedCall = (uuid: string, command: string) =>
+      JSON.stringify({
+        type: "assistant",
+        uuid,
+        isSidechain: true,
+        message: {
+          role: "assistant",
+          content: [{ type: "tool_use", id: `${uuid}-t`, name: "Bash", input: { command } }],
+        },
+      }) + "\n";
+    const subagents = () => join(home, "projects", "-work", SESSION, "subagents");
+    const writeSubagent = async (id: string, toolUseId: string, lines: string) => {
+      await mkdir(subagents(), { recursive: true });
+      await writeFile(join(subagents(), `agent-${id}.jsonl`), lines);
+      await writeFile(
+        join(subagents(), `agent-${id}.meta.json`),
+        JSON.stringify({ agentType: "Explore", toolUseId, spawnDepth: 1, finished: false }),
+      );
+    };
+    const nested = (uuid: string, command: string, parent: string) => ({
+      id: uuid,
+      kind: "tool_call",
+      toolUseId: `${uuid}-t`,
+      tool: "command",
+      name: "Bash",
+      text: command,
+      parent,
+    });
+
+    it("opens with each subagent's tools after the call that started it, not counted as entries", async () => {
+      await writeFile(transcript, user("u1", "one") + user("u2", "two") + agentCall("a1", "p1"));
+      await writeSubagent("x1", "p1", nestedCall("s1", "rg -n x") + nestedCall("s2", "ls"));
+      const h = harness(claude);
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      expect(h.sent[0]).toMatchObject({
+        op: "opened",
+        entries: [
+          { id: "u2", kind: "user" },
+          { id: "a1", kind: "tool_call", tool: "agent", agentType: "Explore", text: "Map records" },
+          nested("s1", "rg -n x", "p1"),
+          nested("s2", "ls", "p1"),
+        ],
+        more: true,
+      });
+      // What the subagent does next streams in, still nested.
+      await appendFile(join(subagents(), "agent-x1.jsonl"), nestedCall("s3", "pwd"));
+      await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+      expect(h.sent[1]).toEqual({ id: 1, op: "entries", entries: [nested("s3", "pwd", "p1")] });
+      h.session.close();
+    });
+
+    it("follows a subagent started while Chat is open, once Claude writes its file", async () => {
+      await writeFile(transcript, user("u1", "one"));
+      const h = harness(claude);
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      await appendFile(transcript, agentCall("a1", "p2"));
+      await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+      await writeSubagent("x2", "p2", nestedCall("s1", "rg -n y"));
+      await vi.waitFor(() => expect(h.sent).toHaveLength(3));
+      expect(h.sent[2]).toEqual({ id: 1, op: "entries", entries: [nested("s1", "rg -n y", "p2")] });
+      await appendFile(join(subagents(), "agent-x2.jsonl"), nestedCall("s2", "ls"));
+      await vi.waitFor(() => expect(h.sent).toHaveLength(4));
+      expect(h.sent[3]).toEqual({ id: 1, op: "entries", entries: [nested("s2", "ls", "p2")] });
+      h.session.close();
+    });
+  });
+
   it("answers unavailable with a reason instead of guessing", async () => {
     await writeFile(join(home, "sessions", "100.json"), "{not json");
     await writeFile(transcript, user("u1", "one"));

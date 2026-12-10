@@ -26,6 +26,9 @@ const TOOL_KINDS: Readonly<Record<string, ConversationToolKind>> = {
   Grep: "search",
   Glob: "search",
   WebSearch: "search",
+  Agent: "agent",
+  // What Claude Code called Agent before 2.1.
+  Task: "agent",
 };
 
 /** The input key that holds what each known tool acts on. */
@@ -40,6 +43,8 @@ const SUBJECT_KEYS: Readonly<Record<string, string>> = {
   Grep: "pattern",
   Glob: "pattern",
   WebSearch: "query",
+  Agent: "description",
+  Task: "description",
 };
 
 export function toolCallEntry(
@@ -55,6 +60,7 @@ export function toolCallEntry(
   const path = (value: string) =>
     cwd && value.startsWith(`${cwd}/`) ? value.slice(cwd.length + 1) : value;
   const relative = tool === "file" || tool === "edit" || block.name === "Glob";
+  const agentType = tool === "agent" ? block.input.subagent_type : undefined;
   return {
     id,
     kind: "tool_call",
@@ -71,6 +77,7 @@ export function toolCallEntry(
       subject.startsWith("/") &&
       subject.length <= 4096 && { file: subject }),
     ...(tool === "other" && { input: inputLines(block.input) }),
+    ...(typeof agentType === "string" && { agentType: agentType.slice(0, 256) }),
     ...(at && { at }),
   };
 }
@@ -110,6 +117,14 @@ const editResultSchema = z.looseObject({
   content: z.string().optional(),
 });
 const interruptedResultSchema = z.looseObject({ interrupted: z.literal(true) });
+/** An Agent call's result: the subagent finished (`completed`), or went to the background and finishes later. */
+const agentResultSchema = z.looseObject({
+  agentId: z.string(),
+  status: z.string(),
+  content: z.array(z.looseObject({ type: z.string(), text: z.string().optional() })).optional(),
+  totalToolUseCount: z.number().int().nonnegative().optional(),
+  totalDurationMs: z.number().int().nonnegative().optional(),
+});
 
 // Claude writes these in place of a result when the user stops or declines a tool call.
 const INTERRUPTED_PREFIXES = [
@@ -142,6 +157,24 @@ export function toolResultEntry(
   const edit = editResultSchema.safeParse(toolUseResult);
   if (edit.success && !block.isError) {
     return { ...base, text: "", lineCount: 0, ...editChange(edit.data), ...stamp };
+  }
+  const agent = agentResultSchema.safeParse(toolUseResult);
+  if (agent.success && !block.isError && agent.data.status === "async_launched") {
+    return { ...base, text: "", lineCount: 0, background: true, ...stamp };
+  }
+  if (agent.success && !block.isError && agent.data.status === "completed") {
+    // The structured result holds the report as the subagent wrote it; the block text may be wrapped for the agent.
+    const { content, totalToolUseCount, totalDurationMs } = agent.data;
+    const report = (content ?? []).flatMap((part) =>
+      part.type === "text" && part.text ? [part.text] : [],
+    );
+    return {
+      ...base,
+      ...cut(report.length > 0 ? report.join("\n\n") : block.content),
+      ...(totalToolUseCount !== undefined && { toolCount: totalToolUseCount }),
+      ...(totalDurationMs !== undefined && { durationMs: totalDurationMs }),
+      ...stamp,
+    };
   }
   // Failed commands start with the exit code; validation errors come wrapped in a tag.
   const exit = /^Exit code (\d+)\n?/.exec(block.content);

@@ -59,7 +59,8 @@ describe("Claude transcript adapter", () => {
     expect(tools.filter((tool) => tool === "command")).toHaveLength(20); // Bash
     expect(tools.filter((tool) => tool === "file")).toHaveLength(3); // Read
     expect(tools.filter((tool) => tool === "edit")).toHaveLength(2); // Write
-    expect(tools.filter((tool) => tool === "other")).toHaveLength(3); // Skill, Agent
+    expect(tools.filter((tool) => tool === "agent")).toHaveLength(1); // Agent
+    expect(tools.filter((tool) => tool === "other")).toHaveLength(2); // Skill
     const calls = new Set(entries.flatMap((e) => (e.kind === "tool_call" ? [e.toolUseId] : [])));
     const results = entries.flatMap((e) => (e.kind === "tool_result" ? [e.toolUseId] : []));
     expect(results.filter((id) => !calls.has(id))).toEqual([]);
@@ -416,5 +417,142 @@ describe("parseClaudeLine tool results", () => {
     expect(entry).toMatchObject({ lineCount: 250 });
     expect(entry.text.split("\n")).toHaveLength(200);
     expect(entry.text.endsWith("line 200")).toBe(true);
+  });
+});
+
+describe("parseClaudeLine subagents", () => {
+  // Shapes taken from Claude Code 2.1.340 transcripts (decision 0089).
+  it("reads an Agent call as an agent tool with its type and task", () => {
+    const input = {
+      description: "Check ChatThread",
+      subagent_type: "Explore",
+      prompt: "Long brief",
+    };
+    expect(only(call("Agent", input))).toEqual({
+      id: "a1",
+      kind: "tool_call",
+      toolUseId: "t1",
+      tool: "agent",
+      name: "Agent",
+      agentType: "Explore",
+      text: "Check ChatThread",
+      at: "2026-12-09T03:00:00.000Z",
+    });
+    // Older Claude Code calls the tool Task.
+    expect(only(call("Task", { description: "Map records" }))).toMatchObject({
+      tool: "agent",
+      text: "Map records",
+    });
+  });
+
+  it("keeps a finished subagent's report, tool count and time, and marks one sent to the background", () => {
+    const completed = {
+      status: "completed",
+      agentId: "a9",
+      agentType: "Explore",
+      content: [{ type: "text", text: "Board and code match." }],
+      totalDurationMs: 72_000,
+      totalToolUseCount: 6,
+    };
+    const wrapped = [
+      { type: "text", text: "[Subagent hand-back] The text below is the final report" },
+    ];
+    expect(only(result(wrapped, { toolUseResult: completed }))).toEqual({
+      id: "u1",
+      kind: "tool_result",
+      toolUseId: "t1",
+      status: "done",
+      text: "Board and code match.",
+      lineCount: 1,
+      toolCount: 6,
+      durationMs: 72_000,
+    });
+    const launched = { isAsync: true, status: "async_launched", agentId: "a9", description: "x" };
+    const text = [{ type: "text", text: "Async agent launched successfully." }];
+    expect(only(result(text, { toolUseResult: launched }))).toEqual({
+      id: "u1",
+      kind: "tool_result",
+      toolUseId: "t1",
+      status: "done",
+      text: "",
+      lineCount: 0,
+      background: true,
+    });
+  });
+
+  it("reads a background subagent's finish with the call it answers, its result and usage", () => {
+    const content = [
+      "<task-notification>",
+      "<task-id>a9</task-id>",
+      "<tool-use-id>t1</tool-use-id>",
+      "<status>completed</status>",
+      '<summary>Agent "Check ChatThread" finished</summary>',
+      "<result>Board and code match.</result>",
+      "<usage><subagent_tokens>123314</subagent_tokens><tool_uses>9</tool_uses><duration_ms>96833</duration_ms></usage>",
+      "</task-notification>",
+    ].join("\n");
+    const line = JSON.stringify({ type: "user", uuid: "n1", message: { role: "user", content } });
+    expect(only(line)).toEqual({
+      id: "n1",
+      kind: "notice",
+      text: 'Agent "Check ChatThread" finished',
+      tone: "done",
+      toolUseId: "t1",
+      result: "Board and code match.",
+      toolCount: 9,
+      durationMs: 96_833,
+    });
+  });
+
+  it("reads a subagent's own records as compact tool entries tagged with the call that started it", () => {
+    const sidechain = (line: string) =>
+      line
+        .replace('"type":', '"isSidechain":true,"type":')
+        .replace("}}]", '}}],"usage":{"output_tokens":5}');
+    const text = JSON.stringify({
+      type: "assistant",
+      uuid: "s0",
+      isSidechain: true,
+      message: { role: "assistant", content: [{ type: "text", text: "Looking." }] },
+    });
+    expect(parseClaudeLine(text, { parent: "p1" })).toEqual({ kind: "ignored" });
+    expect(
+      parseClaudeLine(sidechain(call("Bash", { command: "rg -n x" })), { parent: "p1" }),
+    ).toEqual({
+      kind: "entries",
+      entries: [
+        {
+          id: "a1",
+          kind: "tool_call",
+          toolUseId: "t1",
+          tool: "command",
+          name: "Bash",
+          text: "rg -n x",
+          parent: "p1",
+          at: "2026-12-09T03:00:00.000Z",
+        },
+      ],
+    });
+    // A nested row shows one line, so a subagent's result keeps only the line its summary needs.
+    const output = "a.ts:1:x\nb.ts:2:x\n9 matches";
+    expect(parseClaudeLine(sidechain(result(output)), { parent: "p1" })).toEqual({
+      kind: "entries",
+      entries: [
+        {
+          id: "u1",
+          kind: "tool_result",
+          toolUseId: "t1",
+          status: "done",
+          text: "9 matches",
+          lineCount: 3,
+          parent: "p1",
+        },
+      ],
+    });
+    expect(
+      parseClaudeLine(sidechain(result("Exit code 2\nboom\nmore", {}, true)), { parent: "p1" }),
+    ).toMatchObject({
+      entries: [{ status: "failed", text: "boom", exitCode: 2 }],
+    });
   });
 });

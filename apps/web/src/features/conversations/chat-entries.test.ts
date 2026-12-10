@@ -258,3 +258,188 @@ describe("toChatEntries", () => {
     ]);
   });
 });
+
+describe("toChatEntries subagents", () => {
+  const at = (minute: number, second = 0) =>
+    new Date(2026, 11, 10, 12, minute, second).toISOString();
+  const agent = {
+    id: "c1",
+    kind: "tool_call" as const,
+    toolUseId: "p1",
+    tool: "agent" as const,
+    name: "Agent",
+    agentType: "Review",
+    text: "Check ChatThread against its board",
+    at: at(40),
+  };
+  const nested = [
+    {
+      id: "n1",
+      kind: "tool_call" as const,
+      toolUseId: "t1",
+      tool: "file" as const,
+      name: "Read",
+      text: "apps/web/src/ui/chat-thread.tsx",
+      parent: "p1",
+      at: at(40, 5),
+    },
+    {
+      id: "r1",
+      kind: "tool_result" as const,
+      toolUseId: "t1",
+      status: "done" as const,
+      text: "",
+      lineCount: 40,
+      totalLines: 212,
+      parent: "p1",
+      at: at(40, 6),
+    },
+    {
+      id: "n2",
+      kind: "tool_call" as const,
+      toolUseId: "t2",
+      tool: "command" as const,
+      name: "Bash",
+      text: "rg -n requestMode apps/web",
+      parent: "p1",
+      at: at(40, 20),
+    },
+  ];
+
+  test("nests a subagent's tools under its call, with its latest action while it runs", () => {
+    const chat = toChatEntries(
+      [{ id: "u1", kind: "user", text: "Audit it" }, agent, ...nested],
+      true,
+    );
+    expect(chat).toEqual([
+      { kind: "user", id: "u1", text: "Audit it" },
+      {
+        kind: "subagent",
+        id: "c1",
+        agent: {
+          type: "Review",
+          task: "Check ChatThread against its board",
+          meta: "2 tools · 20 s",
+          status: "running",
+          activity: { verb: "Bash", subject: "rg -n requestMode apps/web" },
+          tools: [
+            {
+              id: "n1",
+              label: "Read",
+              summary: "apps/web/src/ui/chat-thread.tsx · 212 lines",
+              status: "done",
+            },
+            {
+              id: "n2",
+              label: "rg -n requestMode apps/web",
+              summary: "",
+              status: "running",
+              mono: true,
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
+  test("shows a finished subagent's count, time and report, and folds it with the turn's work", () => {
+    const done = {
+      id: "r0",
+      kind: "tool_result" as const,
+      toolUseId: "p1",
+      status: "done" as const,
+      text: "Board and code match.",
+      lineCount: 1,
+      toolCount: 6,
+      durationMs: 72_000,
+    };
+    const chat = toChatEntries([
+      { id: "u1", kind: "user", text: "Audit it" },
+      agent,
+      ...nested,
+      done,
+      { id: "a1", kind: "assistant", text: "All good." },
+    ]);
+    expect(chat[1]).toMatchObject({
+      kind: "work",
+      entries: [
+        {
+          kind: "subagent",
+          agent: {
+            meta: "6 tools · 1 m 12 s",
+            status: "done",
+            result: "Board and code match.",
+            // The subagent finished, so a call it never got a result for did not finish either.
+            tools: [{ status: "done" }, { status: "interrupted", summary: "Interrupted" }],
+          },
+        },
+      ],
+    });
+    expect(chat[1]).not.toHaveProperty("entries.0.agent.activity");
+  });
+
+  test("keeps a background subagent running past its turn, then links it to the notice with its result", () => {
+    const launched = {
+      id: "r0",
+      kind: "tool_result" as const,
+      toolUseId: "p1",
+      status: "done" as const,
+      text: "",
+      lineCount: 0,
+      background: true,
+    };
+    const before = toChatEntries([
+      agent,
+      launched,
+      { id: "a1", kind: "assistant", text: "Meanwhile…" },
+    ]);
+    expect(before[0]).toMatchObject({
+      kind: "work",
+      entries: [
+        {
+          kind: "subagent",
+          agent: { status: "running", meta: "Background · 0 tools", background: true },
+        },
+      ],
+    });
+    const notice = {
+      id: "f1",
+      kind: "notice" as const,
+      text: 'Agent "Check ChatThread against its board" finished',
+      tone: "done" as const,
+      toolUseId: "p1",
+      result: "Board and code match.",
+      toolCount: 6,
+      durationMs: 72_000,
+      at: at(48),
+    };
+    const after = toChatEntries([
+      agent,
+      launched,
+      { id: "a1", kind: "assistant", text: "Meanwhile…" },
+      notice,
+    ]);
+    expect(after[0]).toMatchObject({
+      entries: [
+        {
+          kind: "subagent",
+          agent: {
+            status: "done",
+            meta: "Background · 6 tools · 1 m 12 s",
+            finished: { time: "12:48", notice: "f1" },
+            result: "Board and code match.",
+          },
+        },
+      ],
+    });
+    expect(after[2]).toEqual({
+      kind: "notice",
+      id: "f1",
+      text: "Review finished",
+      detail: "in the background, 1 m 12 s",
+      preview: "Board and code match.",
+      tone: "done",
+      time: "12:48",
+    });
+  });
+});

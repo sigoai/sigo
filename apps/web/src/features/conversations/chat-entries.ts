@@ -1,7 +1,10 @@
 import type { ConversationEntry } from "@sigo/conversations/contract";
 
 import type { ChatEntry, ChatTool } from "../../ui/index.ts";
-import { thinkingRow, toolRow, type ToolResult } from "./chat-tools.ts";
+import { subagentGroup, subagentNotice } from "./chat-subagents.ts";
+import { clockTime, thinkingRow, toolRow, type ToolCall, type ToolResult } from "./chat-tools.ts";
+
+type Notice = Extract<ConversationEntry, { kind: "notice" }>;
 
 /**
  * Whether an entry ends the turn before it: the user's message or command, a notice that starts the agent on its own
@@ -29,10 +32,24 @@ interface Turn {
  * has finished, everything before its answer folds into one "Worked for" entry (decision 0102); pass `live` while the
  * agent works or waits on a request, so the current turn keeps every step in view.
  */
-export function toChatEntries(entries: readonly ConversationEntry[], live = false): ChatEntry[] {
+export function toChatEntries(all: readonly ConversationEntry[], live = false): ChatEntry[] {
+  // A subagent's own tool calls and results nest under the call that started it (decision 0089).
+  const nested = new Map<string, ConversationEntry[]>();
+  const entries = all.filter((entry) => {
+    const parent = "parent" in entry ? entry.parent : undefined;
+    if (parent === undefined) return true;
+    nested.set(parent, [...(nested.get(parent) ?? []), entry]);
+    return false;
+  });
   const results = new Map<string, ToolResult>();
-  for (const entry of entries)
+  const agents = new Map<string, ToolCall>();
+  const notices = new Map<string, Notice>();
+  for (const entry of entries) {
     if (entry.kind === "tool_result") results.set(entry.toolUseId, entry);
+    else if (entry.kind === "tool_call" && entry.tool === "agent")
+      agents.set(entry.toolUseId, entry);
+    else if (entry.kind === "notice" && entry.toolUseId) notices.set(entry.toolUseId, entry);
+  }
   // A call with no result is still running, unless a later turn has started: then its turn ended without it.
   const lastUser = entries.findLastIndex(startsTurn);
 
@@ -50,6 +67,18 @@ export function toChatEntries(entries: readonly ConversationEntry[], live = fals
     turn.end = at;
   };
   entries.forEach((entry, index) => {
+    if (entry.kind === "tool_call" && entry.tool === "agent") {
+      stamp(entry.at);
+      tools = undefined;
+      const agent = subagentGroup(entry, {
+        result: results.get(entry.toolUseId),
+        nested: nested.get(entry.toolUseId) ?? [],
+        notice: notices.get(entry.toolUseId),
+        turnEnded: index < lastUser,
+      });
+      turn.chat.push({ kind: "subagent", id: entry.id, agent });
+      return;
+    }
     if (entry.kind === "tool_call" || entry.kind === "tool_result" || entry.kind === "thinking") {
       stamp(entry.at);
       // Claude writes thinking blocks whose text is omitted; with nothing to open they get no row (decision 0101).
@@ -81,7 +110,7 @@ export function toChatEntries(entries: readonly ConversationEntry[], live = fals
     // The next turn's work is timed from what started it.
     if (startsTurn(entry)) {
       endTurn(true);
-      chat.push(messageEntry(entry));
+      chat.push(messageEntry(entry, agents));
       turn.start = entry.at;
       return;
     }
@@ -89,12 +118,12 @@ export function toChatEntries(entries: readonly ConversationEntry[], live = fals
     // compacts before a model call, so mid-work the turn's last entry is a step, never prose.
     if (entry.kind === "compaction" && turn.chat.at(-1)?.kind === "markdown") {
       endTurn(true);
-      chat.push(messageEntry(entry));
+      chat.push(messageEntry(entry, agents));
       return;
     }
     stamp(entry.at);
     tools = undefined;
-    turn.chat.push(messageEntry(entry));
+    turn.chat.push(messageEntry(entry, agents));
   });
   endTurn(!live);
   return chat;
@@ -136,18 +165,22 @@ function messageEntry(
     ConversationEntry,
     { kind: "thinking" | "tool_call" | "tool_result" | "command_output" }
   >,
+  agents: ReadonlyMap<string, ToolCall>,
 ): ChatEntry {
   switch (entry.kind) {
     case "command":
       return { kind: "command", id: entry.id, command: entry.text, time: clockTime(entry.at) };
-    case "notice":
+    case "notice": {
+      const agent = entry.toolUseId === undefined ? undefined : agents.get(entry.toolUseId);
       return {
         kind: "notice",
         id: entry.id,
         text: entry.text,
+        ...(agent && subagentNotice(entry, agent)),
         tone: entry.tone,
         time: clockTime(entry.at),
       };
+    }
     case "user":
       return { kind: "user", id: entry.id, text: entry.text, time: clockTime(entry.at) };
     case "assistant":
@@ -162,11 +195,4 @@ function messageEntry(
         time: clockTime(entry.at),
       };
   }
-}
-
-/** `HH:MM` in local time for a transcript timestamp; undefined when absent or unparseable. */
-function clockTime(at: string | undefined): string | undefined {
-  const date = at ? new Date(at) : undefined;
-  if (!date || Number.isNaN(date.getTime())) return undefined;
-  return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
 }

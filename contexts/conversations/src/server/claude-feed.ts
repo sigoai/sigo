@@ -4,8 +4,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { ConversationEntry } from "../contract.ts";
 import { findClaudeTranscript, readClaudeSessionFile } from "./claude-session.ts";
+import { startConversationTail } from "./claude-subagents.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
-import { startTranscriptTail, type TranscriptTail } from "./transcript-tail.ts";
+import type { TranscriptTail } from "./transcript-tail.ts";
 
 // One open Chat's view of Claude Code (ADR-0012): the transcript of the conversation the agent is in, followed when
 // `/clear` or resume moves it to another, and the earlier history of the first conversation shown, paged on demand.
@@ -40,9 +41,10 @@ export async function startClaudeFeed(options: {
   const { claudeHome, pid, latestCount, pollMs, onEntries } = options;
   let stopped = false;
   let current = options.sessionId;
-  let tail: TranscriptTail | undefined = await startTranscriptTail(
+  let tail: TranscriptTail | undefined = await startConversationTail(
     options.transcriptPath,
     onEntries,
+    pollMs,
   );
   // The first conversation's history when Chat opened; `from` is the earliest entry of it sent so far.
   const history = tail.initial;
@@ -56,7 +58,7 @@ export async function startClaudeFeed(options: {
       const path = await findClaudeTranscript(claudeHome, target);
       if (stopped || current !== target) return;
       if (path) {
-        const next = await startTranscriptTail(path, onEntries);
+        const next = await startConversationTail(path, onEntries, pollMs);
         if (stopped || current !== target) return next.stop();
         tail = next;
         if (next.initial.length > 0) onEntries(latestWithinBudget(next.initial, latestCount));

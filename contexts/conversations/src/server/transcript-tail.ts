@@ -2,7 +2,7 @@ import { watch, type FSWatcher } from "node:fs";
 import { open } from "node:fs/promises";
 
 import type { ConversationEntry } from "../contract/entry.ts";
-import { parseClaudeLine } from "./claude-transcript.ts";
+import { parseClaudeLine, type ClaudeLineResult } from "./claude-transcript.ts";
 
 export interface TranscriptTail {
   /** Every entry present when the tail started, in transcript order. */
@@ -32,6 +32,7 @@ async function readFrom(path: string, offset: number): Promise<Buffer> {
 export async function startTranscriptTail(
   path: string,
   onEntries: (entries: readonly ConversationEntry[]) => void,
+  parse: (line: string) => ClaudeLineResult = parseClaudeLine,
 ): Promise<TranscriptTail> {
   const seen = new Set<string>();
   let offset = 0;
@@ -41,7 +42,7 @@ export async function startTranscriptTail(
     offset += end + 1;
     const fresh: ConversationEntry[] = [];
     for (const line of chunk.subarray(0, end).toString("utf8").split("\n")) {
-      const result = line.trim() === "" ? undefined : parseClaudeLine(line);
+      const result = line.trim() === "" ? undefined : parse(line);
       if (result?.kind !== "entries") continue;
       for (const entry of result.entries) {
         if (seen.has(entry.id)) continue;

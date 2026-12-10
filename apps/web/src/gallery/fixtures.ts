@@ -178,21 +178,142 @@ export const GALLERY_CHAT_BLOCKS_TURN = [
   },
 ] as const;
 
-/** ChatBlocks `block=background`, the part Chat draws so far: a background command's finish notice. */
+const REVIEW_NESTED = [
+  {
+    id: "r1",
+    label: "Read",
+    summary: "apps/web/src/ui/chat-thread.tsx · 212 lines",
+    status: "done",
+  },
+  {
+    id: "r2",
+    label: "Read",
+    summary: "docs/design/ChatThread.dc.html · 102 lines",
+    status: "done",
+  },
+  {
+    id: "r3",
+    label: "rg -n requestMode apps/web",
+    summary: "9 matches",
+    status: "done",
+    mono: true,
+  },
+  {
+    id: "r4",
+    label: "Read",
+    summary: "apps/web/src/ui/chat-tool-row.tsx · 319 lines",
+    status: "done",
+  },
+  {
+    id: "r5",
+    label: "pnpm vitest run chat-thread",
+    summary: "20 passed",
+    status: "done",
+    mono: true,
+  },
+  {
+    id: "r6",
+    label: "Read",
+    summary: "docs/design/ChatToolRow.dc.html · 88 lines",
+    status: "done",
+  },
+] as const;
+const REVIEW_RESULT =
+  "Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.";
+
+/** ChatBlocks `block=subagent` (decision 0089): one subagent running, one finished and opened. */
+export const GALLERY_CHAT_BLOCKS_SUBAGENT = [
+  { kind: "markdown", id: "a1", text: "Splitting the audit across two subagents." },
+  {
+    kind: "subagent",
+    id: "g1",
+    agent: {
+      type: "Explore",
+      task: "Find every record kind Claude Code writes to transcripts",
+      meta: "4 tools · 31 s",
+      status: "running",
+      activity: { verb: "Search", subject: '"type": in ~/.claude/projects' },
+      tools: REVIEW_NESTED.slice(0, 4),
+    },
+  },
+  {
+    kind: "subagent",
+    id: "g2",
+    agent: {
+      type: "Review",
+      task: "Check ChatThread against its board",
+      meta: "6 tools · 1 m 12 s",
+      status: "done",
+      defaultExpanded: true,
+      tools: REVIEW_NESTED,
+      result: REVIEW_RESULT,
+    },
+  },
+] as const;
+
+/** ChatBlocks `block=background`: two background subagents, the finished one pointing down to its notice. */
 export const GALLERY_CHAT_BLOCKS_BACKGROUND = [
   {
     kind: "markdown",
     id: "a1",
-    text: "The full suite runs in the background; moving on to the tool rows.",
+    text: "Starting two background agents. I'll keep going on the tool rows meanwhile.",
+  },
+  {
+    kind: "subagent",
+    id: "g1",
+    agent: {
+      type: "Explore",
+      task: "Find every record kind Claude Code writes to transcripts",
+      meta: "Background · 9 tools · 2 m",
+      status: "running",
+      background: true,
+      activity: { verb: "Read", subject: "subagents/agent-a443.meta.json" },
+      tools: REVIEW_NESTED,
+    },
+  },
+  {
+    kind: "subagent",
+    id: "g2",
+    agent: {
+      type: "Review",
+      task: "Check ChatThread against its board",
+      meta: "Background · 6 tools · 1 m 12 s",
+      status: "done",
+      background: true,
+      finished: { time: "12:48", notice: "n" },
+      tools: REVIEW_NESTED,
+      result: REVIEW_RESULT,
+    },
+  },
+  { kind: "markdown", id: "a2", text: "Meanwhile, the failed state goes into `ToolRow`." },
+  {
+    kind: "tools",
+    id: "t",
+    tools: [
+      {
+        id: "e",
+        kind: "edit",
+        label: "Edit",
+        summary: "apps/web/src/ui/chat-thread.tsx",
+        counts: { added: 4, removed: 2 },
+        status: "done",
+      },
+    ],
   },
   {
     kind: "notice",
     id: "n",
-    text: 'Background command "Run full test suite" completed (exit code 0)',
+    text: "Review finished",
+    detail: "in the background, 1 m 12 s",
+    preview: REVIEW_RESULT,
     tone: "done",
     time: "12:48",
   },
-  { kind: "markdown", id: "a2", text: "The suite passed. Interrupted comes next." },
+  {
+    kind: "markdown",
+    id: "a3",
+    text: "Review confirms the gap I'm fixing. Interrupted comes next.",
+  },
 ] as const;
 
 const TOOL_AT = "2026-12-09T03:00:00.000Z";
