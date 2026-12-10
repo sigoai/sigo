@@ -26,6 +26,7 @@ import {
   type RenderSelection,
 } from "./render-targets.ts";
 import { runRenderTwice } from "./render-twice-command.ts";
+import { STATUS_USAGE, runStatusCommand } from "./status-command.ts";
 
 // Entry point for pnpm design:*: the repo root is fixed three levels above this file.
 const root = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
@@ -280,11 +281,13 @@ if (command === "generate") {
     .flatMap((counts) => Object.values(counts))
     .reduce((sum, count) => sum + count, 0);
   console.log(`Tightened ${LITERAL_BASELINE_PATH}: ${total} legacy literal color(s) remain.`);
+} else if (command === "status") {
+  await runStatusCommand(args, root, fail);
 } else if (command !== undefined && CANVAS_COMMANDS.includes(command)) {
   runCanvasCommand(command, args, root, fail);
 } else {
   console.error(
-    `Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board…] [--state axis=value]… [--theme theme] [--out dir]|render-twice [board…] [--state axis=value]… [--theme theme] [--out dir] [--root dir]|${CONFORMANCE_USAGE}|baseline|fixtures [board…] [--out dir] [--gallery-origin URL] [--dry-run]|${CANVAS_USAGE}`,
+    `Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board…] [--state axis=value]… [--theme theme] [--out dir]|render-twice [board…] [--state axis=value]… [--theme theme] [--out dir] [--root dir]|${CONFORMANCE_USAGE}|baseline|fixtures [board…] [--out dir] [--gallery-origin URL] [--dry-run]|${STATUS_USAGE}|${CANVAS_USAGE}`,
   );
   process.exit(2);
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import process from "node:process";
 
 import { test } from "vitest";
 
@@ -31,6 +32,16 @@ function makeProbes(overrides = {}) {
       detail: "Chromium installed (/tmp/chrome)",
       remedy: null,
     }),
+    canvasSync: () => ({
+      available: true,
+      detail: "1 board file(s) pending publish since canvas version v-1",
+      remedy: null,
+    }),
+    designRender: () => ({
+      available: true,
+      detail: "Chromium and 16 bundled font file(s) ready",
+      remedy: null,
+    }),
     ...overrides,
   };
 }
@@ -54,6 +65,8 @@ test("status --json prints structured capability report and always exits 0", asy
     "devCore",
     "multica",
     "playwright",
+    "canvasSync",
+    "designRender",
   ]);
   assert.deepEqual(parsed.capabilities.gui, {
     available: true,
@@ -67,7 +80,7 @@ test("status --json prints structured capability report and always exits 0", asy
   });
 });
 
-test("status prints human-readable lines for all 5 items and remedies only for unavailable items", async () => {
+test("status prints human-readable lines for all items and remedies only for unavailable items", async () => {
   const stdout = [];
   const stderr = [];
   const exitCode = await main(["status"], {
@@ -178,26 +191,62 @@ test("aborted probe rejection after timeout does not leak unhandled rejections",
   assert.equal(capabilities.gui.available, true);
 });
 
+const READY_DESIGN_STATUS = {
+  canvas: {
+    ok: true,
+    version: "1796887294-72b0",
+    changed: ["DeskTaskList.dc.html"],
+    removed: [],
+    canvasConfigured: false,
+  },
+  render: {
+    chromium: { available: true, detail: "/cache/chromium" },
+    fonts: { available: true, detail: "16 bundled font file(s) in tooling/design/fonts" },
+  },
+};
+
+function isDesignStatus(command, args) {
+  return (
+    command === process.execPath &&
+    args[0]?.endsWith("tooling/design/src/cli.ts") &&
+    args[1] === "status" &&
+    args[2] === "--json"
+  );
+}
+
+function designStatusRun(payload) {
+  return async (command, args, options) => {
+    if (isDesignStatus(command, args))
+      return { stdout: `${JSON.stringify(payload)}\n`, stderr: "" };
+    return defaultRun(command, args, options);
+  };
+}
+
+async function defaultRun(command, args) {
+  if (isDesignStatus(command, args)) {
+    return { stdout: JSON.stringify(READY_DESIGN_STATUS), stderr: "" };
+  }
+  if (command === "launchctl" && args[0] === "managername") {
+    return { stdout: "Aqua\n", stderr: "" };
+  }
+  if (command === "hc" && args[0] === "--version") {
+    return { stdout: "hc 0.1.23\n", stderr: "" };
+  }
+  if (command === "multica" && args[0] === "workspace") {
+    return {
+      stdout: JSON.stringify([{ id: "ws-1", slug: "sigo", name: "sigo" }]),
+      stderr: "",
+    };
+  }
+  throw new Error(`Unexpected command: ${command} ${args.join(" ")}`);
+}
+
 function makeSystem(overrides = {}) {
   return {
     platform: "darwin",
     env: { HOME: "/Users/tester" },
     homedir: "/Users/tester",
-    run: async (command, args) => {
-      if (command === "launchctl" && args[0] === "managername") {
-        return { stdout: "Aqua\n", stderr: "" };
-      }
-      if (command === "hc" && args[0] === "--version") {
-        return { stdout: "hc 0.1.23\n", stderr: "" };
-      }
-      if (command === "multica" && args[0] === "workspace") {
-        return {
-          stdout: JSON.stringify([{ id: "ws-1", slug: "sigo", name: "sigo" }]),
-          stderr: "",
-        };
-      }
-      throw new Error(`Unexpected command: ${command} ${args.join(" ")}`);
-    },
+    run: defaultRun,
     fileExists: () => true,
     isSocketListening: async () => false,
     resolvePlaywrightChromium: async () => "/cache/chromium",
@@ -449,4 +498,125 @@ test("playwright probe checks Chromium executable existence on disk", async () =
   assert.equal(broken.playwright.available, false);
   assert.match(broken.playwright.detail, /cannot resolve @playwright\/test/);
   assert.equal(broken.playwright.remedy, "pnpm exec playwright install chromium");
+});
+
+test("canvasSync reports pending board files and base version from the design CLI", async () => {
+  const pending = await runStatusJson({ system: makeSystem() });
+  assert.equal(pending.canvasSync.available, true);
+  assert.match(pending.canvasSync.detail, /1 board file\(s\) pending publish/);
+  assert.match(pending.canvasSync.detail, /base version 1796887294-72b0/);
+  assert.match(pending.canvasSync.detail, /SIGO_DESIGN_CANVAS_URL unset/);
+  assert.equal(pending.canvasSync.remedy, null);
+
+  const upToDate = await runStatusJson({
+    system: makeSystem({
+      run: designStatusRun({
+        ...READY_DESIGN_STATUS,
+        canvas: { ok: true, version: null, changed: [], removed: [], canvasConfigured: true },
+      }),
+    }),
+  });
+  assert.equal(upToDate.canvasSync.available, true);
+  assert.match(upToDate.canvasSync.detail, /0 board file\(s\) pending publish/);
+  assert.match(upToDate.canvasSync.detail, /base version \(none yet\)/);
+  assert.doesNotMatch(upToDate.canvasSync.detail, /SIGO_DESIGN_CANVAS_URL/);
+
+  const invalidRecord = await runStatusJson({
+    system: makeSystem({
+      run: designStatusRun({
+        ...READY_DESIGN_STATUS,
+        canvas: { ok: false, error: "docs/design/canvas-sync.json: version is required" },
+      }),
+    }),
+  });
+  assert.equal(invalidRecord.canvasSync.available, false);
+  assert.match(invalidRecord.canvasSync.detail, /version is required/);
+  assert.equal(invalidRecord.canvasSync.remedy, "pnpm design:sync");
+
+  const cliFailed = await runStatusJson({
+    system: makeSystem({
+      run: async (command, args) => {
+        if (isDesignStatus(command, args)) throw new Error("design CLI exited with code 1");
+        return defaultRun(command, args);
+      },
+    }),
+  });
+  assert.equal(cliFailed.canvasSync.available, false);
+  assert.match(cliFailed.canvasSync.detail, /design CLI exited with code 1/);
+  assert.equal(cliFailed.designRender.available, false);
+  assert.match(cliFailed.designRender.detail, /design CLI exited with code 1/);
+});
+
+test("designRender reports browser and bundled fonts with remedies for what is missing", async () => {
+  const ready = await runStatusJson({ system: makeSystem() });
+  assert.equal(ready.designRender.available, true);
+  assert.match(ready.designRender.detail, /\/cache\/chromium/);
+  assert.match(ready.designRender.detail, /16 bundled font file\(s\)/);
+  assert.equal(ready.designRender.remedy, null);
+
+  const noBrowser = await runStatusJson({
+    system: makeSystem({
+      run: designStatusRun({
+        ...READY_DESIGN_STATUS,
+        render: {
+          ...READY_DESIGN_STATUS.render,
+          chromium: { available: false, detail: "Chromium binary not found at /cache/chromium" },
+        },
+      }),
+    }),
+  });
+  assert.equal(noBrowser.designRender.available, false);
+  assert.match(noBrowser.designRender.detail, /Chromium binary not found/);
+  assert.equal(noBrowser.designRender.remedy, "pnpm exec playwright install chromium");
+
+  const noFonts = await runStatusJson({
+    system: makeSystem({
+      run: designStatusRun({
+        ...READY_DESIGN_STATUS,
+        render: {
+          ...READY_DESIGN_STATUS.render,
+          fonts: { available: false, detail: "Missing bundled font inter-latin-wght-normal.woff2" },
+        },
+      }),
+    }),
+  });
+  assert.equal(noFonts.designRender.available, false);
+  assert.match(noFonts.designRender.detail, /inter-latin-wght-normal\.woff2/);
+  assert.equal(noFonts.designRender.remedy, "git checkout -- tooling/design/fonts");
+
+  const neither = await runStatusJson({
+    system: makeSystem({
+      run: designStatusRun({
+        ...READY_DESIGN_STATUS,
+        render: {
+          chromium: { available: false, detail: "Chromium binary not found at /cache/chromium" },
+          fonts: { available: false, detail: "Missing bundled font inter-latin-wght-normal.woff2" },
+        },
+      }),
+    }),
+  });
+  assert.equal(
+    neither.designRender.remedy,
+    "pnpm exec playwright install chromium && git checkout -- tooling/design/fonts",
+  );
+
+  const garbage = await runStatusJson({
+    system: makeSystem({ run: designStatusRun({ unexpected: true }) }),
+  });
+  assert.equal(garbage.designRender.available, false);
+  assert.match(garbage.designRender.detail, /unexpected/i);
+  assert.equal(garbage.canvasSync.available, false);
+});
+
+test("canvasSync and designRender share one design CLI call", async () => {
+  let calls = 0;
+  await runStatusJson({
+    system: makeSystem({
+      run: async (command, args) => {
+        if (isDesignStatus(command, args)) calls += 1;
+        return defaultRun(command, args);
+      },
+    }),
+  });
+  assert.equal(calls, 1);
 });

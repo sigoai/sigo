@@ -85,7 +85,7 @@ Before installing a native build, check active device sessions. Installing the s
 
 Per the root `package.json`:
 
-- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, Multica auth, Playwright browser) and prints remedy commands for unavailable items (`--json` outputs structured results).
+- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, Multica auth, Playwright browser, canvas sync pending files and base version, design render browser and bundled fonts) and prints remedy commands for unavailable items (`--json` outputs structured results).
 - `pnpm check:affected` runs fast iterative checks on packages affected by current changes. It also prints non-blocking `design/board-lead` hints when a file listed as a `docs/design/manifest.json` implementation target changes without its `docs/design/<Board>.dc.html`; update the board first or record a deviation (exit code is unaffected).
 - `pnpm check` is the full local gate (formatting, lint, type checks, Rust checks, design/token checks, builds, DB schema checks, mobile bundle check, and Vitest unit tests; excludes Playwright).
 - When changing UI or protocol behavior, also run targeted Playwright specs:

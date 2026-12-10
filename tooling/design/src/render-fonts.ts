@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
@@ -66,8 +67,8 @@ export const FONT_ALIASES: Record<Exclude<Role, "symbols" | "math" | "emoji">, s
 /** Lowest priority first: within one alias family the face declared last is tried first. */
 const FALLBACK_ORDER: Role[] = ["emoji", "math", "symbols"];
 
-export function readBundledFaces(): BundledFace[] {
-  return fontsSchema.parse(JSON.parse(readFileSync(`${FONTS_DIR}fonts.json`, "utf8"))).faces;
+export function readBundledFaces(dir = FONTS_DIR): BundledFace[] {
+  return fontsSchema.parse(JSON.parse(readFileSync(join(dir, "fonts.json"), "utf8"))).faces;
 }
 
 /**
