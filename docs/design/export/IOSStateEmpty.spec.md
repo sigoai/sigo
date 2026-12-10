@@ -3,7 +3,7 @@
 # State · Welcome and sign-in (IOSStateEmpty)
 
 - Source: [IOSStateEmpty.dc.html](../IOSStateEmpty.dc.html)
-- Source hash: `sha256:f1062a9a74000e4b`
+- Source hash: `sha256:bf2d8fdd6369d3e4`
 - Page title: Sigo iOS First launch
 - Group: iOS states
 - Preview size: 390 × 844
@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | partial | 0 |
+| — | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSStateEmpty` into `docs/design/export/IOSStateEmpty/`, 2×, not committed):
 
@@ -49,6 +49,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “Away from your computer,”
   - “keep working”
 - p “See which agent needs you and reply in its real terminal.”
+- p “Example · Your agents will appear here after signing in”
 - “claude · sigo”
 - “Move to done?”
 - “MacBook Pro”
@@ -76,6 +77,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Away from your computer,”
 - “keep working”
 - “See which agent needs you and reply in its real terminal.”
+- “Example · Your agents will appear here after signing in”
 - “claude · sigo”
 - “Move to done?”
 - “MacBook Pro”

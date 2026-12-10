@@ -2683,14 +2683,7 @@
         "component": "apps/mobile/src/account/welcome-screen.tsx#WelcomeScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The sample summary card has an extra line above it, 'Example · your agents will show here after sign-in', and the whole card is hidden from screen readers; the board is a purely decorative card without this description line",
-          "reason": "SIGO-208 explicitly labels the example purpose to avoid treating demo entries as real account data; screen readers only read the description, not the fake entries.",
-          "ticket": "SIGO-208"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IOSStateNoMachine",

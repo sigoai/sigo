@@ -28,7 +28,7 @@ The state column lists the switchable `data-props` attributes of the board, othe
 
 The implementation column is computed from the recorded conformance results (`conformance <passing>/<states>`, exceptions left out): implemented when every state passes, partial otherwise. Records without any compared state keep their hand-maintained status and legacy deviations until their first result.
 
-Coverage: 100 boards, 310 records, implemented 144, partial 63, not started 103; 0 computed from conformance, 310 hand-maintained.
+Coverage: 100 boards, 310 records, implemented 145, partial 62, not started 103; 0 computed from conformance, 310 hand-maintained.
 
 ### Foundations
 
@@ -346,7 +346,7 @@ Coverage: 100 boards, 310 records, implemented 144, partial 63, not started 103;
 
 | Board                                                       | State | Platform | Landing point                                                                                                    | Implementation                |
 | ----------------------------------------------------------- | ----- | -------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| [State · Welcome and sign-in](./IOSStateEmpty.dc.html)      | —     | iOS      | [WelcomeScreen](../../apps/mobile/src/account/welcome-screen.tsx), fixture `manual:verify-mobile`                | partial · legacy deviations 1 |
+| [State · Welcome and sign-in](./IOSStateEmpty.dc.html)      | —     | iOS      | [WelcomeScreen](../../apps/mobile/src/account/welcome-screen.tsx), fixture `manual:verify-mobile`                | implemented                   |
 | [State · No computer yet](./IOSStateNoMachine.dc.html)      | —     | iOS      | [ComputersScreen](../../apps/mobile/src/account/account-screens.tsx), fixture `manual:verify-mobile`             | partial · legacy deviations 1 |
 | [State · Waiting for approval](./IOSStateApproval.dc.html)  | —     | iOS      | [WaitingForApproval](../../apps/mobile/src/account/approval-views.tsx), fixture `manual:verify-mobile`           | implemented                   |
 | [State · Reconnecting](./IOSStateReconnect.dc.html)         | —     | iOS      | [TerminalConnectionBanner](../../apps/mobile/src/terminal-connection-banner.tsx), fixture `manual:verify-mobile` | partial · legacy deviations 1 |
@@ -613,10 +613,6 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 - Legacy: 'Key bar' only shows the current key count and is not tappable; the 'Dictation' row is not done. Reason: The custom page has no board; dictation is handled by the system keyboard (SIGO-93 · iOS, Android)
 - Legacy: The row leading icon background uses neutral fill2 with a foreground icon color, not the board's orange / green / purple / red / blue blocks; switches use the component library Toggle (on state primary color). Reason: There is no matching semantic token; blue also only means 'in progress' (SIGO-93 · iOS, Android)
 - Legacy: The Inbox top right has only a gear, with no 'New terminal'; the Android top bar uses a gear, not the board's avatar circle. Reason: New terminal is not on this route (see new-capabilities-roadmap); design decision 0019 'settings use the standard gear' (SIGO-93 · iOS, Android)
-
-### State · Welcome and sign-in (IOSStateEmpty)
-
-- Legacy: The sample summary card has an extra line above it, 'Example · your agents will show here after sign-in', and the whole card is hidden from screen readers; the board is a purely decorative card without this description line. Reason: SIGO-208 explicitly labels the example purpose to avoid treating demo entries as real account data; screen readers only read the description, not the fake entries. (SIGO-208 · iOS)
 
 ### State · No computer yet (IOSStateNoMachine)
 
