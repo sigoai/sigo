@@ -32,7 +32,7 @@ export function terminalToolOptions({
         ]
       : []),
     { value: "copy", label: "Copy terminal link" },
-    ...(canGoSpaces ? [{ value: "spaces" as const, label: "Back to Spaces" }] : []),
+    ...(canGoSpaces ? [{ value: "spaces" as const, label: "Back to Projects" }] : []),
   ];
 }
 

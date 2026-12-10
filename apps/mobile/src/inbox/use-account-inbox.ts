@@ -24,7 +24,7 @@ function pendingRequestsKey(inboxes: readonly ComputerInbox[]) {
 function refusalOf(error: unknown): string | undefined {
   if (error instanceof AccessRefused) return refusalMessages[error.reason];
   if (error instanceof ApprovalPending)
-    return "This computer requires new-device approval. Open it in Spaces and follow the instructions to approve on the computer.";
+    return "This computer requires new-device approval. Open it in Projects and follow the instructions to approve on the computer.";
   return undefined;
 }
 

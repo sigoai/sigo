@@ -79,11 +79,15 @@ function ComposerDemo({
   initial,
   locked,
   sending,
+  ready = true,
+  statusLabel,
 }: {
   busy: boolean;
   initial: string;
   locked?: boolean;
   sending?: boolean;
+  ready?: boolean;
+  statusLabel?: string;
 }) {
   const [value, setValue] = useState(initial);
   return (
@@ -94,13 +98,14 @@ function ComposerDemo({
       onSend={() => setValue("")}
       onStop={noop}
       busy={busy}
-      ready
+      ready={ready}
       sendLabel="Send"
       stopLabel="Stop"
       placement="inline"
       testID="gallery-composer"
       {...(locked === true && { locked })}
       {...(sending === true && { sending })}
+      {...(statusLabel !== undefined && { statusLabel })}
     />
   );
 }
@@ -570,6 +575,10 @@ export const chatEntries: readonly GalleryEntry[] = [
       { label: "Invalid attachment", render: () => <ComposerAttachmentDemo /> },
       { label: "Terminal key toggle + key bar", render: () => <TerminalComposerDemo /> },
       { label: "Sending", render: () => <ComposerDemo busy={false} initial="Continue" sending /> },
+      {
+        label: "Disconnected draft (Unsent)",
+        render: () => <ComposerDemo busy={false} initial="1" ready={false} statusLabel="Unsent" />,
+      },
     ],
   },
   {

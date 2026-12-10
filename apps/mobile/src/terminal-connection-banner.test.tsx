@@ -65,7 +65,7 @@ describe("TerminalConnectionBanner", () => {
     );
   });
 
-  it("uses dedicated copy when terminal is unavailable and labels action Back to Spaces", () => {
+  it("uses dedicated copy when terminal is unavailable and labels action Back to Projects", () => {
     const onSpaces = vi.fn();
     const onRetry = vi.fn();
     const renderer = render(
@@ -83,10 +83,25 @@ describe("TerminalConnectionBanner", () => {
       "This terminal is no longer available; showing the last frame from 09:07",
     );
     const action = byTestID(renderer, "terminal-connection-banner-button");
-    expect(action.props.accessibilityLabel).toBe("Back to Spaces");
+    expect(action.props.accessibilityLabel).toBe("Back to Projects");
     act(() => (action.props.onPress as () => void)());
     expect(onSpaces).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it("explains initial connection failure honestly when no prior frame exists", () => {
+    const renderer = render(
+      <TerminalConnectionBanner issue={{ kind: "failed" }} onRetry={vi.fn()} />,
+    );
+    expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
+      "Could not open terminal",
+    );
+    expect(textOf(byTestID(renderer, "terminal-connection-detail"))).toBe(
+      "Initial connection failed; no previous frame to show.",
+    );
+    expect(byTestID(renderer, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
+      "Reconnect",
+    );
   });
 
   it("allows only one recheck on iPad when unavailable, then hides the button", () => {
@@ -154,6 +169,17 @@ describe("TerminalConnectionBanner", () => {
       "Companion is reconnecting to the local core",
     );
 
+    const localCoreUnreachable = render(
+      <TerminalConnectionBanner
+        issue={{ kind: "disconnected", scope: "local_core", coreUnreachable: true }}
+        lastFrameAt={LAST_FRAME}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(textOf(byTestID(localCoreUnreachable, "terminal-connection-banner"))).toContain(
+      "Local core unreachable",
+    );
+
     const machineDown = render(
       <TerminalConnectionBanner
         issue={{ kind: "disconnected", scope: "machine_target", targetName: "alpha" }}
@@ -186,7 +212,7 @@ describe("TerminalConnectionBanner", () => {
       "Remote machine identity changed",
     );
     expect(byTestID(mismatch, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
-      "Back to Spaces",
+      "Back to Projects",
     );
   });
 });

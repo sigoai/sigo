@@ -217,7 +217,7 @@ export function TerminalObserver({
   reconnectToken?: number | undefined;
   /** Phone header "Back to Inbox": covers the terminal with Home while keeping the terminal mounted. */
   onInbox?: (() => void) | undefined;
-  /** Phone "More" menu action "Back to Spaces"; omitted on iPad where the sidebar stays visible. */
+  /** Phone "More" menu action "Back to Projects"; omitted on iPad where the sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
   /** iPad right pane: left-aligned header with no back button. */
   tablet?: boolean;
@@ -980,47 +980,51 @@ export function TerminalObserver({
   }
 
   const sendDisabled = inputBlocked;
-  // Editable composer shows only while observing or reconnecting with a draft; never show an editable input
-  // when the terminal is unavailable (SIGO-202 A7). Keep any existing draft read-only and note it will not replay.
+  // Editable composer shows only while observing or during recoverable disconnects/reconnection; never show an
+  // editable input when the terminal is unavailable or remote identity mismatches. Keep any existing draft
+  // read-only and note it will not replay; hide the composer completely when no draft exists in those states.
   const unavailable = status === "unavailable";
   const bannerVisible =
     !connectionProbe && (failed || reconnecting || Boolean(connectionIssue?.blocking));
   const composerVisible =
     (!unavailable &&
+      !identityMismatch &&
       (status === "observing" || reconnecting || Boolean(connectionIssue?.blocking))) ||
     draft !== "";
   const composerReadOnly = (unavailable || identityMismatch) && draft !== "";
-  const draftNotice = !connectionProbe &&
+  const showUnsentDraftNotice =
+    !connectionProbe &&
     (failed || reconnecting || Boolean(connectionIssue?.blocking)) &&
-    draft !== "" && (
-      <View testID="terminal-draft-notice" className="gap-1 px-4 pb-1">
-        <Tag tone="warning">Unsent</Tag>
-        <Text className="text-label text-fg-muted">
-          {status === "unavailable"
-            ? "Draft kept here. This terminal is no longer available—return to Spaces to reopen it and check the screen. The draft will not be replayed automatically."
-            : identityMismatch
-              ? "Draft kept here. This remote machine's identity changed—return to Spaces to check the target before continuing. The draft will not be replayed automatically."
-              : "Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically."}
-        </Text>
-      </View>
-    );
-  // Reply rejected (SIGO-300): guaranteed not written to terminal; keep draft and allow Retry.
-  const rejectedNotice = !draftNotice && draftRejected && draft !== "" && (
-    <View testID="terminal-draft-rejected" className="gap-1 px-4 pb-1">
-      <View className="flex-row items-center justify-between gap-2">
-        <Tag tone="warning">Unsent</Tag>
-        {status === "observing" && (
-          <Button size="regular" variant="secondary" onPress={sendDraft}>
-            Retry
-          </Button>
-        )}
-      </View>
+    draft !== "";
+  const draftNotice = showUnsentDraftNotice ? (
+    <View testID="terminal-draft-notice" className="px-1">
       <Text className="text-label text-fg-muted">
-        Control moved to another device while sending, so the reply was not written to the terminal.
-        Draft kept—check the screen and tap Retry.
+        {status === "unavailable"
+          ? "Draft kept here. This terminal is no longer available—return to Projects to reopen it and check the screen. The draft will not be replayed automatically."
+          : identityMismatch
+            ? "Draft kept here. This remote machine's identity changed—return to Projects to check the target before continuing. The draft will not be replayed automatically."
+            : "Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically."}
       </Text>
     </View>
-  );
+  ) : undefined;
+  // Reply rejected (SIGO-300): guaranteed not written to terminal; keep draft and allow Retry.
+  const rejectedNotice =
+    !draftNotice && draftRejected && draft !== "" ? (
+      <View testID="terminal-draft-rejected" className="gap-1 px-1">
+        <View className="flex-row items-center justify-between gap-2">
+          <Tag tone="warning">Unsent</Tag>
+          {status === "observing" && (
+            <Button size="regular" variant="secondary" onPress={sendDraft}>
+              Retry
+            </Button>
+          )}
+        </View>
+        <Text className="text-label text-fg-muted">
+          Control moved to another device while sending, so the reply was not written to the
+          terminal. Draft kept—check the screen and tap Retry.
+        </Text>
+      </View>
+    ) : undefined;
   const keyBar =
     !tablet && status === "observing" && !sendDisabled && keysExpanded ? (
       <TerminalKeyBar
@@ -1029,6 +1033,16 @@ export function TerminalObserver({
         onKeys={sendPanelKeys}
       />
     ) : undefined;
+  const composerNotice = draftNotice ?? rejectedNotice;
+  const composerHeader =
+    composerNotice && keyBar ? (
+      <>
+        {composerNotice}
+        {keyBar}
+      </>
+    ) : (
+      (composerNotice ?? keyBar)
+    );
 
   const toolsMenu = (
     <TerminalToolsMenu
@@ -1210,7 +1224,7 @@ export function TerminalObserver({
                 title="No terminal frame yet"
                 message={
                   status === "unavailable"
-                    ? "This terminal link is no longer available and there is no previous frame to show. Return to Spaces to reopen it."
+                    ? "This terminal link is no longer available and there is no previous frame to show. Return to Projects to reopen it."
                     : "Initial connection failed and there is no previous frame to show. Check the computer and network, then reconnect."
                 }
               />
@@ -1218,64 +1232,66 @@ export function TerminalObserver({
           )}
         </View>
         {lost && <TerminalOtherInput holder={lost.holder} />}
-        {composerVisible && (draftNotice || rejectedNotice)}
         {composerVisible && (
-          <View style={sendDisabled ? styles.dimmedComposer : undefined}>
-            <ChatComposer
-              testID="terminal-composer"
-              value={draft}
-              onChangeText={(text) => {
-                draftRevision.current += 1;
-                setPasteSelection(undefined);
-                setDraft(text);
-              }}
-              selection={pasteSelection}
-              onSelectionChange={({ nativeEvent }) => {
-                draftSelection.current = nativeEvent.selection;
-                setPasteSelection(undefined);
-              }}
-              readOnly={composerReadOnly}
-              placeholder={
-                unavailable
-                  ? "Terminal unavailable; draft will not be sent"
+          <ChatComposer
+            testID="terminal-composer"
+            value={draft}
+            onChangeText={(text) => {
+              draftRevision.current += 1;
+              setPasteSelection(undefined);
+              setDraft(text);
+            }}
+            selection={pasteSelection}
+            onSelectionChange={({ nativeEvent }) => {
+              draftSelection.current = nativeEvent.selection;
+              setPasteSelection(undefined);
+            }}
+            readOnly={composerReadOnly}
+            {...(showUnsentDraftNotice && { statusLabel: "Unsent" })}
+            placeholder={
+              unavailable
+                ? "Terminal unavailable; draft will not be sent"
+                : identityMismatch
+                  ? "Remote machine identity changed; draft will not be sent"
                   : sendDisabled
                     ? "Available once reconnected"
                     : "Reply"
-              }
-              onSend={sendDraft}
-              onStop={() => undefined}
-              busy={false}
-              ready={
-                !sendDisabled &&
-                operation === undefined &&
-                (controlling || (preferredGrid !== undefined && control !== undefined))
-              }
-              sending={!sendDisabled && (operation === "send" || operation === "take")}
-              sendingLabel={operation === "take" ? "Taking control" : "Sending"}
-              sendLabel={
-                unavailable
-                  ? "Send, terminal unavailable"
+            }
+            onSend={sendDraft}
+            onStop={() => undefined}
+            busy={false}
+            ready={
+              !sendDisabled &&
+              operation === undefined &&
+              (controlling || (preferredGrid !== undefined && control !== undefined))
+            }
+            sending={!sendDisabled && (operation === "send" || operation === "take")}
+            sendingLabel={operation === "take" ? "Taking control" : "Sending"}
+            sendLabel={
+              unavailable
+                ? "Send, terminal unavailable"
+                : identityMismatch
+                  ? "Send, remote machine identity changed"
                   : sendDisabled
                     ? "Send, unavailable until connection is restored"
                     : "Send"
-              }
-              stopLabel="Stop"
-              autoCapitalize="none"
-              autoCorrect={false}
-              fadeColor={colors.surfaceTerminal}
-              keysExpanded={keysExpanded}
-              {...(!sendDisabled &&
-                visible &&
-                !readingText && {
-                  leadingAction: <TerminalSystemPaste onStart={startPaste} />,
-                })}
-              {...(keyBar !== undefined && { header: keyBar })}
-              {...(!tablet &&
-                !sendDisabled && {
-                  onToggleKeys: () => setKeysExpanded((current) => !current),
-                })}
-            />
-          </View>
+            }
+            stopLabel="Stop"
+            autoCapitalize="none"
+            autoCorrect={false}
+            fadeColor={colors.surfaceTerminal}
+            keysExpanded={keysExpanded}
+            {...(!sendDisabled &&
+              visible &&
+              !readingText && {
+                leadingAction: <TerminalSystemPaste onStart={startPaste} />,
+              })}
+            {...(composerHeader !== undefined && { header: composerHeader })}
+            {...(!tablet &&
+              !sendDisabled && {
+                onToggleKeys: () => setKeysExpanded((current) => !current),
+              })}
+          />
         )}
       </View>
       {readingText && (

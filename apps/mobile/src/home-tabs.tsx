@@ -55,7 +55,7 @@ function tabItems(attention: number): TabBarItem<HomeTab>[] {
       label: "Bots",
       icon: { sf: "circle.hexagongrid.fill", md: "hub" },
     },
-    { key: "spaces", label: "Spaces", icon: { sf: "square.stack.fill", md: "view_agenda" } },
+    { key: "spaces", label: "Projects", icon: { sf: "square.stack.fill", md: "view_agenda" } },
   ];
 }
 
@@ -278,7 +278,7 @@ export function HomeTabs({
         ) : (
           <View style={styles.search}>
             <SearchField
-              placeholder="Jump to terminal or Space"
+              placeholder="Jump to terminal or Project"
               value={query}
               onChangeText={setQuery}
               testID="sidebar-search"
@@ -315,13 +315,13 @@ export function HomeTabs({
               <View testID="sidebar-spaces" style={styles.docked}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Spaces"
+                  accessibilityLabel="Projects"
                   accessibilityState={{ expanded: spacesOpen }}
                   testID="sidebar-spaces-toggle"
                   onPress={() => onSpacesOpen(!spacesOpen)}
                   style={[styles.spacesHeader, { borderTopColor: colors.line }]}
                 >
-                  <Text className="flex-1 text-title-lg font-semibold text-fg">Spaces</Text>
+                  <Text className="flex-1 text-title-lg font-semibold text-fg">Projects</Text>
                   <Icon
                     accessible={false}
                     name={spacesOpen ? "chevron-down" : "chevron-up"}
