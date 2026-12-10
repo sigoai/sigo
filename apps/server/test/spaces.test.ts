@@ -317,6 +317,7 @@ describe("Space API: OpenAPI document", () => {
       "GET /spaces/{id}/members",
       "GET /spaces/{id}/members/events",
       "GET /spaces/{id}/members/{accountId}/impact",
+      "GET /spaces/{id}/transfer",
       "POST /spaces",
       "POST /spaces/inbox/notifications/{notificationId}/read",
       "POST /spaces/invitations/accept",
@@ -327,6 +328,10 @@ describe("Space API: OpenAPI document", () => {
       "POST /spaces/{id}/invitations/{invitationId}/revoke",
       "POST /spaces/{id}/leave",
       "POST /spaces/{id}/restore",
+      "POST /spaces/{id}/transfer",
+      "POST /spaces/{id}/transfer/accept",
+      "POST /spaces/{id}/transfer/cancel",
+      "POST /spaces/{id}/transfer/decline",
       "PUT /spaces/{id}",
       "PUT /spaces/{id}/members/{accountId}/role",
     ]);

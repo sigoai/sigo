@@ -43,7 +43,15 @@ export function spaceKeyProblemMessage(problem: SpaceKeyProblem, key: string): s
     : `You already use ${key} for another Space or as a former key.`;
 }
 
-export type SpaceAction = "create" | "change" | "delete" | "restore" | "role" | "remove" | "leave";
+export type SpaceAction =
+  | "create"
+  | "change"
+  | "delete"
+  | "restore"
+  | "role"
+  | "remove"
+  | "leave"
+  | "transfer";
 
 const GERUND: Record<SpaceAction, string> = {
   create: "Creating",
@@ -53,6 +61,7 @@ const GERUND: Record<SpaceAction, string> = {
   role: "Changing roles in",
   remove: "Removing members from",
   leave: "Leaving",
+  transfer: "Transferring ownership of",
 };
 
 const FALLBACK: Record<SpaceAction, string> = {
@@ -63,6 +72,7 @@ const FALLBACK: Record<SpaceAction, string> = {
   role: "Could not change this role. Try again.",
   remove: "Could not remove this member. Try again.",
   leave: "Could not leave this Space. Try again.",
+  transfer: "Could not update ownership transfer. Try again.",
 };
 
 const ERROR_COPY: Partial<Record<string, (action: SpaceAction) => string>> = {
@@ -80,7 +90,9 @@ const ERROR_COPY: Partial<Record<string, (action: SpaceAction) => string>> = {
         ? "Only the Space Owner can remove members."
         : action === "role"
           ? "Only the Space Owner can change roles."
-          : "Only the Space Owner can change this Space.",
+          : action === "transfer"
+            ? "Only the Space Owner can transfer ownership."
+            : "Only the Space Owner can change this Space.",
   [SPACE_ERROR_CODES.guestReadOnly]: () =>
     "Guests can view, comment, and review, but can’t change this Space.",
   [SPACE_ERROR_CODES.versionConflict]: () =>
@@ -92,6 +104,11 @@ const ERROR_COPY: Partial<Record<string, (action: SpaceAction) => string>> = {
     "The Space Owner’s role can only change through ownership transfer.",
   [SPACE_ERROR_CODES.invalidReassignTarget]: () =>
     "Open Tasks can only be reassigned to an active member who can edit.",
+  [SPACE_ERROR_CODES.invalidTransferTarget]: () =>
+    "Ownership can only be transferred to an active Member.",
+  [SPACE_ERROR_CODES.transferAlreadyPending]: () =>
+    "This Space already has a pending ownership transfer.",
+  [SPACE_ERROR_CODES.transferNotPending]: () => "This ownership transfer is no longer pending.",
 };
 
 /** What to tell the person when `action` failed with `error`. */

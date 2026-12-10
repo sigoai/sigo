@@ -54,6 +54,14 @@ import {
   type SpacesDatabase,
 } from "../infrastructure/space-queries.ts";
 import { createSpace, updateSpace } from "../infrastructure/space-store.ts";
+import {
+  acceptSpaceTransfer,
+  cancelSpaceTransfer,
+  createSpaceTransfer,
+  declineSpaceTransfer,
+  getPendingSpaceTransfer,
+  type TransferStoreRefusal,
+} from "../infrastructure/transfer-store.ts";
 import type { SpaceEntitlement } from "./space-entitlement.ts";
 import type { SpaceMembershipEffects } from "./space-membership-effects.ts";
 import { SPACES_OPENAPI_PATH, spacesOpenAPIDocument } from "./spaces-openapi.ts";
@@ -108,7 +116,7 @@ const writer = authed.use(async ({ context, next, errors }) => {
 
 /** The one place a store refusal becomes a Space error. */
 function refusalError(
-  refusal: SpaceRefusal | InvitationStoreRefusal,
+  refusal: SpaceRefusal | InvitationStoreRefusal | TransferStoreRefusal,
   errors: ORPCErrorConstructorMap<SpaceErrorMap>,
 ) {
   switch (refusal.reason) {
@@ -144,6 +152,12 @@ function refusalError(
       return errors.OWNER_ROLE_IMMUTABLE();
     case "invalid_reassign_target":
       return errors.INVALID_REASSIGN_TARGET();
+    case "invalid_transfer_target":
+      return errors.INVALID_TRANSFER_TARGET();
+    case "transfer_already_pending":
+      return errors.TRANSFER_ALREADY_PENDING();
+    case "transfer_not_pending":
+      return errors.TRANSFER_NOT_PENDING();
     case "account_deleting":
       // The session belongs to an Account that is going away; answer as if it had already gone.
       return sessionRequired();
@@ -354,6 +368,58 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
         throw errors.NOT_FOUND();
       },
     ),
+  },
+  transfer: {
+    get: authed.transfer.get.handler(async ({ input, context, errors }) => {
+      const result = await getPendingSpaceTransfer(
+        context.db,
+        context.memberProfiles,
+        context.accountId,
+        input.id,
+      );
+      if (result.ok) return result.transfer;
+      throw refusalError(result, errors);
+    }),
+    create: writer.transfer.create.handler(async ({ input, context, errors }) => {
+      const result = await createSpaceTransfer(
+        context.db,
+        context.memberProfiles,
+        context.write,
+        input,
+      );
+      if (result.ok) return result.transfer;
+      throw refusalError(result, errors);
+    }),
+    cancel: writer.transfer.cancel.handler(async ({ input, context, errors }) => {
+      const result = await cancelSpaceTransfer(context.db, context.write, input.id);
+      if (result.ok) return { canceled: result.canceled };
+      throw refusalError(result, errors);
+    }),
+    accept: writer.transfer.accept.handler(async ({ input, context, errors }) => {
+      const result = await acceptSpaceTransfer(
+        context.db,
+        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+        context.write,
+        input,
+      );
+      if (result.ok) return { space: result.space };
+      throw refusalError(result, errors);
+    }),
+    // Declining a transfer is always available to the designated recipient regardless of write entitlement.
+    decline: authed.transfer.decline.handler(async ({ input, context, errors }) => {
+      const result = await declineSpaceTransfer(
+        context.db,
+        context.memberProfiles,
+        {
+          accountId: context.accountId,
+          now: context.now(),
+          accountNotDeleting: context.accountNotDeleting(context.accountId),
+        },
+        input,
+      );
+      if (result.ok) return { declined: true as const };
+      throw refusalError(result, errors);
+    }),
   },
 });
 

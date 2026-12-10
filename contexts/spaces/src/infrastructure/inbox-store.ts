@@ -10,17 +10,26 @@ import {
   type SpaceInboxInvitationItem,
   type SpaceInboxItem,
   type SpaceInboxOutput,
+  type SpaceInboxOwnershipTransferItem,
 } from "../contract.ts";
 import {
   invitationAcceptedPayloadSchema,
   removedFromSpacePayloadSchema,
+  transferDecisionPayloadSchema,
   type InvitationAcceptedNotificationPayload,
   type RemovedFromSpaceNotificationPayload,
+  type TransferDecisionNotificationPayload,
 } from "../domain/account-notification-payload.ts";
 import { normalizeInvitationEmail } from "../domain/invitation-token.ts";
-import { checkCanJoinSpace } from "./member-admission.ts";
+import { checkCanJoinSpace, checkCanOwnSpace, countOwnedSpaces } from "./member-admission.ts";
 import type { MemberProfiles } from "./member-store.ts";
-import { accountNotifications, spaceInvitations, spaceMemberships, spaces } from "./schema.ts";
+import {
+  accountNotifications,
+  spaceInvitations,
+  spaceMemberships,
+  spaceOwnershipTransfers,
+  spaces,
+} from "./schema.ts";
 import type { SpacesDatabase } from "./space-queries.ts";
 
 // Account-level Space Inbox queries and informational notification persistence (ADR-0052, SIGO-586).
@@ -117,6 +126,65 @@ async function listPendingInvitationsForInbox(
   });
 }
 
+/**
+ * Derives pending ownership transfer requests addressed to `accountId` in live Spaces where the caller is still an
+ * active `member` and the initiator is still the `owner`.
+ */
+async function listPendingTransfersForInbox(
+  db: SpacesDatabase,
+  deps: AccountInboxDeps,
+  accountId: string,
+): Promise<SpaceInboxOwnershipTransferItem[]> {
+  const fromStillOwner = sql<boolean>`exists (select 1 from ${spaceMemberships} where ${spaceMemberships.spaceId} = ${spaceOwnershipTransfers.spaceId} and ${spaceMemberships.accountId} = ${spaceOwnershipTransfers.fromAccountId} and ${spaceMemberships.role} = 'owner')`;
+  const toStillMember = sql<boolean>`exists (select 1 from ${spaceMemberships} where ${spaceMemberships.spaceId} = ${spaceOwnershipTransfers.spaceId} and ${spaceMemberships.accountId} = ${accountId} and ${spaceMemberships.role} = 'member')`;
+
+  const rows = await db
+    .select({
+      id: spaceOwnershipTransfers.id,
+      spaceId: spaces.id,
+      spaceName: spaces.name,
+      spaceColor: spaces.color,
+      fromAccountId: spaceOwnershipTransfers.fromAccountId,
+      createdAt: spaceOwnershipTransfers.createdAt,
+    })
+    .from(spaceOwnershipTransfers)
+    .innerJoin(spaces, eq(spaces.id, spaceOwnershipTransfers.spaceId))
+    .where(
+      and(
+        eq(spaceOwnershipTransfers.toAccountId, accountId),
+        eq(spaceOwnershipTransfers.status, "pending"),
+        eq(spaces.ownerAccountId, spaceOwnershipTransfers.fromAccountId),
+        isNull(spaces.deletedAt),
+        fromStillOwner,
+        toStillMember,
+      ),
+    )
+    .orderBy(desc(spaceOwnershipTransfers.createdAt), desc(spaceOwnershipTransfers.id));
+
+  if (rows.length === 0) return [];
+
+  const [fromProfiles, ownedSpaceCount] = await Promise.all([
+    deps.memberProfiles([...new Set(rows.map((row) => row.fromAccountId))]),
+    countOwnedSpaces(db, accountId),
+  ]);
+  const canOwn = await checkCanOwnSpace(db, deps.entitlement, accountId, ownedSpaceCount);
+  const fromNames = new Map(fromProfiles.map((profile) => [profile.id, profile.name]));
+
+  return rows.map((row) => ({
+    kind: "ownership_transfer" as const,
+    id: row.id,
+    space: {
+      id: row.spaceId,
+      name: row.spaceName,
+      color: spaceColorSchema.parse(row.spaceColor),
+    },
+    fromName: fromNames.get(row.fromAccountId) ?? "Someone",
+    canOwn,
+    ownedSpaceCount,
+    createdAt: row.createdAt,
+  }));
+}
+
 async function listUnreadNotifications(
   db: SpacesDatabase,
   profiles: MemberProfiles,
@@ -148,6 +216,12 @@ async function listUnreadNotifications(
         readonly kind: "removed_from_space";
         readonly payload: RemovedFromSpaceNotificationPayload;
         readonly createdAt: number;
+      }
+    | {
+        readonly id: string;
+        readonly kind: "transfer_accepted" | "transfer_declined";
+        readonly payload: TransferDecisionNotificationPayload;
+        readonly createdAt: number;
       };
 
   const parsedRows: ParsedRow[] = [];
@@ -174,6 +248,16 @@ async function listUnreadNotifications(
         payload: parsed.data,
         createdAt: row.createdAt,
       });
+    } else if (row.kind === "transfer_accepted" || row.kind === "transfer_declined") {
+      const parsed = transferDecisionPayloadSchema.safeParse(raw);
+      if (!parsed.success) continue;
+      actorIds.add(parsed.data.actorAccountId);
+      parsedRows.push({
+        id: row.id,
+        kind: row.kind,
+        payload: parsed.data,
+        createdAt: row.createdAt,
+      });
     }
   }
 
@@ -187,6 +271,19 @@ async function listUnreadNotifications(
       return accountNotificationSchema.parse({
         id: row.id,
         kind: "invitation_accepted",
+        space: {
+          id: row.payload.spaceId,
+          name: row.payload.spaceName,
+          color: row.payload.spaceColor,
+        },
+        actorName: actorNames.get(row.payload.actorAccountId) ?? row.payload.actorName,
+        createdAt: row.createdAt,
+      });
+    }
+    if (row.kind === "transfer_accepted" || row.kind === "transfer_declined") {
+      return accountNotificationSchema.parse({
+        id: row.id,
+        kind: row.kind,
         space: {
           id: row.payload.spaceId,
           name: row.payload.spaceName,
@@ -221,13 +318,14 @@ export async function listAccountSpaceInbox(
   now: number,
 ): Promise<SpaceInboxOutput> {
   const [caller] = await deps.memberProfiles([accountId]);
-  const [invitations, notifications] = await Promise.all([
+  const [invitations, transfers, notifications] = await Promise.all([
     listPendingInvitationsForInbox(db, deps, accountId, caller, now),
+    listPendingTransfersForInbox(db, deps, accountId),
     listUnreadNotifications(db, deps.memberProfiles, accountId),
   ]);
 
-  // Note: SIGO-589 appends pending access requests and SIGO-591 appends pending ownership transfers here.
-  const items: SpaceInboxItem[] = [...invitations].toSorted(
+  // Note: SIGO-589 appends pending access requests here.
+  const items: SpaceInboxItem[] = [...invitations, ...transfers].toSorted(
     (left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id),
   );
   return { items, notifications };

@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| platform=desktop, state=all / send / receive / followUps | desktop | not-started | 0 |
-| platform=web, state=all / send / receive / followUps | web | not-started | 0 |
+| platform=desktop, state=all / send / receive / followUps | desktop | partial | 1 |
+| platform=web, state=all / send / receive / followUps | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskSpaceTransfer` into `docs/design/export/DeskSpaceTransfer/`, 2×, not committed):
 

@@ -590,12 +590,38 @@ export const spaceInboxInvitationItemSchema: z.ZodObject<{
 export type SpaceInboxInvitationItem = z.infer<typeof spaceInboxInvitationItemSchema>;
 
 /**
+ * Pending ownership transfer surfaced in the designated Member's Inbox `Needs you` group (ADR-0046, ADR-0052).
+ * Derived live from `space_ownership_transfers`; resolves across every device once accepted, declined, or canceled.
+ */
+export const spaceInboxOwnershipTransferItemSchema: z.ZodObject<{
+  kind: z.ZodLiteral<"ownership_transfer">;
+  id: z.ZodString;
+  space: typeof spaceInboxSpaceSchema;
+  fromName: z.ZodString;
+  canOwn: z.ZodBoolean;
+  ownedSpaceCount: z.ZodNumber;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  kind: z.literal("ownership_transfer"),
+  id: spaceIdSchema,
+  space: spaceInboxSpaceSchema,
+  fromName: z.string(),
+  canOwn: z.boolean(),
+  ownedSpaceCount: z.number().int().min(0),
+  createdAt: z.number().int(),
+});
+export type SpaceInboxOwnershipTransferItem = z.infer<typeof spaceInboxOwnershipTransferItemSchema>;
+
+/**
  * Actionable Space items in the account-level Inbox `Needs you` group (ADR-0052).
- * Extensible discriminated union: SIGO-589 adds `access_request` and SIGO-591 adds `ownership_transfer`.
+ * Extensible discriminated union: SIGO-589 adds `access_request`.
  */
 export const spaceInboxItemSchema: z.ZodDiscriminatedUnion<
-  [typeof spaceInboxInvitationItemSchema]
-> = z.discriminatedUnion("kind", [spaceInboxInvitationItemSchema]);
+  [typeof spaceInboxInvitationItemSchema, typeof spaceInboxOwnershipTransferItemSchema]
+> = z.discriminatedUnion("kind", [
+  spaceInboxInvitationItemSchema,
+  spaceInboxOwnershipTransferItemSchema,
+]);
 export type SpaceInboxItem = z.infer<typeof spaceInboxItemSchema>;
 
 export const invitationAcceptedNotificationSchema: z.ZodObject<{
@@ -626,17 +652,124 @@ export const removedFromSpaceNotificationSchema: z.ZodObject<{
 });
 export type RemovedFromSpaceNotification = z.infer<typeof removedFromSpaceNotificationSchema>;
 
+export const transferAcceptedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"transfer_accepted">;
+  space: typeof spaceInboxSpaceSchema;
+  actorName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  kind: z.literal("transfer_accepted"),
+  space: spaceInboxSpaceSchema,
+  actorName: z.string(),
+  createdAt: z.number().int(),
+});
+export type TransferAcceptedNotification = z.infer<typeof transferAcceptedNotificationSchema>;
+
+export const transferDeclinedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"transfer_declined">;
+  space: typeof spaceInboxSpaceSchema;
+  actorName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  kind: z.literal("transfer_declined"),
+  space: spaceInboxSpaceSchema,
+  actorName: z.string(),
+  createdAt: z.number().int(),
+});
+export type TransferDeclinedNotification = z.infer<typeof transferDeclinedNotificationSchema>;
+
 /**
- * Unread account-level informational notifications shown in Inbox `Done` and cleared when read (ADR-0052, SIGO-586).
- * Extensible discriminated union for future notification kinds (e.g., declined access requests or transfers).
+ * Unread account-level informational notifications shown in Inbox `Done` and cleared when read (ADR-0052).
+ * Extensible discriminated union for future notification kinds (e.g., declined access requests).
  */
 export const accountNotificationSchema: z.ZodDiscriminatedUnion<
-  [typeof invitationAcceptedNotificationSchema, typeof removedFromSpaceNotificationSchema]
+  [
+    typeof invitationAcceptedNotificationSchema,
+    typeof removedFromSpaceNotificationSchema,
+    typeof transferAcceptedNotificationSchema,
+    typeof transferDeclinedNotificationSchema,
+  ]
 > = z.discriminatedUnion("kind", [
   invitationAcceptedNotificationSchema,
   removedFromSpaceNotificationSchema,
+  transferAcceptedNotificationSchema,
+  transferDeclinedNotificationSchema,
 ]);
 export type AccountNotification = z.infer<typeof accountNotificationSchema>;
+
+/** Active pending ownership transfer for a Space as seen by its Owner (ADR-0046, ADR-0052). */
+export const spaceOwnershipTransferSchema: z.ZodObject<{
+  id: z.ZodString;
+  spaceId: z.ZodString;
+  fromAccountId: z.ZodString;
+  fromName: z.ZodString;
+  toAccountId: z.ZodString;
+  toName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  spaceId: spaceIdSchema,
+  fromAccountId: accountIdSchema,
+  fromName: z.string(),
+  toAccountId: accountIdSchema,
+  toName: z.string(),
+  createdAt: z.number().int(),
+});
+export type SpaceOwnershipTransfer = z.infer<typeof spaceOwnershipTransferSchema>;
+
+export const nullableSpaceOwnershipTransferSchema: z.ZodNullable<
+  typeof spaceOwnershipTransferSchema
+> = spaceOwnershipTransferSchema.nullable();
+
+export const getSpaceTransferInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+export type GetSpaceTransferInput = z.infer<typeof getSpaceTransferInputSchema>;
+
+export const createSpaceTransferInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  toAccountId: z.ZodString;
+}> = z.object({
+  id: spaceIdSchema,
+  toAccountId: accountIdSchema,
+});
+export type CreateSpaceTransferInput = z.infer<typeof createSpaceTransferInputSchema>;
+
+export const cancelSpaceTransferInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+export type CancelSpaceTransferInput = z.infer<typeof cancelSpaceTransferInputSchema>;
+
+export const cancelSpaceTransferOutputSchema: z.ZodObject<{ canceled: z.ZodBoolean }> = z.object({
+  canceled: z.boolean(),
+});
+export type CancelSpaceTransferOutput = z.infer<typeof cancelSpaceTransferOutputSchema>;
+
+export const respondSpaceTransferInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  transferId: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  id: spaceIdSchema,
+  transferId: spaceIdSchema.optional(),
+});
+export type RespondSpaceTransferInput = z.infer<typeof respondSpaceTransferInputSchema>;
+
+export const acceptSpaceTransferOutputSchema: z.ZodObject<{ space: typeof spaceSchema }> = z.object(
+  {
+    space: spaceSchema,
+  },
+);
+export type AcceptSpaceTransferOutput = z.infer<typeof acceptSpaceTransferOutputSchema>;
+
+export const declineSpaceTransferOutputSchema: z.ZodObject<{ declined: z.ZodLiteral<true> }> =
+  z.object({
+    declined: z.literal(true),
+  });
+export type DeclineSpaceTransferOutput = z.infer<typeof declineSpaceTransferOutputSchema>;
 
 export const spaceInboxOutputSchema: z.ZodObject<{
   items: z.ZodArray<typeof spaceInboxItemSchema>;
@@ -686,6 +819,9 @@ export const SPACE_ERROR_CODES = {
   ownerCannotLeave: "OWNER_CANNOT_LEAVE",
   ownerRoleImmutable: "OWNER_ROLE_IMMUTABLE",
   invalidReassignTarget: "INVALID_REASSIGN_TARGET",
+  invalidTransferTarget: "INVALID_TRANSFER_TARGET",
+  transferAlreadyPending: "TRANSFER_ALREADY_PENDING",
+  transferNotPending: "TRANSFER_NOT_PENDING",
 } as const;
 
 export type SpaceErrorMap = {
@@ -706,6 +842,9 @@ export type SpaceErrorMap = {
   OWNER_CANNOT_LEAVE: ErrorMapItem<Schema<unknown, unknown>>;
   OWNER_ROLE_IMMUTABLE: ErrorMapItem<Schema<unknown, unknown>>;
   INVALID_REASSIGN_TARGET: ErrorMapItem<Schema<unknown, unknown>>;
+  INVALID_TRANSFER_TARGET: ErrorMapItem<Schema<unknown, unknown>>;
+  TRANSFER_ALREADY_PENDING: ErrorMapItem<Schema<unknown, unknown>>;
+  TRANSFER_NOT_PENDING: ErrorMapItem<Schema<unknown, unknown>>;
 };
 
 const spaceErrors: SpaceErrorMap = {
@@ -748,6 +887,18 @@ const spaceErrors: SpaceErrorMap = {
   INVALID_REASSIGN_TARGET: {
     status: 400,
     message: "Open Tasks can only be reassigned to an active member who can edit",
+  },
+  INVALID_TRANSFER_TARGET: {
+    status: 400,
+    message: "Ownership can only be transferred to an active Member",
+  },
+  TRANSFER_ALREADY_PENDING: {
+    status: 409,
+    message: "This Space already has a pending ownership transfer",
+  },
+  TRANSFER_NOT_PENDING: {
+    status: 409,
+    message: "This ownership transfer is no longer pending",
   },
 };
 
@@ -876,6 +1027,38 @@ export type SpacesContract = {
       Meta
     >;
   };
+  transfer: {
+    get: ContractProcedure<
+      typeof getSpaceTransferInputSchema,
+      typeof nullableSpaceOwnershipTransferSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    create: ContractProcedure<
+      typeof createSpaceTransferInputSchema,
+      typeof spaceOwnershipTransferSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    cancel: ContractProcedure<
+      typeof cancelSpaceTransferInputSchema,
+      typeof cancelSpaceTransferOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    accept: ContractProcedure<
+      typeof respondSpaceTransferInputSchema,
+      typeof acceptSpaceTransferOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    decline: ContractProcedure<
+      typeof respondSpaceTransferInputSchema,
+      typeof declineSpaceTransferOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+  };
 };
 
 const base = oc.errors(spaceErrors);
@@ -975,6 +1158,28 @@ export const spacesContract: SpacesContract = {
       .route({ method: "POST", path: "/spaces/inbox/notifications/{notificationId}/read" })
       .input(markNotificationReadInputSchema)
       .output(markNotificationReadOutputSchema),
+  },
+  transfer: {
+    get: base
+      .route({ method: "GET", path: "/spaces/{id}/transfer" })
+      .input(getSpaceTransferInputSchema)
+      .output(nullableSpaceOwnershipTransferSchema),
+    create: base
+      .route({ method: "POST", path: "/spaces/{id}/transfer", successStatus: 201 })
+      .input(createSpaceTransferInputSchema)
+      .output(spaceOwnershipTransferSchema),
+    cancel: base
+      .route({ method: "POST", path: "/spaces/{id}/transfer/cancel" })
+      .input(cancelSpaceTransferInputSchema)
+      .output(cancelSpaceTransferOutputSchema),
+    accept: base
+      .route({ method: "POST", path: "/spaces/{id}/transfer/accept" })
+      .input(respondSpaceTransferInputSchema)
+      .output(acceptSpaceTransferOutputSchema),
+    decline: base
+      .route({ method: "POST", path: "/spaces/{id}/transfer/decline" })
+      .input(respondSpaceTransferInputSchema)
+      .output(declineSpaceTransferOutputSchema),
   },
 };
 
