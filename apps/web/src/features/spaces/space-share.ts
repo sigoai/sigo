@@ -84,8 +84,16 @@ export type SharePersonRow =
   | { readonly kind: "member"; readonly key: string; readonly member: SpaceMember }
   | { readonly kind: "pending"; readonly key: string; readonly pending: PendingShareInvite };
 
-/** Subtitle for a pending invitation row in the Share popover (decision 0105: `Invited · expires in 6 days`). */
-export function shareInvitationSubLabel(expiresAt: number, now: number): string {
+/**
+ * Subtitle for a pending invitation row in the Share popover (decision 0105):
+ * `Invited · needs to upgrade to join` when over join quota, otherwise `Invited · expires in 6 days`.
+ */
+export function shareInvitationSubLabel(
+  expiresAt: number,
+  now: number,
+  needsUpgrade?: boolean,
+): string {
+  if (needsUpgrade) return "Invited · needs to upgrade to join";
   return `Invited · ${invitationExpiryLabel(expiresAt, now).toLocaleLowerCase()}`;
 }
 
@@ -164,7 +172,7 @@ export function buildSharePeopleRows({
         email: item.email,
         role: item.role,
         sub: serverInvitation
-          ? shareInvitationSubLabel(serverInvitation.expiresAt, now)
+          ? shareInvitationSubLabel(serverInvitation.expiresAt, now, serverInvitation.needsUpgrade)
           : "Invited · expires in 7 days",
         fresh: true,
         ...(serverInvitation && { invitation: serverInvitation }),
@@ -184,7 +192,7 @@ export function buildSharePeopleRows({
           id: invitation.id,
           email: invitation.email,
           role: invitation.role,
-          sub: shareInvitationSubLabel(invitation.expiresAt, now),
+          sub: shareInvitationSubLabel(invitation.expiresAt, now, invitation.needsUpgrade),
           fresh: true,
           invitation,
         },
@@ -207,7 +215,7 @@ export function buildSharePeopleRows({
         id: invitation.id,
         email: invitation.email,
         role: invitation.role,
-        sub: shareInvitationSubLabel(invitation.expiresAt, now),
+        sub: shareInvitationSubLabel(invitation.expiresAt, now, invitation.needsUpgrade),
         fresh: false,
         invitation,
       },

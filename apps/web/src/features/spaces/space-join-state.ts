@@ -47,6 +47,21 @@ export type SpaceJoinState =
       readonly viewer: { readonly email: string; readonly name: string };
     }
   | {
+      readonly kind: "upgrade";
+      readonly space: {
+        readonly id: string;
+        readonly name: string;
+        readonly color: SpaceColor;
+        readonly memberCount: number;
+      };
+      readonly role: SpaceInviteRole;
+      readonly inviterName: string;
+      readonly invitedEmail: string;
+      readonly members: readonly { readonly name: string }[];
+      readonly viewer: { readonly email: string; readonly name: string };
+      readonly joinedSpaceName?: string;
+    }
+  | {
       readonly kind: "expired";
       readonly inviterName: string;
       readonly viewer?: { readonly email: string; readonly name: string };
@@ -84,6 +99,7 @@ export function deriveSpaceJoinState(
     readonly color: SpaceColor;
     readonly memberCount: number;
   },
+  forceUpgrade = false,
 ): SpaceJoinState {
   if (joinedSpace && preview.viewer) {
     return {
@@ -128,6 +144,20 @@ export function deriveSpaceJoinState(
           viewer: { email: preview.viewer.email, name: preview.viewer.name },
         };
       }
+      if (forceUpgrade) {
+        return {
+          kind: "upgrade",
+          space: preview.space,
+          role: preview.role,
+          inviterName: preview.inviterName,
+          invitedEmail: preview.invitedEmail,
+          members: preview.members,
+          viewer: { email: preview.viewer.email, name: preview.viewer.name },
+          ...(preview.viewer.joinedSpaceName !== undefined && {
+            joinedSpaceName: preview.viewer.joinedSpaceName,
+          }),
+        };
+      }
       if (!preview.viewer.emailMatches) {
         return {
           kind: "otherAccount",
@@ -137,6 +167,20 @@ export function deriveSpaceJoinState(
           invitedEmail: preview.invitedEmail,
           members: preview.members,
           viewer: { email: preview.viewer.email, name: preview.viewer.name },
+        };
+      }
+      if (!preview.viewer.canJoin) {
+        return {
+          kind: "upgrade",
+          space: preview.space,
+          role: preview.role,
+          inviterName: preview.inviterName,
+          invitedEmail: preview.invitedEmail,
+          members: preview.members,
+          viewer: { email: preview.viewer.email, name: preview.viewer.name },
+          ...(preview.viewer.joinedSpaceName !== undefined && {
+            joinedSpaceName: preview.viewer.joinedSpaceName,
+          }),
         };
       }
       return {

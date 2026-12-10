@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 
 import type { SpaceEntitlement } from "../application/space-entitlement.ts";
 import {
@@ -51,6 +51,32 @@ export type AdmitMemberResult =
     };
 
 /**
+ * Counts live (not deleted) Spaces owned by `accountId` (ADR-0052).
+ * Recently deleted Spaces do not count toward ownership quota, but restoring one checks this count.
+ */
+export async function countOwnedSpaces(db: SpacesDatabase, accountId: string): Promise<number> {
+  const [row] = await db
+    .select({ value: count() })
+    .from(spaces)
+    .where(and(eq(spaces.ownerAccountId, accountId), isNull(spaces.deletedAt)));
+  return row?.value ?? 0;
+}
+
+/**
+ * Checks whether `entitlement` allows `accountId` to own another live Space (create, restore, or ownership transfer
+ * accept, ADR-0052).
+ */
+export async function checkCanOwnSpace(
+  db: SpacesDatabase,
+  entitlement: SpaceEntitlement,
+  accountId: string,
+): Promise<boolean> {
+  if (!entitlement.canOwnSpace) return true;
+  const ownedCount = await countOwnedSpaces(db, accountId);
+  return entitlement.canOwnSpace(accountId, ownedCount);
+}
+
+/**
  * Counts live Spaces the Account has joined as a `member` that it does not own (ADR-0052).
  * Owned Spaces use a separate quota, and Guest memberships are never limited.
  */
@@ -71,6 +97,31 @@ export async function countJoinedMemberSpaces(
       ),
     );
   return row?.value ?? 0;
+}
+
+/**
+ * Name of the oldest live Space `accountId` has joined as a non-owned `member`, for `/join` upgrade copy
+ * (`You're already a member of <Space>. On Free, you can join one other Space as a Member.`).
+ */
+export async function findJoinedMemberSpaceName(
+  db: SpacesDatabase,
+  accountId: string,
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ name: spaces.name })
+    .from(spaceMemberships)
+    .innerJoin(spaces, eq(spaces.id, spaceMemberships.spaceId))
+    .where(
+      and(
+        eq(spaceMemberships.accountId, accountId),
+        eq(spaceMemberships.role, "member"),
+        ne(spaces.ownerAccountId, accountId),
+        isNull(spaces.deletedAt),
+      ),
+    )
+    .orderBy(asc(spaceMemberships.joinedAt), asc(spaces.id))
+    .limit(1);
+  return row?.name;
 }
 
 /** Checks whether `entitlement` allows `accountId` to join a Space as `role`. Guests are always allowed. */

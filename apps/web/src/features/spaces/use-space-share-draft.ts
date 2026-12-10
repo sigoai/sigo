@@ -8,6 +8,7 @@ import {
 import {
   spaceErrorCode,
   spacesQueryKeys,
+  useCheckInvitations,
   useCreateInvitations,
   type SpacesApi,
 } from "@sigo/spaces/headless";
@@ -17,6 +18,7 @@ import { useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { toast } from "../../ui/index.ts";
 import {
   appendEmailChips,
+  applyQuotaToEmailChips,
   classifyEmailChip,
   isSendableEmailChip,
   type EmailChip,
@@ -82,25 +84,56 @@ export function useSpaceShareDraft({
 }) {
   const queryClient = useQueryClient();
   const createInvitations = useCreateInvitations(api);
+  const checkInvitations = useCheckInvitations(api);
   const [form, setForm] = useState<InviteDraftState>(INITIAL_DRAFT);
+  const [quotaEmails, setQuotaEmails] = useState<Set<string>>(() => new Set());
   const [optimisticInvites, setOptimisticInvites] = useState<OptimisticShareInvite[]>([]);
   const [failedInvites, setFailedInvites] = useState<FailedShareInvite[]>([]);
   const [freshEmails, setFreshEmails] = useState<Set<string>>(() => new Set());
 
-  const suggestions = filterCollaboratorSuggestions(collaborators, members, form.chips, form.draft);
+  const displayChips = applyQuotaToEmailChips(form.chips, quotaEmails, form.role);
+  const suggestions = filterCollaboratorSuggestions(
+    collaborators,
+    members,
+    displayChips,
+    form.draft,
+  );
   const boundedIndex =
     suggestions.length > 0 ? Math.min(form.activeSuggestionIndex, suggestions.length - 1) : 0;
 
   const draftChip =
     form.draft.trim().length > 0 ? classifyEmailChip(form.draft, members) : undefined;
   const candidateChips =
-    draftChip && !form.chips.some((chip) => chip.normalized === draftChip.normalized)
-      ? [...form.chips, draftChip]
-      : form.chips;
+    draftChip && !displayChips.some((chip) => chip.normalized === draftChip.normalized)
+      ? [...displayChips, draftChip]
+      : displayChips;
   const sendableEmails = candidateChips.filter(isSendableEmailChip).map((chip) => chip.normalized);
+
+  function checkQuotaForChips(chipsToCheck: readonly EmailChip[], inviteRole: SpaceInviteRole) {
+    if (inviteRole !== "member") return;
+    const emails = chipsToCheck.filter(isSendableEmailChip).map((chip) => chip.normalized);
+    if (emails.length === 0) return;
+    checkInvitations.mutate(
+      { id: spaceId, emails, role: "member" },
+      {
+        onSuccess: ({ results }) => {
+          setQuotaEmails((prev) => {
+            const next = new Set(prev);
+            for (const item of results) {
+              const key = item.email.toLocaleLowerCase();
+              if (item.needsUpgrade) next.add(key);
+              else next.delete(key);
+            }
+            return next;
+          });
+        },
+      },
+    );
+  }
 
   function reset() {
     setForm(INITIAL_DRAFT);
+    setQuotaEmails(new Set());
     setOptimisticInvites([]);
     setFailedInvites([]);
     setFreshEmails(new Set());
@@ -116,6 +149,7 @@ export function useSpaceShareDraft({
       activeSuggestionIndex: 0,
       submitError: undefined,
     }));
+    checkQuotaForChips(next, form.role);
     return next;
   }
 
@@ -290,7 +324,7 @@ export function useSpaceShareDraft({
   }
 
   const inviteRow: Omit<SpaceShareInviteRowProps, "spaceName"> = {
-    chips: form.chips,
+    chips: displayChips,
     draft: form.draft,
     role: form.role,
     suggestions,
@@ -324,7 +358,10 @@ export function useSpaceShareDraft({
         chips: prev.chips.filter((chip) => chip.normalized !== normalized),
       })),
     onPickSuggestion: (collaborator) => commitDraft(collaborator.email),
-    onRoleChange: (role) => setForm((prev) => ({ ...prev, role })),
+    onRoleChange: (role) => {
+      setForm((prev) => ({ ...prev, role }));
+      checkQuotaForChips(form.chips, role);
+    },
     onInviteAsGuest: () => setForm((prev) => ({ ...prev, role: "guest" })),
     onSubmit: handleSubmit,
   };

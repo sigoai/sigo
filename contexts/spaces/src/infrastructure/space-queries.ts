@@ -31,6 +31,7 @@ export type SpaceRefusal =
         | "guest_read_only"
         | "key_taken"
         | "limit_reached"
+        | "join_limit_reached"
         | "restore_expired"
         | "account_deleting"
         | "owner_cannot_leave"

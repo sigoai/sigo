@@ -38,6 +38,22 @@ describe("deriveSpaceJoinState", () => {
       deriveSpaceJoinState({
         ...BASE_PENDING,
         viewer: {
+          email: "mei@example.com",
+          name: "Mei",
+          alreadyMember: false,
+          emailMatches: true,
+          canJoin: false,
+          joinedSpaceName: "Design Crit",
+        },
+      }),
+    ).toMatchObject({
+      kind: "upgrade",
+      joinedSpaceName: "Design Crit",
+    });
+    expect(
+      deriveSpaceJoinState({
+        ...BASE_PENDING,
+        viewer: {
           email: "mei.w@gmail.com",
           name: "Mei",
           alreadyMember: false,
@@ -46,6 +62,26 @@ describe("deriveSpaceJoinState", () => {
         },
       }).kind,
     ).toBe("otherAccount");
+    expect(
+      deriveSpaceJoinState(
+        {
+          ...BASE_PENDING,
+          viewer: {
+            email: "mei.w@gmail.com",
+            name: "Mei",
+            alreadyMember: false,
+            emailMatches: false,
+            canJoin: false,
+            joinedSpaceName: "Design Crit",
+          },
+        },
+        undefined,
+        true,
+      ),
+    ).toMatchObject({
+      kind: "upgrade",
+      joinedSpaceName: "Design Crit",
+    });
     expect(deriveSpaceJoinState({ status: "expired", inviterName: "Leen" }).kind).toBe("expired");
     expect(deriveSpaceJoinState({ status: "revoked" }).kind).toBe("revoked");
     expect(

@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| state=needsYou / overQuota / done | desktop | partial | 3 |
-| state=needsYou / overQuota / done | web | partial | 3 |
+| state=needsYou / overQuota / done | desktop | partial | 2 |
+| state=needsYou / overQuota / done | web | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskInboxSpaceItems` into `docs/design/export/DeskInboxSpaceItems/`, 2×, not committed):
 

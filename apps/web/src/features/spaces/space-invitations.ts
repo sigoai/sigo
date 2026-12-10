@@ -1,4 +1,4 @@
-import type { SpaceInvitation, SpaceMember } from "@sigo/spaces/contract";
+import type { SpaceInvitation, SpaceInviteRole, SpaceMember } from "@sigo/spaces/contract";
 import { z } from "zod";
 
 // Pure logic for Space email invitations UI (boards DeskBoardMembers & DeskSpaceShare, decision 0105, SIGO-583):
@@ -20,6 +20,23 @@ export interface EmailChip {
 /** True when clicking Invite sends an invitation for this chip (over-quota chips still send, decision 0105). */
 export function isSendableEmailChip(chip: EmailChip): boolean {
   return chip.kind === "valid" || chip.kind === "quota";
+}
+
+/**
+ * Applies server join-quota pre-check results to email chips (decision 0105, SIGO-590).
+ * Only `member` invitations can hit the join quota; switching to `guest` clears `quota` chips back to `valid`.
+ */
+export function applyQuotaToEmailChips(
+  chips: readonly EmailChip[],
+  quotaEmails: ReadonlySet<string>,
+  role: SpaceInviteRole,
+): EmailChip[] {
+  return chips.map((chip) => {
+    if (!isSendableEmailChip(chip)) return chip;
+    const nextKind: EmailChipKind =
+      role === "member" && quotaEmails.has(chip.normalized) ? "quota" : "valid";
+    return chip.kind === nextKind ? chip : { ...chip, kind: nextKind };
+  });
 }
 
 /** Splits pasted or typed email input on commas, semicolons, whitespace, and newlines. */

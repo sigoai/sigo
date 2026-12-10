@@ -23,9 +23,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| platform=desktop, state=owner / typing / chips / member / sent | desktop | partial | 2 |
+| platform=desktop, state=owner / typing / chips / member / sent | desktop | partial | 1 |
 | platform=desktop, state=requests / linkOn | desktop | not-started | 0 |
-| platform=web, state=owner / typing / chips / member / sent | web | partial | 2 |
+| platform=web, state=owner / typing / chips / member / sent | web | partial | 1 |
 | platform=web, state=requests / linkOn | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskSpaceShare` into `docs/design/export/DeskSpaceShare/`, 2×, not committed):

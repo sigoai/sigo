@@ -1,6 +1,10 @@
 import { and, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
+import {
+  alwaysAllowSpaceEntitlement,
+  type SpaceEntitlement,
+} from "../application/space-entitlement.ts";
 import type { SpaceMembershipEffects } from "../application/space-membership-effects.ts";
 import {
   spaceColorSchema,
@@ -13,6 +17,7 @@ import {
 import { serializeRemovedFromSpacePayload } from "../domain/account-notification-payload.ts";
 import { roleRefusal } from "../domain/space-roles.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
+import { checkCanJoinSpace } from "./member-admission.ts";
 import { findSpaceMember, viewerRole, type MemberProfiles } from "./member-store.ts";
 import { accountNotifications, spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
 import type { SpacesDatabase, WriteContext } from "./space-queries.ts";
@@ -50,6 +55,7 @@ export type SetMemberRoleResult =
         | "owner_only"
         | "guest_read_only"
         | "owner_role_immutable"
+        | "join_limit_reached"
         | "account_deleting";
     };
 
@@ -365,6 +371,7 @@ export async function setSpaceMemberRole(
     readonly accountId: string;
     readonly role: AssignableSpaceRole;
   },
+  entitlement: SpaceEntitlement = alwaysAllowSpaceEntitlement,
 ): Promise<SetMemberRoleResult> {
   const { accountId: actorAccountId, now, accountNotDeleting } = write;
   const { id: spaceId, accountId: targetAccountId, role: nextRole } = input;
@@ -397,8 +404,12 @@ export async function setSpaceMemberRole(
     return existing ? { ok: true, member: existing } : { ok: false, reason: "not_found" };
   }
 
-  // Note: SIGO-590 adds the Guest -> Member join quota check here (`entitlement.canJoin`).
   const currentRole = before.currentRole;
+  if (currentRole === "guest" && nextRole === "member") {
+    if (!(await checkCanJoinSpace(db, entitlement, targetAccountId, "member"))) {
+      return { ok: false, reason: "join_limit_reached" };
+    }
+  }
   const guard = sql<boolean>`(${liveSpaceExists(db, spaceId, actorAccountId)} and ${accountNotDeleting} and ${activeNonOwnerExists(db, spaceId, targetAccountId, currentRole)})`;
   const effectStatements =
     currentRole === "member" && nextRole === "guest"

@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   appendEmailChips,
+  applyQuotaToEmailChips,
   filterInvitations,
   invitationExpiryLabel,
   isInvitationExpiringSoon,
+  isSendableEmailChip,
   splitEmailTokens,
 } from "./space-invitations.ts";
 
@@ -96,5 +98,24 @@ describe("space-invitations helpers", () => {
     ];
     expect(filterInvitations(list, "TOMAS").map((i) => i.id)).toEqual(["i2"]);
     expect(filterInvitations(list, "ken").map((i) => i.id)).toEqual(["i1"]);
+  });
+
+  it("marks over-quota chips only for member role while keeping them sendable, and clears them for guest role", () => {
+    const base = appendEmailChips([], "priya@example.com, jonas@example.com, bad-email", MEMBERS);
+    const quota = new Set(["priya@example.com"]);
+    const asMember = applyQuotaToEmailChips(base, quota, "member");
+    expect(asMember.map((chip) => [chip.normalized, chip.kind, isSendableEmailChip(chip)])).toEqual(
+      [
+        ["priya@example.com", "quota", true],
+        ["jonas@example.com", "valid", true],
+        ["bad-email", "malformed", false],
+      ],
+    );
+    const asGuest = applyQuotaToEmailChips(asMember, quota, "guest");
+    expect(asGuest.map((chip) => [chip.normalized, chip.kind])).toEqual([
+      ["priya@example.com", "valid"],
+      ["jonas@example.com", "valid"],
+      ["bad-email", "malformed"],
+    ]);
   });
 });

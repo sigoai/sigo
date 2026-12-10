@@ -5247,11 +5247,6 @@
           "what": "The Owner view omits the `Invite link` footer row until Invite links land.",
           "why": "Invite links ship in SIGO-588; omitting non-functional controls avoids a dead toggle.",
           "ticket": "SIGO-588"
-        },
-        {
-          "what": "The live popover does not evaluate invitees' join quota while typing yet (the over-quota chip and inline `Invite as Guest instead` note are implemented and rendered in Gallery).",
-          "why": "Per-person join quota enforcement and pre-check ship in SIGO-590.",
-          "ticket": "SIGO-590"
         }
       ]
     },
@@ -5283,11 +5278,6 @@
           "what": "The Owner view omits the `Invite link` footer row until Invite links land.",
           "why": "Invite links ship in SIGO-588; omitting non-functional controls avoids a dead toggle.",
           "ticket": "SIGO-588"
-        },
-        {
-          "what": "The live popover does not evaluate invitees' join quota while typing yet (the over-quota chip and inline `Invite as Guest instead` note are implemented and rendered in Gallery).",
-          "why": "Per-person join quota enforcement and pre-check ship in SIGO-590.",
-          "ticket": "SIGO-590"
         }
       ]
     },
@@ -5380,9 +5370,18 @@
         "kind": "all|spaces|join|bots|needsMax|guests|storage|history|tasksMember"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/limit-notice.tsx#LimitNotice"
+      },
+      "fixture": "gallery:limit-notice",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "`Compare plans` and `Upgrade` render as buttons when wired to in-app modal navigation (`onComparePlans` / `onUpgrade` without an external `href`), and `all` is a board-only gallery showcase rather than a runtime `kind` prop.",
+          "why": "In-app settings navigation opens the Plan modal rather than navigating to a static `.dc.html` link, avoiding dead `#` anchors while preserving `<a>` semantics whenever a URL is passed.",
+          "ticket": "SIGO-590"
+        }
+      ]
     },
     {
       "board": "LimitNotice",
@@ -5390,9 +5389,18 @@
         "kind": "all|spaces|join|bots|needsMax|guests|storage|history|tasksMember"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/ui/limit-notice.tsx#LimitNotice"
+      },
+      "fixture": "gallery:limit-notice",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "`Compare plans` and `Upgrade` render as buttons when wired to in-app modal navigation (`onComparePlans` / `onUpgrade` without an external `href`), and `all` is a board-only gallery showcase rather than a runtime `kind` prop.",
+          "why": "In-app settings navigation opens the Plan modal rather than navigating to a static `.dc.html` link, avoiding dead `#` anchors while preserving `<a>` semantics whenever a URL is passed.",
+          "ticket": "SIGO-590"
+        }
+      ]
     },
     {
       "board": "ModelNeededCard",
@@ -5542,7 +5550,7 @@
     {
       "board": "WebSpaceJoin",
       "state": {
-        "state": "signedOut|ready|otherAccount|expired|revoked|alreadyMember|joined",
+        "state": "signedOut|ready|otherAccount|upgrade|expired|revoked|alreadyMember|joined",
         "source": "invitation"
       },
       "platform": "web",
@@ -5562,7 +5570,7 @@
     {
       "board": "WebSpaceJoin",
       "state": {
-        "state": "upgrade|linkOff",
+        "state": "linkOff",
         "source": "invitation"
       },
       "platform": "web",
@@ -5584,7 +5592,7 @@
     {
       "board": "WebSpaceJoin",
       "state": {
-        "state": "signedOut|ready|otherAccount|expired|revoked|alreadyMember|joined",
+        "state": "signedOut|ready|otherAccount|upgrade|expired|revoked|alreadyMember|joined",
         "source": "invitation"
       },
       "platform": "desktop",
@@ -5604,7 +5612,7 @@
     {
       "board": "WebSpaceJoin",
       "state": {
-        "state": "upgrade|linkOff",
+        "state": "linkOff",
         "source": "invitation"
       },
       "platform": "desktop",
@@ -5644,11 +5652,6 @@
           "what": "Ownership transfer rows (`Ana wants you to own Design Crit` with `Transfer` label) are not shown yet.",
           "why": "Ownership transfers ship in SIGO-591; the account-level Inbox items union is extensible for transfer items.",
           "ticket": "SIGO-591"
-        },
-        {
-          "what": "The `overQuota` state renders `Upgrade to join` whenever the API returns `canJoin: false`, while the default Service entitlement still allows all joins.",
-          "why": "Live per-person Free join quota enforcement activates in SIGO-590.",
-          "ticket": "SIGO-590"
         }
       ]
     },
@@ -5673,11 +5676,6 @@
           "what": "Ownership transfer rows (`Ana wants you to own Design Crit` with `Transfer` label) are not shown yet.",
           "why": "Ownership transfers ship in SIGO-591; the account-level Inbox items union is extensible for transfer items.",
           "ticket": "SIGO-591"
-        },
-        {
-          "what": "The `overQuota` state renders `Upgrade to join` whenever the API returns `canJoin: false`, while the default Service entitlement still allows all joins.",
-          "why": "Live per-person Free join quota enforcement activates in SIGO-590.",
-          "ticket": "SIGO-590"
         }
       ]
     },

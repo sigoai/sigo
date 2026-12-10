@@ -11,6 +11,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { LimitNotice } from "../../ui/index.ts";
+import { settingsLink } from "../settings/settings-links.ts";
 import { NewSpaceDialog } from "./new-space-dialog.tsx";
 import { spaceFailureMessage } from "./space-copy.ts";
 import { SpaceNoAccessRemoved } from "./space-no-access.tsx";
@@ -146,7 +148,7 @@ function SignedInSpacesView({
             Only you
           </span>
         )}
-        {restore.isError && (
+        {restore.isError && spaceErrorCode(restore.error) !== SPACE_ERROR_CODES.limitReached && (
           <p role="alert" className="m-0 truncate text-label text-danger">
             {spaceFailureMessage(restore.error, "restore")}
           </p>
@@ -160,6 +162,15 @@ function SignedInSpacesView({
           />
         )}
       </header>
+      {restore.isError && spaceErrorCode(restore.error) === SPACE_ERROR_CODES.limitReached && (
+        <div className="mr-2 mb-2 ml-3">
+          <LimitNotice
+            kind="spaces"
+            onComparePlans={() => void navigate(settingsLink("plan"))}
+            onUpgrade={() => void navigate(settingsLink("plan"))}
+          />
+        </div>
+      )}
       <section
         aria-label={activeSpace ? `${activeSpace.name} Tasks` : "Spaces"}
         className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"

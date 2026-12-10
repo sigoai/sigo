@@ -249,6 +249,7 @@ function ShareMemberRow({
 }) {
   const roleLabel = ROLE_LABEL[member.role];
   const editable = isOwner && member.role !== "owner";
+  const memberQuotaBlocked = member.role === "guest" && member.needsUpgradeForMember === true;
   const sub = isOwner ? member.email : undefined;
 
   const roleControl = editable ? (
@@ -264,15 +265,33 @@ function ShareMemberRow({
           <ChevronDown aria-hidden="true" className="size-2.5 flex-none" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" aria-label={`Role for ${member.name}`} className="w-44">
+      <DropdownMenuContent
+        align="end"
+        aria-label={`Role for ${member.name}`}
+        className={memberQuotaBlocked ? "w-64" : "w-44"}
+      >
         <DropdownMenuRadioGroup
           value={member.role}
           onValueChange={(next) => {
             if (next === member.role) return;
+            if (next === "member" && memberQuotaBlocked) return;
             if (next === "member" || next === "guest") onChangeRole?.(member, next);
           }}
         >
-          <DropdownMenuRadioItem value="member">Member</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem
+            value="member"
+            disabled={memberQuotaBlocked}
+            className={memberQuotaBlocked ? "h-auto items-start py-1.5" : undefined}
+          >
+            <span className="flex flex-col gap-0.5">
+              <span>Member</span>
+              {memberQuotaBlocked && (
+                <span className="text-caption font-normal text-fg-subtle">
+                  {member.name} needs to upgrade to become a Member
+                </span>
+              )}
+            </span>
+          </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="guest">Guest</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
