@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Where Sigo's Claude Code status line keeps the latest input, relative to `$HOME` on the machine running the agent
- * (ADR-0052). `claude-code.json` holds the latest input with `rate_limits`; `claude-code.unreported.json` the latest without.
+ * (ADR-0053). `claude-code.json` holds the latest input with `rate_limits`; `claude-code.unreported.json` the latest without.
  */
 export const CLAUDE_LIMITS_DIRECTORY = ".sigo/agent-limits" as const;
 
@@ -50,7 +50,7 @@ export function userClaudeStatusLine(
 }
 
 /**
- * The status line command Sigo gives the Claude Code it launches (ADR-0052): it saves the input Claude Code passes,
+ * The status line command Sigo gives the Claude Code it launches (ADR-0053): it saves the input Claude Code passes,
  * then runs the person's own status line on the same input and prints its output unchanged. If saving fails, the
  * person's command still gets the original input.
  */

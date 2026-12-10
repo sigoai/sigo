@@ -21,6 +21,7 @@ import {
 } from "../contract.ts";
 import { addDeviceLogin } from "./add-device-login.ts";
 import { AppleRevokeFailed, revokeAppleTokens, type AppleConfig } from "./apple.ts";
+import { desktopAuthorize } from "./desktop-authorize.ts";
 import {
   personalAccessToken,
   PersonalAccessTokenRateLimited,
@@ -55,8 +56,8 @@ export interface AccountServiceConfig {
   secret: string;
   /** Public origin of this service; also used as iss and aud for account JWTs. */
   serviceOrigin: string;
-  /** Independently hosted Web origin: the sole trusted browser origin and post-sign-in landing target. */
-  webOrigin: string;
+  /** Independently hosted Web origin: trusted browser origin and post-sign-in landing target; omitted when self-hosted without Web. */
+  webOrigin?: string;
   /** Public Relay origin advertised in `/.well-known/sigo` (ADR-0040); equals `serviceOrigin` in a combined self-hosted Worker. */
   relayOrigin: string;
   providers: Partial<
@@ -67,9 +68,9 @@ export interface AccountServiceConfig {
 }
 
 /** Device code verification page on Web: `${Web}/device?service=<service origin>`, to which better-auth appends `&user_code=`. */
-function deviceVerificationUri(config: AccountServiceConfig) {
-  const url = new URL("/device", config.webOrigin);
-  url.searchParams.set("service", config.serviceOrigin);
+function deviceVerificationUri(webOrigin: string, serviceOrigin: string) {
+  const url = new URL("/device", webOrigin);
+  url.searchParams.set("service", serviceOrigin);
   return url.href;
 }
 
@@ -176,7 +177,7 @@ function createAuth(
     // Apple Web callbacks arrive as cross-site form_post requests from appleid.apple.com.
     // Loopback origins (local workbench pages, any port, matching isLoopbackOrigin): pages call account APIs with Bearer tokens.
     trustedOrigins: [
-      config.webOrigin,
+      ...(config.webOrigin ? [config.webOrigin] : []),
       ...LOOPBACK_ORIGIN_PATTERNS,
       MOBILE_APP_ORIGIN,
       ...(apple ? ["https://appleid.apple.com"] : []),
@@ -291,16 +292,22 @@ function createAuth(
       oneTimeToken({ storeToken: "hashed", disableClientRequest: true, expiresIn: 3 }),
       // Desktop "Add phone" QR code: the phone redeems a one-time token for a new session on the same account.
       addDeviceLogin(),
+      // Web "Continue as": mints a PKCE-bound Desktop authorization code from an active Web Bearer session (decision 0104).
+      desktopAuthorize(),
       // `sigo login`: terminal displays a short code and the user approves it on the independently hosted Web confirmation page (RFC 8628).
-      deviceAuthorization({
-        verificationUri: deviceVerificationUri(config),
-        expiresIn: "10m",
-        interval: "5s",
-        validateClient: (clientId) => clientId === DEVICE_CLIENT_ID,
-        schema: {
-          deviceCode: { modelName: "deviceAuthorizations", fields: { userId: "accountId" } },
-        },
-      }),
+      ...(config.webOrigin
+        ? [
+            deviceAuthorization({
+              verificationUri: deviceVerificationUri(config.webOrigin, config.serviceOrigin),
+              expiresIn: "10m",
+              interval: "5s",
+              validateClient: (clientId) => clientId === DEVICE_CLIENT_ID,
+              schema: {
+                deviceCode: { modelName: "deviceAuthorizations", fields: { userId: "accountId" } },
+              },
+            }),
+          ]
+        : []),
     ],
   });
 }

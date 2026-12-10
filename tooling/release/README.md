@@ -15,30 +15,36 @@ current release path, revert the relevant changes in a new commit on main. The
 `rollback` action reactivates the recorded, verified Worker versions by ID. D1
 migrations stay forward-only.
 
-## Verification and promotion
+## Promotion flow
 
 The Release workflow uses the same path for a green push to `main` and
 `workflow_dispatch` with `action=release` on `main`. Manual dispatch requires the
 full candidate SHA and a successful `ci-ok` job in its exact-SHA `main` push CI
-run. It also runs the release plan, even when that CI run already ran real-Core
-or GPU checks. Dispatch from the current workflow on `main` to retry a candidate
-after an earlier release failed.
+run. Dispatch from the current workflow on `main` to retry a candidate after an
+earlier release failed.
 
-The release plan compares the exact candidate with active production. Unreleased
-changes from a failed or skipped run stay in that range. Before promotion,
-GitHub Actions requires the planned fixture, isolated real-Core, and hardware GPU
-jobs to pass. Every planned Web shard supplies an exact-SHA success proof for the
-current workflow attempt. The build is bound to the same attempt and the
-promotion uses its immutable artifact ID and digest.
+The release plan verifies that the candidate is on `main` and advances forward
+from active production. The build is bound to the current workflow attempt and
+the promotion uses its immutable artifact ID and digest. Per ADR-0041, browser
+E2E, isolated real-Core, and hardware GPU suites run on nightly schedules and
+`ci:full` PRs rather than blocking Official Service promotion; post-deploy smoke
+checks and automatic rollback protect staging and production.
+
+When active production runs a commit that is not an ancestor of `main` (for
+example, after a repository history reset), automatic pushes fail closed. To
+cut over explicitly, dispatch `action=release` on `main` with `rebaseline-from`
+set to the exact 40-character active production SHA. The planner verifies that
+`rebaseline-from` matches live production before building and promoting through
+staging to production.
 
 Promotion and rollback share the `release` concurrency group. The lock covers
 staging through production, including environment approvals and smoke checks.
 Before changing staging and again before applying any production migration, the
 workflow checks that production still matches the snapshot used to plan the
-checks. Cloudflare deployment IDs detect redeploying or rolling back to the
+release. Cloudflare deployment IDs detect redeploying or rolling back to the
 same version. Production also checks that the staged artifact is still serving
 in the same staging deployments. If either check fails, start a new dispatch or
-rerun all jobs to obtain fresh verification, build, and staging results.
+rerun all jobs to obtain fresh build and staging results.
 
 ## Cloudflare credentials and baseline recovery
 
@@ -61,8 +67,7 @@ rerun all jobs to obtain fresh verification, build, and staging results.
   workflow runs that predate the release gate. Dispatch from current `main`
   when releasing an earlier eligible candidate.
 
-A missing, legacy, or inconsistent record requires all Official Service release
-suites. To reconcile an existing deployment, the workflow needs a stable set of
+To reconcile a missing, legacy, or inconsistent record, the workflow needs a stable set of
 three deployment IDs and active versions, matching Relay and API version
 metadata, valid public version probes, and successful smoke tests. It records
 that verified production set under the promotion lock before applying D1

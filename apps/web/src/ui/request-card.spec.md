@@ -25,7 +25,7 @@ Amber card pinned above the Chat view composer whenever an agent is blocked wait
 - `requestMode`: options / terminal
 - `settled`: true / false
 
-A Chat bridge's permission request ([0104](../../../../docs/design/decisions/0104-bridge-permission-card.md)) uses `options` mode with the protocol's options and draws the tool it asks about as its [ChatToolRow](./chat-tool-group.spec.md) between the question and the options: open to an edit's change, with no status mark and no `Open diff`.
+A Chat bridge's permission request ([0106](../../../../docs/design/decisions/0106-bridge-permission-card.md)) uses `options` mode with the protocol's options and draws the tool it asks about as its [ChatToolRow](./chat-tool-group.spec.md) between the question and the options: open to an edit's change, with no status mark and no `Open diff`.
 
 `requestMode=terminal` is used when option text is unavailable; `options` is used once structured options are available (SIGO-320). Code derives the mode from whether `options` is passed and sets `data-request-mode` on the root.
 
@@ -43,7 +43,7 @@ A Chat bridge's permission request ([0104](../../../../docs/design/decisions/010
 | `more`        | `others`              | Passes remaining count; hidden when 0                                                 |
 | `options`     | `options`             | Same name (`{ key, text }`); clicking invokes `onKey(key)`                            |
 | `onTerminal`  | `onTerminal`          | Same name: `Handle in terminal` switches back to Terminal view                        |
-| —             | `tool`                | A Chat bridge's permission request: the tool's Chat row, open to its change (0104)    |
+| —             | `tool`                | A Chat bridge's permission request: the tool's Chat row, open to its change (0106)    |
 
 Code also accepts `onKey` to emit the selected option key in `options` mode (existing keypad mode follow-up in SIGO-319).
 

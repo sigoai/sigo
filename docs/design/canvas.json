@@ -734,7 +734,7 @@
       "x": 12400,
       "y": -3600,
       "w": 960,
-      "h": 480,
+      "h": 560,
       "title": "Component · PlanBanner plan status banner"
     },
     "IOSPaywall.dc.html": {
@@ -744,6 +744,20 @@
       "h": 844,
       "title": "iOS · Upgrade (In-App Purchase)"
     },
+    "DeskSpaceShare.dc.html": {
+      "x": 55400,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Space · Share popover"
+    },
+    "DeskSpaceNoAccess.dc.html": {
+      "x": 56920,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Space · No access"
+    },
     "DeskSpaceTransfer.dc.html": {
       "x": 50760,
       "y": 0,
@@ -751,6 +765,37 @@
       "h": 900,
       "title": "Desktop · Transfer a Space",
       "expand": "fill"
+    },
+    "WebDesktopConnected.dc.html": {
+      "x": 53800,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Web · Connected to Sigo",
+      "expand": "fill"
+    },
+    "WebSpaceJoin.dc.html": {
+      "x": 58440,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Web · Join a Space",
+      "expand": "fill"
+    },
+    "DeskInboxSpaceItems.dc.html": {
+      "x": 59960,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Inbox · Space items",
+      "expand": "fill"
+    },
+    "IOSSpaceJoin.dc.html": {
+      "x": 61480,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Join a Space"
     }
   },
   "createdOnFiles": {
@@ -927,6 +972,8 @@
     "DeskSpaceBar.dc.html",
     "DeskSpacePages.dc.html",
     "DeskSpaceDesigns.dc.html",
+    "DeskSpaceShare.dc.html",
+    "DeskSpaceNoAccess.dc.html",
     "DeskFiles.dc.html",
     "FilePeek.dc.html",
     "FilePeekWide.dc.html",
@@ -940,7 +987,10 @@
     "PlanBanner.dc.html",
     "DeskSpaceTransfer.dc.html",
     "IOSPaywall.dc.html",
-    "DeskAccessTokens.dc.html"
+    "DeskAccessTokens.dc.html",
+    "WebSpaceJoin.dc.html",
+    "DeskInboxSpaceItems.dc.html",
+    "IOSSpaceJoin.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

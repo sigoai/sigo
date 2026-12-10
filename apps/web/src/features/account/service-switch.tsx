@@ -40,6 +40,9 @@ export function serviceProblemMessage(problem: ServiceProblem, address?: URL): R
     case "unsupported_version":
       return "This server is newer than this web app. Refresh the page and try again.";
     case "web_not_allowed": {
+      if (!problem.web) {
+        return "This server does not allow signing in from a web browser.";
+      }
       const web = new URL(problem.web);
       return (
         <>

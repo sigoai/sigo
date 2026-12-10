@@ -391,7 +391,7 @@ describe("ChatThread (IOSChat)", () => {
     expect(all(renderer, (props) => props.testID === "chat-command-picker")).toHaveLength(0);
   });
 
-  it("shows one menu per agent setting above the composer, and switches it (decision 0107)", () => {
+  it("shows one menu per agent setting above the composer, and switches it (decision 0109)", () => {
     const onSetting = vi.fn(async () => undefined);
     const settings = [
       {
@@ -453,7 +453,7 @@ describe("ChatThread (IOSChat)", () => {
     expect(byTestID(renderer, "chat-thread-composer-send").props.accessibilityLabel).toBe("Send");
   });
 
-  it("greys out attach for an agent that takes no images, and says why when tapped (decision 0105)", () => {
+  it("greys out attach for an agent that takes no images, and says why when tapped (decision 0107)", () => {
     const onAttachRefused = vi.fn();
     const { renderer } = renderThread({ onAttachRefused });
     const button = byTestID(renderer, "chat-thread-composer-upload-refused");
@@ -462,7 +462,7 @@ describe("ChatThread (IOSChat)", () => {
     expect(onAttachRefused).toHaveBeenCalledOnce();
   });
 
-  it("while the agent works, an empty draft shows Stop instead of Send; typing brings Send back (decision 0106)", async () => {
+  it("while the agent works, an empty draft shows Stop instead of Send; typing brings Send back (decision 0108)", async () => {
     let finish: () => void = () => undefined;
     const onStop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
     const { renderer } = renderThread({ onStop });

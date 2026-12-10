@@ -1,11 +1,11 @@
 ---
-id: 0105
+id: 0107
 title: "Chat images for a Chat bridge: sent as image content when the agent takes images, greyed out with the reason when it does not"
 group: Chat view (decided 2026-12-10)
 date: 2026-12-10
 ---
 
-# 0105 Chat images for a Chat bridge: sent as image content when the agent takes images, greyed out with the reason when it does not
+# 0107 Chat images for a Chat bridge: sent as image content when the agent takes images, greyed out with the reason when it does not
 
 ## Background
 

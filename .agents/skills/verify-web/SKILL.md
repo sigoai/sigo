@@ -1,6 +1,6 @@
 ---
 name: verify-web
-description: Verify Sigo browser changes against a real isolated `herdr-core` using Chromium/Playwright (or `ego-browser` when available), checking account access, terminal viewing, attention-based takeover, input delivery, and PTY dimensions while capturing screenshots and PTY probe evidence. Use for Web or Companion browser verification; use `deploy` for production rollouts.
+description: Verify Sigo browser changes against a real isolated `herdr-core` using Chromium/Playwright (or `ego-browser` when available), checking account access, terminal viewing/observation, attention-based takeover, input delivery, and PTY dimensions while capturing screenshots and PTY probe evidence. Use for Web or Companion browser verification; use `deploy` for production rollouts.
 ---
 
 # Web Startup & Targeted Verification

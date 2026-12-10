@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 > **Maintainer-only**: This skill orchestrates Sigo's internal Multica parent/child pipelines (`SIGO-<n>`). External open-source contributors use **GitHub Issues and Pull Requests** (see [CONTRIBUTING.md](../../../CONTRIBUTING.md)) and should ignore this workflow.
 
-You are the **orchestrator**: plan ordering, dispatch child sessions, release downstream stages, audit results, hand off deviations/artifacts, coordinate unified review, and close the parent ticket. Do not write feature code directly. Each child ticket runs in a fresh session via `implement-ticket` to prevent context bleed.
+You are the **orchestrator**: plan ordering, dispatch child sessions, release downstream stages, audit results, hand off deviations/artifacts, coordinate unified review, and close the parent ticket. Do not write feature code directly. Each child ticket runs in a fresh session via `ship-ticket` to prevent context bleed.
 
 Invocation: `ticket-pipeline SIGO-<n>`. Before starting, read [AGENTS.md](../../../AGENTS.md), [README.md](../../../README.md), [docs/agents/multica.md](../../../docs/agents/multica.md), and [docs/agents/acceptance.md](../../../docs/agents/acceptance.md).
 
@@ -41,6 +41,8 @@ If `plan` warns that the parent ticket has no `- [ ]` acceptance criteria, draft
 Present the `show` table (order, lines with rationale, expected pause points, hardware/simulator needs, untriaged tickets, and parent checklist draft) and confirm whether the orchestrator is authorized to make routine implementation calls without pausing child sessions. Confirm dispatch with the maintainer for tickets that modify design boards. Record any adjustments with `set` and write the confirmed checklist onto the parent ticket.
 
 ## 3. Dispatch Sessions
+
+Use the current orchestrator session's model for all child sessions (see [docs/agents/multi-ticket-orchestration.md](../../../docs/agents/multi-ticket-orchestration.md)).
 
 Choose by runner environment:
 

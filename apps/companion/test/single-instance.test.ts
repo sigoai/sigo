@@ -74,7 +74,11 @@ test("持有者进程已经不在时接管残留锁", async () => {
   // Another process starts Companion as CLI, then gets forcefully killed (no chance to call stop()).
   const holder = spawn(
     process.execPath,
-    [fileURLToPath(new URL("./hold-companion.ts", import.meta.url)), stateDirectory],
+    [
+      "--conditions=@sigo/source",
+      fileURLToPath(new URL("./hold-companion.ts", import.meta.url)),
+      stateDirectory,
+    ],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
   await new Promise<void>((resolve, reject) => {

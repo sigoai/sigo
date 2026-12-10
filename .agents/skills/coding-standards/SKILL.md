@@ -1,6 +1,6 @@
 ---
 name: coding-standards
-description: Sigo's strict TypeScript, React, and cross-package architecture standards. Read before writing or modifying `.ts`/`.tsx` files—especially when creating or splitting components, extracting hooks, writing `useEffect`/`useState`, using React Query or Zod validation, adding package entrypoints, using `/contract`/`/server`/`/client`/`/headless`, handling errors, or adding tests. Pure doc/config edits may skip; pure styling edits only need the "Design-First UI" section.
+description: Sigo's strict TypeScript, React, repository layout, and cross-package architecture standards. Read before writing or modifying `.ts`/`.tsx` files - especially when placing code across `apps/`/`contexts/`/`packages/`/`tooling/`, creating or splitting components, extracting hooks, writing `useEffect`/`useState`, using React Query or Zod validation, adding package entrypoints, using `/contract`/`/server`/`/client`/`/headless`, enforcing layer boundaries, handling errors, or adding tests. Pure doc/config edits may skip; pure styling edits only need the "Design-First UI" section.
 ---
 
 # Sigo Coding Standards
@@ -12,10 +12,11 @@ Read [AGENTS.md](../../../AGENTS.md), [GLOSSARY.md](../../../GLOSSARY.md), and [
 Run at least the following before finishing code changes:
 
 ```sh
-pnpm format       # oxfmt in-place formatting
+pnpm format         # oxfmt in-place formatting
 pnpm lint
 pnpm types:check
-pnpm check        # fast daily gate (excludes Playwright); run affected Playwright specs for UI/protocol changes
+pnpm check:affected # fast iterative gate for affected packages
+pnpm check          # full local gate (excludes Playwright); run affected Playwright specs for UI/protocol changes
 ```
 
 `pnpm lint` runs type-aware `oxlint` (`.oxlintrc.json`) with `--deny-warnings`, covering `correctness`, `suspicious`, `perf`, native `typescript`/`react`/`import`/`unicorn`/`oxc`/`node`/`vitest` plugins, `jsx-a11y` on web, React Compiler rules via `react-hooks-js`, and custom JS rules: `sigo/boundaries`, `sigo/disable-reason`, `sigo/english-comments` (no CJK characters or CJK/full-width punctuation in code comments—always write English comments with ASCII punctuation even when conversing in Chinese), `sigo/shell-visual-literal` (no literal colors or hardcoded font sizes in web/mobile shell code; no raw `px` values in web), `sigo/ui-copy`, and design-decision rules (`sigo/blue-in-progress-only`, `sigo/no-unread-dot`, `sigo/no-dim-unfocused-pane`, `sigo/no-emoji-icon`). Custom rule unit tests live in `tooling/tests/boundaries.test.mjs` and `tooling/tests/design-decision-rules.test.mjs`. Disable comments must follow `// oxlint-disable-next-line <rule> -- <reason>`; missing reasons or unused disables fail lint.
@@ -51,7 +52,12 @@ Default runs use protocol fixtures and skip real-core tests; always distinguish 
 
 ## Layering & React-Free Code
 
-Four top-level zones: `apps/` assembles runnable apps, `contexts/` holds domain rules and projections, `packages/` provides shared libraries, and `tooling/` holds quality gates and tests.
+Four top-level zones:
+
+- `apps/` - runnable applications (`web`, `desktop`, `mobile`, `companion`, `server` (API Worker), `relay` (Relay Worker), `self-host` (combined self-host Worker), `turbo-cache` (CI turbo remote cache Worker)).
+- `contexts/` - domain contexts holding domain constraints, contracts, and projections.
+- `packages/` - React-free shared libraries (`design-tokens`, `keymap`, `terminal-vt`, `terminal-renderer`, `terminal-view`, etc.).
+- `tooling/` - quality gates (`tooling/check/`), custom lint rules, design harness, test configurations, and maintainer-only ticket tooling (`tooling/ticket/`).
 
 - Keep context `domain/`, `application/`, and `infrastructure/` layers and all `packages/` React-free: no imports from `react`, `react-dom`, `react-native`, `@types/react*`, or `@tanstack/react-query`, and no JSX or hooks (`sigo/boundaries` enforces this).
 - Put I/O in `infrastructure/`, domain rules in `domain/`, and cross-object orchestration in `application/`.

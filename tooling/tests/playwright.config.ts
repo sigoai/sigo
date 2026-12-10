@@ -1,4 +1,6 @@
-import { defineConfig } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+
+import { defineConfig, type ReporterDescription } from "@playwright/test";
 import { z } from "zod";
 
 const workerLimit = process.env.SIGO_TEST_WORKERS;
@@ -8,13 +10,24 @@ const retryLimit = process.env.SIGO_TEST_RETRIES;
 const retries =
   retryLimit === undefined ? undefined : z.coerce.number().int().nonnegative().parse(retryLimit);
 
+const isCI = Boolean(process.env.CI);
 const checkReport = process.env.SIGO_CHECK_PLAYWRIGHT_REPORT;
+const failureEvidenceReporter = fileURLToPath(
+  new URL("./failure-evidence-reporter.ts", import.meta.url),
+);
+const reporter: ReporterDescription[] | undefined = isCI
+  ? checkReport
+    ? [["list"], ["json"]]
+    : undefined
+  : checkReport
+    ? [["list"], [failureEvidenceReporter], ["json"]]
+    : [["list"], [failureEvidenceReporter]];
 
-// CI keeps a Playwright trace for every failed test so hosted-only failures can be classified from the
-// uploaded test-results artifact (SIGO-382). Locally tracing stays off unless SIGO_TEST_TRACE asks for a mode.
+// Keep a Playwright trace for every failed test both locally and in CI so intermittent failures can be
+// classified from test-results (SIGO-382, SIGO-558). SIGO_TEST_TRACE still overrides the default mode.
 const trace = z
   .enum(["off", "on", "retain-on-failure", "on-first-retry"])
-  .parse(process.env.SIGO_TEST_TRACE ?? (process.env.CI ? "retain-on-failure" : "off"));
+  .parse(process.env.SIGO_TEST_TRACE ?? "retain-on-failure");
 
 const browserName = (process.env.SIGO_TEST_BROWSER_NAME ?? "chromium") as
   | "chromium"
@@ -41,7 +54,7 @@ export default defineConfig({
   // Optional worker limit for local reruns to reduce timing contention with other browsers.
   ...(workers && { workers }),
   ...(retries !== undefined && { retries }),
-  ...(checkReport && { reporter: [["list"], ["json"]] }),
+  ...(reporter && { reporter }),
   testDir: ".",
   testMatch: "*.spec.ts",
   testIgnore: "gallery.spec.ts",
@@ -49,6 +62,7 @@ export default defineConfig({
   // Default motion preferences are covered separately in motion.spec.ts; Electron ignores this and uses a launch switch in desktop-fixture.
   use: {
     reducedMotion: "reduce",
+    ...(!isCI && { screenshot: "only-on-failure" }),
     trace,
     ...(process.env.SIGO_TEST_BROWSER && { channel: process.env.SIGO_TEST_BROWSER }),
     // Switch browser engine (e.g. webkit) to rerun the same suite; defaults to chromium.

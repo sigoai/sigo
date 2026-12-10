@@ -3,10 +3,10 @@ import { z } from "zod";
 import { CLAUDE_LIMITS_DIRECTORY, shellQuote } from "./claude-status-line.ts";
 import type { CliSubscriptionKind } from "./contract.ts";
 
-/** Workbench API path that reads one core's Agent limits (ADR-0052). */
+/** Workbench API path that reads one core's Agent limits (ADR-0053). */
 export const AGENT_LIMITS_PATH = "/api/agents/limits" as const;
 
-/** Agents with an agent-reported source of Agent limits (ADR-0052). */
+/** Agents with an agent-reported source of Agent limits (ADR-0053). */
 export const AGENT_LIMIT_AGENTS: readonly ["claude-code", "codex", "antigravity"] = [
   "claude-code",
   "codex",

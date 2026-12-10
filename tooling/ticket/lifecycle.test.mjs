@@ -568,3 +568,21 @@ test("runCheck skips recording when working tree changes during execution", () =
   assert.equal(checkProof(root).ok, false);
   assert.equal(hasState(root, "SIGO-1"), false);
 });
+
+test("close throws Blocked when .scratch/ticket/<ID>/on-main.json is corrupt or invalid", () => {
+  const tracker = fakeTracker([issue(1)]);
+  startTicket(tracker, "SIGO-1", { onMain: true });
+  const metaPath = join(root, ".scratch", "ticket", "SIGO-1", "on-main.json");
+
+  writeFileSync(metaPath, "{not valid json", "utf8");
+  assert.throws(
+    () => close("SIGO-1", { cwd: root, processes: noProcesses, tracker }),
+    (error) => error instanceof Blocked && /Invalid on-main metadata/.test(error.message),
+  );
+
+  writeFileSync(metaPath, JSON.stringify({ base: "" }), "utf8");
+  assert.throws(
+    () => close("SIGO-1", { cwd: root, processes: noProcesses, tracker }),
+    (error) => error instanceof Blocked && /Invalid on-main metadata/.test(error.message),
+  );
+});

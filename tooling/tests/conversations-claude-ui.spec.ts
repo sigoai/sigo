@@ -584,9 +584,18 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     expect(
       await list.evaluate((element) => element.scrollHeight > element.clientHeight * 1.5),
     ).toBe(true);
-    await list.evaluate((element) => {
-      element.scrollTop = 0;
-    });
+    // Wait until Chat has settled at the bottom, then scroll to top and let the async scroll event
+    // and React's onScroll handler clear follow mode before appending the next transcript entry.
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await list.evaluate(
+      (element) =>
+        new Promise<void>((resolve) => {
+          element.addEventListener("scroll", () => requestAnimationFrame(() => resolve()), {
+            once: true,
+          });
+          element.scrollTop = 0;
+        }),
+    );
     // The agent appends to its transcript; the open Chat receives it without a refresh.
     core("keys", claude, "a", "enter");
     const capsule = chatLayer.getByRole("button", { name: "1 new message" });

@@ -57,7 +57,7 @@ export const CHAT_IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> =
   failed: "The image did not upload. Try again.",
 };
 
-/** Why attaching an image is greyed out: a Chat bridge whose agent declares no image input (decision 0105). */
+/** Why attaching an image is greyed out: a Chat bridge whose agent declares no image input (decision 0107). */
 export const CHAT_IMAGES_REFUSED = "This agent doesn't take images in Chat.";
 
 /** How Chat names a terminal's agent, from the app its status reports (Claude Code reports `claude-code`). */

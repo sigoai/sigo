@@ -26,6 +26,7 @@ import {
   parsePersonalAccessToken,
 } from "../personal-access-token.ts";
 import type { AccountsDatabase } from "./auth.ts";
+import { readBearer } from "./http.ts";
 import { consumeRateLimit, rateLimitExhausted, type RateLimitRule } from "./rate-limit.ts";
 import { accounts, personalAccessTokens } from "./schema.ts";
 
@@ -114,12 +115,6 @@ function tokenSession(token: ResolvedToken, now: number) {
     },
     user: token.user,
   };
-}
-
-function readBearer(headers: Headers | undefined): string | undefined {
-  const authorization = headers?.get("authorization");
-  if (!authorization || authorization.slice(0, 7).toLowerCase() !== "bearer ") return undefined;
-  return authorization.slice(7).trim();
 }
 
 function summary(row: typeof personalAccessTokens.$inferSelect): PersonalAccessTokenSummary {

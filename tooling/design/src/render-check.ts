@@ -8,10 +8,11 @@ import { FIXED_THEME, renderStates } from "./shots.ts";
  */
 export const boardsRender: DesignCheck = {
   name: "render",
-  run: ({ root, boards, manifest }) => {
+  run: ({ root, boards, selectedBoards, manifest }) => {
     const problems: string[] = [];
     const load = boardLoader(root);
     for (const board of boards) {
+      if (selectedBoards && !selectedBoards.has(board.name)) continue;
       const missing = new Set<string>();
       for (const shot of renderStates(board, manifest?.entries ?? [])) {
         const state =

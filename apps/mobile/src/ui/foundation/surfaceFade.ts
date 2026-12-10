@@ -1,6 +1,7 @@
 // Outer fade backdrop for floating controls: fades from the screen background so scrolled content
 // softens underneath instead of clipping sharply. Accepts solid hex only (screen backgrounds are always
 // solid) and appends `00` for same-hue full transparency - using `transparent` interpolates through gray.
+// oxlint-disable-next-line sigo/derive-from-schema -- Gradient fade edge is a UI visual direction, unrelated to layout MovePaneZone.
 type FadeEdge = "top" | "bottom";
 
 /**

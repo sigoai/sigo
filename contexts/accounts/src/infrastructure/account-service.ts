@@ -100,7 +100,8 @@ const routes: readonly Route[] = [
   },
   {
     path: DESKTOP_HANDOFF_PATH,
-    handle: async ({ auth, request }) => completeDesktopSignIn(await auth(), request),
+    handle: async ({ auth, request, config }) =>
+      completeDesktopSignIn(await auth(), request, config),
   },
   {
     path: ACCOUNT_AUTH_PATH + APPLE_NATIVE_SIGN_IN_PATH,
@@ -168,7 +169,7 @@ function metadata(request: Request, config: AccountServiceConfig) {
       provider === "apple" ? !!config.apple : !!config.providers[provider],
     ),
     jwks: new URL(ACCOUNT_AUTH_PATH + "/jwks", config.serviceOrigin).href,
-    web: config.webOrigin,
+    ...(config.webOrigin && { web: config.webOrigin }),
     relay: config.relayOrigin,
   };
   // Public metadata readable from any origin without credentials.

@@ -4,8 +4,16 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./dist/index.js",
-    "./limits": "./dist/limits.js"
+    ".": {
+      "@sigo/source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    },
+    "./limits": {
+      "@sigo/source": "./src/limits.ts",
+      "types": "./src/limits.ts",
+      "import": "./dist/limits.js"
+    }
   },
   "scripts": {
     "build": "tsdown",

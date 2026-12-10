@@ -4,6 +4,15 @@ import { defineConfig } from "vitest/config";
 // Seam 3 (SIGO-175): the renderer runs on the real browser main thread and draws a single surface with WebGPU. Headless Chromium has no
 // GPU adapter by default, so it needs --enable-unsafe-webgpu with Metal (ANGLE); headless WebKit has WebGPU out of the box.
 export default defineConfig({
+  resolve: {
+    conditions: ["@sigo/source", "module", "browser", "development|production"],
+  },
+  ssr: {
+    resolve: {
+      conditions: ["@sigo/source", "module", "node", "development|production"],
+      externalConditions: ["@sigo/source", "node", "module-sync"],
+    },
+  },
   // Screen SAB input (SIGO-285) requires cross-origin isolation. WebKit ignores COEP credentialless, so use require-corp (test page assets are same-origin).
   server: {
     headers: {

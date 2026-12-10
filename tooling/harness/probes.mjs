@@ -1,0 +1,356 @@
+// System probes for Sigo harness verification capabilities (SIGO-559).
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { connect } from "node:net";
+import { homedir } from "node:os";
+import path from "node:path";
+import process from "node:process";
+import { promisify } from "node:util";
+
+import { z } from "zod";
+
+const execFileAsync = promisify(execFile);
+
+export const CAPABILITY_NAMES = ["gui", "hc", "devCore", "multica", "playwright"];
+
+const DEV_CORE_SESSION = "sigo-dev";
+const MULTICA_WORKSPACE_SLUG = "sigo";
+
+const INHERITED_CORE_VARIABLES = [
+  "HC_SOCKET",
+  "HC_SESSION",
+  "HC_TERMINAL_SOCKET",
+  "HC_TERMINAL_ID",
+  "HC_SCOPE",
+  "SIGO_CORE_SOCKETS",
+  "SIGO_WEB_ORIGIN",
+  "SIGO_STATE_DIR",
+];
+
+export const FALLBACK_REMEDIES = {
+  gui: "Run inside a graphical session with SIGO_TEST_DESKTOP=1",
+  hc: 'Install herdr-core (hc) and export SIGO_TEST_HC="$(command -v hc)"',
+  devCore: "pnpm dev --dev-core",
+  multica: "multica auth login",
+  playwright: "pnpm exec playwright install chromium",
+};
+
+const devCoreStatusSchema = z.object({
+  pid: z.number().int().positive(),
+  version: z.string().min(1),
+});
+
+const multicaWorkspaceListSchema = z.array(
+  z.object({
+    id: z.string().min(1),
+    slug: z.string().min(1),
+  }),
+);
+
+export function errorMessage(error) {
+  if (error instanceof Error && error.message) return error.message;
+  return String(error);
+}
+
+export function createDefaultSystem() {
+  return {
+    platform: process.platform,
+    env: process.env,
+    homedir: homedir(),
+    run: (command, args, { env, signal } = {}) =>
+      execFileAsync(command, args, { encoding: "utf8", env, signal }),
+    fileExists: (target) => existsSync(target),
+    isSocketListening: (socketPath, signal) => probeUnixSocket(socketPath, signal),
+    resolvePlaywrightChromium: async () => {
+      const { chromium } = await import("@playwright/test");
+      return chromium.executablePath();
+    },
+  };
+}
+
+function probeUnixSocket(socketPath, signal) {
+  if (!existsSync(socketPath)) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const socket = connect(socketPath);
+    const settle = (listening) => {
+      signal?.removeEventListener("abort", onAbort);
+      socket.destroy();
+      resolve(listening);
+    };
+    const onAbort = () => settle(false);
+    if (signal?.aborted) {
+      settle(false);
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    socket.once("connect", () => settle(true));
+    socket.once("error", () => settle(false));
+  });
+}
+
+function sharedCoreEnvironment(root, socket, env) {
+  const scrubbed = { ...env };
+  for (const name of INHERITED_CORE_VARIABLES) delete scrubbed[name];
+  return {
+    ...scrubbed,
+    HC_SESSION: DEV_CORE_SESSION,
+    HC_SOCKET: socket,
+    XDG_RUNTIME_DIR: root,
+    XDG_STATE_HOME: root,
+  };
+}
+
+function parseJson(raw) {
+  try {
+    return { ok: true, value: JSON.parse(raw) };
+  } catch (error) {
+    return { ok: false, error: errorMessage(error) };
+  }
+}
+
+function guiRemedyFor(platform) {
+  if (platform === "linux") {
+    return "xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop";
+  }
+  if (platform === "darwin") {
+    return "Run from a macOS graphical login session (Aqua) with SIGO_TEST_DESKTOP=1";
+  }
+  return FALLBACK_REMEDIES.gui;
+}
+
+async function probeGui(system, signal) {
+  const desktopEnabled = system.env.SIGO_TEST_DESKTOP === "1";
+  const envNote = desktopEnabled
+    ? "SIGO_TEST_DESKTOP=1"
+    : "SIGO_TEST_DESKTOP unset; set SIGO_TEST_DESKTOP=1 for desktop E2E";
+
+  if (system.platform === "darwin") {
+    const { stdout } = await system.run("launchctl", ["managername"], { env: system.env, signal });
+    const manager = stdout.trim();
+    if (manager === "Aqua") {
+      return { available: true, detail: `macOS Aqua session (${envNote})`, remedy: null };
+    }
+    return {
+      available: false,
+      detail: `macOS GUI session unavailable (launchctl managername: ${manager || "empty"})`,
+      remedy: guiRemedyFor("darwin"),
+    };
+  }
+
+  if (system.platform === "linux") {
+    if (system.env.DISPLAY) {
+      return {
+        available: true,
+        detail: `Linux X11 (DISPLAY=${system.env.DISPLAY}; ${envNote})`,
+        remedy: null,
+      };
+    }
+    if (system.env.WAYLAND_DISPLAY) {
+      return {
+        available: true,
+        detail: `Linux Wayland (WAYLAND_DISPLAY=${system.env.WAYLAND_DISPLAY}; ${envNote})`,
+        remedy: null,
+      };
+    }
+    return {
+      available: false,
+      detail: `No DISPLAY or WAYLAND_DISPLAY set (${desktopEnabled ? "SIGO_TEST_DESKTOP=1" : "SIGO_TEST_DESKTOP unset"})`,
+      remedy: guiRemedyFor("linux"),
+    };
+  }
+
+  if (system.platform === "win32") {
+    if (!system.env.SSH_CONNECTION && !system.env.SSH_TTY) {
+      return { available: true, detail: `Windows desktop session (${envNote})`, remedy: null };
+    }
+    return {
+      available: false,
+      detail: "Headless SSH session detected on Windows",
+      remedy: guiRemedyFor("win32"),
+    };
+  }
+
+  return {
+    available: false,
+    detail: `Unsupported platform for GUI detection: ${system.platform}`,
+    remedy: guiRemedyFor(system.platform),
+  };
+}
+
+async function probeHc(system, signal) {
+  const configured = system.env.SIGO_TEST_HC?.trim() || "";
+  const binary = configured || "hc";
+  try {
+    const { stdout } = await system.run(binary, ["--version"], { env: system.env, signal });
+    const version = stdout.trim().split(/\r?\n/)[0]?.trim() || "";
+    if (!version) {
+      return {
+        available: false,
+        detail: `${binary} --version produced empty output`,
+        remedy: configured
+          ? "Verify SIGO_TEST_HC or unset it and install hc on PATH"
+          : FALLBACK_REMEDIES.hc,
+      };
+    }
+    return {
+      available: true,
+      detail: configured
+        ? `${version} (SIGO_TEST_HC=${configured})`
+        : `${version} (on PATH; set SIGO_TEST_HC="$(command -v hc)" for real-core tests)`,
+      remedy: null,
+    };
+  } catch (error) {
+    return {
+      available: false,
+      detail: configured
+        ? `SIGO_TEST_HC (${configured}) failed: ${errorMessage(error)}`
+        : `hc not available on PATH: ${errorMessage(error)}`,
+      remedy: configured
+        ? "Verify SIGO_TEST_HC or unset it and install hc on PATH"
+        : FALLBACK_REMEDIES.hc,
+    };
+  }
+}
+
+async function probeDevCore(system, signal) {
+  const configured = system.env.SIGO_DEV_HOME;
+  if (configured && !path.isAbsolute(configured)) {
+    return {
+      available: false,
+      detail: `SIGO_DEV_HOME must be an absolute path: ${configured}`,
+      remedy: "Unset SIGO_DEV_HOME or set an absolute path, then run pnpm dev --dev-core",
+    };
+  }
+  const root = configured || path.join(system.env.HOME || system.homedir, ".sigo-dev");
+  const socket = path.join(root, "herdr-core", `${DEV_CORE_SESSION}.sock`);
+
+  // Probe socket directly so an inactive shared dev core is never auto-started by `hc server status`.
+  const listening = await system.isSocketListening(socket, signal);
+  if (!listening) {
+    return {
+      available: false,
+      detail: `Shared dev core is not running (${socket})`,
+      remedy: FALLBACK_REMEDIES.devCore,
+    };
+  }
+
+  const binary = system.env.SIGO_TEST_HC?.trim() || "hc";
+  try {
+    const { stdout } = await system.run(binary, ["server", "status", "--json"], {
+      env: sharedCoreEnvironment(root, socket, system.env),
+      signal,
+    });
+    const parsedJson = parseJson(stdout);
+    if (!parsedJson.ok) {
+      return {
+        available: false,
+        detail: `Shared dev core socket is listening (${socket}), but status JSON was invalid: ${parsedJson.error}`,
+        remedy: "pnpm dev:core status",
+      };
+    }
+    const status = devCoreStatusSchema.safeParse(parsedJson.value);
+    if (!status.success) {
+      return {
+        available: false,
+        detail: `Shared dev core socket is listening (${socket}), but status output missed pid or version`,
+        remedy: "pnpm dev:core status",
+      };
+    }
+    return {
+      available: true,
+      detail: `Running (pid ${status.data.pid}, hc ${status.data.version}, ${socket})`,
+      remedy: null,
+    };
+  } catch (error) {
+    return {
+      available: false,
+      detail: `Shared dev core socket is listening (${socket}), but status query failed: ${errorMessage(error)}`,
+      remedy: "pnpm dev:core status",
+    };
+  }
+}
+
+async function probeMultica(system, signal) {
+  try {
+    const { stdout } = await system.run("multica", ["workspace", "list", "--output", "json"], {
+      env: system.env,
+      signal,
+    });
+    const parsedJson = parseJson(stdout);
+    if (!parsedJson.ok) {
+      return {
+        available: false,
+        detail: `Multica workspace list returned invalid JSON: ${parsedJson.error}`,
+        remedy: FALLBACK_REMEDIES.multica,
+      };
+    }
+    const workspaces = multicaWorkspaceListSchema.safeParse(parsedJson.value);
+    if (!workspaces.success) {
+      return {
+        available: false,
+        detail: "Multica workspace list returned an unexpected payload",
+        remedy: FALLBACK_REMEDIES.multica,
+      };
+    }
+    const sigoWorkspace = workspaces.data.find((item) => item.slug === MULTICA_WORKSPACE_SLUG);
+    if (!sigoWorkspace) {
+      return {
+        available: false,
+        detail: `Authenticated, but workspace "${MULTICA_WORKSPACE_SLUG}" was not found`,
+        remedy: "multica auth login && multica workspace list",
+      };
+    }
+    return {
+      available: true,
+      detail: `Authenticated (workspace ${MULTICA_WORKSPACE_SLUG})`,
+      remedy: null,
+    };
+  } catch (error) {
+    return {
+      available: false,
+      detail: `Multica check failed: ${errorMessage(error)}`,
+      remedy: FALLBACK_REMEDIES.multica,
+    };
+  }
+}
+
+async function probePlaywright(system, signal) {
+  try {
+    const executablePath = await system.resolvePlaywrightChromium(signal);
+    if (!executablePath) {
+      return {
+        available: false,
+        detail: "Playwright Chromium executable path is empty",
+        remedy: FALLBACK_REMEDIES.playwright,
+      };
+    }
+    if (!system.fileExists(executablePath)) {
+      return {
+        available: false,
+        detail: `Chromium binary not found at ${executablePath}`,
+        remedy: FALLBACK_REMEDIES.playwright,
+      };
+    }
+    return {
+      available: true,
+      detail: `Chromium installed (${executablePath})`,
+      remedy: null,
+    };
+  } catch (error) {
+    return {
+      available: false,
+      detail: `Playwright check failed: ${errorMessage(error)}`,
+      remedy: FALLBACK_REMEDIES.playwright,
+    };
+  }
+}
+
+export function createBuiltInProbes(system) {
+  return {
+    gui: (signal) => probeGui(system, signal),
+    hc: (signal) => probeHc(system, signal),
+    devCore: (signal) => probeDevCore(system, signal),
+    multica: (signal) => probeMultica(system, signal),
+    playwright: (signal) => probePlaywright(system, signal),
+  };
+}

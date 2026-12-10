@@ -280,7 +280,7 @@ test("offers @ files and the system paste button once Chat is open; a pasted ima
   expect(notice(renderer)).toBe("This device can view this terminal but not type into it.");
 });
 
-test("greys out attaching for an agent that takes no images, and says why when tapped (decision 0105)", async () => {
+test("greys out attaching for an agent that takes no images, and says why when tapped (decision 0107)", async () => {
   fake.state = { status: "open", conversationId: "c1", entries: [], images: false };
   const renderer = await screen();
   expect(thread(renderer).props.attach).toBeUndefined();

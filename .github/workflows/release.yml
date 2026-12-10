@@ -1,6 +1,7 @@
 name: Release
-# Both entry points plan against observed production before verification and build.
+# Both entry points plan against observed production before building one immutable artifact.
 # The reusable promotion workflow holds the lock across staging and production or rollback.
+# Per ADR-0041, browser E2E, real-Core, and GPU suites run on nightly and ci:full rather than blocking release.
 on:
   workflow_call:
     inputs:
@@ -30,6 +31,11 @@ on:
         type: choice
         options: [production, staging]
         default: production
+      rebaseline-from:
+        description: Active production SHA (40 characters) to acknowledge when production is not an ancestor of main
+        type: string
+        required: false
+        default: ""
 permissions:
   contents: read
   actions: read
@@ -41,9 +47,6 @@ jobs:
     outputs:
       sha: ${{ steps.candidate.outputs.sha }}
       plan: ${{ steps.plan.outputs.plan }}
-      checks: ${{ steps.plan.outputs.checks }}
-      e2e-shards: ${{ steps.plan.outputs.e2e-shards }}
-      real-core-shards: ${{ steps.plan.outputs.real-core-shards }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,10 +101,11 @@ jobs:
           snapshot=$(node tooling/release/src/cli.ts baseline --env production)
           echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
       - id: plan
-        name: Plan verification from production to the candidate
+        name: Plan release from production to the candidate
         env:
           RELEASE_BASELINE: ${{ steps.baseline.outputs.snapshot }}
           RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
+          RELEASE_REBASELINE_FROM: ${{ github.event_name == 'workflow_dispatch' && inputs.rebaseline-from || '' }}
         run: node tooling/check/plan-official-release.mjs
   build:
     needs: plan
@@ -167,123 +171,8 @@ jobs:
           path: ${{ runner.temp }}/official-service.tar.gz
           compression-level: 0
           if-no-files-found: error
-  discovery:
-    needs: plan
-    if: needs.plan.outputs.checks != '[]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    outputs:
-      coverage: ${{ steps.discovery.outputs.coverage }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-release-verification
-        with:
-          sha: ${{ needs.plan.outputs.sha }}
-          rust: "false"
-      - run: pnpm static:prepare
-        working-directory: candidate
-        if: contains(fromJSON(needs.plan.outputs.checks), 'e2e') || contains(fromJSON(needs.plan.outputs.checks), 'e2e-real-core')
-      - id: discovery
-        name: Audit release suite and shard coverage
-        working-directory: candidate
-        env:
-          CI_TEST_JOBS: ${{ needs.plan.outputs.checks }}
-        run: node ../tooling/check/ci-test-discovery.mjs
-  e2e:
-    needs: [plan, discovery]
-    if: contains(fromJSON(needs.plan.outputs.checks), 'e2e')
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.e2e-shards) }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-release-verification
-        with:
-          sha: ${{ needs.plan.outputs.sha }}
-      - run: pnpm exec playwright install --with-deps chromium
-        working-directory: candidate
-      - run: pnpm build:test
-        working-directory: candidate
-      - name: Run fixture Web shard for the release candidate
-        working-directory: candidate
-        env:
-          CI_TEST_COVERAGE: ${{ needs.discovery.outputs.coverage || '{}' }}
-          SHARD: ${{ matrix.shard }}
-        run: node ../tooling/check/run-ci-test-suite.mjs e2e "$SHARD"
-      - uses: ./.github/actions/record-ci-shard
-        with:
-          job: release-${{ github.run_attempt }}-e2e
-          shard: ${{ matrix.shard }}
-          checkout-path: candidate
-  e2e-real-core:
-    needs: [plan, discovery]
-    if: contains(fromJSON(needs.plan.outputs.checks), 'e2e-real-core')
-    runs-on: macos-15
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.real-core-shards) }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-release-verification
-        with:
-          sha: ${{ needs.plan.outputs.sha }}
-      - run: pnpm exec playwright install chromium
-        working-directory: candidate
-      - run: pnpm build:test
-        working-directory: candidate
-      - uses: ./.github/actions/setup-herdr-core
-      - name: Run Web shard against isolated core for the release candidate
-        working-directory: candidate
-        env:
-          CI_TEST_COVERAGE: ${{ needs.discovery.outputs.coverage || '{}' }}
-          SHARD: ${{ matrix.shard }}
-          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/sigo-release-real-core.json
-        run: |
-          node ../tooling/check/run-ci-test-suite.mjs e2e-real-core "$SHARD"
-          node ../tooling/check/real-core-skips.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE"
-      - uses: ./.github/actions/record-ci-shard
-        with:
-          job: release-${{ github.run_attempt }}-e2e-real-core
-          shard: ${{ matrix.shard }}
-          checkout-path: candidate
-  renderer-gpu:
-    needs: [plan, discovery]
-    if: contains(fromJSON(needs.plan.outputs.checks), 'renderer-gpu')
-    runs-on: macos-15
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-release-verification
-        with:
-          sha: ${{ needs.plan.outputs.sha }}
-      - run: pnpm exec playwright install chromium webkit
-        working-directory: candidate
-      - run: pnpm exec turbo run build --filter=@sigo/terminal-renderer...
-        working-directory: candidate
-      - name: Verify the candidate on the hardware GPU
-        working-directory: candidate
-        env:
-          CI_TEST_COVERAGE: ${{ needs.discovery.outputs.coverage || '{}' }}
-        run: node ../tooling/check/run-ci-test-suite.mjs renderer-gpu
   authorize:
-    needs: [plan, build, discovery, e2e, e2e-real-core, renderer-gpu]
+    needs: [plan, build]
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
@@ -301,25 +190,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm --filter @sigo/release... install --frozen-lockfile --ignore-scripts
-      - uses: actions/download-artifact@v4
-        if: contains(fromJSON(needs.plan.outputs.checks), 'e2e') || contains(fromJSON(needs.plan.outputs.checks), 'e2e-real-core')
-        with:
-          pattern: ci-shard-release-${{ github.run_attempt }}-*
-          path: ${{ runner.temp }}/sigo-release-proofs
-      - name: Require every planned release shard's success proof
-        env:
-          RELEASE_PLAN: ${{ needs.plan.outputs.plan }}
-          RELEASE_SHARD_PROOFS: ${{ runner.temp }}/sigo-release-proofs
-        run: node tooling/check/official-release-shards.mjs
       - id: authorize
         env:
           RELEASE_PLAN: ${{ needs.plan.outputs.plan }}
           ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
           ARCHIVE_DIGEST: ${{ needs.build.outputs.archive-digest }}
           BUILD_ATTEMPT: ${{ needs.build.outputs.build-attempt }}
-          RELEASE_CHECK_RESULTS: >-
-            {"discovery":"${{ needs.discovery.result }}","e2e":"${{ needs.e2e.result }}",
-            "e2e-real-core":"${{ needs.e2e-real-core.result }}","renderer-gpu":"${{ needs.renderer-gpu.result }}"}
         run: |
           node tooling/release/src/cli.ts authorize --artifact-id "$ARTIFACT_ID" \
             --digest "$ARCHIVE_DIGEST" --build-attempt "$BUILD_ATTEMPT"
@@ -333,10 +209,10 @@ jobs:
       digest: ${{ needs.build.outputs.archive-digest }}
       build-attempt: ${{ needs.build.outputs.build-attempt }}
       authorization: ${{ needs.authorize.outputs.authorization }}
-    secrets:
-      CLOUDFLARE_RELEASE_READ_TOKEN: ${{ secrets.CLOUDFLARE_RELEASE_READ_TOKEN }}
+    secrets: inherit
   rollback:
     if: github.repository == 'sigoai/sigo' && github.ref == 'refs/heads/main' && inputs.action == 'rollback'
     uses: ./.github/workflows/promote-official-service.yml
     with:
       rollback-environment: ${{ inputs.environment }}
+    secrets: inherit

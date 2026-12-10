@@ -9,9 +9,12 @@
 //   with explicit exemptions for font warmup and legitimate CJK/IME utility modules.
 // - blue-in-progress-only / no-unread-dot / no-dim-unfocused-pane / no-emoji-icon: machine-checkable design
 //   decisions 0008, 0009, 0023, and 0019 (logic in design-decision-rules.mjs).
+// - derive-from-schema: forbid hand-written string literal unions duplicating @sigo/*/contract z.enum schemas
+//   (logic in derive-from-schema-rule.mjs).
 import { relative, sep } from "node:path";
 
 import { boundaryRule } from "./boundaries.mjs";
+import { deriveFromSchemaRule } from "./derive-from-schema-rule.mjs";
 import { designDecisionRules } from "./design-decision-rules.mjs";
 import { motionRule } from "./motion-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
@@ -246,6 +249,7 @@ export default {
     "shell-visual-literal": shellVisualLiteralRule,
     motion: motionRule,
     "ui-copy": uiCopyRule,
+    "derive-from-schema": deriveFromSchemaRule,
     ...designDecisionRules,
   },
 };

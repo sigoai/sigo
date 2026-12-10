@@ -233,7 +233,7 @@ const noticeEntrySchema: z.ZodObject<{
 export const PERMISSION_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 
 /**
- * A Chat bridge's agent asks before it runs a tool (ACP `session/request_permission`, decision 0104). Chat draws it as
+ * A Chat bridge's agent asks before it runs a tool (ACP `session/request_permission`, decision 0106). Chat draws it as
  * the request card while the terminal's Inbox entry waits with `status.msg` equal to `question`; the answer is the
  * option's key, typed into the terminal through Quick reply or at the keyboard. An edit carries its change, cut like a
  * tool result's.

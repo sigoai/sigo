@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from "./routes/index";
 import { Route as DeviceRouteImport } from "./routes/device";
 import { Route as LoginRouteImport } from "./routes/login";
 import { Route as ComputersEnvironmentIdRouteImport } from "./routes/computers.$environmentId";
+import { Route as DesktopConnectedRouteImport } from "./routes/desktop.connected";
 import { Route as OauthCallbackRouteImport } from "./routes/oauth.callback";
 import { Route as ComputersEnvironmentIdBotsBotIdRouteImport } from "./routes/computers.$environmentId.bots.$botId";
 import { Route as ComputersEnvironmentIdTerminalsCoreIdTerminalIdRouteImport } from "./routes/computers.$environmentId.terminals.$coreId.$terminalId";
@@ -35,6 +36,11 @@ const LoginRoute = LoginRouteImport.update({
 const ComputersEnvironmentIdRoute = ComputersEnvironmentIdRouteImport.update({
   id: "/computers/$environmentId",
   path: "/computers/$environmentId",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const DesktopConnectedRoute = DesktopConnectedRouteImport.update({
+  id: "/desktop/connected",
+  path: "/desktop/connected",
   getParentRoute: () => rootRouteImport,
 } as any);
 const OauthCallbackRoute = OauthCallbackRouteImport.update({
@@ -60,6 +66,7 @@ export interface FileRoutesByFullPath {
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
   "/computers/$environmentId": typeof ComputersEnvironmentIdRouteWithChildren;
+  "/desktop/connected": typeof DesktopConnectedRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/computers/$environmentId/bots/$botId": typeof ComputersEnvironmentIdBotsBotIdRoute;
   "/computers/$environmentId/terminals/$coreId/$terminalId": typeof ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
@@ -69,6 +76,7 @@ export interface FileRoutesByTo {
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
   "/computers/$environmentId": typeof ComputersEnvironmentIdRouteWithChildren;
+  "/desktop/connected": typeof DesktopConnectedRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/computers/$environmentId/bots/$botId": typeof ComputersEnvironmentIdBotsBotIdRoute;
   "/computers/$environmentId/terminals/$coreId/$terminalId": typeof ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
@@ -79,6 +87,7 @@ export interface FileRoutesById {
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
   "/computers/$environmentId": typeof ComputersEnvironmentIdRouteWithChildren;
+  "/desktop/connected": typeof DesktopConnectedRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/computers/$environmentId/bots/$botId": typeof ComputersEnvironmentIdBotsBotIdRoute;
   "/computers/$environmentId/terminals/$coreId/$terminalId": typeof ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
@@ -90,6 +99,7 @@ export interface FileRouteTypes {
     | "/device"
     | "/login"
     | "/computers/$environmentId"
+    | "/desktop/connected"
     | "/oauth/callback"
     | "/computers/$environmentId/bots/$botId"
     | "/computers/$environmentId/terminals/$coreId/$terminalId";
@@ -99,6 +109,7 @@ export interface FileRouteTypes {
     | "/device"
     | "/login"
     | "/computers/$environmentId"
+    | "/desktop/connected"
     | "/oauth/callback"
     | "/computers/$environmentId/bots/$botId"
     | "/computers/$environmentId/terminals/$coreId/$terminalId";
@@ -108,6 +119,7 @@ export interface FileRouteTypes {
     | "/device"
     | "/login"
     | "/computers/$environmentId"
+    | "/desktop/connected"
     | "/oauth/callback"
     | "/computers/$environmentId/bots/$botId"
     | "/computers/$environmentId/terminals/$coreId/$terminalId";
@@ -118,6 +130,7 @@ export interface RootRouteChildren {
   DeviceRoute: typeof DeviceRoute;
   LoginRoute: typeof LoginRoute;
   ComputersEnvironmentIdRoute: typeof ComputersEnvironmentIdRouteWithChildren;
+  DesktopConnectedRoute: typeof DesktopConnectedRoute;
   OauthCallbackRoute: typeof OauthCallbackRoute;
 }
 
@@ -149,6 +162,13 @@ declare module "@tanstack/react-router" {
       path: "/computers/$environmentId";
       fullPath: "/computers/$environmentId";
       preLoaderRoute: typeof ComputersEnvironmentIdRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/desktop/connected": {
+      id: "/desktop/connected";
+      path: "/desktop/connected";
+      fullPath: "/desktop/connected";
+      preLoaderRoute: typeof DesktopConnectedRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/oauth/callback": {
@@ -197,6 +217,7 @@ const rootRouteChildren: RootRouteChildren = {
   DeviceRoute: DeviceRoute,
   LoginRoute: LoginRoute,
   ComputersEnvironmentIdRoute: ComputersEnvironmentIdRouteWithChildren,
+  DesktopConnectedRoute: DesktopConnectedRoute,
   OauthCallbackRoute: OauthCallbackRoute,
 };
 export const routeTree = rootRouteImport

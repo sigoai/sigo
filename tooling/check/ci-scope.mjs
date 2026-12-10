@@ -28,11 +28,10 @@ export function planCi({ event, labels, files }) {
       "test-discovery",
       "test-web",
       "test-integration",
-      "test-browser",
       "mobile-bundle",
-      "gallery-linux",
     );
-  if (fullTier) jobs.push("e2e", "renderer-gpu", "e2e-real-core", "desktop");
+  if (fullTier)
+    jobs.push("test-browser", "gallery-linux", "e2e", "renderer-gpu", "e2e-real-core", "desktop");
   if (event === "schedule") jobs.push("clean-build");
   return { jobs, force: fullTier, docsOnly };
 }

@@ -1,11 +1,11 @@
 ---
-id: 0106
+id: 0108
 title: "Chat Stop: Stop takes the Send slot while the agent works and the draft is empty, and a stopped turn ends with Stopped"
 group: Chat view (decided 2026-12-10)
 date: 2026-12-10
 ---
 
-# 0106 Chat Stop: Stop takes the Send slot while the agent works and the draft is empty, and a stopped turn ends with Stopped
+# 0108 Chat Stop: Stop takes the Send slot while the agent works and the draft is empty, and a stopped turn ends with Stopped
 
 ## Background
 

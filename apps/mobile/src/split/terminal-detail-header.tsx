@@ -16,6 +16,7 @@ import {
 // the subtitle starts with the current view and a chevron, and tapping it opens a Terminal / Chat menu. Pane indicators are omitted.
 // Phone header is centered; iPad right pane is left-aligned with no back button (left sidebar remains visible).
 
+// oxlint-disable-next-line sigo/derive-from-schema -- Viewport layout mode is a split-breakpoint concept, unrelated to Access DeviceKind.
 export type TerminalDetailLayout = "phone" | "tablet";
 
 export type TerminalView = "terminal" | "chat";

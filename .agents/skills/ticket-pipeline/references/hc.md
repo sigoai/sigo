@@ -17,7 +17,7 @@ Run the child from the implementation worktree root. Replace `<active-model>` wi
 ```sh
 hc run --bg --json --name sigo-<n> --outlive-parent --label pipeline=SIGO-<p> --cwd "$PWD" \
   claude --model "<active-model>" --permission-mode auto -n "SIGO-<n> <ticket title>" \
-  "/implement-ticket SIGO-<n> Start with \`start SIGO-<n> --here\`. Closing: stay strictly in scope; commit per commit skill without pushing; run pnpm check:full on the final tree; stop and report once close passes with all ✓."
+  "/ship-ticket SIGO-<n> Start with \`start SIGO-<n> --here\`. Closing: stay strictly in scope; commit per commit skill without pushing; run pnpm check:full on the final tree; stop and report once close passes with all ✓."
 ```
 
 - `--permission-mode auto` avoids stalling on routine permission prompts.
@@ -33,7 +33,7 @@ Use the orchestrator's active OpenCode model in `provider/model` format. Set `OP
 ```sh
 hc run --bg --json --name sigo-<n> --outlive-parent --label pipeline=SIGO-<p> --cwd "$PWD" \
   env 'OPENCODE_CONFIG_CONTENT={"model":"<provider>/<active-model>"}' \
-  opencode --auto --prompt "Implement Sigo ticket SIGO-<n> (<ticket title>). Read .agents/skills/implement-ticket/SKILL.md and AGENTS.md first and follow them strictly. Start with \`node tooling/ticket/cli.mjs start SIGO-<n> --here\` and close with \`node tooling/ticket/cli.mjs close SIGO-<n>\`. <closing and autonomy instructions>"
+  opencode --auto --prompt "Implement Sigo ticket SIGO-<n> (<ticket title>). Read .agents/skills/ship-ticket/SKILL.md and AGENTS.md first and follow them strictly. Start with \`node tooling/ticket/cli.mjs start SIGO-<n> --here\` and close with \`node tooling/ticket/cli.mjs close SIGO-<n>\`. <closing and autonomy instructions>"
 ```
 
 Record `session=sigo-<n> status=running` via `$T pipeline set`, then wait **from the primary checkout** (so the waiting shell is not flagged as a leftover process inside the implementation worktree):

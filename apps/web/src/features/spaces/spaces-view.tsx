@@ -1,9 +1,9 @@
 import { useDeletedSpaces, useRestoreSpace, useSpaces } from "@sigo/spaces/headless";
+import { onlineManager } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useState } from "react";
 
-import { Button, Skeleton } from "../../ui/index.ts";
 import { NewSpaceDialog } from "./new-space-dialog.tsx";
 import { spaceFailureMessage } from "./space-copy.ts";
 import { SpaceSettingsDialog } from "./space-settings-dialog.tsx";
@@ -15,6 +15,12 @@ import {
   spacesLink,
   type SpaceSettingsPage,
 } from "./spaces-links.ts";
+import {
+  spacesErrorStatus,
+  SpacesLoading,
+  SpacesStatus,
+  type SpacesStatusKind,
+} from "./spaces-status.tsx";
 
 // Spaces view over the workbench main area (decisions 0069 / 0076): the Space top bar on the window ground and the inset
 // card below it. This first slice shows the switcher and an empty Task list; tabs, members, and Tasks come later.
@@ -49,18 +55,31 @@ function SignedInSpacesView({
   const list = spaces.data ?? [];
   const currentId = shownSpaceId(requested, list);
   const current = list.find(({ id }) => id === currentId);
+  const paused = spaces.fetchStatus === "paused";
+  const status: SpacesStatusKind | undefined = paused
+    ? "offline"
+    : spaces.isError
+      ? spacesErrorStatus(spaces.error, onlineManager.isOnline())
+      : spaces.isSuccess && !current
+        ? "noSpaces"
+        : undefined;
   return (
     <div data-slot="spaces-view" className="spaces-view">
       <header data-slot="space-top-bar" className="flex h-13 items-center gap-1.5 pr-2.5 pl-3">
-        <SpaceSwitcher
-          spaces={list}
-          current={current}
-          deleted={deleted.data ?? []}
-          onSelect={(id) => void navigate(spacesLink(id))}
-          onRestore={(id) => restore.mutate({ id })}
-          onNewSpace={() => setCreating(true)}
-          onOpenSettings={() => void navigate(spaceSettingsLink())}
-        />
+        {spaces.isSuccess ? (
+          <SpaceSwitcher
+            spaces={list}
+            current={current}
+            deleted={deleted.data ?? []}
+            onSelect={(id) => void navigate(spacesLink(id))}
+            onRestore={(id) => restore.mutate({ id })}
+            onNewSpace={() => setCreating(true)}
+            onOpenSettings={() => void navigate(spaceSettingsLink())}
+          />
+        ) : (
+          // Until the list loads there is nothing to switch to, so the top bar shows a plain title instead.
+          <h1 className="m-0 px-2 text-body-lg font-semibold text-fg">Spaces</h1>
+        )}
         {current?.memberCount === 1 && (
           <span className="inline-flex flex-none items-center gap-1 pr-1.5 text-label text-fg-subtle">
             <Lock aria-hidden="true" className="size-3" />
@@ -77,22 +96,14 @@ function SignedInSpacesView({
         aria-label={current ? `${current.name} Tasks` : "Spaces"}
         className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
-        {spaces.isPending && <Skeleton className="h-4 w-48" />}
-        {spaces.isError && (
-          <>
-            <p role="alert">Could not load your Spaces.</p>
-            <Button type="button" onClick={() => void spaces.refetch()}>
-              Retry
-            </Button>
-          </>
-        )}
-        {spaces.isSuccess && !current && (
-          <>
-            <p>Spaces hold the Tasks you share with people.</p>
-            <Button type="button" variant="accent" onClick={() => setCreating(true)}>
-              New Space…
-            </Button>
-          </>
+        {spaces.isPending && !paused && <SpacesLoading />}
+        {status && (
+          <SpacesStatus
+            kind={status}
+            retrying={spaces.isFetching}
+            onRetry={() => void spaces.refetch()}
+            onNewSpace={() => setCreating(true)}
+          />
         )}
         {current && <p>No tasks in {current.name} yet.</p>}
       </section>

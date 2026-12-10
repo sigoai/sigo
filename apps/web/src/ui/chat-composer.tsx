@@ -61,9 +61,9 @@ interface ChatComposerOptions {
   imagesRefused?: string | undefined;
   /** The agent's commands for the `/` menu; without it, `/` is plain text. */
   listCommands?: ListChatCommands | undefined;
-  /** Stops the agent's turn; given while it works, an empty draft shows Stop in the Send slot (decision 0106). */
+  /** Stops the agent's turn; given while it works, an empty draft shows Stop in the Send slot (decision 0108). */
   onStop?: (() => Promise<void>) | undefined;
-  /** The agent's settings, one selector each in the toolbar (decision 0107); with `onSetting` to switch them. */
+  /** The agent's settings, one selector each in the toolbar (decision 0109); with `onSetting` to switch them. */
   settings?: readonly ChatSetting[] | undefined;
   onSetting?: SetChatSetting | undefined;
 }
@@ -392,7 +392,7 @@ function ChatComposer({
           {status}
         </span>
         {onStop && blank ? (
-          // While the agent works, an empty draft has nothing to send: the slot stops the turn instead (0106).
+          // While the agent works, an empty draft has nothing to send: the slot stops the turn instead (0108).
           <button
             type="button"
             aria-label={stopping ? "Stopping" : "Stop"}

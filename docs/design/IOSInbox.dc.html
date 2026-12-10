@@ -60,6 +60,30 @@ a{color:var(--accent)}a:hover{opacity:.8}
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.5" aria-hidden="true" style="{{g.chevron}}"><path d="m4 6 4 4 4-4"></path></svg>
         </button>
         <sc-if value="{{g.full}}" hint-placeholder-val="{{ true }}">
+          <!-- Space items (decision 0105): invitation and Access request cards with inline actions, newest first; acting resolves the item on every device -->
+          <sc-for list="{{g.spaceItems}}" as="s" hint-placeholder-count="0">
+            <article aria-label="{{s.title}}" style="{{s.cardStyle}}">
+              <div style="display: flex; align-items: center; gap: 10px">
+                <span aria-hidden="true" style="{{s.tileStyle}}">{{s.letter}}</span>
+                <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                  <span style="font-size: 17px; line-height: 22px; font-weight: 700">{{s.title}}</span>
+                  <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">{{s.meta}}</span>
+                </span>
+                <span style="flex: none; align-self: flex-start; font-size: 13px; line-height: 22px; white-space: nowrap; color: var(--status-attention); font-weight: 600">{{s.elapsed}}</span>
+              </div>
+              <div role="group" aria-label="{{s.actionsLabel}}" style="display: flex; gap: 8px; margin-top: 12px">
+                <sc-if value="{{s.hasRole}}" hint-placeholder-val="{{ false }}">
+                  <button type="button" aria-haspopup="menu" aria-label="Role: Member" style="height: 36px; display: inline-flex; align-items: center; gap: 4px; padding: 0 10px 0 14px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); font: inherit; font-size: 15px; font-weight: 500">
+                    Member
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+                  </button>
+                </sc-if>
+                <sc-for list="{{s.actions}}" as="b" hint-placeholder-count="2">
+                  <button type="button" style="{{b.style}}">{{b.label}}</button>
+                </sc-for>
+              </div>
+            </article>
+          </sc-for>
           <!-- Needs you keeps the full summary card (decision 0060): the question text is what the user decides on -->
           <sc-for list="{{g.items}}" as="a" hint-placeholder-count="2">
             <div style="position: relative">
@@ -172,7 +196,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"handoff":{"editor":"boolean","default":true},"pins":{"editor":"enum","options":["none","pinned","menu"],"default":"none"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"handoff":{"editor":"boolean","default":true},"pins":{"editor":"enum","options":["none","pinned","menu"],"default":"none"},"spaceItems":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -216,9 +240,19 @@ class Component extends DCLogic {
     const relay = { kind: 'done', tile: 'b', letter: 'B', title: 'Publish Relay Worker', meta: 'claude · sigo · MacBook Pro', machine: 'MacBook Pro', elapsed: '2 hr',
       text: 'Worker published, health check passed.' };
     const list = (items) => items.map((o, i) => card(o, i));
+    // Space items (decision 0105, ADR-0052): viewer Mei is invited to Payments (Owner Leen) and, as a Member of Design Crit with Members can invite on, can approve Ken's Access request
+    const spaceItems = this.props.spaceItems ?? false;
+    const sBtn = (label, primary) => ({ label, style: 'height: 36px; flex: 1; border: 0; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 600; ' + (primary ? 'background: var(--accent); color: var(--fg-on-accent);' : 'background: var(--fill-regular); color: var(--fg);') });
+    const sItem = (o) => ({ ...o, hasRole: !!o.role, actionsLabel: 'Actions for ' + o.title,
+      tileStyle: tile(o.tile, 36),
+      cardStyle: 'position: relative; padding: 14px; border-radius: 20px; background: var(--surface-card); box-shadow: 0 0 0 1px var(--status-attention-ring);' });
+    const spaceCards = spaceItems ? [
+      sItem({ tile: 'h', letter: 'P', title: 'Leen invited you to Payments', meta: 'Space invitation · Member', elapsed: '2 min', actions: [sBtn('Join', true), sBtn('Decline')] }),
+      sItem({ tile: 'b', letter: 'D', title: 'Ken asked to join Design Crit', meta: 'Access request', elapsed: '9 min', role: true, actions: [sBtn('Approve', true), sBtn('Decline')] })
+    ] : [];
     // Order (decision 0060): Needs you first, then Pinned, then the status order shared with desktop (0010)
     const groups = [
-      { label: 'Needs you', count: 2, full: true, items: list([
+      { label: 'Needs you', count: 2 + spaceCards.length, full: true, spaceItems: spaceCards, items: list([
         { ...sigo13, pinned: pinOn },
         { kind: 'needs', tile: 'h', letter: 'H', title: 'Computer slowdown triage', meta: 'claude · sigo · MacBook Pro', machine: 'MacBook Pro', elapsed: '12 min', unread: true,
           text: 'Reading powermetrics needs sudo. Continue?' }
@@ -239,7 +273,7 @@ class Component extends DCLogic {
     ].map((group) => {
       const closed = this.state.closedInboxGroups ?? {};
       const expanded = !closed[group.label];
-      return { ...group, full: !!group.full, compact: !group.full, expanded: String(expanded), items: expanded ? group.items : [],
+      return { ...group, spaceItems: expanded ? (group.spaceItems ?? []) : [], full: !!group.full, compact: !group.full, expanded: String(expanded), items: expanded ? group.items : [],
         chevron: expanded ? '' : 'transform: rotate(-90deg)',
         toggle: () => this.setState({ closedInboxGroups: { ...closed, [group.label]: expanded } }) };
     });

@@ -1,11 +1,11 @@
 ---
-id: 0107
+id: 0109
 title: "Chat agent settings and commands: the agent's own settings as selectors in the composer, and its / commands on web and the phone"
 group: Chat view (decided 2026-12-10)
 date: 2026-12-10
 ---
 
-# 0107 Chat agent settings and commands: the agent's own settings as selectors in the composer, and its / commands on web and the phone
+# 0109 Chat agent settings and commands: the agent's own settings as selectors in the composer, and its / commands on web and the phone
 
 ## Background
 
@@ -25,7 +25,7 @@ The agent knows its settings and commands, and ACP tells clients to show what th
 
 ## Superseded old decisions
 
-None. Complements [0090](./0090-chat-composer-files-and-images.md), [0097](./0097-chat-composer-card-corners.md) and [0106](./0106-chat-stop.md).
+None. Complements [0090](./0090-chat-composer-files-and-images.md), [0097](./0097-chat-composer-card-corners.md) and [0108](./0108-chat-stop.md).
 
 ## Corresponding check rules
 

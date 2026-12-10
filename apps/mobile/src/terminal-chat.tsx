@@ -126,7 +126,7 @@ export function TerminalChat({
   const setNotice = (text: string, terminal = false) => setNoticeState({ text, terminal });
   const now = useNow();
   const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
-  // A Chat bridge's permission request brings its options and the tool it asks about (decision 0104).
+  // A Chat bridge's permission request brings its options and the tool it asks about (decision 0106).
   const permission =
     request && state.status === "open" ? chatPermission(state.entries, entry?.message) : undefined;
   const { status, detail, retry } = chatViewStatus(state);
@@ -145,7 +145,7 @@ export function TerminalChat({
     return false;
   }
 
-  /** Switches an agent setting (a Chat bridge, decision 0107); the new settings come back in the conversation. */
+  /** Switches an agent setting (a Chat bridge, decision 0109); the new settings come back in the conversation. */
   async function changeSetting(configId: string, value: string): Promise<void> {
     if (!client) return;
     setNotice("");

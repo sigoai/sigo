@@ -4,7 +4,7 @@ import type { ChatTool } from "./chat-view-types.ts";
 
 type Permission = Extract<ConversationEntry, { kind: "permission" }>;
 
-/** A Chat bridge's waiting permission request, for the request card (decision 0104). */
+/** A Chat bridge's waiting permission request, for the request card (decision 0106). */
 export interface ChatPermission {
   /** The protocol's options in order; each key is typed into the terminal to answer. */
   readonly options: Permission["options"];

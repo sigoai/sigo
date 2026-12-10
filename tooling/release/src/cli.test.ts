@@ -128,25 +128,15 @@ function approval(extraEnv: Record<string, string> = {}) {
   const baseline = runRelease("baseline");
   if (baseline.status !== 0) throw new Error(baseline.stderr);
   const snapshot = JSON.parse(baseline.stdout);
-  const checks =
-    snapshot.status === "verified" ? ["e2e-real-core"] : ["e2e", "e2e-real-core", "renderer-gpu"];
   const plan = {
     candidate: NEW_SHA,
     baseline: snapshot,
-    checks,
-    verificationDigest: "a".repeat(64),
   };
   return runIn(
     "production",
     ["authorize", "--artifact-id", "137", "--digest", digest, "--build-attempt", "2"],
     {
       RELEASE_PLAN: JSON.stringify(plan),
-      RELEASE_CHECK_RESULTS: JSON.stringify({
-        discovery: "success",
-        e2e: checks.includes("e2e") ? "success" : "skipped",
-        "e2e-real-core": "success",
-        "renderer-gpu": checks.includes("renderer-gpu") ? "success" : "skipped",
-      }),
       ...extraEnv,
     },
   );
@@ -210,22 +200,12 @@ it("rejects an unapproved forward promotion before applying migrations", () => {
   expect(() => readEvents()).toThrow(/ENOENT/u);
 });
 
-it.each(["failure", "skipped", "cancelled", ""])(
-  "rejects release authorization when the selected real-Core job is %j",
-  (result) => {
-    const auth = approval({
-      RELEASE_CHECK_RESULTS: JSON.stringify({
-        discovery: "success",
-        e2e: "skipped",
-        "e2e-real-core": result,
-        "renderer-gpu": "skipped",
-      }),
-    });
-    expect(auth.status).toBe(1);
-    expect(auth.stderr).toContain("Release check e2e-real-core must be success");
-    expect(() => readEvents()).toThrow(/ENOENT/u);
-  },
-);
+it("rejects release authorization when the build attempt does not match the current attempt", () => {
+  const auth = approval({ GITHUB_RUN_ATTEMPT: "3" });
+  expect(auth.status).toBe(1);
+  expect(auth.stderr).toContain("The artifact must be built in this release attempt");
+  expect(() => readEvents()).toThrow(/ENOENT/u);
+});
 
 it("promotes the same archive through staging and production", () => {
   const options = stage();
@@ -563,39 +543,26 @@ it("restores the prior production set if the manual rollback fails smoke", () =>
   expect(readEvents().match(/baseline put/gu)).toHaveLength(2);
 });
 
-it.each(["missing", "corrupt", "legacy"])(
-  "reconciles a %s record before D1 with full validation",
-  (state) => {
-    const record = join(directory, "baseline.json");
-    if (state === "missing") rmSync(record);
-    else if (state === "corrupt") writeFileSync(record, "broken");
-    else
-      writeFileSync(
-        record,
-        JSON.stringify({
-          schema: 1,
-          sha: OLD_SHA,
-          versions: { relay: "old-relay", server: "old-server", web: "old-web" },
-        }),
-      );
-    expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
-      status: "reconcile",
-      sha: OLD_SHA,
-    });
-    const skipped = approval({
-      RELEASE_CHECK_RESULTS: JSON.stringify({
-        discovery: "success",
-        e2e: "success",
-        "e2e-real-core": "success",
-        "renderer-gpu": "skipped",
+it.each(["missing", "corrupt", "legacy"])("reconciles a %s record before D1", (state) => {
+  const record = join(directory, "baseline.json");
+  if (state === "missing") rmSync(record);
+  else if (state === "corrupt") writeFileSync(record, "broken");
+  else
+    writeFileSync(
+      record,
+      JSON.stringify({
+        schema: 1,
+        sha: OLD_SHA,
+        versions: { relay: "old-relay", server: "old-server", web: "old-web" },
       }),
-    });
-    expect(skipped.status).toBe(1);
-    expect(skipped.stderr).toContain("Release check renderer-gpu must be success");
-    expect(deployArtifact("production", stage()).status).toBe(0);
-    expect(readEvents()).toMatch(/baseline put\nmigrations production/u);
-  },
-);
+    );
+  expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
+    status: "reconcile",
+    sha: OLD_SHA,
+  });
+  expect(deployArtifact("production", stage()).status).toBe(0);
+  expect(readEvents()).toMatch(/baseline put\nmigrations production/u);
+});
 
 it("rejects stale plans while a missing record still requires reconciliation", () => {
   rmSync(join(directory, "baseline.json"));

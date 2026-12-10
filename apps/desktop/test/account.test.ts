@@ -5,6 +5,8 @@ import { join } from "node:path";
 import {
   ACCOUNT_AUTH_PATH,
   DESKTOP_CALLBACK_URL,
+  DESKTOP_RETRY_URL,
+  DESKTOP_SIGN_IN_COMPUTER_PARAM,
   DESKTOP_SIGN_IN_PATH,
   DESKTOP_TOKEN_PATH,
 } from "@sigo/accounts/contract";
@@ -140,6 +142,39 @@ describe("DesktopAccount sign-in phases", () => {
     });
   });
 
+  test("retry deep link restarts sign-in with fresh PKCE after failure and is ignored when idle", async () => {
+    const account = new DesktopAccount({
+      service: SERVICE,
+      environment: createEnvironment({ linked: null, login: null }),
+      onChange: () => undefined,
+    });
+
+    // Ignored when idle (no pending or failed sign-in).
+    await account.handleDeepLink(DESKTOP_RETRY_URL);
+    expect(openedUrls).toHaveLength(0);
+
+    // After OAuth fails, retry deep link opens a fresh PKCE sign-in in the system browser.
+    await account.signIn();
+    expect(openedUrls).toHaveLength(1);
+    const firstUrl = new URL(openedUrls[0]!);
+    await account.handleDeepLink(`${DESKTOP_CALLBACK_URL}#error=access_denied`);
+    expect(await account.state()).toMatchObject({ kind: "signed_out", failed: "sign_in_failed" });
+
+    await account.handleDeepLink(DESKTOP_RETRY_URL);
+    expect(openedUrls).toHaveLength(2);
+    const retryUrl = new URL(openedUrls[1]!);
+    expect(retryUrl.pathname).toBe(DESKTOP_SIGN_IN_PATH);
+    expect(retryUrl.searchParams.get("state")).not.toBe(firstUrl.searchParams.get("state"));
+    expect(retryUrl.searchParams.get("code_challenge")).not.toBe(
+      firstUrl.searchParams.get("code_challenge"),
+    );
+    expect(await account.state()).toMatchObject({
+      kind: "signing_in",
+      server: SERVICE.host,
+      official: true,
+    });
+  });
+
   test("signed_out state includes linked accountName from Companion when present", async () => {
     const withName = new DesktopAccount({
       service: SERVICE,
@@ -168,6 +203,44 @@ describe("DesktopAccount sign-in phases", () => {
       linked: { server: SERVICE.host },
     });
     expect(state.kind === "signed_out" ? state.linked?.accountName : "unexpected").toBeUndefined();
+  });
+
+  test("signIn attaches validated local Computer name and ignores invalid or unavailable names", async () => {
+    const withName = new DesktopAccount({
+      service: SERVICE,
+      environment: {
+        ...createEnvironment({ linked: null, login: null }),
+        name: async () => "  MacBook Pro  ",
+      },
+      onChange: () => undefined,
+    });
+    await withName.signIn();
+    const urlWithName = new URL(openedUrls.at(-1)!);
+    expect(urlWithName.searchParams.get(DESKTOP_SIGN_IN_COMPUTER_PARAM)).toBe("MacBook Pro");
+
+    const withInvalidName = new DesktopAccount({
+      service: SERVICE,
+      environment: {
+        ...createEnvironment({ linked: null, login: null }),
+        name: async () => "Bad\nName",
+      },
+      onChange: () => undefined,
+    });
+    await withInvalidName.signIn();
+    expect(new URL(openedUrls.at(-1)!).searchParams.get(DESKTOP_SIGN_IN_COMPUTER_PARAM)).toBeNull();
+
+    const withFailingName = new DesktopAccount({
+      service: SERVICE,
+      environment: {
+        ...createEnvironment({ linked: null, login: null }),
+        name: async () => {
+          throw new Error("Companion unavailable");
+        },
+      },
+      onChange: () => undefined,
+    });
+    await withFailingName.signIn();
+    expect(new URL(openedUrls.at(-1)!).searchParams.get(DESKTOP_SIGN_IN_COMPUTER_PARAM)).toBeNull();
   });
 });
 

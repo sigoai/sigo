@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 
 import { AGY_BRIDGE_APP } from "../contract/agents.ts";
+import type { ConversationUnavailableReason } from "../contract/availability.ts";
 import { conversationEntrySchema, type ConversationEntry } from "../contract/entry.ts";
 import {
   CONVERSATIONS_MAX_COMMANDS,
@@ -53,7 +54,10 @@ export const BRIDGE_AGENTS: Readonly<Record<string, BridgeAgent>> = {
 };
 
 /** Why a bridge serves no conversation to Chat. */
-export type BridgeUnavailable = "unsupported_agent_version" | "agent_signed_out";
+export type BridgeUnavailable = Extract<
+  ConversationUnavailableReason,
+  "unsupported_agent_version" | "agent_signed_out"
+>;
 
 /** The bridge agent reporting `app`, if any. */
 export function bridgeAgentFor(app: string | undefined): BridgeAgent | undefined {

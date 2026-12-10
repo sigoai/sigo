@@ -45,6 +45,10 @@ export interface CodeHighlighter {
 const FONT_STYLE_ITALIC = 1;
 const FONT_STYLE_BOLD = 2;
 const FONT_STYLE_UNDERLINE = 4;
+// Shiki defaults to a 500ms per-line budget, which is tight enough that cold JS-regex compilation
+// for large grammars (e.g. TypeScript) on slower or emulated CPUs aborts mid-line and corrupts
+// downstream token colors; 5s keeps runaway-line protection without clipping cold starts.
+const TOKENIZE_TIME_LIMIT_MS = 5_000;
 
 /** Produce synchronous plain-text tokens so clients paint frame 0 immediately without waiting on Shiki. */
 export function tokenizePlainText(code: string): readonly TokenizedLine[] {
@@ -181,6 +185,7 @@ export function createCodeHighlighter(options: CodeHighlighterOptions = {}): Cod
         const rawLines = core.codeToTokensBase(normalized, {
           lang: language,
           theme: SIGO_SHIKI_THEME_NAME,
+          tokenizeTimeLimit: TOKENIZE_TIME_LIMIT_MS,
         });
         const lines = rawLines.map((line): TokenizedLine => {
           if (line.length === 0) return [{ text: "", role: "plain" }];

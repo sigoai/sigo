@@ -41,7 +41,7 @@ interface RequestCardProps extends Omit<React.ComponentProps<"section">, "childr
   others: number;
   /** Options emitted by core; switches to options mode (full-row option buttons) when provided, otherwise key mode (`1`-`3`, `⏎`, `esc`). */
   options?: readonly RequestOption[] | undefined;
-  /** The tool a permission request asks about, drawn as its Chat row opened to the change (decision 0104). */
+  /** The tool a permission request asks about, drawn as its Chat row opened to the change (decision 0106). */
   tool?: ChatTool | undefined;
   /** Answered somewhere else: the card turns neutral, says who answered and what, and offers nothing to press (decision 0092). */
   settled?: RequestSettled | undefined;

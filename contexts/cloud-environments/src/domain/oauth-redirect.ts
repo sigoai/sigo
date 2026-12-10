@@ -7,7 +7,10 @@ export type OAuthCallbackRedirectResult =
   | { ok: true; location: string }
   | { ok: false; error: "invalid_redirect" | "invalid_request" };
 
-function isAllowedOAuthReturnTarget(webOrigin: string, rawTarget: string): URL | undefined {
+function isAllowedOAuthReturnTarget(
+  webOrigin: string | undefined,
+  rawTarget: string,
+): URL | undefined {
   if (!rawTarget || rawTarget.length > 1024) return;
   let target: URL;
   try {
@@ -29,11 +32,12 @@ function isAllowedOAuthReturnTarget(webOrigin: string, rawTarget: string): URL |
  * nothing is persisted or logged on the server, and open redirects are rejected fail-closed.
  */
 export function buildOAuthCallbackRedirect(input: {
-  webOrigin: string;
+  webOrigin?: string | undefined;
   searchParams: URLSearchParams;
 }): OAuthCallbackRedirectResult {
   const rawTarget =
-    input.searchParams.get(OAUTH_RETURN_TO_PARAM) ?? `${input.webOrigin}/oauth/callback`;
+    input.searchParams.get(OAUTH_RETURN_TO_PARAM) ??
+    (input.webOrigin ? `${input.webOrigin}/oauth/callback` : "");
   const target = isAllowedOAuthReturnTarget(input.webOrigin, rawTarget);
   if (!target) return { ok: false, error: "invalid_redirect" };
 

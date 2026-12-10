@@ -146,14 +146,19 @@ test("持有端缩窄列数后，正在读的唯一历史内容仍在首行", as
     const output = page.getByRole("region", { name: "Terminal screen" });
     const firstRow = async () => (await screen()).match(/^ROW-\d{3}/u)?.[0];
     await expect
-      .poll(async () => {
-        await output.evaluate((element) => {
-          element.scrollTop = Math.floor((element.scrollHeight - element.clientHeight) / 2);
-        });
-        return firstRow();
-      })
-      .toMatch(/^ROW-0[2-5]\d$/u);
+      .poll(() => output.evaluate((element) => element.scrollHeight - element.clientHeight))
+      .toBeGreaterThan(0);
+    await output.evaluate((element) => {
+      element.scrollTop = Math.floor((element.scrollHeight - element.clientHeight) / 2);
+    });
+    await expect.poll(firstRow).toMatch(/^ROW-0[2-5]\d$/u);
     const first = await firstRow();
+    if (!first) throw new Error("Expected a visible numbered history row.");
+    // Wait until the scrolled history lines have synced into the main-thread view (which runs
+    // historySynced() -> rememberReading()) before narrowing the PTY from another viewer.
+    await expect(
+      output.getByRole("list", { name: "Terminal output" }).getByRole("listitem").first(),
+    ).toContainText(first);
     // Take control at a known grid through a second data channel so the reader cannot resize it back.
     const takeover = await takeFromOtherViewer(page, "t7", { cols: 42, rows: 25 });
     writer = takeover.channel;

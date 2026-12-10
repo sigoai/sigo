@@ -8,6 +8,12 @@ Sigo's internal tickets live in the `Sigo` project on Multica (`SIGO-<n>`). Proj
 
 For `/to-spec` parent issues and `/to-tickets` child issues, write the title and body prose in Simplified Chinese, including the acceptance criteria and the drafts under `.scratch`. Keep the template's Markdown headings, checkbox syntax, issue IDs, and tracker labels verbatim.
 
+## Planning & Implementation Skill Flow
+
+- This repository uses the Matt Pocock skill flow (`/grill-with-docs` -> `/prototype` | `/to-spec` -> `/to-tickets` | `/implement` -> `/retro`; `/ask-matt` to route). After `/grill-with-docs` empties the frontier and confirms shared understanding, direct the user to the next workflow command (`/prototype`, `/to-spec`, `/implement`, `/ship-ticket`, or `/ask-matt`) instead of offering to edit code directly.
+- For `SIGO-<n>` tickets, always route implementation through `/ship-ticket` rather than standalone `/implement`.
+- When `/implement` reaches its commit step (for non-ticket work), follow this repository's `commit` skill (`git add -- <paths>`, `scan-staged.sh`, Conventional Commits) and ask before committing if on `main` or when unrelated dirty files exist.
+
 ## Skill Mapping
 
 - **Reading tickets**: `node tooling/ticket/cli.mjs show SIGO-<n>` (or `multica issue get SIGO-<n> --output json` with `MULTICA_WORKSPACE_ID` set), and `multica issue comment list <ID> --output json --compact` for comments.

@@ -36,7 +36,7 @@ afterEach(async () => {
 });
 
 async function runMainAsync(args: string[], env: NodeJS.ProcessEnv = {}) {
-  const child = spawn(process.execPath, [main, ...args], {
+  const child = spawn(process.execPath, ["--conditions=@sigo/source", main, ...args], {
     env: {
       PATH: process.env.PATH,
       HOME: root,
@@ -59,7 +59,7 @@ async function runMainAsync(args: string[], env: NodeJS.ProcessEnv = {}) {
 }
 
 function runMain(args: string[], env: NodeJS.ProcessEnv = {}) {
-  const result = spawnSync(process.execPath, [main, ...args], {
+  const result = spawnSync(process.execPath, ["--conditions=@sigo/source", main, ...args], {
     env: {
       PATH: process.env.PATH,
       HOME: root,

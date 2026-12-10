@@ -218,15 +218,21 @@ function checkSpec(
 /** Component spec check: appended to DESIGN_CHECKS. */
 export const componentSpecs: DesignCheck = {
   name: "component-specs",
-  run: ({ root, boards, boardSource }) => {
+  run: ({ root, boards, selectedBoards, boardSource }) => {
     const specs = findSpecs(root).map((file) =>
       parseSpec(file, readFileSync(join(root, file), "utf8")),
     );
     const byName = new Map(boards.map((board) => [board.name, board]));
     const tokens = readTokens(root);
-    const problems = specs.flatMap((spec) => checkSpec(root, spec, byName, tokens, boardSource));
+    const activeSpecs = selectedBoards
+      ? specs.filter((spec) => spec.board !== undefined && selectedBoards.has(spec.board))
+      : specs;
+    const problems = activeSpecs.flatMap((spec) =>
+      checkSpec(root, spec, byName, tokens, boardSource),
+    );
     const covered = new Set(specs.map((spec) => spec.board));
     for (const board of boards) {
+      if (selectedBoards && !selectedBoards.has(board.name)) continue;
       if (board.group === "Shared components" && !covered.has(board.name)) {
         problems.push(
           `Shared components board ${board.file} has no component spec (write board: ${board.name} in a *.spec.md)`,

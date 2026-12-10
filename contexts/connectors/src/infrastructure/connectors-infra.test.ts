@@ -42,8 +42,11 @@ describe("Envelope-encrypted connector vault", () => {
 
     expect(vault.decrypt(envA, aad)).toBe(secret);
     expect(() => vault.decrypt(envA, "env-1:conn_2:github")).toThrow(/unable to authenticate/i);
+    const tamperedBytes = Buffer.from(envA.secretCiphertext, "base64url");
+    expect(tamperedBytes.byteLength).toBeGreaterThan(0);
+    tamperedBytes[0] = (tamperedBytes[0] ?? 0) ^ 0xff;
     expect(() =>
-      vault.decrypt({ ...envA, secretCiphertext: `${envA.secretCiphertext.slice(0, -2)}AA` }, aad),
+      vault.decrypt({ ...envA, secretCiphertext: tamperedBytes.toString("base64url") }, aad),
     ).toThrow(/unable to authenticate/i);
   });
 });

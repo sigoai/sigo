@@ -2,6 +2,15 @@ import { defineConfig } from "vitest/config";
 
 // Companion in-process tests: go only through the startCompanion interface with a temp state directory and a core protocol stub (or a nonexistent socket), without connecting to Relay.
 export default defineConfig({
+  resolve: {
+    conditions: ["@sigo/source", "module", "browser", "development|production"],
+  },
+  ssr: {
+    resolve: {
+      conditions: ["@sigo/source", "module", "node", "development|production"],
+      externalConditions: ["@sigo/source", "node", "module-sync"],
+    },
+  },
   test: {
     name: "companion",
     // expect.poll polls until the condition holds. Its default 1s cap acts as a shorter second wall clock under the 20s test timeout and flakes under load (SIGO-307);

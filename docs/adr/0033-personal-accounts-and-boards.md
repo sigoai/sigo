@@ -4,6 +4,8 @@ status: accepted
 
 # Personal Accounts and Boards Replace Workspaces
 
+> **Membership revised 2026-12-10 by [ADR-0052](./0052-space-membership-invitations-and-join-quota.md).** Roles add `Guest`; invitations are addressed to emails; Invite links and Access requests exist; Members may invite when the Space allows it.
+
 > **Terminology revised 2026-12-06 by [ADR-0035](./0035-space-and-project-terminology.md).** Read "Board" as "Space" and the local terminal "Space" as "Project" throughout this ADR.
 
 > [ADR-0036](./0036-personal-space-entitlement-and-service-split.md) revises the Space Owner and billing rules and replaces the SIGO-391 rescoping plan.

@@ -11,8 +11,16 @@
     }
   },
   "exports": {
-    "./client": "./dist/client.js",
-    "./contract": "./dist/contract.js"
+    "./client": {
+      "@sigo/source": "./src/client.ts",
+      "types": "./src/client.ts",
+      "import": "./dist/client.js"
+    },
+    "./contract": {
+      "@sigo/source": "./src/contract.ts",
+      "types": "./src/contract.ts",
+      "import": "./dist/contract.js"
+    }
   },
   "scripts": {
     "test": "vitest run",

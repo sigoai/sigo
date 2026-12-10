@@ -4,11 +4,8 @@ name: Promote Official Service
 on:
   workflow_call:
     secrets:
-      # Each job receives the deploy token and account ID from its GitHub Environment.
-      CLOUDFLARE_API_TOKEN:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
-        required: false
+      # Deploy tokens (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID) come from each job's GitHub
+      # Environment via `secrets: inherit` in the caller; declaring them here would shadow them.
       CLOUDFLARE_RELEASE_READ_TOKEN:
         description: Read-only access to the release record and Worker deployments
         required: false

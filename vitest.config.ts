@@ -44,12 +44,22 @@ export default defineConfig({
       "tooling/dev/vitest.config.ts",
       "tooling/release/vitest.config.ts",
       {
+        resolve: {
+          conditions: ["@sigo/source", "module", "browser", "development|production"],
+        },
+        ssr: {
+          resolve: {
+            conditions: ["@sigo/source", "module", "node", "development|production"],
+            externalConditions: ["@sigo/source", "node", "module-sync"],
+          },
+        },
         test: {
           name: "tooling",
           environment: "node",
           exclude: [...configDefaults.exclude, ...artifactTestFiles],
           include: [
             "tooling/check/**/*.test.mjs",
+            "tooling/harness/**/*.test.mjs",
             "tooling/tests/**/*.test.mjs",
             "tooling/ticket/**/*.test.mjs",
             "tooling/bench/**/*.test.ts",
@@ -58,6 +68,15 @@ export default defineConfig({
         },
       },
       {
+        resolve: {
+          conditions: ["@sigo/source", "module", "browser", "development|production"],
+        },
+        ssr: {
+          resolve: {
+            conditions: ["@sigo/source", "module", "node", "development|production"],
+            externalConditions: ["@sigo/source", "node", "module-sync"],
+          },
+        },
         test: {
           name: "artifacts",
           environment: "node",

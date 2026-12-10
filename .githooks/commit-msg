@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+# Non-blocking reminder when committing with a SIGO-<n> ticket still in backlog or todo.
+SCRIPT="$(dirname -- "$0")/../tooling/ticket/commit-msg.mjs"
+if command -v node >/dev/null 2>&1 && [ -f "$SCRIPT" ]; then
+  node "$SCRIPT" "$1" || true
+fi
+exit 0

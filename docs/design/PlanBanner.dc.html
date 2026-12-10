@@ -37,7 +37,7 @@ body{margin:0}
   </sc-for>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["all","pastDue","pastDueApple","ending","frozenHolder","frozenMember"],"default":"all"},"$preview":{"width":960,"height":480}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["all","pastDue","pastDueApple","ending","frozenHolder","frozenMember","frozenJoin"],"default":"all"},"$preview":{"width":960,"height":560}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -53,7 +53,9 @@ class Component extends DCLogic {
       frozenHolder: { caption: 'Read-only Space · seen by its Owner', tone: 'var(--fg-subtle)', dismissible: false,
         title: 'Q1 launch is read-only.', body: 'You didn’t keep it active on Free. Swap it for another Space, or upgrade.', cta: 'Upgrade', primary: true, cta2: 'Choose what stays active' },
       frozenMember: { caption: 'Read-only Space · seen by members', tone: 'var(--fg-subtle)', dismissible: false,
-        title: 'Q1 launch is read-only.', body: 'It’s over the limits of its Owner’s plan. Everything is still here.', cta: 'Ask Mei', primary: false }
+        title: 'Q1 launch is read-only.', body: 'Ask Mei, who owns it. Everything is still here.', cta: 'Ask Mei', primary: false },
+      frozenJoin: { caption: 'Read-only for you · a Space you joined beyond your Free quota', tone: 'var(--fg-subtle)', dismissible: false,
+        title: 'Platform is read-only for you.', body: 'You didn’t keep it active on Free. Swap it, or upgrade.', cta: 'Upgrade', primary: true, cta2: 'Choose what stays active' }
     };
     const keys = kind === 'all' ? Object.keys(all) : [kind];
     const items = keys.map((k) => {
@@ -71,7 +73,7 @@ class Component extends DCLogic {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       items,
       pad: kind === 'all' ? '32px' : '0',
-      minH: kind === 'all' ? '480px' : '0',
+      minH: kind === 'all' ? '560px' : '0',
       ground: kind === 'all' ? 'var(--surface-card)' : 'transparent'
     };
   }

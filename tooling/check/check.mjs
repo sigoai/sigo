@@ -18,6 +18,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { commonDir, dirtyPaths, headTree, listPaths, workingTree } from "./git.mjs";
+import { acquirePidLock } from "./pid-lock.mjs";
 import { summarizePlaywright } from "./playwright-summary.mjs";
 
 /** Underlying full quality-gate script invoked under the shared lock. */
@@ -97,50 +98,14 @@ export function runCheck(cwd, { run = defaultRun, now = () => new Date(), lock =
  * Stale locks whose holder PID has exited are reclaimed immediately.
  * @returns {() => void} release callback
  */
-export function checkLock(cwd, { wait = sleep, alive = isAlive, log = logWaiting } = {}) {
+export function checkLock(cwd, { wait, alive, log = logWaiting } = {}) {
   const file = join(commonDir(cwd), "sigo-check", "run.lock");
-  mkdirSync(join(file, ".."), { recursive: true });
-  let announced = false;
-  for (;;) {
-    try {
-      writeFileSync(file, `${process.pid}\n`, { flag: "wx" });
-      return () => {
-        if (readHolder(file) === process.pid) rmSync(file, { force: true });
-      };
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-    }
-    const holder = readHolder(file);
-    if (holder === null || !alive(holder)) {
-      rmSync(file, { force: true });
-      continue;
-    }
-    if (!announced) log(holder);
-    announced = true;
-    wait(2000);
-  }
-}
-
-function readHolder(file) {
-  try {
-    const pid = Number.parseInt(readFileSync(file, "utf8"), 10);
-    return Number.isInteger(pid) && pid > 0 ? pid : null;
-  } catch {
-    return null;
-  }
-}
-
-function isAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === "EPERM";
-  }
-}
-
-function sleep(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  return acquirePidLock(file, {
+    pollMs: 2000,
+    ...(wait && { wait }),
+    ...(alive && { alive }),
+    log,
+  });
 }
 
 function logWaiting(holder) {

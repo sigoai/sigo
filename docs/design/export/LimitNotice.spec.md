@@ -3,7 +3,7 @@
 # Component · LimitNotice plan limit notice (LimitNotice)
 
 - Source: [LimitNotice.dc.html](../LimitNotice.dc.html)
-- Source hash: `sha256:fb497931b9aa27b8`
+- Source hash: `sha256:527dba0281b32f75`
 - Page title: Component · LimitNotice
 - Group: Shared components
 - Preview size: 720 × 1060
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | all / members / spaces / bots / needsMax / guests / storage / history / tasksMember | "all" |
+| `kind` | enum | all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | "all" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| kind=all / members / spaces / bots / needsMax / guests / storage / history / tasksMember | desktop | not-started | 0 |
-| kind=all / members / spaces / bots / needsMax / guests / storage / history / tasksMember | web | not-started | 0 |
+| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | desktop | not-started | 0 |
+| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render LimitNotice` into `docs/design/export/LimitNotice/`, 2×, not committed):
 
@@ -31,10 +31,10 @@ State screenshots (run `pnpm design:render LimitNotice` into `docs/design/export
 | --- | --- | --- |
 | kind=all | dark | `LimitNotice/kind-all.dark.png` |
 | kind=all | light | `LimitNotice/kind-all.light.png` |
-| kind=members | dark | `LimitNotice/kind-members.dark.png` |
-| kind=members | light | `LimitNotice/kind-members.light.png` |
 | kind=spaces | dark | `LimitNotice/kind-spaces.dark.png` |
 | kind=spaces | light | `LimitNotice/kind-spaces.light.png` |
+| kind=join | dark | `LimitNotice/kind-join.dark.png` |
+| kind=join | light | `LimitNotice/kind-join.light.png` |
 | kind=bots | dark | `LimitNotice/kind-bots.dark.png` |
 | kind=bots | light | `LimitNotice/kind-bots.light.png` |
 | kind=needsMax | dark | `LimitNotice/kind-needsMax.dark.png` |
@@ -63,7 +63,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - each `{{items}}` as `n`
   - “{{n.caption}}”
   - div role=“status”
-    - svg
+    - if `{{n.isLimit}}`
+      - svg
+    - if `{{n.isInfo}}`
+      - svg
     - “{{n.title}}”
     - “{{n.body}}”
     - if `{{n.canBuy}}`
@@ -80,13 +83,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “Invite people · your Space, on Free”
-- “Payments has 3 of 3 members”
-- “Spaces on Free fit 3 people. Pro fits 10, Max has no limit. People you invite never pay.”
-- “Upgrade to Pro”
 - “New Space · on Free”
-- “You own 3 of 3 Spaces”
-- “Archive a Space you’re done with, or upgrade for unlimited Spaces.”
+- “You own 1 of 1 Spaces”
+- “Free includes one Space you own. Delete one you’re done with, or upgrade for unlimited Spaces.”
+- “Upgrade to Pro”
+- “Join a Space as a Member · your account on Free”
+- “You’ve joined 1 of 1 Spaces”
+- “On Free, you can join one other Space as a Member. Upgrade to join more. Joining as a Guest is always free.”
 - “New Bot · on Free”
 - “Free includes 1 Bot”
 - “Iris is your Bot on Free. Pro adds up to 5 Bots and a cloud computer for when this Mac sleeps.”
@@ -94,9 +97,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You have 5 of 5 Bots”
 - “Max fits up to 20 Bots, 200 Routines and 4 hours of cloud computer a day.”
 - “Upgrade to Max”
-- “Invite a guest · on Pro”
-- “Guests come with Max”
-- “A guest sees only what you share with them and never pays. On Pro, invite them as a member instead.”
+- “Invite a guest · every plan (note, no upgrade)”
+- “Guests are free”
+- “Guests can view, comment, and review, but can’t edit. Inviting guests is free on every plan.”
 - “Upload · on Free”
 - “Storage is full: 1 GB of 1 GB”
 - “Remove large attachments to make room, or upgrade for 50 GB. Nothing you saved is removed.”

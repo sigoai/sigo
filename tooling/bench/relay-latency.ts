@@ -217,6 +217,7 @@ async function deployedClient(site: string, output: string, signal: AbortSignal)
   const cfRay = metadata.headers.get("cf-ray");
   if (!metadata.ok || !cfRay) throw new Error("配置的地址未返回 Cloudflare Sigo 服务元数据。");
   const { web, version, relay: relayOrigin } = serviceMetadataSchema.parse(await metadata.json());
+  if (!web) throw new Error("Service metadata is missing a configured Web origin.");
   const account = new AccountApi(service, { bearer: () => bearer, redirect: "error" });
   const relay = await relayTarget(account, target.environmentId, signal);
   const open = relayClient(account, {

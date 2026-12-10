@@ -3,7 +3,7 @@
 # Desktop · Space settings · Members (DeskBoardMembers)
 
 - Source: [DeskBoardMembers.dc.html](../DeskBoardMembers.dc.html)
-- Source hash: `sha256:df7ad5ebb5cf2e1b`
+- Source hash: `sha256:3720384b29043f10`
 - Page title: Desktop · Space settings · Members
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | owner / member / invite / remove / bots | "owner" |
+| `state` | enum | owner / member / pending / remove / roleChange / bots / history | "owner" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| state=owner / member / invite / remove / bots, platform=desktop | desktop | not-started | 0 |
-| state=owner / member / invite / remove / bots, platform=web | web | not-started | 0 |
+| state=owner / member / pending / remove / roleChange / bots / history, platform=desktop | desktop | not-started | 0 |
+| state=owner / member / pending / remove / roleChange / bots / history, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBoardMembers` into `docs/design/export/DeskBoardMembers/`, 2×, not committed):
 
@@ -34,22 +34,30 @@ State screenshots (run `pnpm design:render DeskBoardMembers` into `docs/design/e
 | platform=desktop, state=owner | light | `DeskBoardMembers/platform-desktop__state-owner.light.png` |
 | platform=desktop, state=member | dark | `DeskBoardMembers/platform-desktop__state-member.dark.png` |
 | platform=desktop, state=member | light | `DeskBoardMembers/platform-desktop__state-member.light.png` |
-| platform=desktop, state=invite | dark | `DeskBoardMembers/platform-desktop__state-invite.dark.png` |
-| platform=desktop, state=invite | light | `DeskBoardMembers/platform-desktop__state-invite.light.png` |
+| platform=desktop, state=pending | dark | `DeskBoardMembers/platform-desktop__state-pending.dark.png` |
+| platform=desktop, state=pending | light | `DeskBoardMembers/platform-desktop__state-pending.light.png` |
 | platform=desktop, state=remove | dark | `DeskBoardMembers/platform-desktop__state-remove.dark.png` |
 | platform=desktop, state=remove | light | `DeskBoardMembers/platform-desktop__state-remove.light.png` |
+| platform=desktop, state=roleChange | dark | `DeskBoardMembers/platform-desktop__state-roleChange.dark.png` |
+| platform=desktop, state=roleChange | light | `DeskBoardMembers/platform-desktop__state-roleChange.light.png` |
 | platform=desktop, state=bots | dark | `DeskBoardMembers/platform-desktop__state-bots.dark.png` |
 | platform=desktop, state=bots | light | `DeskBoardMembers/platform-desktop__state-bots.light.png` |
+| platform=desktop, state=history | dark | `DeskBoardMembers/platform-desktop__state-history.dark.png` |
+| platform=desktop, state=history | light | `DeskBoardMembers/platform-desktop__state-history.light.png` |
 | platform=web, state=owner | dark | `DeskBoardMembers/platform-web__state-owner.dark.png` |
 | platform=web, state=owner | light | `DeskBoardMembers/platform-web__state-owner.light.png` |
 | platform=web, state=member | dark | `DeskBoardMembers/platform-web__state-member.dark.png` |
 | platform=web, state=member | light | `DeskBoardMembers/platform-web__state-member.light.png` |
-| platform=web, state=invite | dark | `DeskBoardMembers/platform-web__state-invite.dark.png` |
-| platform=web, state=invite | light | `DeskBoardMembers/platform-web__state-invite.light.png` |
+| platform=web, state=pending | dark | `DeskBoardMembers/platform-web__state-pending.dark.png` |
+| platform=web, state=pending | light | `DeskBoardMembers/platform-web__state-pending.light.png` |
 | platform=web, state=remove | dark | `DeskBoardMembers/platform-web__state-remove.dark.png` |
 | platform=web, state=remove | light | `DeskBoardMembers/platform-web__state-remove.light.png` |
+| platform=web, state=roleChange | dark | `DeskBoardMembers/platform-web__state-roleChange.dark.png` |
+| platform=web, state=roleChange | light | `DeskBoardMembers/platform-web__state-roleChange.light.png` |
 | platform=web, state=bots | dark | `DeskBoardMembers/platform-web__state-bots.dark.png` |
 | platform=web, state=bots | light | `DeskBoardMembers/platform-web__state-bots.light.png` |
+| platform=web, state=history | dark | `DeskBoardMembers/platform-web__state-history.dark.png` |
+| platform=web, state=history | light | `DeskBoardMembers/platform-web__state-history.light.png` |
 
 ## Shared components
 
@@ -57,7 +65,7 @@ State screenshots (run `pnpm design:render DeskBoardMembers` into `docs/design/e
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-attention`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-chip`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-attention`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -76,49 +84,104 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“Close Space settings” type=“button”
       - svg
   - main
-    - p “Members see every Task and published evidence on this Space. Owners manage members, invitations, and Space settings.”
-    - if `{{isMember}}`
-      - p
+    - p “Members create and edit. Guests view, comment, and review, but can’t edit.”
+    - section aria-label=“People”
+      - span role=“searchbox” aria-label=“{{filterLabel}}”
         - svg
-        - “Only Space Owners can invite people, change roles, or remove members. You manage your own Bots below.”
-    - section aria-label=“Members”
-      - h2 “3 members”
-      - if `{{canEdit}}`
-        - button type=“button”
-          - svg
-          - “Invite people”
-      - ul
-        - each `{{members}}` as `m`
-          - li aria-label=“{{m.aria}}”
-            - “{{m.letter}}”
-            - “{{m.name}}”
-            - “{{m.sub}}”
-            - if `{{canEdit}}`
-              - button aria-label=“Role for {{m.name}}: {{m.role}}” type=“button”
-                - “{{m.role}}”
-                - svg
-            - if `{{isMember}}` “{{m.role}}”
-            - “{{m.joined}}”
-            - if `{{canEdit}}`
-              - button aria-label=“Actions for {{m.name}}” type=“button”
-                - svg
-      - p “A Space always keeps at least one Owner: the last Owner can’t be removed or made a Member. To leave, use General.”
-    - section aria-label=“Pending invitations”
-      - h2 “Pending invitations”
-      - ul
-        - each `{{invites}}` as `v`
-          - li aria-label=“{{v.aria}}”
-            - svg
-            - “{{v.name}}”
-            - “Invited by {{v.by}} · joins as Member”
-            - “{{v.expires}}”
-            - if `{{canEdit}}`
+        - “{{filterLabel}}”
+      - div role=“tablist” aria-label=“Show”
+        - each `{{segments}}` as `g`
+          - button role=“tab” aria-selected=“{{g.selected}}” type=“button”
+            - “{{g.name}}”
+            - “{{g.count}}”
+      - button type=“button”
+        - svg
+        - “Invite people”
+      - if `{{showPeople}}`
+        - ul
+          - each `{{members}}` as `m`
+            - li aria-label=“{{m.aria}}”
+              - “{{m.letter}}”
+              - “{{m.name}}”
+              - if `{{m.isYou}}` “You”
+              - “{{m.sub}}”
+              - if `{{m.hasSelect}}`
+                - button aria-label=“Role for {{m.name}}: {{m.role}}” aria-expanded=“{{m.selectOpen}}” type=“button”
+                  - “{{m.role}}”
+                  - svg
+              - if `{{m.roleText}}` “{{m.role}}”
+              - “{{m.joined}}”
+              - if `{{isOwner}}`
+                - if `{{m.hasMenu}}`
+                  - button aria-label=“Actions for {{m.name}}” aria-expanded=“{{m.menuOpen}}” type=“button”
+                    - svg
+                - if `{{m.noMenu}}`
+              - if `{{m.menuShown}}`
+                - div role=“menu” aria-label=“Actions for {{m.name}}”
+                  - button role=“menuitem” type=“button” “Make Owner…”
+                  - div role=“separator”
+                  - button role=“menuitem” type=“button” “Remove from Space…”
+              - if `{{m.confirmShown}}`
+                - div role=“alertdialog” aria-label=“Make {{m.name}} a Guest?”
+                  - “Make {{m.name}} a Guest?”
+                  - “{{m.name}} will no longer edit, and their 2 Bots leave this Space.”
+                  - button type=“button” “Cancel”
+                  - button type=“button” “Make Guest”
+      - if `{{showPending}}`
+        - h2 “Invitations”
+        - ul
+          - each `{{invites}}` as `v`
+            - li aria-label=“{{v.aria}}”
+              - svg
+              - “{{v.email}}”
+              - “Invited by {{v.by}} · {{v.role}}”
+              - “{{v.expires}}”
+              - button type=“button” “Resend”
               - button type=“button” “Revoke”
+        - h2 “Access requests”
+        - ul
+          - li aria-label=“Priya Shah, Access request, 2 hours ago”
+            - “P”
+            - “Priya Shah”
+            - “priya@example.com · asked 2 hours ago”
+            - button aria-label=“Role for Priya Shah: Member” type=“button”
+              - “Member”
+              - svg
+            - button type=“button” “Decline”
+            - button type=“button” “Approve”
+      - if `{{isMember}}`
+        - p
+          - svg
+          - “Only Leen, the Owner, can change roles or remove people.”
+    - if `{{isOwner}}`
+      - section aria-label=“Invitations”
+        - h2 “Invitations”
+        - “Members can invite”
+        - “Members can invite people and approve requests”
+        - button role=“switch” aria-label=“Members can invite” aria-checked=“true” type=“button”
+        - svg
+        - “Invite link”
+        - “Anyone with the link joins as a”
+        - button aria-label=“Invite link role: Member” type=“button”
+          - “Member”
+          - svg
+        - “· Never expires”
+        - button type=“button” “Copy link”
+        - button aria-label=“Invite link options” type=“button”
+          - svg
+        - button role=“switch” aria-label=“Invite link” aria-checked=“true” type=“button”
     - section aria-label=“Your Bots on this Space”
       - h2 “Your Bots on this Space”
       - button aria-expanded=“{{addOpenText}}” type=“button”
         - svg
         - “Add Bot”
+      - if `{{addOpen}}`
+        - div role=“menu” aria-label=“Add Bot to Payments”
+          - each `{{addable}}` as `a`
+            - button role=“menuitem” type=“button”
+              - svg
+              - “{{a.name}}”
+              - “{{a.where}}”
       - “Accept delegations automatically”
       - “{{autoHint}}”
       - button role=“switch” aria-label=“Accept delegations automatically” aria-checked=“{{autoText}}” type=“button”
@@ -130,38 +193,31 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{b.tasks}}”
           - button type=“button” “Remove”
       - p “Members see your Bots in the delegation picker with their computer and online state. Removing a Bot stops its in-progress work here and clears its delegations.”
-  - if `{{addOpen}}`
-    - div role=“menu” aria-label=“Add Bot to Payments”
-      - each `{{addable}}` as `a`
-        - button role=“menuitem” type=“button”
+    - if `{{isOwner}}`
+      - section aria-label=“Membership history”
+        - button aria-expanded=“{{historyText}}” type=“button”
           - svg
-          - “{{a.name}}”
-          - “{{a.where}}”
-  - if `{{inviting}}`
-    - div role=“dialog” aria-modal=“true”
-      - h2 “Invite people to Payments”
-      - “Sigo accounts”
-      - span role=“combobox” aria-label=“Username or email of a Sigo account” aria-expanded=“false”
-        - “P”
-        - “priya”
-        - svg role=“img” aria-label=“Remove priya”
-        - “rui@”
-      - “Enter a username or email. They join as Members; each invitation works once and expires in 7 days.”
-      - div role=“note”
-        - svg
-        - “Members see every Task and published evidence on the Space, including existing ones. Your Bot conversations, terminals, and computers stay private.”
-      - button type=“button” “Cancel”
-      - button type=“button” “Send invitations”
+          - “Membership history”
+          - “Last 20 events”
+        - if `{{historyOpen}}`
+          - ol
+            - each `{{history}}` as `h`
+              - li
+                - “{{h.letter}}”
+                - “{{h.text}}”
+                - “{{h.date}}”
   - if `{{removing}}`
     - div role=“alertdialog” aria-modal=“true”
-      - h2 “Remove Leen from Payments?”
-      - p “Leen loses access right away. Their name stays on past comments and decisions as Former member.”
-      - p
-        - “Their Bot Ada leaves the Space too. Its in-progress work on”
-        - “PAY-41”
-        - “stops and stays in the timeline, and its 2 Tasks lose their delegate.”
+      - h2 “Remove Ken from Payments?”
+      - ul
+        - each `{{consequences}}` as `c`
+          - li “{{c}}”
+      - “Ken’s 4 open Tasks”
+      - button aria-label=“Ken’s 4 open Tasks: Leave without owner” type=“button”
+        - “Leave without owner”
+        - svg
       - button type=“button” “Cancel”
-      - button type=“button” “Remove member”
+      - button type=“button” “Remove”
 
 ## Copy
 
@@ -172,39 +228,53 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Space settings”
 - “Members”
 - “Close Space settings”
-- “Members see every Task and published evidence on this Space. Owners manage members, invitations, and Space settings.”
-- “Only Space Owners can invite people, change roles, or remove members. You manage your own Bots below.”
-- “3 members”
+- “Members create and edit. Guests view, comment, and review, but can’t edit.”
+- “People”
+- “Show”
 - “Invite people”
+- “You”
 - “Role for {{m.name}}: {{m.role}}”
 - “Actions for {{m.name}}”
-- “A Space always keeps at least one Owner: the last Owner can’t be removed or made a Member. To leave, use General.”
-- “Pending invitations”
-- “Invited by {{v.by}} · joins as Member”
+- “Make Owner…”
+- “Remove from Space…”
+- “Make {{m.name}} a Guest?”
+- “{{m.name}} will no longer edit, and their 2 Bots leave this Space.”
+- “Cancel”
+- “Make Guest”
+- “Invitations”
+- “Invited by {{v.by}} · {{v.role}}”
+- “Resend”
 - “Revoke”
+- “Access requests”
+- “Priya Shah, Access request, 2 hours ago”
+- “P”
+- “Priya Shah”
+- “priya@example.com · asked 2 hours ago”
+- “Role for Priya Shah: Member”
+- “Member”
+- “Decline”
+- “Approve”
+- “Only Leen, the Owner, can change roles or remove people.”
+- “Members can invite”
+- “Members can invite people and approve requests”
+- “Invite link”
+- “Anyone with the link joins as a”
+- “Invite link role: Member”
+- “· Never expires”
+- “Copy link”
+- “Invite link options”
 - “Your Bots on this Space”
 - “Add Bot”
+- “Add Bot to Payments”
 - “Accept delegations automatically”
 - “Remove”
 - “Members see your Bots in the delegation picker with their computer and online state. Removing a Bot stops its in-progress work here and clears its delegations.”
-- “Add Bot to Payments”
-- “Invite people to Payments”
-- “Sigo accounts”
-- “Username or email of a Sigo account”
-- “P”
-- “priya”
-- “Remove priya”
-- “rui@”
-- “Enter a username or email. They join as Members; each invitation works once and expires in 7 days.”
-- “Members see every Task and published evidence on the Space, including existing ones. Your Bot conversations, terminals, and computers stay private.”
-- “Cancel”
-- “Send invitations”
-- “Remove Leen from Payments?”
-- “Leen loses access right away. Their name stays on past comments and decisions as Former member.”
-- “Their Bot Ada leaves the Space too. Its in-progress work on”
-- “PAY-41”
-- “stops and stays in the timeline, and its 2 Tasks lose their delegate.”
-- “Remove member”
+- “Membership history”
+- “Last 20 events”
+- “Remove Ken from Payments?”
+- “Ken’s 4 open Tasks”
+- “Ken’s 4 open Tasks: Leave without owner”
+- “Leave without owner”
 
 ### Script (default data and state-switched copy)
 
@@ -213,22 +283,36 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Members”
 - “Statuses”
 - “Labels”
-- “zio-314 (you)”
-- “Leen (you)”
-- “Z”
-- “@zio-314 · 2 Bots here”
-- “Owner”
-- “Oct 2”
-- “Mei”
-- “@mei · no Bots here”
+- “All”
+- “Guests”
+- “Pending”
 - “Leen”
 - “L”
-- “@leen · 1 Bot here: Ada”
+- “leen@example.com”
+- “Owner”
+- “Joined Oct 2 · created the Space”
+- “Mei”
+- “mei@example.com”
 - “Member”
-- “Oct 3”
-- “, joined”
+- “Joined Oct 3 · via invitation”
+- “Ana”
+- “A”
+- “ana@example.com”
+- “No Bots here”
+- “Joined Dec 3 · via invite link”
+- “Ken”
+- “K”
+- “ken@example.com”
+- “Joined Nov 12 · via request”
+- “Sam”
+- “S”
+- “sam@studio.dev”
+- “Guest”
+- “Joined Dec 5 · via invitation”
+- “dana@example.com”
 - “Expires in 6 days”
-- “Expires in 1 day”
+- “tomas@example.com”
+- “Expires in 18 hours”
 - “, invitation,”
 - “Iris”
 - “vps-tokyo · Online”
@@ -238,5 +322,25 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “MacBook Pro · Online”
 - “Sentry on-call”
 - “Cloud computer · Online”
+- “Ken invited tomas@example.com as a Guest”
+- “Dec 9”
+- “Sam joined as a Guest via invitation”
+- “Dec 5”
+- “R”
+- “Rui was removed by Leen”
+- “Ana joined via invite link”
+- “Dec 3”
+- “Leen turned on the invite link”
+- “Dec 1”
+- “Ken joined via request, approved by Mei”
+- “Nov 12”
+- “Mei joined via invitation from Leen”
+- “Oct 3”
+- “Leen created the Space”
+- “Oct 2”
+- “Ken loses access right away.”
+- “Past comments stay, marked Former member.”
+- “Filter by name or email”
+- “Filter by name”
 - “On: when another member delegates to your Bots here, work starts without asking you. It runs on your own model setup.”
 - “Off: you get a Needs you request to accept or decline. Work your Bots do here runs on your own model setup.”

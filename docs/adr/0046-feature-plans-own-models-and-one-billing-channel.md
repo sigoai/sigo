@@ -4,6 +4,8 @@ status: accepted
 
 # Feature Plans, Own Models, and One Billing Channel
 
+> **Revised 2026-12-10 by [ADR-0052](./0052-space-membership-invitations-and-join-quota.md).** Spaces have no member or guest limits. A Free account owns 1 Space and joins at most 1 other Space as a Member, whatever the Owner's plan; joining as a Guest is never limited. The `Members per Space` and `Guests` rows and the Members freeze rule no longer apply.
+
 Date: 2026-12-09. Decided by the owner.
 
 This ADR replaces three earlier rules:

@@ -204,7 +204,7 @@ export interface WorkbenchOptions {
   codexReports?: string;
   /** Runs the Chat bridge (`sigo chat`) and the folder it listens in (ADR-0012); omitted, Antigravity launches without Chat. */
   chatBridge?: { readonly command: readonly string[]; readonly folder: string };
-  /** Reads Agent limits on a core (ADR-0052); `AGENT_LIMITS_PATH` returns 501 when absent. */
+  /** Reads Agent limits on a core (ADR-0053); `AGENT_LIMITS_PATH` returns 501 when absent. */
   agentLimits?: AgentLimitsReader;
 }
 
@@ -352,7 +352,7 @@ export function coreTerminalLauncher(
       const path = result?.stdout.toString("utf8").trimEnd();
       return result?.code === 0 && path && posix.isAbsolute(path) ? path : undefined;
     },
-    // Claude Code gets Sigo's status line for its Agent limits, wrapping the person's own (ADR-0052).
+    // Claude Code gets Sigo's status line for its Agent limits, wrapping the person's own (ADR-0053).
     async agentLaunch(preset, cwd) {
       if (preset !== "claude") return undefined;
       const script = ["-c", CLAUDE_SETTINGS_SCRIPT, "sh", cwd ?? ""];

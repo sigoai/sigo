@@ -11,6 +11,7 @@ import {
   startCore,
 } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { requirePerfLane } from "./perf-lane.ts";
 
 // SIGO-285 Tracer (ADR-0028): One pane on the local loopback page uses the local presentation path --
 // the data channel worker owns the WebSocket directly, core bytes feed into wasm libghostty-vt,
@@ -35,9 +36,12 @@ async function preparePage(page: Page) {
     };
   });
   const problems: string[] = [];
-  page.on("requestfailed", (request) =>
-    problems.push(`${request.url()} ${request.failure()?.errorText ?? ""}`),
-  );
+  page.on("requestfailed", (request) => {
+    const reason = request.failure()?.errorText ?? "";
+    // Ignore client-aborted fetches during route transitions (e.g. /api/bots); COEP/CORP blocks report ERR_BLOCKED_BY_RESPONSE*.
+    if (reason === "net::ERR_ABORTED") return;
+    problems.push(`${request.url()} ${reason}`);
+  });
   page.on("console", (message) => {
     if (/Cross-Origin-Embedder-Policy|COEP|blocked/i.test(message.text()))
       problems.push(message.text());
@@ -196,14 +200,17 @@ test("本机回环页面的一个窗格走本地 VT：画面与 PTY 行列一致
   }
 });
 
-test("体验读数（不设门槛）：点开到首屏、按键到回显 p50/p95、另一终端刷屏时的回显", async ({
-  page,
+test("体验读数（不设门槛）：点开到首屏、按键到回显 p50/p95、另一终端刷屏时的回显 @perf", async ({
   browser,
 }) => {
+  requirePerfLane(true);
   test.skip(!hc, "需要 SIGO_TEST_HC：回显要真实 PTY 往返");
   const root = mkdtempSync("/tmp/hb-lvt-perf-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let local: LocalEnvironment | undefined;
+  // Create untraced browser contexts so Playwright tracing neither skews latency readings nor overflows trace.zip under the 25 MB/s flood.
+  const sampledContext = await browser.newContext({ reducedMotion: "reduce" });
+  const page = await sampledContext.newPage();
   const flood = await browser.newPage();
   try {
     core = await startCore(join(root, "core"), "local-vt-perf", undefined, {
@@ -257,6 +264,7 @@ test("体验读数（不设门槛）：点开到首屏、按键到回显 p50/p95
     expect(idle.length).toBe(40);
   } finally {
     await flood.close();
+    await sampledContext.close();
     await local?.dispose();
     try {
       await core?.stop();

@@ -7,8 +7,11 @@ import {
   ACCOUNT_AUTH_PATH,
   accountProviderSchema,
   DESKTOP_PROTOCOL,
+  DESKTOP_RETRY_URL,
+  DESKTOP_SIGN_IN_COMPUTER_PARAM,
   DESKTOP_SIGN_IN_PATH,
   DESKTOP_TOKEN_PATH,
+  desktopComputerNameSchema,
   desktopTokenSchema,
   readDesktopHandoff,
   type AccountProvider,
@@ -108,6 +111,8 @@ function pkce() {
 export interface DesktopEnvironmentPort {
   /** Environment ID used to mark this Computer in "My computers". */
   id(): Promise<string>;
+  /** Local Computer display name (honoring SIGO_COMPUTER_NAME); display-only on the browser sign-in page. */
+  name?(): Promise<string> | string;
   /** Currently linked Account and the result of the latest link attempt. */
   linkStatus(signal: AbortSignal): Promise<AccountLinkStatus>;
   /** Link this Computer to the Account using an Account session; once linked, Companion reconnects to Relay on its own. */
@@ -289,6 +294,13 @@ export class DesktopAccount {
     );
     url.searchParams.set("state", login.state);
     url.searchParams.set("code_challenge", login.challenge);
+    const rawName = await Promise.resolve()
+      .then(() => this.#options.environment.name?.())
+      .catch(() => undefined);
+    const computerName = desktopComputerNameSchema.safeParse(rawName);
+    if (computerName.success) {
+      url.searchParams.set(DESKTOP_SIGN_IN_COMPUTER_PARAM, computerName.data);
+    }
     this.#pending = {
       ...(chosen && { provider: chosen }),
       state: login.state,
@@ -313,8 +325,14 @@ export class DesktopAccount {
     this.#options.onChange();
   }
 
-  /** Handle `sh.sigo.desktop:/auth/callback#...` deep link; ignore if it does not match the pending sign-in. */
+  /** Handle `sh.sigo.desktop:/auth/callback#...` and `sh.sigo.desktop:/auth/retry`; ignore if unrelated to an active or recently failed sign-in. */
   async handleDeepLink(link: string): Promise<void> {
+    if (link === DESKTOP_RETRY_URL) {
+      if (!this.#session && (this.#failed !== undefined || this.#pending !== undefined)) {
+        await this.signIn();
+      }
+      return;
+    }
     const handoff = readDesktopHandoff(link);
     const pending = this.#pending;
     const service = this.#service;

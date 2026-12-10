@@ -42,7 +42,7 @@ import { versionWithin } from "./claude-session.ts";
 // which replays its history. It shows a minimal text view, reports status over OSC 7501 so the terminal shows in Inbox,
 // and serves the conversation to Companion on `socketPath`. Messages come from Chat on any device or from the keyboard,
 // and run one at a time. A permission request waits for one key in the terminal, typed there or sent by Quick reply
-// from any device (decision 0104); while it waits the terminal reports `blocked`, so Inbox shows Needs you and settles
+// from any device (decision 0106); while it waits the terminal reports `blocked`, so Inbox shows Needs you and settles
 // the request everywhere. Stop from Chat, or Esc or Ctrl+C in the terminal while the agent works, cancels the turn
 // through ACP `session/cancel` (SIGO-512); the agent keeps what it said, and the turn ends with a Stopped notice.
 // Chat also gets the agent's settings and slash commands. A setting switched from Chat is recorded with the

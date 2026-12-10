@@ -6,6 +6,8 @@ export interface FakeGitHubUser {
   login: string;
   name: string;
   email: string;
+  /** Optional avatar URL returned as GitHub `avatar_url`. */
+  avatarUrl?: string;
   /** Whether GitHub marks the primary email as verified; better-auth only auto-links existing accounts by verified email. */
   emailVerified?: boolean;
 }
@@ -39,7 +41,13 @@ export function fakeGitHub(user: FakeGitHubUser = DEFAULT_GITHUB_USER) {
       if (!request.headers.get("authorization")?.startsWith("Bearer gho_"))
         return new Response(null, { status: 401 });
       if (url.href === "https://api.github.com/user")
-        return Response.json({ id: user.id, login: user.login, name: user.name, email: null });
+        return Response.json({
+          id: user.id,
+          login: user.login,
+          name: user.name,
+          email: null,
+          ...(user.avatarUrl && { avatar_url: user.avatarUrl }),
+        });
       if (url.href === "https://api.github.com/user/emails")
         return Response.json([
           { email: user.email, primary: true, verified: user.emailVerified ?? true },

@@ -30,4 +30,16 @@ describe("Avatar", () => {
     expect(screen.getByTestId("badge").getAttribute("data-slot")).toBe("avatar-badge");
     expect(screen.getByText("+3")).toBeInTheDocument();
   });
+
+  it("supports xs, md, and xl sizes for account surfaces", () => {
+    for (const size of ["xs", "md", "xl"] as const) {
+      const { container, unmount } = render(
+        <Avatar size={size}>
+          <AvatarFallback>A</AvatarFallback>
+        </Avatar>,
+      );
+      expect(container.querySelector("[data-slot=avatar]")?.getAttribute("data-size")).toBe(size);
+      unmount();
+    }
+  });
 });

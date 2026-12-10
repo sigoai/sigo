@@ -78,7 +78,7 @@ describe("RequestCard", () => {
     expect(onKey).toHaveBeenCalledWith("2");
   });
 
-  test("a permission request shows the tool it asks about opened to the change (decision 0104)", () => {
+  test("a permission request shows the tool it asks about opened to the change (decision 0106)", () => {
     render(
       <RequestCard
         waitedSince={0}

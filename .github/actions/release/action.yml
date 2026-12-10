@@ -33,6 +33,7 @@ runs:
       with:
         artifact-ids: ${{ inputs.artifact-id }}
         path: ${{ runner.temp }}/official-service
+        merge-multiple: true
     - shell: bash
       env:
         RELEASE_SHA: ${{ inputs.sha }}

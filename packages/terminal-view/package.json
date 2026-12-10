@@ -5,8 +5,16 @@
   "description": "Web 与桌面的终端视图：输入层、指针层与读屏层由 Sigo 自有（ADR-0013），终端状态读调用方给的屏幕模型（本地呈现路径读 @sigo/terminal-vt 的屏幕 SAB，ADR-0028），画面交给 Rust 渲染器（ADR-0018）。React-free。",
   "type": "module",
   "exports": {
-    ".": "./dist/index.js",
-    "./testing": "./dist/test-terminal/index.js"
+    ".": {
+      "@sigo/source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "@sigo/source": "./src/test-terminal/index.ts",
+      "types": "./src/test-terminal/index.ts",
+      "import": "./dist/test-terminal/index.js"
+    }
   },
   "scripts": {
     "test": "vitest run",

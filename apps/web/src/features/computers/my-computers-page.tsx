@@ -168,14 +168,22 @@ function EnvironmentList({ service }: { service: URL }) {
   );
 }
 
-export function MyComputersPage({ service, name }: { service: URL; name: string }) {
+export function MyComputersPage({
+  service,
+  name,
+  image,
+}: {
+  service: URL;
+  name: string;
+  image?: string | null | undefined;
+}) {
   const environments = useSuspenseQuery({
     ...accountEnvironmentsQuery(service),
     refetchOnMount: "always",
   });
   return (
     <div className="min-h-dvh bg-surface-ground font-sans text-body text-fg antialiased [&>header]:border-b-0">
-      <AccountHeader service={service} name={name} />
+      <AccountHeader service={service} name={name} image={image} />
       <main data-layout="environments" className="flex flex-col gap-6">
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex min-w-65 flex-1 flex-col gap-1.5">

@@ -43,7 +43,7 @@ export interface PaneChat {
   readonly uploadImage: ChatImageUpload;
   /** The agent's slash commands for the composer's `/` menu. */
   readonly commands: () => Promise<readonly ConversationCommand[]>;
-  /** Switches one of the agent's settings (a Chat bridge, decision 0107). */
+  /** Switches one of the agent's settings (a Chat bridge, decision 0109). */
   readonly setConfig: (
     configId: string,
     value: string,

@@ -1,11 +1,19 @@
 import { useEndAccountSession } from "@sigo/accounts/headless";
 import { useNavigate } from "@tanstack/react-router";
 
-import { Alert, AlertDescription, Button } from "../../ui/index.ts";
+import {
+  Alert,
+  AlertDescription,
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+  Button,
+  cn,
+} from "../../ui/index.ts";
 import { signOut } from "./account-api.ts";
 import { SigoMark } from "./brand-icons.tsx";
 
-// Shared chrome for account pages: brand mark, signed-in account with sign-out (WebEnvironments board header), and line icons.
+// Shared chrome for account pages: brand mark, account avatar with initial fallback, signed-in account with sign-out (WebEnvironments board header), and line icons.
 
 export function Brand() {
   return (
@@ -16,7 +24,44 @@ export function Brand() {
   );
 }
 
-export function AccountHeader({ service, name }: { service: URL; name: string }) {
+const AVATAR_FALLBACK_CLASS = {
+  xs: "bg-surface-card text-caption",
+  sm: "bg-fill-regular text-caption",
+  md: "bg-fill-strong text-body-lg",
+  xl: "bg-fill-strong text-headline",
+} as const;
+
+/** Circular account avatar: renders OAuth photo when available, falling back to the account's first initial. */
+export function AccountAvatar({
+  name,
+  image,
+  size = "sm",
+}: {
+  name: string;
+  image?: string | null | undefined;
+  size?: "xs" | "sm" | "md" | "xl";
+}) {
+  const initial = name.trim().slice(0, 1).toUpperCase() || "?";
+  const photo = typeof image === "string" && image.length > 0 ? image : undefined;
+  return (
+    <Avatar aria-hidden="true" size={size}>
+      {photo && <AvatarImage src={photo} alt="" className="object-cover" />}
+      <AvatarFallback className={cn("font-semibold text-fg", AVATAR_FALLBACK_CLASS[size])}>
+        {initial}
+      </AvatarFallback>
+    </Avatar>
+  );
+}
+
+export function AccountHeader({
+  service,
+  name,
+  image,
+}: {
+  service: URL;
+  name: string;
+  image?: string | null | undefined;
+}) {
   const navigate = useNavigate();
   const leave = useEndAccountSession(
     service.origin,
@@ -29,12 +74,7 @@ export function AccountHeader({ service, name }: { service: URL; name: string })
         <Brand />
         <span className="flex-1" />
         <span className="flex items-center gap-2 text-body-sm font-normal text-fg-muted">
-          <span
-            aria-hidden="true"
-            className="grid size-6 place-items-center rounded-capsule bg-fill-regular text-caption font-semibold text-fg"
-          >
-            {name.slice(0, 1).toUpperCase()}
-          </span>
+          <AccountAvatar name={name} image={image} size="sm" />
           {name}
         </span>
         <Button

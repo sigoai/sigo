@@ -63,15 +63,15 @@ export interface ChatThreadProps {
   readonly attach?:
     | ((track: (upload: Promise<string | undefined>) => void) => ReactNode)
     | undefined;
-  /** The agent takes no images (decision 0105): the attach button is greyed out, and tapping it explains why. */
+  /** The agent takes no images (decision 0107): the attach button is greyed out, and tapping it explains why. */
   readonly onAttachRefused?: (() => void) | undefined;
-  /** Stops the agent's turn; given while it works, an empty draft shows Stop instead of Send (decision 0106). */
+  /** Stops the agent's turn; given while it works, an empty draft shows Stop instead of Send (decision 0108). */
   readonly onStop?: (() => Promise<void>) | undefined;
   /** Files for the `@` picker; without it, `@` is plain text. */
   readonly searchFiles?: SearchChatFiles | undefined;
   /** The agent's commands for the `/` picker, fetched each time it opens; without it, `/` is plain text. */
   readonly listCommands?: (() => Promise<readonly ConversationCommand[]>) | undefined;
-  /** The agent's settings, one menu each above the composer (decision 0107); with `onSetting` to switch them. */
+  /** The agent's settings, one menu each above the composer (decision 0109); with `onSetting` to switch them. */
   readonly settings?: readonly ConversationConfigOption[] | undefined;
   readonly onSetting?: ((id: string, value: string) => void) | undefined;
   /** An earlier page is loading: shows the "Loading earlier messages" pill. */
@@ -293,7 +293,7 @@ export function ChatThread({
                 setStopping(true);
                 void onStop().finally(() => setStopping(false));
               }}
-              // While the agent works, an empty draft has nothing to send: Stop takes Send's place (0106).
+              // While the agent works, an empty draft has nothing to send: Stop takes Send's place (0108).
               busy={onStop !== undefined && draft.trim() === "" && uploading === 0}
               ready={status === "open" || status === "notStarted"}
               sending={uploading > 0}

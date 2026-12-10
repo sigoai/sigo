@@ -6,6 +6,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { z } from "zod";
+
 import { checkProof, quickCheckProof } from "../check/check.mjs";
 import { auditTicket, formatAudit } from "./audit.mjs";
 import {
@@ -13,6 +15,7 @@ import {
   evidenceTemplate,
   formatPlaywrightSummary,
   headingOf,
+  parseHarnessStatus,
   renderEvidence,
   unverified,
 } from "./evidence.mjs";
@@ -39,10 +42,80 @@ import { childrenOf, parentOf } from "./tracker.mjs";
 export class Blocked extends Error {}
 
 const WORKTREE_MANAGER = ".agents/skills/worktree/worktree-manager.sh";
+const HARNESS_CLI = "tooling/harness/cli.mjs";
+const HARNESS_TIMEOUT_MS = 10_000;
+const onMainMetaSchema = z.object({ base: z.string().min(1) });
+
+function defaultHarnessStatus(dir) {
+  const script = join(dir, HARNESS_CLI);
+  if (!existsSync(script)) return null;
+  const result = spawnSync(process.execPath, [script, "status", "--json"], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HARNESS_TIMEOUT_MS,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const detail = result.stderr?.trim() || `exit code ${result.status}`;
+    throw new Error(`harness status --json failed (${detail})`);
+  }
+  let raw;
+  try {
+    raw = JSON.parse(result.stdout);
+  } catch {
+    throw new Error("harness status --json returned invalid JSON");
+  }
+  const parsed = parseHarnessStatus(raw);
+  if (!parsed) throw new Error("harness status --json returned invalid payload");
+  return parsed;
+}
+
+function resolveHarnessStatus(dir, harnessStatus, log) {
+  if (harnessStatus === null) return null;
+  try {
+    const raw = typeof harnessStatus === "function" ? harnessStatus(dir) : harnessStatus;
+    if (raw == null) return null;
+    const parsed = parseHarnessStatus(raw);
+    if (!parsed) {
+      log("Harness status unavailable; skipping verification plan pre-fill (invalid payload)");
+      return null;
+    }
+    return parsed;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log(`Harness status unavailable; skipping verification plan pre-fill (${message})`);
+    return null;
+  }
+}
 
 /** Evidence file path: `<checkout root>/.scratch/ticket/<ID>/evidence.md` (`.scratch` is gitignored). */
 export function evidencePath(dir, id) {
   return join(dir, ".scratch", "ticket", id, "evidence.md");
+}
+
+function onMainMetaPath(dir, id) {
+  return join(dir, ".scratch", "ticket", id, "on-main.json");
+}
+
+function readOnMainBase(dir, id) {
+  const file = onMainMetaPath(dir, id);
+  if (!existsSync(file)) return null;
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Blocked(
+      `Invalid on-main metadata at ${file}; remove it and re-run start ${id} --on-main`,
+    );
+  }
+  const parsed = onMainMetaSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Blocked(
+      `Invalid on-main metadata at ${file}; remove it and re-run start ${id} --on-main`,
+    );
+  }
+  return parsed.data.base;
 }
 
 /** Validates evidence format only; does not check quality gates or modify the tracker. */
@@ -104,9 +177,10 @@ function blockerStatuses(tracker, issue) {
 }
 
 /**
- * Checks start preconditions → prepares worktree → moves ticket to in_progress → generates evidence template.
+ * Checks start preconditions -> prepares worktree (or stays on main) -> moves ticket to in_progress -> generates evidence template.
  * Returns the checkout root path.
  * `here`: work in the current checkout (non-main branch), e.g., pipeline child tickets sharing a parent worktree.
+ * `onMain`: work directly on `main` without creating a worktree; rejects non-main branches.
  */
 export function start(
   id,
@@ -114,12 +188,17 @@ export function start(
     cwd,
     tracker,
     here = false,
+    onMain = false,
     boards = [],
     createWorktree = defaultCreateWorktree,
     install = defaultInstall,
+    harnessStatus = defaultHarnessStatus,
     log = () => {},
   },
 ) {
+  if (here && onMain) {
+    throw new Blocked("--here and --on-main are mutually exclusive");
+  }
   const issue = tracker.get(id);
   const problems = startProblems(issue, blockerStatuses(tracker, issue));
   if (problems.length > 0) {
@@ -144,19 +223,32 @@ export function start(
     return needsPlan;
   };
 
+  if (onMain) {
+    const dir = toplevel(cwd);
+    const branch = currentBranch(dir);
+    if (branch !== MAIN_BRANCH) {
+      throw new Blocked(
+        `--on-main requires ${MAIN_BRANCH} (current branch: ${branch || "detached HEAD"}); switch to ${MAIN_BRANCH} or omit --on-main`,
+      );
+    }
+  }
+
   if (tracker.dryRun) {
     reportPreflight(toplevel(cwd));
-    const planned = here
-      ? toplevel(cwd)
-      : (worktreeOf(mainRoot(cwd), ticketBranch(mainRoot(cwd), id)) ??
-        `<new worktree ${ticketBranch(mainRoot(cwd), id)}>`);
+    const planned =
+      here || onMain
+        ? toplevel(cwd)
+        : (worktreeOf(mainRoot(cwd), ticketBranch(mainRoot(cwd), id)) ??
+          `<new worktree ${ticketBranch(mainRoot(cwd), id)}>`);
     if (issue.status !== "in_progress") tracker.setStatus(id, "in_progress");
     log(`[dry-run] checkout ${planned}; evidence template ${evidencePath(planned, id)}`);
     return planned;
   }
 
   let dir;
-  if (here) {
+  if (onMain) {
+    dir = toplevel(cwd);
+  } else if (here) {
     dir = toplevel(cwd);
     if (currentBranch(dir) === MAIN_BRANCH) {
       throw new Blocked(
@@ -177,9 +269,23 @@ export function start(
 
   const file = evidencePath(dir, id);
   if (!existsSync(file)) {
+    const resolvedHarness = resolveHarnessStatus(dir, harnessStatus, log);
     mkdirSync(join(file, ".."), { recursive: true });
-    writeFileSync(file, evidenceTemplate(id, criteriaOf(issue.description), { plan }));
+    writeFileSync(
+      file,
+      evidenceTemplate(id, criteriaOf(issue.description), {
+        plan,
+        harnessStatus: resolvedHarness,
+      }),
+    );
     log(`Evidence template created at ${file}`);
+  }
+  if (onMain) {
+    const metaFile = onMainMetaPath(dir, id);
+    if (!existsSync(metaFile)) {
+      mkdirSync(join(metaFile, ".."), { recursive: true });
+      writeFileSync(metaFile, `${JSON.stringify({ base: headSha(dir) }, null, 2)}\n`);
+    }
   }
   return dir;
 }
@@ -189,9 +295,11 @@ const LOCAL_STATUS = { done: "done", in_review: "review", blocked: "blocked" };
 /**
  * Commit range base. Parent tickets with pipeline state use the recorded planning base
  * so landing before closing does not yield an empty `main..HEAD` range.
+ * Tickets started with `--on-main` use the recorded start HEAD on `main`.
  */
 function commitBase(dir, id) {
-  return hasState(dir, id) ? loadState(dir, id).base : MAIN_BRANCH;
+  if (hasState(dir, id)) return loadState(dir, id).base;
+  return readOnMainBase(dir, id) ?? MAIN_BRANCH;
 }
 
 /**
@@ -212,7 +320,7 @@ export function close(
 ) {
   const dir = toplevel(cwd);
   const branch = currentBranch(dir);
-  if (branch === MAIN_BRANCH) {
+  if (branch === MAIN_BRANCH && !readOnMainBase(dir, id)) {
     throw new Blocked(`Run close on the ticket branch, not on ${MAIN_BRANCH}`);
   }
 

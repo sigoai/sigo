@@ -643,4 +643,23 @@ describe("design:check", () => {
       'DeskThing.dc.html (mode-a.dark.png) failed to render: <dc-import name="Ghost"> cannot find Ghost.dc.html',
     );
   });
+
+  test("boardNames option scopes design:check to the specified boards", () => {
+    const root = repo();
+    const iosPath = join(root, "docs/design/IOSPlain.dc.html");
+    writeFileSync(iosPath, `${readFileSync(iosPath, "utf8")}<!-- changed -->\n`);
+
+    expect(
+      checkDesign(root, DESIGN_CHECKS, { boardNames: ["DeskThing"] }).filter(
+        (problem) => problem.level === "error",
+      ),
+    ).toEqual([]);
+
+    const iosProblems = checkDesign(root, DESIGN_CHECKS, { boardNames: ["IOSPlain"] }).filter(
+      (problem) => problem.level === "error",
+    );
+    expect(iosProblems.map((problem) => problem.message)).toEqual([
+      expect.stringContaining("docs/design/export/IOSPlain.spec.md"),
+    ]);
+  });
 });

@@ -6,6 +6,7 @@ import type { TerminalOptionKey } from "@sigo/terminal-view";
 import { readTerminalOptionMode } from "../settings/terminal-keyboard-preferences.ts";
 
 type Host = "desktop" | "web";
+// oxlint-disable-next-line sigo/derive-from-schema -- Keyboard Option key side is unrelated to layout MovePaneZone.
 type Side = "left" | "right";
 
 const optionSides = createStore<Record<Host, ReadonlySet<Side>>>(

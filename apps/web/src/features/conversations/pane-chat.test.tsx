@@ -163,7 +163,7 @@ describe("PaneChatBody", () => {
     expect(onTerminal).toHaveBeenCalled();
   });
 
-  test("shows a bridge agent's settings in the composer and says why one did not change (decision 0107)", async () => {
+  test("shows a bridge agent's settings in the composer and says why one did not change (decision 0109)", async () => {
     const setConfig = vi.fn(async () => "failed" as const);
     render(
       <>

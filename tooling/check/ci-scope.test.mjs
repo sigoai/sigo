@@ -19,9 +19,7 @@ const requiredJobs = [
   "test-discovery",
   "test-web",
   "test-integration",
-  "test-browser",
   "mobile-bundle",
-  "gallery-linux",
 ];
 const planner = fileURLToPath(new URL("./ci-scope.mjs", import.meta.url));
 
@@ -93,6 +91,8 @@ test.each([
   assert.deepEqual(planCi({ event, labels, files }), {
     jobs: [
       ...requiredJobs,
+      "test-browser",
+      "gallery-linux",
       "e2e",
       "renderer-gpu",
       "e2e-real-core",

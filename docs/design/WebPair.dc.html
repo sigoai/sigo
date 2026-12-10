@@ -23,23 +23,50 @@ body{margin:0}
     </span>
   </header>
 
-  <div style="flex: 1; display: flex; align-items: flex-start; justify-content: center; padding: 88px 16px 48px">
+  <main style="flex: 1; display: flex; align-items: flex-start; justify-content: center; padding: 88px 16px 48px">
     <div style="width: 100%; max-width: 400px; box-sizing: border-box; padding: 32px 28px 28px; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); display: flex; flex-direction: column; gap: 28px">
       <div style="display: flex; flex-direction: column; gap: 8px; text-align: center">
-        <h1 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em">Sign in to Sigo</h1>
-        <p style="margin: 0; color: var(--fg-muted); font-size: 14px; line-height: 20px">After signing in, you can see every computer on your account and open a terminal to keep working.</p>
+        <h1 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em">{{heading}}</h1>
+        <p style="margin: 0; color: var(--fg-muted); font-size: 14px; line-height: 20px">{{subtitle}}</p>
       </div>
 
-      <div style="display: flex; flex-direction: column; gap: 8px">
-        <button type="button" style="height: 40px; display: flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 14px; font-weight: 600">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>
-          Continue with GitHub
-        </button>
-        <button type="button" style="height: 40px; display: flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 14px; font-weight: 500">
-          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"></path><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"></path><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"></path><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"></path></svg>
-          Continue with Google
-        </button>
-      </div>
+      <sc-if value="{{showProviders}}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <button type="button" style="height: 40px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 14px; font-weight: 600">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>
+            <span>Continue with GitHub</span>
+            <sc-if value="{{isLastGithub}}" hint-placeholder-val="{{ false }}">
+              <span style="height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-primary-dim); color: var(--fg-on-accent); font-size: 11px; line-height: 16px; font-weight: 500">Last used</span>
+            </sc-if>
+          </button>
+          <button type="button" style="height: 40px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 14px; font-weight: 500">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"></path><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"></path><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"></path><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"></path></svg>
+            <span>Continue with Google</span>
+            <sc-if value="{{isLastGoogle}}" hint-placeholder-val="{{ false }}">
+              <span style="height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: var(--radius-capsule); background: var(--surface-card); color: var(--fg-muted); box-shadow: 0 0 0 .5px var(--line); font-size: 11px; line-height: 16px; font-weight: 500">Last used</span>
+            </sc-if>
+          </button>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{isDesktopContinue}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair)">
+            <span aria-hidden="true" style="width: 36px; height: 36px; flex: none; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); display: grid; place-items: center; font-size: 14px; font-weight: 600">A</span>
+            <span style="min-width: 0; display: flex; flex-direction: column; gap: 1px">
+              <span style="font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg)">alex-chen</span>
+              <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">alex@example.com</span>
+            </span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <button type="button" style="height: 40px; padding: 0 16px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 14px; font-weight: 600">
+              <span aria-hidden="true" style="width: 20px; height: 20px; flex: none; border-radius: var(--radius-capsule); background: var(--surface-card); color: var(--fg); display: grid; place-items: center; font-size: 11px; font-weight: 600">A</span>
+              <span>Continue as alex-chen</span>
+            </button>
+            <button type="button" style="height: 40px; padding: 0 16px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 14px; font-weight: 500">Use another account</button>
+          </div>
+        </div>
+      </sc-if>
 
       <ul style="margin: 0; padding: 16px 0 0; list-style: none; border-top: .5px solid var(--line-hair); display: flex; flex-direction: column; gap: 10px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">
         <li style="display: flex; gap: 10px">
@@ -48,11 +75,11 @@ body{margin:0}
         </li>
         <li style="display: flex; gap: 10px">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" style="flex: none; margin-top: 2px" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
-          No computer yet? Install Sigo on a computer and sign in with the same account.
+          <span>{{secondNote}}</span>
         </li>
       </ul>
     </div>
-  </div>
+  </main>
 
   <footer style="display: flex; justify-content: center; gap: 6px; padding: 20px; font-size: 12px; color: var(--fg-subtle)">
     Server · Official
@@ -60,10 +87,35 @@ body{margin:0}
   </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"mode":{"editor":"enum","options":["web","desktop","desktopContinue"],"default":"web"},"lastUsed":{"editor":"enum","options":["none","github","google"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 'sd-light' : 'sd-dark' };
+    const theme = this.props.theme ?? 'dark';
+    const mode = this.props.mode ?? 'web';
+    const lastUsed = this.props.lastUsed ?? 'none';
+    const isDesktopContinue = mode === 'desktopContinue';
+    const showProviders = !isDesktopContinue;
+    const heading = mode === 'web' ? 'Sign in to Sigo' : 'Sign in to Sigo Desktop on MacBook Pro';
+    const subtitle = mode === 'web'
+      ? 'After signing in, you can see every computer on your account and open a terminal to keep working.'
+      : isDesktopContinue
+        ? 'You are already signed in to Sigo in this browser. Confirm to connect this computer.'
+        : 'Sign in once to connect this computer and keep your account signed in on this browser.';
+    const secondNote = mode === 'web'
+      ? 'No computer yet? Install Sigo on a computer and sign in with the same account.'
+      : isDesktopContinue
+        ? 'Confirming here signs in only Sigo Desktop on MacBook Pro. Desktop and browser keep separate account sessions.'
+        : 'Desktop and browser keep separate account sessions; signing out of one leaves the other signed in.';
+    return {
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      heading,
+      subtitle,
+      showProviders,
+      isDesktopContinue,
+      isLastGithub: showProviders && lastUsed === 'github',
+      isLastGoogle: showProviders && lastUsed === 'google',
+      secondNote
+    };
   }
 }
 </script>

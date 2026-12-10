@@ -6,6 +6,15 @@ import { defineConfig } from "vitest/config";
 // (@sigo/terminal-vt) local presentation model published to the screen SAB (ADR-0028), with drawing handed to a recording renderer stub; pixel-level verification lives in
 // @sigo/terminal-renderer.
 export default defineConfig({
+  resolve: {
+    conditions: ["@sigo/source", "module", "browser", "development|production"],
+  },
+  ssr: {
+    resolve: {
+      conditions: ["@sigo/source", "module", "node", "development|production"],
+      externalConditions: ["@sigo/source", "node", "module-sync"],
+    },
+  },
   // Screen SAB requires cross-origin isolation. WebKit ignores COEP credentialless, so use require-corp (test page assets are all same-origin).
   server: {
     headers: {

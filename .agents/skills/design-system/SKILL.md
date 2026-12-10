@@ -1,6 +1,6 @@
 ---
 name: design-system
-description: Use when changing Sigo design tokens or web/mobile UI component libraries (`apps/*/src/ui`): modifying or adding tokens, creating or updating component structure/states/props/token usage, writing component `.spec.md` files, registering Gallery entries, or updating Gallery screenshot baselines and axe known violations. Use `design-board` for `.dc.html` boards and `design-review` before shipping UI changes.
+description: Use when changing Sigo design tokens (`packages/design-tokens`) or web/mobile UI component libraries (`apps/*/src/ui`): modifying or adding tokens, creating or updating component structure/states/props/token usage, writing component `.spec.md` files, registering Gallery entries, or updating Gallery screenshot baselines and axe known violations. Use `design-board` for `.dc.html` boards and `design-review` before shipping UI changes.
 ---
 
 # Design System: Tokens & UI Components

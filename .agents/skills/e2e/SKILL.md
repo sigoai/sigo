@@ -1,6 +1,6 @@
 ---
 name: e2e
-description: Sigo end-to-end test authoring and review workflow. Activate when writing, fixing, or reviewing `tooling/tests/*.spec.ts`, or deciding between protocol fixtures, browser tests, real isolated core, or desktop/device verification. Covers account access, observation, takeover, probe byte/PTY size assertions, red-green proof, false-green detection, evidence, and unverified scope.
+description: Sigo Playwright end-to-end test authoring and review workflow. Activate when writing, fixing, or reviewing `tooling/tests/*.spec.ts`, or choosing test layers and assertions across protocol fixtures, browser tests, real isolated core, or desktop/device verification. Covers account access, observation, takeover, probe byte/PTY size assertions, red-green proof, false-green detection, evidence, and unverified scope.
 ---
 
 # Sigo E2E Authoring & Verification

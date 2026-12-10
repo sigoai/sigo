@@ -1,11 +1,11 @@
 ---
-id: 0104
+id: 0106
 title: "Chat bridge permission requests: the request card shows the tool row with its change, and options come from the protocol"
 group: Chat view (decided 2026-12-10)
 date: 2026-12-10
 ---
 
-# 0104 Chat bridge permission requests: the request card shows the tool row with its change, and options come from the protocol
+# 0106 Chat bridge permission requests: the request card shows the tool row with its change, and options come from the protocol
 
 ## Background
 

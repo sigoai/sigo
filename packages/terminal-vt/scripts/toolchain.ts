@@ -231,7 +231,13 @@ export function findZig(): string | undefined {
 /** Compile wasm (ReleaseSmall, wasm32-freestanding) and return the artifact bytes. */
 export function compileWasm(zig: string, source: string): Uint8Array {
   const prefix = join(packageRoot, "target", "zig-out");
+  const cacheDir = join(packageRoot, "target", "zig-cache");
   rmSync(prefix, { recursive: true, force: true });
+  // Ghostty's source archive has no Git metadata; do not let its version probe see Sigo tags.
+  // Also drop ZIG_LOCAL_CACHE_DIR (mlugg/setup-zig points local and global cache at the same directory)
+  // and serialize build steps with -j1 to avoid intermittent Zig 0.16 parallel codegen/cache drift.
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(source) };
+  delete env.ZIG_LOCAL_CACHE_DIR;
   execFileSync(
     zig,
     [
@@ -239,15 +245,15 @@ export function compileWasm(zig: string, source: string): Uint8Array {
       "-Demit-lib-vt",
       "-Dtarget=wasm32-freestanding",
       "-Doptimize=ReleaseSmall",
+      "-j1",
       "--prefix",
       prefix,
       "--cache-dir",
-      join(packageRoot, "target", "zig-cache"),
+      cacheDir,
     ],
     {
       cwd: source,
-      // Ghostty's source archive has no Git metadata. Do not let its version probe see Sigo tags.
-      env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(source) },
+      env,
       stdio: "inherit",
     },
   );

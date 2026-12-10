@@ -20,5 +20,5 @@ function SignedInHome({ service }: { service: URL }) {
   const session = useSuspenseQuery(accountSessionQuery(service)).data;
   // Brief moment right after sign-out where the session is cleared before navigating to the login page.
   if (!session) return null;
-  return <MyComputersPage service={service} name={session.user.name} />;
+  return <MyComputersPage service={service} name={session.user.name} image={session.user.image} />;
 }

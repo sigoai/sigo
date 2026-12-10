@@ -25,9 +25,26 @@ body{margin:0}
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
 
   <!-- Top bar and its menus (decision 0076) come from the shared DeskSpaceBar; they sit above the window ground and the card -->
+  <sc-if value="{{showSpaceBar}}" hint-placeholder-val="{{ true }}">
   <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
     <dc-import name="DeskSpaceBar" theme="{{theme}}" platform="{{platform}}" tab="{{tab}}" menu="{{barMenu}}" space="{{barSpace}}" primary="{{showPrimary}}" hint-size="100%,900px"></dc-import>
   </div>
+  </sc-if>
+
+  <!-- No Space open (no Spaces yet, still loading, or the list failed): the top bar drops tabs, members and Invite because they belong to a Space. With no Spaces the title is still the Space switcher (its menu keeps New Space and Recently deleted); while loading or after a failure it is a plain title, since there is nothing to switch to -->
+  <sc-if value="{{isStatus}}" hint-placeholder-val="{{ false }}">
+  <header style="position: absolute; top: 0; right: 8px; left: 276px; z-index: 10; height: 52px; display: flex; align-items: center; gap: 6px">
+    <sc-if value="{{statusSwitcher}}" hint-placeholder-val="{{ false }}">
+      <button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Spaces, switch Space" style="height: 34px; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-size: 14px; font-weight: 600">
+        <span>Spaces</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
+      </button>
+    </sc-if>
+    <sc-if value="{{statusPlainTitle}}" hint-placeholder-val="{{ false }}">
+      <h1 style="margin: 0; padding: 0 8px; font-size: 14px; line-height: 20px; font-weight: 600">Spaces</h1>
+    </sc-if>
+  </header>
+  </sc-if>
 
   <!-- Main area per decisions 0065 / 0070 / 0073 / 0076: an inset card below the top bar; header with the view and layout switches (Tasks tab only); filter row with Display options; List or Kanban layout -->
   <main aria-label="{{boardName}} {{tabName}}" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
@@ -302,16 +319,64 @@ body{margin:0}
         </div>
       </section>
     </sc-if>
+
+    <!-- Loading the Space list: skeleton rows in the shape of the Task list, so the card does not jump when it arrives -->
+    <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
+      <section aria-label="Loading Spaces" aria-busy="true" style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 20px 16px">
+        <sc-for list="{{skeletonRows}}" as="k" hint-placeholder-count="6">
+          <div style="display: flex; align-items: center; gap: 10px">
+            <span style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-capsule); background: var(--fill-regular)"></span>
+            <span style="{{k.bar}}"></span>
+          </div>
+        </sc-for>
+      </section>
+    </sc-if>
+
+    <!-- No Space open: one icon, a title, one or two sentences and at most two actions. No Spaces is an invitation (accent New Space); Unavailable is expected, not a failure, so it has no retry; Offline (only when the browser reports it is offline; any other failure to reach the Service is a Load error) and Load error say why and offer Try again, and the view also retries on its own when the connection returns or the window regains focus -->
+    <sc-if value="{{hasStatusMessage}}" hint-placeholder-val="{{ false }}">
+      <section aria-label="{{statusTitle}}" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 40px 96px; text-align: center">
+        <span aria-hidden="true" style="width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
+          <sc-if value="{{iconLayers}}" hint-placeholder-val="{{ false }}">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"></path><path d="m3 13 9 5 9-5"></path></svg>
+          </sc-if>
+          <sc-if value="{{iconOffline}}" hint-placeholder-val="{{ false }}">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"></path><path d="M8.5 16.4a5 5 0 0 1 7 0"></path><path d="M5 12.9a10 10 0 0 1 5.2-2.7"></path><path d="M19 12.9a10 10 0 0 0-2-1.4"></path><path d="M2 8.8a15 15 0 0 1 4.2-2.6"></path><path d="M22 8.8A15 15 0 0 0 10.7 5"></path><path d="m2 2 20 20"></path></svg>
+          </sc-if>
+          <sc-if value="{{iconAlert}}" hint-placeholder-val="{{ false }}">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>
+          </sc-if>
+        </span>
+        <div style="display: flex; flex-direction: column; gap: 6px; max-width: 400px">
+          <h2 style="margin: 0; font-size: 18px; line-height: 24px; font-weight: 600">{{statusTitle}}</h2>
+          <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">{{statusHint}}</p>
+        </div>
+        <sc-if value="{{hasStatusAction}}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; gap: 8px; padding-top: 4px">
+            <button type="button" style="{{statusActionStyle}}">{{statusAction}}</button>
+          </div>
+        </sc-if>
+      </section>
+    </sc-if>
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","pages","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk"],"default":"all"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","pages","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noSpaces","loading","unavailable","offline","loadError"],"default":"all"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const tab = this.props.tab ?? 'tasks';
     const onTasks = tab === 'tasks';
-    const state = onTasks ? (this.props.state ?? 'all') : 'all';
+    // No Space open (no Spaces, loading, or the list failed) ignores the tab: tabs belong to a Space
+    const STATUS = {
+      noSpaces: { title: 'Create your first Space', hint: 'A Space holds the Tasks, Pages and Designs you share with people and Bots. Only you can see it until you invite someone.', icon: 'layers', action: 'New Space', accent: true },
+      unavailable: { title: 'Spaces are not available on this Service', hint: 'This Service does not offer Spaces yet. Bots, Projects and Inbox work as usual.', icon: 'layers' },
+      offline: { title: 'You are offline', hint: 'Spaces load again when your connection is back.', icon: 'offline', action: 'Try again' },
+      loadError: { title: 'Could not load Spaces', hint: 'Something went wrong on the Service. Try again in a moment.', icon: 'alert', action: 'Try again' },
+    };
+    const rawState = this.props.state ?? 'all';
+    const isStatus = rawState in STATUS || rawState === 'loading';
+    const status = STATUS[rawState];
+    const state = isStatus ? 'all' : onTasks ? rawState : 'all';
     const mine = state === 'mine';
     const isEmpty = state === 'empty';
     const isBoard = state === 'board';
@@ -470,12 +535,18 @@ class Component extends DCLogic {
 
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      showSpaceBar: !isStatus, isStatus, statusSwitcher: rawState === 'noSpaces', statusPlainTitle: isStatus && rawState !== 'noSpaces',
+      isLoading: rawState === 'loading', skeletonRows: [62, 48, 70, 40, 56, 44].map((w) => ({ bar: 'height: 10px; width: ' + w + '%; border-radius: var(--radius-capsule); background: var(--fill-regular);' })),
+      hasStatusMessage: Boolean(status), statusTitle: status ? status.title : '', statusHint: status ? status.hint : '',
+      iconLayers: Boolean(status && status.icon === 'layers'), iconOffline: Boolean(status && status.icon === 'offline'), iconAlert: Boolean(status && status.icon === 'alert'),
+      hasStatusAction: Boolean(status && status.action), statusAction: status && status.action ? status.action : '',
+      statusActionStyle: 'height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); font: inherit; ' + (status && status.accent ? 'background: var(--accent); color: var(--fg-on-accent); font-weight: 600;' : 'background: var(--fill-regular); color: var(--fg); font-weight: 500;'),
       shellBoards: isEmpty ? 'solo' : 'shared', boardKey: board.key, boardName: board.name, tab, barMenu, barSpace: isEmpty ? 'personal' : 'payments',
       showPrimary: !isEmpty,
       tabName: tab === 'tasks' ? 'Tasks' : tab === 'pages' ? 'Pages' : 'Designs',
-      isPlaceholder: !onTasks, placeholderTitle: tab === 'pages' ? 'No Pages yet' : 'No Designs yet',
+      isPlaceholder: !onTasks && !isStatus, placeholderTitle: tab === 'pages' ? 'No Pages yet' : 'No Designs yet',
       placeholderHint: tab === 'pages' ? 'Pages are shared notes your Bots can read.' : 'Designs are generated by Bots and refined by members.',
-      hasTasks: onTasks && !isEmpty, isEmpty, isList: onTasks && !isEmpty && !isBoard, isBoard, bulk, groups, folded, columns, filters,
+      hasTasks: onTasks && !isEmpty && !isStatus, isEmpty, isList: onTasks && !isEmpty && !isStatus && !isBoard, isBoard, bulk, groups, folded, columns, filters,
       openCount: (isBoard ? tasks.length : open) + ' open',
       mineChecked: String(mine), allChecked: String(!mine), mineSeg: seg(mine), allSeg: seg(!mine),
       listChecked: String(!isBoard), boardChecked: String(isBoard), listSeg: iconSeg(!isBoard), boardSeg: iconSeg(isBoard),

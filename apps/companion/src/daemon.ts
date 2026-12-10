@@ -1014,7 +1014,7 @@ async function runCompanion(
     if (!botRuntime) throw new Error("Bot runtime is not loaded.");
     return botRuntime;
   }
-  // Agent limits share ADR-0032's quota record with Bots (ADR-0052). Reading limits never loads the Bot runtime:
+  // Agent limits share ADR-0032's quota record with Bots (ADR-0053). Reading limits never loads the Bot runtime:
   // without it no Bot is running, so there is nothing to pause.
   const agentLimits = createAgentLimitsReader({
     ...(options.modelAccess?.now !== undefined && { now: options.modelAccess.now }),

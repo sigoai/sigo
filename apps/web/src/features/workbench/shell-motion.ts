@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
+// oxlint-disable-next-line sigo/derive-from-schema -- DeskShell rail side is unrelated to layout MovePaneZone.
 export type ShellRailSide = "left" | "right";
 export type RailPhase = "expanded" | "collapsing" | "collapsed" | "expanding";
 

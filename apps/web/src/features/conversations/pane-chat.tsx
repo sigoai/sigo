@@ -165,7 +165,7 @@ export function PaneChatBody({
         listCommands: agent.commands,
         // Stop shows while core reports the agent working, the same signal as the running strip (SIGO-511).
         onStop: activity ? () => stopTurn(agent.stop, onTerminal) : undefined,
-        // A Chat bridge's agent settings, as it reports them (decision 0107).
+        // A Chat bridge's agent settings, as it reports them (decision 0109).
         settings: state.status === "open" ? state.config : undefined,
         onSetting: (configId, value) => changeSetting(agent.setConfig, configId, value),
       }}

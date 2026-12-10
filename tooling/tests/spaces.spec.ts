@@ -148,7 +148,8 @@ test.describe("Spaces: create and list", () => {
         `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&spaces=open`,
         { waitUntil: "domcontentloaded" },
       );
-      await page.getByRole("button", { name: "New Space…" }).click();
+      await expect(page.getByRole("heading", { name: "Create your first Space" })).toBeVisible();
+      await page.getByRole("button", { name: "New Space", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "New Space" });
       await dialog.getByRole("textbox", { name: "Space name" }).fill("Old things");
       await dialog.getByRole("textbox", { name: "Space key" }).fill("OLD");
@@ -157,6 +158,55 @@ test.describe("Spaces: create and list", () => {
         "You already use OLD for another Space or as a former key.",
       );
       await expect(dialog.getByRole("button", { name: "Create Space" })).toBeDisabled();
+    } finally {
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("explains a Service without Spaces and a failed load, and recovers on Try again", async ({
+    page,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-spaces-status-");
+    const core = await startCore(join(root, "core"), "spaces-status");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({ webOrigin: localEnv.origin });
+      disposeService = () => service.dispose();
+      const account = await createTestAccount(await service.d1(), { name: "Zio" });
+      const isList = (url: URL) =>
+        url.origin === service.origin.origin && url.pathname === "/v1/spaces";
+      // An older or self-hosted Service has no Space API at all.
+      await page.route(isList, (route) => route.fulfill({ status: 404, body: "" }));
+
+      await localEnv.signIn(page);
+      await signInAs(page, service, account.sessionToken);
+      const spacesHref = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&spaces=open`;
+      await page.goto(spacesHref, { waitUntil: "domcontentloaded" });
+      const card = page.getByRole("region", { name: "Spaces" });
+      await expect(
+        card.getByRole("heading", { name: "Spaces are not available on this Service" }),
+      ).toBeVisible();
+      await expect(card.getByRole("button")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Spaces", level: 1 })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Spaces, switch Space" })).toHaveCount(0);
+
+      // A Service failure is retried in the background, then offered as Try again.
+      await page.unroute(isList);
+      await page.route(isList, (route) => route.fulfill({ status: 500, body: "boom" }));
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(card.getByRole("heading", { name: "Could not load Spaces" })).toBeVisible({
+        timeout: 15_000,
+      });
+
+      await page.unroute(isList);
+      await card.getByRole("button", { name: "Try again" }).click();
+      await expect(card.getByRole("heading", { name: "Create your first Space" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Spaces, switch Space" })).toBeVisible();
     } finally {
       await localEnv?.dispose();
       await disposeService?.();

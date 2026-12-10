@@ -1,6 +1,6 @@
 ---
 name: verify-desktop
-description: Launch the Sigo Electron desktop workbench against an isolated `herdr-core` to verify local core discovery, terminal viewing, takeover, layout editing, and window close/reopen recovery with evidence. Use after changing `apps/desktop`, desktop entrypoints, or local core discovery, or when previewing a branch locally. Mark native checks unverified if no GUI session is available.
+description: Launch or verify the Sigo Electron desktop workbench against an isolated `herdr-core` (local core discovery, terminal viewing, takeover, layout editing, window close/reopen recovery) or run local `pnpm dev:desktop`. Use after changing `apps/desktop`, native Electron shell features (titlebar, native menus/shortcuts, tray, preload bridges), desktop entrypoints, or local core discovery, or when previewing a branch locally. Mark native checks unverified if no GUI session is available.
 ---
 
 # Desktop Startup & Targeted Verification

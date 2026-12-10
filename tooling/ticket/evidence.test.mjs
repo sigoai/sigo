@@ -154,3 +154,85 @@ test("duplicate acceptance criteria on ticket are flagged immediately", () => {
     ),
   );
 });
+
+test("evidenceTemplate populates Verification Plan and Unverified entries from harness status", () => {
+  const harnessStatus = {
+    capabilities: {
+      gui: {
+        available: false,
+        detail: "No DISPLAY or WAYLAND_DISPLAY set",
+        remedy: "xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop",
+      },
+      hc: { available: true, detail: "hc 0.1.23", remedy: null },
+      devCore: {
+        available: false,
+        detail: "Shared dev core is not running",
+        remedy: "pnpm dev --dev-core",
+      },
+      multica: { available: true, detail: "Authenticated (workspace sigo)", remedy: null },
+      playwright: { available: true, detail: "Chromium installed", remedy: null },
+    },
+  };
+
+  const template = evidenceTemplate("SIGO-9", criteria, { harnessStatus });
+  assert.match(template, /^- Verification Plan:$/m);
+  assert.match(
+    template,
+    /Available: Real-core \(hc\), Multica tracker \(multica\), Web \/ Browser E2E \(playwright\)/,
+  );
+  assert.match(template, /Unavailable \(unverified\):/);
+  assert.match(
+    template,
+    /Desktop GUI \(gui\): remedy: `xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop`/,
+  );
+  assert.match(template, /Shared dev core \(devCore\): remedy: `pnpm dev --dev-core`/);
+  assert.match(
+    template,
+    /- Unverified:\n {2}- Desktop GUI \(gui\): unavailable at start \(remedy: `xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop`\)\n {2}- Shared dev core \(devCore\): unavailable at start \(remedy: `pnpm dev --dev-core`\)/,
+  );
+
+  // Filling commands and criteria preserves Verification Plan and Unverified cleanly through checkEvidence and renderEvidence.
+  const filled = template
+    .replace(
+      "`<command>` → <actual output summary>",
+      "`pnpm check:affected` → passed\n  - `pnpm check` → passed",
+    )
+    .replace("[ ] Runs cleanly →", "[x] Runs cleanly → vitest passed")
+    .replace("[ ] A → B connects →", "[x] A → B connects → log verified")
+    .replace("[ ] Physical device →", "[ ] Physical device → no GUI available");
+  const checked = checkEvidence(filled, options);
+  assert.deepEqual(checked.problems, []);
+
+  const rendered = renderEvidence(filled, {
+    id: "SIGO-9",
+    branch: "feat/sigo-9",
+    commits: [{ sha: "a1b2c3d", subject: "feat(tooling): wire harness status (SIGO-9)" }],
+    check: null,
+    quickCheck: true,
+  });
+  assert.match(rendered, /- Verification Plan:/);
+  assert.match(
+    rendered,
+    /Desktop GUI \(gui\): unavailable at start \(remedy: `xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop`\)/,
+  );
+});
+
+test("evidenceTemplate handles all-available and missing harness status gracefully", () => {
+  const allAvailable = {
+    capabilities: {
+      gui: { available: true, detail: "macOS Aqua", remedy: null },
+      hc: { available: true, detail: "hc 0.1.23", remedy: null },
+      devCore: { available: true, detail: "Running", remedy: null },
+      multica: { available: true, detail: "Authenticated", remedy: null },
+      playwright: { available: true, detail: "Chromium installed", remedy: null },
+    },
+  };
+  const withAll = evidenceTemplate("SIGO-9", criteria, { harnessStatus: allAvailable });
+  assert.match(withAll, /- Verification Plan:/);
+  assert.match(withAll, /Unavailable \(unverified\): None/);
+  assert.match(withAll, /- Unverified:\n {2}None/);
+
+  const withoutStatus = evidenceTemplate("SIGO-9", criteria, { harnessStatus: null });
+  assert.doesNotMatch(withoutStatus, /- Verification Plan:/);
+  assert.match(withoutStatus, /- Unverified:\n {2}None/);
+});

@@ -6,7 +6,7 @@ import { readWorkspacePackages, repositoryRoot, workspaceSource } from "./worksp
 
 const packages = readWorkspacePackages();
 
-test("maps @sigo/* dist entrypoints back to worktree source files", () => {
+test("maps @sigo/* conditional source exports back to worktree source files", () => {
   expect(workspaceSource(packages, "@sigo/access/server")).toBe(
     join(repositoryRoot, "contexts/access/src/server.ts"),
   );
@@ -16,11 +16,15 @@ test("maps @sigo/* dist entrypoints back to worktree source files", () => {
   expect(workspaceSource(packages, "@sigo/design-tokens")).toBe(
     join(repositoryRoot, "packages/design-tokens/src/index.ts"),
   );
+  expect(workspaceSource(packages, "@sigo/terminal-view/testing")).toBe(
+    join(repositoryRoot, "packages/terminal-view/src/test-terminal/index.ts"),
+  );
 });
 
-test("falls back to normal resolution for non-dist, undeclared, and external imports", () => {
+test("falls back to normal resolution for non-source assets, undeclared, and external imports", () => {
   expect(workspaceSource(packages, "@sigo/web/assets")).toBeUndefined();
   expect(workspaceSource(packages, "@sigo/design-tokens/theme.css")).toBeUndefined();
+  expect(workspaceSource(packages, "@sigo/terminal-vt/ghostty-vt.wasm")).toBeUndefined();
   expect(workspaceSource(packages, "@sigo/access/src/server.ts")).toBeUndefined();
   expect(workspaceSource(packages, "zod")).toBeUndefined();
 });

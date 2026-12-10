@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Use when the user explicitly asks to commit Sigo changes. Stages only authorized task paths, scans staged files for sensitive filenames and credential patterns, forbids default `git add -A` / `git add .` / `git commit -a`, and writes Conventional Commits messages matching repository style.
+description: Use when committing Sigo changes on explicit user request or at the commit step of `/implement`. Stages only authorized task paths, scans staged files for sensitive filenames and credential patterns, forbids default `git add -A` / `git add .` / `git commit -a`, and writes Conventional Commits messages matching repository style.
 ---
 
 # Commit Task Changes
@@ -24,7 +24,7 @@ Review scope:
 - If a specific file scope was given, include only those files; otherwise include the current task's modified files.
 - Check for `.env*`, keys, packet captures, databases, `dist/`, `.turbo/`, or build artifacts; stop and report if any sensitive content appears.
 
-Commit directly to the current branch unless instructed otherwise.
+Commit directly to the current branch unless instructed otherwise; ask for confirmation before committing if on `main` or when unrelated dirty files exist (including when invoked at `/implement`'s commit step).
 
 ## 2. Stage Explicit Paths Only
 

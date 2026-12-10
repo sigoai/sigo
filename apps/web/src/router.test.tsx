@@ -181,26 +181,32 @@ describe("auth guards", () => {
     expect(router.state.location.search).toEqual({ service: SERVICE });
   });
 
-  test("desktop sign-in params keep /login open even when Web is signed in and offer only desktop providers", async () => {
+  test("desktop sign-in params keep /login open with Continue as when Web is signed in and offer only desktop providers after Use another account", async () => {
     const queryClient = seededClient(ADA);
     queryClient.setQueryData(["service-metadata", SERVICE], {
       ok: true,
       metadata: {
         service: "sigo",
-        version: 1,
+        version: 2,
         providers: ["github", "google", "apple"],
         jwks: `${SERVICE}/api/auth/jwks`,
         web: "http://web.test",
+        relay: SERVICE,
       },
     });
     const params = new URLSearchParams({
       service: SERVICE,
       desktop_state: "state_12345678",
       code_challenge: "challenge_12345678",
+      computer: "MacBook Pro",
     });
     const router = renderAt(`/login?${params}`, queryClient);
-    expect(await screen.findByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Sign in to Sigo Desktop on MacBook Pro" }),
+    ).toBeVisible();
     expect(router.state.location.pathname).toBe("/login");
+    expect(screen.getByRole("button", { name: "Continue as Ada" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
     expect(screen.getByRole("button", { name: "Continue with GitHub" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Continue with Google" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Continue with Apple" })).toBeNull();

@@ -130,7 +130,7 @@ Ending the agent's current turn without ending its **Terminal**, by the agent's 
 _Avoid_: Interrupt, interrupted (a terminal lost to a restart, see **Interrupted**), cancel, abort, kill
 
 **Agent setting**:
-A choice an agent offers for its **Conversation**, such as its model, thinking level or mode, named and listed by the agent itself. A **Chat bridge** reports its agent's settings, and the **Chat view** shows one selector per setting; a choice made there sticks to that conversation ([decision 0107](./docs/design/decisions/0107-chat-agent-settings-and-commands.md)).
+A choice an agent offers for its **Conversation**, such as its model, thinking level or mode, named and listed by the agent itself. A **Chat bridge** reports its agent's settings, and the **Chat view** shows one selector per setting; a choice made there sticks to that conversation ([decision 0109](./docs/design/decisions/0109-chat-agent-settings-and-commands.md)).
 _Avoid_: Config option (in UI copy), preference, mode (unless the agent names it so)
 
 ### Files
@@ -162,7 +162,7 @@ The work status explicitly reported by an agent running inside a terminal: **`Ne
 _Avoid_: Waiting for you, Waiting on you, Working, Completed (as canonical agent state labels)
 
 **Agent limit**:
-One rolling allowance window of an agent's vendor subscription on an environment, such as the 5-hour session window or the weekly window: how much is used, when it resets, and when the agent last reported it. Sigo shows only what the agent itself reports on that environment, per environment and agent, and never merges environments that may share a vendor account. A **Bot** that relies on an agent whose limit is used up waits until that limit resets ([ADR-0052](./docs/adr/0052-agent-limits-from-agent-reported-local-channels.md)).
+One rolling allowance window of an agent's vendor subscription on an environment, such as the 5-hour session window or the weekly window: how much is used, when it resets, and when the agent last reported it. Sigo shows only what the agent itself reports on that environment, per environment and agent, and never merges environments that may share a vendor account. A **Bot** that relies on an agent whose limit is used up waits until that limit resets ([ADR-0053](./docs/adr/0053-agent-limits-from-agent-reported-local-channels.md)).
 _Avoid_: Usage, quota, rate limit, credits, AI usage
 
 **Inbox**:
@@ -203,7 +203,7 @@ A person's individual identity on a service. Signing up creates only the account
 _Avoid_: Workspace, organization, org, team (none exist in Sigo)
 
 **Space**:
-The only shared container in Sigo, with Tasks, Pages, Designs, one Owner, and optional invited Members. A Space has a name, its own labels and statuses, and a 2-5 letter **Space key** (for example `PAY`) that prefixes its Task numbers. A Space key is unique among one Owner's Spaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Space whose only member is its Owner. A Space has no Task grouping layer, cycles, estimates, or integrations ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-space-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
+The only shared container in Sigo, with Tasks, Pages, Designs, one Owner, and optional invited Members and Guests. A Space has a name, its own labels and statuses, and a 2-5 letter **Space key** (for example `PAY`) that prefixes its Task numbers. A Space key is unique among one Owner's Spaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Space whose only member is its Owner. A Space has no Task grouping layer, cycles, estimates, or integrations ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-space-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
 _Avoid_: Workspace, organization, team, project (a Space has no Task grouping layer), board (the former name), design board (which means a `.dc.html` file and never appears in product copy)
 
 **Deleted Space**:
@@ -211,7 +211,7 @@ A Space its Owner deleted: hidden from every member at once and listed under `Re
 _Avoid_: Archived Space, trashed Space
 
 **Plan**:
-The tier an Account pays for: `Free`, `Pro`, or `Max`. A plan unlocks features and sets limits: Spaces owned, members and guests per Space, active Tasks, version history, storage, Bots, Routines, custom MCP servers, and cloud computer time. A Space runs on its Owner's plan, and members never pay. Going over a limit freezes items (read-only, paused, or off) and never deletes them. Members are never shown the Owner's plan. An Account pays through exactly one billing channel, Stripe or the App Store ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
+The tier an Account pays for: `Free`, `Pro`, or `Max`. Sigo charges people, never Spaces. A plan unlocks features and sets limits: Spaces owned, Spaces joined as a Member, active Tasks, version history, storage, Bots, Routines, custom MCP servers, and cloud computer time. Each person's own plan alone decides how many Spaces they may own and join; joining as a Guest is never limited. A Space has no member limit, and its Tasks, storage, and history run on its Owner's plan. Going over a limit freezes items (read-only, paused, or off) and never deletes them. Members are never shown the Owner's plan. An Account pays through exactly one billing channel, Stripe or the App Store ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
 _Avoid_: Space entitlement, seat, subscription tier (in UI), credits
 
 **Free model**:
@@ -223,12 +223,28 @@ The daily cloud environment runtime a paid plan includes (Pro 1 hour, Max 4 hour
 _Avoid_: Cloud hours (monthly), quota top-up
 
 **Space member**:
-An Account with active membership in a Space and one **Space role**, `Owner` or `Member`; every Space has exactly one Owner. Active membership is required for shared reads and writes. Invited Accounts can join as Members on any plan. After a member leaves, their name stays on past comments and decisions with the label `Former member`, and their bots leave the Space.
-_Avoid_: Seat, collaborator (as a role), Workspace member
+An Account with active membership in a Space and one **Space role**: `Owner`, `Member`, or `Guest`. Every Space has exactly one Owner, who alone removes people, changes roles, transfers ownership, and deletes the Space. Members create, edit, delegate, comment on, and review; they also invite people when the Space allows `Members can invite` (on by default). Active membership is required for shared reads and writes. When a member leaves or is removed, their name stays on past comments and decisions with the label `Former member`, their bots leave the Space, review requests naming them are canceled, and invitations they sent are revoked.
+_Avoid_: Seat, collaborator (as a role), Workspace member, Admin (no such role)
+
+**Guest**:
+A Space member with the `Guest` role who sees the whole Space, comments, and decides on review requests naming them, but never creates or edits Tasks, Pages, or Designs, delegates to bots, or adds bots. Guests are available on every plan and never count toward any limit.
+_Avoid_: Viewer, external member, per-item share (Sigo has no per-item sharing)
 
 **Invitation**:
-An expiring (7 days), revocable, single-use offer for a named account to join a Space as a member. The invite flow always discloses that members can see existing Tasks, Pages, Designs, and published evidence on the Space.
-_Avoid_: Invite link (as a reusable link)
+An expiring (7 days), revocable, single-use offer, addressed to an email, to join a Space with a given role. The person signed in with that verified email sees it in `Inbox` and on a preview of the Space, and becomes a member only by choosing `Join`. The invite flow always discloses that members can see existing Tasks, Pages, Designs, and published evidence on the Space.
+_Avoid_: Invite (as a noun for the link)
+
+**Invite link**:
+A reusable link to join a Space with one role chosen by the Owner, off by default, optionally expiring, and invalidated at once when the Owner resets it.
+_Avoid_: Invitation (which is single-use and addressed to one email), share link
+
+**Access request**:
+A non-member's request to join a Space, made from a link to something on it. It goes to every person who may invite, and approving it makes the requester a member.
+_Avoid_: Join request, permission request
+
+**Ownership transfer**:
+The Owner's offer to make one existing Member the Owner. The recipient accepts only when their plan fits the Space; the previous Owner then stays as a Member.
+_Avoid_: Promote to Owner, hand-off
 
 **Task**:
 A unit of work on one Space, numbered within it (for example `PAY-41`), with a title, description (a `- [ ]` checklist in it is the acceptance checklist), optional **Task owner** (a Space member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), optional parent Task and sub-tasks, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Space Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-board-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).

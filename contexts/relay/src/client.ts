@@ -91,7 +91,7 @@ async function openTunnel(
       target.environmentId,
       target.pin,
       await tunnel.read(handshake),
-      encoder.encode(JSON.stringify(request)),
+      new Uint8Array(encoder.encode(JSON.stringify(request))),
     );
     await tunnel.send(channel.encrypted, handshake, beforeSend);
     const head = readHeaders(await channel.decrypt(await tunnel.read(handshake)));

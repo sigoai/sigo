@@ -295,7 +295,7 @@ describe("ChatComposer / commands", () => {
   });
 });
 
-describe("ChatComposer Stop (decision 0106)", () => {
+describe("ChatComposer Stop (decision 0108)", () => {
   test("while the agent works, an empty draft offers Stop in the Send slot; typing brings Send back", async () => {
     let finish: () => void = () => undefined;
     const onStop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
@@ -317,7 +317,7 @@ describe("ChatComposer Stop (decision 0106)", () => {
   });
 });
 
-describe("ChatComposer agent settings (decision 0107)", () => {
+describe("ChatComposer agent settings (decision 0109)", () => {
   const SETTINGS = [
     {
       id: "model",

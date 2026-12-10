@@ -108,7 +108,7 @@ class Component extends DCLogic {
       platform: this.props.platform ?? 'desktop',
       cards,
       unlocked: (returning ? ['Q1 launch, Hiring and 2 more Spaces are active again', 'PR acceptance and Sentry on-call are running again'] : [])
-        .concat(max ? ['Unlimited members, plus guests', 'Up to 20 Bots and 200 Routines', 'Cloud computer, 4 hours a day'] : ['Unlimited Spaces, 10 people each', 'Up to 5 Bots and 50 Routines', 'Cloud computer, 1 hour a day']).slice(0, returning ? 4 : 3),
+        .concat(max ? ['Own and join unlimited Spaces', 'Up to 20 Bots and 200 Routines', 'Cloud computer, 4 hours a day'] : ['Own and join unlimited Spaces', 'Up to 5 Bots and 50 Routines', 'Cloud computer, 1 hour a day']).slice(0, returning ? 4 : 3),
       secondaryBtn: neutral.replace('font-weight: 600', 'font-weight: 500')
     };
   }

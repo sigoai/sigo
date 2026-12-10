@@ -97,10 +97,23 @@ function concatBytes(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   return result;
 }
 
-function isCryptoKeyPair(value: unknown): value is CryptoKeyPair {
+interface GeneratedKeyPair {
+  readonly publicKey: CryptoKey;
+  readonly privateKey: CryptoKey;
+}
+
+function isCryptoKeyPair(value: unknown): value is GeneratedKeyPair {
   return (
     typeof value === "object" && value !== null && "publicKey" in value && "privateKey" in value
   );
+}
+
+async function exportRawPublicKey(key: CryptoKey): Promise<Uint8Array<ArrayBuffer>> {
+  const exported: unknown = await crypto.subtle.exportKey("raw", key);
+  if (!(exported instanceof ArrayBuffer)) {
+    throw new Error("Expected raw ArrayBuffer when exporting X25519 public key.");
+  }
+  return new Uint8Array(exported);
 }
 
 /** Generates an X25519 key pair for sealing inbound webhooks directly to a Bot's Environment. */
@@ -109,7 +122,7 @@ export async function generateIngressKeyPair(): Promise<IngressKeyPair> {
   if (!isCryptoKeyPair(generated)) {
     throw new Error("X25519 key generation did not produce a key pair.");
   }
-  const rawPublic = new Uint8Array(await crypto.subtle.exportKey("raw", generated.publicKey));
+  const rawPublic = await exportRawPublicKey(generated.publicKey);
   if (rawPublic.length !== 32) {
     throw new Error(`Expected 32-byte X25519 public key, received ${rawPublic.length} bytes.`);
   }
@@ -133,11 +146,9 @@ async function deriveBoxKeyAndIv(input: {
     false,
     [],
   );
-  const sharedSecret = await crypto.subtle.deriveBits(
-    { name: "X25519", public: peerKey },
-    input.privateKey,
-    256,
-  );
+  // Separate variable avoids excess-property mismatch with @cloudflare/workers-types' mangled `$public` field.
+  const deriveAlgorithm = { name: "X25519", public: peerKey };
+  const sharedSecret = await crypto.subtle.deriveBits(deriveAlgorithm, input.privateKey, 256);
   const ikm = await crypto.subtle.importKey("raw", sharedSecret, "HKDF", false, ["deriveBits"]);
   const salt = concatBytes(input.ephemeralPublicBytes, input.recipientPublicBytes);
   const info = encoder.encode(`Sigo webhook sealed-box v1\0${input.routeId}`);
@@ -183,9 +194,7 @@ export async function sealWebhookPayload(input: {
   if (!isCryptoKeyPair(ephemeral)) {
     throw new Error("X25519 ephemeral key generation failed.");
   }
-  const ephemeralPublicBytes = new Uint8Array(
-    await crypto.subtle.exportKey("raw", ephemeral.publicKey),
-  );
+  const ephemeralPublicBytes = await exportRawPublicKey(ephemeral.publicKey);
   const { aesKey, iv, aad } = await deriveBoxKeyAndIv({
     privateKey: ephemeral.privateKey,
     peerPublicKeyBytes: recipientPublicBytes,

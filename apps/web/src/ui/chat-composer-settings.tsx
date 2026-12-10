@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "./dropdown-menu.tsx";
 
-// The agent's settings in the Chat composer's toolbar (decision 0107): one selector per setting a Chat bridge's agent
+// The agent's settings in the Chat composer's toolbar (decision 0109): one selector per setting a Chat bridge's agent
 // reports (model, thinking, mode...), named and listed by the agent; Sigo names none itself.
 
 /** A setting the agent reports and its choices; `value` is the current one. */

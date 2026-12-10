@@ -4,10 +4,26 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./contract": "./dist/contract.js",
-    "./headless": "./dist/headless/index.js",
-    "./schema": "./dist/schema.js",
-    "./server": "./dist/server.js"
+    "./contract": {
+      "@sigo/source": "./src/contract.ts",
+      "types": "./src/contract.ts",
+      "import": "./dist/contract.js"
+    },
+    "./headless": {
+      "@sigo/source": "./src/headless/index.ts",
+      "types": "./src/headless/index.ts",
+      "import": "./dist/headless/index.js"
+    },
+    "./schema": {
+      "@sigo/source": "./src/schema.ts",
+      "types": "./src/schema.ts",
+      "import": "./dist/schema.js"
+    },
+    "./server": {
+      "@sigo/source": "./src/server.ts",
+      "types": "./src/server.ts",
+      "import": "./dist/server.js"
+    }
   },
   "scripts": {
     "test": "vitest run",

@@ -293,8 +293,8 @@ const matrix = [
   "test-discovery",
   "test-web",
   "test-integration",
-  "test-browser",
   "mobile-bundle",
+  "test-browser",
   "gallery-linux",
   "e2e",
   "renderer-gpu",
@@ -426,7 +426,7 @@ test("uses the execution plan only after incremental CI is enabled", () => {
     });
     return JSON.parse(output.match(/^jobs=(.+)$/m)[1]);
   };
-  expect(run("")).toContain("gallery-linux");
+  expect(run("")).toContain("test-web");
   expect(run("incremental")).toEqual([
     "static",
     "types",

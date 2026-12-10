@@ -87,10 +87,21 @@ async function enterClipboardProbe(
   await page.getByRole("link", { name: "clipboard-probe", exact: true }).click();
   const output = page.getByRole("region", { name: "Terminal screen" }).first();
   await expect(output).toBeVisible();
-  await output.press("Enter");
+  // Focus terminal input by clicking the viewport instead of pressing Enter on the region: if
+  // focus is already inside the nested input, Enter leaks 0x0d straight into the PTY.
+  await output.click();
   const input = page.getByRole("textbox", { name: "Terminal input" });
   await expect(input).toBeFocused();
-  if (probe) await expect.poll(async () => (await probe()).grid).not.toEqual(initial);
+  if (probe) {
+    await expect.poll(async () => (await probe()).grid).not.toEqual(initial);
+    const { grid } = await probe();
+    await expect(page.getByLabel(`${grid[0]} columns, ${grid[1]} rows`)).toBeVisible();
+    const lines = output.getByRole("list", { name: "Terminal output" }).getByRole("listitem");
+    // Wait until TerminalView.resize(cols, rows) has already fired (which calls pointer.reset()
+    // and resizes the accessible row list to grid[1]) before drag-selecting row 0.
+    await expect(lines).toHaveCount(grid[1]);
+    await expect(lines.first()).toContainText("KEYS[");
+  }
   return { output, input };
 }
 

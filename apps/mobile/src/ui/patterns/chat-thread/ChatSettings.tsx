@@ -1,4 +1,4 @@
-// The agent's settings above the Chat composer (decision 0107): one system pull-down per setting a Chat bridge's agent
+// The agent's settings above the Chat composer (decision 0109): one system pull-down per setting a Chat bridge's agent
 // reports (model, thinking, mode...), named and listed by the agent. Presentation only: the thread passes them in and
 // the screen switches them.
 import type { ConversationConfigOption } from "@sigo/conversations/contract";

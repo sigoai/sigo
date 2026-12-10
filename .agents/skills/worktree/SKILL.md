@@ -1,6 +1,6 @@
 ---
 name: worktree
-description: Use when creating, listing, identifying, or removing isolated git worktrees for Sigo under `.worktrees/`. `create` fetches by default, branches from the primary checkout's current branch, and copies gitignored `.env*` / `.dev.vars` snapshots; `remove` keeps branches by default, rejects dirty trees, and unlinks the worktree's computer with `SIGO_TOKEN`; `prune` cleans stale records and `.trash`. Also covers running parallel `pnpm dev` instances across worktrees (`--dev-core` for agents).
+description: Use when creating, listing, identifying, or removing isolated git worktrees for Sigo under `.worktrees/`, or running local `pnpm dev` and parallel worktree dev servers (`--dev-core` for agents, `pnpm dev:core status|stop`). `create` fetches by default, branches from the primary checkout's current branch, and copies gitignored `.env*` / `.dev.vars` snapshots; `remove` keeps branches by default, rejects dirty trees, and unlinks the worktree's computer with `SIGO_TOKEN`; `prune` cleans stale records and `.trash`.
 ---
 
 # Git Worktree Management

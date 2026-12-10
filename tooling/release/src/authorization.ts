@@ -11,26 +11,10 @@ const baselineSnapshotSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("empty"), sha: z.null(), token: digestSchema }),
 ]);
 
-const releaseChecks = ["e2e", "e2e-real-core", "renderer-gpu"] as const;
-const checkSchema = z.enum(releaseChecks);
-const releasePlanSchema = z
-  .object({
-    candidate: shaSchema,
-    baseline: baselineSnapshotSchema,
-    verificationDigest: digestSchema,
-    checks: z.array(checkSchema),
-  })
-  .superRefine(({ baseline, checks }, context) => {
-    if (new Set(checks).size !== checks.length) {
-      context.addIssue({ code: "custom", message: "Release checks must be unique" });
-    }
-    if (baseline.status !== "verified" && !releaseChecks.every((check) => checks.includes(check))) {
-      context.addIssue({
-        code: "custom",
-        message: "Unverified production requires all release checks",
-      });
-    }
-  });
+const releasePlanSchema = z.object({
+  candidate: shaSchema,
+  baseline: baselineSnapshotSchema,
+});
 
 const artifactSchema = z.object({
   id: githubIdSchema,
@@ -52,24 +36,10 @@ export function fingerprint(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-export function authorize(planValue: unknown, jobsValue: unknown, artifact: ArtifactIdentity) {
+export function authorize(planValue: unknown, artifact: ArtifactIdentity) {
   const plan = releasePlanSchema.parse(planValue);
   if (artifact.attempt !== process.env["GITHUB_RUN_ATTEMPT"]) {
     throw new Error("The artifact must be built in this release attempt. Run a fresh release.");
-  }
-  const jobs = z
-    .object({
-      discovery: z.string(),
-      e2e: z.string(),
-      "e2e-real-core": z.string(),
-      "renderer-gpu": z.string(),
-    })
-    .parse(jobsValue);
-  const discovery = plan.checks.length > 0 ? "success" : "skipped";
-  if (jobs.discovery !== discovery) throw new Error("Release discovery did not match the plan");
-  for (const check of releaseChecks) {
-    const required = plan.checks.includes(check) ? "success" : "skipped";
-    if (jobs[check] !== required) throw new Error(`Release check ${check} must be ${required}`);
   }
   return authorizationSchema.parse({
     plan,

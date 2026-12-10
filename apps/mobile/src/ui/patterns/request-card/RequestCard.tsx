@@ -32,7 +32,7 @@ export interface RequestCardProps {
   readonly others: number;
   /** Options from core; renders option mode (full-width rows) when provided, or key mode (`1`-`3`, Enter, `esc`) otherwise. */
   readonly options?: readonly RequestOption[] | undefined;
-  /** The tool a permission request asks about, drawn as its Chat row opened to the change (decision 0104). */
+  /** The tool a permission request asks about, drawn as its Chat row opened to the change (decision 0106). */
   readonly tool?: ChatTool | undefined;
   /** Called when a key or option is pressed with the key name to send to the terminal (`1`, `enter`, `escape`, or the option `key`). */
   readonly onKey: (key: string) => void;

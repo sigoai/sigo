@@ -42,7 +42,7 @@ export interface AgentLimitsReader {
   read(request: AgentLimitsReadRequest): Promise<AgentLimitsResponse>;
 }
 
-/** agy answers `/usage` from Google's service, so it is asked on demand and at most this often per core (ADR-0052). */
+/** agy answers `/usage` from Google's service, so it is asked on demand and at most this often per core (ADR-0053). */
 const AGY_INTERVAL_MS = 5 * 60_000;
 
 interface AgyQuery {
@@ -57,7 +57,7 @@ async function readFiles(exec: AgentLimitsExec, signal: AbortSignal) {
   return stdout === undefined ? undefined : readAgentLimitFiles(stdout);
 }
 
-/** Reads Agent limits from the files agents write and from agy on demand (ADR-0052), with no background polling. */
+/** Reads Agent limits from the files agents write and from agy on demand (ADR-0053), with no background polling. */
 export function createAgentLimitsReader(
   options: { readonly now?: () => number; readonly quota?: AgentLimitsQuota | undefined } = {},
 ): AgentLimitsReader {
@@ -88,7 +88,7 @@ export function createAgentLimitsReader(
     return query.reading;
   }
 
-  /** One record for the display and Bots (ADR-0052): a used-up reading pauses Bots, a Bot's quota error shows as used up. */
+  /** One record for the display and Bots (ADR-0053): a used-up reading pauses Bots, a Bot's quota error shows as used up. */
   function withBots(agent: AgentLimitAgent, reading: AgentLimitReading, at: number) {
     const quota = options.quota;
     if (!quota) return reading;

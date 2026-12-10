@@ -10,10 +10,17 @@ import { defineConfig } from "vitest/config";
  */
 export default defineConfig({
   resolve: {
+    conditions: ["@sigo/source", "module", "browser", "development|production"],
     alias: {
       nativewind: resolve(import.meta.dirname, "src/test/nativewind.ts"),
       "@lodev09/react-native-true-sheet": resolve(import.meta.dirname, "src/test/trueSheetFake.ts"),
       "react-native-pager-view": resolve(import.meta.dirname, "src/test/pagerViewFake.tsx"),
+    },
+  },
+  ssr: {
+    resolve: {
+      conditions: ["@sigo/source", "module", "node", "development|production"],
+      externalConditions: ["@sigo/source", "node", "module-sync"],
     },
   },
   test: {

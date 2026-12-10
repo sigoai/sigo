@@ -7,8 +7,16 @@
   },
   "type": "module",
   "exports": {
-    "./daemon": "./dist/daemon.js",
-    "./web-assets": "./dist/web-assets.js"
+    "./daemon": {
+      "@sigo/source": "./src/daemon.ts",
+      "types": "./src/daemon.ts",
+      "import": "./dist/daemon.js"
+    },
+    "./web-assets": {
+      "@sigo/source": "./src/web-assets.ts",
+      "types": "./src/web-assets.ts",
+      "import": "./dist/web-assets.js"
+    }
   },
   "scripts": {
     "test": "vitest run",
