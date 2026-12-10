@@ -13,6 +13,7 @@
     "#test-fixtures/terminals-contract": "./tooling/test-fixtures/terminals-contract.ts"
   },
   "scripts": {
+    "prepare": "[ -e .git ] && git config core.hooksPath .githooks 2>/dev/null || true",
     "build": "turbo run build",
     "build:test": "VITE_SIGO_TEST_HOOKS=1 turbo run build",
     "format": "oxfmt",
