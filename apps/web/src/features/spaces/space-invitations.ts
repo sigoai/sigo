@@ -95,3 +95,23 @@ export function filterInvitations(
     ),
   );
 }
+
+/** Compact elapsed time for Share popover request rows (`5m ago`, `2h ago`, `3d ago`, `just now`). */
+export function compactTimeAgo(createdAt: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - createdAt) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h ago`;
+  return `${Math.floor(minutes / (24 * 60))}d ago`;
+}
+
+/** Spelled-out elapsed time for Members Pending access request rows (`2 hours ago`, `5 minutes ago`). */
+export function verboseTimeAgo(createdAt: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - createdAt) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"} ago`;
+}

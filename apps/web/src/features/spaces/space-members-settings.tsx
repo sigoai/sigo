@@ -1,6 +1,7 @@
 import {
   SPACE_ERROR_CODES,
   type Space,
+  type SpaceAccessRequest,
   type SpaceInvitation,
   type SpaceMember,
 } from "@sigo/spaces/contract";
@@ -8,6 +9,7 @@ import {
   spaceErrorCode,
   spacesQueryKeys,
   useSetSpaceMemberRole,
+  useSpaceAccessRequests,
   useSpaceInvitations,
   useSpaceMembers,
   useUpdateSpace,
@@ -66,6 +68,7 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
   const queryClient = useQueryClient();
   const members = useSpaceMembers(api, space.id);
   const invitations = useSpaceInvitations(api, space.id, { enabled: space.canInvite });
+  const accessRequests = useSpaceAccessRequests(api, space.id, { enabled: space.canInvite });
   const owner = space.role === "owner";
   const accessLost =
     members.isError && spaceErrorCode(members.error) === SPACE_ERROR_CODES.notFound;
@@ -88,8 +91,13 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
           space={space}
           members={members.data}
           invitations={invitations.data ?? []}
+          accessRequests={accessRequests.data ?? []}
           owner={owner}
-          now={Math.max(members.dataUpdatedAt, invitations.dataUpdatedAt)}
+          now={Math.max(
+            members.dataUpdatedAt,
+            invitations.dataUpdatedAt,
+            accessRequests.dataUpdatedAt,
+          )}
         />
       ) : members.isError ? (
         <div role="alert" className="flex items-center gap-3 text-label text-fg-muted">
@@ -159,6 +167,7 @@ function MemberList({
   space,
   members,
   invitations,
+  accessRequests,
   owner,
   now,
 }: {
@@ -166,6 +175,7 @@ function MemberList({
   space: Space;
   members: readonly SpaceMember[];
   invitations: readonly SpaceInvitation[];
+  accessRequests: readonly SpaceAccessRequest[];
   owner: boolean;
   now: number;
 }) {
@@ -187,7 +197,13 @@ function MemberList({
       count: counts[item.value],
     })),
     ...(space.canInvite
-      ? [{ value: "pending" as const, label: "Pending", count: invitations.length }]
+      ? [
+          {
+            value: "pending" as const,
+            label: "Pending",
+            count: invitations.length + accessRequests.length,
+          },
+        ]
       : []),
   ];
   const setRole = useSetSpaceMemberRole(api);
@@ -256,6 +272,7 @@ function MemberList({
           api={api}
           space={space}
           invitations={invitations}
+          accessRequests={accessRequests}
           query={query}
           now={now}
         />

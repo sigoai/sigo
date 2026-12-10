@@ -26,6 +26,9 @@ export const workbenchSearchSchema = z.object({
   core: searchId,
   spaces: searchId,
   spaceSettings: z.enum(SPACE_SETTINGS_PAGES).optional().catch(undefined),
+  task: searchId,
+  page: searchId,
+  design: searchId,
 });
 export type WorkbenchSearch = z.infer<typeof workbenchSearchSchema>;
 

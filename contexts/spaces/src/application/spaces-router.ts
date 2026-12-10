@@ -15,6 +15,15 @@ import {
   type SpacesContract,
 } from "../contract.ts";
 import {
+  approveAccessRequest,
+  createAccessRequest,
+  declineAccessRequest,
+  listPendingAccessRequests,
+  readAccessRequestStatus,
+  withdrawAccessRequest,
+  type AccessRequestStoreRefusal,
+} from "../infrastructure/access-request-store.ts";
+import {
   listAccountSpaceInbox,
   markAccountNotificationRead,
 } from "../infrastructure/inbox-store.ts";
@@ -108,7 +117,7 @@ const writer = authed.use(async ({ context, next, errors }) => {
 
 /** The one place a store refusal becomes a Space error. */
 function refusalError(
-  refusal: SpaceRefusal | InvitationStoreRefusal,
+  refusal: SpaceRefusal | InvitationStoreRefusal | AccessRequestStoreRefusal,
   errors: ORPCErrorConstructorMap<SpaceErrorMap>,
 ) {
   switch (refusal.reason) {
@@ -144,6 +153,14 @@ function refusalError(
       return errors.OWNER_ROLE_IMMUTABLE();
     case "invalid_reassign_target":
       return errors.INVALID_REASSIGN_TARGET();
+    case "already_member":
+      return errors.ALREADY_MEMBER();
+    case "access_request_rate_limited":
+      return errors.ACCESS_REQUEST_RATE_LIMITED();
+    case "access_request_already_pending":
+      return errors.ACCESS_REQUEST_ALREADY_PENDING();
+    case "access_request_already_decided":
+      return errors.ACCESS_REQUEST_ALREADY_DECIDED();
     case "account_deleting":
       // The session belongs to an Account that is going away; answer as if it had already gone.
       return sessionRequired();
@@ -331,6 +348,63 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
       );
       if (!result.ok) throw refusalError(result, errors);
       return { declined: true as const };
+    }),
+  },
+  accessRequests: {
+    create: writer.accessRequests.create.handler(async ({ input, context, errors }) => {
+      const result = await createAccessRequest(context.db, context.write, input);
+      if (!result.ok) throw refusalError(result, errors);
+      return result.output;
+    }),
+    status: authed.accessRequests.status.handler(({ input, context }) =>
+      readAccessRequestStatus(context.db, context.accountId, input.target),
+    ),
+    withdraw: authed.accessRequests.withdraw.handler(async ({ input, context, errors }) => {
+      const result = await withdrawAccessRequest(
+        context.db,
+        {
+          accountId: context.accountId,
+          now: context.now(),
+          accountNotDeleting: context.accountNotDeleting(context.accountId),
+        },
+        input.requestId,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return { withdrawn: result.withdrawn };
+    }),
+    list: authed.accessRequests.list.handler(async ({ input, context, errors }) => {
+      const result = await listPendingAccessRequests(
+        context.db,
+        context.memberProfiles,
+        context.accountId,
+        input.id,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.requests;
+    }),
+    approve: writer.accessRequests.approve.handler(async ({ input, context, errors }) => {
+      const result = await approveAccessRequest(
+        context.db,
+        {
+          memberProfiles: context.memberProfiles,
+          entitlement: context.entitlement,
+          accountNotDeleting: context.accountNotDeleting,
+        },
+        context.write,
+        input,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.output;
+    }),
+    decline: writer.accessRequests.decline.handler(async ({ input, context, errors }) => {
+      const result = await declineAccessRequest(
+        context.db,
+        context.memberProfiles,
+        context.write,
+        input,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.output;
     }),
   },
   inbox: {

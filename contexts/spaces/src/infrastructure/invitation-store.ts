@@ -898,7 +898,7 @@ export async function acceptInvitation(
       output: { space: admitted.space, alreadyMember: admitted.alreadyMember },
     };
   }
-  if (admitted.reason !== "invitation_race") {
+  if (admitted.reason !== "invitation_race" && admitted.reason !== "access_request_race") {
     return { ok: false, reason: admitted.reason };
   }
 

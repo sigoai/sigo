@@ -24,9 +24,9 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
 | platform=desktop, state=removed | desktop | implemented | 0 |
-| platform=desktop, state=request / pending | desktop | not-started | 0 |
+| platform=desktop, state=request / pending | desktop | implemented | 0 |
 | platform=web, state=removed | web | implemented | 0 |
-| platform=web, state=request / pending | web | not-started | 0 |
+| platform=web, state=request / pending | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskSpaceNoAccess` into `docs/design/export/DeskSpaceNoAccess/`, 2×, not committed):
 

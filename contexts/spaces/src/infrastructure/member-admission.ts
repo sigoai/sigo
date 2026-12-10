@@ -8,10 +8,14 @@ import {
   type SpaceInviteRole,
   type SpaceMemberVia,
 } from "../contract.ts";
-import { serializeInvitationAcceptedPayload } from "../domain/account-notification-payload.ts";
+import {
+  serializeAccessRequestDecisionPayload,
+  serializeInvitationAcceptedPayload,
+} from "../domain/account-notification-payload.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
 import {
   accountNotifications,
+  spaceAccessRequests,
   spaceInvitations,
   spaceMemberEvents,
   spaceMemberships,
@@ -34,6 +38,12 @@ export interface AdmitMemberInput {
   readonly entitlement: SpaceEntitlement;
   /** Optional pending invitation id to mark accepted in the same atomic D1 batch. */
   readonly claimInvitationId?: string;
+  /** Optional pending Access request to approve in the same atomic D1 batch. */
+  readonly claimAccessRequest?: {
+    readonly id: string;
+    readonly approverAccountId: string;
+    readonly approverName: string;
+  };
   /** Optional display name snapshot of the joining Account for informational inviter notifications. */
   readonly memberName?: string | undefined;
 }
@@ -47,6 +57,7 @@ export type AdmitMemberResult =
         | "member_limit_reached"
         | "join_limit_reached"
         | "invitation_race"
+        | "access_request_race"
         | "account_deleting";
     };
 
@@ -105,6 +116,7 @@ export async function admitMember(
     accountNotDeleting,
     entitlement,
     claimInvitationId,
+    claimAccessRequest,
     memberName,
   } = input;
 
@@ -129,6 +141,25 @@ export async function admitMember(
             accountNotDeleting,
           ),
         );
+    }
+    if (claimAccessRequest) {
+      const claimed = await db
+        .update(spaceAccessRequests)
+        .set({
+          status: "approved",
+          decidedBy: claimAccessRequest.approverAccountId,
+          decidedAt: now,
+        })
+        .where(
+          and(
+            eq(spaceAccessRequests.id, claimAccessRequest.id),
+            eq(spaceAccessRequests.spaceId, spaceId),
+            eq(spaceAccessRequests.status, "pending"),
+            accountNotDeleting,
+          ),
+        )
+        .returning({ id: spaceAccessRequests.id });
+      if (claimed.length === 0) return { ok: false, reason: "access_request_race" };
     }
     return { ok: true, space: existing, alreadyMember: true };
   }
@@ -270,6 +301,138 @@ export async function admitMember(
       return { ok: false, reason: "member_limit_reached" };
     }
     return { ok: false, reason: "invitation_race" };
+  }
+
+  if (claimAccessRequest) {
+    const claimRequest = db
+      .update(spaceAccessRequests)
+      .set({
+        status: "approved",
+        decidedBy: claimAccessRequest.approverAccountId,
+        decidedAt: now,
+      })
+      .where(
+        and(
+          eq(spaceAccessRequests.id, claimAccessRequest.id),
+          eq(spaceAccessRequests.spaceId, spaceId),
+          eq(spaceAccessRequests.status, "pending"),
+          spaceLive,
+          capacityOrMember,
+          accountNotDeleting,
+        ),
+      )
+      .returning({ id: spaceAccessRequests.id });
+
+    const claimed = sql<boolean>`exists (select 1 from ${spaceAccessRequests} where ${spaceAccessRequests.id} = ${claimAccessRequest.id} and ${spaceAccessRequests.status} = 'approved' and ${spaceAccessRequests.decidedBy} = ${claimAccessRequest.approverAccountId} and ${spaceAccessRequests.decidedAt} = ${now})`;
+
+    const insertMembership = db
+      .insert(spaceMemberships)
+      .select(
+        db
+          .select({
+            spaceId: sql`${spaceId}`.as("space_id"),
+            accountId: sql`${accountId}`.as("account_id"),
+            role: sql`${role}`.as("role"),
+            joinedAt: sql`${now}`.as("joined_at"),
+            invitedBy: sql`${invitedBy}`.as("invited_by"),
+            via: sql`${via}`.as("via"),
+          })
+          .from(sql`(select 1)`)
+          .where(
+            and(
+              claimed,
+              sql`not ${isMember}`,
+              sql`${currentMembers} < ${MAX_MEMBERS_PER_SPACE}`,
+              accountNotDeleting,
+            ),
+          ),
+      )
+      .returning({ accountId: spaceMemberships.accountId });
+
+    const eventNotYetRecorded = sql<boolean>`not exists (select 1 from ${spaceMemberEvents} where ${spaceMemberEvents.spaceId} = ${spaceId} and ${spaceMemberEvents.subjectAccountId} = ${accountId} and ${spaceMemberEvents.kind} = 'joined' and ${spaceMemberEvents.via} = ${via} and ${spaceMemberEvents.createdAt} = ${now})`;
+
+    const insertJoinedEvent = db.insert(spaceMemberEvents).select(
+      db
+        .select({
+          id: sql`${eventId}`.as("id"),
+          spaceId: spaceMemberships.spaceId,
+          kind: sql`'joined'`.as("kind"),
+          actorAccountId: sql`${invitedBy}`.as("actor_account_id"),
+          subjectAccountId: spaceMemberships.accountId,
+          subjectEmail: sql`null`.as("subject_email"),
+          role: spaceMemberships.role,
+          via: spaceMemberships.via,
+          createdAt: spaceMemberships.joinedAt,
+        })
+        .from(spaceMemberships)
+        .where(
+          and(
+            claimed,
+            eventNotYetRecorded,
+            eq(spaceMemberships.spaceId, spaceId),
+            eq(spaceMemberships.accountId, accountId),
+            eq(spaceMemberships.joinedAt, now),
+            eq(spaceMemberships.via, via),
+          ),
+        ),
+    );
+
+    const approvalNotification = db.insert(accountNotifications).select(
+      db
+        .select({
+          id: sql`${uuidv7(now)}`.as("id"),
+          accountId: sql`${accountId}`.as("account_id"),
+          kind: sql`'access_request_approved'`.as("kind"),
+          payload: sql`${serializeAccessRequestDecisionPayload({
+            spaceId,
+            spaceName: liveSpace.name,
+            spaceColor: spaceColorSchema.parse(liveSpace.color),
+            actorAccountId: claimAccessRequest.approverAccountId,
+            actorName: claimAccessRequest.approverName,
+          })}`.as("payload"),
+          readAt: sql`null`.as("read_at"),
+          createdAt: spaceMemberships.joinedAt,
+        })
+        .from(spaceMemberships)
+        .where(
+          and(
+            claimed,
+            eq(spaceMemberships.spaceId, spaceId),
+            eq(spaceMemberships.accountId, accountId),
+            eq(spaceMemberships.joinedAt, now),
+            eq(spaceMemberships.via, via),
+          ),
+        ),
+    );
+
+    const diagnose = db
+      .select({
+        members: currentMembers,
+        allowed: sql<number>`${accountNotDeleting}`,
+        live: sql<number>`${spaceLive}`,
+      })
+      .from(sql`(select 1)`);
+
+    const [claimedRows, insertedRows, , , diagnosticRows] = await db.batch([
+      claimRequest,
+      insertMembership,
+      insertJoinedEvent,
+      approvalNotification,
+      diagnose,
+    ]);
+
+    if (claimedRows.length > 0) {
+      const space = await findSpace(db, accountId, spaceId);
+      if (space) return { ok: true, space, alreadyMember: insertedRows.length === 0 };
+    }
+
+    const [state] = diagnosticRows;
+    if (!state?.live) return { ok: false, reason: "not_found" };
+    if (!state.allowed) return { ok: false, reason: "account_deleting" };
+    if ((state.members ?? 0) >= MAX_MEMBERS_PER_SPACE) {
+      return { ok: false, reason: "member_limit_reached" };
+    }
+    return { ok: false, reason: "access_request_race" };
   }
 
   const insertMembership = db

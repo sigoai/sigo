@@ -23,10 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| platform=desktop, state=owner / typing / chips / member / sent | desktop | partial | 2 |
-| platform=desktop, state=requests / linkOn | desktop | not-started | 0 |
-| platform=web, state=owner / typing / chips / member / sent | web | partial | 2 |
-| platform=web, state=requests / linkOn | web | not-started | 0 |
+| platform=desktop, state=owner / typing / chips / requests / member / sent | desktop | partial | 2 |
+| platform=desktop, state=linkOn | desktop | not-started | 0 |
+| platform=web, state=owner / typing / chips / requests / member / sent | web | partial | 2 |
+| platform=web, state=linkOn | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskSpaceShare` into `docs/design/export/DeskSpaceShare/`, 2×, not committed):
 
@@ -38,12 +38,12 @@ State screenshots (run `pnpm design:render DeskSpaceShare` into `docs/design/exp
 | platform=desktop, state=typing | light | `DeskSpaceShare/platform-desktop__state-typing.light.png` |
 | platform=desktop, state=chips | dark | `DeskSpaceShare/platform-desktop__state-chips.dark.png` |
 | platform=desktop, state=chips | light | `DeskSpaceShare/platform-desktop__state-chips.light.png` |
+| platform=desktop, state=requests | dark | `DeskSpaceShare/platform-desktop__state-requests.dark.png` |
+| platform=desktop, state=requests | light | `DeskSpaceShare/platform-desktop__state-requests.light.png` |
 | platform=desktop, state=member | dark | `DeskSpaceShare/platform-desktop__state-member.dark.png` |
 | platform=desktop, state=member | light | `DeskSpaceShare/platform-desktop__state-member.light.png` |
 | platform=desktop, state=sent | dark | `DeskSpaceShare/platform-desktop__state-sent.dark.png` |
 | platform=desktop, state=sent | light | `DeskSpaceShare/platform-desktop__state-sent.light.png` |
-| platform=desktop, state=requests | dark | `DeskSpaceShare/platform-desktop__state-requests.dark.png` |
-| platform=desktop, state=requests | light | `DeskSpaceShare/platform-desktop__state-requests.light.png` |
 | platform=desktop, state=linkOn | dark | `DeskSpaceShare/platform-desktop__state-linkOn.dark.png` |
 | platform=desktop, state=linkOn | light | `DeskSpaceShare/platform-desktop__state-linkOn.light.png` |
 | platform=web, state=owner | dark | `DeskSpaceShare/platform-web__state-owner.dark.png` |
@@ -52,12 +52,12 @@ State screenshots (run `pnpm design:render DeskSpaceShare` into `docs/design/exp
 | platform=web, state=typing | light | `DeskSpaceShare/platform-web__state-typing.light.png` |
 | platform=web, state=chips | dark | `DeskSpaceShare/platform-web__state-chips.dark.png` |
 | platform=web, state=chips | light | `DeskSpaceShare/platform-web__state-chips.light.png` |
+| platform=web, state=requests | dark | `DeskSpaceShare/platform-web__state-requests.dark.png` |
+| platform=web, state=requests | light | `DeskSpaceShare/platform-web__state-requests.light.png` |
 | platform=web, state=member | dark | `DeskSpaceShare/platform-web__state-member.dark.png` |
 | platform=web, state=member | light | `DeskSpaceShare/platform-web__state-member.light.png` |
 | platform=web, state=sent | dark | `DeskSpaceShare/platform-web__state-sent.dark.png` |
 | platform=web, state=sent | light | `DeskSpaceShare/platform-web__state-sent.light.png` |
-| platform=web, state=requests | dark | `DeskSpaceShare/platform-web__state-requests.dark.png` |
-| platform=web, state=requests | light | `DeskSpaceShare/platform-web__state-requests.light.png` |
 | platform=web, state=linkOn | dark | `DeskSpaceShare/platform-web__state-linkOn.dark.png` |
 | platform=web, state=linkOn | light | `DeskSpaceShare/platform-web__state-linkOn.light.png` |
 

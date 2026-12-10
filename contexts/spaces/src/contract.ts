@@ -31,6 +31,10 @@ export const MAX_MEMBERS_PER_SPACE = 200;
 export const MAX_INVITATIONS_PER_ACCOUNT_PER_DAY = 50;
 /** Rolling window for the per-Account daily invitation cap in milliseconds. */
 export const INVITATION_DAY_WINDOW_MS: number = 24 * 60 * 60 * 1000;
+/** Cooldown between Access requests from the same Account to the same Space (ADR-0052: 24 hours). */
+export const ACCESS_REQUEST_COOLDOWN_MS: number = 24 * 60 * 60 * 1000;
+/** Maximum length of the optional note attached to an Access request. */
+export const ACCESS_REQUEST_MESSAGE_MAX_LENGTH = 500;
 
 export const SPACE_COLORS = ["tile-1", "tile-2", "tile-3", "tile-4"] as const;
 
@@ -447,6 +451,180 @@ export const declineInvitationOutputSchema: z.ZodObject<{
 });
 export type DeclineInvitationOutput = z.infer<typeof declineInvitationOutputSchema>;
 
+/**
+ * Resource reference used to request access to a Space without knowing or disclosing the Space or item name
+ * (ADR-0052, SIGO-589). Supports direct Space/Task/Page/Design links as well as expired or revoked invitation tokens.
+ */
+export const accessRequestTargetSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{ kind: z.ZodLiteral<"space">; spaceId: z.ZodString }>,
+    z.ZodObject<{
+      kind: z.ZodLiteral<"task">;
+      spaceId: z.ZodString;
+      resourceId: z.ZodOptional<z.ZodString>;
+    }>,
+    z.ZodObject<{
+      kind: z.ZodLiteral<"page">;
+      spaceId: z.ZodString;
+      resourceId: z.ZodOptional<z.ZodString>;
+    }>,
+    z.ZodObject<{
+      kind: z.ZodLiteral<"design">;
+      spaceId: z.ZodString;
+      resourceId: z.ZodOptional<z.ZodString>;
+    }>,
+    z.ZodObject<{ kind: z.ZodLiteral<"invitation">; token: z.ZodString }>,
+  ]
+> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("space"), spaceId: spaceIdSchema }),
+  z.object({
+    kind: z.literal("task"),
+    spaceId: spaceIdSchema,
+    resourceId: spaceIdSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal("page"),
+    spaceId: spaceIdSchema,
+    resourceId: spaceIdSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal("design"),
+    spaceId: spaceIdSchema,
+    resourceId: spaceIdSchema.optional(),
+  }),
+  z.object({ kind: z.literal("invitation"), token: invitationTokenSchema }),
+]);
+export type AccessRequestTarget = z.infer<typeof accessRequestTargetSchema>;
+
+export const createAccessRequestInputSchema: z.ZodObject<{
+  target: typeof accessRequestTargetSchema;
+  message: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  target: accessRequestTargetSchema,
+  message: z.string().trim().max(ACCESS_REQUEST_MESSAGE_MAX_LENGTH).optional(),
+});
+export type CreateAccessRequestInput = z.infer<typeof createAccessRequestInputSchema>;
+
+/** Intentionally omits Space name, key, color, and item name so leaked links reveal nothing (ADR-0052). */
+export const createAccessRequestOutputSchema: z.ZodObject<{
+  id: z.ZodString;
+  status: z.ZodLiteral<"pending">;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  status: z.literal("pending"),
+  createdAt: z.number().int(),
+});
+export type CreateAccessRequestOutput = z.infer<typeof createAccessRequestOutputSchema>;
+
+export const accessRequestStatusInputSchema: z.ZodObject<{
+  target: typeof accessRequestTargetSchema;
+}> = z.object({
+  target: accessRequestTargetSchema,
+});
+export type AccessRequestStatusInput = z.infer<typeof accessRequestStatusInputSchema>;
+
+/** Non-disclosing status of the caller's own Access request for a linked resource. */
+export const accessRequestStatusOutputSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{ status: z.ZodLiteral<"none"> }>,
+    z.ZodObject<{
+      status: z.ZodLiteral<"pending">;
+      id: z.ZodString;
+      createdAt: z.ZodNumber;
+    }>,
+    z.ZodObject<{
+      status: z.ZodLiteral<"alreadyMember">;
+      spaceId: z.ZodString;
+    }>,
+  ]
+> = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("none") }),
+  z.object({ status: z.literal("pending"), id: spaceIdSchema, createdAt: z.number().int() }),
+  z.object({ status: z.literal("alreadyMember"), spaceId: spaceIdSchema }),
+]);
+export type AccessRequestStatusOutput = z.infer<typeof accessRequestStatusOutputSchema>;
+
+export const withdrawAccessRequestInputSchema: z.ZodObject<{ requestId: z.ZodString }> = z.object({
+  requestId: spaceIdSchema,
+});
+export type WithdrawAccessRequestInput = z.infer<typeof withdrawAccessRequestInputSchema>;
+
+export const withdrawAccessRequestOutputSchema: z.ZodObject<{ withdrawn: z.ZodLiteral<true> }> =
+  z.object({
+    withdrawn: z.literal(true),
+  });
+export type WithdrawAccessRequestOutput = z.infer<typeof withdrawAccessRequestOutputSchema>;
+
+export const listAccessRequestsInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+
+/** One pending Access request shown in the Share popover and Space settings > Members > Pending. */
+export const spaceAccessRequestSchema: z.ZodObject<{
+  id: z.ZodString;
+  spaceId: z.ZodString;
+  accountId: z.ZodString;
+  requesterName: z.ZodString;
+  requesterEmail: z.ZodString;
+  message: z.ZodNullable<z.ZodString>;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  spaceId: spaceIdSchema,
+  accountId: accountIdSchema,
+  requesterName: z.string(),
+  requesterEmail: z.string(),
+  message: z.string().nullable(),
+  createdAt: z.number().int(),
+});
+export type SpaceAccessRequest = z.infer<typeof spaceAccessRequestSchema>;
+
+export const spaceAccessRequestListSchema: z.ZodArray<typeof spaceAccessRequestSchema> =
+  z.array(spaceAccessRequestSchema);
+
+export const approveAccessRequestInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  requestId: z.ZodString;
+  role: z.ZodOptional<typeof spaceInviteRoleSchema>;
+}> = z.object({
+  id: spaceIdSchema,
+  requestId: spaceIdSchema,
+  role: spaceInviteRoleSchema.optional(),
+});
+export type ApproveAccessRequestInput = z.infer<typeof approveAccessRequestInputSchema>;
+
+export const approveAccessRequestOutputSchema: z.ZodObject<{
+  id: z.ZodString;
+  status: z.ZodLiteral<"approved">;
+  role: typeof spaceInviteRoleSchema;
+  alreadyDecided: z.ZodBoolean;
+}> = z.object({
+  id: spaceIdSchema,
+  status: z.literal("approved"),
+  role: spaceInviteRoleSchema,
+  alreadyDecided: z.boolean(),
+});
+export type ApproveAccessRequestOutput = z.infer<typeof approveAccessRequestOutputSchema>;
+
+export const declineAccessRequestInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  requestId: z.ZodString;
+}> = z.object({
+  id: spaceIdSchema,
+  requestId: spaceIdSchema,
+});
+export type DeclineAccessRequestInput = z.infer<typeof declineAccessRequestInputSchema>;
+
+export const declineAccessRequestOutputSchema: z.ZodObject<{
+  id: z.ZodString;
+  status: z.ZodLiteral<"declined">;
+}> = z.object({
+  id: spaceIdSchema,
+  status: z.literal("declined"),
+});
+export type DeclineAccessRequestOutput = z.infer<typeof declineAccessRequestOutputSchema>;
+
 export const setSpaceMemberRoleInputSchema: z.ZodObject<{
   id: z.ZodString;
   accountId: z.ZodString;
@@ -590,12 +768,44 @@ export const spaceInboxInvitationItemSchema: z.ZodObject<{
 export type SpaceInboxInvitationItem = z.infer<typeof spaceInboxInvitationItemSchema>;
 
 /**
+ * Pending non-member Access request surfaced in Inbox `Needs you` for every member who can invite
+ * (Owner always; Member while `Members can invite` is on; never Guests). Derived live from `space_access_requests`.
+ */
+export const spaceInboxAccessRequestItemSchema: z.ZodObject<{
+  kind: z.ZodLiteral<"access_request">;
+  id: z.ZodString;
+  space: typeof spaceInboxSpaceSchema;
+  requester: z.ZodObject<{
+    accountId: z.ZodString;
+    name: z.ZodString;
+    email: z.ZodString;
+  }>;
+  message: z.ZodNullable<z.ZodString>;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  kind: z.literal("access_request"),
+  id: spaceIdSchema,
+  space: spaceInboxSpaceSchema,
+  requester: z.object({
+    accountId: accountIdSchema,
+    name: z.string(),
+    email: z.string(),
+  }),
+  message: z.string().nullable(),
+  createdAt: z.number().int(),
+});
+export type SpaceInboxAccessRequestItem = z.infer<typeof spaceInboxAccessRequestItemSchema>;
+
+/**
  * Actionable Space items in the account-level Inbox `Needs you` group (ADR-0052).
- * Extensible discriminated union: SIGO-589 adds `access_request` and SIGO-591 adds `ownership_transfer`.
+ * Extensible discriminated union: SIGO-591 adds `ownership_transfer`.
  */
 export const spaceInboxItemSchema: z.ZodDiscriminatedUnion<
-  [typeof spaceInboxInvitationItemSchema]
-> = z.discriminatedUnion("kind", [spaceInboxInvitationItemSchema]);
+  [typeof spaceInboxInvitationItemSchema, typeof spaceInboxAccessRequestItemSchema]
+> = z.discriminatedUnion("kind", [
+  spaceInboxInvitationItemSchema,
+  spaceInboxAccessRequestItemSchema,
+]);
 export type SpaceInboxItem = z.infer<typeof spaceInboxItemSchema>;
 
 export const invitationAcceptedNotificationSchema: z.ZodObject<{
@@ -626,15 +836,56 @@ export const removedFromSpaceNotificationSchema: z.ZodObject<{
 });
 export type RemovedFromSpaceNotification = z.infer<typeof removedFromSpaceNotificationSchema>;
 
+export const accessRequestApprovedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"access_request_approved">;
+  space: typeof spaceInboxSpaceSchema;
+  actorName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  kind: z.literal("access_request_approved"),
+  space: spaceInboxSpaceSchema,
+  actorName: z.string(),
+  createdAt: z.number().int(),
+});
+export type AccessRequestApprovedNotification = z.infer<
+  typeof accessRequestApprovedNotificationSchema
+>;
+
+export const accessRequestDeclinedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"access_request_declined">;
+  space: typeof spaceInboxSpaceSchema;
+  actorName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  kind: z.literal("access_request_declined"),
+  space: spaceInboxSpaceSchema,
+  actorName: z.string(),
+  createdAt: z.number().int(),
+});
+export type AccessRequestDeclinedNotification = z.infer<
+  typeof accessRequestDeclinedNotificationSchema
+>;
+
 /**
  * Unread account-level informational notifications shown in Inbox `Done` and cleared when read (ADR-0052, SIGO-586).
- * Extensible discriminated union for future notification kinds (e.g., declined access requests or transfers).
+ * Extensible discriminated union for future notification kinds (e.g., declined transfers).
  */
 export const accountNotificationSchema: z.ZodDiscriminatedUnion<
-  [typeof invitationAcceptedNotificationSchema, typeof removedFromSpaceNotificationSchema]
+  [
+    typeof invitationAcceptedNotificationSchema,
+    typeof removedFromSpaceNotificationSchema,
+    typeof accessRequestApprovedNotificationSchema,
+    typeof accessRequestDeclinedNotificationSchema,
+  ]
 > = z.discriminatedUnion("kind", [
   invitationAcceptedNotificationSchema,
   removedFromSpaceNotificationSchema,
+  accessRequestApprovedNotificationSchema,
+  accessRequestDeclinedNotificationSchema,
 ]);
 export type AccountNotification = z.infer<typeof accountNotificationSchema>;
 
@@ -686,6 +937,10 @@ export const SPACE_ERROR_CODES = {
   ownerCannotLeave: "OWNER_CANNOT_LEAVE",
   ownerRoleImmutable: "OWNER_ROLE_IMMUTABLE",
   invalidReassignTarget: "INVALID_REASSIGN_TARGET",
+  alreadyMember: "ALREADY_MEMBER",
+  accessRequestRateLimited: "ACCESS_REQUEST_RATE_LIMITED",
+  accessRequestAlreadyPending: "ACCESS_REQUEST_ALREADY_PENDING",
+  accessRequestAlreadyDecided: "ACCESS_REQUEST_ALREADY_DECIDED",
 } as const;
 
 export type SpaceErrorMap = {
@@ -706,6 +961,10 @@ export type SpaceErrorMap = {
   OWNER_CANNOT_LEAVE: ErrorMapItem<Schema<unknown, unknown>>;
   OWNER_ROLE_IMMUTABLE: ErrorMapItem<Schema<unknown, unknown>>;
   INVALID_REASSIGN_TARGET: ErrorMapItem<Schema<unknown, unknown>>;
+  ALREADY_MEMBER: ErrorMapItem<Schema<unknown, unknown>>;
+  ACCESS_REQUEST_RATE_LIMITED: ErrorMapItem<Schema<unknown, unknown>>;
+  ACCESS_REQUEST_ALREADY_PENDING: ErrorMapItem<Schema<unknown, unknown>>;
+  ACCESS_REQUEST_ALREADY_DECIDED: ErrorMapItem<Schema<unknown, unknown>>;
 };
 
 const spaceErrors: SpaceErrorMap = {
@@ -748,6 +1007,22 @@ const spaceErrors: SpaceErrorMap = {
   INVALID_REASSIGN_TARGET: {
     status: 400,
     message: "Open Tasks can only be reassigned to an active member who can edit",
+  },
+  ALREADY_MEMBER: {
+    status: 409,
+    message: "You are already a member of this Space",
+  },
+  ACCESS_REQUEST_RATE_LIMITED: {
+    status: 429,
+    message: "You can only request access to this Space once every 24 hours",
+  },
+  ACCESS_REQUEST_ALREADY_PENDING: {
+    status: 409,
+    message: "You already have a pending access request for this Space",
+  },
+  ACCESS_REQUEST_ALREADY_DECIDED: {
+    status: 409,
+    message: "This access request has already been handled",
   },
 };
 
@@ -862,6 +1137,44 @@ export type SpacesContract = {
       Meta
     >;
   };
+  accessRequests: {
+    create: ContractProcedure<
+      typeof createAccessRequestInputSchema,
+      typeof createAccessRequestOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    status: ContractProcedure<
+      typeof accessRequestStatusInputSchema,
+      typeof accessRequestStatusOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    withdraw: ContractProcedure<
+      typeof withdrawAccessRequestInputSchema,
+      typeof withdrawAccessRequestOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    list: ContractProcedure<
+      typeof listAccessRequestsInputSchema,
+      typeof spaceAccessRequestListSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    approve: ContractProcedure<
+      typeof approveAccessRequestInputSchema,
+      typeof approveAccessRequestOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    decline: ContractProcedure<
+      typeof declineAccessRequestInputSchema,
+      typeof declineAccessRequestOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+  };
   inbox: {
     list: ContractProcedure<
       Schema<unknown, unknown>,
@@ -967,6 +1280,33 @@ export const spacesContract: SpacesContract = {
       .route({ method: "POST", path: "/spaces/invitations/decline" })
       .input(respondInvitationInputSchema)
       .output(declineInvitationOutputSchema),
+  },
+  accessRequests: {
+    // Static `/spaces/access-requests` routes win over `/spaces/{id}` in the oRPC OpenAPI router.
+    create: base
+      .route({ method: "POST", path: "/spaces/access-requests", successStatus: 201 })
+      .input(createAccessRequestInputSchema)
+      .output(createAccessRequestOutputSchema),
+    status: base
+      .route({ method: "POST", path: "/spaces/access-requests/status" })
+      .input(accessRequestStatusInputSchema)
+      .output(accessRequestStatusOutputSchema),
+    withdraw: base
+      .route({ method: "POST", path: "/spaces/access-requests/{requestId}/withdraw" })
+      .input(withdrawAccessRequestInputSchema)
+      .output(withdrawAccessRequestOutputSchema),
+    list: base
+      .route({ method: "GET", path: "/spaces/{id}/access-requests" })
+      .input(listAccessRequestsInputSchema)
+      .output(spaceAccessRequestListSchema),
+    approve: base
+      .route({ method: "POST", path: "/spaces/{id}/access-requests/{requestId}/approve" })
+      .input(approveAccessRequestInputSchema)
+      .output(approveAccessRequestOutputSchema),
+    decline: base
+      .route({ method: "POST", path: "/spaces/{id}/access-requests/{requestId}/decline" })
+      .input(declineAccessRequestInputSchema)
+      .output(declineAccessRequestOutputSchema),
   },
   inbox: {
     // Static `/spaces/inbox` wins over `/spaces/{id}` in the oRPC OpenAPI router.

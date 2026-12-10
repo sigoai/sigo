@@ -24,6 +24,15 @@ const INVITATION: SpaceInboxItem = {
   expiresAt: NOW + 7 * 24 * HOUR,
 };
 
+const ACCESS_REQUEST: SpaceInboxItem = {
+  kind: "access_request",
+  id: "req-1",
+  space: { id: "s2", name: "Design Crit", color: "tile-3" },
+  requester: { accountId: "a-ken", name: "Ken", email: "ken@example.com" },
+  message: "Joining the review",
+  createdAt: NOW - 9 * MINUTE,
+};
+
 const JOINED_NOTIFICATION: AccountNotification = {
   id: "notif-1",
   kind: "invitation_accepted",
@@ -37,6 +46,22 @@ const REMOVED_NOTIFICATION: AccountNotification = {
   kind: "removed_from_space",
   space: { id: "s1", name: "Payments", color: "tile-1" },
   createdAt: NOW - 2 * HOUR,
+};
+
+const APPROVED_NOTIFICATION: AccountNotification = {
+  id: "notif-3",
+  kind: "access_request_approved",
+  space: { id: "s1", name: "Payments", color: "tile-1" },
+  actorName: "Leen",
+  createdAt: NOW - 5 * MINUTE,
+};
+
+const DECLINED_NOTIFICATION: AccountNotification = {
+  id: "notif-4",
+  kind: "access_request_declined",
+  space: { id: "s1", name: "Payments", color: "tile-1" },
+  actorName: "Ken",
+  createdAt: NOW - 40 * MINUTE,
 };
 
 describe("SpaceInboxItemRow", () => {
@@ -109,10 +134,40 @@ describe("SpaceInboxItemRow", () => {
     expect(screen.getByRole("button", { name: "Join" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Decline" })).toBeDisabled();
   });
+
+  it("renders a Needs you access request with role selector, Approve, and Decline actions", () => {
+    const onApproveRequest = vi.fn();
+    const onDeclineRequest = vi.fn();
+
+    render(
+      <SpaceInboxItemRow
+        item={ACCESS_REQUEST}
+        now={NOW}
+        pending={false}
+        requestRole="guest"
+        onJoin={vi.fn()}
+        onDecline={vi.fn()}
+        onUpgrade={vi.fn()}
+        onApproveRequest={onApproveRequest}
+        onDeclineRequest={onDeclineRequest}
+      />,
+    );
+
+    expect(spaceInboxItemTitle(ACCESS_REQUEST)).toBe("Ken asked to join Design Crit");
+    expect(screen.getByRole("article", { name: "Ken asked to join Design Crit" })).toBeVisible();
+    expect(screen.getByText("“Joining the review”")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Role: Guest" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onApproveRequest).toHaveBeenCalledWith(ACCESS_REQUEST, "guest");
+
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(onDeclineRequest).toHaveBeenCalledWith(ACCESS_REQUEST);
+  });
 });
 
 describe("SpaceNotificationRow", () => {
-  it("renders invitation_accepted and removed_from_space notifications as single lines that clear on click", () => {
+  it("renders Done notifications for join, removal, approved request, and declined request", () => {
     const onRead = vi.fn();
 
     const { rerender } = render(
@@ -130,5 +185,19 @@ describe("SpaceNotificationRow", () => {
     expect(screen.getByText("2h")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /You were removed from Payments/ }));
     expect(onRead).toHaveBeenCalledWith(REMOVED_NOTIFICATION);
+
+    rerender(
+      <SpaceNotificationRow notification={APPROVED_NOTIFICATION} now={NOW} onRead={onRead} />,
+    );
+    expect(spaceNotificationTitle(APPROVED_NOTIFICATION)).toBe("Leen approved your request");
+    fireEvent.click(screen.getByRole("button", { name: /Leen approved your request/ }));
+    expect(onRead).toHaveBeenCalledWith(APPROVED_NOTIFICATION);
+
+    rerender(
+      <SpaceNotificationRow notification={DECLINED_NOTIFICATION} now={NOW} onRead={onRead} />,
+    );
+    expect(spaceNotificationTitle(DECLINED_NOTIFICATION)).toBe("Ken declined your request");
+    fireEvent.click(screen.getByRole("button", { name: /Ken declined your request/ }));
+    expect(onRead).toHaveBeenCalledWith(DECLINED_NOTIFICATION);
   });
 });

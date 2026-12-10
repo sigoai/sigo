@@ -4,12 +4,16 @@ import {
   type AccountNotification,
   type Space,
   type SpaceColor,
+  type SpaceInboxAccessRequestItem,
   type SpaceInboxItem,
+  type SpaceInviteRole,
 } from "@sigo/spaces/contract";
 import {
   spaceErrorCode,
   spacesQueryKeys,
   useAcceptInvitation,
+  useApproveAccessRequest,
+  useDeclineAccessRequest,
   useDeclineInvitation,
   useMarkNotificationRead,
   useSpaceInbox,
@@ -17,16 +21,29 @@ import {
 } from "@sigo/spaces/headless";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { SpaceTile, StatusDot, toast, UnreadTitle, type SpaceTileTone } from "../../ui/index.ts";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+  SpaceTile,
+  StatusDot,
+  toast,
+  UnreadTitle,
+  type SpaceTileTone,
+} from "../../ui/index.ts";
 import { settingsLink } from "../settings/settings-links.ts";
+import { ROLE_LABEL } from "../spaces/space-members.ts";
 import { useSpacesApi } from "../spaces/spaces-api.ts";
 import { spacesLink } from "../spaces/spaces-links.ts";
 
-// Account-level Space Inbox items (`DeskInboxSpaceItems`, decision 0105, ADR-0052, SIGO-586).
-// Actionable items render in Inbox `Needs you` (invitations now; SIGO-589 adds access requests and SIGO-591 adds
-// ownership transfers). Informational notifications render as single lines in Inbox `Done` and clear when read.
+// Account-level Space Inbox items (`DeskInboxSpaceItems`, decision 0105, ADR-0052, SIGO-586 / SIGO-589).
+// Actionable items render in Inbox `Needs you` (invitations and Access requests now; SIGO-591 adds ownership
+// transfers). Informational notifications render as single lines in Inbox `Done` and clear when read.
 
 export const EMPTY_SPACE_INBOX_ITEMS: readonly SpaceInboxItem[] = [];
 export const EMPTY_ACCOUNT_NOTIFICATIONS: readonly AccountNotification[] = [];
@@ -54,6 +71,8 @@ export function spaceInboxItemTitle(item: SpaceInboxItem): string {
   switch (item.kind) {
     case "invitation":
       return `${item.inviterName} invited you to ${item.space.name}`;
+    case "access_request":
+      return `${item.requester.name} asked to join ${item.space.name}`;
   }
 }
 
@@ -63,7 +82,42 @@ export function spaceNotificationTitle(notification: AccountNotification): strin
       return `${notification.actorName} joined ${notification.space.name}`;
     case "removed_from_space":
       return `You were removed from ${notification.space.name}`;
+    case "access_request_approved":
+      return `${notification.actorName} approved your request`;
+    case "access_request_declined":
+      return `${notification.actorName} declined your request`;
   }
+}
+
+function accessRequestActionError(
+  error: unknown,
+  action: "approve" | "decline",
+  requesterName: string,
+): string {
+  switch (spaceErrorCode(error)) {
+    case SPACE_ERROR_CODES.accessRequestAlreadyDecided:
+    case SPACE_ERROR_CODES.notFound:
+      return "This request was already handled.";
+    case SPACE_ERROR_CODES.ownerOnly:
+    case SPACE_ERROR_CODES.guestReadOnly:
+      return "You no longer have permission to handle requests for this Space.";
+    case SPACE_ERROR_CODES.joinLimitReached:
+      return `${requesterName} needs to upgrade to join as a Member.`;
+    default:
+      return action === "approve"
+        ? `Could not approve ${requesterName}’s request.`
+        : `Could not decline ${requesterName}’s request.`;
+  }
+}
+
+function isStaleAccessRequestError(error: unknown): boolean {
+  const code = spaceErrorCode(error);
+  return (
+    code === SPACE_ERROR_CODES.accessRequestAlreadyDecided ||
+    code === SPACE_ERROR_CODES.notFound ||
+    code === SPACE_ERROR_CODES.ownerOnly ||
+    code === SPACE_ERROR_CODES.guestReadOnly
+  );
 }
 
 function invitationActionError(error: unknown, action: "join" | "decline"): string {
@@ -133,9 +187,13 @@ export interface SpaceInboxItemRowProps {
   readonly item: SpaceInboxItem;
   readonly now: number;
   readonly pending: boolean;
+  readonly requestRole?: SpaceInviteRole;
   readonly onJoin: (invitationId: string) => void;
   readonly onDecline: (invitationId: string) => void;
   readonly onUpgrade: () => void;
+  readonly onChangeRequestRole?: (requestId: string, role: SpaceInviteRole) => void;
+  readonly onApproveRequest?: (item: SpaceInboxAccessRequestItem, role: SpaceInviteRole) => void;
+  readonly onDeclineRequest?: (item: SpaceInboxAccessRequestItem) => void;
 }
 
 /** Pure presentational row for an actionable Space item in Inbox `Needs you` (`DeskInboxSpaceItems`). */
@@ -143,9 +201,13 @@ export function SpaceInboxItemRow({
   item,
   now,
   pending,
+  requestRole = "member",
   onJoin,
   onDecline,
   onUpgrade,
+  onChangeRequestRole,
+  onApproveRequest,
+  onDeclineRequest,
 }: SpaceInboxItemRowProps) {
   const title = spaceInboxItemTitle(item);
   const time = elapsed(item.createdAt, now);
@@ -212,6 +274,89 @@ export function SpaceInboxItemRow({
           </div>
         </article>
       );
+    case "access_request": {
+      const roleLabel = ROLE_LABEL[requestRole];
+      return (
+        <article
+          aria-label={title}
+          data-slot="inbox-space-item"
+          data-kind={item.kind}
+          data-space-id={item.space.id}
+          data-access-request-id={item.id}
+          className="flex flex-col rounded-row"
+        >
+          <div className="flex min-h-7.5 items-start gap-2 rounded-row px-2 py-1.5 text-body text-fg">
+            <SpaceTile
+              name={item.space.name}
+              tone={spaceColorTone(item.space.color)}
+              size="xs"
+              className="mt-px"
+            />
+            <span
+              data-slot="inbox-title"
+              className="min-w-0 flex-1 font-semibold break-words text-fg"
+            >
+              {title}
+            </span>
+            <span className="sr-only">Unread</span>
+            <span className="flex-none text-caption leading-4.5 text-fg-subtle">{time}</span>
+          </div>
+          {item.message && (
+            <p className="m-0 pr-2 pb-1.5 pl-8 text-label break-words text-fg-muted">
+              “{item.message}”
+            </p>
+          )}
+          <div
+            role="group"
+            aria-label={`Actions for ${title}`}
+            className="flex items-center gap-1 pr-1 pb-2 pl-8"
+          >
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  disabled={pending}
+                  aria-label={`Role: ${roleLabel}`}
+                  className="ring-hairline inline-flex h-6 cursor-pointer items-center gap-1 rounded-capsule border-0 bg-transparent pr-1.25 pl-2 text-label font-medium text-fg ring-line outline-none ring-inset hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
+                >
+                  <span>{roleLabel}</span>
+                  <ChevronDown aria-hidden="true" className="size-2.5 flex-none" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" aria-label={`Role for ${item.requester.name}`}>
+                <DropdownMenuRadioGroup
+                  value={requestRole}
+                  onValueChange={(next) => {
+                    if (next === "member" || next === "guest") {
+                      onChangeRequestRole?.(item.id, next);
+                    }
+                  }}
+                >
+                  <DropdownMenuRadioItem value="member">Member</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="guest">Guest</DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => onApproveRequest?.(item, requestRole)}
+              className="inline-flex h-6 cursor-pointer items-center rounded-capsule border-0 bg-accent px-2.25 text-label font-semibold text-fg-on-accent transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
+            >
+              Approve
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => onDeclineRequest?.(item)}
+              className="inline-flex h-6 cursor-pointer items-center rounded-capsule border-0 bg-fill-regular px-2.25 text-label font-medium text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
+            >
+              Decline
+            </button>
+          </div>
+        </article>
+      );
+    }
   }
 }
 
@@ -290,6 +435,49 @@ async function runInvitationDecline(options: {
   }
 }
 
+async function runAccessRequestApprove(options: {
+  readonly item: SpaceInboxAccessRequestItem;
+  readonly role: SpaceInviteRole;
+  readonly approve: (input: {
+    id: string;
+    requestId: string;
+    role: SpaceInviteRole;
+  }) => Promise<unknown>;
+  readonly onStale: () => void;
+  readonly onDone: () => void;
+}): Promise<void> {
+  try {
+    await options.approve({
+      id: options.item.space.id,
+      requestId: options.item.id,
+      role: options.role,
+    });
+    toast.success(`Added ${options.item.requester.name} to ${options.item.space.name}`);
+  } catch (error) {
+    toast.error(accessRequestActionError(error, "approve", options.item.requester.name));
+    if (isStaleAccessRequestError(error)) options.onStale();
+  } finally {
+    options.onDone();
+  }
+}
+
+async function runAccessRequestDecline(options: {
+  readonly item: SpaceInboxAccessRequestItem;
+  readonly decline: (input: { id: string; requestId: string }) => Promise<unknown>;
+  readonly onStale: () => void;
+  readonly onDone: () => void;
+}): Promise<void> {
+  try {
+    await options.decline({ id: options.item.space.id, requestId: options.item.id });
+    toast(`Declined ${options.item.requester.name}’s request`);
+  } catch (error) {
+    toast.error(accessRequestActionError(error, "decline", options.item.requester.name));
+    if (isStaleAccessRequestError(error)) options.onStale();
+  } finally {
+    options.onDone();
+  }
+}
+
 /** Actionable Space items in Inbox `Needs you`, wired to the Space API mutations. */
 export function SpaceInboxNeedsYouRows({
   api,
@@ -304,7 +492,10 @@ export function SpaceInboxNeedsYouRows({
   const queryClient = useQueryClient();
   const acceptInvitation = useAcceptInvitation(api);
   const declineInvitation = useDeclineInvitation(api);
+  const approveAccessRequest = useApproveAccessRequest(api);
+  const declineAccessRequest = useDeclineAccessRequest(api);
   const [pendingId, setPendingId] = useState<string | undefined>(undefined);
+  const [requestRoles, setRequestRoles] = useState<Record<string, SpaceInviteRole>>({});
 
   function refreshInbox() {
     void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) });
@@ -339,6 +530,33 @@ export function SpaceInboxNeedsYouRows({
     });
   }
 
+  function handleApproveRequest(item: SpaceInboxAccessRequestItem, role: SpaceInviteRole) {
+    if (pendingId !== undefined) return;
+    setPendingId(item.id);
+    void runAccessRequestApprove({
+      item,
+      role,
+      approve: (input) => approveAccessRequest.mutateAsync(input),
+      onStale: refreshInbox,
+      onDone: () => {
+        setPendingId((current) => (current === item.id ? undefined : current));
+      },
+    });
+  }
+
+  function handleDeclineRequest(item: SpaceInboxAccessRequestItem) {
+    if (pendingId !== undefined) return;
+    setPendingId(item.id);
+    void runAccessRequestDecline({
+      item,
+      decline: (input) => declineAccessRequest.mutateAsync(input),
+      onStale: refreshInbox,
+      onDone: () => {
+        setPendingId((current) => (current === item.id ? undefined : current));
+      },
+    });
+  }
+
   function handleUpgrade() {
     void navigate(settingsLink("plan"));
   }
@@ -351,9 +569,15 @@ export function SpaceInboxNeedsYouRows({
           item={item}
           now={now}
           pending={pendingId === item.id}
+          requestRole={requestRoles[item.id] ?? "member"}
           onJoin={handleJoin}
           onDecline={handleDecline}
           onUpgrade={handleUpgrade}
+          onChangeRequestRole={(requestId, role) =>
+            setRequestRoles((current) => ({ ...current, [requestId]: role }))
+          }
+          onApproveRequest={handleApproveRequest}
+          onDeclineRequest={handleDeclineRequest}
         />
       ))}
     </>
@@ -371,6 +595,7 @@ export function SpaceInboxDoneRows({
   readonly now: number;
 }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const markRead = useMarkNotificationRead(api);
 
   function handleRead(notification: AccountNotification) {
@@ -382,7 +607,11 @@ export function SpaceInboxDoneRows({
         },
       },
     );
-    if (notification.kind === "invitation_accepted") {
+    if (
+      notification.kind === "invitation_accepted" ||
+      notification.kind === "access_request_approved"
+    ) {
+      void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) });
       void navigate(spacesLink(notification.space.id));
     }
   }
