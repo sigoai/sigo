@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 // Current page origin and full-page navigations that leave the SPA. In-app navigation always goes through the router;
 // this module only handles what the router cannot: reading this site's origin (for account callbacks and same-origin relay checks),
 // navigating to third-party sign-in or reloading into another service's home page, and consuming one-time query params before
@@ -31,14 +33,16 @@ export function reloadPage(): void {
   window.location.reload();
 }
 
+const historyStateSchema = z.record(z.string(), z.unknown());
+
 /**
  * Remove a single key from `window.history.state` via `history.replaceState` while preserving TanStack Router's internal keys,
  * so one-time credentials passed via in-app navigation state never persist in browser session history.
  */
 export function clearHistoryStateKey(key: string): void {
-  const current: unknown = window.history.state;
-  if (!current || typeof current !== "object" || !(key in current)) return;
-  const next = { ...(current as Record<string, unknown>) };
+  const parsed = historyStateSchema.safeParse(window.history.state);
+  if (!parsed.success || !(key in parsed.data)) return;
+  const next = { ...parsed.data };
   delete next[key];
   window.history.replaceState(
     next,

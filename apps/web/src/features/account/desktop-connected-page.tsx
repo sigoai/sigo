@@ -1,204 +1,22 @@
-import {
-  accountProviderSchema,
-  buildDesktopCallbackUrl,
-  DESKTOP_PROTOCOL,
-  desktopConnectedTokenSchema,
-  readDesktopConnectedHandoff,
-  type AccountSession,
-} from "@sigo/accounts/contract";
-import { resetServiceAccountQueries } from "@sigo/accounts/headless";
-import type { QueryClient } from "@tanstack/react-query";
-import {
-  getRouteApi,
-  Link,
-  redirect,
-  useNavigate,
-  type ParsedLocation,
-} from "@tanstack/react-router";
+import { DESKTOP_RETRY_URL } from "@sigo/accounts/contract";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { z } from "zod";
 
 import { Button, buttonVariants, cn } from "../../ui/index.ts";
-import { redeemHandoff } from "./account-api.ts";
 import { AccountAvatar, Brand } from "./account-chrome.tsx";
-import { accountSessionQuery } from "./account-session.ts";
 import { MissingService } from "./account-states.tsx";
-import { clearHistoryStateKey, openDesktopDeepLink, takeHashFragment } from "./page-location.ts";
+import { shouldAutoOpenDesktopLink } from "./desktop-connected-handoff.ts";
+import { openDesktopDeepLink } from "./page-location.ts";
 import { isOfficial, selectedService } from "./service-choice.ts";
 
-// Connected to Sigo landing page (WebDesktopConnected board, route `/desktop/connected`, decision 0101).
-// Entry paths:
-// 1. OAuth redirect from Service (`/desktop/connected?service=...#token=...&handoff=...[&provider=...]`, or `#error=...`).
-// 2. In-app navigation from `/login` "Continue as" (`history.state.desktopConnected = { token, provider? }`, no Web one-time token).
-// 3. Reload after landing (no fragment/state): stays signed in on `success` if the Web Account session is active, otherwise redirects to `/login`.
+// Connected to Sigo landing page (WebDesktopConnected board, route `/desktop/connected`, decision 0104).
 
 const DOWNLOAD_SIGO_URL = "https://github.com/sigoai/sigo/releases/latest";
-const DESKTOP_OPEN_URL = `${DESKTOP_PROTOCOL}:/`;
-// oxlint-disable-next-line sigo/blue-in-progress-only -- WebDesktopConnected board uses amber status-active-dim token for the webFailed warning notice (decision 0101)
+// oxlint-disable-next-line sigo/blue-in-progress-only -- WebDesktopConnected board uses amber status-active-dim token for the webFailed warning notice (decision 0104)
 const WEB_FAILED_BG = "bg-status-active-dim";
 const WEB_FAILED_NOTICE_CLASS = `flex items-start gap-2.5 self-stretch rounded-card ${WEB_FAILED_BG} px-3.5 py-3 text-left`;
-// oxlint-disable-next-line sigo/blue-in-progress-only -- WebDesktopConnected board uses amber status-active token for the webFailed warning icon (decision 0101)
+// oxlint-disable-next-line sigo/blue-in-progress-only -- WebDesktopConnected board uses amber status-active token for the webFailed warning icon (decision 0104)
 const WEB_FAILED_ICON_CLASS = "mt-px flex-none text-status-active";
-
-const desktopConnectedNavigationStateSchema = z.object({
-  token: desktopConnectedTokenSchema,
-  provider: accountProviderSchema.optional(),
-});
-
-/** In-app navigation state passed to `/desktop/connected` by `/login` `Continue as` (no Web one-time token needed). */
-export type DesktopConnectedNavigationState = z.infer<typeof desktopConnectedNavigationStateSchema>;
-
-/** History state is external input; validate before trusting it. */
-export function readDesktopConnectedNavigationState(
-  value: unknown,
-): DesktopConnectedNavigationState | undefined {
-  const parsed = desktopConnectedNavigationStateSchema.safeParse(value);
-  return parsed.success ? parsed.data : undefined;
-}
-
-type SignedInAccount = NonNullable<AccountSession>["user"];
-
-export type DesktopConnectedOutcome =
-  | {
-      readonly kind: "success";
-      readonly account: SignedInAccount;
-      readonly deepLink: string;
-      readonly autoOpen: boolean;
-    }
-  | {
-      readonly kind: "webFailed";
-      readonly deepLink: string;
-      readonly autoOpen: boolean;
-    }
-  | {
-      readonly kind: "oauthFailed";
-      readonly error: string;
-      readonly deepLink: string;
-      readonly autoOpen: boolean;
-    }
-  | { readonly kind: "missingService" };
-
-/** Cache per router history entry so loader re-runs in the same page load do not lose the stripped fragment/state. */
-const entryOutcomes = new Map<string, Promise<DesktopConnectedOutcome>>();
-
-/** Track deep links already auto-triggered in this page load so StrictMode remounts fire at most once. */
-const autoTriggeredLinks = new Set<string>();
-
-function historyEntryKey(location: ParsedLocation): string {
-  const key = location.state.__TSR_key ?? location.state.key;
-  return typeof key === "string" && key.length > 0 ? key : "initial";
-}
-
-async function readSessionSafely(queryClient: QueryClient, service: URL): Promise<AccountSession> {
-  try {
-    return await queryClient.ensureQueryData(accountSessionQuery(service));
-  } catch {
-    // Session fetch failures must not block opening Sigo Desktop with an already-issued Desktop authorization code.
-    return null;
-  }
-}
-
-async function resolveCodeOutcome({
-  queryClient,
-  service,
-  deepLink,
-  webHandoff,
-  webHandoffFailed,
-}: {
-  queryClient: QueryClient;
-  service: URL;
-  deepLink: string;
-  webHandoff?: string | undefined;
-  webHandoffFailed?: true | undefined;
-}): Promise<DesktopConnectedOutcome> {
-  if (webHandoffFailed) {
-    return { kind: "webFailed", deepLink, autoOpen: true };
-  }
-  if (webHandoff) {
-    let failed: boolean;
-    try {
-      failed = await redeemHandoff(service, { kind: "token", token: webHandoff });
-    } catch {
-      failed = true;
-    }
-    if (failed) {
-      return { kind: "webFailed", deepLink, autoOpen: true };
-    }
-    await resetServiceAccountQueries(queryClient, service.origin);
-  }
-  const session = await readSessionSafely(queryClient, service);
-  if (!session) {
-    return { kind: "webFailed", deepLink, autoOpen: true };
-  }
-  return { kind: "success", account: session.user, deepLink, autoOpen: true };
-}
-
-/**
- * Route loader helper for `/desktop/connected`: immediately strips credentials from the URL hash and `history.state`,
- * redeems any Web one-time handoff token, and resolves the exact UI state before the component mounts.
- */
-export async function resolveDesktopConnectedRoute({
-  queryClient,
-  service,
-  location,
-}: {
-  queryClient: QueryClient;
-  service: URL | undefined;
-  location: ParsedLocation;
-}): Promise<DesktopConnectedOutcome> {
-  if (!service) return { kind: "missingService" };
-
-  const entryKey = `${service.origin}:${historyEntryKey(location)}`;
-  const cached = entryOutcomes.get(entryKey);
-  if (cached) return cached;
-
-  // Read and immediately strip credentials from the address bar and browser history state.
-  const rawHash = takeHashFragment() || location.hash;
-  const navState = readDesktopConnectedNavigationState(location.state.desktopConnected);
-  if (location.state.desktopConnected !== undefined) {
-    clearHistoryStateKey("desktopConnected");
-  }
-
-  const hashHandoff = readDesktopConnectedHandoff(rawHash);
-  if (hashHandoff) {
-    const pending: Promise<DesktopConnectedOutcome> =
-      hashHandoff.kind === "error"
-        ? Promise.resolve({
-            kind: "oauthFailed",
-            error: hashHandoff.error,
-            deepLink: hashHandoff.deepLink,
-            autoOpen: true,
-          })
-        : resolveCodeOutcome({
-            queryClient,
-            service,
-            deepLink: hashHandoff.deepLink,
-            webHandoff: hashHandoff.webHandoff,
-            webHandoffFailed: hashHandoff.webHandoffFailed,
-          });
-    entryOutcomes.set(entryKey, pending);
-    return pending;
-  }
-
-  if (navState) {
-    const deepLink = buildDesktopCallbackUrl(navState.token, navState.provider);
-    const pending = resolveCodeOutcome({ queryClient, service, deepLink });
-    entryOutcomes.set(entryKey, pending);
-    return pending;
-  }
-
-  // Reload or direct visit without incoming handoff credentials: stay signed in if the browser already has a Web Account session.
-  const session = await readSessionSafely(queryClient, service);
-  if (session) {
-    return {
-      kind: "success",
-      account: session.user,
-      deepLink: DESKTOP_OPEN_URL,
-      autoOpen: false,
-    };
-  }
-  throw redirect({ to: "/login", replace: true });
-}
 
 function CheckIcon({ size }: { size: 11 | 22 }) {
   return (
@@ -214,25 +32,6 @@ function CheckIcon({ size }: { size: 11 | 22 }) {
       aria-hidden="true"
     >
       <path d={size === 11 ? "M3.5 8.5l3 3 6-7" : "M5 12.5l4.5 4.5L19 7.5"} />
-    </svg>
-  );
-}
-
-function InfoCircleIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <circle cx="8" cy="8" r="6.25" />
-      <path d="M8 5v3.5M8 11v.1" />
     </svg>
   );
 }
@@ -294,17 +93,15 @@ function OpenSigoActions({ deepLink }: { deepLink: string }) {
 
 const route = getRouteApi("/desktop/connected");
 
-/** Page for `/desktop/connected` (WebDesktopConnected board, decision 0101). */
+/** Page for `/desktop/connected` (WebDesktopConnected board, decision 0104). */
 export function DesktopConnectedPage() {
   const search = route.useSearch();
   const outcome = route.useLoaderData();
-  const navigate = useNavigate();
   const service = selectedService(search);
 
   useEffect(() => {
-    if (outcome.kind === "missingService" || !outcome.autoOpen) return;
-    if (autoTriggeredLinks.has(outcome.deepLink)) return;
-    autoTriggeredLinks.add(outcome.deepLink);
+    if (outcome.kind === "missingService" || !outcome.autoOpenKey) return;
+    if (!shouldAutoOpenDesktopLink(outcome.autoOpenKey)) return;
     openDesktopDeepLink(outcome.deepLink);
   }, [outcome]);
 
@@ -388,7 +185,7 @@ export function DesktopConnectedPage() {
               </div>
 
               <div role="status" className={WEB_FAILED_NOTICE_CLASS}>
-                <InfoCircleIcon className={WEB_FAILED_ICON_CLASS} />
+                <AlertCircleIcon size={16} className={WEB_FAILED_ICON_CLASS} />
                 <p className="m-0 text-body-sm text-fg">
                   Browser sign-in did not complete. Your desktop app can still finish signing in,
                   and you can sign in to Sigo on the web later.
@@ -437,7 +234,7 @@ export function DesktopConnectedPage() {
                   variant="accent"
                   size="large"
                   className="text-body-lg font-semibold"
-                  onClick={() => void navigate({ to: "/login" })}
+                  onClick={() => openDesktopDeepLink(DESKTOP_RETRY_URL)}
                 >
                   Try again
                 </Button>

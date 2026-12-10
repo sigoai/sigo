@@ -1,15 +1,22 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { readLastUsedProvider, saveLastUsedProvider } from "./last-used-provider.ts";
+import {
+  LAST_USED_PROVIDER_STORAGE_KEY,
+  readLastUsedProvider,
+  rehydrateLastUsedProviders,
+  saveLastUsedProvider,
+} from "./last-used-provider.ts";
 
 beforeEach(() => {
   localStorage.clear();
+  rehydrateLastUsedProviders();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
+  rehydrateLastUsedProviders();
 });
 
 test("stores and reads last used provider scoped by normalized service origin", () => {
@@ -34,10 +41,15 @@ test("stores and reads last used provider scoped by normalized service origin", 
 
 test("ignores corrupted or unsupported stored values and clears stale hint for apple", () => {
   const service = new URL("https://api.sigo.sh");
-  localStorage.setItem("sigo:last-used-provider:https://api.sigo.sh", "gitlab");
+  localStorage.setItem(LAST_USED_PROVIDER_STORAGE_KEY, "gitlab");
+  rehydrateLastUsedProviders();
   expect(readLastUsedProvider(service)).toBeUndefined();
 
-  localStorage.setItem("sigo:last-used-provider:https://api.sigo.sh", '{"provider":"github"}');
+  localStorage.setItem(
+    LAST_USED_PROVIDER_STORAGE_KEY,
+    JSON.stringify({ "https://api.sigo.sh": "gitlab" }),
+  );
+  rehydrateLastUsedProviders();
   expect(readLastUsedProvider(service)).toBeUndefined();
 
   saveLastUsedProvider(service, "github");
@@ -68,6 +80,7 @@ test("degrades gracefully when localStorage methods throw", () => {
     throw new DOMException("blocked", "SecurityError");
   });
 
+  rehydrateLastUsedProviders();
   expect(() => saveLastUsedProvider(service, "github")).not.toThrow();
   expect(() => saveLastUsedProvider(service, "apple")).not.toThrow();
   expect(readLastUsedProvider(service)).toBeUndefined();
@@ -83,6 +96,7 @@ test("degrades gracefully when accessing global localStorage getter throws or is
         throw new DOMException("Access is denied for this document.", "SecurityError");
       },
     });
+    rehydrateLastUsedProviders();
     expect(() => saveLastUsedProvider(service, "github")).not.toThrow();
     expect(readLastUsedProvider(service)).toBeUndefined();
 
@@ -90,6 +104,7 @@ test("degrades gracefully when accessing global localStorage getter throws or is
       configurable: true,
       value: undefined,
     });
+    rehydrateLastUsedProviders();
     expect(() => saveLastUsedProvider(service, "github")).not.toThrow();
     expect(readLastUsedProvider(service)).toBeUndefined();
   } finally {

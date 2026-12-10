@@ -7,6 +7,7 @@ import {
   ACCOUNT_AUTH_PATH,
   accountProviderSchema,
   DESKTOP_PROTOCOL,
+  DESKTOP_RETRY_URL,
   DESKTOP_SIGN_IN_COMPUTER_PARAM,
   DESKTOP_SIGN_IN_PATH,
   DESKTOP_TOKEN_PATH,
@@ -324,8 +325,14 @@ export class DesktopAccount {
     this.#options.onChange();
   }
 
-  /** Handle `sh.sigo.desktop:/auth/callback#...` deep link; ignore if it does not match the pending sign-in. */
+  /** Handle `sh.sigo.desktop:/auth/callback#...` and `sh.sigo.desktop:/auth/retry`; ignore if unrelated to an active or recently failed sign-in. */
   async handleDeepLink(link: string): Promise<void> {
+    if (link === DESKTOP_RETRY_URL) {
+      if (!this.#session && (this.#failed !== undefined || this.#pending !== undefined)) {
+        await this.signIn();
+      }
+      return;
+    }
     const handoff = readDesktopHandoff(link);
     const pending = this.#pending;
     const service = this.#service;

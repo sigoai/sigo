@@ -1,12 +1,26 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
+import { createPersistedStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import { z } from "zod";
 
-const LAST_USED_PROVIDER_KEY_PREFIX = "sigo:last-used-provider:";
+import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
+
+export const LAST_USED_PROVIDER_STORAGE_KEY = "sigo:last-used-provider";
 
 export const lastUsedProviderSchema = z.enum(["github", "google"]);
 export type LastUsedProvider = z.infer<typeof lastUsedProviderSchema>;
 
-function storageKey(service: URL | string): string | undefined {
+const lastUsedProvidersSchema = z.record(z.string(), lastUsedProviderSchema);
+
+const lastUsedProviderStore = createPersistedStore({
+  key: { name: "sigo:last-used-provider", medium: "localStorage", retention: "device" },
+  schema: lastUsedProvidersSchema,
+  storage: localPreferenceStorage,
+  defaultValue: {},
+  register: true,
+});
+
+function normalizeServiceOrigin(service: URL | string): string | undefined {
   let origin: string;
   if (service instanceof URL) {
     origin = service.origin;
@@ -17,47 +31,43 @@ function storageKey(service: URL | string): string | undefined {
       return undefined;
     }
   }
-  if (!origin || origin === "null") return undefined;
-  return LAST_USED_PROVIDER_KEY_PREFIX + origin;
+  return origin && origin !== "null" ? origin : undefined;
 }
 
-function browserStorage(): Storage | undefined {
-  try {
-    return typeof localStorage === "undefined" ? undefined : localStorage;
-  } catch {
-    // Reading window.localStorage itself throws SecurityError in restricted browsing contexts.
-    return undefined;
-  }
+/** Reload the persisted provider map from browser storage (used in tests after mutating `localStorage` directly). */
+export function rehydrateLastUsedProviders(): void {
+  lastUsedProviderStore.rehydrate();
+}
+
+/** Reactive selector for the last OAuth provider clicked on `/login` for this Service origin. */
+export function useLastUsedProvider(service: URL | string): LastUsedProvider | undefined {
+  const origin = normalizeServiceOrigin(service);
+  return useStore(lastUsedProviderStore, (entries) => (origin ? entries[origin] : undefined));
 }
 
 /** Read the last OAuth provider clicked on `/login` for this Service origin; returns undefined when absent, invalid, or storage is unavailable. */
 export function readLastUsedProvider(service: URL | string): LastUsedProvider | undefined {
-  const key = storageKey(service);
-  if (!key) return undefined;
-  const storage = browserStorage();
-  if (!storage) return undefined;
-  try {
-    const parsed = lastUsedProviderSchema.safeParse(storage.getItem(key));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    // Browser storage may throw in private browsing or restricted contexts; degrade without a badge.
-    return undefined;
-  }
+  const origin = normalizeServiceOrigin(service);
+  if (!origin) return undefined;
+  return lastUsedProviderStore.getState()[origin];
 }
 
 /** Record the clicked OAuth provider locally per Service origin (never uploaded to the service). */
 export function saveLastUsedProvider(service: URL | string, provider: AccountProvider): void {
-  const key = storageKey(service);
-  if (!key) return;
-  const storage = browserStorage();
-  if (!storage) return;
+  const origin = normalizeServiceOrigin(service);
+  if (!origin) return;
   const parsed = lastUsedProviderSchema.safeParse(provider);
   try {
+    lastUsedProviderStore.rehydrate();
+    const current = lastUsedProviderStore.getState();
+    const next = { ...current };
     if (!parsed.success) {
-      storage.removeItem(key);
-      return;
+      if (!(origin in next)) return;
+      delete next[origin];
+    } else {
+      next[origin] = parsed.data;
     }
-    storage.setItem(key, parsed.data);
+    lastUsedProviderStore.setState(next);
   } catch {
     // Browser storage may throw in private browsing or when quota is exceeded; sign-in still proceeds.
   }

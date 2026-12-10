@@ -275,7 +275,7 @@ export class AccountApi {
     if (!response.ok) throw new Error("Add-device login cancel failed.");
   }
 
-  /** "Continue as": exchanges the active Web Bearer session for a fresh PKCE-bound one-time Desktop authorization code (decision 0101). */
+  /** "Continue as": exchanges the active Web Bearer session for a fresh PKCE-bound one-time Desktop authorization code (decision 0104). */
   async authorizeDesktop(
     state: string,
     codeChallenge: string,

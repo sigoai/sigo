@@ -7,8 +7,10 @@ import {
   PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
 } from "../contract.ts";
 import { isPersonalAccessTokenBearer } from "../personal-access-token.ts";
+import { encodeBase64Url } from "./encoding.ts";
+import { readBearer } from "./http.ts";
 
-// Bearer-only "Continue as" Desktop authorization endpoint (SIGO-552 / Decision 0101):
+// Bearer-only "Continue as" Desktop authorization endpoint (SIGO-552 / Decision 0104):
 // Allows an already signed-in Web browser to mint a fresh one-time PKCE-bound Desktop authorization code
 // (`electron:<identifier>`, identical to the @better-auth/electron OAuth handoff record consumed by `/electron/token`)
 // only on explicit user action. Strictly rejects cookie-only authentication (no CSRF surface), rejects Personal Access
@@ -20,12 +22,6 @@ const IDENTIFIER_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxy
 const IDENTIFIER_LENGTH = 32;
 /** Largest multiple of 62 <= 256 so rejection sampling is unbiased. */
 const UNBIASED_BYTE_LIMIT = 248;
-
-function encodeBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
 
 function decodeBase64(input: string): Uint8Array<ArrayBuffer> | undefined {
   const normalized = input.replaceAll("-", "+").replaceAll("_", "/");
@@ -51,13 +47,6 @@ function tryDecodePercent(value: string): string {
   } catch {
     return value;
   }
-}
-
-function readBearer(headers: Headers | undefined): string | undefined {
-  const authorization = headers?.get("authorization");
-  if (!authorization || authorization.slice(0, 7).toLowerCase() !== "bearer ") return undefined;
-  const token = authorization.slice(7).trim();
-  return token.length > 0 ? token : undefined;
 }
 
 /** Verifies a signed better-auth Bearer token (`<rawToken>.<hmac>`) or accepts an unsigned raw token; never reads cookies. */
@@ -104,6 +93,23 @@ async function hashSessionToken(token: string): Promise<string> {
   return encodeBase64Url(new Uint8Array(digest));
 }
 
+const requireInteractiveBearer = createAuthMiddleware((ctx) => {
+  const rawBearer = readBearer(ctx.request?.headers ?? ctx.headers);
+  if (!rawBearer) {
+    throw new APIError("UNAUTHORIZED", {
+      code: "SESSION_REQUIRED",
+      message: "Bearer account session required.",
+    });
+  }
+  if (isPersonalAccessTokenBearer(rawBearer)) {
+    throw new APIError("FORBIDDEN", {
+      code: PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
+      message: "Personal access tokens cannot call this endpoint.",
+    });
+  }
+  return Promise.resolve({ rawBearer });
+});
+
 export function desktopAuthorize(): BetterAuthPlugin {
   return {
     id: "sigo-desktop-authorize",
@@ -115,42 +121,12 @@ export function desktopAuthorize(): BetterAuthPlugin {
         max: 3,
       },
     ],
-    hooks: {
-      before: [
-        {
-          matcher: (context) => context.path === DESKTOP_AUTHORIZE_PATH,
-          handler: createAuthMiddleware((ctx) => {
-            const rawBearer = readBearer(ctx.request?.headers ?? ctx.headers);
-            if (!rawBearer) {
-              throw new APIError("UNAUTHORIZED", {
-                code: "SESSION_REQUIRED",
-                message: "Bearer account session required.",
-              });
-            }
-            return Promise.resolve();
-          }),
-        },
-      ],
-    },
     endpoints: {
       authorizeDesktop: createAuthEndpoint(
         DESKTOP_AUTHORIZE_PATH,
-        { method: "POST", body: desktopAuthorizeRequestSchema },
+        { method: "POST", body: desktopAuthorizeRequestSchema, use: [requireInteractiveBearer] },
         async (ctx) => {
-          const rawBearer = readBearer(ctx.request?.headers ?? ctx.headers);
-          if (!rawBearer) {
-            throw new APIError("UNAUTHORIZED", {
-              code: "SESSION_REQUIRED",
-              message: "Bearer account session required.",
-            });
-          }
-          if (isPersonalAccessTokenBearer(rawBearer)) {
-            throw new APIError("FORBIDDEN", {
-              code: PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
-              message: "Personal access tokens cannot call this endpoint.",
-            });
-          }
-          const sessionToken = await extractSessionToken(rawBearer, ctx.context.secret);
+          const sessionToken = await extractSessionToken(ctx.context.rawBearer, ctx.context.secret);
           if (!sessionToken) {
             throw new APIError("UNAUTHORIZED", {
               code: "SESSION_EXPIRED",

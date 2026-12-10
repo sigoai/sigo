@@ -6,7 +6,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 
 import type { AccountNotice } from "./features/account/account-session.ts";
-import type { DesktopConnectedNavigationState } from "./features/account/desktop-connected-page.tsx";
+import type { DesktopConnectedNavigationState } from "./features/account/desktop-connected-handoff.ts";
 import { readDesktopBridge, type DesktopWorkbench } from "./features/desktop/desktop-workbench.ts";
 import { readDesktopService } from "./features/desktop/host-relay-account.ts";
 import { readLocalEnvironmentMark } from "./features/environment/local-session.ts";

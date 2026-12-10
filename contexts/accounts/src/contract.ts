@@ -296,6 +296,8 @@ export const DESKTOP_CLIENT_ID = "sigo-desktop";
 export const DESKTOP_PROTOCOL = "sh.sigo.desktop";
 /** Address the system browser redirects back to after sign-in; authorization code is placed in fragment `#token=` so it stays out of server logs. */
 export const DESKTOP_CALLBACK_URL: string = `${DESKTOP_PROTOCOL}:/auth/callback`;
+/** Deep link triggered by `Try again` on `/desktop/connected` (`oauthFailed` state) to ask Desktop to start a fresh PKCE sign-in. */
+export const DESKTOP_RETRY_URL: string = `${DESKTOP_PROTOCOL}:/auth/retry`;
 /** Desktop workbench protocol: renderer pages are served under `sigo-local://workbench/` (standard secure scheme registered by Electron). */
 export const DESKTOP_WORKBENCH_SCHEME = "sigo-local";
 export const DESKTOP_WORKBENCH_HOST = "workbench";
@@ -315,11 +317,11 @@ export const DESKTOP_SIGN_IN_COMPUTER_PARAM = "computer";
 export const DESKTOP_COMPUTER_NAME_MAX_LENGTH = 64;
 /** Handoff page after OAuth callback: reads the authorization code written by the electron plugin on the service origin and redirects to Web Connected to Sigo (or deep-links directly when no Web origin is configured). */
 export const DESKTOP_HANDOFF_PATH = "/v1/desktop/handoff";
-/** Web landing route after Desktop sign-in completes in the system browser (decision 0101). */
+/** Web landing route after Desktop sign-in completes in the system browser (decision 0104). */
 export const DESKTOP_CONNECTED_PATH = "/desktop/connected";
 /** Desktop swaps authorization code + verifier for a session: `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_TOKEN_PATH}`. */
 export const DESKTOP_TOKEN_PATH = "/electron/token";
-/** Web "Continue as" authorizes Desktop from an active Web Bearer session: `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_AUTHORIZE_PATH}` (decision 0101). */
+/** Web "Continue as" authorizes Desktop from an active Web Bearer session: `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_AUTHORIZE_PATH}` (decision 0104). */
 export const DESKTOP_AUTHORIZE_PATH = "/desktop/authorize";
 
 /** state and code_challenge: base64url, sized to cover PKCE's 43-char challenge. */

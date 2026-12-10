@@ -292,7 +292,7 @@ function createAuth(
       oneTimeToken({ storeToken: "hashed", disableClientRequest: true, expiresIn: 3 }),
       // Desktop "Add phone" QR code: the phone redeems a one-time token for a new session on the same account.
       addDeviceLogin(),
-      // Web "Continue as": mints a PKCE-bound Desktop authorization code from an active Web Bearer session (decision 0101).
+      // Web "Continue as": mints a PKCE-bound Desktop authorization code from an active Web Bearer session (decision 0104).
       desktopAuthorize(),
       // `sigo login`: terminal displays a short code and the user approves it on the independently hosted Web confirmation page (RFC 8628).
       ...(config.webOrigin

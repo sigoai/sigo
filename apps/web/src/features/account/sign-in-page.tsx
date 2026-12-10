@@ -21,7 +21,7 @@ import {
 } from "./account-session.ts";
 import { MissingService } from "./account-states.tsx";
 import { AppleMark, GitHubMark, GoogleMark } from "./brand-icons.tsx";
-import { readLastUsedProvider, saveLastUsedProvider } from "./last-used-provider.ts";
+import { saveLastUsedProvider, useLastUsedProvider } from "./last-used-provider.ts";
 import { leaveApp } from "./page-location.ts";
 import { selectedService } from "./service-choice.ts";
 import { ServiceFooter, serviceProblemMessage } from "./service-switch.tsx";
@@ -101,7 +101,7 @@ function SignInPage({
   });
   const sessionQuery = useBrowserAccountSession(desktopSignIn ? service : undefined);
 
-  // Security invariant (decision 0101): Desktop authorization is only minted in response to an explicit click on Continue as.
+  // Security invariant (decision 0104): Desktop authorization is only minted in response to an explicit click on Continue as.
   const authorize = useMutation({
     mutationFn: () => {
       if (!desktopSignIn) throw new Error("Missing desktop sign-in parameters.");
@@ -125,6 +125,7 @@ function SignInPage({
         return;
       }
       setContinueError("failed");
+      setUseAnotherAccount(true);
     },
   });
 
@@ -134,7 +135,7 @@ function SignInPage({
     desktopSignIn !== undefined && !useAnotherAccount && sessionQuery.isPending;
   const isDesktopContinue = Boolean(signedInSession);
   const { heading, subtitle, secondNote } = signInCopy(desktopSignIn, isDesktopContinue);
-  const lastUsedProvider = readLastUsedProvider(service);
+  const lastUsedProvider = useLastUsedProvider(service);
   const availableProviders = probe?.ok
     ? desktopSignIn
       ? (() => {
@@ -179,7 +180,8 @@ function SignInPage({
           {continueError === "failed" && (
             <Alert variant="destructive">
               <AlertDescription>
-                Could not authorize Sigo Desktop. Please try again or use another account.
+                Could not authorize Sigo Desktop with your current browser session. Sign in below to
+                continue.
               </AlertDescription>
             </Alert>
           )}

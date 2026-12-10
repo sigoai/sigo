@@ -12,6 +12,7 @@ import {
   DESKTOP_HANDOFF_PATH,
   DESKTOP_SIGN_IN_CHALLENGE_PARAM,
   DESKTOP_SIGN_IN_COMPUTER_PARAM,
+  DESKTOP_SIGN_IN_PATH,
   DESKTOP_SIGN_IN_STATE_PARAM,
   desktopComputerNameSchema,
   desktopSignInParamSchema,
@@ -19,6 +20,7 @@ import {
   normalizeDesktopErrorCode,
   WEB_HANDOFF_PATH,
   WEB_SIGN_IN_ORIGIN_PARAM,
+  type AccountProvider,
 } from "../contract.ts";
 import { signInNatively, storeAppleRefreshToken } from "./apple.ts";
 import {
@@ -110,25 +112,120 @@ function webLanding(request: Request, config: AccountServiceConfig): string | un
     : config.webOrigin;
 }
 
+const PROVIDER_LABEL: Record<AccountProvider, string> = {
+  github: "GitHub",
+  google: "Google",
+  apple: "Apple",
+};
+
+function enabledDesktopProviders(config: AccountServiceConfig): AccountProvider[] {
+  const desktop = (["github", "google"] as const).filter((provider) =>
+    Boolean(config.providers[provider]),
+  );
+  if (desktop.length > 0) return desktop;
+  return config.apple ? ["apple"] : [];
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function renderDesktopProviderChooser(
+  providers: readonly AccountProvider[],
+  state: string,
+  challenge: string,
+): string {
+  const params = new URLSearchParams({ state, code_challenge: challenge }).toString();
+  const links = providers
+    .map((provider) => {
+      const href = escapeHtml(`${DESKTOP_SIGN_IN_PATH}/${provider}?${params}`);
+      const label = escapeHtml(`Continue with ${PROVIDER_LABEL[provider]}`);
+      return `<li><a href="${href}">${label}</a></li>`;
+    })
+    .join("");
+  return [
+    "<!doctype html>",
+    '<html lang="en">',
+    "<head>",
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    "<title>Sign in to Sigo Desktop</title>",
+    "<style>",
+    "body{margin:0;padding:48px 16px;font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;background:#111;color:#f5f5f5}",
+    "main{max-width:360px;margin:0 auto}",
+    "h1{margin:0 0 16px;font-size:20px;font-weight:600}",
+    "ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}",
+    "a{display:block;padding:10px 16px;border-radius:999px;background:#222;color:#f5f5f5;text-decoration:none;text-align:center;font-weight:500}",
+    "a:hover{background:#2d2d2d}",
+    "</style>",
+    "</head>",
+    "<body>",
+    "<main>",
+    "<h1>Sign in to Sigo Desktop</h1>",
+    `<ul>${links}</ul>`,
+    "</main>",
+    "</body>",
+    "</html>",
+  ].join("");
+}
+
 /**
  * Desktop opens `/v1/desktop/sign-in?state=&code_challenge=` in the system browser without pre-selecting a provider (decision 0080).
- * Validates PKCE parameters and redirects to the configured Web `/login` page where the user picks a provider (ADR-0002: Worker never serves HTML).
+ * Validates PKCE parameters and redirects to the configured Web `/login` page when `config.webOrigin` is set.
+ * When self-hosted without Web (`!config.webOrigin`), redirects straight to the single enabled OAuth provider or serves a minimal
+ * provider-chooser page so Desktop-only sign-in still completes end to end.
  */
 export function redirectDesktopSignIn(request: Request, config: AccountServiceConfig): Response {
-  if (request.method !== "GET" || !config.webOrigin) return new Response(null, { status: 404 });
+  if (request.method !== "GET") return new Response(null, { status: 404 });
   const query = new URL(request.url).searchParams;
   const state = desktopSignInParamSchema.safeParse(query.get("state"));
   const challenge = desktopSignInParamSchema.safeParse(query.get("code_challenge"));
   if (!state.success || !challenge.success) return new Response(null, { status: 404 });
-  const target = new URL("/login", config.webOrigin);
-  target.searchParams.set("service", config.serviceOrigin);
-  target.searchParams.set(DESKTOP_SIGN_IN_STATE_PARAM, state.data);
-  target.searchParams.set(DESKTOP_SIGN_IN_CHALLENGE_PARAM, challenge.data);
-  const computer = desktopComputerNameSchema.safeParse(query.get(DESKTOP_SIGN_IN_COMPUTER_PARAM));
-  if (computer.success) target.searchParams.set(DESKTOP_SIGN_IN_COMPUTER_PARAM, computer.data);
-  return new Response(null, {
-    status: 302,
-    headers: { Location: target.href, "Cache-Control": "no-store" },
+  if (config.webOrigin) {
+    const target = new URL("/login", config.webOrigin);
+    target.searchParams.set("service", config.serviceOrigin);
+    target.searchParams.set(DESKTOP_SIGN_IN_STATE_PARAM, state.data);
+    target.searchParams.set(DESKTOP_SIGN_IN_CHALLENGE_PARAM, challenge.data);
+    const computer = desktopComputerNameSchema.safeParse(query.get(DESKTOP_SIGN_IN_COMPUTER_PARAM));
+    if (computer.success) target.searchParams.set(DESKTOP_SIGN_IN_COMPUTER_PARAM, computer.data);
+    return new Response(null, {
+      status: 302,
+      headers: { Location: target.href, "Cache-Control": "no-store" },
+    });
+  }
+  const providers = enabledDesktopProviders(config);
+  if (providers.length === 0) {
+    return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
+  if (providers.length === 1) {
+    const [onlyProvider] = providers;
+    const target = new URL(`${DESKTOP_SIGN_IN_PATH}/${onlyProvider}`, config.serviceOrigin);
+    target.searchParams.set("state", state.data);
+    target.searchParams.set("code_challenge", challenge.data);
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: target.href,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
+  return new Response(renderDesktopProviderChooser(providers, state.data, challenge.data), {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    },
   });
 }
 
@@ -249,7 +346,7 @@ function readDesktopCode(request: Request) {
 /**
  * Landing point after OAuth callback: reads the authorization code cookie written by the electron plugin on the service origin
  * and clears all service-origin cookies. When `config.webOrigin` is configured, also issues a one-time Web handoff token for the
- * same account and redirects to `${webOrigin}/desktop/connected` with both credentials in the URL fragment (decision 0101);
+ * same account and redirects to `${webOrigin}/desktop/connected` with both credentials in the URL fragment (decision 0104);
  * when no Web origin is configured (self-hosted without Web), falls back to the direct `sh.sigo.desktop:` deep link.
  */
 export async function completeDesktopSignIn(

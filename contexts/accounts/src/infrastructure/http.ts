@@ -18,6 +18,14 @@ export async function readJsonBody(request: Request, maxLength: number): Promise
   return text.length > maxLength ? undefined : parseJson(text);
 }
 
+/** Extracts a non-empty `Authorization: Bearer <token>` value, or undefined if absent or empty. */
+export function readBearer(headers: Headers | undefined): string | undefined {
+  const authorization = headers?.get("authorization");
+  if (!authorization || authorization.slice(0, 7).toLowerCase() !== "bearer ") return undefined;
+  const token = authorization.slice(7).trim();
+  return token.length > 0 ? token : undefined;
+}
+
 /** Methods and request headers allowed in CORS preflight responses. */
 export interface CorsPreflight {
   methods: string;

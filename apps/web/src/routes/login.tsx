@@ -19,7 +19,7 @@ import { LoginPage } from "../features/account/sign-in-page.tsx";
 import { enforceShell } from "../features/environment/shell-guard.ts";
 
 // Sign-in: `redirect` holds the original path supplied by the guard so sign-in returns there (or navigates immediately if already signed in).
-// When opened from Desktop (`desktop_state` + `code_challenge`, decisions 0080/0101), stay on `/login` even if the browser has a Web session so the user can confirm Continue as or choose a provider for Desktop.
+// When opened from Desktop (`desktop_state` + `code_challenge`, decisions 0080/0104), stay on `/login` even if the browser has a Web session so the user can confirm Continue as or choose a provider for Desktop.
 const loginSearchSchema = z.object({
   redirect: returnPathSchema.optional().catch(undefined),
   [DESKTOP_SIGN_IN_STATE_PARAM]: desktopSignInParamSchema.optional().catch(undefined),

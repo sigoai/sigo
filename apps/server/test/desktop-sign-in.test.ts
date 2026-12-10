@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
 
 import {
   accountSessionSchema,
@@ -18,21 +17,11 @@ import { ACCOUNT_ENVIRONMENTS_PATH } from "@sigo/relay/contract";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount } from "./accounts.ts";
-import { followDesktopSignIn } from "./desktop.ts";
+import { createDesktopPkce, exchangeDesktopToken, followDesktopSignIn } from "./desktop.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "./fake-github.ts";
 import { created as createPersonalAccessToken } from "./personal-access-tokens.ts";
 import { CookieJar, startService, type TestService } from "./service.ts";
 import { signInOnWeb } from "./web-sign-in.ts";
-
-/** PKCE parameters generated when desktop initiates sign-in (RFC 7636 S256). */
-function pkce() {
-  const verifier = randomBytes(32).toString("base64url");
-  return {
-    verifier,
-    challenge: createHash("sha256").update(verifier).digest("base64url"),
-    state: randomBytes(12).toString("base64url"),
-  };
-}
 
 function signInFromDesktop(
   service: TestService,
@@ -44,17 +33,6 @@ function signInFromDesktop(
     github,
     `/v1/desktop/sign-in/github?state=${params.state}&code_challenge=${params.challenge}`,
   );
-}
-
-function exchange(
-  service: TestService,
-  body: { token: string; state: string; code_verifier: string },
-) {
-  return service.fetch("/api/auth/electron/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
 }
 
 // Seam 1: desktop sign-in uses @better-auth/electron auth code + PKCE exchange; when SIGO_WEB_ORIGIN is configured,
@@ -70,7 +48,7 @@ describe("desktop sign-in", () => {
     const avatarUrl = "https://avatars.example.test/ada.png";
     const github = fakeGitHub({ ...DEFAULT_GITHUB_USER, avatarUrl });
     service = await startService({ outbound: github.outbound });
-    const login = pkce();
+    const login = createDesktopPkce();
     const result = await signInFromDesktop(service, github, login);
     assert.equal(result.cookies, "");
 
@@ -92,7 +70,7 @@ describe("desktop sign-in", () => {
     assert.equal(handoff.provider, "github");
 
     // Redeem both tokens -> two distinct Account sessions for the same account.
-    const desktopExchanged = await exchange(service, {
+    const desktopExchanged = await exchangeDesktopToken(service, {
       token: handoff.code,
       state: login.state,
       code_verifier: login.verifier,
@@ -113,7 +91,7 @@ describe("desktop sign-in", () => {
     // Both tokens are single-use.
     assert.equal(
       (
-        await exchange(service, {
+        await exchangeDesktopToken(service, {
           token: handoff.code,
           state: login.state,
           code_verifier: login.verifier,
@@ -200,14 +178,14 @@ describe("desktop sign-in", () => {
     assert.equal(desktopAfterWebSignOut?.user.name, "Ada Lovelace");
 
     // Start a second sign-in to verify the reverse direction: revoking Desktop session does not revoke Web session.
-    const second = pkce();
+    const second = createDesktopPkce();
     const secondResult = await signInFromDesktop(service, github, second);
     const secondDesktopHandoff = readDesktopHandoff(secondResult.deepLink);
     assert.ok(secondDesktopHandoff?.kind === "code");
     assert.ok(secondResult.webHandoff);
     const secondDesktopToken = (
       (await (
-        await exchange(service, {
+        await exchangeDesktopToken(service, {
           token: secondDesktopHandoff.code,
           state: second.state,
           code_verifier: second.verifier,
@@ -267,21 +245,30 @@ describe("desktop sign-in", () => {
       reason: "web_not_allowed",
     });
 
-    // Provider-less entry requires a configured Web /login page.
-    const login = pkce();
-    assert.equal(
-      (
-        await service.fetch(
-          `/v1/desktop/sign-in?state=${login.state}&code_challenge=${login.challenge}`,
-        )
-      ).status,
-      404,
+    // Without webOrigin and with multiple providers enabled, provider-less entry serves a minimal safe HTML chooser.
+    const login = createDesktopPkce();
+    const chooserResponse = await service.fetch(
+      `/v1/desktop/sign-in?state=${login.state}&code_challenge=${login.challenge}&computer=${encodeURIComponent('Work <"Mac">')}`,
     );
+    assert.equal(chooserResponse.status, 200);
+    assert.equal(chooserResponse.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(chooserResponse.headers.get("cache-control"), "no-store");
+    assert.equal(chooserResponse.headers.get("x-content-type-options"), "nosniff");
+    assert.ok(
+      chooserResponse.headers.get("content-security-policy")?.includes("default-src 'none'"),
+    );
+    const chooserHtml = await chooserResponse.text();
+    const expectedGitHubHref = `/v1/desktop/sign-in/github?state=${login.state}&amp;code_challenge=${login.challenge}`;
+    const expectedGoogleHref = `/v1/desktop/sign-in/google?state=${login.state}&amp;code_challenge=${login.challenge}`;
+    assert.ok(chooserHtml.includes(`href="${expectedGitHubHref}"`), chooserHtml);
+    assert.ok(chooserHtml.includes(`href="${expectedGoogleHref}"`), chooserHtml);
+    assert.equal(chooserHtml.includes("computer="), false);
 
-    const { landing, deepLink, webHandoff, cookies } = await signInFromDesktop(
+    // Following the GitHub link from the HTML chooser completes Desktop-only sign-in via PKCE.
+    const { landing, deepLink, webHandoff, cookies } = await followDesktopSignIn(
       service,
       github,
-      login,
+      expectedGitHubHref.replaceAll("&amp;", "&"),
     );
     assert.equal(cookies, "");
     assert.equal(webHandoff, undefined);
@@ -292,7 +279,7 @@ describe("desktop sign-in", () => {
     assert.ok(handoff?.kind === "code");
     assert.equal(handoff.state, login.state);
 
-    const exchanged = await exchange(service, {
+    const exchanged = await exchangeDesktopToken(service, {
       token: handoff.code,
       state: login.state,
       code_verifier: login.verifier,
@@ -309,6 +296,61 @@ describe("desktop sign-in", () => {
     assert.deepEqual(readDesktopHandoff(failedLocation), { kind: "error" });
   });
 
+  test("without configured webOrigin and with a single enabled provider, provider-less entry redirects directly to that provider and completes Desktop sign-in", async () => {
+    const github = fakeGitHub();
+    service = await startService({
+      webOrigin: null,
+      outbound: github.outbound,
+      bindings: { GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "" },
+    });
+    const login = createDesktopPkce();
+    const redirect = await service.fetch(
+      `/v1/desktop/sign-in?state=${login.state}&code_challenge=${login.challenge}&computer=Work%20Mac`,
+    );
+    assert.equal(redirect.status, 302);
+    assert.equal(redirect.headers.get("cache-control"), "no-store");
+    const target = new URL(redirect.headers.get("location") ?? "", service.origin);
+    assert.equal(target.pathname, "/v1/desktop/sign-in/github");
+    assert.equal(target.searchParams.get("state"), login.state);
+    assert.equal(target.searchParams.get("code_challenge"), login.challenge);
+    assert.equal(target.searchParams.get("computer"), null);
+
+    const { landing, deepLink, webHandoff, cookies } = await followDesktopSignIn(
+      service,
+      github,
+      target.pathname + target.search,
+    );
+    assert.equal(cookies, "");
+    assert.equal(webHandoff, undefined);
+    assert.equal(landing, deepLink);
+    const handoff = readDesktopHandoff(deepLink);
+    assert.ok(handoff?.kind === "code");
+    assert.equal(handoff.state, login.state);
+    const exchanged = await exchangeDesktopToken(service, {
+      token: handoff.code,
+      state: login.state,
+      code_verifier: login.verifier,
+    });
+    assert.equal(exchanged.status, 200);
+  });
+
+  test("without configured webOrigin and with zero enabled providers, provider-less entry returns 404", async () => {
+    service = await startService({
+      webOrigin: null,
+      bindings: {
+        GITHUB_CLIENT_ID: "",
+        GITHUB_CLIENT_SECRET: "",
+        GOOGLE_CLIENT_ID: "",
+        GOOGLE_CLIENT_SECRET: "",
+      },
+    });
+    const login = createDesktopPkce();
+    const response = await service.fetch(
+      `/v1/desktop/sign-in?state=${login.state}&code_challenge=${login.challenge}`,
+    );
+    assert.equal(response.status, 404);
+  });
+
   test("malformed non-empty SIGO_WEB_ORIGIN fails closed on account routes", async () => {
     service = await startService({ bindings: { SIGO_WEB_ORIGIN: "not-a-valid-origin" } });
     const response = await service.fetch("/.well-known/sigo");
@@ -318,13 +360,13 @@ describe("desktop sign-in", () => {
   test("intercepted authorization code without matching PKCE verifier cannot redeem a session", async () => {
     const github = fakeGitHub();
     service = await startService({ outbound: github.outbound });
-    const login = pkce();
+    const login = createDesktopPkce();
     const handoff = readDesktopHandoff((await signInFromDesktop(service, github, login)).deepLink);
     assert.ok(handoff?.kind === "code");
-    const stolen = await exchange(service, {
+    const stolen = await exchangeDesktopToken(service, {
       token: handoff.code,
       state: login.state,
-      code_verifier: pkce().verifier,
+      code_verifier: createDesktopPkce().verifier,
     });
     assert.equal(stolen.status, 400);
   });
@@ -350,7 +392,7 @@ describe("desktop sign-in", () => {
   test("provider-less desktop sign-in redirects to the Web login page with PKCE params and completes via provider handoff", async () => {
     const github = fakeGitHub();
     service = await startService({ outbound: github.outbound });
-    const login = pkce();
+    const login = createDesktopPkce();
 
     // Missing PKCE parameters are rejected.
     assert.equal((await service.fetch("/v1/desktop/sign-in")).status, 404);
@@ -380,7 +422,7 @@ describe("desktop sign-in", () => {
     assert.equal(handoff.state, login.state);
     assert.equal(handoff.provider, "github");
 
-    const exchanged = await exchange(service, {
+    const exchanged = await exchangeDesktopToken(service, {
       token: handoff.code,
       state: login.state,
       code_verifier: login.verifier,
@@ -391,7 +433,7 @@ describe("desktop sign-in", () => {
   test("desktop sign-in forwards valid trimmed Computer name to Web /login and ignores invalid values without blocking sign-in", async () => {
     const github = fakeGitHub();
     service = await startService({ outbound: github.outbound });
-    const login = pkce();
+    const login = createDesktopPkce();
 
     const validUrl = `/v1/desktop/sign-in?state=${login.state}&code_challenge=${login.challenge}&computer=${encodeURIComponent("  MacBook Pro  ")}`;
     const validRedirect = await service.fetch(validUrl);
@@ -423,7 +465,7 @@ describe("desktop sign-in", () => {
     const github = fakeGitHub();
     service = await startService({ outbound: github.outbound });
     const webToken = await signInOnWeb(service, github);
-    const login = pkce();
+    const login = createDesktopPkce();
 
     const authorizeResponse = await service.fetch("/api/auth/desktop/authorize", {
       method: "POST",
@@ -445,15 +487,15 @@ describe("desktop sign-in", () => {
     assert.equal(handoff.state, login.state);
 
     // Wrong PKCE verifier cannot exchange the code.
-    const wrongVerifier = await exchange(service, {
+    const wrongVerifier = await exchangeDesktopToken(service, {
       token: handoff.code,
       state: login.state,
-      code_verifier: pkce().verifier,
+      code_verifier: createDesktopPkce().verifier,
     });
     assert.equal(wrongVerifier.status, 400);
 
     // Issue a fresh code to redeem with the matching PKCE verifier.
-    const secondLogin = pkce();
+    const secondLogin = createDesktopPkce();
     const secondAuth = await service.fetch("/api/auth/desktop/authorize", {
       method: "POST",
       headers: {
@@ -469,7 +511,7 @@ describe("desktop sign-in", () => {
     const secondHandoff = readDesktopHandoff(buildDesktopCallbackUrl(secondToken));
     assert.ok(secondHandoff?.kind === "code");
 
-    const exchanged = await exchange(service, {
+    const exchanged = await exchangeDesktopToken(service, {
       token: secondHandoff.code,
       state: secondLogin.state,
       code_verifier: secondLogin.verifier,
@@ -482,7 +524,7 @@ describe("desktop sign-in", () => {
     // Single-use: replaying the same code fails.
     assert.equal(
       (
-        await exchange(service, {
+        await exchangeDesktopToken(service, {
           token: secondHandoff.code,
           state: secondLogin.state,
           code_verifier: secondLogin.verifier,
@@ -516,14 +558,14 @@ describe("desktop sign-in", () => {
     const github = fakeGitHub();
     service = await startService({ outbound: github.outbound });
     const webToken = await signInOnWeb(service, github);
-    const login = pkce();
+    const login = createDesktopPkce();
 
     // Capture a real signed session cookie (from /electron/token) to prove cookie-only auth is rejected.
-    const cookieLogin = pkce();
+    const cookieLogin = createDesktopPkce();
     const fromDesktop = await signInFromDesktop(service, github, cookieLogin);
     const fromDesktopHandoff = readDesktopHandoff(fromDesktop.deepLink);
     assert.ok(fromDesktopHandoff?.kind === "code");
-    const desktopExchanged = await exchange(service, {
+    const desktopExchanged = await exchangeDesktopToken(service, {
       token: fromDesktopHandoff.code,
       state: cookieLogin.state,
       code_verifier: cookieLogin.verifier,
@@ -649,7 +691,7 @@ describe("desktop sign-in", () => {
     const webToken = await signInOnWeb(service, github);
 
     const attempt = (ip: string) => {
-      const login = pkce();
+      const login = createDesktopPkce();
       return service!.fetch("/api/auth/desktop/authorize", {
         method: "POST",
         headers: {

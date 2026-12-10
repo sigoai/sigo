@@ -8,6 +8,7 @@ import {
   ADD_DEVICE_LOGIN_PATH,
   addDeviceLoginTokenSchema,
 } from "../contract.ts";
+import { encodeBase64Url } from "./encoding.ts";
 
 // One-time account sign-in handoff for "Add phone": the desktop issues a token with its session and puts it in a QR code;
 // the phone redeems it for a new session on the same account. Only a SHA-256 digest is stored, and redemption uses
@@ -17,15 +18,9 @@ import {
 const tokenBodySchema = z.object({ token: addDeviceLoginTokenSchema });
 const IDENTIFIER_PREFIX = "add-device-login:";
 
-function base64url(bytes: Uint8Array) {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
 async function identifier(token: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  return IDENTIFIER_PREFIX + base64url(new Uint8Array(digest));
+  return IDENTIFIER_PREFIX + encodeBase64Url(new Uint8Array(digest));
 }
 
 /** better-auth plugin: `issue` (requires session), `redeem` (by token), `cancel` (requires session). */
@@ -37,7 +32,7 @@ export function addDeviceLogin(): BetterAuthPlugin {
         `${ADD_DEVICE_LOGIN_PATH}/issue`,
         { method: "POST", use: [sessionMiddleware] },
         async (ctx) => {
-          const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
+          const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
           const expiresAt = Date.now() + ADD_DEVICE_LOGIN_LIFETIME_MS;
           await ctx.context.internalAdapter.createVerificationValue({
             identifier: await identifier(token),

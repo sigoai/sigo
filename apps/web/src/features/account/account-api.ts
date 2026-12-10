@@ -245,7 +245,7 @@ export function cancelAddDeviceLogin(service: URL, token: string): Promise<void>
   return withSession(service, (account) => account.cancelAddDeviceLogin(token));
 }
 
-/** "Continue as": exchange the active Web Bearer session for a fresh PKCE-bound one-time Desktop authorization code (decision 0101). */
+/** "Continue as": exchange the active Web Bearer session for a fresh PKCE-bound one-time Desktop authorization code (decision 0104). */
 export function authorizeDesktop(
   service: URL,
   state: string,

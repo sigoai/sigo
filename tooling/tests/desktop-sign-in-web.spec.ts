@@ -1,5 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
-
 import { expect, test, type Page } from "@playwright/test";
 
 import {
@@ -7,17 +5,19 @@ import {
   DESKTOP_AUTHORIZE_PATH,
   DESKTOP_CALLBACK_URL,
   DESKTOP_CONNECTED_PATH,
+  DESKTOP_RETRY_URL,
   DESKTOP_SIGN_IN_COMPUTER_PARAM,
   DESKTOP_SIGN_IN_PATH,
   readDesktopHandoff,
 } from "#test-fixtures/accounts-contract";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { createDesktopPkce, exchangeDesktopToken } from "../../apps/server/test/desktop.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
 import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 
-// Web Desktop sign-in flow (SIGO-550 / Decision 0101): Desktop opens the system browser to sign in ->
+// Web Desktop sign-in flow (SIGO-550 / Decision 0104): Desktop opens the system browser to sign in ->
 // browser completes OAuth -> lands on `/desktop/connected` (Connected to Sigo), strips credentials from
 // the address bar, establishes an independent Web Account session, auto-triggers the Desktop deep link,
 // keeps a persistent `Open Sigo` retry link, and handles Web exchange failure and OAuth cancellation.
@@ -28,15 +28,6 @@ test.afterEach(async () => {
   await site?.dispose();
   site = undefined;
 });
-
-function pkce() {
-  const verifier = randomBytes(32).toString("base64url");
-  return {
-    verifier,
-    challenge: createHash("sha256").update(verifier).digest("base64url"),
-    state: randomBytes(12).toString("base64url"),
-  };
-}
 
 function desktopSignInEntry(
   serviceOrigin: URL,
@@ -76,7 +67,7 @@ test("Desktop sign-in lands on Connected to Sigo with account name and avatar, s
   await captureDesktopDeepLinks(page);
   await routeGitHub(page, github, true);
 
-  const login = pkce();
+  const login = createDesktopPkce();
   await page.goto(desktopSignInEntry(site.service.origin, login));
 
   await expect(
@@ -124,14 +115,10 @@ test("Desktop sign-in lands on Connected to Sigo with account name and avatar, s
   expect(desktopHandoff.state).toBe(login.state);
   expect(desktopHandoff.provider).toBe("github");
 
-  const exchanged = await site.service.fetch("/api/auth/electron/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      token: desktopHandoff.code,
-      state: login.state,
-      code_verifier: login.verifier,
-    }),
+  const exchanged = await exchangeDesktopToken(site.service, {
+    token: desktopHandoff.code,
+    state: login.state,
+    code_verifier: login.verifier,
   });
   expect(exchanged.status).toBe(200);
   const { token: desktopToken } = (await exchanged.json()) as { token: string };
@@ -170,7 +157,7 @@ test("Desktop sign-in falls back to webFailed notice when Web token exchange fai
     }),
   );
 
-  const login = pkce();
+  const login = createDesktopPkce();
   await page.goto(desktopSignInEntry(site.service.origin, login));
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
 
@@ -189,23 +176,22 @@ test("Desktop sign-in falls back to webFailed notice when Web token exchange fai
   expect(desktopHandoff?.kind).toBe("code");
   if (desktopHandoff?.kind !== "code") throw new Error("Expected desktop code handoff");
 
-  const exchanged = await site.service.fetch("/api/auth/electron/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      token: desktopHandoff.code,
-      state: login.state,
-      code_verifier: login.verifier,
-    }),
+  const exchanged = await exchangeDesktopToken(site.service, {
+    token: desktopHandoff.code,
+    state: login.state,
+    code_verifier: login.verifier,
   });
   expect(exchanged.status).toBe(200);
 });
 
-test("canceling Desktop GitHub OAuth lands on oauthFailed with inline error, notifies Desktop, and Try again returns to login preserving service", async ({
+test("canceling Desktop GitHub OAuth lands on oauthFailed with inline error, notifies Desktop, and Try again triggers Desktop retry without bouncing even when Web is signed in", async ({
   page,
 }) => {
   const github = fakeGitHub();
   site = await startAccountSite({ github });
+  // Seed an active Web session to verify Try again never bounces to "/" ("My computers").
+  const webToken = await signInOnWeb(site.service, github);
+  await signInAs(page, site.service, webToken);
   await captureDesktopDeepLinks(page);
   await routeGitHub(page, github, false);
 
@@ -216,8 +202,9 @@ test("canceling Desktop GitHub OAuth lands on oauthFailed with inline error, not
     }
   });
 
-  const login = pkce();
-  await page.goto(desktopSignInEntry(site.service.origin, login));
+  const login = createDesktopPkce();
+  await page.goto(desktopSignInEntry(site.service.origin, login, "Work Mac"));
+  await page.getByRole("button", { name: "Use another account" }).click();
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
 
   await expect(page.getByRole("heading", { name: "Sign-in did not complete" })).toBeVisible();
@@ -236,10 +223,25 @@ test("canceling Desktop GitHub OAuth lands on oauthFailed with inline error, not
     .toEqual([`${DESKTOP_CALLBACK_URL}#error=access_denied`]);
 
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
-  const loginUrl = new URL(page.url());
-  expect(loginUrl.pathname).toBe("/login");
-  expect(loginUrl.searchParams.get("service")).toBe(site.service.origin.origin);
+  await expect
+    .poll(() => readCapturedDesktopDeepLinks(page))
+    .toEqual([`${DESKTOP_CALLBACK_URL}#error=access_denied`, DESKTOP_RETRY_URL]);
+  expect(new URL(page.url()).pathname).toBe(DESKTOP_CONNECTED_PATH);
+  await expect(page.getByRole("heading", { name: "Sign-in did not complete" })).toBeVisible();
+});
+
+test("visiting /desktop/connected with credentials but without a valid service immediately strips the URL fragment", async ({
+  page,
+}) => {
+  site = await startAccountSite();
+  const token = Buffer.from(
+    JSON.stringify({ identifier: "a".repeat(32), state: "state12345678" }),
+  ).toString("base64url");
+  await page.goto(
+    `${site.webOrigin}${DESKTOP_CONNECTED_PATH}#token=${token}&handoff=secretWebHandoffToken123456`,
+  );
+  await expect(page.getByText("This link is missing a valid service parameter.")).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
 });
 
 test("signed-in Web Desktop sign-in shows Continue as with Computer name, never authorizes before click, and enters Connected to Sigo on click", async ({
@@ -258,7 +260,7 @@ test("signed-in Web Desktop sign-in shows Continue as with Computer name, never 
     }
   });
 
-  const login = pkce();
+  const login = createDesktopPkce();
   await page.goto(desktopSignInEntry(site.service.origin, login, "MacBook Pro"));
 
   await expect(
@@ -304,14 +306,10 @@ test("signed-in Web Desktop sign-in shows Continue as with Computer name, never 
   if (desktopHandoff?.kind !== "code") throw new Error("Expected desktop code handoff");
   expect(desktopHandoff.state).toBe(login.state);
 
-  const exchanged = await site.service.fetch("/api/auth/electron/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      token: desktopHandoff.code,
-      state: login.state,
-      code_verifier: login.verifier,
-    }),
+  const exchanged = await exchangeDesktopToken(site.service, {
+    token: desktopHandoff.code,
+    state: login.state,
+    code_verifier: login.verifier,
   });
   expect(exchanged.status).toBe(200);
   const { token: desktopToken } = (await exchanged.json()) as { token: string };
@@ -327,7 +325,7 @@ test("Continue as falls back to provider selection when the Web session expired 
   const webToken = await signInOnWeb(site.service, github);
   await signInAs(page, site.service, webToken);
 
-  const login = pkce();
+  const login = createDesktopPkce();
   await page.goto(desktopSignInEntry(site.service.origin, login, "Work Mac"));
   await expect(
     page.getByRole("heading", { name: "Sign in to Sigo Desktop on Work Mac", exact: true }),
@@ -364,6 +362,45 @@ test("Continue as falls back to provider selection when the Web session expired 
   expect(storedToken).toBeNull();
 });
 
+test("Continue as falls back to provider selection with inline error on non-401 failure without clearing the stored Web session", async ({
+  page,
+}) => {
+  const github = fakeGitHub();
+  site = await startAccountSite({ github });
+  const webToken = await signInOnWeb(site.service, github);
+  await signInAs(page, site.service, webToken);
+
+  await page.route(`**${ACCOUNT_AUTH_PATH}${DESKTOP_AUTHORIZE_PATH}`, (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: '{"code":"SERVICE_UNAVAILABLE"}',
+    }),
+  );
+
+  const login = createDesktopPkce();
+  await page.goto(desktopSignInEntry(site.service.origin, login, "Work Mac"));
+  const continueButton = page.getByRole("button", { name: "Continue as Ada Lovelace" });
+  await expect(continueButton).toBeVisible();
+
+  await continueButton.click();
+
+  await expect(
+    page.getByRole("heading", { name: "Sign in to Sigo Desktop on Work Mac", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText(
+    "Could not authorize Sigo Desktop with your current browser session.",
+  );
+  await expect(page.getByRole("button", { name: "Continue with GitHub" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+  await expect(continueButton).toHaveCount(0);
+  const storedToken = await page.evaluate(
+    (key) => localStorage.getItem(key),
+    `sigo-account:${site.service.origin.origin}`,
+  );
+  expect(storedToken).toBe(webToken);
+});
+
 test("Use another account preserves Computer name and Last used, replaces Web session on completion, and invalid Computer name falls back cleanly", async ({
   page,
 }) => {
@@ -378,9 +415,11 @@ test("Use another account preserves Computer name and Last used, replaces Web se
     email: "grace@example.test",
   });
   await signInAs(page, site.service, grace.sessionToken);
-  await page.addInitScript(([key]) => localStorage.setItem(key, "github"), [
-    `sigo:last-used-provider:${site.service.origin.origin}`,
-  ] as const);
+  await page.addInitScript(
+    ([origin]) =>
+      localStorage.setItem("sigo:last-used-provider", JSON.stringify({ [origin]: "github" })),
+    [site.service.origin.origin] as const,
+  );
 
   // First verify an invalid Computer name directly on /login falls back to "Sign in to Sigo Desktop".
   const invalidLoginUrl = new URL("/login", site.webOrigin);
@@ -394,7 +433,7 @@ test("Use another account preserves Computer name and Last used, replaces Web se
   ).toBeVisible();
 
   // Now start a valid Desktop sign-in with Computer name -> Continue as Grace Hopper -> Use another account -> sign in as Ada.
-  const login = pkce();
+  const login = createDesktopPkce();
   await page.goto(desktopSignInEntry(site.service.origin, login, "Studio Mac"));
   await expect(
     page.getByRole("heading", { name: "Sign in to Sigo Desktop on Studio Mac", exact: true }),

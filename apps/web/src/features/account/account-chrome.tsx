@@ -24,13 +24,6 @@ export function Brand() {
   );
 }
 
-const AVATAR_SIZE_CLASS = {
-  xs: "size-5",
-  sm: undefined,
-  md: "size-9",
-  xl: "size-13",
-} as const;
-
 const AVATAR_FALLBACK_CLASS = {
   xs: "bg-surface-card text-caption",
   sm: "bg-fill-regular text-caption",
@@ -51,11 +44,7 @@ export function AccountAvatar({
   const initial = name.trim().slice(0, 1).toUpperCase() || "?";
   const photo = typeof image === "string" && image.length > 0 ? image : undefined;
   return (
-    <Avatar
-      aria-hidden="true"
-      size={size === "xs" || size === "sm" ? "sm" : "lg"}
-      className={cn(AVATAR_SIZE_CLASS[size])}
-    >
+    <Avatar aria-hidden="true" size={size}>
       {photo && <AvatarImage src={photo} alt="" className="object-cover" />}
       <AvatarFallback className={cn("font-semibold text-fg", AVATAR_FALLBACK_CLASS[size])}>
         {initial}

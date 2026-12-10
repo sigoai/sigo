@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 
 import {
   DESKTOP_CONNECTED_PATH,
@@ -10,6 +11,28 @@ import {
 
 import { GITHUB_AUTHORIZE_URL, type fakeGitHub } from "./fake-github.ts";
 import { CookieJar, type TestService } from "./service.ts";
+
+/** PKCE parameters generated when desktop initiates sign-in (RFC 7636 S256). */
+export function createDesktopPkce() {
+  const verifier = randomBytes(32).toString("base64url");
+  return {
+    verifier,
+    challenge: createHash("sha256").update(verifier).digest("base64url"),
+    state: randomBytes(12).toString("base64url"),
+  };
+}
+
+/** Exchanges a Desktop authorization code and PKCE verifier via `/api/auth/electron/token`. */
+export function exchangeDesktopToken(
+  service: TestService,
+  body: { token: string; state: string; code_verifier: string },
+) {
+  return service.fetch("/api/auth/electron/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
 
 /**
  * Walks desktop sign-in as the system browser would: open the sign-in URL given by desktop ->

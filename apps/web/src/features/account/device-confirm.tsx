@@ -131,15 +131,17 @@ function DeviceConfirmPage({
   service,
   userCode,
   accountName,
+  accountImage,
 }: {
   service: URL;
   /** Undefined when the URL omits or has a malformed device code. */
   userCode: string | undefined;
   accountName: string;
+  accountImage?: string | null | undefined;
 }) {
   return (
     <>
-      <AccountHeader service={service} name={accountName} />
+      <AccountHeader service={service} name={accountName} image={accountImage} />
       <main data-layout="sign-in" className="flex w-full flex-col">
         {userCode ? (
           <Confirmation service={service} userCode={userCode} accountName={accountName} />
@@ -169,6 +171,11 @@ function SignedInDevicePage({ service, userCode }: { service: URL; userCode: str
   // Session is cleared for a brief moment right after sign-out before navigating to the sign-in page.
   if (!session) return null;
   return (
-    <DeviceConfirmPage service={service} userCode={userCode} accountName={session.user.name} />
+    <DeviceConfirmPage
+      service={service}
+      userCode={userCode}
+      accountName={session.user.name}
+      accountImage={session.user.image}
+    />
   );
 }
