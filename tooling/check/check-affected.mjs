@@ -141,6 +141,58 @@ export function detectDesignImpact(cwd, files) {
   return { mode: "boards", boards: expandImportingBoards(cwd, boards) };
 }
 
+const MANIFEST_FILE = "docs/design/manifest.json";
+const BOARD_LEAD_RULE = "design/board-lead";
+
+function readManifestTargets(cwd) {
+  const manifestPath = join(cwd, MANIFEST_FILE);
+  if (!existsSync(manifestPath)) return [];
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch {
+    // An unreadable manifest is reported by design:check; the hint just stays silent.
+    return [];
+  }
+  const entries = Array.isArray(manifest?.entries) ? manifest.entries : [];
+  const targets = [];
+  for (const entry of entries) {
+    const component = entry?.target?.component;
+    if (typeof entry?.board !== "string" || typeof component !== "string") continue;
+    const file = component.split("#", 1)[0];
+    if (file) targets.push({ file, board: entry.board });
+  }
+  return targets;
+}
+
+/**
+ * Lists UI code files that are manifest implementation targets and changed without their
+ * design board (`docs/design/<Board>.dc.html`) in the same change set. Non-blocking hint only.
+ */
+export function detectBoardLead(cwd, files) {
+  const changed = new Set(files);
+  const seen = new Set();
+  const hints = [];
+  for (const { file, board } of readManifestTargets(cwd)) {
+    const boardFile = `docs/design/${board}.dc.html`;
+    if (!changed.has(file) || changed.has(boardFile)) continue;
+    const key = `${file}\0${boardFile}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    hints.push({ file, board: boardFile });
+  }
+  return hints.sort((a, b) => a.file.localeCompare(b.file) || a.board.localeCompare(b.board));
+}
+
+function formatBoardLeadHints(hints) {
+  return hints
+    .map(
+      ({ file, board }) =>
+        `${file}:1 ${BOARD_LEAD_RULE} UI code changed without its design board ${board}; update the board first or record a deviation in ${MANIFEST_FILE} (hint, non-blocking)\n`,
+    )
+    .join("");
+}
+
 export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   const { baseRef: resolvedRef, mergeBase, files } = changedFilesSinceBase(cwd, baseRef);
   const graph = loadWorkspaceGraph(cwd, mergeBase);
@@ -165,6 +217,7 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   });
 
   const design = detectDesignImpact(cwd, files);
+  const boardLead = detectBoardLead(cwd, files);
 
   return {
     baseRef: resolvedRef,
@@ -177,6 +230,7 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
     rootTooling,
     rootLintFiles,
     design,
+    boardLead,
     graph,
   };
 }
@@ -365,6 +419,7 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
   }
 
   const plan = planAffected({ cwd, ...(parsed.baseRef ? { baseRef: parsed.baseRef } : {}) });
+  const hintText = formatBoardLeadHints(plan.boardLead);
   if (parsed.dryRun) {
     if (parsed.json) {
       writeOut(
@@ -378,12 +433,14 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
             packageDirs: plan.packageDirs,
             rootTooling: plan.rootTooling,
             design: plan.design,
+            boardLead: plan.boardLead,
           },
           null,
           2,
         )}\n`,
       );
     } else {
+      writeOut(hintText);
       writeOut(formatSuccessSummary("check:affected", 0, `dry-run, ${summarizeScope(plan)}`));
     }
     return 0;
@@ -396,6 +453,7 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
 
   const steps = buildAffectedSteps(cwd, plan);
   if (steps.length === 0) {
+    writeOut(hintText);
     writeOut(formatSuccessSummary("check:affected", 0, "no checks needed"));
     return 0;
   }
@@ -406,6 +464,7 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
     steps,
     packageDirs: plan.graph.dirByName,
   });
+  if (hintText) (result.ok ? writeOut : writeErr)(hintText);
   return emitDiagnosticResult(result, {
     name: "check:affected",
     detail: summarizeScope(plan),

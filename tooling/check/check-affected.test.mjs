@@ -397,3 +397,100 @@ test("check:affected treats top-level tooling/*.mjs lint rule edits as shared co
   assert.notEqual(lintRun.status, 0);
   assert.match(lintRun.stderr, /^contexts\/alpha\/src\/index\.ts:1\s+\S+\s+.+/m);
 });
+
+function addManifestTarget(repo) {
+  writeFiles(repo, {
+    "docs/design/manifest.json": JSON.stringify(
+      {
+        entries: [
+          {
+            board: "DeskThing",
+            state: {},
+            platform: "web",
+            target: { component: "apps/web/src/ui/desk-thing.tsx#DeskThing" },
+            status: "implemented",
+            deviations: [],
+          },
+          {
+            board: "DeskThing",
+            state: {},
+            platform: "desktop",
+            target: { component: "apps/web/src/ui/desk-thing.tsx#DeskThing" },
+            status: "implemented",
+            deviations: [],
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+    "apps/web/src/ui/desk-thing.tsx": "export const DeskThing = 1;\n",
+  });
+  git(repo, ["add", "-A"]);
+  git(repo, ["commit", "-q", "-m", "register DeskThing implementation target"]);
+}
+
+test("check:affected hints when UI code in a manifest target changes without its design board", () => {
+  const repo = createWorkspaceRepo();
+  addManifestTarget(repo);
+  git(repo, ["checkout", "-q", "-b", "feat/code-only"]);
+  writeFiles(repo, { "apps/web/src/ui/desk-thing.tsx": "export const DeskThing = 2;\n" });
+
+  const result = spawnSync(process.execPath, [CHECK_AFFECTED_CLI], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  const lines = nonEmptyLines(result.stdout);
+  assert.equal(lines.length, 2, `Expected hint + summary line, got:\n${result.stdout}`);
+  assert.match(
+    lines[0],
+    /^apps\/web\/src\/ui\/desk-thing\.tsx:1\s+design\/board-lead\s+.*docs\/design\/DeskThing\.dc\.html/,
+  );
+  assert.match(lines[1], /^check:affected:\s+ok\b/);
+});
+
+test("check:affected does not hint when the design board changes with its UI code", () => {
+  const repo = createWorkspaceRepo();
+  addManifestTarget(repo);
+  git(repo, ["checkout", "-q", "-b", "feat/board-first"]);
+  writeFiles(repo, {
+    "apps/web/src/ui/desk-thing.tsx": "export const DeskThing = 2;\n",
+    "docs/design/DeskThing.dc.html": "<!doctype html><x-dc><div>Desk v2</div></x-dc>\n",
+  });
+
+  const result = spawnSync(process.execPath, [CHECK_AFFECTED_CLI], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  const lines = nonEmptyLines(result.stdout);
+  assert.equal(lines.length, 1, `Expected only the summary line, got:\n${result.stdout}`);
+  assert.match(lines[0], /^check:affected:\s+ok\b/);
+  assert.doesNotMatch(result.stdout + result.stderr, /design\/board-lead/);
+});
+
+test("check:affected keeps the failing exit code and lists board-lead hints with failure diagnostics", () => {
+  const repo = createWorkspaceRepo();
+  addManifestTarget(repo);
+  git(repo, ["checkout", "-q", "-b", "feat/code-only-broken"]);
+  writeFiles(repo, {
+    "apps/web/src/ui/desk-thing.tsx": "const unusedInDesk = 1;\nexport const DeskThing = 2;\n",
+  });
+
+  const result = spawnSync(process.execPath, [CHECK_AFFECTED_CLI], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.equal(result.stdout, "");
+  assert.match(
+    result.stderr,
+    /^apps\/web\/src\/ui\/desk-thing\.tsx:1\s+design\/board-lead\s+.*docs\/design\/DeskThing\.dc\.html/m,
+  );
+  assert.match(result.stderr, /unusedInDesk|no-unused-vars/);
+  assert.match(nonEmptyLines(result.stderr).at(-2), /^check:affected:\s+failed\b/);
+});
