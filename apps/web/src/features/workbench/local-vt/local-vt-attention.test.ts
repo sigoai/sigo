@@ -28,7 +28,12 @@ function setup(recovery: boolean) {
     resize: vi.fn(),
     presize: vi.fn(() => (nextTake += 1)),
     redraw: vi.fn(),
-  } as unknown as LocalMount & { take: ReturnType<typeof vi.fn> };
+    capture: vi.fn(),
+  } as unknown as LocalMount & {
+    take: ReturnType<typeof vi.fn>;
+    presize: ReturnType<typeof vi.fn>;
+    capture: ReturnType<typeof vi.fn>;
+  };
   const viewport = document.createElement("div");
   Object.defineProperty(viewport, "clientWidth", { value: 800 });
   const viewer = {
@@ -128,5 +133,37 @@ describe("LocalVtAttention 点击兜底（SIGO-299 / SIGO-296）", () => {
     attention.programRedraws(false);
     attention.programRedraws(true);
     expect(attention.prepareRedraw(new AbortController().signal)).toBeInstanceOf(Promise);
+  });
+});
+
+describe("LocalVtAttention presize ends a deferred capture (SIGO-524 follow-up M1)", () => {
+  function hidden() {
+    const parts = setup(false);
+    parts.viewer.visible = false;
+    return parts;
+  }
+
+  it("presizes an unheld background pane without capturing at the old grid", () => {
+    const { attention, mount } = hidden();
+    attention.control(control("none"));
+    void attention.presize({ cols: 100, rows: 30 });
+    expect(mount.presize).toHaveBeenCalledExactlyOnceWith(100, 30);
+    expect(mount.capture).not.toHaveBeenCalled();
+  });
+
+  it("captures at the current grid when the PTY already has the presize grid", () => {
+    const { attention, mount } = hidden();
+    attention.control(control("none"));
+    expect(attention.presize({ cols: 80, rows: 24 })).toBeUndefined();
+    expect(mount.presize).not.toHaveBeenCalled();
+    expect(mount.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it("captures at the current grid when another device holds the terminal", () => {
+    const { attention, mount } = hidden();
+    attention.control(control("other"));
+    expect(attention.presize({ cols: 100, rows: 30 })).toBeUndefined();
+    expect(mount.presize).not.toHaveBeenCalled();
+    expect(mount.capture).toHaveBeenCalledTimes(1);
   });
 });

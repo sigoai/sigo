@@ -13,7 +13,7 @@ import {
 } from "./api-context.ts";
 import { BOT_MIGRATION_AND_SNAPSHOT_ROUTES } from "./bot-migration-api.ts";
 import { BOT_ROUTES } from "./bots-api.ts";
-import { BOT_DELIVERY_ROUTES } from "./bots-delivery-api.ts";
+import { BOT_DELIVERY_ROUTES, LIVE_PREVIEW_ROUTES } from "./bots-delivery-api.ts";
 import { CONNECTOR_ROUTES } from "./connectors-api.ts";
 import { DEVICE_ROUTES, deviceAccess } from "./device-api.ts";
 import { readJson, reject, send, workbenchRequest, writeResponse } from "./http-io.ts";
@@ -30,19 +30,50 @@ export type { ApiCaller, ApiOptions, LocalRuntime } from "./api-context.ts";
 // Relay tunnel) authenticates the caller; paths absent from the route table are workbench APIs (Terminal directory, layout,
 // history, rerun, ...), sharing one implementation across caller kinds with different access rules (proof, holder, lifecycle).
 
-/** Route table: Local owner endpoints, Trusted device onboarding and Access, Inbox and push registration. */
-const API_ROUTES: Readonly<Record<string, ApiRoute>> = {
-  ...OWNER_ROUTES,
-  ...DEVICE_ROUTES,
-  ...INBOX_ROUTES,
-  ...BOT_ROUTES,
-  ...BOT_DELIVERY_ROUTES,
-  ...BOT_MIGRATION_AND_SNAPSHOT_ROUTES,
-  ...SKILL_ROUTES,
-  ...CONNECTOR_ROUTES,
-  ...MODEL_ACCESS_ROUTES,
-  ...ROUTINE_ROUTES,
-};
+/**
+ * Companion subsystems built on first use instead of at startup (ADR-0049 decision 8): the Bot runtime (Bots, Pi engine,
+ * Skills sync, Connectors, Model access with CLI agent detection, Routines) and the Live Preview listener.
+ */
+export type LazySubsystem = "botRuntime" | "livePreview";
+
+interface RouteGroup {
+  readonly routes: Readonly<Record<string, ApiRoute>>;
+  /** Subsystems the daemon builds before dispatching any route of this group. */
+  readonly needs: readonly LazySubsystem[];
+}
+
+const BOT_RUNTIME: readonly LazySubsystem[] = ["botRuntime"];
+
+/**
+ * Route tables, the single source for both dispatch and lazy subsystem needs: Local owner endpoints, Trusted device
+ * onboarding and Access, Inbox and push registration, then Bot runtime routes.
+ */
+const ROUTE_GROUPS: readonly RouteGroup[] = [
+  { routes: OWNER_ROUTES, needs: [] },
+  { routes: DEVICE_ROUTES, needs: [] },
+  { routes: INBOX_ROUTES, needs: [] },
+  { routes: BOT_ROUTES, needs: BOT_RUNTIME },
+  { routes: BOT_DELIVERY_ROUTES, needs: BOT_RUNTIME },
+  { routes: LIVE_PREVIEW_ROUTES, needs: ["botRuntime", "livePreview"] },
+  { routes: BOT_MIGRATION_AND_SNAPSHOT_ROUTES, needs: BOT_RUNTIME },
+  { routes: SKILL_ROUTES, needs: BOT_RUNTIME },
+  { routes: CONNECTOR_ROUTES, needs: BOT_RUNTIME },
+  { routes: MODEL_ACCESS_ROUTES, needs: BOT_RUNTIME },
+  { routes: ROUTINE_ROUTES, needs: BOT_RUNTIME },
+];
+
+const API_ROUTES: ReadonlyMap<string, ApiRoute> = new Map(
+  ROUTE_GROUPS.flatMap(({ routes }) => Object.entries(routes)),
+);
+
+const ROUTE_NEEDS: ReadonlyMap<string, readonly LazySubsystem[]> = new Map(
+  ROUTE_GROUPS.flatMap(({ routes, needs }) => Object.keys(routes).map((path) => [path, needs])),
+);
+
+/** Lazily built subsystems a request path needs before dispatch; empty for workbench and Access paths. */
+export function lazySubsystemsFor(path: string): readonly LazySubsystem[] {
+  return ROUTE_NEEDS.get(path) ?? [];
+}
 
 /**
  * Unlisted paths under `/api/access/`: Trusted devices still get 403 `owner_only` (the entire group belongs to Local owner),
@@ -53,7 +84,8 @@ const OWNER_ACCESS_UNKNOWN: ApiRoute = {
 };
 
 function routeOf(path: string): ApiRoute | undefined {
-  if (Object.hasOwn(API_ROUTES, path)) return API_ROUTES[path];
+  const route = API_ROUTES.get(path);
+  if (route) return route;
   return path.startsWith(OWNER_ACCESS_PREFIX) ? OWNER_ACCESS_UNKNOWN : undefined;
 }
 

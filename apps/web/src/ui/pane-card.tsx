@@ -1,4 +1,5 @@
 import { CircleX } from "lucide-react";
+import { createContext, use, useLayoutEffect } from "react";
 import type * as React from "react";
 
 import { AgentMark } from "./agent-mark.tsx";
@@ -12,9 +13,32 @@ type PaneCardStatus = Status | "exited";
 /** Card body: terminal canvas or chat view (decision 0028; switching replaces body only). */
 type PaneCardView = "terminal" | "chat";
 
+/**
+ * Structured title bar content a card publishes for surfaces that draw its title bar natively (workbench single canvas, SIGO-529): plain
+ * values only, so the title bar can be drawn without reading the DOM.
+ */
+interface PaneCardChrome {
+  readonly focused: boolean;
+  readonly title: string;
+  readonly subtitle: string | undefined;
+  readonly agent: string | null | undefined;
+  readonly status: PaneCardStatus;
+  readonly offline: boolean;
+  readonly caption: string | undefined;
+  readonly menu: boolean;
+  readonly grid: { readonly cols: number; readonly rows: number } | undefined;
+}
+
+/** Receives a card's title bar content on every change (and `undefined` when the card unmounts); provided per layout leaf. */
+const PaneCardChromeContext = createContext<
+  ((chrome: PaneCardChrome | undefined) => void) | undefined
+>(undefined);
+
 interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   /** Status icon; `attention` adds a `status-attention-ring`, `exited` swaps to a red cross and `fg-muted` title. */
   status: PaneCardStatus;
+  /** Identity of the terminal shown (see `StatusDot` `pingKey`): its In progress ping does not replay when the card remounts with an unchanged status. */
+  pingKey?: string | undefined;
   /** Focused card: `surface-card`; unfocused: `surface-card-dim`. Both use `elevation-rest` (no lift on focus) and keep full content opacity. */
   focused: boolean;
   title: string;
@@ -22,6 +46,12 @@ interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   agent?: string | null | undefined;
   /** Subtitle `agent · worktree · branch`, `<Device> just typed`, or computer name when offline. Omitted when empty. */
   meta?: React.ReactNode;
+  /** Plain-text subtitle for native title bars when `meta` is not a string. */
+  metaText?: string | undefined;
+  /** Plain-text trailing caption for native title bars (the DOM shows it inside `actions`). */
+  caption?: string | undefined;
+  /** Core grid size (screen-reader only in the DOM title bar). */
+  grid?: { readonly cols: number; readonly rows: number } | undefined;
   /** Computer offline: hollow circle icon, `fg-muted` title, appends ", computer offline" to `aria-label`. Body dimming is handled by outer `data-core="lost"` styles. */
   offline?: boolean;
   /** Header right: short status hints such as control state; stays on the same line as title without wrapping. */
@@ -54,15 +84,20 @@ interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
  * Single-line 32px header (aligned with Herdr App): agent mark, title, subtitle, status icon, flex spacer, `actions`, menu.
  * Narrow cards truncate subtitle before title without wrapping, so the terminal body always receives full height.
  * Exposes `--pane-card-surface` to the body as the default terminal background so the entire card brightens together on focus (decision 0023).
- * Static header ink carries `data-chrome-paint`: on the workbench single canvas it is painted by the canvas and hidden in the DOM (SIGO-303), so pass header
- * `actions` and `menu` with the same marks on their static ink (text, icons) and leave interactive fills (hover, focus, open menu) unmarked.
+ * Static header ink carries `data-chrome-paint`: on the workbench single canvas the renderer draws the title bar natively from the structured content
+ * published through `PaneCardChromeContext` (SIGO-529) and the marked DOM ink turns transparent, so pass header `actions` and `menu` with the same
+ * marks on their static ink (text, icons) and leave interactive fills (hover, focus, open menu) unmarked.
  */
 function PaneCard({
   status,
+  pingKey,
   focused,
   title,
   agent,
   meta,
+  metaText,
+  caption,
+  grid,
   offline = false,
   actions,
   notice,
@@ -84,6 +119,25 @@ function PaneCard({
   const exited = status === "exited";
   const muted = exited || offline;
   const label = `${title} terminal${exited ? ", process exited" : ""}${offline ? ", computer offline" : ""}`;
+  const publish = use(PaneCardChromeContext);
+  const subtitle = (metaText ?? (typeof meta === "string" ? meta : undefined)) || undefined;
+  const hasMenu = menu !== undefined && menu !== null && menu !== false;
+  const cols = grid?.cols;
+  const rows = grid?.rows;
+  useLayoutEffect(() => {
+    publish?.({
+      focused,
+      title,
+      subtitle,
+      agent,
+      status,
+      offline,
+      caption,
+      menu: hasMenu,
+      grid: cols !== undefined && rows !== undefined ? { cols, rows } : undefined,
+    });
+  }, [publish, focused, title, subtitle, agent, status, offline, caption, hasMenu, cols, rows]);
+  useLayoutEffect(() => (publish ? () => publish(undefined) : undefined), [publish]);
   return (
     // Spread incoming props first so our data-slot is not overwritten when used as a context-menu trigger (asChild).
     <section
@@ -137,7 +191,7 @@ function PaneCard({
               </span>
             )}
           </button>
-          <PaneStatusIcon status={status} offline={offline} />
+          <PaneStatusIcon status={status} offline={offline} pingKey={pingKey} />
         </span>
         {(showViewSwitch || actions || menu) && (
           <div className="flex min-w-0 flex-none items-center gap-1.5">
@@ -225,7 +279,15 @@ function PaneCard({
   );
 }
 
-function PaneStatusIcon({ status, offline }: { status: PaneCardStatus; offline: boolean }) {
+function PaneStatusIcon({
+  status,
+  offline,
+  pingKey,
+}: {
+  status: PaneCardStatus;
+  offline: boolean;
+  pingKey: string | undefined;
+}) {
   if (status === "exited")
     return (
       <CircleX
@@ -244,8 +306,8 @@ function PaneStatusIcon({ status, offline }: { status: PaneCardStatus; offline: 
         className="size-2 flex-none rounded-capsule border border-fg-subtle"
       />
     );
-  return <StatusDot status={status} />;
+  return <StatusDot status={status} pingKey={pingKey} />;
 }
 
-export { AgentMark, PaneCard };
-export type { PaneCardProps, PaneCardStatus, PaneCardView };
+export { AgentMark, PaneCard, PaneCardChromeContext };
+export type { PaneCardChrome, PaneCardProps, PaneCardStatus, PaneCardView };

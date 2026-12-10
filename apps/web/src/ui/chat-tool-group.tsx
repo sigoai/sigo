@@ -12,7 +12,7 @@ import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
 import { statusTone } from "./status-badge.tsx";
 
-/** Kinds a group counts, in the order its line names them (decision 0100). Thinking is never counted. */
+/** Kinds a group counts, in the order its line names them (decision 0101). Thinking is never counted. */
 const COUNTED = [
   { kind: "command", verb: "ran", one: "command", many: "commands" },
   { kind: "file", verb: "read", one: "file", many: "files" },
@@ -33,7 +33,7 @@ interface ChatToolGroupSummary {
   readonly interrupted: number;
 }
 
-/** The folded line of a run of tool calls: finished calls by kind, the running call, failures (decision 0100). */
+/** The folded line of a run of tool calls: finished calls by kind, the running call, failures (decision 0101). */
 export function chatToolGroupSummary(tools: readonly ChatTool[]): ChatToolGroupSummary {
   const finished = tools.filter(
     ({ kind, status }) => kind !== "thinking" && status !== "running" && status !== "interrupted",
@@ -66,7 +66,7 @@ export function chatToolGroupSummary(tools: readonly ChatTool[]): ChatToolGroupS
 }
 
 /**
- * Two or more tool calls in a row as one line (ChatToolGroup board, decision 0100), live and finished alike. Status sits
+ * Two or more tool calls in a row as one line (ChatToolGroup board, decision 0101), live and finished alike. Status sits
  * on the icon as on a tool row (decision 0098); open, the calls list underneath as ordinary tool rows.
  */
 export function ChatToolGroup({

@@ -2,12 +2,13 @@ import wasmUrl from "@sigo/terminal-vt/ghostty-vt.wasm?url";
 // Main-thread side of the local presentation path (ADR-0028, SIGO-285): one data channel worker per page;
 // the main thread compiles wasm libghostty-vt once, passes it to the worker's parse engine, and keeps a small
 // instance solely for key encoding. The main thread never receives raw terminal bytes: the worker returns only screen SAB, PTY size, and control state.
-import { createInputEncoders, type KeyEncoder, type MouseEncoder } from "@sigo/terminal-vt/input";
+import { inputEncoders, type KeyEncoder, type MouseEncoder } from "@sigo/terminal-vt/input";
 import {
   TERMINAL_RECORDS_PATH,
   type TerminalImageType,
   type TerminalReference,
 } from "@sigo/terminals/contract";
+import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import { pageOrigin } from "../../account/page-location.ts";
 import { readDesktopBridge } from "../../desktop/desktop-workbench.ts";
@@ -54,6 +55,8 @@ export interface LocalMount {
   /** Click fallback (SIGO-299): emits a `redrawn` event once the program finishes redrawing at this size. */
   redraw(cols: number, rows: number): void;
   resize(cols: number, rows: number): void;
+  /** End a deferred capture: Presize will not resize this hidden pane, so its current grid is the one to capture (SIGO-524 follow-up M1). */
+  capture(): void;
   /** Cell size in device pixels for kitty image geometry in the local VT (SIGO-304). */
   setCellSize(width: number, height: number): void;
   setVisible(visible: boolean): void;
@@ -83,7 +86,13 @@ export interface LocalChannel {
     reference: TerminalReference,
     visible: boolean,
     onEvent: (event: LocalMountEvent) => void,
-    options?: { retainScreen?: boolean; retainFinalScreen?: boolean; trackOutputCwd?: boolean },
+    options?: {
+      retainScreen?: boolean;
+      retainFinalScreen?: boolean;
+      trackOutputCwd?: boolean;
+      sizeHint?: TerminalGrid;
+      deferCapture?: boolean;
+    },
   ): LocalMount;
   /** Register transport source for a remote environment (SIGO-293); returns an unregister callback. */
   route(environmentId: string, source: RecordLinkSource): () => void;
@@ -120,7 +129,8 @@ export function localChannel(): Promise<LocalChannel> {
 
 async function createLocalChannel(): Promise<LocalChannel> {
   const module = await WebAssembly.compileStreaming(fetch(wasmUrl));
-  const { keys, mouse } = await createInputEncoders(module);
+  // Key/mouse encoding is pure TypeScript (ADR-0049): the main thread compiles the module only to hand it to the channel worker.
+  const { keys, mouse } = inputEncoders;
   const worker = new Worker(new URL("./channel-worker.ts", import.meta.url), {
     type: "module",
     name: "sigo-terminal-channel",
@@ -239,6 +249,7 @@ async function createLocalChannel(): Promise<LocalChannel> {
           return takeId;
         },
         resize: (cols, rows) => post({ t: "resize", mountId: id, cols, rows }),
+        capture: () => post({ t: "capture", mountId: id }),
         setCellSize: (width, height) => post({ t: "cell", mountId: id, width, height }),
         redraw: (cols, rows) => post({ t: "redraw", mountId: id, cols, rows }),
         setVisible: (next) => post({ t: "visibility", mountId: id, visible: next }),

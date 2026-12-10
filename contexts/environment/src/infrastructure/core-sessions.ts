@@ -19,6 +19,7 @@ import {
   type Grid,
   type ObserveCoreOptions,
   observeCore,
+  type OpenActiveCoreOptions,
   openActiveCore,
   openCoreFileTransfer,
   readSessionDirectory,
@@ -106,6 +107,18 @@ export interface CoreObservationRoute extends CoreAttachedInstance {
   machine?: { hostCoreId: string; name: string };
 }
 
+/** Attach options shared by Observing and active channels: replayed history and the route the attached instance reports. */
+function attachOptions(
+  options: { history?: number } | undefined,
+  onRoute: ((route: CoreObservationRoute) => void) | undefined,
+  route: Omit<CoreObservationRoute, keyof CoreAttachedInstance>,
+): { history?: number; onInstance?: (instance: CoreAttachedInstance) => void } {
+  return {
+    ...(options?.history && { history: options.history }),
+    ...(onRoute && { onInstance: (instance) => onRoute({ ...instance, ...route }) }),
+  };
+}
+
 /** Session entrypoint for a reachable core: directory snapshot, documents, Observing attach, and Take control. */
 export interface CoreSession {
   readonly coreId: string;
@@ -143,10 +156,16 @@ export interface CoreSession {
   ): Promise<void>;
   /** Current terminal screen text, plus `lines` of history above the screen when greater than 0 (`terminal.read`); undefined if not found. */
   screen(address: string, signal: AbortSignal, lines?: number): Promise<string | undefined>;
+  /**
+   * Opens an active (takeover/presize) channel sized to `grid`. Its screen output is the terminal's single stream while
+   * a lease is held (ADR-0049 decision 8); `history` asks core to replay history first, `onRoute` reports the attached instance.
+   */
   openActive(
     address: string,
     grid: CoreGrid,
     signal: AbortSignal,
+    onRoute?: (route: CoreObservationRoute) => void,
+    options?: CoreObserveOptions,
   ): ReturnType<typeof openActiveCore>;
   /**
    * Send named keys or pasted text + Enter without a viewer; throws `CoreInputUnavailable` if the terminal cannot accept input.
@@ -817,18 +836,15 @@ async function openActiveWithStreamPool(
   grid: CoreGrid,
   signal: AbortSignal,
   acquireStreamSession: AcquireStreamSession | undefined,
+  baseOptions: Omit<OpenActiveCoreOptions, "streamSession">,
 ) {
   const streamSession = acquireStreamSession
     ? await acquireStreamSession(path, hostCoreId, signal)
     : undefined;
-  return openActiveCore(
-    path,
-    hostCoreId,
-    targetAddress,
-    grid,
-    signal,
-    streamSession ? { streamSession } : undefined,
-  );
+  return openActiveCore(path, hostCoreId, targetAddress, grid, signal, {
+    ...baseOptions,
+    ...(streamSession && { streamSession }),
+  });
 }
 
 function localSession(
@@ -872,10 +888,7 @@ function localSession(
     ) =>
       observeWithStreamPool(path, coreId, address, signal, acquireStreamSession, {
         ...(rpcSession && { session: rpcSession }),
-        ...(options?.history && { history: options.history }),
-        ...(onRoute && {
-          onInstance: (instance) => onRoute({ ...instance, socket: path, coreId, address }),
-        }),
+        ...attachOptions(options, onRoute, { socket: path, coreId, address }),
       }),
     terminal(address: string, signal: AbortSignal) {
       return withCoreSession(path, coreId, rpcSession, signal, (session) =>
@@ -907,8 +920,16 @@ function localSession(
         readSessionScreen(session, address, signal, lines),
       );
     },
-    openActive: (address: string, grid: CoreGrid, signal: AbortSignal) =>
-      openActiveWithStreamPool(path, coreId, address, grid, signal, acquireStreamSession),
+    openActive: (address, grid, signal, onRoute, options) =>
+      openActiveWithStreamPool(
+        path,
+        coreId,
+        address,
+        grid,
+        signal,
+        acquireStreamSession,
+        attachOptions(options, onRoute, { socket: path, coreId, address }),
+      ),
     input(address, input, signal) {
       return withCoreSession(path, coreId, rpcSession, signal, (session) =>
         sendSessionInput(session, address, input, signal),
@@ -959,6 +980,12 @@ function machineSession(
 ): CoreSession {
   const prefix = `${machine.name}/`;
   const address = (terminal: string) => `${prefix}${terminal}`;
+  const machineRoute = (terminal: string) => ({
+    socket: path,
+    coreId: machine.id,
+    address: terminal,
+    machine: { hostCoreId: localCoreId, name: machine.name },
+  });
   const identityMismatch =
     machineStatus?.state === "identity_mismatch" || machine.state === "identity_mismatch";
   const assertIdentity = () => {
@@ -1046,17 +1073,7 @@ function machineSession(
         acquireStreamSession,
         {
           ...(rpcSession && { session: rpcSession }),
-          ...(options?.history && { history: options.history }),
-          ...(onRoute && {
-            onInstance: (instance) =>
-              onRoute({
-                ...instance,
-                socket: path,
-                coreId: machine.id,
-                address: terminal,
-                machine: { hostCoreId: localCoreId, name: machine.name },
-              }),
-          }),
+          ...attachOptions(options, onRoute, machineRoute(terminal)),
         },
       );
     },
@@ -1093,7 +1110,7 @@ function machineSession(
         readSessionScreen(session, address(terminal), signal, lines),
       );
     },
-    openActive: (terminal: string, grid: CoreGrid, signal: AbortSignal) => {
+    openActive: (terminal, grid, signal, onRoute, options) => {
       assertIdentity();
       return openActiveWithStreamPool(
         path,
@@ -1102,6 +1119,7 @@ function machineSession(
         grid,
         signal,
         acquireStreamSession,
+        attachOptions(options, onRoute, machineRoute(terminal)),
       );
     },
     async input(terminal, input, signal) {

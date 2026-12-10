@@ -34,11 +34,11 @@ type ChatSpan = string | { code: string };
 type ChatEntry =
   /** Separator at conversation switches (`/clear`, resume), e.g., "New conversation · 10:12". */
   | { kind: "separator"; id: string; label: string; time?: string | undefined }
-  /** `time` (`HH:MM`) shows with Copy when the message is hovered or focused (decision 0101). */
+  /** `time` (`HH:MM`) shows with Copy when the message is hovered or focused (decision 0102). */
   | { kind: "user"; id: string; text: string; time?: string | undefined }
   | { kind: "agent"; id: string; spans: readonly ChatSpan[] }
   /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
-  /** `answer`: a finished turn's answer, which shows its time and Copy on hover; the steps of a turn do not (decision 0101). */
+  /** `answer`: a finished turn's answer, which shows its time and Copy on hover; the steps of a turn do not (decision 0102). */
   | { kind: "markdown"; id: string; text: string; time?: string | undefined; answer?: boolean }
   /** A slash or `!` command the user ran, as typed, with the first line it printed (decision 0089). */
   | {
@@ -56,7 +56,7 @@ type ChatEntry =
       tone: "done" | "failed" | "stopped";
       time?: string | undefined;
     }
-  /** A finished turn's work before its answer, folded into one line such as "Worked for 4m 12s" (decision 0101). */
+  /** A finished turn's work before its answer, folded into one line such as "Worked for 4m 12s" (decision 0102). */
   | { kind: "work"; id: string; label: string; entries: readonly ChatEntry[] }
   /** Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary. */
   | { kind: "compaction"; id: string; text: string; time?: string | undefined }
@@ -393,7 +393,7 @@ function ChatEntryView({
     case "command":
       return <CommandRow entry={entry} />;
     case "tools":
-      // Two or more calls in a row fold into one line (decision 0100); a lone call keeps its own row.
+      // Two or more calls in a row fold into one line (decision 0101); a lone call keeps its own row.
       return entry.tools.length > 1 ? (
         <ChatToolGroup tools={entry.tools} renderLines={renderToolLines} onOpen={onOpenFile} />
       ) : (
@@ -427,7 +427,7 @@ function ChatEntryView({
 }
 
 /**
- * A message's time and Copy (decision 0101), shown while the message is hovered or holds focus. The row keeps its
+ * A message's time and Copy (decision 0102), shown while the message is hovered or holds focus. The row keeps its
  * height when hidden, so the list does not move under the pointer.
  */
 function MessageActions({
@@ -507,7 +507,7 @@ function NoticeRow({ entry }: { entry: Extract<ChatEntry, { kind: "notice" }> })
   );
 }
 
-/** "Worked for 4m 12s" (decision 0101): a finished turn's steps, folded above its answer, opening in place. */
+/** "Worked for 4m 12s" (decision 0102): a finished turn's steps, folded above its answer, opening in place. */
 function WorkFold({
   entry,
   ...renderers

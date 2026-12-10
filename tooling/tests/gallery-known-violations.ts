@@ -48,6 +48,14 @@ export const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
       "destructive / destructive-banner description uses danger text on card or danger/10 surface (4.1–4.3; token)",
   },
   {
+    entry: "access-tokens",
+    rule: "color-contrast",
+    themes: light,
+    nodes: 1,
+    reason:
+      "Expires in N days uses status-attention text on fill-regular (4.27, board DeskAccessTokens; same token pair as number-field)",
+  },
+  {
     entry: "chat-tool-row",
     rule: "color-contrast",
     themes: light,

@@ -1,5 +1,5 @@
 import { DeviceTrustRevoked } from "@sigo/access/server";
-import type { CoreObservationRoute, CoreSessions } from "@sigo/environment/server";
+import type { CoreObservationRoute } from "@sigo/environment/server";
 import {
   decodeTerminalRecords,
   encodeTerminalRecord,
@@ -18,7 +18,7 @@ import {
   type UnmountReason,
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
-import { observeTerminal, TerminalUnavailable, type TerminalControl } from "@sigo/terminals/server";
+import { TerminalUnavailable, type TerminalControl } from "@sigo/terminals/server";
 
 import { MountImages, openImageLanding, type OpenImageLanding } from "./terminal-data-images.ts";
 import { OutputBudget } from "./terminal-output-budget.ts";
@@ -55,8 +55,6 @@ export interface RecordTransport {
 }
 
 export interface TerminalDataChannelOptions {
-  coreSessions: CoreSessions;
-  environmentId: string;
   terminalControl: TerminalControl;
   /** Companion is stopping: channels ending now report `shutdown` instead of core change. */
   shuttingDown?: () => boolean;
@@ -515,18 +513,21 @@ class DataChannel implements OpenChannel {
       id,
       `${reference.environmentId}\0${reference.coreId}\0${reference.address}`,
     );
+    if (!visible) {
+      this.#outputScheduler.setHidden(id, true);
+      this.#outputScheduler.settle(id);
+    }
     void this.#run(mount);
   }
 
   async #run(mount: Mount) {
-    const { coreSessions, environmentId, terminalControl } = this.#options;
+    const { terminalControl } = this.#options;
     const signal = AbortSignal.any([this.#lifetime.signal, mount.controller.signal]);
     // Local VT needs recent history from core before the first paint so scrollback and search show more than one screen (SIGO-287).
     // Replay depth follows the client engine tier: `recent` for visible mounts, `background` for background mounts (review B1);
     // herdr-core empirically retains ~2630 lines, so `recent` covers everything. Mobile requests current screen only (SIGO-294).
-    const events = observeTerminal(
-      coreSessions,
-      environmentId,
+    // All mounts of a terminal (on any channel) share its single core stream (ADR-0049 decision 8).
+    const events = terminalControl.observe(
       mount.reference,
       signal,
       (route) => {
@@ -561,6 +562,7 @@ class DataChannel implements OpenChannel {
         if (event.kind === "resize") {
           // Flush buffered output for this mount before size change so relative order between `size` and `output` is preserved.
           this.#outputScheduler.flushMount(mount.id);
+          this.#outputScheduler.settle(mount.id);
           this.#send({ kind: "size", mountId: mount.id, cols: event.cols, rows: event.rows });
         } else {
           const wait = this.#output(mount.id, event.data, signal);
@@ -623,6 +625,7 @@ class DataChannel implements OpenChannel {
     if (mount.visible === visible) return;
     mount.visible = visible;
     if (!visible) this.#outputScheduler.clearFocus(mount.id);
+    this.#outputScheduler.setHidden(mount.id, !visible);
     if (mount.streamId)
       this.#options.terminalControl.setVisibility(
         this.#access.controlScopeId,

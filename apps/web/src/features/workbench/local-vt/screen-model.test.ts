@@ -87,3 +87,55 @@ describe("ScreenModel 的 OSC 8 超链接", () => {
     expect(model.hyperlinkUri(99)).toBeUndefined();
   });
 });
+
+describe("ScreenModel on-demand row reads (ADR-0049 decision 4)", () => {
+  function frameOf(lines: readonly string[]) {
+    const cells = new Uint32Array(COLS * ROWS * CELL_WORDS);
+    lines.forEach((line, y) =>
+      Array.from(line).forEach((char, x) => {
+        cells[(y * COLS + x) * CELL_WORDS] = char.codePointAt(0) ?? 0;
+      }),
+    );
+    const info = new Uint32Array(INFO_WORDS);
+    info[INFO.cols] = COLS;
+    info[INFO.rows] = ROWS;
+    return {
+      cols: COLS,
+      rows: ROWS,
+      info,
+      cells,
+      extras: new Uint32Array(ROWS * EXTRA_WORDS),
+      dirty: new Uint8Array(ROWS).fill(1),
+    };
+  }
+  const text = (cells: readonly { codepoint: number }[] | null) =>
+    (cells ?? [])
+      .map((cell) => (cell.codepoint ? String.fromCodePoint(cell.codepoint) : " "))
+      .join("")
+      .trimEnd();
+
+  it("reads selection, link, and screen-reader rows from the current shared screen", () => {
+    const writer = new ScreenWriter(COLS, ROWS);
+    writer.publish(frameOf(["old top", "old bottom"]), "");
+    const model = new ScreenModel(writer.buffer);
+    expect(text(model.getLine(0))).toBe("old top");
+    writer.publish(frameOf(["new top", "new bottom"]), "");
+    expect(text(model.getLine(1))).toBe("new bottom");
+    expect(model.getGraphemeString(0, 0)).toBe("n");
+    expect(model.screenText()).toEqual(["new top", "new bottom"]);
+  });
+
+  it("reports which rows changed since the last sync", () => {
+    const writer = new ScreenWriter(COLS, ROWS);
+    writer.publish(frameOf(["a", "b"]), "");
+    const model = new ScreenModel(writer.buffer);
+    model.sync();
+    model.clearDirty();
+    expect(model.sync()).toBe(false);
+    const next = frameOf(["a", "B"]);
+    next.dirty = new Uint8Array([0, 1]);
+    writer.publish(next, "");
+    expect(model.sync()).toBe(true);
+    expect([model.isRowDirty(0), model.isRowDirty(1)]).toEqual([false, true]);
+  });
+});

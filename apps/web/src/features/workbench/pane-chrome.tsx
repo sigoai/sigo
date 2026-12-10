@@ -47,6 +47,11 @@ export function PaneOtherInput({ holder }: { holder: ControlHolder | undefined }
   );
 }
 
+/** Trailing title bar caption for a connection state (the canvas title bar draws it; `PaneControl` renders the same text in the DOM). */
+export function paneControlCaption(connection: PaneConnection): string | undefined {
+  return connection === "connecting" ? "Opening…" : undefined;
+}
+
 /**
  * Pane connection status and reconnect action. The pane header displays other device input separately.
  */
@@ -64,10 +69,11 @@ export function PaneControl({
       </Button>
     );
   if (connection === "unavailable") return null;
-  if (connection === "connecting")
+  const caption = paneControlCaption(connection);
+  if (caption)
     return (
       <span role="status" data-chrome-paint="" className="text-caption text-fg-subtle">
-        Opening…
+        {caption}
       </span>
     );
   return null;

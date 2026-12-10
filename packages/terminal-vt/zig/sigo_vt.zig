@@ -473,10 +473,19 @@ export fn sigo_vt_write(t: *Term, ptr: [*]const u8, len: usize) void {
     var ground = false;
     if (c.terminal.get(t.raw, .vt_ground, @ptrCast(&ground)) == .success and !ground) {
         var consumed: usize = 0;
-        if (c.terminal.vt_write_until_ground(t.raw, data.ptr, data.len, &consumed) == .success) {
-            syncPrimaryTrim(t);
-            if (consumed >= data.len) return;
-            data = data[consumed..];
+        switch (c.terminal.vt_write_until_ground(t.raw, data.ptr, data.len, &consumed)) {
+            .success => {
+                syncPrimaryTrim(t);
+                if (consumed >= data.len) return;
+                data = data[consumed..];
+            },
+            // The whole slice was consumed without reaching ground (e.g. the middle of a long kitty APC payload).
+            // Feeding it again would duplicate the bytes inside the unfinished sequence.
+            .no_value => {
+                syncPrimaryTrim(t);
+                return;
+            },
+            else => {},
         }
     }
     var start: usize = 0;

@@ -77,6 +77,15 @@ pub enum GlyphKey {
         style: GlyphStyle,
         cells: u8,
     },
+    /// UI text glyph from the font stack at `size` quarter device pixels (pane chrome, [`crate::chrome_text`]).
+    Ui {
+        size: u16,
+        face: u16,
+        glyph: u16,
+        synthesis: u8,
+    },
+    /// UI text cluster drawn by the platform rasterizer (`text` interned by [`crate::chrome_text::UiText`]).
+    UiPlatform { text: u32, size: u16, bold: bool },
 }
 
 /// An entry in the atlas.
@@ -99,17 +108,17 @@ pub struct Upload {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AtlasFull;
 
-/// One square page using shelf packing.
+/// One square page using shelf packing (also packs native pane chrome sprites, [`crate::chrome`]).
 #[derive(Clone, Copy, Debug)]
-struct Page {
-    size: u16,
+pub(crate) struct Page {
+    pub(crate) size: u16,
     cursor_x: u16,
     cursor_y: u16,
     shelf: u16,
 }
 
 impl Page {
-    fn new(size: u16) -> Self {
+    pub(crate) fn new(size: u16) -> Self {
         Self {
             size,
             cursor_x: 0,
@@ -119,7 +128,7 @@ impl Page {
     }
 
     /// Allocates a slot; leaves packing state untouched if it does not fit (after doubling the page, packing resumes from the same cursor so newly exposed space to the right of old shelves can still be used).
-    fn allocate(&mut self, width: u16, height: u16) -> Option<Slot> {
+    pub(crate) fn allocate(&mut self, width: u16, height: u16) -> Option<Slot> {
         if width > self.size || height > self.size {
             return None;
         }

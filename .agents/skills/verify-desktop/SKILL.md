@@ -26,6 +26,7 @@ echo "${DISPLAY-}${WAYLAND_DISPLAY-}"       # required on Linux; unused on macOS
 ## 2. Build & Local Development vs. Preview
 
 - Use `pnpm dev` for everyday Web UI work. Use `pnpm dev:desktop` (`pnpm dev --desktop --no-open`, optionally with `--dev-core` or `--isolated`) when changing Electron shell features (titlebar, native menus/shortcuts, tray, window lifecycle). `pnpm dev:desktop` isolates userData under `.scratch/dev/electron`.
+- Agents needing a signed-in Desktop use `pnpm dev:desktop --agent` (add `--dev-core` or `--isolated`): it signs in with `SIGO_TOKEN` (a personal access token from the shell or the worktree's `.env.local`) against staging, or `SIGO_SERVICE_ORIGIN` when set, links this worktree as its own computer, and prints one `READY service=… account=<account id> cdp=…` line (the account id, never the email); attach to the `cdp` endpoint for automation. Missing or rejected tokens exit non-zero. See the `worktree` skill for setup. Unpackaged only; never point it at production.
 - For built production artifacts:
 
   ```sh

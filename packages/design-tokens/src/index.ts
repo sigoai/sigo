@@ -32,6 +32,7 @@ export {
   MOBILE_LAYOUT_USAGE,
   MOBILE_TYPE_RAMP,
   CONCENTRIC_INSET,
+  DRAG_SOURCE_WASH_OPACITY,
   CAPSULE_RADIUS,
   TILE_RADIUS,
   RADIUS,
@@ -45,6 +46,8 @@ export {
   WEB_TYPE_RAMP,
   Z_INDEX,
   WEB_DENSITY,
+  WEB_FONT_WEIGHT,
+  WEB_STROKE,
   Z_INDEX_USAGE,
   capsuleRadius,
   concentricRadius,
@@ -67,7 +70,7 @@ export { TERMINAL_SCHEME_NAMES, terminalPalette, terminalPaletteName } from "./t
 export type { TerminalPaletteName, TerminalScheme } from "./terminal.ts";
 export type { AnsiPalette, TerminalPalette } from "./primitives.ts";
 export type { SpaceTileTone } from "./tile.ts";
-export { renderWebThemeCss } from "./css.ts";
+export { FONT_SANS, renderWebThemeCss } from "./css.ts";
 export { renderBoardStylesheets } from "./board.ts";
 export type { BoardStylesheet } from "./board.ts";
 export {

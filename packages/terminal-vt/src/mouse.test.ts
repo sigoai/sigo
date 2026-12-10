@@ -1,14 +1,9 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { createInputEncoders } from "./input.ts";
-import type { MouseEncoder, MouseInput, MouseModes } from "./mouse.ts";
-import { loadVtModule, vtWasmPath } from "./node.ts";
+import { mouseEncoder as mouse, type MouseInput, type MouseModes } from "./mouse.ts";
 
 // Expected bytes are known literals from xterm mouse reporting specs (X10 / SGR 1006 / URXVT 1015), not derived from the implementation.
 // Coordinates are cell-based: CSS pixels with cellWidth 8 and cellHeight 16, so (x, y) = (col*8+1, row*16+1) lands in cell (col, row).
-const available = vtWasmPath() !== undefined || process.env.CI !== undefined;
-let mouse: MouseEncoder;
-
 const sgr: MouseModes = { tracking: "normal", format: "sgr", cols: 80, rows: 24 };
 const at = (col: number, row: number) => ({
   x: col * 8 + 1,
@@ -25,11 +20,7 @@ const press = (col: number, row: number, extra: Partial<MouseInput> = {}): Mouse
 });
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
-describe.skipIf(!available)("主线程鼠标上报编码（SIGO-288）", () => {
-  beforeAll(async () => {
-    ({ mouse } = await createInputEncoders(await loadVtModule()));
-  });
-
+describe("主线程鼠标上报编码（SIGO-288）", () => {
   it("SGR：左键按下 CSI < 0;列;行 M，松开小写 m（1 起的坐标）", () => {
     expect(text(mouse.encode(press(2, 3), sgr))).toBe("\x1b[<0;3;4M");
     expect(text(mouse.encode(press(2, 3, { action: "release" }), sgr))).toBe("\x1b[<0;3;4m");

@@ -35,6 +35,7 @@ function createMockRenderer(): TerminalRenderer {
     whenRendered: () => Promise.reject(new Error("unused")),
     readText: () => Promise.resolve(""),
     observePresented: () => () => undefined,
+    noteInput: vi.fn(),
     dispose: vi.fn(),
   };
 }
@@ -46,7 +47,7 @@ function createMockStage(): CanvasStage {
     attach: vi.fn(),
     setParked: vi.fn(),
     createRenderer: () => renderer,
-    createImage: () => ({ update: vi.fn(), dispose: vi.fn() }),
+    setChromeTokens: vi.fn(),
     layout: () => {
       seq += 1;
       return seq;
@@ -372,9 +373,13 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
     stage.dispose();
   });
 
-  test("registers zero second timers for online panes and refreshes relative time when a Machine target is offline", async () => {
+  test("registers zero clock timers for online panes and refreshes relative time at minute boundaries when a Machine target is offline", async () => {
     vi.useFakeTimers();
     const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    // The clock wakes on the next wall-clock minute boundary: e.g. 10_000_000 (40s into its minute) waits 20s.
+    const minuteAlignedDelay = (ms: number | undefined) =>
+      ms !== undefined && ms > 1_000 && (Date.now() + ms) % 60_000 === 0;
     const baseNow = 10_000_000;
     vi.setSystemTime(baseNow);
     stubRelativeRequest();
@@ -517,23 +522,29 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
 
-    // Online live pane registers 0 periodic one-second interval timers.
+    // Online live pane registers no clock timer at all.
     expect(
       document.querySelector('[data-layout-pane="pane-m1"] [data-slot="pane-title"]'),
     ).toHaveTextContent("remote-shell");
     expect(setIntervalSpy.mock.calls.filter(([, ms]) => ms === 1_000)).toHaveLength(0);
+    expect(setTimeoutSpy.mock.calls.filter(([, ms]) => minuteAlignedDelay(ms))).toHaveLength(0);
 
-    // Machine target goes offline (1 min elapsed): status bar renders immediately and starts 1 shared one-second timer.
+    // Machine target goes offline (1 min elapsed): status bar renders immediately and arms 1 minute-aligned wake, never a one-second interval.
     act(() => {
       setOffline?.(true);
     });
-    expect(setIntervalSpy.mock.calls.filter(([, ms]) => ms === 1_000)).toHaveLength(1);
+    expect(setIntervalSpy.mock.calls.filter(([, ms]) => ms === 1_000)).toHaveLength(0);
+    expect(setTimeoutSpy.mock.calls.filter(([, ms]) => minuteAlignedDelay(ms))).toHaveLength(1);
     const lostBar = document.querySelector('[data-slot="pane-lost-bar"]');
     expect(lostBar).toHaveTextContent("1 min");
 
-    // Advance 60s: offline duration refreshes to 2 min.
+    // The 10_020_000 wake still reads 1 min (80s offline); the 10_080_000 wake refreshes to 2 min.
     act(() => {
-      vi.advanceTimersByTime(60_000);
+      vi.advanceTimersByTime(19_899);
+    });
+    expect(document.querySelector('[data-slot="pane-lost-bar"]')).toHaveTextContent("1 min");
+    act(() => {
+      vi.advanceTimersByTime(60_001);
     });
     expect(document.querySelector('[data-slot="pane-lost-bar"]')).toHaveTextContent("2 min");
 

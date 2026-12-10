@@ -218,6 +218,7 @@ export function DeskShell({
   sidebar,
   sidebarCollapsed,
   dimMain,
+  banner,
   filesRail,
   filesOpen,
   onFilesOpenChange,
@@ -231,6 +232,8 @@ export function DeskShell({
   sidebarCollapsed: boolean;
   /** Whether to dim the main area (local core disconnected); rails stay unchanged. */
   dimMain: boolean;
+  /** Optional non-dismissible top banner rendered below the tab row across all main-area views. */
+  banner?: ReactNode;
   /** Optional right-hand Files rail (Decision 0081, DeskFiles board). Kept mounted for zero-cold-start reopening. */
   filesRail?: ReactNode;
   /** Whether the right Files rail is open; defaults to `Boolean(filesRail)` when omitted. */
@@ -245,6 +248,7 @@ export function DeskShell({
   children: ReactNode;
 }) {
   const hasSidebar = Boolean(sidebar);
+  const hasBanner = Boolean(banner);
   const hasFilesRail = Boolean(filesRail);
   const effectiveFilesOpen = hasFilesRail && (filesOpen ?? true);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -340,8 +344,17 @@ export function DeskShell({
         data-shell-animating={hasSidebar && snapshot.animating ? "true" : undefined}
         data-shell-dragging={hasSidebar && snapshot.dragging ? "true" : undefined}
         data-core={hasSidebar && dimMain ? "lost" : undefined}
+        data-update-banner={hasSidebar && hasBanner ? "true" : undefined}
       >
         {sidebar}
+        {hasBanner &&
+          (hasSidebar ? (
+            <div className="workbench-update-banner" data-slot="desktop-update-banner">
+              {banner}
+            </div>
+          ) : (
+            banner
+          ))}
         {children}
         {hasSidebar && hasFilesRail && (
           <div className="workbench-files-track" data-slot="files-rail-track">

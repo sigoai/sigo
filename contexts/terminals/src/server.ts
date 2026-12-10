@@ -1,6 +1,5 @@
 export {
   listTerminals,
-  observeTerminal,
   readTerminalTail,
   readFinishedTerminalScreen,
   rerunTerminal,

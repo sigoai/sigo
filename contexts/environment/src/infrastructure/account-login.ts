@@ -6,6 +6,10 @@ import {
   deviceCodeSchema,
   deviceTokenErrorSchema,
   deviceTokenSchema,
+  parsePersonalAccessToken,
+  personalAccessTokenSessionSchema,
+  personalAccessTokenSessionStatus,
+  type PersonalAccessTokenSession,
   type DeviceCode,
 } from "@sigo/accounts/contract";
 import {
@@ -28,7 +32,8 @@ import { loadEnvironmentId } from "./environment-identity.ts";
 import { loadRelayIdentity } from "./relay-identity.ts";
 
 // `sigo login`: exchange a device code (RFC 8628) for a one-time Account session, register an EnvironmentLink using the
-// Environment identity key, then sign out. The Environment stores no Account credentials locally, only which Service and Account it is linked to.
+// Environment identity key, then sign out. `sigo login --token` registers with a Personal access token instead and never
+// signs out. The Environment stores no Account credentials locally, only which Service and Account it is linked to.
 
 export interface LinkedAccount {
   id: string;
@@ -228,8 +233,16 @@ export interface LinkOptions {
  * Service and Account locally. Shared by `sigo login` and Desktop login; safe to call again for the same Account to rename.
  */
 export async function linkEnvironmentToAccount(options: LinkOptions): Promise<LinkOutcome> {
+  const account = await readLinkedAccount(options.service, options.bearer, options.signal);
+  return registerEnvironmentLink(options, account);
+}
+
+/** Sign the link proof with the Environment identity key and register it for an Account already read from get-session. */
+async function registerEnvironmentLink(
+  options: LinkOptions,
+  account: LinkedAccount,
+): Promise<LinkOutcome> {
   const { service, bearer, signal } = options;
-  const account = await readLinkedAccount(service, bearer, signal);
   const environmentId = loadEnvironmentId(options.stateDirectory);
   const identity = await loadRelayIdentity(options.stateDirectory);
   const proof = await crypto.subtle.sign(
@@ -302,6 +315,77 @@ export function loginEnvironment(options: LoginOptions): Promise<LoginOutcome> {
   );
 }
 
+export type TokenLoginOutcome =
+  | (LinkOutcome & {
+      /** Expiry of the Personal access token in ms, or null for No expiry; lets the caller warn before it lapses. */
+      tokenExpiresAt: number | null;
+    })
+  /** Rejected locally before any request: wrong shape, or a mistyped character caught by the checksum. */
+  | { kind: "invalid_token"; reason: "malformed" | "checksum" }
+  /** The Service answered 401: the token is expired, revoked, unknown, or issued by another Service. */
+  | { kind: "token_rejected" }
+  /** The Service answered 429 (ADR-0050 invalid-token rate limit): the token may be fine, retry in a minute. */
+  | { kind: "rate_limited" };
+
+/**
+ * `get-session` with a Personal access token, classified by the shared contract rule: 401 -> token_rejected,
+ * 429 -> rate_limited, any other failure or an unexpected body -> LoginServiceError.
+ */
+async function readTokenSession(
+  service: URL,
+  token: string,
+  signal: AbortSignal | undefined,
+): Promise<
+  | { kind: "token_rejected" }
+  | { kind: "rate_limited" }
+  | { kind: "session"; session: PersonalAccessTokenSession }
+> {
+  const response = await request(service, ACCOUNT_AUTH_PATH + "/get-session", {
+    bearer: token,
+    signal,
+  });
+  const status = personalAccessTokenSessionStatus(response.status);
+  if (status === "token_rejected" || status === "rate_limited") {
+    await response.body?.cancel();
+    return { kind: status };
+  }
+  const session = personalAccessTokenSessionSchema.safeParse(await readJson(response));
+  if (status !== "ok" || !session.success)
+    throw new LoginServiceError(
+      `This Service did not accept personal access tokens (HTTP ${response.status}).`,
+    );
+  return { kind: "session", session: session.data };
+}
+
+export interface TokenLoginOptions {
+  service: URL;
+  /** Personal access token (ADR-0050); used only for this registration, never persisted and never signed out. */
+  token: string;
+  stateDirectory: string;
+  /** Display name shown in "My computers", typically the hostname. */
+  name: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * `sigo login --token` / `SIGO_TOKEN`: link this Environment with a Personal access token instead of a Device code.
+ * Validates format and checksum locally first (no request for a malformed token), reads the Account and token expiry
+ * from get-session, then registers the EnvironmentLink. There is no sign-out: a token is not a session, and the token
+ * keeps working for the caller's other automation.
+ */
+export async function loginEnvironmentWithToken(
+  options: TokenLoginOptions,
+): Promise<TokenLoginOutcome> {
+  const { service, token, signal } = options;
+  const parsed = parsePersonalAccessToken(token);
+  if (!parsed.ok) return { kind: "invalid_token", reason: parsed.error };
+  const read = await readTokenSession(service, token, signal);
+  if (read.kind !== "session") return read;
+  const { id, name, email } = read.session.user;
+  const outcome = await registerEnvironmentLink({ ...options, bearer: token }, { id, name, email });
+  return { ...outcome, tokenExpiresAt: read.session.personalAccessToken.expiresAt };
+}
+
 export type UnlinkOutcome =
   | { kind: "unlinked" }
   | { kind: "wrong_account" }
@@ -355,5 +439,93 @@ export async function unlinkEnvironmentFromAccount(
       markAccountLinkUnlinked(stateDirectory, current, new Date());
       return { kind: "unlinked" };
     });
+  });
+}
+
+export type TokenUnlinkOutcome =
+  | { kind: "unlinked" }
+  /** No local link, or the link is already recorded as removed: nothing to unlink. */
+  | { kind: "not_linked" }
+  /** The Service no longer has this link (unlinked elsewhere, or the computer was removed). */
+  | { kind: "gone" }
+  /** The token belongs to another Account than the one this Environment is linked to. */
+  | { kind: "wrong_account" }
+  | { kind: "link_changed" }
+  /** Rejected locally before any request: wrong shape, or a mistyped character caught by the checksum. */
+  | { kind: "invalid_token"; reason: "malformed" | "checksum" }
+  /** The Service answered 401: the token is expired, revoked, unknown, or issued by another Service. */
+  | { kind: "token_rejected" }
+  /** The Service answered 429 (ADR-0050 invalid-token rate limit or the environments limit): try again later. */
+  | { kind: "rate_limited" };
+
+export interface TokenUnlinkOptions {
+  /** Personal access token (ADR-0050) for the linked Account; used only for this request, never persisted. */
+  token: string;
+  stateDirectory: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * Unlink this Environment from its linked Account with a Personal access token (no Device code, no sign-out).
+ * Used by `worktree-manager.sh remove` so agent worktrees release their slot in the account's Environment quota.
+ * Network and unexpected Service failures throw; expected outcomes are returned.
+ */
+export async function unlinkEnvironmentWithToken(
+  options: TokenUnlinkOptions,
+): Promise<TokenUnlinkOutcome> {
+  const { stateDirectory, token, signal } = options;
+  const link = loadAccountLink(stateDirectory);
+  if (!link || link.unlinkedAt) return { kind: "not_linked" };
+  const parsed = parsePersonalAccessToken(token);
+  if (!parsed.ok) return { kind: "invalid_token", reason: parsed.error };
+  const service = readRelayOrigin(link.service);
+  if (!service) throw new LoginServiceError("Invalid linked Service address.");
+  const environmentId = loadEnvironmentId(stateDirectory);
+
+  const status = await readAccountLinkStatus(link, environmentId, signal);
+  if (!status)
+    throw new LoginServiceError(
+      "Could not confirm the account link (Service unreachable or unexpected response).",
+    );
+  /** Record the remote removal locally, unless another login replaced the link meanwhile. */
+  const markUnlinked = () => {
+    const current = loadAccountLink(stateDirectory);
+    if (current?.service === link.service && current.accountId === link.accountId)
+      markAccountLinkUnlinked(stateDirectory, current, new Date());
+  };
+  if (!status.linked) {
+    await withAccountLinkMutation(stateDirectory, signal, markUnlinked);
+    return { kind: "gone" };
+  }
+  const etag = status.etag;
+  if (!etag) throw new LoginServiceError("This Service does not support unlinking this computer.");
+
+  const read = await readTokenSession(service, token, signal);
+  if (read.kind !== "session") return read;
+  if (read.session.user.id !== link.accountId) return { kind: "wrong_account" };
+
+  return withAccountLinkMutation<TokenUnlinkOutcome>(stateDirectory, signal, async () => {
+    const response = await request(service, accountEnvironmentPath(environmentId), {
+      method: "DELETE",
+      ifMatch: etag,
+      bearer: token,
+      signal,
+    });
+    switch (response.status) {
+      case 204:
+        markUnlinked();
+        return { kind: "unlinked" };
+      case 404:
+        markUnlinked();
+        return { kind: "gone" };
+      case 401:
+        return { kind: "token_rejected" };
+      case 412:
+        return { kind: "link_changed" };
+      case 429:
+        return { kind: "rate_limited" };
+      default:
+        throw new LoginServiceError(`Unlink failed with HTTP ${response.status}.`);
+    }
   });
 }

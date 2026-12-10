@@ -1,5 +1,6 @@
 import type { KittyImagePixels } from "@sigo/terminal-vt/engine";
 
+import type { ChromeTextEngine } from "./chrome-paint.ts";
 // Public types for the renderer client: pane renderer, renderer host, and their options and events. Re-exported verbatim by client.ts.
 // All panes render onto a single canvas (SIGO-286); see surface.ts.
 import type {
@@ -9,9 +10,10 @@ import type {
   RendererLocalFont,
   RendererLook,
   RendererOverlay,
-  SurfaceImagePlacement,
+  SurfaceChromeFrame,
   SurfacePlacement,
 } from "./contract.ts";
+import type { RendererPoolStats } from "./pool.ts";
 import type { TerminalRendererSurface } from "./surface.ts";
 
 /** Timing report for a single rendered frame. */
@@ -66,21 +68,9 @@ export interface RendererCore {
     surface: number,
     seq: number,
     placements: readonly SurfacePlacement[],
-    images: readonly SurfaceImagePlacement[],
+    chrome: SurfaceChromeFrame,
   ): void;
   closeSurface(surface: number): void;
-  /**
-   * Copy the top-left `width` x `height` device pixels of a Canvas 2D `<canvas>` into chrome image `image` on the surface (SIGO-303).
-   * The copy happens now (or once the surface is ready, from the same canvas); the image is drawn where the next layout places it.
-   */
-  setSurfaceImage(
-    surface: number,
-    image: number,
-    canvas: HTMLCanvasElement,
-    width: number,
-    height: number,
-  ): void;
-  dropSurfaceImage(surface: number, image: number): void;
   openPane(pane: number, surface: number, report: boolean): void;
   setLook(pane: number, look: RendererLook): void;
   /** Attach (or detach with null) the parser worker's screen SAB. */
@@ -92,7 +82,13 @@ export interface RendererCore {
   /** Read the text drawn on a pane; answers with a `text` event carrying `readId`. */
   readText(pane: number, readId: number): void;
   observePresented(pane: number, observer: PresentationObserver | undefined): void;
+  /** Local input was sent from this pane: its output within the interactive window draws without coalescing (ADR-0049 decision 6). */
+  noteInput(pane: number): void;
+  /** ActiveRendererPool diagnostics (ADR-0049 decision 3). */
+  poolStats(): RendererPoolStats;
   storeLocalFonts(family: string, fonts: readonly RendererLocalFont[]): void;
+  /** The UI text engine that measures and draws title bar text (SIGO-529); undefined until the wasm module has loaded. */
+  chromeText(): ChromeTextEngine | undefined;
 }
 
 /** Called after the visible pane's frame is submitted. Read the submitted text synchronously inside the callback if needed. */
@@ -126,6 +122,8 @@ export interface TerminalRenderer {
   /** Reads screen text drawn on this pane (trailing spaces per line and trailing blank lines stripped; waits if a draw is pending). For acceptance tests and dev instrumentation. */
   readText(): Promise<string>;
   observePresented(observer: PresentationObserver): () => void;
+  /** Local input was just sent from this pane: output in the next 200 ms draws immediately instead of on the shared tick. */
+  noteInput(): void;
   dispose(): void;
 }
 
@@ -135,6 +133,8 @@ export interface TerminalRendererHost {
   readonly backend: Promise<RendererBackend | undefined>;
   /** Number of open panes. */
   readonly panes: number;
+  /** ActiveRendererPool diagnostics of the page's renderer module; undefined until the module has loaded. */
+  poolStats(): RendererPoolStats | undefined;
   /** Opens a single canvas (SIGO-286): all panes in the main area render onto it. */
   createSurface(): TerminalRendererSurface;
   /** Closes all panes and stops messaging the renderer module. */

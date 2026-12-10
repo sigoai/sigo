@@ -1,18 +1,19 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 
-import { StatusDot, StatusLabel, statusTone } from "./status-badge.tsx";
+import { StatusDot, StatusLabel, statusToken, statusTone } from "./status-badge.tsx";
 
 const CASES = [
-  ["attention", "text-status-attention", "Needs you"],
-  ["active", "text-status-active", "In progress"],
-  ["done", "text-status-done", "Done"],
-  ["idle", "text-status-idle", "Idle"],
+  ["attention", "text-status-attention", "status-attention", "Needs you"],
+  ["active", "text-status-active", "status-active", "In progress"],
+  ["done", "text-status-done", "status-done", "Done"],
+  ["idle", "text-status-idle", "status-idle", "Idle"],
 ] as const;
 
 describe("StatusBadge", () => {
-  test.each(CASES)("%s uses %s", (status, tone, label) => {
+  test.each(CASES)("%s uses %s", (status, tone, token, label) => {
     expect(statusTone(status)).toBe(tone);
+    expect(statusToken(status)).toBe(token);
 
     const { container } = render(
       <>
@@ -51,5 +52,55 @@ describe("StatusBadge", () => {
     expect(pings).toHaveLength(1);
     expect(pings[0]).toHaveClass("animate-status-ping", "motion-reduce:hidden");
     expect(container.querySelector('[data-tone="idle"]')).toBeNull();
+  });
+
+  test("re-entering In progress mounts a fresh ping node so the 3-pulse ripple replays", () => {
+    const { container, rerender } = render(<StatusDot status="active" />);
+    const first = container.querySelector('[data-slot="status-ping"]');
+    expect(first).not.toBeNull();
+
+    rerender(<StatusDot status="active" />);
+    // Staying In progress keeps the settled node: no replay on unrelated re-renders.
+    expect(container.querySelector('[data-slot="status-ping"]')).toBe(first);
+
+    rerender(<StatusDot status="attention" />);
+    expect(container.querySelector('[data-slot="status-ping"]')).toBeNull();
+
+    rerender(<StatusDot status="active" />);
+    const replayed = container.querySelector('[data-slot="status-ping"]');
+    expect(replayed).not.toBeNull();
+    expect(replayed).not.toBe(first);
+  });
+
+  test("a keyed dot remounting with an unchanged In progress status does not replay the ping", () => {
+    const pingKey = "remount-terminal";
+    const first = render(<StatusDot status="active" pingKey={pingKey} />);
+    expect(first.container.querySelector('[data-slot="status-ping"]')).not.toBeNull();
+    first.unmount();
+
+    // A Tab revisit remounts the card: same terminal, still In progress.
+    const again = render(<StatusDot status="active" pingKey={pingKey} />);
+    expect(again.container.querySelector('[data-slot="status-dot"]')).not.toBeNull();
+    expect(again.container.querySelector('[data-slot="status-ping"]')).toBeNull();
+    again.unmount();
+  });
+
+  test("a keyed dot pings when its terminal entered In progress while it was unmounted", () => {
+    const pingKey = "hidden-transition-terminal";
+    render(<StatusDot status="active" pingKey={pingKey} />).unmount();
+    // Another surface (Inbox row) showed the terminal leave In progress meanwhile.
+    render(<StatusDot status="attention" pingKey={pingKey} />).unmount();
+
+    const { container } = render(<StatusDot status="active" pingKey={pingKey} />);
+    expect(container.querySelector('[data-slot="status-ping"]')).not.toBeNull();
+  });
+
+  test("a keyed dot still replays when its terminal re-enters In progress while mounted", () => {
+    const pingKey = "mounted-transition-terminal";
+    const { container, rerender } = render(<StatusDot status="active" pingKey={pingKey} />);
+    expect(container.querySelector('[data-slot="status-ping"]')).not.toBeNull();
+    rerender(<StatusDot status="attention" pingKey={pingKey} />);
+    rerender(<StatusDot status="active" pingKey={pingKey} />);
+    expect(container.querySelector('[data-slot="status-ping"]')).not.toBeNull();
   });
 });

@@ -227,3 +227,37 @@ export const deviceAuthorizations: Table<
   clientId: text("client_id"),
   scope: text("scope"),
 });
+
+/**
+ * Personal access tokens (ADR-0050): account credentials for scripts, CI, and the CLI. Only the SHA-256 `token_hash` is stored;
+ * revocation deletes the row, expired rows stay listed until deleted, and rows cascade with the account.
+ */
+export const personalAccessTokens: Table<
+  "personal_access_tokens",
+  {
+    id: Id;
+    accountId: NotNull<Text<"account_id">>;
+    name: NotNull<Text<"name">>;
+    tokenHash: NotNull<Text<"token_hash">>;
+    displayPrefix: NotNull<Text<"display_prefix">>;
+    expiresAt: Timestamp<"expires_at">;
+    lastUsedAt: Timestamp<"last_used_at">;
+    createdAt: NotNull<Timestamp<"created_at">>;
+  }
+> = sqliteTable(
+  "personal_access_tokens",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    displayPrefix: text("display_prefix").notNull(),
+    // Null means No expiry.
+    expiresAt: timestamp("expires_at"),
+    lastUsedAt: timestamp("last_used_at"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (table) => [index("personal_access_tokens_account_id_idx").on(table.accountId)],
+);

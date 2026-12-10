@@ -8,7 +8,12 @@ import { ScreenWriter, type PackedFrame } from "@sigo/terminal-vt/screen";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { page } from "vitest/browser";
 
-import type { TerminalRendererHost, TerminalRendererLook } from "./client.ts";
+import type {
+  ChromeTokens,
+  PaneChrome,
+  TerminalRendererHost,
+  TerminalRendererLook,
+} from "./client.ts";
 import {
   createTestHost,
   loadProbeFonts,
@@ -78,6 +83,83 @@ function look(background: number): TerminalRendererLook {
 
 const RED = 0x802020;
 const BLUE = 0x203080;
+
+const rgb = (value: number) => ({
+  r: (value >> 16) & 255,
+  g: (value >> 8) & 255,
+  b: value & 255,
+  alpha: 1,
+});
+
+/** Distinct token colors so each chrome element is identifiable in screenshots. */
+const CHROME_TOKENS: ChromeTokens = {
+  fontFamily: "sans-serif",
+  fonts: {
+    title: { size: 13, lineHeight: 18, weight: 600 },
+    subtitle: { size: 13, lineHeight: 18, weight: 400 },
+    caption: { size: 11, lineHeight: 16, weight: 400 },
+  },
+  colors: {
+    cardFocused: rgb(0x2a3b4c),
+    card: rgb(0x223344),
+    rule: rgb(0x102030),
+    title: rgb(0xf0f0f0),
+    titleMuted: rgb(0x909090),
+    subtitle: rgb(0xb0b0b0),
+    caption: rgb(0xa0a0a0),
+    iconMuted: rgb(0x808080),
+    iconStrong: rgb(0xffffff),
+    menu: rgb(0xe0e0e0),
+    attention: rgb(0xff3030),
+    active: rgb(0xffb000),
+    done: rgb(0x30d070),
+    danger: rgb(0xff3030),
+    ground: rgb(0x000000),
+    offline: rgb(0x909090),
+    divider: rgb(0x00c0ff),
+  },
+  metrics: {
+    headerHeight: 32,
+    rule: 1,
+    padStart: 14,
+    padEnd: 8,
+    gap: 8,
+    trailingGap: 6,
+    icon: 16,
+    statusBox: 16,
+    dot: 6,
+    exitedIcon: 12,
+    offlineDot: 8,
+    menuBox: 24,
+    menuIcon: 14,
+    radius: 16,
+    dividerLine: 2,
+    dragDim: 0.55,
+  },
+};
+
+const TITLE_BAR: PaneChrome = {
+  focused: true,
+  title: "Build",
+  icon: {
+    vector: {
+      key: "square",
+      viewBox: [0, 0, 16, 16],
+      layers: [{ path: "M0 0H16V16H0Z", fill: rgb(0xff0000) }],
+    },
+    tone: "brand",
+  },
+  status: "done",
+  muted: false,
+  menu: true,
+};
+
+/** `over` composited onto `base` at opacity `alpha`. */
+function mix(base: number, over: number, alpha: number) {
+  const channel = (shift: number) =>
+    Math.round(((base >> shift) & 255) * (1 - alpha) + ((over >> shift) & 255) * alpha);
+  return (channel(16) << 16) | (channel(8) << 8) | channel(0);
+}
 
 function host(backend: "auto" | "webgl2"): TerminalRendererHost {
   const created = createTestHost(backend);
@@ -202,6 +284,74 @@ test("渲染宿主在主线程提交：开单画布、开窗格都不起 Worker�
   expect(started).toBe(0);
 });
 
+describe.each(CONFIGS)("ActiveRendererPool ($backend)", ({ backend }) => {
+  test("cold and warm slot switches submit the complete target scene in the same call, and slots stay bounded by the stage", async (context) => {
+    if (skip) return context.skip(skip);
+    const gpu = host(backend);
+    const container = document.createElement("div");
+    Object.assign(container.style, {
+      position: "fixed",
+      left: "0",
+      top: "0",
+      width: "600px",
+      height: "300px",
+    });
+    document.body.append(container);
+    cleanups.push(() => container.remove());
+    const surface = gpu.createSurface();
+    cleanups.push(() => surface.dispose());
+    surface.attach(container);
+    const presented: string[] = [];
+    const panes = Array.from({ length: 16 }, (_, index) => {
+      const slot = document.createElement("div");
+      container.append(slot);
+      const renderer = surface.createRenderer();
+      cleanups.push(() => renderer.dispose());
+      renderer.attach(slot);
+      renderer.configure(look(index % 2 ? BLUE : RED));
+      const writer = new ScreenWriter(COLS, ROWS);
+      writer.publish(frame([`pane ${index}`, "pooled"]), "");
+      renderer.attachScreen(writer.buffer);
+      cleanups.push(renderer.observePresented((_frame, read) => presented.push(read())));
+      return { renderer, writer };
+    });
+    const rendererAt = (index: number) => {
+      const renderer = panes[index]?.renderer;
+      if (!renderer) throw new Error(`No pane ${index}`);
+      return renderer;
+    };
+    const place = (indexes: readonly number[]) => {
+      presented.length = 0;
+      const seq = surface.layout({
+        width: 600,
+        height: 300,
+        panes: indexes.map((index, at) => ({
+          renderer: rendererAt(index),
+          clip: { x: (at % 4) * 140, y: Math.floor(at / 4) * 60, width: 130, height: 50 },
+          origin: { x: 4, y: 4 },
+        })),
+      });
+      return { seq, presented: [...presented] };
+    };
+    await surface.whenPresented(place([0, 1]).seq);
+    await expect.poll(() => gpu.poolStats()?.slots).toBe(2);
+    // Seven two-pane scenes across 14 panes: every switch, including cold slots reused from earlier scenes, submits the
+    // target scene's full text inside the layout call (zero intermediate frames).
+    for (let scene = 1; scene < 8; scene += 1) {
+      const pair = [2 * (scene % 8), 2 * (scene % 8) + 1];
+      expect(place(pair).presented).toEqual(pair.map((index) => `pane ${index}\npooled`));
+      expect(gpu.poolStats()?.slots).toBeLessThanOrEqual(12);
+    }
+    expect(place([0, 1]).presented).toEqual(["pane 0\npooled", "pane 1\npooled"]);
+    // One scene with 16 panes grows the pool elastically; leaving it frees the slots beyond 12.
+    const all = panes.map((_, index) => index);
+    expect(place(all).presented).toHaveLength(16);
+    expect(gpu.poolStats()?.slots).toBe(16);
+    expect(place([2, 3]).presented).toEqual(["pane 2\npooled", "pane 3\npooled"]);
+    expect(gpu.poolStats()?.slots).toBe(12);
+  });
+});
+
 describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
   test("两个窗格画在同一块画布的各自裁剪区，窗格之外透明；layout 之外的窗格不画，换 layout 即挪过去", async (context) => {
     if (skip) return context.skip(skip);
@@ -253,7 +403,7 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
     expect(near(rgbAt(shot, 490, 110, container), 0xffffff)).toBe(true);
     expect(near(rgbAt(shot, 210, 250, container), BLUE)).toBe(true);
 
-    // Panes outside layout still receive content: publish a frame and read back the updated text. Since visible panes
+    // Panes outside layout still receive content (read from the screen SAB, ADR-0049): publish a frame and read back the updated text. Since visible panes
     // did not change, the surface neither redraws nor submits (SIGO-296: background streaming panes update every frame
     // without triggering full-surface redraws and presentations).
     const draws = countDraws();
@@ -343,64 +493,104 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
     expect(near(rgbAt(shot, 130, 110, container), 0xffffff)).toBe(true);
   });
 
-  test("标题栏图像与窗格同一遍画进单画布：按 layout 摆放、半透明按预乘混合、不放进 layout 就不画（SIGO-303）", async (context) => {
+  test("draws title bars, divider accent lines, and drag dims natively in the pane pass from tokens and structured metadata (SIGO-529)", async (context) => {
     if (skip) return context.skip(skip);
     const { surface, container, a } = await mountSurface(backend);
-    const dpr = window.devicePixelRatio || 1;
-    // Title bar bitmap: opaque green block on the left half, 50% black on the right half, transparent bottom row band.
-    const bitmap = document.createElement("canvas");
-    bitmap.width = Math.round(120 * dpr);
-    bitmap.height = Math.round(30 * dpr);
-    const paint = bitmap.getContext("2d");
-    if (!paint) throw new Error("取不到 2d 上下文");
-    paint.scale(dpr, dpr);
-    paint.fillStyle = "#20a040";
-    paint.fillRect(0, 0, 60, 20);
-    paint.fillStyle = "rgba(0, 0, 0, 0.5)";
-    paint.fillRect(60, 0, 60, 20);
-    const image = surface.createImage();
-    cleanups.push(() => image.dispose());
-    image.update(bitmap, bitmap.width, bitmap.height);
-    const clip = { x: 20, y: 60, width: 200, height: 100 };
+    surface.setChromeTokens(CHROME_TOKENS);
+    const card = { x: 20, y: 20, width: 360, height: 140 };
+    const clip = { x: 20, y: 52, width: 360, height: 108 };
     const origin = { x: 8, y: 8 };
     let seq = surface.layout({
       width: 600,
       height: 300,
       panes: [{ renderer: a.renderer, clip, origin }],
-      chrome: [{ image, x: 20, y: 20 }],
+      titleBars: [{ rect: card, chrome: TITLE_BAR }],
+      dividers: [{ rect: { x: 380, y: 20, width: 6, height: 140 }, axis: "row", alpha: 1 }],
     });
     await surface.whenPresented(seq);
     await expect
-      .poll(async () => near(rgbAt(await shoot(container), 30, 30, container), 0x20a040))
+      .poll(async () => near(rgbAt(await shoot(container), 300, 26, container), 0x2a3b4c))
       .toBe(true);
     let shot = await shoot(container);
-    // 50% black over page white composites to mid grey (premultiplied blending, same as the page compositor).
-    const grey = rgbAt(shot, 110, 30, container);
-    expect(Math.abs(((grey >> 16) & 255) - 128)).toBeLessThanOrEqual(3);
-    // Transparent band below the blocks keeps the page white; the pane under it is untouched.
-    expect(near(rgbAt(shot, 30, 46, container), 0xffffff)).toBe(true);
-    expect(near(rgbAt(shot, 210, 150, container), RED)).toBe(true);
+    // Rounded top-left corner stays transparent (page white); the bottom rule is the rule token.
+    expect(near(rgbAt(shot, 20, 20, container), 0xffffff)).toBe(true);
+    expect(near(rgbAt(shot, 300, 51, container), 0x102030)).toBe(true);
+    // Brand mark (solid red square) at the leading pad, centred on the 31px row.
+    expect(near(rgbAt(shot, 42, 35, container), 0xff0000)).toBe(true);
+    // Title text ink after the mark; status dot (done color) after the title button; menu glyph ink at the trailing edge.
+    expect(ink(shot, { x: 58, y: 26, width: 30, height: 14 }, container, 0x2a3b4c)).toBeGreaterThan(
+      20,
+    );
+    expect(
+      ink(shot, { x: 345, y: 30, width: 20, height: 12 }, container, 0x2a3b4c),
+    ).toBeGreaterThan(3);
+    // Divider accent line: 2px centred in the 6px gap.
+    expect(near(rgbAt(shot, 383, 90, container), 0x00c0ff)).toBe(true);
+    expect(near(rgbAt(shot, 381, 90, container), 0xffffff)).toBe(true);
+    // The pane under the title bar is untouched.
+    expect(near(rgbAt(shot, 300, 150, container), RED)).toBe(true);
 
-    // Moving the image with the next layout moves it in the same frame as the pane; leaving it out of layout stops drawing it.
+    // A theme switch is a token change: the next frame redraws the title bar with the new backdrop without a new layout from the caller.
+    surface.setChromeTokens({
+      ...CHROME_TOKENS,
+      colors: { ...CHROME_TOKENS.colors, cardFocused: { r: 0xd0, g: 0xe0, b: 0xf0, alpha: 1 } },
+    });
+    await expect
+      .poll(async () => near(rgbAt(await shoot(container), 300, 26, container), 0xd0e0f0))
+      .toBe(true);
+
+    // Moving the card moves its title bar in the same frame as the pane; a drag dim washes the card; leaving title bars out stops drawing them.
     seq = surface.layout({
       width: 600,
       height: 300,
-      panes: [{ renderer: a.renderer, clip: { ...clip, x: 300 }, origin }],
-      chrome: [{ image, x: 300, y: 20 }],
+      panes: [{ renderer: a.renderer, clip: { ...clip, y: 152 }, origin }],
+      titleBars: [{ rect: { ...card, y: 120 }, chrome: TITLE_BAR }],
+      dims: [{ ...card, y: 120 }],
     });
     await surface.whenPresented(seq);
     shot = await shoot(container);
-    expect(near(rgbAt(shot, 30, 30, container), 0xffffff)).toBe(true);
-    expect(near(rgbAt(shot, 310, 30, container), 0x20a040)).toBe(true);
-    expect(near(rgbAt(shot, 490, 150, container), RED)).toBe(true);
+    expect(near(rgbAt(shot, 300, 26, container), 0xffffff)).toBe(true);
+    // 55% black ground over the backdrop d0e0f0.
+    expect(near(rgbAt(shot, 300, 126, container), mix(0xd0e0f0, 0x000000, 0.55))).toBe(true);
     seq = surface.layout({
       width: 600,
       height: 300,
-      panes: [{ renderer: a.renderer, clip: { ...clip, x: 300 }, origin }],
+      panes: [{ renderer: a.renderer, clip: { ...clip, y: 152 }, origin }],
     });
     await surface.whenPresented(seq);
     shot = await shoot(container);
-    expect(near(rgbAt(shot, 310, 30, container), 0xffffff)).toBe(true);
+    expect(near(rgbAt(shot, 300, 126, container), 0xffffff)).toBe(true);
+  });
+
+  test("draws title text in bundled Inter through the glyph atlas, with CJK from the platform fallback (SIGO-529)", async (context) => {
+    if (skip) return context.skip(skip);
+    const { surface, container, a } = await mountSurface(backend);
+    surface.setChromeTokens(CHROME_TOKENS);
+    const card = { x: 20, y: 20, width: 360, height: 140 };
+    const seq = surface.layout({
+      width: 600,
+      height: 300,
+      panes: [
+        {
+          renderer: a.renderer,
+          clip: { x: 20, y: 52, width: 360, height: 108 },
+          origin: { x: 8, y: 8 },
+        },
+      ],
+      titleBars: [{ rect: card, chrome: { ...TITLE_BAR, title: "构建中 Build" } }],
+    });
+    await surface.whenPresented(seq);
+    await expect
+      .poll(async () => near(rgbAt(await shoot(container), 300, 26, container), 0x2a3b4c))
+      .toBe(true);
+    const shot = await shoot(container);
+    // Three CJK clusters (platform fallback) right after the mark, then the Latin word in Inter.
+    expect(ink(shot, { x: 58, y: 26, width: 36, height: 14 }, container, 0x2a3b4c)).toBeGreaterThan(
+      30,
+    );
+    expect(
+      ink(shot, { x: 100, y: 26, width: 40, height: 14 }, container, 0x2a3b4c),
+    ).toBeGreaterThan(20);
   });
 
   test("masks rounded pane corners to transparent with smooth anti-aliasing and restores square corners when cleared", async (context) => {
@@ -753,24 +943,14 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
       rgba: Uint8Array.of(255, 0, 255, 255),
     });
 
-    const bitmap = document.createElement("canvas");
-    bitmap.width = Math.round(120 * dpr);
-    bitmap.height = Math.round(24 * dpr);
-    const paint = bitmap.getContext("2d");
-    if (!paint) throw new Error("Missing 2D context");
-    paint.scale(dpr, dpr);
-    paint.fillStyle = "#20a040";
-    paint.fillRect(0, 0, 120, 20);
-
-    const header1 = surface.createImage();
-    cleanups.push(() => header1.dispose());
-    header1.update(bitmap, bitmap.width, bitmap.height);
+    surface.setChromeTokens(CHROME_TOKENS);
+    const titleBars = [{ rect: { x: 20, y: 20, width: 200, height: 40 }, chrome: TITLE_BAR }];
 
     let seq = surface.layout({
       width: 600,
       height: 300,
       panes: [{ renderer: a.renderer, clip, origin }],
-      chrome: [{ image: header1, x: 20, y: 20 }],
+      titleBars,
     });
     await expect.poll(() => a.renderer.readText()).toBe("parked 1\nkitty");
     await surface.whenPresented(seq);
@@ -778,7 +958,7 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
       .poll(async () => {
         const shot = await shoot(container);
         return (
-          near(rgbAt(shot, 30, 30, container), 0x20a040) &&
+          near(rgbAt(shot, 150, 26, container), 0x2a3b4c) &&
           near(rgbAt(shot, 88, 98, container), 0xff00ff)
         );
       })
@@ -787,8 +967,7 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
     const oldCanvas = container.querySelector<HTMLCanvasElement>("canvas[data-terminal-surface]");
     expect(oldCanvas).not.toBeNull();
 
-    // Park the surface and drop its cached chrome texture (simulating a workspace layer moving to `hidden`).
-    header1.dispose();
+    // Park the surface (simulating a workspace layer moving to `hidden`).
     surface.setParked(true);
     const expectedParkedCanvasSize = chosenBackend === "webgpu" ? 0 : 1;
     expect(container.querySelectorAll("canvas[data-terminal-surface]")).toHaveLength(0);
@@ -814,18 +993,15 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
       parkedDraws.restore();
     }
 
-    // Synchronous unpark + fresh chrome upload + layout must submit in the exact same call stack (1 submit on WebGPU) with preserved Kitty pixels.
-    const header2 = surface.createImage();
-    cleanups.push(() => header2.dispose());
+    // Synchronous unpark + native chrome + layout must submit in the exact same call stack (1 submit on WebGPU) with preserved Kitty pixels.
     const resumeDraws = countDraws();
     try {
       surface.setParked(false);
-      header2.update(bitmap, bitmap.width, bitmap.height);
       seq = surface.layout({
         width: 600,
         height: 300,
         panes: [{ renderer: a.renderer, clip, origin }],
-        chrome: [{ image: header2, x: 20, y: 20 }],
+        titleBars,
       });
       expect(resumeDraws.count).toBeGreaterThan(0);
       expect(chosenBackend === "webgpu" ? resumeDraws.count : 1).toBe(1);
@@ -846,7 +1022,7 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
       .poll(async () => {
         const shot = await shoot(container);
         return (
-          near(rgbAt(shot, 30, 30, container), 0x20a040) &&
+          near(rgbAt(shot, 150, 26, container), 0x2a3b4c) &&
           near(rgbAt(shot, 88, 98, container), 0xff00ff) &&
           ink(shot, { x: 28, y: 68, width: 70, height: 20 }, container, RED) > 25
         );

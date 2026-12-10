@@ -12,8 +12,10 @@ interface Env extends ApiEnv {
 }
 
 export default {
-  fetch(request, env) {
-    return handleApiRequest(request, env, env.RELAY_CONTROL);
+  fetch(request, env, context) {
+    return handleApiRequest(request, env, env.RELAY_CONTROL, {
+      waitUntil: (promise) => context.waitUntil(promise),
+    });
   },
 
   scheduled(_controller, env, context) {

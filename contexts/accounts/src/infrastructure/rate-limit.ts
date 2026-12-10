@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import type { AccountsDatabase } from "./auth.ts";
 import { rateLimits } from "./schema.ts";
@@ -20,7 +20,7 @@ export interface RateLimitRule {
  */
 export async function consumeRateLimit(
   db: AccountsDatabase,
-  request: Request,
+  request: Pick<Request, "headers">,
   rule: RateLimitRule,
   now: number = Date.now(),
 ): Promise<boolean> {
@@ -44,4 +44,24 @@ export async function consumeRateLimit(
     })
     .returning({ count: rateLimits.count });
   return (row?.count ?? 1) <= rule.max;
+}
+
+/**
+ * Reads, without recording a request, whether the client IP already used up the rule's window: true once `max` requests
+ * were recorded, so the next `consumeRateLimit` would refuse. Lets a caller refuse before doing work it must not reveal.
+ */
+export async function rateLimitExhausted(
+  db: AccountsDatabase,
+  request: Pick<Request, "headers">,
+  rule: RateLimitRule,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!ip) return false;
+  const [row] = await db
+    .select({ count: rateLimits.count, lastRequest: rateLimits.lastRequest })
+    .from(rateLimits)
+    .where(eq(rateLimits.key, `sigo:${rule.bucket}:${ip}`))
+    .limit(1);
+  return !!row && row.lastRequest > now - rule.windowSeconds * 1000 && row.count >= rule.max;
 }

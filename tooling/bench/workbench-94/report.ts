@@ -47,6 +47,8 @@ export interface BenchCliOptions {
   readonly k2pWarmup: number;
   readonly k2pDriver: "window" | "hid";
   readonly skipK2p: boolean;
+  /** Idle never-shown panes added after the workloads to measure marginal pane memory (0 skips the phase). */
+  readonly marginalPanes: number;
   readonly selectInputSource: string;
   readonly outDir: string;
   readonly jsonOut?: string;
@@ -129,6 +131,7 @@ export function parseBenchCliOptions(argv: readonly string[]): BenchCliOptions {
       "k2p-warmup": { type: "string" },
       "k2p-driver": { type: "string", default: "window" },
       "skip-k2p": { type: "boolean", default: false },
+      "marginal-panes": { type: "string" },
       "select-input-source": { type: "string", default: "com.apple.keylayout.ABC" },
       out: { type: "string", default: DEFAULT_BENCH_OUT_DIR },
       "json-out": { type: "string" },
@@ -149,6 +152,10 @@ export function parseBenchCliOptions(argv: readonly string[]): BenchCliOptions {
   const k2pSamples = Number(values["k2p-samples"] ?? (smoke ? "12" : "40"));
   const k2pWarmup = Number(values["k2p-warmup"] ?? (smoke ? "2" : "3"));
 
+  const marginalPanes = Number(values["marginal-panes"] ?? (smoke ? "0" : "40"));
+  if (!Number.isInteger(marginalPanes) || marginalPanes < 0) {
+    throw new Error("Invalid --marginal-panes value; expected non-negative integer.");
+  }
   if (!Number.isFinite(steadyDurationMs) || steadyDurationMs < 200) {
     throw new Error("Invalid --steady-ms value; expected >= 200.");
   }
@@ -180,6 +187,7 @@ export function parseBenchCliOptions(argv: readonly string[]): BenchCliOptions {
     k2pWarmup,
     k2pDriver: rawDriver,
     skipK2p: values["skip-k2p"],
+    marginalPanes,
     selectInputSource: values["select-input-source"],
     outDir: resolve(values.out),
     ...(values["json-out"] !== undefined && { jsonOut: resolve(values["json-out"]) }),
@@ -354,6 +362,18 @@ export const workloadMeasurementSchema = z.object({
     keydownToNextRafMs: latencySummarySchema.nullable(),
   }),
   keyToPixel: z.array(k2pTierResultSchema),
+  /** Open `terminal.attach` channels through the counting proxy at the end of the steady window (SIGO-531). */
+  attach: z
+    .object({
+      channels: z.number().int().nonnegative(),
+      observe: z.number().int().nonnegative(),
+      active: z.number().int().nonnegative(),
+      terminals: z.number().int().nonnegative(),
+      duplicated: z.number().int().nonnegative(),
+      opened: z.number().int().nonnegative(),
+      mountedTerminals: z.number().int().nonnegative(),
+    })
+    .optional(),
   foregroundCjkCheck: z
     .object({
       token: z.string(),
@@ -410,6 +430,8 @@ export const workbench94ReportSchema = z.object({
       mountedPaneCards: z.number().int().nonnegative().optional(),
       mountedSurfaceCanvases: z.number().int().nonnegative(),
       mountedExitBars: z.number().int().nonnegative().optional(),
+      /** Terminals mounted by the workbench runtime, shown or not (SIGO-530); null before the runtime existed. */
+      runtimeMounted: z.number().int().nonnegative().nullable().optional(),
       windowInnerPt: z.object({
         width: z.number().nonnegative(),
         height: z.number().nonnegative(),
@@ -418,6 +440,23 @@ export const workbench94ReportSchema = z.object({
     }),
   }),
   workloads: z.array(workloadMeasurementSchema),
+  /** Marginal memory of idle background panes: footprint before and after adding `addedPanes` never-shown panes (SIGO-531). */
+  marginal: z
+    .object({
+      addedPanes: z.number().int().positive(),
+      mountedBefore: z.number().int().nonnegative(),
+      mountedAfter: z.number().int().nonnegative(),
+      beforeTotalMiB: z.number().nonnegative(),
+      afterTotalMiB: z.number().nonnegative(),
+      beforeRendererMiB: z.number().nonnegative(),
+      afterRendererMiB: z.number().nonnegative(),
+      beforeGpuMiB: z.number().nonnegative(),
+      afterGpuMiB: z.number().nonnegative(),
+      beforeCompanionMiB: z.number().nonnegative(),
+      afterCompanionMiB: z.number().nonnegative(),
+      perPaneMiB: z.number(),
+    })
+    .optional(),
   causalAttribution: z.array(z.string()).optional(),
 });
 
@@ -466,8 +505,12 @@ export function formatReportK2pDriverSummary(report: Workbench94Report): string 
 export function formatVerifiedDomSummary(
   dom: Workbench94Report["topology"]["verifiedDom"],
 ): string {
+  const runtime =
+    dom.runtimeMounted === null || dom.runtimeMounted === undefined
+      ? ""
+      : `; runtime-mounted terminals: ${dom.runtimeMounted}`;
   if (dom.mountedPaneCards !== undefined && dom.mountedExitBars !== undefined) {
-    return `${dom.mountedTabPanels} Tabs / ${dom.mountedPaneCards} pane cards (${dom.mountedSurfaceCanvases} surface canvases + ${dom.mountedExitBars} finished exit bars)`;
+    return `${dom.mountedTabPanels} Tabs / ${dom.mountedPaneCards} pane cards (${dom.mountedSurfaceCanvases} surface canvases + ${dom.mountedExitBars} finished exit bars)${runtime}`;
   }
   return `${dom.mountedTabPanels} Tabs / ${dom.mountedSurfaceCanvases} surface canvases`;
 }
@@ -541,6 +584,32 @@ export function renderWorkbench94MarkdownReport(report: Workbench94Report): stri
   }
   if (!hasK2p) {
     lines.push("| (skipped) | - | - | - | - | - | - | - | - | - |");
+  }
+
+  const attached = report.workloads.filter((w) => w.attach !== undefined);
+  if (attached.length > 0 || report.marginal) {
+    lines.push(
+      "",
+      "## Attach Channels & Marginal Pane Memory",
+      "",
+      "| Workload | Open Attach Channels (observe / active) | Terminals with a Channel | Terminals with > 1 Channel | Mounted Terminals | Channels per Mounted Terminal |",
+      "| --- | --- | --- | --- | --- | --- |",
+    );
+    for (const w of attached) {
+      const a = w.attach;
+      if (!a) continue;
+      const ratio = a.mountedTerminals > 0 ? (a.channels / a.mountedTerminals).toFixed(2) : "n/a";
+      lines.push(
+        `| \`${w.id}\` | ${a.channels} (${a.observe} / ${a.active}) | ${a.terminals} | ${a.duplicated} | ${a.mountedTerminals} | ${ratio} |`,
+      );
+    }
+    const m = report.marginal;
+    if (m) {
+      lines.push(
+        "",
+        `- Marginal background pane: +${m.addedPanes} never-shown panes (mounted ${m.mountedBefore} -> ${m.mountedAfter}); total footprint ${fmt(m.beforeTotalMiB, 0)} -> ${fmt(m.afterTotalMiB, 0)} MiB (renderer ${fmt(m.beforeRendererMiB, 0)} -> ${fmt(m.afterRendererMiB, 0)}, GPU ${fmt(m.beforeGpuMiB, 0)} -> ${fmt(m.afterGpuMiB, 0)}, Companion ${fmt(m.beforeCompanionMiB, 0)} -> ${fmt(m.afterCompanionMiB, 0)}) = **${fmt(m.perPaneMiB, 2)} MiB per pane**`,
+      );
+    }
   }
 
   const cjkChecks = report.workloads.filter((w) => w.foregroundCjkCheck !== null);

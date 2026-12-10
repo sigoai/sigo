@@ -30,8 +30,6 @@ export const DEFAULT_PROBE_TIMEOUT_MS = 2_000;
 export const DEFAULT_MAX_IN_FLIGHT = 64;
 /** Default maximum buffered events before an event listener is registered; closes the event channel safely on overflow so upstream can resync. */
 export const DEFAULT_MAX_BUFFERED_EVENTS = 1_024;
-/** Paced credit replenishment interval (ms) for active/presize channels discarding duplicate screen output. */
-const ACTIVE_DISCARD_CREDIT_MS = 32;
 const EMPTY_BUFFER: Buffer = Buffer.alloc(0);
 
 export interface CoreSessionCreditEvent {
@@ -137,8 +135,6 @@ export interface CoreTerminalChannel {
   readonly state: "open" | "closed";
   nextFrame(): Promise<CoreTerminalChannelFrame | undefined>;
   writeFrame(kind: number, payload: Buffer, options?: { checkBackpressure?: boolean }): boolean;
-  /** Enables zero-copy discard of subsequent incoming `DATA` frames with paced `CREDIT` replenishment (used by `openActiveCore` after attach). */
-  setDiscardData(discard: boolean): void;
   close(): void;
 }
 
@@ -218,9 +214,7 @@ interface ActiveEventChannel {
 }
 
 interface ActiveAttachChannel {
-  readonly discardData: boolean;
   pushFrame(kind: number, data: Buffer): void;
-  noteDiscardedData(byteLength: number): void;
   onPeerClose(): void;
   onProtocolError(error: Error): void;
   onSessionTerminated(error: CoreSessionError): void;
@@ -664,47 +658,6 @@ export class CoreRpcSession {
     let peerClosed = false;
     let localClosed = false;
     let failure: Error | undefined;
-    let discardData = false;
-    let discardedOwed = 0;
-    let discardCreditTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const clearDiscardTimer = () => {
-      if (!discardCreditTimer) return;
-      clearTimeout(discardCreditTimer);
-      discardCreditTimer = undefined;
-    };
-
-    const flushDiscardedCredit = () => {
-      discardCreditTimer = undefined;
-      if (
-        !discardedOwed ||
-        localClosed ||
-        peerClosed ||
-        failure ||
-        channelNumber <= 0 ||
-        this.#state !== "open" ||
-        this.#socket.destroyed ||
-        !this.#socket.writable
-      ) {
-        return;
-      }
-      const grant = discardedOwed;
-      discardedOwed = 0;
-      const credit = Buffer.allocUnsafe(4);
-      credit.writeUInt32LE(grant);
-      try {
-        this.#socket.write(encodeFrame(channelNumber, FRAME_KIND.CREDIT, credit));
-      } catch {
-        // Underlying socket errors terminate the session uniformly.
-      }
-    };
-
-    const scheduleDiscardedCredit = () => {
-      if (discardCreditTimer || !discardedOwed || localClosed || peerClosed || failure) return;
-      discardCreditTimer = setTimeout(flushDiscardedCredit, ACTIVE_DISCARD_CREDIT_MS);
-      discardCreditTimer.unref?.();
-    };
-
     const wake = () => {
       const current = waiter;
       waiter = undefined;
@@ -714,8 +667,6 @@ export class CoreRpcSession {
     const closeLocal = (sendWireClose: boolean) => {
       if (localClosed) return;
       localClosed = true;
-      clearDiscardTimer();
-      discardedOwed = 0;
       if (channelNumber > 0 && this.#attachChannels.get(channelNumber) === active) {
         this.#attachChannels.delete(channelNumber);
       }
@@ -738,24 +689,14 @@ export class CoreRpcSession {
     };
 
     const active: ActiveAttachChannel = {
-      get discardData() {
-        return discardData;
-      },
       pushFrame: (kind, data) => {
         if (localClosed || peerClosed || failure) return;
         frames.push({ kind, data });
         wake();
       },
-      noteDiscardedData: (byteLength) => {
-        if (localClosed || peerClosed || failure || byteLength <= 0) return;
-        discardedOwed += byteLength;
-        scheduleDiscardedCredit();
-      },
       onPeerClose: () => {
         if (peerClosed) return;
         peerClosed = true;
-        clearDiscardTimer();
-        discardedOwed = 0;
         if (channelNumber > 0 && this.#attachChannels.get(channelNumber) === active) {
           this.#attachChannels.delete(channelNumber);
         }
@@ -768,8 +709,6 @@ export class CoreRpcSession {
       },
       onSessionTerminated: (error) => {
         if (failure || localClosed || peerClosed) return;
-        clearDiscardTimer();
-        discardedOwed = 0;
         failure = error;
         wake();
       },
@@ -856,25 +795,6 @@ export class CoreRpcSession {
         if (writeOptions?.checkBackpressure && socket.writableLength > 65536) return false;
         socket.write(encodeFrame(ready.channel, kind, payload));
         return true;
-      },
-      setDiscardData(nextDiscard) {
-        discardData = nextDiscard;
-        if (!nextDiscard || localClosed || peerClosed || failure) return;
-        let drainedBytes = 0;
-        const retained: CoreTerminalChannelFrame[] = [];
-        for (const queued of frames) {
-          if (queued.kind === FRAME_KIND.DATA) {
-            drainedBytes += queued.data.byteLength;
-          } else {
-            retained.push(queued);
-          }
-        }
-        frames.length = 0;
-        frames.push(...retained);
-        if (drainedBytes > 0) {
-          discardedOwed += drainedBytes;
-          scheduleDiscardedCredit();
-        }
       },
       close() {
         closeLocal(true);
@@ -1311,9 +1231,7 @@ export class CoreRpcSession {
               if (attachChannel) {
                 this.#lastActivityAt = Date.now();
                 this.#scheduleIdleProbe();
-                if (kind === FRAME_KIND.DATA && attachChannel.discardData) {
-                  attachChannel.noteDiscardedData(length);
-                } else if (kind === FRAME_KIND.DATA || kind === FRAME_KIND.RESIZE) {
+                if (kind === FRAME_KIND.DATA || kind === FRAME_KIND.RESIZE) {
                   attachChannel.pushFrame(kind, Buffer.from(payload));
                 } else if (kind === FRAME_KIND.CLOSE) {
                   attachChannel.onPeerClose();

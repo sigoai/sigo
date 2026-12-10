@@ -137,7 +137,7 @@ export function PaneChatBody({
   return (
     <ChatThread
       bare
-      // While the agent works or waits on the user, the current turn keeps its steps in view (decision 0101).
+      // While the agent works or waits on the user, the current turn keeps its steps in view (decision 0102).
       entries={
         state.status === "open"
           ? toChatEntries(state.entries, activity != null || request.request != null)

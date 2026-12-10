@@ -43,8 +43,20 @@ esac
 npm_config_user_agent=traversal ./node_modules/.bin/electron-builder --mac "--$arch" --publish never \
   "-c.extraMetadata.version=$version" "${options[@]}"
 
+output_dir="../../.scratch/desktop-package"
+dmg="$output_dir/Sigo-$version-mac-$arch.dmg"
+zip="$output_dir/Sigo-$version-mac-$arch.zip"
+blockmap="$zip.blockmap"
+for artifact in "$dmg" "$zip" "$blockmap"; do
+  if [[ ! -s "$artifact" ]]; then
+    echo "Expected macOS packaging output is missing or empty: $artifact" >&2
+    exit 1
+  fi
+done
+
 if [[ "${SIGO_DESKTOP_SIGNED:-false}" == true ]]; then
-  dmg="../../.scratch/desktop-package/Sigo-$version-mac-$arch.dmg"
+  # electron-builder signs, notarizes, and staples Sigo.app before packing both .dmg and .zip;
+  # submit and staple the outer .dmg container here as well.
   xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY" \
     --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
   xcrun stapler staple "$dmg"

@@ -209,6 +209,14 @@ describe.runIf(available)("wasm 版 libghostty-vt", () => {
     vt.free();
   });
 
+  it("feeds each byte of a CSI split across three writes exactly once", () => {
+    const vt = terminal();
+    // CHA 10 moves to column 10, so X lands after 9 blanks; re-fed parameter bytes would read as CHA 110 instead.
+    for (const chunk of ["\x1b[", "1", "0GX"]) feed(vt, chunk);
+    expect(screenLines(vt)[0]).toBe(`${" ".repeat(9)}X`);
+    vt.free();
+  });
+
   it("搜索屏幕与历史，大小写选项生效，匹配给整屏坐标", () => {
     const vt = terminal(40, 5);
     feed(

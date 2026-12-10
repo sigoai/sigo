@@ -68,6 +68,10 @@ export const toChannelSchema = z.discriminatedUnion("t", [
     retainScreen: z.boolean().optional(),
     retainFinalScreen: z.boolean().optional(),
     trackOutputCwd: z.boolean().optional(),
+    /** Grid the layout predicts for this pane: the first screen buffer is sized to it (ADR-0049 decision 4). */
+    sizeHint: z.strictObject({ cols: size, rows: size }).optional(),
+    /** Hidden pane the stage will presize: skip screen captures until Presize or `capture` (SIGO-524 follow-up M1). */
+    deferCapture: z.boolean().optional(),
     environmentId: z.string().min(1).max(1024),
     coreId: z.string().min(1).max(1024),
     address: z.string().min(1).max(1024),
@@ -79,6 +83,8 @@ export const toChannelSchema = z.discriminatedUnion("t", [
   /** Take control + RESIZE (without waiting for receipt); subsequent input queues in worker until epoch confirmation. */
   z.strictObject({ t: z.literal("take"), mountId, takeId: mountId, cols: size, rows: size }),
   z.strictObject({ t: z.literal("resize"), mountId, cols: size, rows: size }),
+  /** Presize left this pane at its current grid (already sized, or held elsewhere): capture its screen now. */
+  z.strictObject({ t: z.literal("capture"), mountId }),
   /**
    * Cell size in device pixels for kitty image geometry in the local VT (SIGO-304); also sent to Companion as a `cell` record so core can answer
    * pixel-size queries while this client holds the terminal (SIGO-353).

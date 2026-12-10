@@ -134,7 +134,7 @@ export const GALLERY_CHAT_BLOCKS_NOTICES = [
   { kind: "command", id: "m", command: "/model", output: "Set model to Opus 5.5", time: "12:46" },
 ] as const;
 
-/** ChatBlocks `block=turn` (decision 0101): a finished turn, its work folded above the answer. */
+/** ChatBlocks `block=turn` (decision 0102): a finished turn, its work folded above the answer. */
 export const GALLERY_CHAT_BLOCKS_TURN = [
   {
     kind: "user",

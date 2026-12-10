@@ -25,8 +25,18 @@ export type {
   RendererOverlay,
 } from "./contract.ts";
 export type {
-  SurfaceChrome,
-  SurfaceImage,
+  ChromeColor,
+  ChromeFont,
+  ChromeGradient,
+  ChromePaint,
+  ChromeTokens,
+  ChromeVector,
+  ChromeVectorLayer,
+  PaneChrome,
+  PaneChromeStatus,
+} from "./chrome.ts";
+export type { SurfaceDivider, SurfaceTitleBar } from "./chrome-paint.ts";
+export type {
   SurfaceLayout,
   SurfacePane,
   SurfaceRadius,
@@ -46,6 +56,8 @@ export type {
   TerminalRendererOptions,
   TerminalRendererStatus,
 } from "./client-types.ts";
+export type { RendererPoolStats } from "./pool.ts";
+export { ACTIVE_RENDERER_SLOTS } from "./pool.ts";
 export { watchDevicePixelRatio } from "./dpr.ts";
 export { observeTerminalRendererText, readTerminalRendererText } from "./attached.ts";
 
@@ -194,6 +206,9 @@ export function createTerminalRendererHost(
     backend,
     get panes() {
       return sinks.size;
+    },
+    poolStats() {
+      return core?.poolStats();
     },
     createSurface() {
       if (disposed) throw new Error("渲染宿主已释放");

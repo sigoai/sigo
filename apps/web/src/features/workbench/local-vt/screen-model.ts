@@ -1,7 +1,8 @@
 // Reads terminal state from the screen SAB on the main thread (ADR-0028, SIGO-285) for the terminal
-// view's input, pointer, and screen-reader layers. Video frames do not pass through here (the render
-// worker reads the same SAB directly); this only reads mode flags, cursor, and visible row text on
-// demand on the main thread. Scrollback history is not in the SAB (SIGO-283): history line count is
+// view's input, pointer, and screen-reader layers. Video frames do not pass through here (the renderer
+// reads the same SAB directly); this only reads mode flags, cursor, and visible row text on demand on
+// the main thread. No full-grid mirror (ADR-0049 decision 4): each sync only peeks which rows changed,
+// and selection, links, search, and accessibility copy the rows they need under the seqlock. Scrollback history is not in the SAB (SIGO-283): history line count is
 // read from the SAB, and line contents are fetched paged from the parser worker (HistoryCache, SIGO-287)
 // for the view to hand to the renderer during scrollback.
 import type { ExternalTerminalModel, TerminalCell, TerminalModelColors } from "@sigo/terminal-view";
@@ -19,7 +20,7 @@ import {
   type TrackedMode,
 } from "@sigo/terminal-vt/layout";
 import { frameMode, keyModesFromInfo, mouseModesFromInfo } from "@sigo/terminal-vt/modes";
-import { ScreenReader } from "@sigo/terminal-vt/screen";
+import { ScreenRows, type RowStamp, type ScreenRowsRead } from "@sigo/terminal-vt/screen";
 import { RECENT_SCROLLBACK_LINES } from "@sigo/terminal-vt/vt";
 
 import { HistoryCache, type HistoryPage } from "./history-cache.ts";
@@ -68,13 +69,15 @@ const MAX_LINKS = 4096;
 const WIDTHS = [1, 2, 0, 1] as const;
 
 export class ScreenModel implements ExternalTerminalModel {
-  #reader: ScreenReader;
+  #reader: ScreenRows;
+  /** Frame and grid covered by the last sync (dirty rows after it are reported by the next sync). */
+  #stamp: RowStamp | undefined;
   #colors: TerminalModelColors = {};
   #changed = new Set<number>();
   #full = true;
   #cols = 1;
   #rows = 1;
-  /** Most recently read info (ScreenReader writes into the same array on each read). */
+  /** Most recently read info. */
   #lastInfo: Uint32Array = new Uint32Array(32);
   /** OSC 8 link target <-> ID within this model (cell `hyperlink_id`, 1-based); same target reuses the same ID. */
   readonly #linkIds = new Map<string, number>();
@@ -96,7 +99,7 @@ export class ScreenModel implements ExternalTerminalModel {
     fetchHistory?: (start: number, count: number) => Promise<HistoryPage>,
     historyArrived?: () => void,
   ) {
-    this.#reader = new ScreenReader(buffer);
+    this.#reader = new ScreenRows(buffer);
     this.#history = new HistoryCache({
       fetch: fetchHistory ?? (() => Promise.reject(new Error("No history source available"))),
       arrived: () => {
@@ -111,7 +114,8 @@ export class ScreenModel implements ExternalTerminalModel {
 
   /** Replaces the screen SAB (capacity exceeded, rebuilt by parser worker): reads from a full screen and invalidates history cache. */
   replace(buffer: SharedArrayBuffer): void {
-    this.#reader = new ScreenReader(buffer);
+    this.#reader = new ScreenRows(buffer);
+    this.#stamp = undefined;
     this.#buffers += 1;
     // Frame numbers restart on a new buffer: treat the next read as a new frame and update history length.
     this.#frame = -1;
@@ -146,10 +150,11 @@ export class ScreenModel implements ExternalTerminalModel {
     return changed;
   }
 
-  /** Reads the SAB once; no-ops while the writer is active and tries again on the next call. */
+  /** Reads the SAB header once (dirty row indexes only, no cells); no-ops while the writer is active and tries again on the next call. */
   #read(): void {
-    const snapshot = this.#reader.read();
+    const snapshot = this.#reader.peekDirty(this.#stamp);
     if (!snapshot) return;
+    this.#stamp = snapshot.stamp;
     const advanced = snapshot.frame !== this.#frame;
     this.#frame = snapshot.frame;
     this.#lastInfo = snapshot.info;
@@ -157,7 +162,8 @@ export class ScreenModel implements ExternalTerminalModel {
     this.#cols = Math.max(1, snapshot.cols);
     this.#rows = Math.max(1, snapshot.rows);
     if (resized) this.#full = true;
-    for (const y of snapshot.changedRows) this.#changed.add(y);
+    const changedRows = snapshot.rowIndexes;
+    for (const y of changedRows) this.#changed.add(y);
     const nextTrimmed = snapshot.info[INFO.scrollbackTrimmed] === 1;
     const trimmedChanged = nextTrimmed !== this.#scrollbackTrimmed;
     this.#scrollbackTrimmed = nextTrimmed;
@@ -165,10 +171,16 @@ export class ScreenModel implements ExternalTerminalModel {
       this.#history.observe(
         snapshot.info[INFO.scrollback] ?? 0,
         this.#cols,
-        snapshot.changedRows.length > 0,
+        changedRows.length > 0,
         this.#scrollbackTrimmed,
       );
-    if (resized || trimmedChanged || snapshot.changedRows.length > 0) this.#unreported = true;
+    if (resized || trimmedChanged || changedRows.length > 0) this.#unreported = true;
+  }
+
+  /** Copies one screen row from the current SAB (undefined outside the grid or while the writer holds the lock). */
+  #row(y: number): ScreenRowsRead | undefined {
+    const read = this.#reader.readRows([y]);
+    return read?.rowIndexes.length ? read : undefined;
   }
 
   get cols(): number {
@@ -282,9 +294,10 @@ export class ScreenModel implements ExternalTerminalModel {
     if (row < 0 || row >= this.#rows + scrollback) return undefined;
     const line = row < scrollback ? this.#history.line(row) : undefined;
     const y = row - scrollback;
-    const extras = y < 0 ? line?.extras : this.#reader.rowExtras(y);
+    const screenRow = y < 0 ? undefined : this.#row(y);
+    const extras = y < 0 ? line?.extras : screenRow?.extras(0);
     if (!extras) return undefined;
-    const cells = y < 0 ? line?.cells : this.#reader.rowCells(y);
+    const cells = y < 0 ? line?.cells : screenRow?.cells(0);
     const cols = Math.min(line?.cols ?? this.#cols, this.#cols);
     const lastWidth = cellWidth(cells?.[(cols - 1) * CELL_WORDS + 3] ?? 0);
     return {
@@ -297,18 +310,25 @@ export class ScreenModel implements ExternalTerminalModel {
 
   getLine(y: number): TerminalCell[] | null {
     if (y < 0 || y >= this.#rows) return null;
-    return this.#cells(this.#reader.rowCells(y), this.#cols, this.#reader.rowExtras(y));
+    const read = this.#row(y);
+    if (!read) return null;
+    return this.#cells(read.cells(0), Math.min(read.cols, this.#cols), read.extras(0));
   }
 
   /** Text for each screen row (trailing whitespace trimmed). */
   screenText(): string[] {
     this.#read();
-    return this.#reader.lines();
+    const read = this.#reader.readAll();
+    return read ? read.rowIndexes.map((_, index) => read.text(index)) : [];
   }
 
   getViewport(): TerminalCell[] {
+    const read = this.#reader.readAll();
+    if (!read) return [];
     const cells: TerminalCell[] = [];
-    for (let y = 0; y < this.#rows; y += 1) cells.push(...(this.getLine(y) ?? []));
+    const cols = Math.min(read.cols, this.#cols);
+    for (let index = 0; index < Math.min(read.rowIndexes.length, this.#rows); index += 1)
+      cells.push(...this.#cells(read.cells(index), cols, read.extras(index)));
     return cells;
   }
 
@@ -339,10 +359,10 @@ export class ScreenModel implements ExternalTerminalModel {
   }
 
   getGraphemeString(row: number, col: number): string {
-    const cells = this.#reader.rowCells(row);
-    const first = cells[col * CELL_WORDS] ?? 0;
-    if (!first) return "";
-    const extra = this.#reader.rowExtras(row).graphemes.get(col) ?? [];
+    const read = this.#row(row);
+    const first = read?.cells(0)[col * CELL_WORDS] ?? 0;
+    if (!read || !first) return "";
+    const extra = read.extras(0).graphemes.get(col) ?? [];
     return String.fromCodePoint(first, ...extra);
   }
 

@@ -55,6 +55,18 @@ The short login code displayed by `sigo login` on a headless server to link that
 **Add-device code**:
 A one-time QR code displayed locally on an environment that lets a scanning device complete account sign-in and device trust in one step without a separate verification code. User-facing UI entries use the label **Add phone**.
 
+**Personal access token**:
+A named, revocable secret created in Settings that signs scripts, CI, the `sigo` CLI, and agent automation into an account without an interactive sign-in. It is shown only once, may expire, and acts with the account's authority on product APIs but can never manage personal access tokens, sign-in methods, or the account itself. It is an account credential, not a device: environments still decide device trust on their own ([ADR-0050](./docs/adr/0050-personal-access-tokens-for-cli-and-automation.md)).
+_Avoid_: Access token (collides with the Access context), API key, API token, PAT (in UI)
+
+**Account session**:
+One signed-in client's revocable hold on an account (a desktop app, a browser on Web, a phone). Each client has its own account session; signing one out or revoking it never signs out another. An account session is not device trust: environments still decide trust on their own.
+_Avoid_: Login, device session (collides with trusted device access)
+
+**Desktop sign-in**:
+Signing the desktop app into an account through the system browser. One desktop sign-in yields two account sessions: one for the desktop app and one for that browser on Web. When the browser already has an account session, the user confirms with `Continue as <account>` instead of choosing a provider again.
+_Avoid_: Browser login, OAuth redirect (in product copy)
+
 ### Projects & terminals
 
 **Terminal**:

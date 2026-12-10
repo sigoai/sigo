@@ -10,7 +10,8 @@ import type {
   RendererEvent,
   RendererLook,
   RendererOverlay,
-  SurfaceImagePlacement,
+  SurfaceChromeDraw,
+  SurfaceIcon,
   SurfacePlacement,
 } from "./contract.ts";
 import type { PaneScreen } from "./screen-source.ts";
@@ -19,10 +20,17 @@ import type { PaneScreen } from "./screen-source.ts";
 export interface Pane {
   readonly id: number;
   readonly report: boolean;
+  /** Renderer slot from the ActiveRendererPool (pool.ts): bound only while placed on a stage or kept warm among the 12 most recent. */
   renderer: WebRenderer | undefined;
+  /** Placed in its surface's current layout on an unparked stage: only placed panes draw, watch their screen, or blink. */
+  placed: boolean;
+  /** `ready` was posted (the pane's surface is ready). */
+  opened: boolean;
   look: RendererLook | undefined;
   /** Latest pending interactive overlay snapshot (coalesced per frame; each overlay is a full snapshot). */
   pendingOverlay: RendererOverlay | undefined;
+  /** Latest overlay snapshot, re-applied when the pane binds a fresh slot. */
+  overlay: RendererOverlay | undefined;
   /** Count of pane updates received, including openOnSurface and excluding text reads; reported back with rendered. */
   received: number;
   /** Number of pulls from screen SAB and total pull duration since the last report. */
@@ -42,8 +50,8 @@ export interface Pane {
   presentation?: PresentationObserver | undefined;
   /** ID of the single surface this pane is opened on (SIGO-286). */
   readonly surface: number;
-  /** Kitty image pixels received before the pane's renderer opened (SIGO-304). */
-  readonly kittyImages: KittyImagePixels[];
+  /** Kitty image pixels of the attached screen by image id (SIGO-304): kept so a rebound slot can draw them on its first frame. */
+  readonly kittyImages: Map<number, KittyImagePixels>;
 }
 
 /** A single surface (SIGO-286): all main-area panes draw on it. */
@@ -56,13 +64,13 @@ export interface Surface {
   pendingSize: { width: number; height: number } | undefined;
   /** Panes to draw this frame, in the order given by layout. */
   placements: readonly SurfacePlacement[];
-  /** Chrome images to draw above the panes this frame (SIGO-303). */
-  images: readonly SurfaceImagePlacement[];
-  /** Chrome image copies received before the surface target was ready: latest source per image. */
-  readonly pendingImages: Map<
-    number,
-    { readonly canvas: HTMLCanvasElement; readonly width: number; readonly height: number }
-  >;
+  /** Native pane chrome drawn above the panes this frame (title bars, divider accent lines, drag dims; SIGO-529). */
+  chrome: readonly SurfaceChromeDraw[];
+  /** Icon definitions received for this surface, and those already defined on its target. */
+  readonly icons: Map<number, SurfaceIcon>;
+  readonly definedIcons: Set<number>;
+  /** Cached chrome sprites are stale (tokens or UI font changed): cleared before the next draw. */
+  clearChrome: boolean;
   /** Sequence number of the latest layout (reported back by presented). */
   seq: number;
   /** Sequence number of the latest layout committed to screen. */

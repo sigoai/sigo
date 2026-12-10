@@ -5,7 +5,7 @@ component: apps/web/src/ui/chat-tool-group.tsx#ChatToolGroup
 
 # ChatToolGroup
 
-Two or more tool calls in a row, folded into one 28px line that opens to the calls. Board [ChatToolGroup](../../../../docs/design/ChatToolGroup.dc.html), design decision [0100](../../../../docs/design/decisions/0100-chat-tool-calls-fold-into-groups.md). [ChatThread](./chat-thread.spec.md) draws a `tools` entry with more than one call as a group and a lone call as a [ChatToolRow](../../../../docs/design-system/components/ChatToolRow.spec.md).
+Two or more tool calls in a row, folded into one 28px line that opens to the calls. Board [ChatToolGroup](../../../../docs/design/ChatToolGroup.dc.html), design decision [0101](../../../../docs/design/decisions/0101-chat-tool-calls-fold-into-groups.md). [ChatThread](./chat-thread.spec.md) draws a `tools` entry with more than one call as a group and a lone call as a [ChatToolRow](../../../../docs/design-system/components/ChatToolRow.spec.md).
 
 ## Structure
 
@@ -54,4 +54,4 @@ Code also takes `renderLines` and `onOpen`, passed through to each row.
 - Do not hide a failure behind the fold: a failed call always shows in the line as `· N failed`.
 - Do not count thinking or calls that did not finish as run.
 - Do not unfold a group on its own when a call starts or fails; only the user opens it (decision 0091 keeps the list still).
-- Do not give empty thinking blocks a row (decision 0100).
+- Do not give empty thinking blocks a row (decision 0101).

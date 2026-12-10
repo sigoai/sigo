@@ -16,6 +16,7 @@ import {
   type DevHome,
 } from "./dev-core.ts";
 import { buildDesktop, startDevDesktop } from "./dev-desktop.ts";
+import { readEnvLocal } from "./dev-environment.ts";
 import { loadOrCreateDevSecret } from "./dev-secret.ts";
 import { registerInstance } from "./instances.ts";
 import { startViteDev } from "./vite-dev.ts";
@@ -122,6 +123,15 @@ async function main(): Promise<number> {
   }
   const home = devHome();
   const instance = basename(repositoryRoot);
+  // Agent mode (SIGO-538): SIGO_TOKEN comes from the shell or this worktree's .env.local and is handed to Electron only.
+  const agentEnv = parsed.agent ? readEnvLocal(repositoryRoot, process.env) : undefined;
+  const agentToken = agentEnv?.["SIGO_TOKEN"]?.trim();
+  if (agentEnv && !agentToken) {
+    console.error(
+      "ERROR --agent needs SIGO_TOKEN (a personal access token) in the environment or .env.local.",
+    );
+    return 2;
+  }
   const branch = currentBranch();
   // State directory inside the worktree (`.scratch/` is gitignored): Access, Inbox markers, and local credentials are isolated per instance.
   const stateDirectory = join(repositoryRoot, ".scratch/dev/state");
@@ -150,14 +160,18 @@ async function main(): Promise<number> {
   try {
     const vitePort = await freePort(5173);
     const pageOrigins = [`http://127.0.0.1:${vitePort}`, `http://localhost:${vitePort}`];
-    const companion = new DevCompanion({
-      stateDirectory,
-      coreSocket: core.socket,
-      port: 0,
-      pageOrigins,
-      localSecret: loadOrCreateDevSecret(stateDirectory),
-      webAssets: join(repositoryRoot, "apps/web/dist"),
-    });
+    const companion = new DevCompanion(
+      {
+        stateDirectory,
+        coreSocket: core.socket,
+        port: 0,
+        pageOrigins,
+        localSecret: loadOrCreateDevSecret(stateDirectory),
+        webAssets: join(repositoryRoot, "apps/web/dist"),
+      },
+      // Agent mode: each worktree is its own computer in "My computers", named after the worktree.
+      { computerName: parsed.agent ? instance : undefined },
+    );
     cleanups.push(() => companion.stop());
     const ready = await companion.start();
     const companionOrigin = `http://127.0.0.1:${ready.port}`;
@@ -175,11 +189,17 @@ async function main(): Promise<number> {
     // Desktop window: connects to this instance's Companion and loads the page from this instance's Vite; closing the app leaves the browser and dev server running.
     const desktop = parsed.desktop
       ? startDevDesktop({
+          ...(agentEnv && agentToken && { agent: { token: agentToken }, env: agentEnv }),
           webOrigin: `http://127.0.0.1:${vitePort}`,
           stateDirectory,
           userData: join(repositoryRoot, ".scratch/dev/electron"),
           coreSocket: core.socket,
           onExit: (code) => {
+            // Agent mode: Desktop exiting (e.g. a rejected token) ends this instance with the same status.
+            if (parsed.agent && !cleaning) {
+              void cleanup().then(() => process.exit(code ?? 1));
+              return;
+            }
             // Do not print a message when this instance itself closes the desktop window during teardown.
             if (!cleaning)
               console.log(

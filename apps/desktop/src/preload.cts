@@ -121,6 +121,26 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     electron.ipcRenderer.on("login-item-changed", notify);
     return () => electron.ipcRenderer.off("login-item-changed", notify);
   },
+  // In-app Desktop updates (ADR-0051): all network requests and preference persistence stay in main.
+  updates: {
+    state: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-updates-state"),
+    check: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-updates-check"),
+    download: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-updates-download"),
+    install: (): Promise<void> => electron.ipcRenderer.invoke("desktop-updates-install"),
+    setAutoDownload: (enabled: boolean): Promise<unknown> =>
+      electron.ipcRenderer.invoke("desktop-updates-set-auto-download", enabled),
+    dismissVersion: (version: string): Promise<unknown> =>
+      electron.ipcRenderer.invoke("desktop-updates-dismiss-version", version),
+    openReleaseNotes: (): Promise<void> =>
+      electron.ipcRenderer.invoke("desktop-updates-open-release-notes"),
+    openDownloadPage: (): Promise<void> =>
+      electron.ipcRenderer.invoke("desktop-updates-open-download-page"),
+    onChange: (listener: (snapshot: unknown) => void): (() => void) => {
+      const notify = (_event: unknown, snapshot: unknown) => listener(snapshot);
+      electron.ipcRenderer.on("desktop-updates-changed", notify);
+      return () => electron.ipcRenderer.off("desktop-updates-changed", notify);
+    },
+  },
   // Authenticated Live Preview: opens a separate isolated BrowserWindow redeeming a one-time Companion grant (Decision 0050).
   livePreview: {
     open: (input: { title: string; grantToken: string; redeemUrl?: string }): Promise<void> =>

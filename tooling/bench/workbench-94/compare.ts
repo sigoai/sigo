@@ -74,6 +74,14 @@ function findMatchingK2p(
   return tiers.find((t) => t.requestedHz === requestedHz);
 }
 
+function attachCell(a: WorkloadMeasurement["attach"]): string {
+  return a ? `${a.channels} (${a.observe} / ${a.active})` : "n/a";
+}
+
+function attachRatio(a: WorkloadMeasurement["attach"]): string {
+  return a && a.mountedTerminals > 0 ? (a.channels / a.mountedTerminals).toFixed(2) : "n/a";
+}
+
 function assertApplesToApplesReports(before: Workbench94Report, after: Workbench94Report): void {
   if (
     before.env.windowPt.width !== after.env.windowPt.width ||
@@ -212,6 +220,22 @@ export function renderWorkbench94ComparisonMarkdown(
         beforeDriver === afterDriver ? afterDriver : `${beforeDriver} -> ${afterDriver}`;
       lines.push(
         `| \`${b.id}\` | ${driverCell} | ${bk.requestedHz}Hz | ${ak.display} (${ak.actualDisplayHz}Hz) | ${bk.hits} / ${bk.misses} / ${bk.unstable} -> ${ak.hits} / ${ak.misses} / ${ak.unstable} | ${fmt(bk.p50Ms, 1, " ms")} -> ${fmt(ak.p50Ms, 1, " ms")} (${fmtDeltaWithPercent(bk.p50Ms, ak.p50Ms, 1, " ms")}) | ${fmt(bk.p95Ms, 1, " ms")} -> ${fmt(ak.p95Ms, 1, " ms")} (${fmtDeltaWithPercent(bk.p95Ms, ak.p95Ms, 1, " ms")}) | ${fmt(bk.maxMs, 1, " ms")} -> ${fmt(ak.maxMs, 1, " ms")} |`,
+      );
+    }
+  }
+
+  const attachPairs = pairs.filter((pair) => pair.before.attach || pair.after.attach);
+  if (attachPairs.length > 0) {
+    lines.push(
+      "",
+      "## Attach Channels per Mounted Terminal (Companion -> Local Core)",
+      "",
+      "| Workload | Open Channels, observe / active (Before -> After) | Terminals with > 1 Channel (Before -> After) | Mounted Terminals (Before -> After) | Channels per Mounted Terminal (Before -> After) |",
+      "| --- | --- | --- | --- | --- |",
+    );
+    for (const { before: b, after: a } of attachPairs) {
+      lines.push(
+        `| \`${b.id}\` | ${attachCell(b.attach)} -> ${attachCell(a.attach)} | ${b.attach?.duplicated ?? "n/a"} -> ${a.attach?.duplicated ?? "n/a"} | ${b.attach?.mountedTerminals ?? "n/a"} -> ${a.attach?.mountedTerminals ?? "n/a"} | ${attachRatio(b.attach)} -> ${attachRatio(a.attach)} |`,
       );
     }
   }

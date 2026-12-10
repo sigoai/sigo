@@ -46,6 +46,7 @@ test("defaults to daily core at herdr-core default session, ignoring inherited H
     core: { kind: "daily" },
     open: true,
     desktop: false,
+    agent: false,
   });
   expect(dailyCoreSocket({ ...inheritedFromDailyTerminal, HC_SOCKET: "/tmp/other.sock" })).toBe(
     DAILY_SOCKET,
@@ -95,11 +96,13 @@ test("--dev-core, --isolated, and --core are mutually exclusive; --core requires
     core: { kind: "isolated" },
     open: false,
     desktop: false,
+    agent: false,
   });
   expect(parseDevArguments(["--", "--core", "/tmp/a.sock"])).toEqual({
     core: { kind: "explicit", socket: "/tmp/a.sock" },
     open: true,
     desktop: false,
+    agent: false,
   });
   expect(parseDevArguments(["--core=/tmp/b.sock"]).core).toEqual({
     kind: "explicit",
@@ -117,6 +120,7 @@ test("pnpm dev:desktop arguments enable desktop window without browser and compo
     core: { kind: "isolated" },
     open: false,
     desktop: true,
+    agent: false,
   });
 });
 

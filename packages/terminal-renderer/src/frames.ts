@@ -4,21 +4,39 @@ import type { WebDevice, WebRenderer, WebSurface } from "#wasm";
 
 import type { RendererOverlay } from "./contract.ts";
 import { resolvedSharedDevice, sharedDevice } from "./device.ts";
-import { pullScreen, screenChanged } from "./screen-source.ts";
+import { OutputClock } from "./output-clock.ts";
+import { bindSlot, trimSlots } from "./pool.ts";
+import { pullScreen, screenChanged, screenText } from "./screen-source.ts";
 import { fail, messageOf, panes, post, surfaces } from "./state.ts";
 import type { Pane, Surface } from "./state.ts";
 
 /**
- * When elapsed time since the last draw exceeds this threshold (one 120Hz frame), new content draws immediately (next macrotask to coalesce messages in the same batch) without waiting for rAF:
- * waiting for rAF when content arrives mid-frame adds nearly a full extra frame of latency. During continuous output, intervals below this threshold fall back to rAF coalescing (at most one draw per frame).
+ * When elapsed time since the last draw exceeds this threshold (one 120Hz frame), a redraw (overlay, layout, blink) draws immediately (next macrotask to coalesce messages in the same batch) without waiting for rAF:
+ * waiting for rAF when content arrives mid-frame adds nearly a full extra frame of latency. Back-to-back redraws below this threshold fall back to rAF coalescing (at most one draw per frame).
+ * Interactive output never waits for rAF alone: sustained output is already paced by the output tick. While other panes stream it
+ * races the next macrotask against the next animation frame instead (see {@link schedule}).
  */
 const IMMEDIATE_AFTER_MS = 1000 / 120;
 
 const NONE = new Uint32Array(0);
 const NONE_F32 = new Float32Array(0);
 
-let scheduled = false;
+/** Pending immediate batch: on the next macrotask, or on the next animation frame. */
+let scheduled: "task" | "frame" | undefined;
+/** An animation frame is already requested to race the pending interactive batch against its macrotask. */
+let racing = false;
+/** Start of the last draw batch of any kind (rAF coalescing of redraws). */
 let lastDraw = Number.NEGATIVE_INFINITY;
+/** Start of the last batch the output tick is phased from: tick batches, and immediate batches while no tick is pending. */
+let lastTick = Number.NEGATIVE_INFINITY;
+/** Shared output tick (ADR-0049 decision 6): pending timer and when it fires. */
+let tick: { timer: ReturnType<typeof setTimeout>; due: number } | undefined;
+const clock = new OutputClock();
+/**
+ * Panes dirty only with streaming output that waits for the tick (SIGO-528). Immediate batches (interactive output, redraws) leave them
+ * dirty and draw them with their last prepared content, so a neighbor flood is never pulled or prepared off its tick.
+ */
+const streaming = new WeakSet<Pane>();
 /** Whether an async GPU error watch for non-report frames is already in flight (deduplicated to avoid stacking onSubmittedWorkDone every frame). */
 let errorWatchInFlight = false;
 /** Another non-report frame was submitted while a watch was in flight: run a follow-up check after gpuIdle() completes so tail-frame async errors are not missed. */
@@ -87,15 +105,14 @@ function pullContent(pane: Pane, target: WebRenderer) {
   if (screen) {
     if (screenChanged(screen)) {
       const begin = performance.now();
-      if (pullScreen(screen, target)) {
+      const placements = pullScreen(screen, target);
+      if (placements) {
         pane.applied += 1;
         pane.applyMs += performance.now() - begin;
         screen.resume?.();
       } else {
-        // Writer is mid-update: draw stale content this frame and re-read next frame.
-        nextFrame(() => {
-          if (panes.get(pane.id) === pane) markDirty(pane);
-        });
+        // Writer is mid-update: draw stale content this frame and re-read on the output clock (the next tick while streaming).
+        markOutput(pane);
       }
     } else {
       screen.resume?.();
@@ -125,8 +142,11 @@ function drawnItem(pane: Pane, renderMs: number): Drawn {
 
 /** Reply to read-text requests: the grid matches what was just drawn (deferred until drawAll completes if content is pending). */
 export function answerReads(pane: Pane): void {
-  for (const id of pane.reads.splice(0))
-    post({ kind: "text", pane: pane.id, id, text: pane.renderer?.text() ?? "" });
+  if (!pane.reads.length) return;
+  // A pane off the stage is not drawn (its warm slot may be stale): read its text straight from the screen SAB.
+  const drawn = pane.placed ? pane.renderer : undefined;
+  const text = drawn?.text() ?? (pane.screen ? screenText(pane.screen) : "");
+  for (const id of pane.reads.splice(0)) post({ kind: "text", pane: pane.id, id, text });
 }
 
 function paneNeedsPrepare(pane: Pane, renderer: WebRenderer, isDirty: boolean): boolean {
@@ -151,30 +171,39 @@ interface PreparedSurface {
   placedPrepared: boolean;
 }
 
-/** Pull screen and prepare only panes that have new content, are uninitialized, or have a stale atlas; skip clean visible panes entirely. */
+/**
+ * Bind renderer slots for placed panes (pool.ts; a cold slot is filled from the screen SAB right here), then pull screen and prepare only
+ * placed panes that have new content, are uninitialized, or have a stale atlas; panes off the stage are never prepared.
+ */
 function prepareSurfacePanes(
   surface: Surface,
-  placedIds: ReadonlySet<number>,
+  target: WebSurface,
   dirtySet: ReadonlySet<Pane>,
+  deferred: ReadonlySet<Pane>,
 ) {
   const prepared: Pane[] = [];
   const preparedSet = new Set<Pane>();
   let atlasReset = false;
   let placedPrepared = false;
-  for (const pane of panes.values()) {
-    const renderer = pane.renderer;
-    if (pane.surface !== surface.id || !renderer || pane.failed) continue;
-    const inLayout = placedIds.has(pane.id);
-    const isDirty = dirtySet.has(pane);
-    if (!inLayout && !isDirty) continue;
-    if (!paneNeedsPrepare(pane, renderer, isDirty)) continue;
+  for (const placement of surface.placements) {
+    const pane = panes.get(placement.pane);
+    if (!pane || pane.failed || pane.surface !== surface.id || preparedSet.has(pane)) continue;
     try {
+      const renderer = bindSlot(pane, target);
+      if (deferred.has(pane) && pane.prepared) {
+        // Streaming output waits for its tick: keep the last pulled content, only rebuild glyph slots a shared atlas reset invalidated.
+        if (!renderer.glyphsStale()) continue;
+        if (renderer.prepare()) atlasReset = true;
+        placedPrepared = true;
+        continue;
+      }
+      if (!paneNeedsPrepare(pane, renderer, dirtySet.has(pane))) continue;
       pullContent(pane, renderer);
       if (renderer.prepare()) atlasReset = true;
       pane.prepared = true;
       prepared.push(pane);
       preparedSet.add(pane);
-      if (inLayout) placedPrepared = true;
+      placedPrepared = true;
     } catch (error) {
       fail(pane, error);
     }
@@ -189,7 +218,7 @@ function catchUpStaleSurfacePanes(entry: PreparedSurface): boolean {
     const renderer = pane.renderer;
     if (pane.surface !== entry.surface.id || !renderer || pane.failed) continue;
     const inLayout = entry.placedIds.has(pane.id);
-    if (!inLayout && !entry.preparedSet.has(pane)) continue;
+    if (!inLayout) continue;
     try {
       if (!renderer.glyphsStale()) continue;
       if (renderer.prepare()) atlasReset = true;
@@ -198,12 +227,57 @@ function catchUpStaleSurfacePanes(entry: PreparedSurface): boolean {
         entry.preparedSet.add(pane);
         entry.prepared.push(pane);
       }
-      if (inLayout) entry.placedPrepared = true;
+      entry.placedPrepared = true;
     } catch (error) {
       fail(pane, error);
     }
   }
   return atlasReset;
+}
+
+/** Queue this frame's title bars, divider accent lines, and drag dims on the surface target (defining icons it has not seen yet). */
+function drawChrome(surface: Surface, target: WebSurface) {
+  if (surface.clearChrome) {
+    target.clearChrome();
+    surface.clearChrome = false;
+  }
+  for (const draw of surface.chrome) {
+    if (draw.kind === "rect") {
+      const [tl, tr, br, bl] = draw.radius;
+      target.chromeRect(
+        draw.x,
+        draw.y,
+        draw.width,
+        draw.height,
+        tl,
+        tr,
+        br,
+        bl,
+        draw.fill,
+        draw.stroke,
+        draw.strokeWidth,
+      );
+    } else if (draw.kind === "text") {
+      target.chromeText(
+        draw.text,
+        draw.size,
+        draw.bold,
+        draw.color,
+        draw.x,
+        draw.baseline,
+        draw.clipLeft,
+        draw.clipRight,
+      );
+    } else {
+      const icon = surface.icons.get(draw.icon);
+      if (!icon) continue;
+      if (!surface.definedIcons.has(draw.icon)) {
+        target.defineIcon(draw.icon, icon);
+        surface.definedIcons.add(draw.icon);
+      }
+      target.chromeIcon(draw.icon, draw.x, draw.y, draw.size, draw.tint);
+    }
+  }
 }
 
 /** Record and submit the current layout of a single surface; returns false if WebGL2 context is stale (next frame scheduled), or marks surface and affected panes failed on error. */
@@ -240,8 +314,8 @@ function presentSurface(
         scale?.y ?? 1,
       );
     }
-    // Pane title bars (SIGO-303): in the same pass as the panes, so they move on the same frame.
-    for (const { image, x, y } of surface.images) target.drawImage(image, x, y);
+    // Native pane chrome (SIGO-529): in the same pass as the panes, so title bars and divider lines move on the same frame.
+    drawChrome(surface, target);
     target.finish();
     surface.presentedSeq = surface.seq;
     return true;
@@ -297,17 +371,30 @@ function finishSurface(
   return presentations;
 }
 
-/** One draw batch: prepare all dirty surfaces (catching up cross-surface shared atlas resets), present them together, then settle errors and timings. */
-function drawAll() {
-  scheduled = false;
+/**
+ * One draw batch: prepare all dirty surfaces (catching up cross-surface shared atlas resets), present them together, then settle errors and timings.
+ * A tick batch (`onTick`) draws every dirty pane; an immediate batch leaves panes that only stream to the pending tick and keeps its phase.
+ */
+function drawAll(onTick: boolean) {
   const begin = performance.now();
   lastDraw = begin;
+  if (onTick) {
+    if (tick) clearTimeout(tick.timer);
+    tick = undefined;
+  }
+  if (!tick) lastTick = begin;
   const drawn: Drawn[] = [];
   let presentations: Drawn[] | undefined;
   const onSurfaces = new Map<number, Pane[]>();
   const answered: Pane[] = [];
+  const deferred = new Set<Pane>();
   for (const pane of panes.values()) {
-    if (!pane.dirty) continue;
+    if (onTick) streaming.delete(pane);
+    if (!pane.dirty || !pane.placed) continue;
+    if (streaming.has(pane)) {
+      deferred.add(pane);
+      continue;
+    }
     pane.dirty = false;
     const list = onSurfaces.get(pane.surface) ?? [];
     list.push(pane);
@@ -328,8 +415,9 @@ function drawAll() {
     const dirtySet = new Set(dirtyPanes);
     const { prepared, preparedSet, placedPrepared, atlasReset } = prepareSurfacePanes(
       surface,
-      placedIds,
+      target,
       dirtySet,
+      deferred,
     );
     if (atlasReset) anyAtlasReset = true;
     entries.push({
@@ -366,6 +454,8 @@ function drawAll() {
       if (target) item.pane.presentation?.(item.screen, () => target.text());
     }
   for (const pane of answered) answerReads(pane);
+  // Slots beyond the pool size belonged to a scene with more than 12 panes that just left the stage.
+  trimSlots();
   if (!drawn.length) return;
   if (drawn.some((item) => item.pane.report)) void settleBatch(drawn, begin);
   else checkNoReportErrors(drawn);
@@ -426,12 +516,12 @@ function checkNoReportErrors(drawn: readonly Drawn[]) {
 /** Single surface layout changed: redraw the entire surface. */
 export function markSurfaceDirty(surface: Surface): void {
   surface.dirty = true;
-  schedule();
+  schedule(false);
 }
 
 /** Draw a batch immediately (single surface received new layout: reflow in the same frame as DOM without waiting for rAF). */
 export function drawNow(): void {
-  drawAll();
+  drawAll(false);
 }
 
 async function settleBatch(drawn: readonly Drawn[], begin: number) {
@@ -472,15 +562,102 @@ async function settleBatch(drawn: readonly Drawn[], begin: number) {
   }
 }
 
-function schedule() {
-  if (scheduled) return;
-  scheduled = true;
-  if (performance.now() - lastDraw >= IMMEDIATE_AFTER_MS) setTimeout(drawAll, 0);
-  else nextFrame(drawAll);
+function runScheduled() {
+  // A frame callback superseded by an earlier macrotask batch finds nothing scheduled.
+  if (!scheduled) return;
+  scheduled = undefined;
+  drawAll(false);
 }
 
-/** Pane has new content: schedule in the next draw batch. */
+function runRaced() {
+  racing = false;
+  runScheduled();
+}
+
+/**
+ * Schedule an immediate batch: interactive output on the next macrotask (or, while other panes stream, the next animation frame if
+ * that runs first); redraws on the next macrotask too unless one just drew (then on rAF). While panes stream, the main thread runs
+ * the pending frame (their view work and tick draw) before a queued macrotask, so an echo drawn from the macrotask missed that frame
+ * and presented a vsync later (SIGO-524 regression follow-up); drawn inside the frame, it presents with it. With no streaming tick
+ * pending the macrotask runs first anyway, so no frame is requested.
+ */
+function schedule(interactive: boolean) {
+  if (interactive && tick && !racing) {
+    racing = true;
+    nextFrame(runRaced);
+  }
+  if (scheduled === "task") return;
+  if (interactive || performance.now() - lastDraw >= IMMEDIATE_AFTER_MS) {
+    scheduled = "task";
+    setTimeout(runScheduled, 0);
+  } else if (!scheduled) {
+    scheduled = "frame";
+    nextFrame(runScheduled);
+  }
+}
+
+/** Pane has new content: schedule in the next draw batch. Panes off the stage only remember it (no wakeup). */
 export function markDirty(pane: Pane): void {
+  streaming.delete(pane);
   pane.dirty = true;
-  schedule();
+  if (pane.placed) schedule(false);
+}
+
+/**
+ * The tick asks for its animation frame this long before it is due, so it draws on the first vsync near the due time (about half a
+ * 60 Hz frame early, so on average it lands on time). Drawing streaming output at the start of a frame keeps it off the frame an interactive echo
+ * presents on (SIGO-528): a tick on a bare timer could submit mid-frame right before an echo and push the echo a vsync later.
+ */
+export const TICK_FRAME_LEAD_MS = 8;
+
+function runTick(owner: NonNullable<typeof tick>) {
+  // A frame requested by a tick that was since replaced or already drawn.
+  if (tick !== owner) return;
+  tick = undefined;
+  drawAll(true);
+}
+
+/** Run the next draw batch on the shared output tick, `delay` ms after the last tick-phased draw (coalesces every streaming pane). */
+function scheduleTick(delay: number) {
+  const due = Math.max(performance.now(), lastTick + delay);
+  if (tick && tick.due <= due) return;
+  if (tick) clearTimeout(tick.timer);
+  const next: NonNullable<typeof tick> = {
+    timer: setTimeout(
+      () => nextFrame(() => runTick(next)),
+      Math.max(0, due - TICK_FRAME_LEAD_MS - performance.now()),
+    ),
+    due,
+  };
+  tick = next;
+}
+
+/**
+ * New screen output on a placed pane (ADR-0049 decision 6): output right after local input on this pane, or the first output after
+ * quiet, draws immediately; sustained output waits for the shared 16 ms tick (32 ms under concurrent streams or a flood).
+ */
+export function markOutput(pane: Pane): void {
+  // Already waiting for an immediate batch (overlay, interactive output): streaming output joins it.
+  const urgent = pane.dirty && !streaming.has(pane);
+  pane.dirty = true;
+  if (!pane.placed) return;
+  const delay = clock.output(pane.id, performance.now(), pane.screen?.rows.bytes ?? 0);
+  if (delay === 0) {
+    streaming.delete(pane);
+    schedule(true);
+    return;
+  }
+  if (!urgent) streaming.add(pane);
+  scheduleTick(delay);
+}
+
+/** Local input was sent from this pane: its output in the next 200 ms passes straight through. */
+export function noteInput(pane: Pane): void {
+  clock.input(pane.id, performance.now());
+}
+
+/** Pane closed: it no longer counts as an output stream. */
+export function forgetOutput(pane: Pane): void {
+  clock.forget(pane.id);
+  streaming.delete(pane);
 }

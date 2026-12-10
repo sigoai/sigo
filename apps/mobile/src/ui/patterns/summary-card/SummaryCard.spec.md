@@ -35,18 +35,18 @@ Empty `time` hides the timestamp; `null` `request` hides the request line.
 
 No board state attributes; code entry points are listed below.
 
-| Slot                    | Code                                                                 | Notes                                                      |
-| ----------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Leading tile            | `leading`                                                            | `SpaceTile`                                                |
-| Title                   | `title`                                                              | `UnreadTitle`, fills remaining title row width             |
-| Status dot              | `status`                                                             | `StatusDot`; placement differs between iOS and Android     |
-| Elapsed time            | `time`                                                               | Formatted duration; hidden when empty                      |
-| Question / last summary | `request`                                                            | Hidden when `null`                                         |
-| Metadata tag            | `tag`                                                                | Optional `Tag`                                             |
-| Metadata text           | `meta`                                                               | Worktree directory, helper, computer name                  |
-| Reply keys / footer     | `replyKeys` / `footer`                                               | Callers supply key labels, a11y names, handlers, and hints |
-| Press / long press      | `onPress` / `onLongPress`                                            | Screen decides navigation or quick reply                   |
-| Accessibility           | `accessibilityLabel` / `accessibilityState` / `accessibilityActions` | Supplied by the screen                                     |
+| Slot                    | Code                                                                 | Notes                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Leading tile            | `leading`                                                            | `SpaceTile`                                                                                                            |
+| Title                   | `title`                                                              | `UnreadTitle`, fills remaining title row width                                                                         |
+| Status dot              | `status`                                                             | `StatusDot` (In progress: 3 ping pulses on entry, then static per ADR-0049); placement differs between iOS and Android |
+| Elapsed time            | `time`                                                               | Formatted duration; hidden when empty                                                                                  |
+| Question / last summary | `request`                                                            | Hidden when `null`                                                                                                     |
+| Metadata tag            | `tag`                                                                | Optional `Tag`                                                                                                         |
+| Metadata text           | `meta`                                                               | Worktree directory, helper, computer name                                                                              |
+| Reply keys / footer     | `replyKeys` / `footer`                                               | Callers supply key labels, a11y names, handlers, and hints                                                             |
+| Press / long press      | `onPress` / `onLongPress`                                            | Screen decides navigation or quick reply                                                                               |
+| Accessibility           | `accessibilityLabel` / `accessibilityState` / `accessibilityActions` | Supplied by the screen                                                                                                 |
 
 ## Tokens
 

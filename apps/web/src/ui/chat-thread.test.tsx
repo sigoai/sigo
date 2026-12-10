@@ -101,7 +101,7 @@ describe("ChatThread", () => {
 
   test("folds tool calls in a row into one line; open, each row starts collapsed and reveals details when clicked", () => {
     renderThread();
-    // A command and a thinking block: thinking is not counted (decision 0100).
+    // A command and a thinking block: thinking is not counted (decision 0101).
     const group = screen.getByRole("button", { name: "Ran 1 command" });
     expect(group).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: /pnpm check/ })).toBeNull();

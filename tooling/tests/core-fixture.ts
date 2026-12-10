@@ -495,8 +495,6 @@ export async function startCore(
   }
   /** All attached terminal channels (`observe` and `active`/`presize`), multiplexed across one or more connections. */
   const attachedViewers = new Set<FixtureViewer>();
-  /** Observe channels receiving live screen output and RESIZE notifications. */
-  const observeViewers = new Set<FixtureViewer>();
   /** Last PTY grid per terminal address: each address is its own PTY, like separate terminals in core. */
   const grids = new Map<string, typeof size>();
   function paintViewer(viewer: FixtureViewer) {
@@ -524,9 +522,9 @@ export async function startCore(
     const payload = Buffer.alloc(4);
     payload.writeUInt16LE(grid.cols);
     payload.writeUInt16LE(grid.rows, 2);
-    for (const viewer of observeViewers) {
+    for (const viewer of attachedViewers) {
       if (viewer.address !== address || viewer.machine || viewer.socket.destroyed) continue;
-      viewer.socket.write(fixtureFrame(viewer.channel, 3, payload));
+      if (viewer.observe) viewer.socket.write(fixtureFrame(viewer.channel, 3, payload));
       if (changed) paintViewer(viewer);
     }
   }
@@ -609,7 +607,6 @@ export async function startCore(
       sockets.delete(socket);
       for (const viewer of socketViewers.values()) {
         attachedViewers.delete(viewer);
-        observeViewers.delete(viewer);
       }
       socketViewers.clear();
       docSubscribers.delete(socket);
@@ -643,7 +640,7 @@ export async function startCore(
             keys += text;
             const addr = channelAddress.get(channel);
             if (addr) targetKeys.set(addr, (targetKeys.get(addr) ?? "") + text);
-            for (const viewer of observeViewers) paintViewer(viewer);
+            for (const viewer of attachedViewers) paintViewer(viewer);
           } else if (activeChannels.has(channel) && kind === 3) {
             const addr = channelAddress.get(channel);
             if (addr) {
@@ -660,7 +657,6 @@ export async function startCore(
             if (existingViewer) {
               socketViewers.delete(channel);
               attachedViewers.delete(existingViewer);
-              observeViewers.delete(existingViewer);
             }
             channelAddress.delete(channel);
             activeCloses.get(channel)?.();
@@ -1001,7 +997,7 @@ export async function startCore(
           } else if (typeof params.text === "string") {
             keys += `${params.text}\r`;
           }
-          for (const viewer of observeViewers) paintViewer(viewer);
+          for (const viewer of attachedViewers) paintViewer(viewer);
           reply({ status: null, turn: 0 });
         } else if (method === "terminal.read") {
           const located = locate(params.terminal);
@@ -1076,7 +1072,6 @@ export async function startCore(
             closeFromServer: () => {
               socketViewers.delete(channel);
               attachedViewers.delete(viewerEntry);
-              observeViewers.delete(viewerEntry);
               observeChannels.delete(channel);
               activeChannels.delete(channel);
               channelAddress.delete(channel);
@@ -1089,10 +1084,9 @@ export async function startCore(
             },
           };
           socketViewers.set(channel, viewerEntry);
-          attachedViewers.add(viewerEntry);
-          if (params.observe) observeViewers.add(viewerEntry);
           if (!params.observe)
             resizeViewers(params.terminal, { cols: params.cols, rows: params.rows });
+          attachedViewers.add(viewerEntry);
           const currentGrid = grids.get(params.terminal) ?? {
             cols: machineTerminal?.cols ?? size.cols,
             rows: machineTerminal?.rows ?? size.rows,
@@ -1162,7 +1156,7 @@ export async function startCore(
       }
     },
     writeOutput(value: string) {
-      for (const viewer of observeViewers) {
+      for (const viewer of attachedViewers) {
         if (!viewer.socket.destroyed) {
           viewer.socket.write(fixtureFrame(viewer.channel, 0, Buffer.from(value)));
         }
@@ -1170,7 +1164,7 @@ export async function startCore(
     },
     update(value: string) {
       keys += value;
-      for (const viewer of observeViewers) paintViewer(viewer);
+      for (const viewer of attachedViewers) paintViewer(viewer);
     },
     /** Change connection state of an `hc machine` target (SIGO-200): used by disconnect, reconnect, and identity-conflict tests. */
     setMachineState(name: string, state: string, since: number | null = null) {
@@ -1245,7 +1239,7 @@ export async function startCore(
     /** Push new screen output only to viewers attached to the specified terminal address. */
     writeTargetOutput(address: string, value: string): number {
       let sent = 0;
-      for (const viewer of observeViewers) {
+      for (const viewer of attachedViewers) {
         if (viewer.address !== address || viewer.socket.destroyed) continue;
         viewer.socket.write(fixtureFrame(viewer.channel, 0, Buffer.from(value)));
         sent += 1;

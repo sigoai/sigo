@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@sigo/access": "workspace:*",
+    "@sigo/accounts": "workspace:*",
     "@sigo/companion": "workspace:*",
     "@sigo/environment": "workspace:*",
     "vite": "8.3.8",

@@ -36,6 +36,7 @@ import {
 } from "../files/files-drag.ts";
 import { sendTextToTerminalTarget } from "../files/files-send-to-terminal.ts";
 import { createTerminalFileLinkAction } from "../files/terminal-file-links.ts";
+import { inboxTerminalKey } from "../inbox/inbox-visible-order.ts";
 import { tabKey, type CanvasStage } from "./canvas-stage.ts";
 import { useCoreLink } from "./core-link.ts";
 import {
@@ -60,6 +61,7 @@ import {
   useActiveFilesDrag,
   useIsSendTargetHighlighted,
 } from "./terminal-pane-targets.ts";
+import { useRuntimeOwned, useRuntimeSlot } from "./terminal-runtime/use-terminal-runtime.ts";
 import { countPanelCommit } from "./terminal-test-hooks.ts";
 import { useNow } from "./use-now.ts";
 import { isDraggableHeaderTarget, usePaneDrag, type PaneDragController } from "./use-pane-drag.ts";
@@ -389,6 +391,9 @@ const WorkspacePane = memo(function WorkspacePane({
   const paneId = node.id;
   const reference = { environmentId, coreId, address };
   const pane: PanePosition = { spaceId, tabId, paneId };
+  // Terminal session owned by the workbench runtime (ADR-0049): this card adopts it while its Tab is shown.
+  const runtimeOwned = useRuntimeOwned();
+  const runtimeSession = useRuntimeSlot({ tab: tabKey(spaceId, tabId), pane: paneId });
   const client = useComputerClient(environmentId);
   const entry = useEnvironmentTerminal(client, coreId, address);
   const live = entry?.state === "live" && !!address;
@@ -557,6 +562,7 @@ const WorkspacePane = memo(function WorkspacePane({
           data-send-target={sendTargetHighlighted || undefined}
           focused={focused}
           status={exited ? "exited" : (reported?.group ?? "idle")}
+          pingKey={address ? inboxTerminalKey(reference) : undefined}
           title={title}
           agent={agent}
           meta={
@@ -564,6 +570,13 @@ const WorkspacePane = memo(function WorkspacePane({
               ? (targetLoss?.name ?? coreLink.computer?.name ?? "")
               : (chrome?.otherInput ?? baseMeta)
           }
+          metaText={
+            offline
+              ? (targetLoss?.name ?? coreLink.computer?.name ?? "")
+              : (chrome?.otherInputText ?? baseMeta)
+          }
+          caption={chrome?.caption}
+          grid={chrome?.gridSize}
           offline={offline}
           draggable={paneDraggable}
           dragging={dragging}
@@ -695,6 +708,7 @@ const WorkspacePane = memo(function WorkspacePane({
       onViewers={onViewers}
       targetLoss={targetLoss}
       recovered={Boolean(machine && machineRecoveries > 0)}
+      runtime={runtimeOwned ? { session: runtimeSession } : undefined}
     />
   ) : (
     frame(

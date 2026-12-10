@@ -4,6 +4,7 @@ import {
   handleAccountEnvironments,
   handleBootstrapGrant,
   isAccountEnvironmentPath,
+  PersonalAccessTokenRateLimited,
   readAccountServiceConfig,
   WebCors,
   type AccountService,
@@ -112,10 +113,12 @@ export interface ApiEnv extends ApnsBindings {
   SIGO_RELEASE?: string;
 }
 
-/** Ports the Worker entry injects; production entries pass none and get the defaults. */
+/** Ports the Worker entry injects; production entries pass only `waitUntil` and get the defaults otherwise. */
 export interface ApiOptions {
   /** Space write entitlement (ADR-0045); the official Service and self-hosting always allow until subscriptions exist. */
   spaceEntitlement?: SpaceEntitlement;
+  /** The request's `ExecutionContext.waitUntil`, for writes that may finish after the response (token lastUsedAt). */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 interface ApiContext {
@@ -287,15 +290,20 @@ async function route(
 
   const config = readAccountServiceConfig(env);
   const accounts = config
-    ? createAccountService(db, config, {
-        beforeDeleteAccount: async (accountId) => {
-          await forgetAccountServiceState(db, env.CLOUD_STORAGE, accountId);
-          await unlinkAccountEnvironments(db, accountId, (id, generation) =>
-            relay.disconnectLink(id, generation),
-          );
-          await purgeAccountSpaces(db, accountId);
+    ? createAccountService(
+        db,
+        config,
+        {
+          beforeDeleteAccount: async (accountId) => {
+            await forgetAccountServiceState(db, env.CLOUD_STORAGE, accountId);
+            await unlinkAccountEnvironments(db, accountId, (id, generation) =>
+              relay.disconnectLink(id, generation),
+            );
+            await purgeAccountSpaces(db, accountId);
+          },
         },
-      })
+        { waitUntil: options.waitUntil },
+      )
     : undefined;
   const context: ApiContext = {
     request,
@@ -307,12 +315,28 @@ async function route(
     config,
     spaceEntitlement: options.spaceEntitlement ?? alwaysAllowSpaceEntitlement,
   };
-  return (
-    (await routeAccount(context, relay)) ??
-    (await routeEnvironmentSigned(context)) ??
-    (await routePush(context)) ??
-    new Response(null, { status: 404 })
-  );
+  try {
+    return (
+      (await routeAccount(context, relay)) ??
+      (await routeEnvironmentSigned(context)) ??
+      (await routePush(context)) ??
+      new Response(null, { status: 404 })
+    );
+  } catch (error) {
+    // A personal access token from a client IP that sent too many invalid ones, on any account-authenticated route.
+    if (!(error instanceof PersonalAccessTokenRateLimited) || !config) throw error;
+    return Response.json(
+      { error: "rate_limited" },
+      {
+        status: 429,
+        headers: {
+          ...new WebCors(config.webOrigin).headers(request),
+          "Cache-Control": "no-store",
+          "Retry-After": String(error.retryAfterSeconds),
+        },
+      },
+    );
+  }
 }
 
 /**

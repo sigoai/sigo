@@ -9,6 +9,7 @@ import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { relayRecordsOffer } from "../environment/relay-records.ts";
 import { RemoteAccessRefused } from "../environment/remote-access.ts";
 import { clearWebEnvironment } from "../security/access-scopes.ts";
+import type { CanvasStage, StagePosition } from "./canvas-stage.ts";
 import { localPresentationAvailable } from "./local-vt/local-channel.ts";
 import { observeLocalVt } from "./local-vt/local-vt-link.ts";
 import { remoteMountPolicy } from "./local-vt/remote-mounts.ts";
@@ -32,12 +33,16 @@ export interface TerminalSessionPorts {
   windowScene: WindowSceneHandoff | undefined;
   reference: TerminalReference;
   fileLinks?: TerminalFileAction | undefined;
-  /** Inner screen container (for `[hidden]` checks and view mounting). */
+  /** Inner screen container (for `[hidden]` checks and view mounting); runtime-owned sessions keep it detached while their Tab is hidden. */
   host(): HTMLDivElement | null;
-  /** Hand off to the native scroll viewport once the view is attached (SIGO-195). */
+  /** Hand off to the native scroll viewport once the view is attached (SIGO-195); returns undefined while no shell card is mounted. */
   attachViewport: AttachTerminalViewport;
-  /** Outer viewport (size and scroll position). */
+  /** Outer viewport (size and scroll position); null while a runtime-owned session has no shell card (ADR-0049). */
   viewport(): HTMLDivElement | null;
+  /** Canvas stage to draw on; omitted to locate it from the host's DOM ancestors. */
+  stage?: CanvasStage | undefined;
+  /** Stage position of a runtime-owned pane (registers and predicts its grid without DOM). */
+  position?: StagePosition | undefined;
   connection: { current: ViewerConnection | null };
   visible(): boolean;
   preparing(): boolean;
@@ -71,19 +76,21 @@ export interface TerminalSession {
   redraw(): boolean;
   /** Whether Redraw is currently allowed (holding control and visible). */
   canRedraw(): boolean;
+  /** The shell card mounted or unmounted this pane's viewport (runtime-owned sessions, ADR-0049): rebind DOM observers and the scroll viewport. */
+  viewportChanged(): void;
   dispose(): void;
 }
 
 export function startTerminalSession(ports: TerminalSessionPorts): TerminalSession {
   const hostElement = ports.host();
-  const inputViewport = ports.viewport();
-  if (!hostElement || !inputViewport)
+  if (!hostElement || (!ports.position && !ports.viewport()))
     return {
       applyVisibility() {},
       applyCoreLost() {},
       applyFont() {},
       redraw: () => false,
       canRedraw: () => false,
+      viewportChanged() {},
       dispose() {},
     };
   const { client, reference, connection } = ports;
@@ -107,12 +114,24 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
     viewer.inputRevision = (viewer.inputRevision ?? 0) + 1;
     viewer.terminal?.cancelComposition();
   }
-  const stopInputSuspension = registerPaneInputSuspension(inputViewport, () => {
-    viewer.terminal?.cancelComposition();
-    viewer.terminal?.blur();
-    discardInput();
-  });
-  signal.addEventListener("abort", stopInputSuspension, { once: true });
+  let inputViewport: HTMLDivElement | null = null;
+  let stopInputSuspension: (() => void) | undefined;
+  /** Pane input suspension follows the mounted viewport (layout requests pause input while they move focus). */
+  function bindInputSuspension() {
+    const next = ports.viewport();
+    if (next === inputViewport) return;
+    stopInputSuspension?.();
+    stopInputSuspension = undefined;
+    inputViewport = next;
+    if (next)
+      stopInputSuspension = registerPaneInputSuspension(next, () => {
+        viewer.terminal?.cancelComposition();
+        viewer.terminal?.blur();
+        discardInput();
+      });
+  }
+  bindInputSuspension();
+  signal.addEventListener("abort", () => stopInputSuspension?.(), { once: true });
   // Window handoff in progress (switching Computers or pages): drop focus and uncommitted input.
   const windowScene = ports.windowScene;
   let blocked = windowScene?.blocksInput() ?? false;
@@ -151,7 +170,7 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
       releaseRenderer?.();
     };
     // Draw the Pane onto the single canvas of its workspace or Peek.
-    const stage = await canvasStageFor(element);
+    const stage = ports.stage ?? (await canvasStageFor(element));
     if (signal.aborted) return;
     if (!stage) throw new TerminalRendererUnavailable();
     const renderer = stage.surface.createRenderer({
@@ -163,6 +182,7 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
     });
     const release = await observeLocalVt(element, renderer, {
       stage,
+      ...(ports.position && { position: ports.position }),
       ...(ports.peek && { peek: ports.peek }),
       viewer,
       signal,
@@ -275,12 +295,19 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
     if (!connection.current) hostElement?.replaceChildren();
   }
 
+  function viewportChanged() {
+    if (connection.current !== viewer || signal.aborted) return;
+    bindInputSuspension();
+    viewer.localVt?.viewportChanged();
+  }
+
   return {
     applyVisibility,
     applyCoreLost,
     applyFont,
     redraw: () => viewer.localVt?.redraw() ?? false,
     canRedraw: () => viewer.localVt?.canRedraw() ?? false,
+    viewportChanged,
     dispose,
   };
 }

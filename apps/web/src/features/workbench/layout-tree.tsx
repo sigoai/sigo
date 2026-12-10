@@ -1,7 +1,9 @@
 import type { LayoutNode } from "@sigo/layout/contract";
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
+import { PaneCardChromeContext, type PaneCardChrome } from "../../ui/pane-card.tsx";
 import type { CanvasStage, TabKey } from "./canvas-stage.ts";
+import { paneChromeOf } from "./pane-chrome-icons.ts";
 import { canRunShortcut, consumeFocusKey } from "./shortcuts.ts";
 import { dragWeights, pairPercent, type DragStart } from "./split-weights.ts";
 
@@ -89,6 +91,22 @@ function weightsBase(split: LayoutNode): string {
   );
 }
 
+/** Forwards the title bar content of the card inside a leaf to the stage, which draws the title bar natively (SIGO-529). */
+function LeafChrome({
+  engine,
+  pane,
+  children,
+}: {
+  engine: TreeEngine;
+  pane: string;
+  children: ReactNode;
+}) {
+  const { stage, tab } = engine;
+  const publish = (chrome: PaneCardChrome | undefined) =>
+    stage.setPaneChrome(tab, pane, chrome && paneChromeOf(chrome));
+  return <PaneCardChromeContext value={publish}>{children}</PaneCardChromeContext>;
+}
+
 export function LayoutTree({
   root,
   engine,
@@ -115,7 +133,9 @@ export function LayoutTree({
           tabIndex={-1}
           hidden={!!expanded && expanded !== node.id}
         >
-          {renderPane(node)}
+          <LeafChrome engine={engine} pane={node.id}>
+            {renderPane(node)}
+          </LeafChrome>
         </div>
       );
     }

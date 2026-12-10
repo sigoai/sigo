@@ -4,7 +4,7 @@
 //!
 //! One device draws multiple panes (SIGO-187): [`GpuShared`] holds the device, queue, two pipelines, and error slot, created once; each pane has a
 //! [`GpuRenderer`] holding only its own uniforms, instance buffers, and atlas textures. When a pane is dropped, those are released while the device and pipelines remain for other panes.
-//! Pane title bars are drawn as chrome images ([`crate::gpu_images`], SIGO-303) in the same pass, after the panes.
+//! Pane title bars and divider accent lines are drawn natively ([`crate::gpu_chrome`], SIGO-529) in the same pass, after the panes.
 //! Kitty images ([`crate::gpu_kitty`], SIGO-304) draw inside each pane: `z < 0` after cell backgrounds, `z >= 0` after the text.
 
 use std::fmt;
@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::atlas::Atlas;
 use crate::color::Rgb;
+use crate::gpu_chrome::{ChromeLayer, ChromePipeline};
 use crate::gpu_glyphs::{GlyphPages, GlyphPass, GlyphPipeline, Layer};
-use crate::gpu_images::{GpuImage, ImagePipeline};
 use crate::gpu_kitty::{ImageStamp, KittyLayer, KittyPipeline};
 use crate::scene::{Instance, Metrics, Scene, Update};
 use crate::scene::{
@@ -89,6 +89,20 @@ fn clamp_radii(radius: [f32; 4], width: f32, height: f32) -> [f32; 4] {
     r.map(|value| if value == 0.0 { 0.0 } else { value })
 }
 
+/// Glyph uniforms for text drawn over a whole `viewport` (device pixels): no origin, scroll, scale, or corner clip (pane chrome, SIGO-529).
+pub(crate) fn surface_glyph_uniforms(viewport: (u32, u32)) -> [u8; size_of::<Uniforms>()] {
+    let uniforms = Uniforms {
+        viewport: [viewport.0.max(1) as f32, viewport.1.max(1) as f32],
+        underline: [0.0; 2],
+        strike: [0.0; 2],
+        scroll: [0.0; 2],
+        origin: [0.0; 2],
+        scale: [1.0; 2],
+        radius: [0.0; 4],
+    };
+    bytemuck::cast(uniforms)
+}
+
 impl Uniforms {
     fn build(
         viewport: [f32; 2],
@@ -160,8 +174,8 @@ pub struct GpuShared {
     glyphs: GlyphPipeline,
     /// Shared 1x1 placeholder pages bound until a pane selects its metrics-keyed atlas.
     empty_glyphs: GlyphPages,
-    /// Chrome images (pane title bars, SIGO-303).
-    images: ImagePipeline,
+    /// Native pane chrome (title bars, divider accent lines, SIGO-529).
+    chrome: ChromePipeline,
     /// Kitty graphics placements (SIGO-304).
     kitty: KittyPipeline,
     /// First uncaptured error reported by the device (validation error, device lost, etc.), taken and reported by the caller.
@@ -329,7 +343,7 @@ impl GpuShared {
         });
         let glyphs = GlyphPipeline::new(&device, format);
         let empty_glyphs = GlyphPages::placeholder(&device);
-        let images = ImagePipeline::new(&device, format);
+        let chrome = ChromePipeline::new(&device, format);
         let kitty = KittyPipeline::new(&device, format);
         Self {
             device,
@@ -340,7 +354,7 @@ impl GpuShared {
             bind_layout,
             glyphs,
             empty_glyphs,
-            images,
+            chrome,
             kitty,
             error,
         }
@@ -374,15 +388,9 @@ impl GpuShared {
         (clamp(ATLAS_INITIAL.min(limit)), clamp(limit))
     }
 
-    /// Allocate a chrome image able to hold `width` x `height` device pixels (SIGO-303).
-    pub fn image(&self, width: u32, height: u32) -> GpuImage {
-        let limit = self.device.limits().max_texture_dimension_2d;
-        GpuImage::new(
-            &self.device,
-            &self.images,
-            width.min(limit),
-            height.min(limit),
-        )
+    /// Per-surface native chrome state (SIGO-529).
+    pub fn chrome(&self) -> ChromeLayer {
+        ChromeLayer::new(&self.device, &self.chrome, &self.glyphs, self.limit())
     }
 
     /// Allocate a new set of atlas textures (two pages at initial side length).

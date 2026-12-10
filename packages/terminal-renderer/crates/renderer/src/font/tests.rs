@@ -202,3 +202,20 @@ fn has_shared_face_recognizes_registered_arc_until_cleared() {
     stack.clear_local();
     assert!(!stack.has_shared_face(&bytes, "sf mono", Style::BOLD));
 }
+
+#[test]
+fn shape_line_places_glyphs_by_accumulated_advance_for_proportional_text() {
+    // JetBrains Mono: 600 of 1000 units per em, so 9.6 device px per glyph at 16 px.
+    let mut stack = FontStack::new();
+    stack.set_size(16.0);
+    let (face, _) = face_of(&mut stack, "a", 0);
+    let mut out = Vec::new();
+    let width = stack.shape_line(face, "abc", &mut out);
+    let xs: Vec<f32> = out.iter().map(|glyph| glyph.x).collect();
+    assert_eq!(out.len(), 3);
+    for (actual, expected) in xs.iter().zip([0.0, 9.6, 19.2]) {
+        assert!((actual - expected).abs() < 0.01, "{xs:?}");
+    }
+    assert!((width - 28.8).abs() < 0.01, "{width}");
+    assert_eq!(out[1].glyph, stack.glyph_id(face, 'b'));
+}

@@ -3,7 +3,7 @@
 # Component · ChatBlocks chat message blocks (ChatBlocks)
 
 - Source: [ChatBlocks.dc.html](../ChatBlocks.dc.html)
-- Source hash: `sha256:30bcc52d8f76fe7c`
+- Source hash: `sha256:34c80d1d0df40d59`
 - Page title: Component · Chat message blocks
 - Group: Shared components
 - Preview size: 640 × 580

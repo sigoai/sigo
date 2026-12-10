@@ -14,7 +14,7 @@ import {
   type TrackedMode,
 } from "@sigo/terminal-vt/layout";
 import { frameMode, keyModesFromInfo } from "@sigo/terminal-vt/modes";
-import { ScreenReader } from "@sigo/terminal-vt/screen";
+import { ScreenRows, createRowStaging, type RowStamp } from "@sigo/terminal-vt/screen";
 import type { VtHistory } from "@sigo/terminal-vt/vt";
 
 import type { ExternalTerminalModel, TerminalCell, TerminalModelColors } from "../model.ts";
@@ -63,7 +63,9 @@ const WIDTHS = [1, 2, 0, 1] as const;
 export type ReadHistory = (start: number, count: number) => VtHistory;
 
 export class VtScreenModel implements ExternalTerminalModel {
-  #reader: ScreenReader;
+  #reader: ScreenRows;
+  /** Frame and grid of the last read; rows written after it are dirty. Rows themselves are read on demand. */
+  #stamp: RowStamp | undefined;
   readonly #history: ReadHistory;
   #colors: TerminalModelColors = {};
   readonly #changed = new Set<number>();
@@ -75,27 +77,29 @@ export class VtScreenModel implements ExternalTerminalModel {
   readonly #links: string[] = [];
 
   constructor(buffer: SharedArrayBuffer, history: ReadHistory) {
-    this.#reader = new ScreenReader(buffer);
+    this.#reader = new ScreenRows(buffer, createRowStaging());
     this.#history = history;
     this.#read();
   }
 
   /** Screen switched to a new SAB (exceeded capacity): read from the full screen. */
   replace(buffer: SharedArrayBuffer): void {
-    this.#reader = new ScreenReader(buffer);
+    this.#reader = new ScreenRows(buffer, createRowStaging());
+    this.#stamp = undefined;
     this.#full = true;
     this.#read();
   }
 
   /** Read the SAB once; no-op while the writer is mid-write (writer and reader share a thread in tests, so this never happens). */
   #read(): void {
-    const snapshot = this.#reader.read();
-    if (!snapshot) return;
-    this.#info = snapshot.info;
-    if (snapshot.cols !== this.#cols || snapshot.rows !== this.#rows) this.#full = true;
-    this.#cols = Math.max(1, snapshot.cols);
-    this.#rows = Math.max(1, snapshot.rows);
-    for (const y of snapshot.changedRows) this.#changed.add(y);
+    const peek = this.#reader.peekDirty(this.#stamp, 1);
+    if (!peek) return;
+    this.#stamp = peek.stamp;
+    this.#info = peek.info;
+    if (peek.cols !== this.#cols || peek.rows !== this.#rows) this.#full = true;
+    this.#cols = Math.max(1, peek.cols);
+    this.#rows = Math.max(1, peek.rows);
+    for (const y of peek.rowIndexes) this.#changed.add(y);
   }
 
   /** Called after the writer publishes a new frame: read it in. */
@@ -182,9 +186,17 @@ export class VtScreenModel implements ExternalTerminalModel {
     return this.#links[id - 1];
   }
 
+  /** Row `y` copied from the SAB under the seqlock (no local grid mirror). */
+  #row(y: number): { cells: Uint32Array; extras: RowExtras } | undefined {
+    const read = this.#reader.readRows([y]);
+    if (!read || read.rowIndexes[0] !== y) return undefined;
+    return { cells: read.cells(0), extras: read.extras(0) };
+  }
+
   getLine(y: number): TerminalCell[] | null {
     if (y < 0 || y >= this.#rows) return null;
-    return this.#cells(this.#reader.rowCells(y), this.#cols, this.#reader.rowExtras(y));
+    const row = this.#row(y);
+    return row ? this.#cells(row.cells, this.#cols, row.extras) : null;
   }
 
   getViewport(): TerminalCell[] {
@@ -220,9 +232,10 @@ export class VtScreenModel implements ExternalTerminalModel {
   }
 
   getGraphemeString(row: number, col: number): string {
-    const first = this.#reader.rowCells(row)[col * CELL_WORDS] ?? 0;
-    if (!first) return "";
-    return String.fromCodePoint(first, ...(this.#reader.rowExtras(row).graphemes.get(col) ?? []));
+    const line = this.#row(row);
+    const first = line?.cells[col * CELL_WORDS] ?? 0;
+    if (!line || !first) return "";
+    return String.fromCodePoint(first, ...(line.extras.graphemes.get(col) ?? []));
   }
 
   /** Number of history rows (0 on the alternate screen, which has no scrollback). */

@@ -17,6 +17,7 @@ const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
 struct Page {
     texture: wgpu::Texture,
     format: wgpu::TextureFormat,
+    label: &'static str,
 }
 
 impl Page {
@@ -46,7 +47,11 @@ impl Page {
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        Self { texture, format }
+        Self {
+            texture,
+            format,
+            label,
+        }
     }
 
     /// Grow to `size`: allocate new texture and copy old contents to top-left corner. Returns whether the texture changed (bind group must be rebuilt).
@@ -55,7 +60,7 @@ impl Page {
         if size <= old {
             return false;
         }
-        let next = Self::new(device, size, self.format);
+        let next = Self::labeled(device, size, self.format, self.label);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("grow glyph atlas"),
         });
@@ -167,6 +172,25 @@ pub enum Layer {
     Overlay,
 }
 
+/// Recorded handles of a glyph batch: draws instance ranges of it.
+pub struct GlyphDraw {
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+    buffer: wgpu::Buffer,
+}
+
+impl GlyphDraw {
+    pub fn record(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>) {
+        if instances.is_empty() {
+            return;
+        }
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        pass.draw(0..4, instances);
+    }
+}
+
 /// Glyph pipeline and bind group layout: created once per device and shared across all panes (SIGO-187).
 #[derive(Clone)]
 pub struct GlyphPipeline {
@@ -188,6 +212,15 @@ impl GlyphPages {
         Self {
             coverage: Page::new(device, initial, wgpu::TextureFormat::R8Unorm),
             color: Page::new(device, initial, wgpu::TextureFormat::Rgba8Unorm),
+            generation: 0,
+        }
+    }
+
+    /// Pages at `initial` side length with their own texture label (pane chrome text, SIGO-529).
+    pub fn labeled(device: &wgpu::Device, initial: u32, label: &'static str) -> Self {
+        Self {
+            coverage: Page::labeled(device, initial, wgpu::TextureFormat::R8Unorm, label),
+            color: Page::labeled(device, initial, wgpu::TextureFormat::Rgba8Unorm, label),
             generation: 0,
         }
     }
@@ -418,6 +451,19 @@ impl GlyphPass {
         ranges: &[Range<usize>],
     ) {
         self.cells.upload_ranges(device, queue, glyphs, ranges);
+    }
+
+    /// Cloned handles to draw ranges of a layer later without borrowing this pass (pane chrome text, SIGO-529).
+    pub fn handles(&self, layer: Layer) -> GlyphDraw {
+        let batch = match layer {
+            Layer::Cells => &self.cells,
+            Layer::Overlay => &self.overlay,
+        };
+        GlyphDraw {
+            pipeline: self.pipeline.pipeline.clone(),
+            bind_group: self.bind_group.clone(),
+            buffer: batch.buffer.clone(),
+        }
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, layer: Layer) {

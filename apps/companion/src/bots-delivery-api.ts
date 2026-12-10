@@ -166,7 +166,7 @@ async function handleOpenOrWakePreview(
   });
 }
 
-/** Dedicated Companion routes for Delivery evidence (`Proof`), view-only diffs, and authenticated Live Previews (SIGO-373). */
+/** Dedicated Companion routes for Delivery evidence (`Proof`) and view-only diffs (SIGO-373). */
 export const BOT_DELIVERY_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [BOT_API_PATHS.submitDelivery]: createBotScopeRoute((_req, res, options, body) =>
     handleSubmitDelivery(res, options, body),
@@ -177,6 +177,10 @@ export const BOT_DELIVERY_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [BOT_API_PATHS.getProofDiff]: createBotScopeRoute((_req, res, options, body) =>
     handleGetProofDiff(res, options, body),
   ),
+};
+
+/** Authenticated Live Preview routes for Delivery evidence; they also need the Live Preview listener (ADR-0049 decision 8). */
+export const LIVE_PREVIEW_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [BOT_API_PATHS.openPreview]: createBotScopeRoute((_req, res, options, body, access) =>
     handleOpenOrWakePreview(res, options, body, access.actorId, false),
   ),

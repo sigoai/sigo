@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { ScreenLines } from "../test/screen-lines.ts";
 import { featureStream } from "../test/streams.ts";
 import {
   createTerminalEngine,
@@ -9,7 +10,7 @@ import {
 } from "./engine.ts";
 import { INFO, STYLE, decodeColor, modeBit } from "./layout.ts";
 import { loadVtModule, nodeWorkerPort, vtWasmPath } from "./node.ts";
-import { HEADER, ScreenReader } from "./screen.ts";
+import { HEADER } from "./screen.ts";
 import { BACKGROUND_SCROLLBACK_LINES, RECENT_SCROLLBACK_LINES, packedLines } from "./vt.ts";
 import { PUBLISH_INTERVAL_MS, startVtWorker } from "./worker.ts";
 
@@ -64,13 +65,13 @@ function startOnClock(now: () => number): TerminalEngine {
   });
 }
 
-function reader(target: TerminalEngine, id: string): ScreenReader {
+function reader(target: TerminalEngine, id: string): ScreenLines {
   const buffer = target.screen(id);
   if (!buffer) throw new Error(`${id} 还没有屏幕缓冲`);
-  return new ScreenReader(buffer);
+  return new ScreenLines(buffer);
 }
 
-function read(screen: ScreenReader) {
+function read(screen: ScreenLines) {
   const snapshot = screen.read();
   if (!snapshot) throw new Error("读到写到一半的屏幕");
   return snapshot;
@@ -228,7 +229,7 @@ describe.runIf(available)("本地终端引擎（解析 worker 池）", () => {
       first,
       second,
     ]);
-    const snapshot = read(new ScreenReader(second ?? new SharedArrayBuffer(0)));
+    const snapshot = read(new ScreenLines(second ?? new SharedArrayBuffer(0)));
     expect([snapshot.cols, snapshot.rows]).toEqual([120, 40]);
   });
 

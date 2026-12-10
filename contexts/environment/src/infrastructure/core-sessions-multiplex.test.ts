@@ -263,16 +263,26 @@ describe("CoreSessions persistent 2-socket local core multiplexing", () => {
       for (let i = 0; i < LOCAL_COUNT; i += 1) startObserve(localCore, "", `t${i}`);
       for (let i = 0; i < MACHINE_COUNT; i += 1) startObserve(alphaCore, "alpha/", `t${i}`);
 
+      // Keep consuming each active channel's screen output (CREDIT returns as frames are pulled) and expose its closure.
+      const drained = async (opened: ReturnType<typeof localCore.openActive>) => {
+        const stream = await opened;
+        const closed = (async () => {
+          for await (const _ of stream.events) {
+            // Screen output is irrelevant here.
+          }
+        })().catch(() => undefined);
+        return { ...stream, closed };
+      };
       const activeHandles = await Promise.all([
         ...Array.from({ length: LOCAL_COUNT }, (_, i) => {
           const ctrl = new AbortController();
           activeControllers.push(ctrl);
-          return localCore.openActive(`t${i}`, { cols: 90, rows: 30 }, ctrl.signal);
+          return drained(localCore.openActive(`t${i}`, { cols: 90, rows: 30 }, ctrl.signal));
         }),
         ...Array.from({ length: MACHINE_COUNT }, (_, i) => {
           const ctrl = new AbortController();
           activeControllers.push(ctrl);
-          return alphaCore.openActive(`t${i}`, { cols: 90, rows: 30 }, ctrl.signal);
+          return drained(alphaCore.openActive(`t${i}`, { cols: 90, rows: 30 }, ctrl.signal));
         }),
       ]);
 

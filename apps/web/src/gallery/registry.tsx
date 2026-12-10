@@ -1,4 +1,5 @@
 import type { GalleryId } from "./catalog.ts";
+import { accessTokenEntries } from "./entries/access-tokens.tsx";
 import { actionEntries } from "./entries/actions.tsx";
 import { chatEntries } from "./entries/chat.tsx";
 import { formEntries } from "./entries/forms.tsx";
@@ -9,6 +10,7 @@ import type { GalleryEntry } from "./entry.ts";
 
 // Merge all groups into the full registry: every id in catalog must have exactly one page; missing pages fail tsc here.
 export const GALLERY: Record<GalleryId, GalleryEntry> = {
+  ...accessTokenEntries,
   ...actionEntries,
   ...chatEntries,
   ...formEntries,

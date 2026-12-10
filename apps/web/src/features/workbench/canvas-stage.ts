@@ -1,12 +1,13 @@
 // Single-canvas stage (ADR-0028, SIGO-286): one canvas and one layout engine for the workbench main area, React-free.
 // - The layout engine (pane-layout.ts) computes pane geometry here for all mounted tabs in the window;
 // - In the same relayout pass, it synchronously does three things: writes positions to DOM cards and dividers, hands the complete set of visible-tab pane
-//   positions plus their title bar images to the single canvas (renderer draws immediately on receipt), and reports each pane's rows/cols to its connection
-//   (foreground input-holding terminals resize their PTY immediately).
-// - Pane title bars are drawn on the canvas too (SIGO-303, canvas-chrome.ts): the DOM card frame paints at least one frame after the canvas, so title bar ink
-//   left in the DOM trailed the terminal content while dragging; DOM title bars keep layout, semantics, and interaction only.
-// - Divider accent lines (hover, drag, keyboard focus) are drawn on the canvas for the same reason (SIGO-352): a DOM line trailed the panes by a frame
-//   while dragging and covered terminal content on that frame. The DOM divider keeps hit target, cursor, semantics, and the line's styling.
+//   positions plus their structured title bar content to the single canvas (renderer draws immediately on receipt), and reports each pane's rows/cols to
+//   its connection (foreground input-holding terminals resize their PTY immediately).
+// - Pane title bars are drawn natively by the renderer in the pane pass (SIGO-529, ADR-0049 decision 2) from design tokens (pane-chrome-tokens.ts) and
+//   the structured content each card publishes (`setPaneChrome`): the DOM card frame paints at least one frame after the canvas, so title bar ink left
+//   in the DOM trailed the terminal content while dragging; DOM title bars keep layout, semantics, and interaction only. No DOM style is read back.
+// - Divider accent lines (hover, drag, keyboard focus) are drawn the same way (SIGO-352): a DOM line trailed the panes by a frame while dragging and
+//   covered terminal content on that frame. The DOM divider keeps hit target, cursor, and semantics; divider-accents.ts tracks its state from events.
 // - Background-tab terminals do not resize on every relayout: once rows/cols stay unchanged for ~1 s, they are pre-sized to layout (pane-presize.ts, SIGO-299, ADR-0016
 //   amended 2026-12-03), isomorphic to herdr-app's fit_hidden_tabs.
 // - Relayout triggers: window resize events (at frame start, before layout), stage ResizeObserver (e.g. sidebar collapse), divider dragging (synchronously in pointermove),
@@ -14,25 +15,22 @@
 // Outside the main area (standalone terminal page), panes still keep their own individual canvas.
 import type { LayoutNode } from "@sigo/layout/contract";
 import type {
-  SurfaceChrome,
+  PaneChrome,
+  SurfaceDivider,
+  SurfaceLayout,
   SurfacePane,
   SurfaceRadius,
   SurfaceScale,
   TerminalRenderer,
+  SurfaceTitleBar,
   TerminalRendererSurface,
 } from "@sigo/terminal-renderer/client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import { animate, transitions, type AnimationPlaybackControls } from "../../ui/motion/index.ts";
-import {
-  CHROME_HEADER_SELECTOR,
-  ChromeImage,
-  resizeChromeSnapshot,
-  snapshotChrome,
-  snapshotDivider,
-  snapshotDragDim,
-  type ChromeSnapshot,
-} from "./canvas-chrome.ts";
+import { resolvedTheme } from "../settings/appearance.ts";
+import { DividerAccents } from "./divider-accents.ts";
+import { paneChromeTokens } from "./pane-chrome-tokens.ts";
 import {
   PaneInsetsMemory,
   cardElementFor,
@@ -64,15 +62,26 @@ export interface StageTab {
   readonly expanded: string | undefined;
   /** Visible in the foreground (not in the preparation slot or kept in background): only its panes draw on the canvas. */
   readonly presented: boolean;
-  /** Tab's tree element (`.workspace-tree`): used to read card gap. */
-  readonly element: HTMLElement;
+  /** Tab's tree element (`.workspace-tree`): used to read card gap. Absent for background Tabs laid out from runtime topology alone (ADR-0049). */
+  readonly element: HTMLElement | undefined;
+}
+
+/** A pane's place in the stage when it registers without DOM (runtime-owned terminals, ADR-0049 decision 1). */
+export interface StagePosition {
+  readonly tab: TabKey;
+  readonly pane: string;
 }
 
 /** Interface provided by a pane connection to the stage. */
 export interface StagePaneBinding {
   readonly renderer: TerminalRenderer;
-  /** Outer viewport (`.terminal-viewport`): measures its insets inside the card and screen origin. */
-  readonly viewport: HTMLElement;
+  /**
+   * Outer viewport (`.terminal-viewport`): measures its insets inside the card and screen origin. Runtime-owned panes register by
+   * `position` without one and attach it with `setPaneViewport` while their shell card is mounted.
+   */
+  readonly viewport?: HTMLElement | undefined;
+  /** Stage position for panes registered without a viewport (otherwise read from the viewport's DOM ancestors). */
+  readonly position?: StagePosition | undefined;
   /** Cell metrics (0 before the view attaches). */
   cell(): { readonly width: number; readonly height: number };
   /** Local screen scale used for Peek fitted presentation, independent of the PTY grid. */
@@ -97,7 +106,9 @@ export interface StagePaneBinding {
 }
 
 /** Viewport position inside a card: distances from viewport content box to card edges, and screen origin relative to viewport content box (CSS pixels). */
-interface StagePane extends StagePaneBinding {
+interface StagePane extends Omit<StagePaneBinding, "viewport"> {
+  /** Viewport of the mounted shell card; undefined while the pane's Tab has no DOM. */
+  viewport: HTMLElement | undefined;
   /** Pane id in the layout. */
   readonly pane: string;
   /** Owning tab. */
@@ -245,18 +256,23 @@ export class CanvasStage implements ShellStageObserver {
   readonly #leaves = new TabTable<string, HTMLElement>();
   readonly #dividers = new TabTable<string, HTMLElement>();
   readonly #panes = new TabTable<string, StagePane>();
+  /** Tab roots of the runtime topology (ADR-0049): kept laid out for grids and presize even when no shell DOM is mounted. */
+  #background: ReadonlyMap<TabKey, LayoutNode> = new Map();
+  /** Card gap last read per density tier, borrowed by background Tabs that have no tree element to read. */
+  readonly #gaps = new Map<string, number>();
   readonly #observer: ResizeObserver;
   readonly #insets = new PaneInsetsMemory();
-  /** Chrome images in the presented tab: pane title bars (SIGO-303) and divider accent lines (SIGO-352), keyed `pane:<id>` and `divider:<key>`. */
-  readonly #chrome = new TabTable<string, ChromeImage>();
+  /** Structured title bar content published by each pane's card (SIGO-529). */
+  readonly #paneChrome = new TabTable<string, PaneChrome>();
+  /** Divider accent line opacity from hover, drag, and keyboard focus (SIGO-352). */
+  readonly #accents: DividerAccents;
   /** Currently dragged source pane painted with the 55% `--surface-ground` dim wash on the single canvas (SIGO-436). */
   #dimmed: { readonly tab: TabKey; readonly pane: string } | undefined;
   /** Pending animation frame following a divider accent line fade. */
   #fadeFrame = 0;
-  /** Per-leaf observers repainting title bar images when title bar content changes (title, status, captions). */
-  readonly #watchers = new Map<HTMLElement, MutationObserver>();
-  /** Theme switches restyle title bars without touching them. */
+  /** Theme switches swap the chrome tokens: `applyAppearance` toggles the root `.dark` class whenever the resolved theme changes. */
   readonly #theme: MutationObserver;
+  #scheme: "dark" | "light" | undefined;
   /** Pane placements of the last relayout (reused when only title bars repaint). */
   #placements: SurfacePane[] = [];
   /** Waiting for (or past) the first frame with title bars: DOM title bar ink hides only once the canvas shows it. */
@@ -274,10 +290,6 @@ export class CanvasStage implements ShellStageObserver {
   #shellMotionSkipped = false;
   #shellMaxWidth = 0;
   #shellHorizontalInset = 0;
-  readonly #shellChromeCache = new TabTable<
-    string,
-    { readonly snapshot: ChromeSnapshot; readonly horizontalInset: number }
-  >();
   readonly #transitions = new Map<TabKey, PaneTransition>();
   readonly #presize = new PresizePlanner<StagePane>({
     schedule(ms, run) {
@@ -305,14 +317,23 @@ export class CanvasStage implements ShellStageObserver {
     });
     this.#observer.observe(element);
     window.addEventListener("resize", this.#onResize);
-    this.#theme = new MutationObserver(() => this.#repaintChrome());
-    this.#theme.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "style"],
+    this.#accents = new DividerAccents(() => {
+      if (!this.#active) return;
+      this.#repaintChrome();
+      if (!this.#fadeFrame) this.#fadeFrame = requestAnimationFrame(this.#followFade);
     });
+    this.#applyTokens(false);
+    this.#theme = new MutationObserver(() => this.#applyTokens(false));
+    this.#theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     document.fonts?.addEventListener("loadingdone", this.#onFonts);
-    element.addEventListener("transitionend", this.#onTransition);
-    element.addEventListener("transitionrun", this.#onTransitionRun);
+  }
+
+  /** Inject the chrome tokens of the resolved appearance theme (on start and theme switches; `force` re-measures text after web fonts load). */
+  #applyTokens(force: boolean) {
+    const scheme = resolvedTheme();
+    if (!force && scheme === this.#scheme) return;
+    this.#scheme = scheme;
+    this.#surface.setChromeTokens(paneChromeTokens(scheme));
   }
 
   get surface(): TerminalRendererSurface {
@@ -324,39 +345,15 @@ export class CanvasStage implements ShellStageObserver {
     if (this.#active && !this.#shellMotionActive) this.relayout(true);
   };
 
-  /** Web fonts finished loading: title bars painted with a fallback font repaint. */
-  readonly #onFonts = () => this.#repaintChrome();
+  /** Web fonts finished loading: title bars measured and drawn with a fallback font redraw. */
+  readonly #onFonts = () => this.#applyTokens(true);
 
-  /**
-   * A title bar color or opacity finished transitioning: the mutation that started it was snapshotted at the transition's start value (under Reduce
-   * Motion every property transitions for 0.01ms, theme switches included), so repaint with the settled value.
-   */
-  readonly #onTransition = (event: TransitionEvent) => {
-    if (!PAINTED_TRANSITION.test(event.propertyName)) return;
-    if (event.target instanceof Element && (isDivider(event.target) || nearHeader(event.target)))
-      this.#repaintChrome();
-  };
-
-  /**
-   * A divider accent line started fading (hover, focus, drag start or end): follow it frame by frame until it settles, so the canvas copy fades like
-   * the DOM line it replaces. Geometry changes never animate; they repaint synchronously in relayout.
-   */
-  readonly #onTransitionRun = (event: TransitionEvent) => {
-    if (!this.#active || !PAINTED_TRANSITION.test(event.propertyName)) return;
-    if (event.target instanceof Element && isDivider(event.target) && !this.#fadeFrame)
-      this.#fadeFrame = requestAnimationFrame(this.#followFade);
-  };
-
+  /** Follow divider accent fades frame by frame until they settle. */
   readonly #followFade = () => {
     this.#fadeFrame = 0;
+    if (this.#disposed || !this.#active) return;
     this.#repaintChrome();
-    if (this.#disposed) return;
-    const fading = [...this.#dividers.values()].some((divider) =>
-      divider
-        .getAnimations({ subtree: true })
-        .some((animation) => animation.playState === "running"),
-    );
-    if (fading) this.#fadeFrame = requestAnimationFrame(this.#followFade);
+    if (this.#accents.fading()) this.#fadeFrame = requestAnimationFrame(this.#followFade);
   };
 
   setTab(key: TabKey, tab: StageTab): void {
@@ -369,7 +366,7 @@ export class CanvasStage implements ShellStageObserver {
     const gap =
       previous && previous.element === tab.element && previous.root === tab.root
         ? previous.gap
-        : readGap(tab.element);
+        : this.#gapFor(tab.root, tab.element);
     if (
       previous &&
       previous.root === tab.root &&
@@ -409,6 +406,7 @@ export class CanvasStage implements ShellStageObserver {
       if (tab.presented !== shown || (wasInactive && shown)) changed.set(tabKey, shown);
       tab.presented = shown;
       const element = tab.element;
+      if (!element) continue;
       element.hidden = !shown;
       element.inert = !shown;
       if (shown) element.removeAttribute("aria-hidden");
@@ -451,12 +449,93 @@ export class CanvasStage implements ShellStageObserver {
     return tab.space === presented.space ? 1 : 2;
   }
 
+  /**
+   * The shell unmounted this Tab's DOM. A Tab still in the runtime topology stays laid out in the background (grids, presize, ready to
+   * present in place); any other Tab is forgotten.
+   */
   removeTab(key: TabKey): void {
     this.#cancelTransition(key);
+    const root = this.#background.get(key);
+    const previous = this.#tabs.get(key);
+    if (root && previous) {
+      this.#tabs.set(key, {
+        ...previous,
+        root,
+        expanded: undefined,
+        element: undefined,
+        presented: false,
+        reported: false,
+        geometry: undefined,
+      });
+      this.#syncTabObservers(key);
+      this.relayout();
+      return;
+    }
     if (this.#tabs.delete(key)) {
       this.#syncTabObservers(key);
       this.relayout();
     }
+  }
+
+  /**
+   * Runtime topology (ADR-0049 decision 1): every Tab of this stage's core with its layout root. Tabs without shell DOM are laid out in
+   * the background from this alone; Tabs the shell mounted keep the shell's root and zoom until it unmounts them.
+   */
+  setBackgroundTabs(roots: ReadonlyMap<TabKey, LayoutNode>): void {
+    if (this.#disposed) return;
+    const previous = this.#background;
+    this.#background = roots;
+    let changed = false;
+    for (const [key, root] of roots) {
+      const tab = this.#tabs.get(key);
+      if (tab?.element) continue;
+      if (tab && tab.root === root) continue;
+      changed = true;
+      this.#tabs.set(key, {
+        root,
+        expanded: undefined,
+        element: undefined,
+        presented: tab?.presented ?? false,
+        reported: tab?.reported ?? false,
+        drafts: tab?.drafts ?? new Map<string, SplitDraft>(),
+        gap: this.#gapFor(root, undefined),
+        geometry: undefined,
+      });
+    }
+    for (const key of previous.keys()) {
+      if (roots.has(key)) continue;
+      const tab = this.#tabs.get(key);
+      if (!tab || tab.element) continue;
+      this.#cancelTransition(key);
+      this.#tabs.delete(key);
+      changed = true;
+    }
+    if (changed) this.relayout(false);
+  }
+
+  /** Card gap of a Tab: read from its tree when mounted (cached per density tier), otherwise borrowed from the same tier. */
+  #gapFor(root: LayoutNode, element: HTMLElement | undefined): number {
+    const tier = element?.dataset.panes ?? densityOf(root);
+    if (!element) return this.#gaps.get(tier) ?? DEFAULT_GAP;
+    const gap = readGap(element);
+    this.#gaps.set(tier, gap);
+    return gap;
+  }
+
+  /**
+   * Attach or detach the shell viewport of a pane registered by position (its card mounted or unmounted): DOM observers and inset
+   * measurement follow, and the canvas relayouts in the same task.
+   */
+  setPaneViewport(tab: TabKey, pane: string, viewport: HTMLElement | undefined): void {
+    const entry = this.#panes.get(tab, pane);
+    if (!entry || entry.viewport === viewport) return;
+    this.#observePane(entry, false);
+    entry.viewport = viewport;
+    if (!viewport) return;
+    const presented = this.#isPresented(tab);
+    this.#observePane(entry, this.#active && presented);
+    if (presented || viewport.clientWidth > 0) this.#measure(entry);
+    this.relayout(false);
   }
 
   /**
@@ -478,8 +557,6 @@ export class CanvasStage implements ShellStageObserver {
           entry.onPresented?.(false);
         }
       }
-      for (const image of this.#chrome.values()) image.dispose();
-      this.#chrome.clear();
       this.#placements = [];
       this.#surface.setParked(true);
       return;
@@ -508,7 +585,7 @@ export class CanvasStage implements ShellStageObserver {
   /**
    * Enter zero-reflow shell motion mode (called by ShellMotionController on frame 0):
    * skips hidden background stages, records this stage's exact horizontal inset relative to the shell main area
-   * (preserving standalone `.workbench` padding and banner-adjusted height), caches title-bar snapshots once,
+   * (preserving standalone `.workbench` padding and banner-adjusted height),
    * pre-allocates the backing canvas to `maxMainWidth`, and defers PTY resize until settled.
    */
   beginShellMotion(maxMainWidth: number, frame: ShellFrameGeometry): void {
@@ -522,23 +599,6 @@ export class CanvasStage implements ShellStageObserver {
     if (hidden) return;
     this.#shellHorizontalInset = Math.max(0, frame.mainWidth - this.#size.width);
     this.#shellMaxWidth = Math.max(maxMainWidth - this.#shellHorizontalInset, this.#size.width);
-    this.#shellChromeCache.clear();
-    for (const [key, tab] of this.#tabs) {
-      const paneRects = this.#effectivePaneRects(key, tab);
-      if (!tab.presented || !paneRects) continue;
-      for (const [pane, rect] of paneRects) {
-        const leaf = this.#leaves.get(key, pane);
-        const header =
-          leaf && !leaf.hidden && leaf.querySelector<HTMLElement>(CHROME_HEADER_SELECTOR);
-        const snapshot = header && snapshotChrome(header, leaf);
-        if (snapshot) {
-          this.#shellChromeCache.set(key, pane, {
-            snapshot,
-            horizontalInset: Math.max(0, rect.width - snapshot.width),
-          });
-        }
-      }
-    }
   }
 
   /** Monotonically raise the pre-allocated surface width when a mid-flight reversal expands the target stage. */
@@ -552,7 +612,7 @@ export class CanvasStage implements ShellStageObserver {
 
   /**
    * Synchronously commit one shell animation/drag frame in the same rAF tick as DOM transforms.
-   * Performs zero DOM layout reads, mathematically resizes cached chrome, and updates the GPU canvas immediately.
+   * Performs zero DOM layout reads (title bars are laid out by the renderer from structured content) and updates the GPU canvas immediately.
    */
   syncShellFrame(frame: ShellFrameGeometry): void {
     if (this.#disposed || !this.#shellMotionActive || this.#shellMotionSkipped) return;
@@ -562,7 +622,7 @@ export class CanvasStage implements ShellStageObserver {
     this.relayout(false);
   }
 
-  /** Exit shell motion mode, clear cached title-bar snapshots, and settle exact DOM + PTY grid once. */
+  /** Exit shell motion mode and settle exact DOM + PTY grid once. */
   endShellMotion(): void {
     if (this.#disposed || !this.#shellMotionActive) return;
     const wasSkipped = this.#shellMotionSkipped;
@@ -570,7 +630,6 @@ export class CanvasStage implements ShellStageObserver {
     this.#shellMotionSkipped = false;
     this.#shellMaxWidth = 0;
     this.#shellHorizontalInset = 0;
-    this.#shellChromeCache.clear();
     if (this.#active && (!wasSkipped || this.#size.width > 0)) this.relayout(true);
   }
 
@@ -745,39 +804,46 @@ export class CanvasStage implements ShellStageObserver {
   registerLeaf(tab: TabKey, pane: string, element: HTMLElement | null): void {
     const previous = this.#leaves.get(tab, pane);
     if (!element) {
-      if (previous) this.#unwatch(previous);
-      this.#leaves.delete(tab, pane);
+      if (previous) this.#leaves.delete(tab, pane);
       return;
     }
-    if (previous && previous !== element) this.#unwatch(previous);
     this.#leaves.set(tab, pane, element);
-    if (this.#active && this.#isPresented(tab)) this.#watch(element);
     const rect = this.#tabs.get(tab)?.geometry?.panes.get(pane);
     if (rect) place(element, rect);
   }
 
   registerDivider(tab: TabKey, splitId: string, index: number, element: HTMLElement | null): void {
     const key = dividerKey(splitId, index);
+    const previous = this.#dividers.get(tab, key);
+    if (previous && previous !== element) this.#releaseDivider(previous);
     if (!element) {
       this.#dividers.delete(tab, key);
       return;
     }
     this.#dividers.set(tab, key, element);
+    this.#accents.attach(element);
     const divider = this.#tabs
       .get(tab)
       ?.geometry?.dividers.find((item) => item.splitId === splitId && item.index === index);
     if (divider) place(element, divider.rect);
   }
 
+  /**
+   * Stop tracking a divider's accent once it is no longer registered anywhere. Callback refs unregister and re-register the same element on
+   * every render, so this waits a microtask: the accent state survives (hover cannot be re-read reliably until the pointer moves again).
+   */
+  #releaseDivider(element: HTMLElement) {
+    queueMicrotask(() => {
+      for (const registered of this.#dividers.values()) if (registered === element) return;
+      this.#accents.detach(element);
+    });
+  }
+
   /** Bind a pane connection to the surface: locate its layout position from the card containing the viewport. Returns an unregister function. */
   registerPane(binding: StagePaneBinding): (() => void) | undefined {
-    const leaf = binding.viewport.closest<HTMLElement>("[data-layout-pane]");
-    const tree = binding.viewport.closest<HTMLElement>("[data-scene-tab]");
-    const pane = leaf?.dataset.layoutPane;
-    const space = tree?.dataset.sceneSpace;
-    const tabId = tree?.dataset.sceneTab;
-    if (!pane || !space || !tabId) return undefined;
-    const tab = tabKey(space, tabId);
+    const position = binding.position ?? (binding.viewport && positionOf(binding.viewport));
+    if (!position) return undefined;
+    const { tab, pane } = position;
     const remeasure = () => {
       if (this.#shellMotionActive) return;
       if (this.#panes.get(tab, pane) === entry && this.#measure(entry)) this.relayout(false);
@@ -786,6 +852,7 @@ export class CanvasStage implements ShellStageObserver {
     const shifts = new MutationObserver(remeasure);
     const entry: StagePane = {
       ...binding,
+      viewport: binding.viewport,
       pane,
       tab,
       insets: undefined,
@@ -797,7 +864,7 @@ export class CanvasStage implements ShellStageObserver {
     this.#panes.set(tab, pane, entry);
     const presented = this.#isPresented(tab);
     this.#observePane(entry, this.#active && presented);
-    if (presented || binding.viewport.clientWidth > 0) this.#measure(entry);
+    if (presented || (binding.viewport?.clientWidth ?? 0) > 0) this.#measure(entry);
     this.relayout();
     return () => {
       this.#observePane(entry, false);
@@ -807,19 +874,51 @@ export class CanvasStage implements ShellStageObserver {
     };
   }
 
+  /** Whether background panes are presized now: false while this stage's workbench layer is hidden (SIGO-524 follow-up M1). */
+  get presizing(): boolean {
+    return this.#active && !this.#disposed;
+  }
+
+  /**
+   * Grid the layout would give the pane around `viewport` before it registers (ADR-0049 decision 4): its parser worker sizes the first
+   * screen buffer to it instead of the unheld 200x120 grid. Undefined until the pane's tab is laid out and a cell size is known.
+   */
+  predictGrid(at: HTMLElement | StagePosition): TerminalGrid | undefined {
+    const position = at instanceof HTMLElement ? positionOf(at) : at;
+    if (!position) return undefined;
+    const { tab: key, pane } = position;
+    const tab = this.#tabs.get(key);
+    const rect = tab && this.#effectivePaneRects(key, tab)?.get(pane);
+    const cell = this.#typicalCell;
+    if (!rect || !cell) return undefined;
+    const insets = this.#insets.insetsFor(
+      this.#panes.get(key, pane)?.insets,
+      paneChrome(this.#leaves.get(key, pane) ?? null),
+    );
+    if (!insets) return undefined;
+    return paneGridFor(
+      {
+        width: Math.max(0, rect.width - insets.left - insets.right),
+        height: Math.max(0, rect.height - insets.top - insets.bottom),
+      },
+      cell,
+    );
+  }
+
   #isPresented(tab: TabKey): boolean {
     return this.#tabs.get(tab)?.presented === true;
   }
 
   #observePane(entry: StagePane, active: boolean): void {
-    if (active) {
+    const viewport = entry.viewport;
+    if (active && viewport) {
       if (entry.observing) return;
       entry.observing = true;
-      entry.observer.observe(entry.viewport);
+      entry.observer.observe(viewport);
       // Placeholder canvas resizes with rows/cols; host style (inline offset) changes also require re-measuring the origin.
-      const marker = entry.viewport.querySelector("canvas[data-surface-pane]");
+      const marker = viewport.querySelector("canvas[data-surface-pane]");
       if (marker) entry.observer.observe(marker);
-      entry.shifts.observe(entry.viewport, {
+      entry.shifts.observe(viewport, {
         attributes: true,
         attributeFilter: ["style"],
         subtree: true,
@@ -834,10 +933,6 @@ export class CanvasStage implements ShellStageObserver {
 
   #syncTabObservers(tab: TabKey): void {
     const active = !this.#disposed && this.#active && this.#isPresented(tab);
-    for (const leaf of this.#leaves.valuesIn(tab)) {
-      if (active) this.#watch(leaf);
-      else this.#unwatch(leaf);
-    }
     for (const entry of this.#panes.valuesIn(tab)) {
       this.#observePane(entry, active);
     }
@@ -846,8 +941,8 @@ export class CanvasStage implements ShellStageObserver {
   /** Measure viewport position inside its card (only while actually laid out); returns true if changed. */
   #measure(entry: StagePane): boolean {
     const viewport = entry.viewport;
-    const leaf = viewport.closest<HTMLElement>("[data-layout-pane]");
-    if (!leaf || !viewport.isConnected || !viewport.clientWidth) return false;
+    const leaf = viewport?.closest<HTMLElement>("[data-layout-pane]");
+    if (!viewport || !leaf || !viewport.isConnected || !viewport.clientWidth) return false;
     const card = leaf.getBoundingClientRect();
     const box = viewport.getBoundingClientRect();
     const left = box.left + viewport.clientLeft;
@@ -981,7 +1076,7 @@ export class CanvasStage implements ShellStageObserver {
       return;
     }
     this.#placements = placements;
-    this.#seq = this.#present(this.#paintChrome(dpr));
+    this.#seq = this.#present();
     this.last = {
       seq: this.#seq,
       width: this.#size.width,
@@ -1002,7 +1097,7 @@ export class CanvasStage implements ShellStageObserver {
         paneChrome(this.#leaves.get(entry.tab, entry.pane) ?? null),
       );
       if (!insets) continue;
-      const viewport = minimumViewportSize(entry.viewport, true);
+      const viewport = entry.viewport ? minimumViewportSize(entry.viewport, true) : 0;
       floors.set(
         entry.tab,
         entry.pane,
@@ -1025,119 +1120,61 @@ export class CanvasStage implements ShellStageObserver {
     if (this.#element.style.minHeight !== minHeight) this.#element.style.minHeight = minHeight;
   }
 
-  /**
-   * Watch a leaf for title bar changes (callback refs re-register leaves on every render, so observers are kept per element and pruned once the
-   * element leaves the stage; disconnecting would drop records from the same commit).
-   */
-  #watch(leaf: HTMLElement) {
-    if (this.#watchers.has(leaf)) return;
-    const observer = new MutationObserver((records) => {
-      if (records.some(touchesHeader)) this.#repaintChrome();
-    });
-    observer.observe(leaf, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-      // Not `style`: the stage writes leaf positions on every relayout, which already repaints.
-      attributeFilter: ["class", "hidden", "data-state", "data-focused", "data-status"],
-    });
-    this.#watchers.set(leaf, observer);
+  /** Structured title bar content for one pane's card (`undefined` when the card unmounts); redraws when it changed. */
+  setPaneChrome(tab: TabKey, pane: string, chrome: PaneChrome | undefined): void {
+    const previous = this.#paneChrome.get(tab, pane);
+    if (!chrome) {
+      if (!previous) return;
+      this.#paneChrome.delete(tab, pane);
+    } else {
+      if (previous && sameChrome(previous, chrome)) return;
+      this.#paneChrome.set(tab, pane, chrome);
+    }
+    if (this.#isPresented(tab)) this.#repaintChrome();
   }
 
-  #unwatch(leaf: HTMLElement) {
-    const observer = this.#watchers.get(leaf);
-    if (!observer) return;
-    observer.disconnect();
-    this.#watchers.delete(leaf);
-  }
-
-  /**
-   * Snapshot and paint the title bars of panes and the accent lines of dividers in the presented tab (reads layout, so card and divider positions
-   * must already be written); disposes images no longer presented and observers of leaves no longer on the stage. Returns the chrome placements
-   * for this frame.
-   */
-  #paintChrome(dpr: number): SurfaceChrome[] {
-    const chrome: SurfaceChrome[] = [];
-    const used = new Set<ChromeImage>();
-    const draw = (tab: TabKey, key: string, snapshot: ChromeSnapshot, rect: Rect) => {
-      let image = this.#chrome.get(tab, key);
-      if (!image) {
-        image = new ChromeImage(this.#surface);
-        this.#chrome.set(tab, key, image);
-      }
-      used.add(image);
-      chrome.push(
-        image.update(snapshot, rect.x + snapshot.offsetX, rect.y + snapshot.offsetY, dpr),
-      );
-    };
+  /** Title bars, divider accent lines, and the drag dim of the presented tabs, in surface coordinates (no DOM reads). */
+  #chromeLayout(): Pick<SurfaceLayout, "titleBars" | "dividers" | "dims"> {
+    const titleBars: SurfaceTitleBar[] = [];
+    const dividers: SurfaceDivider[] = [];
+    const dims: Rect[] = [];
+    const now = performance.now();
     for (const [key, tab] of this.#tabs) {
       const geometry = tab.geometry;
       const paneRects = this.#effectivePaneRects(key, tab);
       if (!tab.presented || !geometry || !paneRects) continue;
       for (const [pane, rect] of paneRects) {
-        if (this.#shellMotionActive) {
-          const cached = this.#shellChromeCache.get(key, pane);
-          if (cached) {
-            const resized = resizeChromeSnapshot(
-              cached.snapshot,
-              Math.max(0, rect.width - cached.horizontalInset),
-            );
-            draw(key, `pane:${pane}`, resized, rect);
-            continue;
-          }
-        }
-        const leaf = this.#leaves.get(key, pane);
-        const header =
-          leaf && !leaf.hidden && leaf.querySelector<HTMLElement>(CHROME_HEADER_SELECTOR);
-        const snapshot = header && snapshotChrome(header, leaf);
-        if (snapshot) draw(key, `pane:${pane}`, snapshot, rect);
+        const chrome = this.#paneChrome.get(key, pane);
+        if (chrome && !this.#leaves.get(key, pane)?.hidden) titleBars.push({ rect, chrome });
       }
-      if (!this.#shellMotionActive) {
+      if (!this.#shellMotionActive)
         for (const divider of geometry.dividers) {
-          const id = dividerKey(divider.splitId, divider.index);
-          const element = this.#dividers.get(key, id);
-          const snapshot = element && snapshotDivider(element);
-          if (snapshot) draw(key, `divider:${id}`, snapshot, divider.rect);
+          const element = this.#dividers.get(key, dividerKey(divider.splitId, divider.index));
+          const alpha = element ? this.#accents.opacity(element, now) : 0;
+          if (alpha > 0)
+            dividers.push({ rect: divider.rect, axis: divider.vertical ? "column" : "row", alpha });
         }
-      }
       if (this.#dimmed?.tab === key) {
         const rect = paneRects.get(this.#dimmed.pane);
-        const leaf = this.#leaves.get(key, this.#dimmed.pane);
-        const snapshot = rect && leaf && !leaf.hidden && snapshotDragDim(rect, leaf);
-        if (snapshot) draw(key, `drag-dim:${this.#dimmed.pane}`, snapshot, rect);
+        if (rect && !this.#leaves.get(key, this.#dimmed.pane)?.hidden) dims.push(rect);
       }
     }
-    for (const [tab, pane, image] of this.#chrome.entries()) {
-      if (used.has(image)) continue;
-      image.dispose();
-      this.#chrome.delete(tab, pane);
-    }
-    const presentedLeaves = new Set<HTMLElement>();
-    for (const [key, tab] of this.#tabs) {
-      if (!tab.presented) continue;
-      for (const leaf of this.#leaves.valuesIn(key)) presentedLeaves.add(leaf);
-    }
-    for (const [leaf, observer] of this.#watchers) {
-      if (presentedLeaves.has(leaf)) continue;
-      observer.disconnect();
-      this.#watchers.delete(leaf);
-    }
-    return chrome;
+    return { titleBars, dividers, dims };
   }
 
   /** Hand this frame to the canvas; once the first frame with title bars is on screen, hide DOM title bar ink in the same task (no frame shows both or neither). */
-  #present(chrome: readonly SurfaceChrome[]): number {
+  #present(): number {
     const surfaceWidth = this.#shellMotionActive
       ? Math.max(this.#size.width, this.#shellMaxWidth)
       : this.#size.width;
+    const chrome = this.#chromeLayout();
     const seq = this.#surface.layout({
       width: surfaceWidth,
       height: this.#size.height,
       panes: this.#placements,
-      chrome,
+      ...chrome,
     });
-    if (chrome.length && !this.#chromeShown) {
+    if (chrome.titleBars?.length && !this.#chromeShown) {
       this.#chromeShown = true;
       void this.#surface.whenPresented(seq).then(
         () => {
@@ -1152,7 +1189,7 @@ export class CanvasStage implements ShellStageObserver {
   /** Title bar content or theme changed without a relayout: repaint title bars against the current geometry. */
   #repaintChrome() {
     if (this.#disposed || !this.#active) return;
-    this.#seq = this.#present(this.#paintChrome(window.devicePixelRatio || 1));
+    this.#seq = this.#present();
     if (this.last) this.last = { ...this.last, seq: this.#seq };
   }
 
@@ -1203,18 +1240,13 @@ export class CanvasStage implements ShellStageObserver {
     this.#shellMotionSkipped = false;
     this.#shellMaxWidth = 0;
     this.#shellHorizontalInset = 0;
-    this.#shellChromeCache.clear();
     window.removeEventListener("resize", this.#onResize);
     cancelAnimationFrame(this.#fadeFrame);
     document.fonts?.removeEventListener("loadingdone", this.#onFonts);
-    this.#element.removeEventListener("transitionend", this.#onTransition);
-    this.#element.removeEventListener("transitionrun", this.#onTransitionRun);
     this.#observer.disconnect();
     this.#theme.disconnect();
-    for (const observer of this.#watchers.values()) observer.disconnect();
-    this.#watchers.clear();
-    for (const image of this.#chrome.values()) image.dispose();
-    this.#chrome.clear();
+    this.#accents.dispose();
+    this.#paneChrome.clear();
     delete this.#element.dataset.canvasChrome;
     this.#element.style.minHeight = "";
     for (const pane of this.#panes.values()) {
@@ -1227,27 +1259,19 @@ export class CanvasStage implements ShellStageObserver {
   }
 }
 
-/** A mutation inside a title bar, or on an ancestor holding one (card focus restyles the title bar surface; a card remounted inside the leaf). */
-/** Transitioned properties a title bar snapshot paints (geometry transitions are followed by relayout, not by repaint). */
-const PAINTED_TRANSITION = /color|opacity|fill|stroke|shadow/;
-
-/** A split divider (its `::after` paints the accent line). */
-const DIVIDER_SELECTOR = ".layout-divider";
-
-function isDivider(element: Element): boolean {
-  return element.matches(DIVIDER_SELECTOR);
-}
-
-function touchesHeader(record: MutationRecord): boolean {
-  const target = record.target instanceof Element ? record.target : record.target.parentElement;
-  return target !== null && nearHeader(target);
-}
-
-/** Inside a pane title bar, or an ancestor of one (the card, whose background and radius the title bar backdrop copies). */
-function nearHeader(element: Element): boolean {
+/** Title bar content equality (cards republish on every render; only real changes redraw). */
+function sameChrome(a: PaneChrome, b: PaneChrome): boolean {
   return (
-    element.closest(CHROME_HEADER_SELECTOR) !== null ||
-    element.querySelector(CHROME_HEADER_SELECTOR) !== null
+    a.focused === b.focused &&
+    a.title === b.title &&
+    a.subtitle === b.subtitle &&
+    a.icon === b.icon &&
+    a.status === b.status &&
+    a.muted === b.muted &&
+    a.caption === b.caption &&
+    a.menu === b.menu &&
+    a.grid?.cols === b.grid?.cols &&
+    a.grid?.rows === b.grid?.rows
   );
 }
 
@@ -1259,9 +1283,33 @@ function place(element: HTMLElement, rect: Rect) {
   style.height = `${rect.height}px`;
 }
 
+const DEFAULT_GAP = 6;
+
 function readGap(element: HTMLElement): number {
   const value = Number.parseFloat(getComputedStyle(element).getPropertyValue("--pane-gap"));
-  return Number.isFinite(value) ? value : 6;
+  return Number.isFinite(value) ? value : DEFAULT_GAP;
+}
+
+/** Card spacing tier of a Tab tree (decision 0022), matching the shell's `data-panes` attribute. */
+function densityOf(root: LayoutNode): string {
+  let panes = 0;
+  const count = (node: LayoutNode) => {
+    if (node.type === "row" || node.type === "column")
+      for (const child of node.children ?? []) count(child);
+    else panes += 1;
+  };
+  count(root);
+  return panes > 4 ? "dense" : "cards";
+}
+
+/** Stage position of a mounted viewport, read from its card and Tab tree ancestors. */
+function positionOf(viewport: HTMLElement): StagePosition | undefined {
+  const pane = viewport.closest<HTMLElement>("[data-layout-pane]")?.dataset.layoutPane;
+  const tree = viewport.closest<HTMLElement>("[data-scene-tab]");
+  const space = tree?.dataset.sceneSpace;
+  const tabId = tree?.dataset.sceneTab;
+  if (!pane || !space || !tabId) return undefined;
+  return { tab: tabKey(space, tabId), pane };
 }
 
 function findNode(node: LayoutNode, id: string): LayoutNode | undefined {

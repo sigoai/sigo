@@ -151,6 +151,8 @@ export function layoutQuery(
     queryKey: layoutKey(client, coreId),
     enabled: Boolean(client && coreId && !client.access?.signal.aborted) && enabled,
     retry: false,
+    // Keep 5 s even while `/api/layout/watch` is live: push carries no repository projections (branch, behind count,
+    // worktree list), and this read reaches the core, so a frozen local core surfaces within seconds instead of at the idle heartbeat.
     refetchInterval: enabled ? 5000 : false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");

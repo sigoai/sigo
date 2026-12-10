@@ -26,7 +26,7 @@ interface Turn {
 /**
  * Maps conversation entries to the Chat view's presentation shape, keeping the source id as the key. Consecutive
  * tool calls and thinking share one block of rows; each call takes its result from wherever it arrived. Once a turn
- * has finished, everything before its answer folds into one "Worked for" entry (decision 0101); pass `live` while the
+ * has finished, everything before its answer folds into one "Worked for" entry (decision 0102); pass `live` while the
  * agent works or waits on a request, so the current turn keeps every step in view.
  */
 export function toChatEntries(entries: readonly ConversationEntry[], live = false): ChatEntry[] {
@@ -52,7 +52,7 @@ export function toChatEntries(entries: readonly ConversationEntry[], live = fals
   entries.forEach((entry, index) => {
     if (entry.kind === "tool_call" || entry.kind === "tool_result" || entry.kind === "thinking") {
       stamp(entry.at);
-      // Claude writes thinking blocks whose text is omitted; with nothing to open they get no row (decision 0100).
+      // Claude writes thinking blocks whose text is omitted; with nothing to open they get no row (decision 0101).
       if (entry.kind === "tool_result" || (entry.kind === "thinking" && entry.text.trim() === ""))
         return;
       if (!tools) {
@@ -101,7 +101,7 @@ export function toChatEntries(entries: readonly ConversationEntry[], live = fals
 }
 
 /**
- * A finished turn keeps its answer, the messages after its last step, and folds the steps before it (decision 0101).
+ * A finished turn keeps its answer, the messages after its last step, and folds the steps before it (decision 0102).
  * A compaction during the turn is one of its steps; a turn whose only step is a compaction folds nothing.
  */
 function foldTurn({ chat, start, end }: Turn, finished: boolean): ChatEntry[] {

@@ -26,6 +26,7 @@ import {
   type RefObject,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import {
@@ -39,6 +40,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../ui/index.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { getCachedEnvironmentProjection } from "../environment/environment-projection.ts";
 import {
   resolveProjectedTerminal,
@@ -49,7 +51,9 @@ import { useLocalCore } from "../environment/use-local-environment.ts";
 import { useProvideOpenFilePane } from "../files/file-pane-requests.ts";
 import { useComputerInbox } from "../inbox/inbox-api.ts";
 import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
+import { useAppearance } from "../settings/appearance.ts";
 import { settingsLink } from "../settings/settings-links.ts";
+import { terminalFontFamily } from "../settings/terminal-appearance.ts";
 import { afterPaint } from "./after-paint.ts";
 import { tabKey } from "./canvas-stage.ts";
 import { rememberedWorktreeTab, rememberWorktreeVisit } from "./compact-worktree.ts";
@@ -91,10 +95,11 @@ import { paneEntry } from "./pane-status.ts";
 import { sceneTiming } from "./scene-timing.ts";
 import { useShortcut } from "./shortcuts.ts";
 import { paneTerminals, tabAgent, tabStatus } from "./tab-status.ts";
+import { RuntimeScopeContext, useRuntimeScope } from "./terminal-runtime/use-terminal-runtime.ts";
 import { useCanvasStage } from "./use-canvas-stage.ts";
 import { useOpenScene } from "./use-open-scene.ts";
 import { movePaneTransitionOptions } from "./use-pane-drag.ts";
-import { awaitRemoteTab, useRemoteSpaceMounts } from "./use-remote-mounts.ts";
+import { awaitRemoteTab } from "./use-remote-mounts.ts";
 import { viewerNames } from "./viewer-presence.ts";
 import {
   focusWhenReady,
@@ -498,6 +503,32 @@ function CoreWorkspace({
   // While this layer is hidden behind a standalone terminal page, Bot page, another core, or another computer, park its surface on 1x1 and pause background presizing (SIGO-299, SIGO-462).
   const [stageElement, setStageElement] = useState<HTMLDivElement | null>(null);
   const stage = useCanvasStage(stageElement, windowRole !== "hidden");
+  // Autonomous terminal runtime (ADR-0049 decision 1): every live terminal of this core's layout stays mounted from topology alone,
+  // while only the shown Tab mounts DOM and adopts its panes' sessions.
+  const appearance = useAppearance();
+  const desktopBridge = useDesktopBridge();
+  const runtimeScope = useRuntimeScope({
+    stores,
+    environmentId,
+    coreId: core.coreId,
+    client,
+    stage,
+    spaces: layout.data?.value?.spaces ?? NO_SPACES,
+    // The runtime shows only this Tab's sessions and keeps a relayed Environment's selected Space mounted.
+    selection: { space: space?.id, tab: tab?.id, hidden: windowRole === "hidden" },
+    recoveries: coreLink.recoveries + machineRecoveries,
+    deps: {
+      windowScene,
+      desktopBridge,
+      computerName: coreLink.computerName,
+      fontSize: appearance.terminalFontSize,
+      fontFamily: terminalFontFamily(appearance.terminalFont),
+      coreLost: coreLink.lost || machineOffline,
+      onConnectionEnd: coreLink.probeEnvironment ?? refreshTerminals,
+    },
+  });
+  /** Set while React commits (layout effects): presentation then cannot flush synchronously and commits with the current render. */
+  const committing = useRef(false);
   // When an external layout change removes the focused Pane, hand focus to the remaining focused Pane.
   // While a local layout change is in flight (splits arrange focus after their receipt) or a focus destination is already queued (pendingPaneFocus), let them take over first.
   usePaneFocusRecovery(
@@ -507,19 +538,14 @@ function CoreWorkspace({
     () => submitting.current || !!pendingPaneFocus.current,
   );
   const pageVisible = usePageVisible();
-  // All Tabs of the local core stay mounted (ADR-0028); only the selected Tab is in the foreground.
-  const panels = spaces.flatMap((item) =>
-    item.tabs.map((entry) => ({
-      space: item,
-      tab: entry,
-      visible: item.id === space?.id && entry.id === tab?.id,
-    })),
-  );
+  // Thin shell (ADR-0049 decision 1): only the shown Tab mounts DOM; terminals of every other Tab keep running in the runtime.
+  // Hidden layers (another core or Computer in front) mount no Tab at all.
+  const panels = space && tab && windowRole !== "hidden" ? [{ space, tab, visible: true }] : [];
   // In-place presentation (SIGO-290): window handoff open() calls synchronously here from the handler -- writes selection state and commands the canvas to switch scenes,
   // with React re-rendering on selection and URL updates following behind. All local cores and visited Computers stay mounted (ADR-0028), with every workbench registered;
   // when this layer is in the background, writing selection state lets the window bring it to the foreground.
+  // The runtime keeps the selected Space of a relayed Environment mounted (useRuntimeScope `selection`).
   const remoteMounts = client.target.via === "relay";
-  useRemoteSpaceMounts(remoteMounts, environmentId, core.coreId, space);
   /** Wait has settled (remote first screen arrived, or local terminal finished redrawing at the new size / hit timeout, SIGO-299) and we are switching on this frame: do not wait again. */
   const waitSettled = useRef(false);
   const presentFocus = useRef<
@@ -596,22 +622,28 @@ function CoreWorkspace({
             ? focusedPane
             : firstPane(nextTab.root)));
       const nextNode = nextTab && nextPane ? findPane(nextTab.root, nextPane) : undefined;
-      windowScene.selection.choose({
-        environmentId,
-        coreId: core.coreId,
-        spaceId: nextSpace.id,
-        tabId: nextTab?.id,
-        terminal: nextNode?.type === "block" ? nextNode.content?.terminal : undefined,
-      });
-      stage?.present(nextTab ? tabKey(nextSpace.id, nextTab.id) : undefined);
-      // Commit workbench's own state synchronously on the click frame (SIGO-298): Tab panel is memoized so only the outgoing and incoming foreground Tabs re-render;
-      // focused Pane (border, cursor) updates in the same frame as the sidebar.
-      setPresented(nextSpace.id);
-      if (nextTab) select({ spaceId: nextSpace.id, tabId: nextTab.id });
-      if (!!target.paneId || nextSpace.id !== space?.id || nextTab?.id !== tab?.id)
-        setZoom(undefined);
-      if (target.paneId) focusPane(target.paneId);
+      // Commit synchronously inside the input handler (ADR-0049 decision 1): only the shown Tab has DOM, so the target Tab's thin cards
+      // mount and adopt their runtime sessions in this task, and the stage draws the complete new scene before the next frame;
+      // sidebar, Tab bar, canvas, and keyboard focus land on the same display frame.
+      const commit = () => {
+        windowScene.selection.choose({
+          environmentId,
+          coreId: core.coreId,
+          spaceId: nextSpace.id,
+          tabId: nextTab?.id,
+          terminal: nextNode?.type === "block" ? nextNode.content?.terminal : undefined,
+        });
+        setPresented(nextSpace.id);
+        if (nextTab) select({ spaceId: nextSpace.id, tabId: nextTab.id });
+        if (!!target.paneId || nextSpace.id !== space?.id || nextTab?.id !== tab?.id)
+          setZoom(undefined);
+        if (target.paneId) focusPane(target.paneId);
+      };
+      // Queue the focus handoff before committing: the synchronous commit runs the layout effect that consumes it.
       presentFocus.current = { spaceId: nextSpace.id, tabId: nextTab?.id, focus };
+      if (committing.current) commit();
+      else flushSync(commit);
+      stage?.present(nextTab ? tabKey(nextSpace.id, nextTab.id) : undefined);
       return { ...target, ...(nextTab && { tabId: nextTab.id }) };
     },
   );
@@ -625,7 +657,12 @@ function CoreWorkspace({
   // Pending open intent for this workbench (just mounted, layout just loaded, or connection recovered): try again.
   const presentable = !!layout.data && !layoutUnavailable && !coreLink.lost;
   useLayoutEffect(() => {
-    windowScene.offer(environmentId, core.coreId);
+    committing.current = true;
+    try {
+      windowScene.offer(environmentId, core.coreId);
+    } finally {
+      committing.current = false;
+    }
   }, [windowScene, environmentId, core.coreId, presentable, layout.data]);
   // URL changed outside in-place presentation (redirect, back/forward landing elsewhere): yield selection to the URL when this workbench is active.
   const routedSpace = useRef(spaceId);
@@ -1631,59 +1668,63 @@ function CoreWorkspace({
           <p className="workspace-empty">No Spaces on this computer yet.</p>
         ))}
       {space && (
-        <PaneInboxContext value={paneInbox}>
-          <div
-            ref={setStageElement}
-            className="workspace-stage"
-            data-canvas-stage={stage ? "" : undefined}
-          >
-            {!tab &&
-              (core.terminals.length === 0 ? (
-                <div className="workspace-tree" data-scene-space={space.id} data-scene-tab="">
-                  <EmptyWorkArea
-                    kind="noTerminals"
-                    local={!remoteMounts}
-                    primaryDisabled={disabled || Boolean(createBlocked)}
-                    onPrimary={() => void createNewTab()}
+        <RuntimeScopeContext value={runtimeScope}>
+          <PaneInboxContext value={paneInbox}>
+            <div
+              ref={setStageElement}
+              className="workspace-stage"
+              data-canvas-stage={stage ? "" : undefined}
+            >
+              {!tab &&
+                (core.terminals.length === 0 ? (
+                  <div className="workspace-tree" data-scene-space={space.id} data-scene-tab="">
+                    <EmptyWorkArea
+                      kind="noTerminals"
+                      local={!remoteMounts}
+                      primaryDisabled={disabled || Boolean(createBlocked)}
+                      onPrimary={() => void createNewTab()}
+                    />
+                  </div>
+                ) : (
+                  <EmptySpacePanel spaceId={space.id} />
+                ))}
+              {panels.map(({ space: item, tab: entry, visible }) => {
+                const panelExpanded = visible ? expanded : undefined;
+                return (
+                  <WorkspaceTabPanel
+                    key={`${item.id}:${entry.id}`}
+                    environmentId={environmentId}
+                    coreId={core.coreId}
+                    spaceId={item.id}
+                    tab={entry}
+                    stage={stage}
+                    layoutVersion={layout.data?.version}
+                    visible={visible}
+                    live={visible && pageVisible && !coreLink.lost && !machineOffline}
+                    focused={visible ? focused : undefined}
+                    expanded={panelExpanded}
+                    canZoom={visible && canZoom}
+                    adjustable={visible && !adjustmentBlocked}
+                    splitPreview={visible ? adjustment.splitPreview : undefined}
+                    disabled={disabled}
+                    dragDisabled={movePaneUnsupported}
+                    repository={layout.data?.repositories?.[item.id]}
+                    recoveries={coreLink.recoveries}
+                    machine={core.machine}
+                    machineRecoveries={machineRecoveries}
+                    actions={paneActions}
                   />
-                </div>
-              ) : (
-                <EmptySpacePanel spaceId={space.id} />
-              ))}
-            {panels.map(({ space: item, tab: entry, visible }) => {
-              const panelExpanded = visible ? expanded : undefined;
-              return (
-                <WorkspaceTabPanel
-                  key={`${item.id}:${entry.id}`}
-                  environmentId={environmentId}
-                  coreId={core.coreId}
-                  spaceId={item.id}
-                  tab={entry}
-                  stage={stage}
-                  layoutVersion={layout.data?.version}
-                  visible={visible}
-                  live={visible && pageVisible && !coreLink.lost && !machineOffline}
-                  focused={visible ? focused : undefined}
-                  expanded={panelExpanded}
-                  canZoom={visible && canZoom}
-                  adjustable={visible && !adjustmentBlocked}
-                  splitPreview={visible ? adjustment.splitPreview : undefined}
-                  disabled={disabled}
-                  dragDisabled={movePaneUnsupported}
-                  repository={layout.data?.repositories?.[item.id]}
-                  recoveries={coreLink.recoveries}
-                  machine={core.machine}
-                  machineRecoveries={machineRecoveries}
-                  actions={paneActions}
-                />
-              );
-            })}
-          </div>
-        </PaneInboxContext>
+                );
+              })}
+            </div>
+          </PaneInboxContext>
+        </RuntimeScopeContext>
       )}
     </WorkspaceFrame>
   );
 }
+
+const NO_SPACES: readonly never[] = [];
 
 function EmptySpacePanel({ spaceId }: { spaceId: string }) {
   return (

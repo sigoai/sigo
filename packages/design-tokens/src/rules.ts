@@ -373,6 +373,21 @@ export const WEB_TYPE_RAMP = {
   },
 } as const;
 
+/**
+ * Web font weights: values of the Tailwind `font-normal` / `font-semibold` utilities, for text drawn outside CSS
+ * (natively drawn pane title bars, SIGO-529).
+ */
+export const WEB_FONT_WEIGHT = { regular: 400, semibold: 600 } as const;
+
+/**
+ * Web stroke widths (px) for lines drawn outside CSS: `hairline` is the `line-hair` rule under the pane header,
+ * `accent` the divider accent line (`.layout-divider::after`, 2px down the center of the gap).
+ */
+export const WEB_STROKE = { hairline: 1, accent: 2 } as const;
+
+/** Opacity of the `surface-ground` wash over a dragged pane (decision 0082). */
+export const DRAG_SOURCE_WASH_OPACITY = 0.55;
+
 /** Convert px to rem for web output (16px root). */
 export function webRem(px: number): string {
   return `${px / 16}rem`;

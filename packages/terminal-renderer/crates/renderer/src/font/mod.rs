@@ -472,6 +472,55 @@ impl FontStack {
         glyphs
     }
 
+    /// Shapes one line of proportional text (UI labels such as pane title bars, SIGO-529) into `out`: unlike [`Self::shape`], glyphs are
+    /// placed by accumulated advance (`x` is the pen offset from the line start plus the shaping offset) and `cell` is the char index of the
+    /// glyph's cluster. Returns the line's advance width in device pixels. Not cached (callers cache by run).
+    pub fn shape_line(&mut self, id: FaceId, text: &str, out: &mut Vec<ShapedGlyph>) -> f32 {
+        out.clear();
+        let mut buffer = self.buffer.take().unwrap_or_default();
+        for (index, c) in text.chars().enumerate() {
+            buffer.add(c, u32::try_from(index).unwrap_or(u32::MAX));
+        }
+        buffer.guess_segment_properties();
+        buffer.set_direction(rustybuzz::Direction::LeftToRight);
+        let script = buffer.script();
+        let face = &mut self.faces[usize::from(id.0)];
+        let plan = face
+            .plans
+            .entry(script.tag().to_bytes())
+            .or_insert_with(|| {
+                rustybuzz::ShapePlan::new(
+                    &face.shaper,
+                    rustybuzz::Direction::LeftToRight,
+                    Some(script),
+                    None,
+                    &[],
+                )
+            });
+        let output = rustybuzz::shape_with_plan(&face.shaper, plan, buffer);
+        let scale = self.size / face.units_per_em();
+        let mut pen = 0.0f32;
+        for (info, position) in output.glyph_infos().iter().zip(output.glyph_positions()) {
+            out.push(ShapedGlyph {
+                cell: u16::try_from(info.cluster).unwrap_or(u16::MAX),
+                glyph: u16::try_from(info.glyph_id).unwrap_or(0),
+                x: pen + position.x_offset as f32 * scale,
+                y: -(position.y_offset as f32) * scale,
+            });
+            pen += position.x_advance as f32 * scale;
+        }
+        self.buffer = Some(output.clear());
+        pen
+    }
+
+    /// Ascent and descent of `face` (both positive) in device pixels at the current size.
+    pub fn line_metrics(&self, face: FaceId) -> (f32, f32) {
+        let face = &self.faces[usize::from(face.0)];
+        let metrics = face.swash().metrics(&[]);
+        let scale = self.size / f32::from(metrics.units_per_em.max(1));
+        (metrics.ascent * scale, metrics.descent * scale)
+    }
+
     /// Glyph ID for this character in the face (for tests and diagnostics).
     pub fn glyph_id(&self, face: FaceId, c: char) -> u16 {
         self.faces[usize::from(face.0)].swash().charmap().map(c)

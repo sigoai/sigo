@@ -1,6 +1,7 @@
 import type { DirectoryFreshness, LocalCoreStatus } from "@sigo/environment/contract";
 import {
   environmentName,
+  type CoreGrid,
   type CoreObservationRoute,
   type CoreSession,
   type CoreSessions,
@@ -256,13 +257,48 @@ export async function* observeTerminal(
     yield event;
   }
   if (!attached) throw new TerminalUnavailable();
+  await throwIfStillLive(core, reference.address, signal);
+}
+
+/**
+ * A channel ended without the terminal finishing (closed on the core side, SIGO-262): if still live, report stream loss so the pane shows
+ * disconnect/reconnect rather than "terminal link invalid".
+ */
+async function throwIfStillLive(core: CoreSession, address: string, signal: AbortSignal) {
   if (signal.aborted) return;
-  // Stream ended without the terminal finishing (observation channel closed on the core side, SIGO-262): if still live, report stream loss
-  // so the pane shows disconnect/reconnect rather than "terminal link invalid".
   const facts = liveTerminalStateSchema.safeParse(
-    await core.terminal(reference.address, signal).catch(() => undefined),
+    await core.terminal(address, signal).catch(() => undefined),
   );
   if (facts.success && facts.data.state === "live") throw new TerminalStreamLost();
+}
+
+/**
+ * Open an active channel sized to `grid` on a live terminal (ADR-0049 decision 8): its screen output replaces the
+ * observe channel while a lease is held. Its `events` end like `observeTerminal`: done when the terminal finished,
+ * `TerminalStreamLost` when the channel closed while the terminal is still live.
+ */
+export async function openActiveTerminal(
+  coreSessions: CoreSessions,
+  environmentId: string,
+  reference: TerminalReference,
+  grid: CoreGrid,
+  signal: AbortSignal,
+  onRoute?: (route: CoreObservationRoute) => void,
+  history?: number,
+): Promise<Awaited<ReturnType<CoreSession["openActive"]>>> {
+  const core = await findLiveTerminal(coreSessions, environmentId, reference, signal);
+  const opened = await core.openActive(
+    reference.address,
+    grid,
+    signal,
+    onRoute,
+    history === undefined ? {} : { history },
+  );
+  async function* events(): ReturnType<CoreSession["observe"]> {
+    yield* opened.events;
+    await throwIfStillLive(core, reference.address, signal);
+  }
+  return { send: opened.send, events: events() };
 }
 
 /**

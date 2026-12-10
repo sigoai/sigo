@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import type * as React from "react";
 
+import { statusPings } from "./lib/status-pings.ts";
 import { cn } from "./lib/utils.ts";
 
 /** Four agent states for a terminal: Needs you / In progress / Done / Idle. */
@@ -20,6 +22,13 @@ const LABEL = {
   idle: "Idle",
 } satisfies Record<Status, string>;
 
+const TONE_PREFIX = "text-";
+
+/** Design token name of a status color (for surfaces drawn outside CSS, e.g. natively drawn pane title bars, SIGO-529): the `TONE` class without its `text-` prefix. */
+function statusToken(status: Status): string {
+  return TONE[status].slice(TONE_PREFIX.length);
+}
+
 /** Text color class for a status; shared by dots and badges using `bg-current`. */
 function statusTone(status: Status) {
   return TONE[status];
@@ -33,14 +42,23 @@ function statusLabel(status: Status) {
 interface StatusDotProps extends Omit<React.ComponentProps<"span">, "children"> {
   status: Status;
   /**
-   * `glyph`: uniform 6px solid circle in Inbox rows and PaneCard headers (red for Needs you, amber-yellow with concentric ping wave for In progress, green for Done, omitted for Idle);
+   * `glyph`: uniform 6px solid circle in Inbox rows and PaneCard headers (red for Needs you, amber-yellow with a 3-pulse concentric ping wave on entering In progress, green for Done, omitted for Idle);
    * `dot`: 6px solid dot (tabs, worktrees, computer online/offline indicators — renders Idle as well).
    */
   variant?: "glyph" | "dot";
+  /**
+   * Identity of the terminal or agent this dot shows (glyph only): its In progress ping then plays only on entering In progress or on its
+   * first appearance in this window, not again when the dot remounts with an unchanged status (Tab revisits, ADR-0049). Unkeyed dots ping
+   * whenever their In progress glyph mounts.
+   */
+  pingKey?: string | undefined;
 }
 
 /** Status indicator: purely decorative; screen readers rely on the enclosing group or StatusLabel. */
-function StatusDot({ status, variant = "glyph", className, ...props }: StatusDotProps) {
+function StatusDot({ status, variant = "glyph", pingKey, className, ...props }: StatusDotProps) {
+  useEffect(() => {
+    if (pingKey !== undefined && variant === "glyph") statusPings.seen(pingKey, status);
+  }, [pingKey, status, variant]);
   if (variant === "dot")
     return (
       <span
@@ -61,18 +79,32 @@ function StatusDot({ status, variant = "glyph", className, ...props }: StatusDot
       {...props}
     >
       {status === "active" ? (
-        // In progress: 6px solid amber-yellow dot with a concentric 6px -> ~15.6px ping wave; Reduce Motion hides the wave and keeps the solid dot.
-        // `data-chrome-paint` marks static ink a single canvas may paint (pane title bars, SIGO-303); the ping animation stays in the DOM.
-        <span className="relative grid size-[6px] place-items-center">
-          <span
-            data-slot="status-ping"
-            className="animate-status-ping absolute inset-0 rounded-capsule bg-current opacity-85 motion-reduce:hidden"
-          />
-          <span data-chrome-paint="" className="relative size-[6px] rounded-capsule bg-current" />
-        </span>
+        <ActiveGlyph key={pingKey} pingKey={pingKey} />
       ) : (
         <span data-chrome-paint="" className="size-[6px] rounded-capsule bg-current" />
       )}
+    </span>
+  );
+}
+
+/**
+ * In progress: 6px solid amber-yellow dot with a concentric 6px -> ~15.6px ping wave that pulses 3 times when this glyph mounts on
+ * entering In progress (or on the terminal's first appearance) and then rests invisible (ADR-0049); a keyed glyph remounting with an
+ * unchanged status renders no wave. Reduce Motion hides the wave and keeps the solid dot. `data-chrome-paint` marks static ink a single
+ * canvas may paint (pane title bars, SIGO-303 / SIGO-529); the ping animation stays in the DOM.
+ */
+function ActiveGlyph({ pingKey }: { pingKey: string | undefined }) {
+  // Decided once per mount, before the dot reports In progress as seen.
+  const [ping] = useState(() => pingKey === undefined || statusPings.shouldPing(pingKey));
+  return (
+    <span className="relative grid size-[6px] place-items-center">
+      {ping && (
+        <span
+          data-slot="status-ping"
+          className="animate-status-ping absolute inset-0 rounded-capsule bg-current motion-reduce:hidden"
+        />
+      )}
+      <span data-chrome-paint="" className="relative size-[6px] rounded-capsule bg-current" />
     </span>
   );
 }
@@ -95,5 +127,5 @@ function StatusLabel({ status, className, children, ...props }: StatusLabelProps
   );
 }
 
-export { StatusDot, StatusLabel, statusLabel, statusTone };
+export { StatusDot, StatusLabel, statusLabel, statusTone, statusToken };
 export type { Status, StatusDotProps, StatusLabelProps };

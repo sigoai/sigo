@@ -205,7 +205,10 @@ describe("Companion 与领域层写操作结果未知语义（SIGO-260）", () =
           }
           return false;
         },
-        closed: new Promise(() => {}),
+        events: (async function* () {
+          yield { kind: "data" as const, data: new Uint8Array([0x18]) };
+          await new Promise(() => {});
+        })(),
       }),
       input: async () => {},
     };

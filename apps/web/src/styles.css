@@ -250,7 +250,7 @@
 .layout-divider::after {
   content: "";
   opacity: 0;
-  transition: opacity 120ms;
+  transition: opacity var(--duration-instant);
 }
 .layout-divider[data-split="column"]::after,
 .layout-divider[data-split="column"] > .layout-divider-preview {
@@ -267,8 +267,8 @@
 .layout-divider[aria-disabled="true"]::after {
   opacity: 0;
 }
-/* Divider accent line on the canvas (SIGO-352): the stage paints the line next to the panes from this pseudo-element's computed box, color, and opacity,
-   so it moves on the same frame as the terminal content while dragging. Once the canvas shows chrome the DOM line stays styled but is not painted. */
+/* Divider accent line on the canvas (SIGO-352, SIGO-529): the renderer draws the line next to the panes from design tokens and the divider's hover, drag,
+   and focus state, so it moves on the same frame as the terminal content while dragging. Once the canvas shows chrome the DOM line is not painted. */
 .workspace-stage[data-canvas-chrome] .layout-divider::after {
   visibility: hidden;
 }
@@ -288,7 +288,8 @@
 .workspace-tree[data-engine-layout] [data-slot="pane-card"] {
   z-index: auto;
 }
-/* Pane title bars on the canvas (SIGO-303): once the canvas shows the title bar surface and ink, the DOM title bar keeps layout, semantics, and hit targets;
+/* Pane title bars on the canvas (SIGO-303, drawn natively from tokens and card metadata since SIGO-529): once the canvas shows the title bar surface and
+   ink, the DOM title bar keeps layout, semantics, and hit targets;
    its static ink (`data-chrome-paint`) turns transparent (opacity keeps it in the accessibility tree), and its interactive layers -- buttons with their focus
    rings, hover and open-menu fills, and the In progress ping -- are lifted above the canvas (which sits at z-index 1). */
 .workspace-stage[data-canvas-chrome] [data-slot="pane-card-head"] [data-chrome-paint] {
@@ -296,7 +297,7 @@
 }
 /* The handover is a switch, never a fade (SIGO-366): under Reduce Motion every property transitions for 0.01ms (reduced-motion.css), so without
    this the DOM ink would still read and paint at its old opacity until the next frame advances the transition -- a frame showing both copies when
-   the canvas copy arrives late. The canvas repaints this ink from mutations, so it has no DOM transition to keep. */
+   the canvas copy arrives late. The canvas draws this ink from published card content, so it has no DOM transition to keep. */
 .workspace-stage [data-slot="pane-card-head"] [data-chrome-paint] {
   transition-property: none;
 }
@@ -441,12 +442,18 @@
   position: relative;
   display: grid;
   grid-template-columns: var(--shell-left) minmax(0, 1fr) var(--shell-right);
-  grid-template-rows: 38px minmax(0, 1fr);
+  grid-template-rows: 38px auto minmax(0, 1fr);
   grid-template-areas:
     "sidebar tabs files"
+    "sidebar banner files"
     "sidebar panes files";
   height: 100dvh;
   background: var(--surface-ground);
+}
+.workbench-update-banner {
+  grid-area: banner;
+  z-index: 3;
+  min-width: 0;
 }
 .workbench-shell[data-shell-dragging="true"] {
   cursor: col-resize;
@@ -460,7 +467,7 @@
   grid-column: panes-start / panes-end;
   grid-row: tabs-start / panes-end;
   grid-template-rows: subgrid;
-  grid-template-areas: "tabs" "panes";
+  grid-template-areas: "tabs" "banner" "panes";
   min-height: 0;
   min-width: 0;
 }
@@ -471,7 +478,7 @@
   grid-column: 1 / -1;
   grid-row: 1 / -1;
   grid-template-rows: subgrid;
-  grid-template-areas: "tabs" "panes";
+  grid-template-areas: "tabs" "banner" "panes";
   min-height: 0;
   min-width: 0;
 }
@@ -499,6 +506,24 @@
   grid-row: 1 / -1;
   min-height: 0;
   min-width: 0;
+}
+/* When a required update banner is active, keep full-canvas Bot and Spaces views strictly below the banner row. */
+.workbench-shell[data-update-banner="true"] [data-slot="bot-chat-shell"],
+.workbench-shell[data-update-banner="true"] .spaces-view {
+  grid-row: panes-start / panes-end;
+}
+/* Keep row 1 (tabs) covered when Spaces is mounted above a Computer view with an active update banner, across wide and narrow viewports. */
+.workbench-shell[data-update-banner="true"]:has(> .spaces-view)::before {
+  content: "";
+  grid-area: tabs;
+  z-index: 2;
+  background: var(--surface-ground);
+}
+/* macOS hiddenInset titlebar clearance for non-shell Desktop screens (e.g. DesktopMissingService) so top banners never overlap traffic lights. */
+.desktop-titlebar-clearance {
+  flex: none;
+  height: 44px;
+  -webkit-app-region: drag;
 }
 [data-slot="bot-chat-shell"] main {
   max-width: none;
@@ -701,16 +726,20 @@
     inset: 0 0 auto;
     height: 44px;
   }
+  & .workbench-shell[data-update-banner="true"]:has(> .spaces-view)::before {
+    -webkit-app-region: drag;
+  }
 }
 
 /* Narrow viewports stack regions vertically; placed after :root[data-titlebar="inset"] so narrow rules win on desktop narrow windows too. */
 @media (max-width: 720px) {
   .workbench-shell {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 38px minmax(0, 1fr);
+    grid-template-rows: auto 38px auto minmax(0, 1fr);
     grid-template-areas:
       "sidebar"
       "tabs"
+      "banner"
       "panes";
   }
   .workbench-sidebar {
@@ -757,9 +786,10 @@
   }
   .workbench-shell[data-sidebar="collapsed"] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 38px minmax(0, 1fr);
+    grid-template-rows: 38px auto minmax(0, 1fr);
     grid-template-areas:
       "tabs"
+      "banner"
       "panes";
   }
   .workbench-shell[data-sidebar="collapsed"] .workbench-sidebar {
@@ -1171,18 +1201,20 @@
 @media (max-width: 720px) {
   .workbench-shell[data-files="open"] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 38px minmax(0, 1fr) 40dvh;
+    grid-template-rows: auto 38px auto minmax(0, 1fr) 40dvh;
     grid-template-areas:
       "sidebar"
       "tabs"
+      "banner"
       "panes"
       "files";
   }
   .workbench-shell[data-sidebar="collapsed"][data-files="open"] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 38px minmax(0, 1fr) 40dvh;
+    grid-template-rows: 38px auto minmax(0, 1fr) 40dvh;
     grid-template-areas:
       "tabs"
+      "banner"
       "panes"
       "files";
   }

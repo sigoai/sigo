@@ -544,6 +544,19 @@ describe("DesktopAccount self-hosted server switching (SIGO-405)", () => {
     expect((await account.relayOrigin())?.origin).toBe(SERVICE_RELAY.origin);
   });
 
+  test("agent mode marks its signed-in state as a personal access token session, without exposing the token", async () => {
+    const token = ["sigo", "pat", "x".repeat(36)].join("_");
+    const agent = new DesktopAccount({
+      service: SERVICE,
+      environment: createEnvironment({ linked: null, login: null }),
+      onChange: () => undefined,
+      agent: { token, account: { id: "account-1", name: "Ada", email: "ada@example.test" } },
+    });
+    const state = await agent.state();
+    expect(state).toMatchObject({ kind: "signed_in", credential: "personal_access_token" });
+    expect(JSON.stringify(state)).not.toContain(token);
+  });
+
   test("handles unconfigured official service cleanly", async () => {
     stubMetadata({
       [SELF_HOST.origin]: validMetadata(SELF_HOST),

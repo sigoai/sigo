@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { DesktopUpdateToastHost } from "../features/desktop/desktop-update-prompts.tsx";
 import { DevHud } from "../features/dev-hud/dev-hud.tsx";
 import { devInstance, devLocalEnvironment } from "../features/environment/dev-instance.ts";
 import { settingsParamSchema } from "../features/settings/settings-links.ts";
@@ -95,6 +96,7 @@ function RootLayout() {
         <ClientOnly>
           <Outlet />
           <DevHud />
+          <DesktopUpdateToastHost />
           <Toaster containerAriaLabel="Notifications" />
         </ClientOnly>
       </MotionProvider>

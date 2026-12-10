@@ -94,7 +94,7 @@ const STATUS_TEXT = {
 /** Lines a body shows before `Show all` (decision 0088). */
 const BODY_LINES = 12;
 
-/** The 28px line a tool row and a tool group share (decisions 0030, 0100). */
+/** The 28px line a tool row and a tool group share (decisions 0030, 0101). */
 const CHAT_TOOL_ROW_CLASS =
   "flex h-7 w-full items-center gap-2 rounded-row border-0 px-2 text-left text-label text-fg-muted";
 

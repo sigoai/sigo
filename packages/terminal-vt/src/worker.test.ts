@@ -1,9 +1,10 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ScreenLines } from "../test/screen-lines.ts";
 import { createTerminalEngine, type WorkerPort } from "./engine.ts";
 import { loadVtModule, vtWasmPath } from "./node.ts";
 import type { FromWorker, ToWorker } from "./protocol.ts";
-import { ScreenReader } from "./screen.ts";
+import { ScreenRows } from "./screen.ts";
 import {
   BACKGROUND_SCROLLBACK_BYTES,
   BACKGROUND_SCROLLBACK_LINES,
@@ -71,7 +72,7 @@ describe.runIf(available)("解析 worker 调度与积压发布节制（SIGO-323�
     worker.deliver({ t: "mount", id: "a", cols: 40, rows: 6, scrollback: 100 });
     const buffer = worker.screens.get("a");
     if (!buffer) throw new Error("未收到屏幕 SAB");
-    const screen = new ScreenReader(buffer);
+    const screen = new ScreenLines(buffer);
     const before = screen.read();
     if (!before) throw new Error("未读到初始画面");
 
@@ -83,12 +84,24 @@ describe.runIf(available)("解析 worker 调度与积压发布节制（SIGO-323�
     expect(screen.lines()[0]).toBe("x");
   });
 
+  it("counts fed output bytes in the screen header for the presentation output clock", async () => {
+    const worker = await initMemoryWorker();
+    worker.deliver({ t: "mount", id: "a", cols: 40, rows: 6, scrollback: 100 });
+    const buffer = worker.screens.get("a");
+    if (!buffer) throw new Error("No screen SAB received");
+    const rows = new ScreenRows(buffer);
+    expect(rows.bytes).toBe(0);
+    worker.deliver({ t: "write", id: "a", bytes: encoder.encode("hello") });
+    worker.deliver({ t: "write", id: "a", bytes: encoder.encode("\r\nworld!") });
+    expect(rows.bytes).toBe(13);
+  });
+
   it("积压期节制 64 KiB 切片级冗余 publish，同时 flush 与 DEC 2026 语义完整", async () => {
     const worker = await initMemoryWorker();
     worker.deliver({ t: "mount", id: "a", cols: 60, rows: 10, scrollback: 1000 });
     const buffer = worker.screens.get("a");
     if (!buffer) throw new Error("未收到屏幕 SAB");
-    const screen = new ScreenReader(buffer);
+    const screen = new ScreenLines(buffer);
     const initial = screen.read();
     if (!initial) throw new Error("未读到初始画面");
 
@@ -138,8 +151,8 @@ describe.runIf(available)("解析 worker 调度与积压发布节制（SIGO-323�
     const floodBuf = worker.screens.get("flood");
     const focusBuf = worker.screens.get("focus");
     if (!floodBuf || !focusBuf) throw new Error("未收到屏幕 SAB");
-    const floodScreen = new ScreenReader(floodBuf);
-    const focusScreen = new ScreenReader(focusBuf);
+    const floodScreen = new ScreenLines(floodBuf);
+    const focusScreen = new ScreenLines(focusBuf);
     floodScreen.read();
     focusScreen.read();
 
@@ -273,7 +286,7 @@ describe.runIf(available)("解析 worker 调度与积压发布节制（SIGO-323�
     expect(overflows).toHaveLength(1);
     const buffer = worker.screens.get("a");
     if (!buffer) throw new Error("未收到屏幕 SAB");
-    const screen = new ScreenReader(buffer);
+    const screen = new ScreenLines(buffer);
     screen.read();
     expect(screen.lines()[0]).toBe("FIRST");
   });
@@ -293,7 +306,7 @@ describe.runIf(available)("kitty image placements and pixels (SIGO-304)", () => 
     worker.deliver({ t: "cell", id: "a", width: 8, height: 16 });
     const buffer = worker.screens.get("a");
     if (!buffer) throw new Error("no screen SAB");
-    const screen = new ScreenReader(buffer);
+    const screen = new ScreenLines(buffer);
 
     const flush = () => worker.request((req) => ({ t: "flush", req }));
     worker.deliver({ t: "write", id: "a", bytes: place(11) });

@@ -236,3 +236,37 @@ export function createBotPushSource(
     },
   };
 }
+
+/**
+ * Bot push source for a Companion whose Bot runtime is built on first use (ADR-0049 decision 8): reports no Bot
+ * alerts or activity until `attach` hands it the real source, then forwards to it and wakes the push loop once.
+ */
+export function deferredBotPushSource(): {
+  readonly source: BotPushSource;
+  attach(real: BotPushSource): void;
+} {
+  /** Listener -> its subscription on the real source (undefined until attached). */
+  const listeners = new Map<() => void, (() => void) | undefined>();
+  let real: BotPushSource | undefined;
+  return {
+    source: {
+      listAlerts: () => real?.listAlerts() ?? [],
+      liveActivity: () => real?.liveActivity() ?? { running: 0, waiting: 0 },
+      subscribe(listener) {
+        listeners.set(listener, real?.subscribe(listener));
+        return () => {
+          listeners.get(listener)?.();
+          listeners.delete(listener);
+        };
+      },
+    },
+    attach(next) {
+      if (real) return;
+      real = next;
+      for (const listener of listeners.keys()) {
+        listeners.set(listener, next.subscribe(listener));
+        listener();
+      }
+    },
+  };
+}

@@ -100,7 +100,8 @@ const CHAT_TOOL_STATES = [
 function ChatToolRowGallery() {
   return CHAT_TOOL_STATES.map(([fixture, status, expanded]) => {
     const kind = fixture.startsWith("command") ? "command" : fixture;
-    const chat = toChatEntries(GALLERY_CHAT_TOOL_ENTRIES[fixture]);
+    // Live, so the turn keeps its tool row instead of folding it into `Worked for` (decision 0102).
+    const chat = toChatEntries(GALLERY_CHAT_TOOL_ENTRIES[fixture], true);
     const tool = chat[0]?.kind === "tools" ? chat[0].tools[0] : undefined;
     const code = `kind=${kind} status=${status} expanded=${String(expanded)}`;
     return (
@@ -170,7 +171,7 @@ function galleryChatToolGroup(state: "done" | "running" | "failed"): ChatTool[] 
   ];
 }
 
-// ChatToolGroup board states (decision 0100), at its 640 x 360 preview.
+// ChatToolGroup board states (decision 0101), at its 640 x 360 preview.
 const CHAT_TOOL_GROUP_STATES = [
   ["done", false],
   ["running", false],

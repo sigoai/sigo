@@ -1,0 +1,66 @@
+{
+  "base": [
+    {
+      "addedPanes": 40,
+      "mountedBefore": 88,
+      "mountedAfter": 128,
+      "beforeTotalMiB": 1150.7575759887695,
+      "afterTotalMiB": 1255.601417541504,
+      "beforeRendererMiB": 792.9876022338867,
+      "afterRendererMiB": 841.6751708984375,
+      "beforeGpuMiB": 166.93869018554688,
+      "afterGpuMiB": 230.04808807373047,
+      "beforeCompanionMiB": 110.64195251464844,
+      "afterCompanionMiB": 107.34507751464844,
+      "perPaneMiB": 2.6210960388183593,
+      "commit": "2f80b87"
+    },
+    {
+      "addedPanes": 40,
+      "mountedBefore": 88,
+      "mountedAfter": 128,
+      "beforeTotalMiB": 1130.6481323242188,
+      "afterTotalMiB": 1258.2263259887695,
+      "beforeRendererMiB": 788.6751022338867,
+      "afterRendererMiB": 845.9876480102539,
+      "beforeGpuMiB": 147.4386444091797,
+      "afterGpuMiB": 228.21991729736328,
+      "beforeCompanionMiB": 115.20445251464844,
+      "afterCompanionMiB": 109.15757751464844,
+      "perPaneMiB": 3.1894548416137694,
+      "commit": "2f80b87"
+    }
+  ],
+  "int": [
+    {
+      "addedPanes": 40,
+      "mountedBefore": 88,
+      "mountedAfter": 128,
+      "beforeTotalMiB": 751.8035125732422,
+      "afterTotalMiB": 810.9441604614258,
+      "beforeRendererMiB": 454.18988037109375,
+      "afterRendererMiB": 487.70552825927734,
+      "beforeGpuMiB": 150.9854965209961,
+      "afterGpuMiB": 169.8136215209961,
+      "beforeCompanionMiB": 75.76695251464844,
+      "afterCompanionMiB": 87.34507751464844,
+      "perPaneMiB": 1.47851619720459,
+      "commit": "f9ef013"
+    },
+    {
+      "addedPanes": 40,
+      "mountedBefore": 88,
+      "mountedAfter": 128,
+      "beforeTotalMiB": 812.7098541259766,
+      "afterTotalMiB": 839.4286270141602,
+      "beforeRendererMiB": 467.65860748291016,
+      "afterRendererMiB": 479.33050537109375,
+      "beforeGpuMiB": 155.36061096191406,
+      "afterGpuMiB": 173.43873596191406,
+      "beforeCompanionMiB": 110.40755462646484,
+      "afterCompanionMiB": 112.57942962646484,
+      "perPaneMiB": 0.6679693222045898,
+      "commit": "f9ef013"
+    }
+  ]
+}

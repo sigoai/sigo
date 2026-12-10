@@ -662,3 +662,32 @@ export async function measureEchoPaneKeyToPixel(params: {
     maxMs: summary?.max ?? null,
   };
 }
+
+/**
+ * Terminals mounted by the workbench runtime (ADR-0049 `window.sigoTerminalRuntime`, SIGO-530) and distinct background-Presized
+ * addresses (`window.sigoLocalPresizes`). `runtimeMounted` is null on builds before the runtime, where every mounted terminal still
+ * has DOM (count `canvas[data-surface-pane]` instead).
+ */
+export async function readRuntimeTopology(page: Page): Promise<{
+  readonly runtimeMounted: number | null;
+  readonly presized: number;
+}> {
+  return page.evaluate(() => {
+    const runtime: unknown = Reflect.get(window, "sigoTerminalRuntime");
+    const mounted =
+      typeof runtime === "object" && runtime !== null && "mounted" in runtime
+        ? (runtime as { mounted(): string[] }).mounted().length
+        : null;
+    const presizes: unknown = Reflect.get(window, "sigoLocalPresizes");
+    const presized = Array.isArray(presizes)
+      ? new Set(
+          presizes.map((entry: unknown) =>
+            typeof entry === "object" && entry !== null && "address" in entry
+              ? String(entry.address)
+              : "",
+          ),
+        ).size
+      : 0;
+    return { runtimeMounted: mounted, presized };
+  });
+}

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +17,7 @@ import {
   BrowserWindow,
   clipboard,
   ipcMain,
+  powerMonitor,
   protocol,
   screen,
   session,
@@ -26,6 +28,15 @@ import {
 import { z } from "zod";
 
 import { DesktopAccount } from "./account.ts";
+import {
+  agentExpiryWarning,
+  agentFailureMessage,
+  agentReadyLine,
+  readAgentLaunch,
+  signInWithToken,
+  type AgentAccount,
+  type AgentLaunch,
+} from "./agent-session.ts";
 import { readTerminalClipboard } from "./clipboard-image.ts";
 import { CompanionClient, findServingCompanion, type OwnerSession } from "./companion-client.ts";
 import { CompanionEnvironment } from "./companion-environment.ts";
@@ -46,7 +57,10 @@ import {
   TerminalRecords,
   terminalRecordsChannels,
 } from "./terminal-records.ts";
-import { SigoTray, trayStatus } from "./tray.ts";
+import { SigoTray, trayStatus, trayUpdateAction } from "./tray.ts";
+import { resolveUpdateOrigin } from "./update-manifest.ts";
+import { createElectronUpdaterAdapter } from "./updater-adapter.ts";
+import { DesktopUpdates, resolveStartupCheckDelayMs, updateChannels } from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
 import { grantsWorkbenchPermission } from "./workbench-permissions.ts";
@@ -110,7 +124,9 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-app.setName("Sigo");
+// Unpackaged runs use a separate name so Electron's macOS keychain item ("<name> Safe Storage") is not
+// created by the unsigned dev binary and later locked against the signed release app.
+app.setName(app.isPackaged ? "Sigo" : "Sigo Dev");
 
 // `pnpm dev:desktop` (SIGO-168): pages come from Vite and userData lives in the dev instance directory so single-instance lock does not collide with daily Sigo.
 const dev = readDevWorkbench(process.env, app.isPackaged);
@@ -119,6 +135,19 @@ if (dev) {
   // Electron only closes windows on SIGTERM and tray apps stay resident after closing windows; force quit when the dev runner stops Desktop.
   process.once("SIGTERM", () => app.quit());
 }
+
+// Agent mode (`pnpm dev:desktop --agent`, SIGO-538): unpackaged only. SIGO_TOKEN is read once into main-process memory and
+// removed from the environment so the Companion utility process and any other child never inherit it.
+const agentLaunch = readAgentLaunch(process.argv, process.env, app.isPackaged);
+delete process.env["SIGO_TOKEN"];
+if (agentLaunch && !agentLaunch.ok) {
+  console.error(agentFailureMessage(agentLaunch.reason));
+  app.exit(1);
+} else if (agentLaunch && !app.commandLine.hasSwitch("remote-debugging-port")) {
+  // Agents attach over CDP: let Chromium pick a free port and read it back from DevToolsActivePort.
+  app.commandLine.appendSwitch("remote-debugging-port", "0");
+}
+const agent = agentLaunch?.ok ? agentLaunch : undefined;
 
 // Deep links (sign-in callbacks) and second launches are handed to the running instance; macOS open-url may arrive before ready, so queue them.
 const deepLinks: string[] = [];
@@ -131,9 +160,12 @@ function findDeepLink(argv: readonly string[]) {
   return argv.find((arg) => arg.startsWith(DESKTOP_PROTOCOL + ":"));
 }
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
+/** Take the single-instance lock, queue deep links, and start once Electron is ready. */
+function launch() {
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
   app.on("open-url", (event, url) => {
     event.preventDefault();
     receiveDeepLink(url);
@@ -149,6 +181,9 @@ if (!app.requestSingleInstanceLock()) {
     });
 }
 
+// A failed agent launch is already exiting above: it never takes the single-instance lock or starts.
+if (agentLaunch?.ok !== false) launch();
+
 function testRestartDelay(envName: string): number | undefined {
   if (app.isPackaged) return undefined;
   const raw = process.env[envName];
@@ -157,7 +192,37 @@ function testRestartDelay(envName: string): number | undefined {
   return Number.isInteger(parsed) && parsed > 0 && parsed <= 30_000 ? parsed : undefined;
 }
 
+/** Verify SIGO_TOKEN with the Service before anything else starts; exits non-zero when it is rejected or unreachable. */
+async function agentSignIn(launch: Extract<AgentLaunch, { ok: true }>) {
+  const signedIn = await signInWithToken(launch.service, launch.token);
+  if (!signedIn.ok) {
+    console.error(agentFailureMessage(signedIn.reason, launch.service));
+    app.exit(1);
+    return undefined;
+  }
+  const warning = agentExpiryWarning(signedIn.expiresAt, Date.now());
+  if (warning) console.warn(warning);
+  return signedIn.account;
+}
+
+/** CDP endpoint of this run: the explicit `--remote-debugging-port`, or the port Chromium picked (written to DevToolsActivePort). */
+async function agentCdpEndpoint(): Promise<string> {
+  const explicit = Number(app.commandLine.getSwitchValue("remote-debugging-port"));
+  if (Number.isInteger(explicit) && explicit > 0) return `http://127.0.0.1:${explicit}`;
+  const file = join(app.getPath("userData"), "DevToolsActivePort");
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const port = Number(
+      (await readFile(file, "utf8").catch(() => "")).split("\n", 1)[0]?.trim() || Number.NaN,
+    );
+    if (Number.isInteger(port) && port > 0) return `http://127.0.0.1:${port}`;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("DevToolsActivePort was not written.");
+}
+
 async function start() {
+  const agentAccount = agent && (await agentSignIn(agent));
+  if (agent && !agentAccount) return;
   const stateDirectory = process.env.SIGO_STATE_DIR || join(homedir(), ".sigo");
   const companionRestartDelayMs = testRestartDelay("SIGO_TEST_COMPANION_RESTART_MS");
 
@@ -236,10 +301,14 @@ async function start() {
   }
   // Do not host a second Companion in dev mode: it would race for the state directory with the dev runner's Companion (e.g. during dev Companion restarts).
   if (!dev) void companion.launch();
-  // Unified quit paths (tray, app menu, Dock, Cmd+Q): confirm while online, then stop Companion before allowing exit.
+  // Declared early so QuitGuard can apply a verified downloaded update silently on normal exit.
+  let updates: DesktopUpdates | undefined;
+  // Unified quit paths (tray, app menu, Dock, Cmd+Q): confirm while online, stop Companion, and
+  // silently apply a downloaded update on normal (non-shutdown) exit.
   const quitGuard = new QuitGuard({
     needsConfirmation: () => tray?.status.kind === "online",
     beforeExit: () => companion.stop(),
+    beforeNormalQuit: () => updates?.applyDownloadedUpdateOnQuit() ?? false,
   });
 
   // Static assets are served directly from the web build output directory by the protocol handler (ADR-0011).
@@ -252,7 +321,8 @@ async function start() {
     onChange: () => window?.view.webContents.send(loginItemChannels.changed),
   });
   const account = new DesktopAccount({
-    service: officialService(),
+    service: agent ? agent.service : officialService(),
+    ...(agent && agentAccount && { agent: { token: agent.token, account: agentAccount } }),
     environment: {
       id: async () => (await environment.local()).id,
       linkStatus: (signal) => environment.linkStatus(signal),
@@ -262,7 +332,8 @@ async function start() {
       assets = undefined;
     },
     onChange: (endedOrigin) => {
-      loginItem.followAccount(account.signedIn);
+      // Agent mode never registers a login item: an unpackaged run would register the generic Electron app.
+      if (!agent) loginItem.followAccount(account.signedIn);
       if (!switchingService || endedOrigin)
         window?.view.webContents.send(accountChannels.changed, endedOrigin);
       void refreshTray();
@@ -270,7 +341,7 @@ async function start() {
   });
   // Other Environments under the Account are opened by the renderer via Web's Relay client (SIGO-167): the main process holds no device keys, so delete any pre-upgrade file.
   forgetLegacyDeviceKeys(app.getPath("userData"));
-  loginItem.followAccount(account.signedIn);
+  if (!agent) loginItem.followAccount(account.signedIn);
   deliverDeepLink = (url) => void account.handleDeepLink(url);
   for (const url of deepLinks.splice(0)) deliverDeepLink(url);
   // The SPA shell includes the local environment marker (same format as Companion's hosted local page): the local Environment id is provided via the page, not a Host API.
@@ -625,7 +696,76 @@ async function start() {
     return loginItem.set(openAtLogin);
   });
 
-  const shortcutMenu = createDesktopShortcutMenu();
+  let syncUpdateMenu: (() => void) | undefined;
+  const resolvedUpdateOrigin = resolveUpdateOrigin(process.env.SIGO_UPDATES_URL);
+  const desktopUpdates = new DesktopUpdates({
+    userData: app.getPath("userData"),
+    appVersion: app.getVersion(),
+    isPackaged: app.isPackaged,
+    adapter: createElectronUpdaterAdapter({
+      allowUnpackaged: !app.isPackaged && resolvedUpdateOrigin?.isOverride === true,
+    }),
+    quitForUpdate: (install) => quitGuard.quitForUpdate(install),
+    openExternal: (url) => shell.openExternal(url),
+    onChange: (snapshot) => {
+      syncUpdateMenu?.();
+      window?.view.webContents.send(updateChannels.changed, snapshot);
+    },
+  });
+  updates = desktopUpdates;
+  function syncTrayUpdate() {
+    tray?.setUpdateAction(
+      trayUpdateAction(desktopUpdates.state(), {
+        download: () => void desktopUpdates.download(),
+        install: () => void desktopUpdates.install(),
+        openDownloadPage: () => void desktopUpdates.openDownloadPage(),
+      }),
+    );
+  }
+  const shortcutMenu = createDesktopShortcutMenu({ updateItem: desktopUpdates.menuItem() });
+  syncUpdateMenu = () => {
+    shortcutMenu.setUpdateItem(desktopUpdates.menuItem());
+    syncTrayUpdate();
+  };
+  const stopUpdateScheduler = desktopUpdates.startScheduler({
+    startupDelayMs: resolveStartupCheckDelayMs(app.isPackaged, process.env),
+  });
+  const onPowerResume = () => {
+    desktopUpdates.handleSystemResume();
+  };
+  powerMonitor.on("resume", onPowerResume);
+  ipcMain.handle(updateChannels.state, (event) => {
+    assertWorkbench(event);
+    return desktopUpdates.state();
+  });
+  ipcMain.handle(updateChannels.check, (event) => {
+    assertWorkbench(event);
+    return desktopUpdates.check({ manual: true });
+  });
+  ipcMain.handle(updateChannels.download, (event) => {
+    assertWorkbench(event);
+    return desktopUpdates.download();
+  });
+  ipcMain.handle(updateChannels.install, (event) => {
+    assertWorkbench(event);
+    return desktopUpdates.install();
+  });
+  ipcMain.handle(updateChannels.setAutoDownload, (event, enabled: unknown) => {
+    assertWorkbench(event);
+    return desktopUpdates.setAutoDownload(enabled);
+  });
+  ipcMain.handle(updateChannels.dismissVersion, (event, version: unknown) => {
+    assertWorkbench(event);
+    return desktopUpdates.dismissVersion(version);
+  });
+  ipcMain.handle(updateChannels.openReleaseNotes, (event) => {
+    assertWorkbench(event);
+    return desktopUpdates.openReleaseNotes();
+  });
+  ipcMain.handle(updateChannels.openDownloadPage, (event) => {
+    assertWorkbench(event);
+    return desktopUpdates.openDownloadPage();
+  });
   ipcMain.handle(shortcutChannels.snapshot, (event, raw: unknown) => {
     assertWorkbench(event);
     shortcutMenu.sync(raw);
@@ -716,8 +856,27 @@ async function start() {
       quit: () => app.quit(),
     },
   );
+  syncTrayUpdate();
   void refreshTray();
-  app.once("will-quit", stopPresence);
+  app.once("will-quit", () => {
+    stopPresence();
+    stopUpdateScheduler();
+    powerMonitor.off("resume", onPowerResume);
+    quitGuard.dispose();
+  });
   // Do not open a window on login launch: only Companion runs in the background; open the workbench later from the Dock or tray.
   if (!launchedAtLogin(process.argv)) openWindow();
+  if (agent && agentAccount) await announceAgent(account, agent.service, agentAccount);
+}
+
+/** Link this Computer, then print the single READY line (never the token); exits non-zero when linking fails. */
+async function announceAgent(account: DesktopAccount, service: URL, signedIn: AgentAccount) {
+  const linked = await account.linkAgent();
+  if (linked.outcome !== "linked") {
+    console.error(`ERROR Could not link this computer to the Account (${linked.outcome}).`);
+    app.exit(1);
+    return;
+  }
+  const cdp = await agentCdpEndpoint();
+  console.log(agentReadyLine({ service, account: signedIn, cdp }));
 }

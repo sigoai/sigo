@@ -106,6 +106,20 @@ const coreDirectoryReplySchema = z.object({
   machines: z.array(z.unknown()).optional(),
 });
 
+/** `size` event payload: the PTY grid core now runs the terminal at. */
+const terminalSizeSchema = z.object({
+  cols: z.number().int().min(1).max(0xffff),
+  rows: z.number().int().min(1).max(0xffff),
+});
+
+/** A terminal's PTY grid changed (core `size` event), addressed like the projection (machine prefix resolved). */
+export interface TerminalSizeChange {
+  coreId: string;
+  address: string;
+  cols: number;
+  rows: number;
+}
+
 const docEventDataSchema = z.object({
   name: z.string().min(1),
   version: z.number().int().nonnegative().optional(),
@@ -393,6 +407,7 @@ export class EnvironmentProjection {
   readonly #deltaListeners = new Set<(delta: EnvironmentTerminalDelta) => void>();
   readonly #docListeners = new Set<(event: DocInvalidatedEvent) => void>();
   readonly #hostSyncListeners = new Set<(event: HostSyncTriggerEvent) => void>();
+  readonly #sizeListeners = new Set<(event: TerminalSizeChange) => void>();
   readonly #unwatchSessionOpened: () => void;
   readonly #unwatchStatusChanged: () => void;
 
@@ -447,6 +462,17 @@ export class EnvironmentProjection {
     this.#docListeners.add(listener);
     return () => {
       this.#docListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Subscribe to core `size` events: a terminal's PTY grid changed, whoever caused it (ADR-0049 decision 8: an active
+   * channel carries no RESIZE frames, so the single-stream multiplexer learns other viewers' sizes here).
+   */
+  onTerminalSize(listener: (event: TerminalSizeChange) => void): () => void {
+    this.#sizeListeners.add(listener);
+    return () => {
+      this.#sizeListeners.delete(listener);
     };
   }
 
@@ -1289,6 +1315,15 @@ export class EnvironmentProjection {
       if (!core.machines.some((machine) => machine.name === machineName)) {
         this.#emitHostSync({ path: core.path, coreId: core.coreId, reason: "event" });
       }
+    }
+
+    if (notification.type === "size") {
+      const grid = terminalSizeSchema.safeParse(notification.data);
+      const resolved = this.#resolveTarget(core, address);
+      if (!grid.success || !resolved) return;
+      for (const listener of this.#sizeListeners)
+        listener({ coreId: resolved.coreId, address: resolved.localAddress, ...grid.data });
+      return;
     }
 
     if (notification.type === "created") {

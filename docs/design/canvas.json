@@ -707,6 +707,14 @@
       "title": "Desktop · Models",
       "expand": "fill"
     },
+    "DeskAccessTokens.dc.html": {
+      "x": 52280,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Personal access tokens",
+      "expand": "fill"
+    },
     "ModelNeededCard.dc.html": {
       "x": 11680,
       "y": -3600,
@@ -931,7 +939,8 @@
     "DeskDowngrade.dc.html",
     "PlanBanner.dc.html",
     "DeskSpaceTransfer.dc.html",
-    "IOSPaywall.dc.html"
+    "IOSPaywall.dc.html",
+    "DeskAccessTokens.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

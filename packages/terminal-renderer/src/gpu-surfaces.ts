@@ -3,13 +3,40 @@
 // without waiting for rAF, so panes reflow in the same frame as DOM titlebars.
 import type { WebSurface } from "#wasm";
 
-import type { RendererBackend, SurfaceImagePlacement, SurfacePlacement } from "./contract.ts";
+import type { RendererBackend, SurfaceChromeFrame, SurfacePlacement } from "./contract.ts";
 import { createSurface, resolvedSharedDevice } from "./device.ts";
 import { drawNow, markSurfaceDirty } from "./frames.ts";
-import { messageOf, surfaces } from "./state.ts";
-import type { Surface } from "./state.ts";
+import { trimSlots } from "./pool.ts";
+import { messageOf, panes, surfaces } from "./state.ts";
+import type { Pane, Surface } from "./state.ts";
 
 const ready = new Map<number, Promise<WebSurface | undefined>>();
+
+let placementListener: (pane: Pane) => void = () => {};
+
+/** Called for every pane whose placed state changes (core.ts starts or stops its watcher and cursor blink). */
+export function setPlacementListener(listener: (pane: Pane) => void): void {
+  placementListener = listener;
+}
+
+/** Replace the surface's placements and update each affected pane's placed state. */
+function place(surface: Surface, placements: readonly SurfacePlacement[]) {
+  const previous = surface.placements;
+  surface.placements = placements;
+  const next = new Set(placements.map((placement) => placement.pane));
+  for (const { pane: id } of previous) {
+    const pane = panes.get(id);
+    if (!pane || !pane.placed || next.has(id)) continue;
+    pane.placed = false;
+    placementListener(pane);
+  }
+  for (const id of next) {
+    const pane = panes.get(id);
+    if (!pane || pane.placed || pane.surface !== surface.id) continue;
+    pane.placed = true;
+    placementListener(pane);
+  }
+}
 
 /** Resolves when this surface is created (or undefined if creation fails, in which case panes treat the renderer as unavailable). */
 export function surfaceReady(id: number): Promise<WebSurface | undefined> {
@@ -31,9 +58,6 @@ function settle(surface: Surface, target: WebSurface): WebSurface | undefined {
   }
   surface.pendingCanvas = undefined;
   surface.pendingSize = undefined;
-  for (const [image, { canvas, width, height }] of surface.pendingImages)
-    copyImage(surface, target, image, canvas, width, height);
-  surface.pendingImages.clear();
   if (!surface.parked) markSurfaceDirty(surface);
   return target;
 }
@@ -47,8 +71,10 @@ export function openSurface(id: number, canvas: HTMLCanvasElement, backend: Rend
     pendingCanvas: undefined,
     pendingSize: undefined,
     placements: [],
-    images: [],
-    pendingImages: new Map(),
+    chrome: [],
+    icons: new Map(),
+    definedIcons: new Set(),
+    clearChrome: false,
     seq: 0,
     presentedSeq: 0,
     dirty: false,
@@ -126,54 +152,14 @@ export function resizeSurface(
   markSurfaceDirty(surface);
 }
 
-function copyImage(
-  surface: Surface,
-  target: WebSurface,
-  image: number,
-  canvas: HTMLCanvasElement,
-  width: number,
-  height: number,
-) {
-  try {
-    target.setImage(image, canvas, width, height);
-  } catch (error) {
-    console.error(`单画布标题栏图像上传失败：${messageOf(error)}`);
-    surface.failed = true;
-  }
-}
-
-/** Chrome image content (SIGO-303): copy now, or keep the latest source until the surface is ready. Drawn by the next layout. */
-export function setSurfaceImage(
-  id: number,
-  image: number,
-  canvas: HTMLCanvasElement,
-  width: number,
-  height: number,
-): void {
-  const surface = surfaces.get(id);
-  if (!surface) return;
-  if (!surface.target) {
-    surface.pendingImages.set(image, { canvas, width, height });
-    return;
-  }
-  copyImage(surface, surface.target, image, canvas, width, height);
-}
-
-export function dropSurfaceImage(id: number, image: number): void {
-  const surface = surfaces.get(id);
-  if (!surface) return;
-  surface.pendingImages.delete(image);
-  surface.target?.dropImage(image);
-}
-
 /** Park a hidden surface onto a 1x1 target without scheduling a draw pass, preserving WebSurface and all pane renderers (SIGO-462). */
 export function parkSurface(id: number, parkCanvas?: HTMLCanvasElement): void {
   const surface = surfaces.get(id);
   if (!surface) return;
   surface.parked = true;
-  surface.placements = [];
-  surface.images = [];
-  surface.pendingImages.clear();
+  place(surface, []);
+  trimSlots();
+  surface.chrome = [];
   surface.dirty = false;
   surface.presentedSeq = surface.seq;
   if (surface.backend === "webgpu" && parkCanvas) {
@@ -207,18 +193,23 @@ export function parkSurface(id: number, parkCanvas?: HTMLCanvasElement): void {
   }
 }
 
-/** Panes, title bars, and positions for this frame: replace wholesale and draw immediately. */
+/** Panes, native title bar chrome, and positions for this frame: replace wholesale and draw immediately. */
 export function layoutSurface(
   id: number,
   seq: number,
   placements: readonly SurfacePlacement[],
-  images: readonly SurfaceImagePlacement[],
+  chrome: SurfaceChromeFrame,
 ): void {
   const surface = surfaces.get(id);
   if (!surface) return;
   surface.parked = false;
-  surface.placements = placements;
-  surface.images = images;
+  place(surface, placements);
+  surface.chrome = chrome.draws;
+  for (const { id: icon, icon: definition } of chrome.icons) {
+    surface.icons.set(icon, definition);
+    surface.definedIcons.delete(icon);
+  }
+  if (chrome.clear) surface.clearChrome = true;
   surface.seq = Math.max(surface.seq, seq);
   surface.dirty = true;
   drawNow();
@@ -227,6 +218,7 @@ export function layoutSurface(
 export function closeSurface(id: number): void {
   const surface = surfaces.get(id);
   if (!surface) return;
+  place(surface, []);
   surfaces.delete(id);
   ready.delete(id);
   surface.target?.free();

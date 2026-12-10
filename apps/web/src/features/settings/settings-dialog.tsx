@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useId, useRef } from "react";
 
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "../../ui/index.ts";
+import { AccessTokensSection } from "../access-tokens/access-tokens-section.tsx";
+import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
 import { PlaceholderUserIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
@@ -37,6 +39,7 @@ const LABELS: Record<SettingsSection, string> = {
   keyboard: "Shortcuts",
   account: "Account and devices",
   plan: "Plan and usage",
+  tokens: "Personal access tokens",
 };
 
 function CloseIcon() {
@@ -170,6 +173,7 @@ function SectionBody({ section }: { section: SettingsSection }) {
   if (section === "appearance") return <DesktopAppearance />;
   if (section === "keyboard") return <KeyboardSettings />;
   if (section === "plan") return <PlanAndUsagePanel />;
+  if (section === "tokens") return <AccessTokensSection />;
   if (host) return <DesktopAccountSectionBody />;
   if (service) return <WebSettingsAccount service={service} />;
   return (
@@ -195,13 +199,24 @@ export function SettingsDialog() {
   const settings = useSettingsLink();
   const keyboard = useSettingsLink("keyboard");
   const local = localEnvironmentId !== undefined;
-  const section = requested && resolveSection(requested, { host, local });
+  const tokens = useAccessTokensAvailable();
+  const section = requested && resolveSection(requested, { host, local, tokens });
   useShortcut("settings", () => void navigate(settings));
   useShortcut("keyboard-settings", () => void navigate(keyboard));
-  return section && <OpenSettingsDialog section={section} local={local} />;
+  return (
+    section && (
+      <OpenSettingsDialog section={section} sections={settingsSections({ local, tokens })} />
+    )
+  );
 }
 
-function OpenSettingsDialog({ section, local }: { section: SettingsSection; local: boolean }) {
+function OpenSettingsDialog({
+  section,
+  sections,
+}: {
+  section: SettingsSection;
+  sections: readonly SettingsSection[];
+}) {
   const navigate = useNavigate();
   const { openPalette, paletteUnavailable, captureFocus, restoreFocus } = useWorkbenchOverlays();
   // This instance spans one open session; switching sections keeps it mounted, while closing and reopening starts a new generation.
@@ -244,7 +259,7 @@ function OpenSettingsDialog({ section, local }: { section: SettingsSection; loca
       >
         <aside className="flex flex-none flex-col gap-3 bg-surface-card-dim max-sm:pt-4 sm:w-52 sm:py-4">
           <DialogTitle className="px-4.5 text-body-lg font-semibold">Settings</DialogTitle>
-          <DeskSettingsNav section={section} sections={settingsSections(local)} />
+          <DeskSettingsNav section={section} sections={sections} />
           <Button
             type="button"
             variant="ghost"

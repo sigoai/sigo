@@ -11,6 +11,12 @@ const REFERENCE = { environmentId: "env-1", coreId: "core-1", address: "t1" };
 const GRID = { cols: 80, rows: 24 };
 const ME = { kind: "computer" } as const;
 
+/** An active channel's screen output: one snapshot, then nothing until the channel is released. */
+async function* snapshotThenWait(signal: AbortSignal) {
+  yield { kind: "data" as const, data: new Uint8Array([0x18]) };
+  await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+}
+
 function failingCore(error: unknown): CoreSessions {
   const fail = () => Promise.reject(error);
   return { find: fail } as unknown as CoreSessions;
@@ -162,7 +168,7 @@ describe("TerminalControl takeover from another holder", () => {
       ) {
         log.push(`attach ${grid.cols}x${grid.rows}`);
         signal.addEventListener("abort", () => log.push(`detach ${grid.cols}x${grid.rows}`));
-        return { send: () => true, closed: new Promise<undefined>(() => undefined) };
+        return { send: () => true, events: snapshotThenWait(signal) };
       },
     };
     const sessions = { find: async () => core } as unknown as CoreSessions;

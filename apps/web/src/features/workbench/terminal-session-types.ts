@@ -1,12 +1,20 @@
 // Shared types and pure calculations for terminal observation Panes: connection status, Pane connection object, takeover checks, and grid sizing.
 // Lifecycle lives in terminal-session.ts; data channel, input, and Take control live in local-vt/local-vt-link.ts (ADR-0028).
 import type { TerminalView } from "@sigo/terminal-view";
-import type { ControlHolder, TerminalGrid } from "@sigo/terminals/contract";
-import type { ReactNode } from "react";
+import type {
+  ControlHolder,
+  InboxEntry,
+  TerminalGrid,
+  TerminalReference,
+} from "@sigo/terminals/contract";
+import type { ReactNode, RefObject } from "react";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { terminalLook } from "../settings/terminal-appearance.ts";
+import type { TargetLoss } from "./machine-target-status.ts";
 import type { PaneConnection } from "./pane-chrome.tsx";
+import type { WorkbenchTerminalSession } from "./terminal-runtime/workbench-terminal-session.ts";
+import type { PanePosition } from "./workspace-position.ts";
 
 /** Peek stays passive until intentional input and retains the live frame on terminal exit. */
 export interface PeekSessionPolicy {
@@ -87,6 +95,8 @@ export interface ViewerConnection {
     visibilityChanged(visible: boolean): void;
     /** Font size or family changed: cell size changed while Pane size did not; reflow cols/rows to the new cell size (and resize PTY if holding control). */
     cellChanged(): void;
+    /** Shell viewport mounted or unmounted (runtime-owned session, ADR-0049): rebind the scroll viewport, stage measurement, and resize observation. */
+    viewportChanged(): void;
     /** Can Redraw when holding control and visible. */
     canRedraw(): boolean;
     /** Trigger a full-screen program Redraw (temporarily decrement PTY rows by one then restore); returns false if not sent. */
@@ -103,9 +113,62 @@ export interface TerminalChrome {
   control: ReactNode;
   /** "<Device> just typed" notice placed in the pane subtitle slot (DeskShell board). */
   otherInput?: ReactNode;
+  /** Plain-text forms of the title bar items above for the canvas title bar (SIGO-529): other-input label, trailing caption, core grid. */
+  otherInputText?: string | undefined;
+  caption?: string | undefined;
+  gridSize?: TerminalGrid | undefined;
   /** Takeover notice when another client took control, placed below the header bar. */
   banner: ReactNode;
   footer: ReactNode;
+}
+
+/** Props of the terminal observation Pane (`TerminalObserver`, terminal-observer.tsx). */
+export interface TerminalObserverProps {
+  reference: TerminalReference;
+  title: string;
+  inboxEntry?: InboxEntry | undefined;
+  peek?: {
+    readonly focusRoot: RefObject<HTMLElement | null>;
+    readonly onOwnership: (owned: boolean) => void;
+    readonly onEnd: (retained: boolean) => void;
+    readonly retained?: boolean | undefined;
+    readonly ready: boolean;
+    readonly onReady: () => void;
+    readonly onGrid: (grid: TerminalGrid | undefined) => void;
+  };
+  onConnectionEnd: () => void;
+  /** Layout Pane: scroll position is persisted locally under this key; omitted in Terminal Peek. */
+  viewportKey?: string;
+  /** Per-Pane font size (from the Pane menu); falls back to appearance preferences when unset. */
+  paneFontSize?: number | undefined;
+  /** Layout Panes place size and control hints in their own header bar; Terminal Peek owns its own header. */
+  frame?: (chrome: TerminalChrome, view: ReactNode) => ReactNode;
+  /**
+   * Whether the outer Pane card is focused (decision 0023): terminal background follows card surface so the whole card brightens on focus change.
+   * Terminal Peek has no Pane card.
+   */
+  cardFocused?: boolean;
+  /**
+   * Process exited (terminal ended in directory): stop connecting, keep the last frame visible when it exited, and omit control/disconnect notices;
+   * the Pane provides the exit bar.
+   */
+  exited?: boolean;
+  /** Focus requests route to the terminal by its Pane position in the shared layout. */
+  pane?: PanePosition;
+  /** Presence projection (SIGO-115): who else besides this client currently has this terminal open; reports empty on disconnect or unmount. */
+  onViewers?: (viewers: readonly ControlHolder[]) => void;
+  visible?: boolean;
+  /** Whether this Pane's Tab/page is currently presented (false for hidden Tabs or hidden layers so relative-time timers stay disarmed). */
+  presented?: boolean | undefined;
+  /** Single Machine target failure: suspend only this Pane and preserve its last frame without affecting local or other targets. */
+  targetLoss?: TargetLoss | undefined;
+  /** Reconnect attach triggered by single Machine target recovery: follows first-frame/control gating and takeover arbitration. */
+  recovered?: boolean | undefined;
+  /**
+   * Layout panes of the workbench (ADR-0049): the terminal session is owned by the WorkbenchTerminalRuntime and this card only adopts it
+   * while shown (`session` is undefined until the runtime opens it). Omitted for Peek and standalone terminals, which own their session.
+   */
+  runtime?: { readonly session: WorkbenchTerminalSession | undefined } | undefined;
 }
 
 /** Environment supports neither WebGPU nor WebGL2: terminal cannot be rendered. */

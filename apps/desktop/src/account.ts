@@ -22,6 +22,7 @@ import { readServiceAddress, type AccountEnvironments, type DeviceKey } from "@s
 import { app, safeStorage, shell } from "electron";
 import { z } from "zod";
 
+import { isAccountProxyPath } from "./account-proxy.ts";
 import {
   clearServiceOverride,
   readServiceOverride,
@@ -113,6 +114,12 @@ export interface DesktopAccountOptions {
   onChange(endedOrigin?: string): void;
   /** Invoked when the active Account Service origin changes (so main process can reset CSP assets and reload). */
   onServiceChange?: () => void;
+  /**
+   * Agent mode (SIGO-538, unpackaged only): an Account session verified from a personal access token. It lives in memory
+   * for this run only: never written to the encrypted session file, the Service override is ignored, and sign-out
+   * forgets it locally without calling the Service (a token cannot sign out; it is revoked in Settings).
+   */
+  agent?: { token: string; account: StoredSession["account"] };
 }
 
 export class DesktopAccount {
@@ -131,6 +138,7 @@ export class DesktopAccount {
   #failed: DesktopSignInFailure | undefined;
   #providers: AccountProvider[] | undefined;
   #protocolRegistered = false;
+  readonly #agent: boolean;
   /** Relay origin per Service from `/.well-known/sigo` (ADR-0040), kept for this run; failed reads are retried on the next call. */
   readonly #relayOrigins = new RelayOrigins((service) => anonymousApi(service).readRelay());
 
@@ -140,8 +148,24 @@ export class DesktopAccount {
     const userData = app.getPath("userData");
     this.#sessionFile = join(userData, "account-session.bin");
     this.#serviceFile = join(userData, SERVICE_ORIGIN_FILENAME);
+    this.#agent = options.agent !== undefined;
+    if (options.agent && options.service) {
+      this.#service = options.service;
+      this.#session = { service: options.service.origin, ...options.agent };
+      return;
+    }
     this.#service = readServiceOverride(this.#serviceFile) ?? this.#officialService;
     this.#session = this.#readSession();
+  }
+
+  /** Agent mode: link this Computer with the in-memory session and report the outcome (same path as browser sign-in). */
+  async linkAgent(): Promise<LinkResult> {
+    const service = this.#service;
+    const session = this.#session;
+    if (!this.#agent || !service || !session) return { outcome: "failed" };
+    await this.#linkEnvironment(service, session);
+    this.#options.onChange();
+    return this.#link ?? { outcome: "failed" };
   }
 
   /** Whether this machine holds an Account session (the launch-at-login default follows this). */
@@ -175,6 +199,7 @@ export class DesktopAccount {
         official,
         link: link.outcome,
         ...(link.quota !== undefined && { quota: link.quota }),
+        ...(this.#agent && { credential: "personal_access_token" as const }),
       };
     }
     this.#providers ??= await this.#readProviders(service);
@@ -195,7 +220,7 @@ export class DesktopAccount {
    * Refused while signed in or while browser sign-in is in progress (sign out first).
    */
   async setService(input: unknown): Promise<DesktopServiceResult> {
-    if (this.#session || this.#pending) return { ok: false, reason: "signed_in" };
+    if (this.#agent || this.#session || this.#pending) return { ok: false, reason: "signed_in" };
     if (input === null) {
       if (!this.#officialService) return { ok: false, reason: "no_official" };
       const changed = this.#service?.origin !== this.#officialService.origin;
@@ -351,7 +376,7 @@ export class DesktopAccount {
   }
 
   /**
-   * Proxy an account-authenticated request to Relay Cloud/Snapshot/Webhook endpoints from the renderer
+   * Proxy an account-authenticated request (Cloud/Snapshot/Webhook/Space routes and Personal access token management, see account-proxy.ts) from the renderer
    * without ever exposing the Account bearer token outside the main process (ADR-0014).
    */
   async cloudRequest(input: {
@@ -362,14 +387,7 @@ export class DesktopAccount {
     const service = this.#service;
     const session = this.#session;
     if (!service || !session) return undefined;
-    if (
-      !input.path.startsWith("/v1/cloud/") &&
-      !input.path.startsWith("/v1/environments/") &&
-      !input.path.startsWith("/v1/webhooks/routes/") &&
-      // Space API (ADR-0044): the collection itself and every `/v1/spaces/...` route.
-      input.path !== "/v1/spaces" &&
-      !input.path.startsWith("/v1/spaces/")
-    ) {
+    if (!isAccountProxyPath(input.path)) {
       throw new Error("Unsupported cloud API path.");
     }
     const url = new URL(input.path, service);
@@ -452,6 +470,10 @@ export class DesktopAccount {
     const session = this.#session;
     const api = this.#api();
     if (!api) return;
+    if (this.#agent) {
+      this.#forgetSession();
+      return;
+    }
     try {
       await api.signOut();
     } catch (error: unknown) {
@@ -487,7 +509,7 @@ export class DesktopAccount {
     const endedOrigin = this.#session && this.#service?.origin;
     this.#session = undefined;
     this.#link = undefined;
-    rmSync(this.#sessionFile, { force: true });
+    if (!this.#agent) rmSync(this.#sessionFile, { force: true });
     this.#options.onChange(endedOrigin);
   }
 
@@ -603,7 +625,7 @@ export class DesktopAccount {
   }
 
   #writeSession(session: StoredSession) {
-    if (!safeStorage.isEncryptionAvailable()) return;
+    if (this.#agent || !safeStorage.isEncryptionAvailable()) return;
     try {
       writeFileSync(this.#sessionFile, safeStorage.encryptString(JSON.stringify(session)), {
         mode: 0o600,

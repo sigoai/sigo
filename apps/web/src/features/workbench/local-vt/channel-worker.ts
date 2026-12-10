@@ -62,6 +62,8 @@ const routes = new Map<string, Route>();
 const early: { route: string; record: DownstreamRecord }[] = [];
 const mounts = new Map<number, ChannelMount>();
 /** How much history each mount keeps in the engine (recent for visible and recently visited, background for others). */
+/** Mounts whose deferred capture was released before their engine mounted (SIGO-524 follow-up M1). */
+const captureReleased = new Set<number>();
 const tiers = new HistoryTiers();
 /** Which transport each mount uses. */
 const mountRoutes = new Map<number, string>();
@@ -216,6 +218,7 @@ function forget(id: number) {
   ptySizes.delete(id);
   cells.delete(id);
   forgetWinch(id);
+  captureReleased.delete(id);
   tiers.unmount(id);
   const redraw = redraws.get(id);
   redraws.delete(id);
@@ -414,6 +417,13 @@ function handle(message: ToChannel) {
               ...grid,
               history: tiers.tier(mountId) ?? "recent",
               trackOutputCwd: message.trackOutputCwd,
+              ...(message.sizeHint && { sizeHint: message.sizeHint }),
+              // Hidden and not presized yet: skip captures at the core's unheld grid (SIGO-524 follow-up M1).
+              deferCapture:
+                message.deferCapture === true &&
+                !mount.visible &&
+                !mount.sized &&
+                !captureReleased.has(mountId),
             });
             const cell = cells.get(mountId);
             if (cell) engine?.setCellSize(id, cell.width, cell.height);
@@ -438,6 +448,7 @@ function handle(message: ToChannel) {
       const mount = mounts.get(message.mountId);
       if (!mount) return;
       mount.setVisible(message.visible);
+      if (message.visible && mount.engineMounted) engine?.capture(String(message.mountId));
       if (!message.visible && focusedMountId === message.mountId) {
         focusedMountId = undefined;
         engine?.setPriority(undefined);
@@ -454,11 +465,22 @@ function handle(message: ToChannel) {
       if (!mount) return;
       if (mount.visible) prioritize(message.mountId);
       mount.take(message.takeId, { cols: message.cols, rows: message.rows });
+      if (mount.engineMounted) engine?.capture(String(message.mountId));
       return;
     }
-    case "resize":
-      mounts.get(message.mountId)?.resize({ cols: message.cols, rows: message.rows });
+    case "capture": {
+      const mount = mounts.get(message.mountId);
+      if (!mount) return;
+      if (mount.engineMounted) engine?.capture(String(message.mountId));
+      else captureReleased.add(message.mountId);
       return;
+    }
+    case "resize": {
+      const mount = mounts.get(message.mountId);
+      if (mount?.resize({ cols: message.cols, rows: message.rows }) && mount.engineMounted)
+        engine?.capture(String(message.mountId));
+      return;
+    }
     case "cell": {
       const mount = mounts.get(message.mountId);
       if (!mount) return;

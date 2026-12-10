@@ -248,9 +248,25 @@ jobs:
           SIGO_TEST_DESKTOP_EXECUTABLE="$RUNNER_TEMP/squashfs-root/AppRun" \
             xvfb-run -a pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop tooling/tests/desktop-package.spec.ts
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Upload verified macOS package set
+        if: matrix.platform == 'mac'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: desktop-${{ matrix.platform == 'mac' && matrix.arch == 'x64' && 'native' || github.event_name == 'push' && 'installer' || 'preview' }}-${{ matrix.platform }}-${{ matrix.arch }}
+          name: desktop-${{ matrix.arch == 'x64' && 'native' || github.event_name == 'push' && 'installer' || 'preview' }}-mac-${{ matrix.arch }}
+          path: |
+            .scratch/desktop-package/${{ env.INSTALLER }}
+            .scratch/desktop-package/Sigo-${{ env.VERSION }}-mac-${{ env.ARCH }}.zip
+            .scratch/desktop-package/Sigo-${{ env.VERSION }}-mac-${{ env.ARCH }}.zip.blockmap
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+
+      - name: Upload verified installer
+        if: matrix.platform != 'mac'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-${{ github.event_name == 'push' && 'installer' || 'preview' }}-${{ matrix.platform }}-${{ matrix.arch }}
           path: .scratch/desktop-package/${{ env.INSTALLER }}
           include-hidden-files: true
           if-no-files-found: error
@@ -272,6 +288,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     env:
+      VERSION: ${{ needs.release-tag.outputs.version || '0.0.1' }}
       INSTALLER: Sigo-${{ needs.release-tag.outputs.version || '0.0.1' }}-mac-x64.dmg
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -297,10 +314,14 @@ jobs:
         run: |
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
           bash apps/desktop/scripts/verify-dmg.sh "installer/$INSTALLER" x86_64
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Upload verified Intel macOS package set
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-${{ github.event_name == 'push' && 'installer' || 'preview' }}-mac-x64
-          path: installer/${{ env.INSTALLER }}
+          path: |
+            installer/${{ env.INSTALLER }}
+            installer/Sigo-${{ env.VERSION }}-mac-x64.zip
+            installer/Sigo-${{ env.VERSION }}-mac-x64.zip.blockmap
           if-no-files-found: error
           overwrite: true
           compression-level: 0
@@ -350,6 +371,11 @@ jobs:
         with:
           ref: ${{ needs.release-tag.outputs.commit }}
           persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: "false"
+          terminal-vt: "false"
+          playwright-cache: "false"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: desktop-installer-*
@@ -373,3 +399,85 @@ jobs:
           COMMIT: ${{ needs.release-tag.outputs.commit }}
           TARGETS: ${{ needs.plan.outputs.targets }}
         run: bash ../apps/desktop/scripts/publish-release.sh "$VERSION" "$COMMIT" "$TARGETS"
+      - name: Generate and stage Desktop auto-update manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          published_at=$(gh release view "desktop-v$VERSION" --repo "$GITHUB_REPOSITORY" --json publishedAt --jq .publishedAt)
+          test -n "$published_at"
+
+          stage_dir="updates-stage"
+          release_dir="$stage_dir/releases/v$VERSION"
+          rm -rf "$stage_dir"
+          mkdir -p "$release_dir" "$stage_dir/stable"
+
+          for artifact in \
+            "Sigo-${VERSION}-mac-arm64.zip" \
+            "Sigo-${VERSION}-mac-arm64.zip.blockmap" \
+            "Sigo-${VERSION}-mac-x64.zip" \
+            "Sigo-${VERSION}-mac-x64.zip.blockmap" \
+            "Sigo-${VERSION}-linux-x64.AppImage" \
+            "Sigo-${VERSION}-linux-arm64.AppImage"; do
+            test -s "installers/$artifact"
+            cp "installers/$artifact" "$release_dir/$artifact"
+          done
+
+          node apps/desktop/scripts/generate-update-manifests.ts \
+            --version "$VERSION" \
+            --artifacts-dir installers \
+            --output-dir "$release_dir" \
+            --channel-manifest "$stage_dir/stable/manifest.json" \
+            --checksums installers/SHA256SUMS \
+            --published-at "$published_at"
+      - name: Publish auto-update feed to Cloudflare R2
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
+          R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
+          R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET || secrets.R2_UPDATES_BUCKET }}
+        run: node apps/desktop/scripts/r2-updates.ts publish --dir updates-stage
+      - name: Verify live auto-update manifest
+        env:
+          VERSION: ${{ needs.release-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          manifest_url="https://updates.sigo.sh/stable/manifest.json"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            body_file=$(mktemp)
+            http_status=$(curl -sS --max-redirs 0 -o "$body_file" -w '%{http_code}' "$manifest_url" || true)
+            if [[ "$http_status" == "200" ]] && node --input-type=module - "$body_file" "$VERSION" <<'JS'
+          import { readFileSync } from "node:fs";
+          import { updateManifestSchema } from "./apps/desktop/src/update-manifest.ts";
+
+          const [bodyPath, expectedVersion] = process.argv.slice(2);
+          const parsed = updateManifestSchema.safeParse(JSON.parse(readFileSync(bodyPath, "utf8")));
+          if (!parsed.success) {
+            console.error("Invalid live manifest schema:", parsed.error.issues);
+            process.exit(1);
+          }
+          const manifest = parsed.data;
+          if (
+            manifest.version === expectedVersion &&
+            manifest.paused === false &&
+            manifest.feedPath === `releases/v${expectedVersion}/`
+          ) {
+            console.log(`Verified live manifest: v${manifest.version} (${manifest.feedPath})`);
+            process.exit(0);
+          }
+          console.error(
+            `Live manifest mismatch (got version=${manifest.version}, paused=${manifest.paused}, feedPath=${manifest.feedPath}; expected version=${expectedVersion})`,
+          );
+          process.exit(1);
+          JS
+            then
+              rm -f "$body_file"
+              exit 0
+            fi
+            rm -f "$body_file"
+            echo "Attempt $attempt/8 did not match expected live manifest (HTTP $http_status); retrying in 10s..." >&2
+            sleep 10
+          done
+          echo "::error::Live manifest at $manifest_url did not match v$VERSION after 8 attempts."
+          exit 1

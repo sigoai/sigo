@@ -4,30 +4,42 @@ import { z } from "zod";
 // opening, switching sections, and closing only update this param while preserving the path and other search params
 // (`service`, Space, terminal). Refreshing, copying the URL, and Back/Forward restore the same section, and closing returns to the previous page.
 
-/** Settings section: `general` appears only with a local environment connection (desktop, local browser); all other sections are universal. */
+/**
+ * Settings section: `general` appears only with a local environment connection (desktop, local browser); `tokens`
+ * (Personal access tokens, decision 0100) only while signed in to an account; all other sections are universal.
+ */
 export const settingsSectionSchema = z.enum([
   "general",
   "appearance",
   "keyboard",
   "account",
   "plan",
+  "tokens",
 ]);
 export type SettingsSection = z.infer<typeof settingsSectionSchema>;
 
 /** Root route `settings` search param: invalid sections are dropped so the dialog stays closed. */
 export const settingsParamSchema = settingsSectionSchema.optional().catch(undefined);
 
-/** Sections visible to a shell, in navigation order. */
-export function settingsSections(local: boolean): readonly SettingsSection[] {
-  return local
-    ? ["general", "appearance", "keyboard", "account", "plan"]
-    : ["appearance", "keyboard", "account", "plan"];
-}
-
-/** Shell capabilities: whether a native shell (Host, desktop) or local environment connection (desktop, local browser) is present. */
+/**
+ * Shell capabilities: whether a native shell (Host, desktop) or local environment connection (desktop, local browser)
+ * is present, and whether the signed-in session can manage Personal access tokens.
+ */
 export interface ShellTraits {
   readonly host: boolean;
   readonly local: boolean;
+  readonly tokens: boolean;
+}
+
+/** Sections visible to a shell, in navigation order; `tokens` is listed only while the session can manage tokens. */
+export function settingsSections({
+  local,
+  tokens,
+}: Pick<ShellTraits, "local" | "tokens">): readonly SettingsSection[] {
+  const sections: SettingsSection[] = local
+    ? ["general", "appearance", "keyboard", "account", "plan"]
+    : ["appearance", "keyboard", "account", "plan"];
+  return tokens ? [...sections, "tokens"] : sections;
 }
 
 /** Default section when opening Settings: "general" on desktop, "appearance" in browsers (including local browser). */
@@ -37,7 +49,7 @@ export function defaultSection(shell: ShellTraits): SettingsSection {
 
 /** Falls back to the default section if the requested section does not belong to this shell. */
 export function resolveSection(requested: SettingsSection, shell: ShellTraits): SettingsSection {
-  return settingsSections(shell.local).includes(requested) ? requested : defaultSection(shell);
+  return settingsSections(shell).includes(requested) ? requested : defaultSection(shell);
 }
 
 /**

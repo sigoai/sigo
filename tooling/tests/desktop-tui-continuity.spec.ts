@@ -143,13 +143,13 @@ for (const entry of [
         if (growing) {
           // Core can report the new grid before Vim moves its status line. Wait for the hidden
           // renderer to receive the redraw at the new bottom row before measuring the switch.
-          const canvas = page.locator('[data-scene-tab="tab-1"] .terminal-viewport canvas');
+          // Hidden Tabs have no DOM (ADR-0049): read the runtime-mounted terminal of tab-1.
           await expect
             .poll(() =>
-              canvas.evaluate(async (element, row) => {
-                const hooks: { screenText(element: Element): Promise<string | undefined> } =
-                  Reflect.get(window, "sigoTerminalScreen");
-                return (await hooks.screenText(element))?.split("\n")[row];
+              page.evaluate(async (row) => {
+                const runtime: { tabScreenText(tab: string): Promise<string | undefined> } =
+                  Reflect.get(window, "sigoTerminalRuntime");
+                return (await runtime.tabScreenText("tab-1"))?.split("\n")[row];
               }, presized.rows - 2),
             )
             .toContain("VIM-STATUS");

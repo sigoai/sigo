@@ -283,7 +283,7 @@ export type { RequestCardProps, RequestOption, RequestSettled } from "./request-
 export { AgentMark } from "./agent-mark.tsx";
 export type { AgentMarkProps } from "./agent-mark.tsx";
 export { PaneCard } from "./pane-card.tsx";
-export type { PaneCardProps, PaneCardStatus, PaneCardView } from "./pane-card.tsx";
+export type { PaneCardChrome, PaneCardProps, PaneCardStatus, PaneCardView } from "./pane-card.tsx";
 export type { NumberFieldProps } from "./number-field.tsx";
 export {
   Pagination,

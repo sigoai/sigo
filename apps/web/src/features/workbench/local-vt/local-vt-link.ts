@@ -16,7 +16,7 @@ import type { TerminalFileAction } from "@sigo/terminal-view";
 import type { ControlHolder, TerminalGrid, TerminalReference } from "@sigo/terminals/contract";
 import type { Dispatch, SetStateAction } from "react";
 
-import type { CanvasStage } from "../canvas-stage.ts";
+import type { CanvasStage, StagePosition } from "../canvas-stage.ts";
 import type {
   PeekSessionPolicy,
   TakeoverNotice,
@@ -34,6 +34,8 @@ import type { RemoteMountPolicy } from "./remote-mounts.ts";
 export interface LocalVtPorts {
   /** Single-canvas stage in the main area (SIGO-286): pane position and grid come from its layout engine. */
   readonly stage?: CanvasStage | undefined;
+  /** Stage position of a runtime-owned pane (ADR-0049): registers and predicts its grid without a mounted viewport. */
+  readonly position?: StagePosition | undefined;
   readonly viewer: ViewerConnection;
   readonly peek?: PeekSessionPolicy;
   readonly signal: AbortSignal;
@@ -110,7 +112,7 @@ export async function observeLocalVt(
     local: !ports.remote,
   });
   stream.connect(attention, input);
-  const stopAttention = listenForAttention(ports, attention);
+  const attentionListener = listenForAttention(ports, attention);
   ports.viewer.localVt = {
     pasteImage: input.pasteImage,
     controlSnapshot: () => attention.controlSnapshot(),
@@ -119,8 +121,15 @@ export async function observeLocalVt(
       if (!visible) attention.hidden();
       stream.lease?.setVisible(visible);
       stream.mount?.setVisible(stream.drawing());
+      stream.drawingChanged();
       // Pane becoming visible counts as gaining attention: take control at this pane's size (without waiting for ack).
       if (visible) attention.claim(true);
+    },
+    viewportChanged() {
+      attentionListener.rebind();
+      stream.viewportChanged();
+      // A newly mounted viewport may complete a held attention claim.
+      attention.resized();
     },
     cellChanged() {
       // Pane size did not change, so ResizeObserver will not fire: stage relayouts with the new cell size (followLayout provides grid), or the terminal re-measures its viewport if the stage is unavailable.
@@ -133,7 +142,7 @@ export async function observeLocalVt(
   ports.signal.addEventListener(
     "abort",
     () => {
-      stopAttention();
+      attentionListener.stop();
       attention.dispose();
       input.settlePastes();
       stream.dispose();
@@ -146,20 +155,32 @@ export async function observeLocalVt(
 }
 
 /** Match size to pane and monitor attention: resize PTY when holding control; take control on attention (window foregrounded, page visible). */
-function listenForAttention(ports: LocalVtPorts, attention: LocalVtAttention): () => void {
+function listenForAttention(
+  ports: LocalVtPorts,
+  attention: LocalVtAttention,
+): { rebind(): void; stop(): void } {
   const resizeObserver = new ResizeObserver(() => attention.resized());
-  const container = ports.viewport();
-  if (container) resizeObserver.observe(container);
+  let observed = ports.viewport();
+  if (observed) resizeObserver.observe(observed);
   const onAttention = () => attention.claim(true);
   const onVisibility = () => {
     if (document.visibilityState === "visible") attention.claim(true);
   };
   window.addEventListener("focus", onAttention);
   document.addEventListener("visibilitychange", onVisibility);
-  return () => {
-    resizeObserver.disconnect();
-    window.removeEventListener("focus", onAttention);
-    document.removeEventListener("visibilitychange", onVisibility);
+  return {
+    rebind() {
+      const next = ports.viewport();
+      if (next === observed) return;
+      if (observed) resizeObserver.unobserve(observed);
+      observed = next;
+      if (next) resizeObserver.observe(next);
+    },
+    stop() {
+      resizeObserver.disconnect();
+      window.removeEventListener("focus", onAttention);
+      document.removeEventListener("visibilitychange", onVisibility);
+    },
   };
 }
 

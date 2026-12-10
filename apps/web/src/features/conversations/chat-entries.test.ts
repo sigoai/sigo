@@ -60,7 +60,7 @@ describe("toChatEntries", () => {
     ).toEqual(["a1", "a2"]);
   });
 
-  describe("finished turns (decision 0101)", () => {
+  describe("finished turns (decision 0102)", () => {
     const at = (minute: number, second: number) =>
       new Date(2026, 11, 10, 9, minute, second).toISOString();
     const call = (id: string, minute: number, second: number) => ({

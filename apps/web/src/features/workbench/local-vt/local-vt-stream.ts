@@ -12,6 +12,7 @@ import { currentTerminalLook } from "../../settings/terminal-appearance.ts";
 import { isForwardedHostKey, terminalKeyPolicy } from "../shortcuts.ts";
 import { terminalClipboardWrite } from "../terminal-clipboard.ts";
 import { cardSurface } from "../terminal-session-types.ts";
+import { countViewRefresh } from "../terminal-test-hooks.ts";
 import type { AttachTerminalViewport } from "../terminal-viewport.ts";
 import { LatencyPresentation } from "./latency-presentation.ts";
 import {
@@ -26,10 +27,8 @@ import type { LocalVtInput } from "./local-vt-input.ts";
 import type { LocalVtPorts } from "./local-vt-link.ts";
 import { remoteMountKey, type RemoteMountLease } from "./remote-mounts.ts";
 import { ScreenModel } from "./screen-model.ts";
+import { StreamMountPolicy } from "./stream-mount-policy.ts";
 
-/** Backoff for remounting after disconnect. */
-const RETRY_MIN_MS = 500;
-const RETRY_MAX_MS = 8000;
 /** Timeout for restoring scrollback reading position after reflow while waiting for history pages at the new width; keeps browser position afterward. */
 const REFLOW_RESTORE_MS = 2000;
 /** Upper bound on one frame-counter wait, so a wait on a replaced SAB cannot hang. */
@@ -72,7 +71,8 @@ export class LocalVtStream {
   #firstScreen = false;
   #firstScreenWaiters: (() => void)[] = [];
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
-  #retryDelay = RETRY_MIN_MS;
+  /** Mount decisions (lease, attach, retained screens, Presize, unmount and end handling, backoff), taken DOM-free. */
+  readonly #policy: StreamMountPolicy;
   #released = false;
   #finished = false;
   /** Scheduled follow frame (0 when none). */
@@ -96,6 +96,10 @@ export class LocalVtStream {
       this.#latency = new LatencyPresentation(parts.renderer, parts.ports.signal);
     const { reference } = parts.ports;
     this.#address = remoteMountKey(reference.coreId, reference.address);
+    this.#policy = new StreamMountPolicy({
+      remote: Boolean(parts.ports.remote),
+      peek: Boolean(parts.ports.peek),
+    });
   }
 
   /** Connect takeover and input (circular references wired once after construction). */
@@ -126,18 +130,34 @@ export class LocalVtStream {
     return viewer.visible || !!viewer.preparing;
   }
 
+  /**
+   * Visibility or preparation changed (ADR-0049 decision 6): a pane that is not drawn keeps no frame-counter wait and schedules no
+   * follow frame, so background output costs the main thread nothing; drawing again catches the view up on the next frame.
+   */
+  drawingChanged(): void {
+    if (this.drawing()) {
+      this.#wake();
+      return;
+    }
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
+    this.#waiting = undefined;
+  }
+
   /** Local environment mounts unconditionally; remote environments follow mount policy (currently viewed, current Space, recent). */
   start(): void {
     // Lease only once takeover is wired: the policy prepares a pane leased while a switch already waits on its terminal.
-    this.#lease = this.#parts.ports.remote?.policy.lease(
-      this.#address,
-      (mounted) => (mounted ? this.attach() : this.detach()),
-      this.#parts.ports.peek ? undefined : () => this.#attention.prepare(),
-    );
-    if (this.#parts.ports.peek && this.#parts.ports.viewer.visible) {
-      this.#lease?.setVisible(true);
-    }
-    if (!this.#lease || this.#lease.mounted || this.drawing()) this.attach();
+    const plan = this.#policy.lease(this.#parts.ports.viewer.visible);
+    this.#lease =
+      plan &&
+      this.#parts.ports.remote?.policy.lease(
+        this.#address,
+        (mounted) => (mounted ? this.attach() : this.detach()),
+        plan.prepare ? () => this.#attention.prepare() : undefined,
+      );
+    if (plan?.visible) this.#lease?.setVisible(true);
+    if (this.#policy.attachOnStart({ leaseMounted: this.#lease?.mounted, drawing: this.drawing() }))
+      this.attach();
   }
 
   attach(): void {
@@ -147,6 +167,10 @@ export class LocalVtStream {
     this.#firstScreen = false;
     this.#firstScreenWaiters = [];
     this.#cellSent = undefined;
+    const { position, stage } = this.#parts.ports;
+    const viewport = this.#parts.ports.viewport();
+    const at = position ?? viewport;
+    const sizeHint = at ? stage?.predictGrid(at) : undefined;
     const attached: LocalMount = this.#parts.channel.mount(
       this.#parts.ports.reference,
       this.drawing(),
@@ -154,13 +178,13 @@ export class LocalVtStream {
         if (this.#mount === attached) this.#route(event);
       },
       {
-        retainScreen: !!(
-          this.#parts.ports.remote &&
-          this.#model &&
-          this.#parts.ports.viewer.terminal
-        ),
+        retainScreen: this.#retainsScreen(),
         trackOutputCwd: Boolean(this.#parts.ports.fileLinks),
-        retainFinalScreen: Boolean(this.#parts.ports.peek),
+        retainFinalScreen: this.#policy.retainsFinalScreen,
+        ...(sizeHint && { sizeHint }),
+        // Only panes the stage will presize may defer their first capture: Presize (or its no-op) ends the deferral. A hidden
+        // workbench layer pauses presizing, so its panes capture at once (SIGO-524 follow-up M1).
+        ...(this.#policy.presizes && stage?.presizing && { deferCapture: true }),
       },
     );
     this.#mount = attached;
@@ -207,6 +231,25 @@ export class LocalVtStream {
     clearTimeout(this.#retryTimer);
     this.detach();
     this.#lease?.release();
+  }
+
+  /**
+   * The shell mounted or unmounted this pane's viewport (runtime-owned session, ADR-0049): the view keeps running detached while hidden;
+   * a mounted viewport gets the native scroll viewport, card surface, and stage measurement again in the same task.
+   */
+  viewportChanged(): void {
+    const { ports } = this.#parts;
+    const view = ports.viewer.terminal;
+    const model = this.#model;
+    const container = ports.viewport();
+    if (ports.position)
+      ports.stage?.setPaneViewport(ports.position.tab, ports.position.pane, container ?? undefined);
+    if (!view || !model) return;
+    this.#detachViewport?.dispose();
+    this.#detachViewport = undefined;
+    if (!container) return;
+    this.#applySurface(view);
+    this.#bindViewport(view, model)?.reveal();
   }
 
   /** Stage switched pane to foreground in place: lay out viewport synchronously and jump to latest. */
@@ -283,12 +326,11 @@ export class LocalVtStream {
     switch (event.t) {
       case "screen":
         // Remote terminal remounting (disconnect recovery or policy remount): keep old screen if already shown and swap once first frame arrives (avoids blank flash or partial frame).
-        if (this.#parts.ports.remote && this.#model && this.#parts.ports.viewer.terminal)
-          this.#heldScreen = event.buffer;
+        if (this.#retainsScreen()) this.#heldScreen = event.buffer;
         else this.#showScreen(event.buffer);
         return this.#mountWhenReady();
       case "ready":
-        this.#retryDelay = RETRY_MIN_MS;
+        this.#policy.firstScreen();
         this.#firstScreen = true;
         for (const notify of this.#firstScreenWaiters.splice(0)) notify();
         if (this.#heldScreen) {
@@ -308,10 +350,9 @@ export class LocalVtStream {
     const { ports } = this.#parts;
     this.#input.settlePastes();
     this.#attention.cancelRedraws();
-    // Remote environment hit mount limit or was unmounted externally: keep screen and remount later per policy.
-    if (ports.remote && (reason === "limit" || reason === "unmounted"))
-      return this.#reconnectLater();
-    if (ports.peek && reason === "terminal_ended") {
+    const plan = this.#policy.unmounted(reason, ports.viewer.visible);
+    if (plan.kind === "remount-later") return this.#reconnectLater();
+    if (plan.kind === "finish-peek" && ports.peek) {
       this.#finished = true;
       if (this.#heldScreen) this.#showScreen(this.#heldScreen);
       this.#mountWhenReady();
@@ -334,30 +375,29 @@ export class LocalVtStream {
       if (!retained) ports.viewer.disconnect();
       return;
     }
-    if (!ports.viewer.visible) ports.expireHidden();
-    ports.setStatus(
-      reason === "terminal_unavailable" || reason === "terminal_ended" ? "unavailable" : "closed",
-    );
+    if (plan.kind !== "close") return;
+    if (plan.expireHidden) ports.expireHidden();
+    ports.setStatus(plan.status);
     ports.viewer.disconnect();
   }
 
   #ended(reason: string) {
     const { ports } = this.#parts;
     this.#input.settlePastes();
-    if (ports.remote && (reason === "access_revoked" || reason === "session_ended")) {
+    const plan = this.#policy.ended(reason, ports.viewer.visible);
+    if (plan.kind === "clear") {
       // End this session's screen. Only loss of device trust retires the Environment.
       this.#clearScreen();
       ports.setStatus("closed");
-      if (reason === "access_revoked") ports.remote.revoked?.();
+      if (plan.revoked) ports.remote?.revoked?.();
       ports.viewer.disconnect();
       return;
     }
-    // Remote environment disconnected, Companion restarted, or core swapped: auto-recover and show latest screen after remount.
-    if (ports.remote) {
-      ports.remote.dropped();
+    if (plan.kind === "remount-later") {
+      ports.remote?.dropped();
       return this.#reconnectLater();
     }
-    if (!ports.viewer.visible) ports.expireHidden();
+    if (plan.expireHidden) ports.expireHidden();
     ports.setStatus("closed");
     ports.viewer.disconnect();
   }
@@ -369,8 +409,15 @@ export class LocalVtStream {
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = undefined;
       if (this.#lease?.mounted) this.attach();
-    }, this.#retryDelay);
-    this.#retryDelay = Math.min(this.#retryDelay * 2, RETRY_MAX_MS);
+    }, this.#policy.nextRetryDelay());
+  }
+
+  /** A remounting Relay pane keeps its shown screen until the new mount's first frame arrives. */
+  #retainsScreen(): boolean {
+    return this.#policy.retainsScreen({
+      screen: Boolean(this.#model),
+      view: Boolean(this.#parts.ports.viewer.terminal),
+    });
   }
 
   /** Revocation: terminate immediately and clear the screen (leave no terminal content from this environment). */
@@ -438,9 +485,10 @@ export class LocalVtStream {
     this.#waiting = undefined;
   }
 
-  /** Schedule one follow pass on the next animation frame (coalesces repeated wakes within a frame). */
+  /** Schedule one follow pass on the next animation frame (coalesces repeated wakes within a frame); never for a pane that is not drawn. */
   #wake = () => {
-    if (!this.#following || this.#frame || this.#parts.ports.signal.aborted) return;
+    if (!this.#following || this.#frame || this.#parts.ports.signal.aborted || !this.drawing())
+      return;
     this.#frame = requestAnimationFrame(this.#follow);
   };
 
@@ -450,11 +498,12 @@ export class LocalVtStream {
    */
   #follow = () => {
     this.#frame = 0;
-    if (!this.#following || this.#parts.ports.signal.aborted) return;
+    if (!this.#following || this.#parts.ports.signal.aborted || !this.drawing()) return;
     this.#syncCell();
     const model = this.#model;
     if (model?.sync()) {
       this.#parts.ports.viewer.terminal?.refresh();
+      countViewRefresh(this.#parts.ports.reference.address);
       this.#parts.ports.onFrame?.(Date.now());
       this.#detachViewport?.historySynced();
       const restore = this.#restoreReflow;
@@ -478,15 +527,22 @@ export class LocalVtStream {
     if (current?.words === words && current.seen === seen) return;
     const waiting = { words, seen };
     this.#waiting = waiting;
-    // With timeout: a wait on a replaced SAB does not hang forever; a timed-out wait just runs one more pass.
+    // With timeout: a wait on a replaced SAB does not hang forever. A wait that times out without a new frame re-arms silently
+    // instead of scheduling an animation frame (idle panes cost no frames).
     const result = waitAsync(words, HEADER.frame, seen, FRAME_WAIT_TIMEOUT_MS);
-    const settled = () => {
+    const settled = (outcome: string) => {
       if (this.#waiting !== waiting) return;
       this.#waiting = undefined;
+      if (
+        outcome === "timed-out" &&
+        Atomics.load(words, HEADER.frame) === seen &&
+        this.#words === words
+      )
+        return this.#awaitFrame(words, seen);
       this.#wake();
     };
     if (result.async && typeof result.value !== "string") void result.value.then(settled);
-    else settled();
+    else settled(typeof result.value === "string" ? result.value : "ok");
   }
 
   #mountWhenReady() {
@@ -499,10 +555,11 @@ export class LocalVtStream {
     ports.setStatus("viewing");
     const container = ports.viewport();
     const attention = this.#attention;
-    if (ports.stage && container)
+    if (ports.stage && (container || ports.position))
       this.#leaveStage = ports.stage.registerPane({
         renderer,
-        viewport: container,
+        viewport: container ?? undefined,
+        position: ports.position,
         cell: () => view.cellSize,
         ...(ports.peek && { screenScale: () => this.#detachViewport?.screenScale() ?? 1 }),
         onGrid: (grid) => attention.followLayout(grid),
@@ -510,17 +567,39 @@ export class LocalVtStream {
           if (attention.presentedChanged(shown)) this.reveal();
         },
         // Remote environments mount/unmount per policy and wait for first screen on click (SIGO-293); skip presize.
-        ...(!ports.remote &&
-          !ports.peek && {
-            presize: (grid: TerminalGrid) => attention.presize(grid),
-            prepare: (signal: AbortSignal) => attention.prepareRedraw(signal),
-          }),
+        ...(this.#policy.presizes && {
+          presize: (grid: TerminalGrid) => attention.presize(grid),
+          prepare: (signal: AbortSignal) => attention.prepareRedraw(signal),
+        }),
       });
     this.#startFollowing();
     // Clicked before mounting (waiting for first screen): followLayout takes control once layout engine provides the grid.
     this.reportReady();
     // Pane visible on mount (opening terminal or switching to this tab) counts as gaining attention; background mounts do not (claim checks visibility).
     attention.claim(true);
+  }
+
+  /** Terminal default background follows the mounted card surface. */
+  #applySurface(view: TerminalView) {
+    const container = this.#parts.ports.viewport();
+    if (!container) return;
+    container.style.setProperty("--surface-terminal", currentTerminalLook().theme.background ?? "");
+    const surface = cardSurface(container);
+    if (surface) {
+      view.setSurface(surface);
+      container.style.setProperty("--surface-terminal", surface);
+    }
+  }
+
+  /** Hand the view to the mounted native scroll viewport (none while a runtime-owned pane's Tab is hidden). */
+  #bindViewport(view: TerminalView, screen: ScreenModel) {
+    const { ports } = this.#parts;
+    if (!ports.viewport()) return undefined;
+    const attached = ports.attachViewport(view, screen, () =>
+      ports.peek ? this.#attention.ownsInput() : this.#attention.ownsGrid(),
+    );
+    this.#detachViewport = attached;
+    return attached;
   }
 
   async #terminalFile(
@@ -602,18 +681,14 @@ export class LocalVtStream {
       host: localSearchHost({ search }, () => this.#model),
     });
     ports.viewer.look = look;
-    const container = ports.viewport();
-    container?.style.setProperty("--surface-terminal", theme.background ?? "");
-    const surface = cardSurface(container);
-    if (surface) {
-      view.setSurface(surface);
-      container?.style.setProperty("--surface-terminal", surface);
-    }
-    this.#detachViewport = ports.attachViewport(view, screen, () =>
-      ports.peek ? this.#attention.ownsInput() : this.#attention.ownsGrid(),
-    );
+    this.#applySurface(view);
+    this.#bindViewport(view, screen);
     view.setVisible(this.drawing());
-    view.on("input", this.#input.input);
+    view.on("input", (input) => {
+      // Output right after local input draws without waiting for the shared output tick (ADR-0049 decision 6).
+      if (input.mouse?.action !== "motion") renderer.noteInput();
+      this.#input.input(input);
+    });
     view.on("focus", (focused) => this.#input.focus(focused, screen));
     return view;
   }

@@ -487,6 +487,16 @@
           "what": "Long-term workbench deviation: live panes keep View in the pane menu. Terminal is selected, and Chat is disabled with an explanation when unavailable. The board shows the title-bar switch when chat is available.",
           "why": "Decision 0055 retains the title-bar switch for the design. The workbench keeps more room for the terminal in narrow panes by using a single-row header without the switch.",
           "ticket": "SIGO-297"
+        },
+        {
+          "what": "Workbench pane title bars are drawn by the terminal renderer (ADR-0049 decision 2) with its bundled Inter (Regular 400 / SemiBold 600) through the glyph atlas on every platform, so on macOS title text is Inter instead of the -apple-system / SF Pro of the DOM layer; characters Inter lacks use the terminal fonts, and CJK / emoji use the platform UI font list.",
+          "why": "Title text shares the renderer's shaping and glyph atlas (no per-run canvas raster or bitmap upload); the system UI font is only reachable through the browser canvas. Maintainer decision for SIGO-529.",
+          "ticket": "SIGO-529"
+        },
+        {
+          "what": "The PTY grid label (cols x rows) is not painted in the native title bar; it stays in the accessible DOM layer for screen readers only.",
+          "why": "Maintainer decision for SIGO-529: the title bar keeps only the board's visible content; the grid size remains available to assistive technology.",
+          "ticket": "SIGO-529"
         }
       ]
     },
@@ -540,6 +550,16 @@
           "what": "Long-term workbench deviation: live panes keep View in the pane menu. Terminal is selected, and Chat is disabled with an explanation when unavailable. The board shows the title-bar switch when chat is available.",
           "why": "Decision 0055 retains the title-bar switch for the design. The workbench keeps more room for the terminal in narrow panes by using a single-row header without the switch.",
           "ticket": "SIGO-297"
+        },
+        {
+          "what": "Workbench pane title bars are drawn by the terminal renderer (ADR-0049 decision 2) with its bundled Inter (Regular 400 / SemiBold 600) through the glyph atlas on every platform, so on macOS title text is Inter instead of the -apple-system / SF Pro of the DOM layer; characters Inter lacks use the terminal fonts, and CJK / emoji use the platform UI font list.",
+          "why": "Title text shares the renderer's shaping and glyph atlas (no per-run canvas raster or bitmap upload); the system UI font is only reachable through the browser canvas. Maintainer decision for SIGO-529.",
+          "ticket": "SIGO-529"
+        },
+        {
+          "what": "The PTY grid label (cols x rows) is not painted in the native title bar; it stays in the accessible DOM layer for screen readers only.",
+          "why": "Maintainer decision for SIGO-529: the title bar keeps only the board's visible content; the grid size remains available to assistive technology.",
+          "ticket": "SIGO-529"
         }
       ]
     },
@@ -615,7 +635,7 @@
       "status": "implemented",
       "deviations": [
         {
-          "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage / ChromeImage (snapshotDragDim) rather than as a DOM overlay inside PaneCard.",
+          "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage.setDimmedPane (renderer-drawn dims, SIGO-529) rather than as a DOM overlay inside PaneCard.",
           "why": "Decision 0082 and ADR-0028: painting the dim wash in the single canvas keeps it pixel-aligned with canvas-rendered terminal content and title bars without adding an extra stacking context or DOM repaint lag.",
           "ticket": "SIGO-439"
         },
@@ -639,7 +659,7 @@
       "status": "implemented",
       "deviations": [
         {
-          "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage / ChromeImage (snapshotDragDim) rather than as a DOM overlay inside PaneCard.",
+          "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage.setDimmedPane (renderer-drawn dims, SIGO-529) rather than as a DOM overlay inside PaneCard.",
           "why": "Decision 0082 and ADR-0028: painting the dim wash in the single canvas keeps it pixel-aligned with canvas-rendered terminal content and title bars without adding an extra stacking context or DOM repaint lag.",
           "ticket": "SIGO-439"
         },
@@ -5149,6 +5169,56 @@
       },
       "status": "not-started",
       "deviations": []
+    },
+    {
+      "board": "DeskAccessTokens",
+      "state": {
+        "platform": "desktop",
+        "view": "empty|list|create|noExpiry|created|revoke|limit"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
+      },
+      "fixture": "gallery:access-tokens",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
+          "why": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
+          "ticket": "SIGO-536"
+        },
+        {
+          "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
+          "why": "Decision 0100 orders it after Models; it stays last among the sections the code has",
+          "ticket": "SIGO-536"
+        }
+      ]
+    },
+    {
+      "board": "DeskAccessTokens",
+      "state": {
+        "platform": "web",
+        "view": "empty|list|create|noExpiry|created|revoke|limit"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
+      },
+      "fixture": "e2e:tooling/tests/personal-access-tokens.spec.ts#create a Personal access token, see it once, then revoke it",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
+          "why": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
+          "ticket": "SIGO-536"
+        },
+        {
+          "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
+          "why": "Decision 0100 orders it after Models; it stays last among the sections the code has",
+          "ticket": "SIGO-536"
+        }
+      ]
     }
   ]
 }

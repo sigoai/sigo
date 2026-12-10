@@ -1,39 +1,12 @@
-import type { LayoutDocument, LayoutNode } from "@sigo/layout/contract";
-import { useLayoutEffect } from "react";
+import type { LayoutNode } from "@sigo/layout/contract";
 
 import { remoteMountKey, remoteMountPolicy } from "./local-vt/remote-mounts.ts";
 import { paneTerminals } from "./tab-status.ts";
 import type { WorkbenchStores } from "./workbench-stores.tsx";
 
 // Workbench integration for local presentation of remote computers (ADR-0028 mount policy, SIGO-293):
-// the active Space tells the mount policy which terminals to keep mounted, and switching to a remote
+// the terminal runtime tells the mount policy which terminals of the active Space to keep mounted, and switching to a remote
 // terminal without its first screen waits -- keeping the previous main view until the full first frame arrives (the only wait in the system).
-
-type Space = LayoutDocument["spaces"][number];
-
-/** Register the active Space's terminals with this remote computer's mount policy; clear when leaving or disabling. */
-export function useRemoteSpaceMounts(
-  enabled: boolean,
-  environmentId: string,
-  coreId: string,
-  space: Space | undefined,
-): void {
-  const keys = enabled && space ? spaceKeys(coreId, space) : "";
-  useLayoutEffect(() => {
-    if (!enabled) return;
-    const policy = remoteMountPolicy(environmentId);
-    policy.setSpace(new Set(keys ? keys.split("\n") : []), coreId);
-    return () => policy.setSpace(new Set(), coreId);
-  }, [enabled, environmentId, coreId, keys]);
-}
-
-/** Policy keys for all terminals in the Space, joined with newlines as a render-stable effect dependency. */
-function spaceKeys(coreId: string, space: Space): string {
-  const keys = new Set<string>();
-  for (const { root } of space.tabs)
-    for (const address of paneTerminals(root)) keys.add(remoteMountKey(coreId, address));
-  return [...keys].join("\n");
-}
 
 /**
  * Decide whether switching to `root` needs to wait: returns false for an immediate same-frame switch when

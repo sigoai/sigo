@@ -349,7 +349,7 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       chatLayer.getByRole("region", { name: "Summary kept after compaction" }).locator("strong"),
     ).toHaveText("earlier work");
     // The turn after the compaction has finished: its answer shows, and the work before it folds into one line timed
-    // from its first record to its last (decision 0101). The message sent mid-turn reads as the user's, and the
+    // from its first record to its last (decision 0102). The message sent mid-turn reads as the user's, and the
     // background task's notification as a notice, never as raw markup.
     await expect(chatLayer.getByText("Checked step 60", { exact: true })).toBeAttached();
     await expect(chatLayer.getByText("Also check the logs", { exact: true })).toBeAttached();
@@ -367,7 +367,7 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(
       chatLayer.getByRole("figure").getByRole("button", { name: "Copy code" }),
     ).toBeVisible();
-    // Tool calls in a row fold into one line that says what ran and keeps the failure visible (decision 0100);
+    // Tool calls in a row fold into one line that says what ran and keeps the failure visible (decision 0101);
     // opened, each call is a row with its result that opens in place to its output.
     const group = chatLayer
       .getByRole("button", { name: /^Ran 1 command, read 1 file\s*· 1 failed$/ })
