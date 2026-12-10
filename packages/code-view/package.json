@@ -5,10 +5,26 @@
   "description": "Shared React-free code line model, Markdown mdast parser, and Shiki CSS-variables tokenizer with injectable regex engine (ADR-0039).",
   "type": "module",
   "exports": {
-    ".": "./dist/index.js",
-    "./theme": "./dist/theme.js",
-    "./tokenizer": "./dist/tokenizer.js",
-    "./js-engine": "./dist/js-engine.js"
+    ".": {
+      "@sigo/source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    },
+    "./theme": {
+      "@sigo/source": "./src/theme.ts",
+      "types": "./src/theme.ts",
+      "import": "./dist/theme.js"
+    },
+    "./tokenizer": {
+      "@sigo/source": "./src/tokenizer.ts",
+      "types": "./src/tokenizer.ts",
+      "import": "./dist/tokenizer.js"
+    },
+    "./js-engine": {
+      "@sigo/source": "./src/js-engine.ts",
+      "types": "./src/js-engine.ts",
+      "import": "./dist/js-engine.js"
+    }
   },
   "scripts": {
     "test": "vitest run",

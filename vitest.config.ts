@@ -44,6 +44,15 @@ export default defineConfig({
       "tooling/dev/vitest.config.ts",
       "tooling/release/vitest.config.ts",
       {
+        resolve: {
+          conditions: ["@sigo/source", "module", "browser", "development|production"],
+        },
+        ssr: {
+          resolve: {
+            conditions: ["@sigo/source", "module", "node", "development|production"],
+            externalConditions: ["@sigo/source", "node", "module-sync"],
+          },
+        },
         test: {
           name: "tooling",
           environment: "node",
@@ -58,6 +67,15 @@ export default defineConfig({
         },
       },
       {
+        resolve: {
+          conditions: ["@sigo/source", "module", "browser", "development|production"],
+        },
+        ssr: {
+          resolve: {
+            conditions: ["@sigo/source", "module", "node", "development|production"],
+            externalConditions: ["@sigo/source", "node", "module-sync"],
+          },
+        },
         test: {
           name: "artifacts",
           environment: "node",

@@ -33,7 +33,7 @@ import {
   type UpstreamRecord,
 } from "./format.ts";
 
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
 
 class Reader {
   readonly #view: DataView;

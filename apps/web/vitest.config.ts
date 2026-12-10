@@ -4,7 +4,14 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   resolve: {
+    conditions: ["@sigo/source", "module", "browser", "development|production"],
     dedupe: ["react", "react-dom", "@tanstack/react-query"],
+  },
+  ssr: {
+    resolve: {
+      conditions: ["@sigo/source", "module", "node", "development|production"],
+      externalConditions: ["@sigo/source", "node", "module-sync"],
+    },
   },
   test: {
     name: "web",

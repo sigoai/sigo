@@ -34,7 +34,8 @@ it("keeps server, Worker and Desktop main builds free of client state runtimes",
     const directory = resolve("contexts", context);
     const { exports = {} } = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
     for (const entry of [exports["./contract"], exports["./server"]]) {
-      if (typeof entry === "string") roots.push(resolve(directory, entry));
+      const target = typeof entry === "string" ? entry : entry?.import;
+      if (typeof target === "string") roots.push(resolve(directory, target));
     }
   }
   expect(await findClientStateImports(roots)).toEqual([]);

@@ -348,12 +348,14 @@ export class AccountApi {
   #fetch(url: URL, init: Omit<RequestOptions, "ifMatch"> & { headers?: Record<string, string> }) {
     const { signal, ...rest } = init;
     const timeout = AbortSignal.timeout(this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-    return fetch(url.href, {
+    // Separate variable avoids excess-property mismatch with @cloudflare/workers-types' RequestInit lacking `credentials`.
+    const requestInit = {
       ...rest,
-      credentials: "omit",
+      credentials: "omit" as const,
       ...(this.#options.redirect && { redirect: this.#options.redirect }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
+    };
+    return fetch(url.href, requestInit);
   }
 }
 

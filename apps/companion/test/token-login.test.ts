@@ -85,7 +85,7 @@ function runLogin(
   { env = {}, stdin }: { env?: Record<string, string>; stdin?: string } = {},
 ) {
   const { SIGO_TOKEN: _inherited, ...inherited } = process.env;
-  const child = spawn(process.execPath, [main, "login", ...args], {
+  const child = spawn(process.execPath, ["--conditions=@sigo/source", main, "login", ...args], {
     env: {
       ...inherited,
       HOME: root,

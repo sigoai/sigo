@@ -7,7 +7,7 @@
     "module": "Preserve",
     "moduleResolution": "Bundler",
     "moduleDetection": "force",
-    "customConditions": ["react-native"],
+    "customConditions": ["@sigo/source", "react-native"],
     "jsx": "react-jsx",
     "allowJs": true,
     "resolveJsonModule": true,

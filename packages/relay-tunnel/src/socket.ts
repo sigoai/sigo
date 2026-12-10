@@ -73,7 +73,7 @@ export class TunnelSocket {
     beforeSend?: () => void,
   ): Promise<void> {
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
-    while (this.socket.bufferedAmount > MAX_TUNNEL_FRAME && !this.closed) {
+    while (socketBufferedAmount(this.socket) > MAX_TUNNEL_FRAME && !this.closed) {
       timeout.throwIfAborted();
       await new Promise<void>((resolve) => setTimeout(resolve, 10));
     }
@@ -88,6 +88,12 @@ export class TunnelSocket {
     if (this.socket.readyState < WebSocket.CLOSING) this.socket.close();
     this.wake?.();
   }
+}
+
+function socketBufferedAmount(socket: WebSocket): number {
+  return "bufferedAmount" in socket && typeof socket.bufferedAmount === "number"
+    ? socket.bufferedAmount
+    : 0;
 }
 
 export function waitForTunnel(socket: WebSocket, signal: AbortSignal): Promise<void> {

@@ -129,7 +129,7 @@ test("sigo start connects to the discovered Relay origin and still exits promptl
   expect(linked.kind).toBe("linked");
   const environmentId = loadEnvironmentId(stateDirectory);
 
-  const started = spawn(process.execPath, [main, "start"], {
+  const started = spawn(process.execPath, ["--conditions=@sigo/source", main, "start"], {
     env: {
       ...process.env,
       SIGO_STATE_DIR: stateDirectory,

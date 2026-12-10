@@ -4,6 +4,7 @@
     "lib": ["ES2023"],
     "types": [],
     "module": "NodeNext",
+    "customConditions": ["@sigo/source"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
