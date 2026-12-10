@@ -7,8 +7,10 @@ import {
   ACCOUNT_AUTH_PATH,
   accountProviderSchema,
   DESKTOP_PROTOCOL,
+  DESKTOP_SIGN_IN_COMPUTER_PARAM,
   DESKTOP_SIGN_IN_PATH,
   DESKTOP_TOKEN_PATH,
+  desktopComputerNameSchema,
   desktopTokenSchema,
   readDesktopHandoff,
   type AccountProvider,
@@ -108,6 +110,8 @@ function pkce() {
 export interface DesktopEnvironmentPort {
   /** Environment ID used to mark this Computer in "My computers". */
   id(): Promise<string>;
+  /** Local Computer display name (honoring SIGO_COMPUTER_NAME); display-only on the browser sign-in page. */
+  name?(): Promise<string> | string;
   /** Currently linked Account and the result of the latest link attempt. */
   linkStatus(signal: AbortSignal): Promise<AccountLinkStatus>;
   /** Link this Computer to the Account using an Account session; once linked, Companion reconnects to Relay on its own. */
@@ -289,6 +293,13 @@ export class DesktopAccount {
     );
     url.searchParams.set("state", login.state);
     url.searchParams.set("code_challenge", login.challenge);
+    const rawName = await Promise.resolve()
+      .then(() => this.#options.environment.name?.())
+      .catch(() => undefined);
+    const computerName = desktopComputerNameSchema.safeParse(rawName);
+    if (computerName.success) {
+      url.searchParams.set(DESKTOP_SIGN_IN_COMPUTER_PARAM, computerName.data);
+    }
     this.#pending = {
       ...(chosen && { provider: chosen }),
       state: login.state,

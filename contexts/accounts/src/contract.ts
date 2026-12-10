@@ -309,15 +309,40 @@ export const DESKTOP_SIGN_IN_PATH = "/v1/desktop/sign-in";
 /** Query parameters passed to Web `/login` when choosing a provider for Desktop sign-in. */
 export const DESKTOP_SIGN_IN_STATE_PARAM = "desktop_state";
 export const DESKTOP_SIGN_IN_CHALLENGE_PARAM = "code_challenge";
+/** Optional display-only Computer name passed by Desktop on sign-in initiation and forwarded to Web `/login` (never used for trust decisions). */
+export const DESKTOP_SIGN_IN_COMPUTER_PARAM = "computer";
+/** Maximum length for Desktop display Computer name (matches Environment identity `COMPUTER_NAME_MAX_LENGTH`). */
+export const DESKTOP_COMPUTER_NAME_MAX_LENGTH = 64;
 /** Handoff page after OAuth callback: reads the authorization code written by the electron plugin on the service origin and redirects to Web Connected to Sigo (or deep-links directly when no Web origin is configured). */
 export const DESKTOP_HANDOFF_PATH = "/v1/desktop/handoff";
 /** Web landing route after Desktop sign-in completes in the system browser (decision 0101). */
 export const DESKTOP_CONNECTED_PATH = "/desktop/connected";
 /** Desktop swaps authorization code + verifier for a session: `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_TOKEN_PATH}`. */
 export const DESKTOP_TOKEN_PATH = "/electron/token";
+/** Web "Continue as" authorizes Desktop from an active Web Bearer session: `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_AUTHORIZE_PATH}` (decision 0101). */
+export const DESKTOP_AUTHORIZE_PATH = "/desktop/authorize";
 
 /** state and code_challenge: base64url, sized to cover PKCE's 43-char challenge. */
 export const desktopSignInParamSchema: z.ZodString = z.string().regex(/^[A-Za-z0-9_-]{8,128}$/);
+
+/** Display-only Computer name: trimmed, 1..64 chars, single line with no control characters. */
+export const desktopComputerNameSchema: z.ZodString = z
+  .string()
+  .trim()
+  .min(1)
+  .max(DESKTOP_COMPUTER_NAME_MAX_LENGTH)
+  // oxlint-disable-next-line no-control-regex -- rejecting control characters is the point of this check
+  .regex(/^[^\u0000-\u001f\u007f]+$/);
+
+/** Request body for `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_AUTHORIZE_PATH}`. */
+export const desktopAuthorizeRequestSchema: z.ZodObject<{
+  state: z.ZodString;
+  code_challenge: z.ZodString;
+}> = z.object({
+  state: desktopSignInParamSchema,
+  code_challenge: desktopSignInParamSchema,
+});
+export type DesktopAuthorizeRequest = z.infer<typeof desktopAuthorizeRequestSchema>;
 
 /** Success response from `POST /api/auth/electron/token`: token is a Bearer session token. */
 export const desktopTokenSchema: z.ZodObject<{
@@ -392,6 +417,14 @@ export const desktopConnectedTokenSchema: z.ZodString = z
   .string()
   .regex(/^[A-Za-z0-9_-]{16,1024}$/)
   .refine((token) => readDesktopHandoff(buildDesktopCallbackUrl(token))?.kind === "code");
+
+/** Response body from `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_AUTHORIZE_PATH}`: same encoded Desktop authorization code format as OAuth handoff. */
+export const desktopAuthorizeResponseSchema: z.ZodObject<{
+  token: z.ZodString;
+}> = z.object({
+  token: desktopConnectedTokenSchema,
+});
+export type DesktopAuthorizeResponse = z.infer<typeof desktopAuthorizeResponseSchema>;
 
 const webHandoffTokenPattern = /^[A-Za-z0-9_-]{16,128}$/;
 

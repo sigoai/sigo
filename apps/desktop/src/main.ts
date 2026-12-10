@@ -326,6 +326,11 @@ async function start() {
     ...(agent && agentAccount && { agent: { token: agent.token, account: agentAccount } }),
     environment: {
       id: async () => (await environment.local()).id,
+      name: async () =>
+        environment
+          .local()
+          .then((local) => local.name)
+          .catch(() => deviceName()),
       linkStatus: (signal) => environment.linkStatus(signal),
       link: (service, bearer) => environment.link(service, bearer),
     },

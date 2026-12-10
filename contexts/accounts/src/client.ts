@@ -18,6 +18,8 @@ import {
   APPLE_REVOKE_FAILED_CODE,
   authErrorSchema,
   checkServiceMetadata,
+  DESKTOP_AUTHORIZE_PATH,
+  desktopAuthorizeResponseSchema,
   DEVICE_USER_CODE_PARAM,
   deviceReviewSchema,
   SERVICE_METADATA_PATH,
@@ -271,6 +273,26 @@ export class AccountApi {
       signal,
     });
     if (!response.ok) throw new Error("Add-device login cancel failed.");
+  }
+
+  /** "Continue as": exchanges the active Web Bearer session for a fresh PKCE-bound one-time Desktop authorization code (decision 0101). */
+  async authorizeDesktop(
+    state: string,
+    codeChallenge: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const response = await this.#authorized(this.#auth(DESKTOP_AUTHORIZE_PATH), {
+      method: "POST",
+      body: JSON.stringify({ state, code_challenge: codeChallenge }),
+      signal,
+    });
+    if (!response.ok)
+      throw new AccountRequestError("Desktop authorization failed.", response.status);
+    const body = desktopAuthorizeResponseSchema.safeParse(
+      await response.json().catch(() => undefined),
+    );
+    if (!body.success) throw new Error("Invalid desktop authorization response.");
+    return body.data.token;
   }
 
   /** Signs out the session on the service; missing or already-invalidated sessions also count as signed out. */

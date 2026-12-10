@@ -1614,7 +1614,8 @@
       "target": {
         "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
       },
-      "status": "not-started",
+      "fixture": "e2e:tooling/tests/desktop-sign-in-web.spec.ts#signed-in Web Desktop sign-in shows Continue as with Computer name, never authorizes before click, and enters Connected to Sigo on click",
+      "status": "implemented",
       "deviations": []
     },
     {

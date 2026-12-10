@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | mode=web, lastUsed=none | web | implemented | 0 |
 | mode=web, lastUsed=github / google | web | implemented | 0 |
-| mode=desktop / desktopContinue, lastUsed=none | web | not-started | 0 |
+| mode=desktop / desktopContinue, lastUsed=none | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render WebPair` into `docs/design/export/WebPair/`, 2×, not committed):
 

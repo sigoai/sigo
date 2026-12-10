@@ -3,9 +3,12 @@ import { createHash, randomBytes } from "node:crypto";
 
 import {
   accountSessionSchema,
+  buildDesktopCallbackUrl,
   checkServiceMetadata,
   DESKTOP_CALLBACK_URL,
   DESKTOP_CONNECTED_PATH,
+  INVALID_PERSONAL_ACCESS_TOKEN_CODE,
+  PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
   readDesktopConnectedHandoff,
   readDesktopHandoff,
   readWebHandoff,
@@ -14,9 +17,12 @@ import {
 import { ACCOUNT_ENVIRONMENTS_PATH } from "@sigo/relay/contract";
 import { afterEach, describe, test } from "vitest";
 
+import { createTestAccount } from "./accounts.ts";
 import { followDesktopSignIn } from "./desktop.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "./fake-github.ts";
-import { startService, type TestService } from "./service.ts";
+import { created as createPersonalAccessToken } from "./personal-access-tokens.ts";
+import { CookieJar, startService, type TestService } from "./service.ts";
+import { signInOnWeb } from "./web-sign-in.ts";
 
 /** PKCE parameters generated when desktop initiates sign-in (RFC 7636 S256). */
 function pkce() {
@@ -380,5 +386,287 @@ describe("desktop sign-in", () => {
       code_verifier: login.verifier,
     });
     assert.equal(exchanged.status, 200);
+  });
+
+  test("desktop sign-in forwards valid trimmed Computer name to Web /login and ignores invalid values without blocking sign-in", async () => {
+    const github = fakeGitHub();
+    service = await startService({ outbound: github.outbound });
+    const login = pkce();
+
+    const validUrl = `/v1/desktop/sign-in?state=${login.state}&code_challenge=${login.challenge}&computer=${encodeURIComponent("  MacBook Pro  ")}`;
+    const validRedirect = await service.fetch(validUrl);
+    assert.equal(validRedirect.status, 302);
+    const validTarget = new URL(validRedirect.headers.get("location") ?? "");
+    assert.equal(validTarget.pathname, "/login");
+    assert.equal(validTarget.searchParams.get("computer"), "MacBook Pro");
+
+    // Invalid computer names (empty, whitespace-only, > 64 chars, control characters) are ignored and still redirect cleanly.
+    const invalidNames = ["", "   ", "a".repeat(65), "Mac\nBook", "Mac\u0000Book", "Mac\u007fBook"];
+    for (const invalid of invalidNames) {
+      const response = await service.fetch(
+        `/v1/desktop/sign-in?state=${login.state}&code_challenge=${login.challenge}&computer=${encodeURIComponent(invalid)}`,
+      );
+      assert.equal(
+        response.status,
+        302,
+        `invalid computer name ${JSON.stringify(invalid)} must not block sign-in`,
+      );
+      const target = new URL(response.headers.get("location") ?? "");
+      assert.equal(target.pathname, "/login");
+      assert.equal(target.searchParams.get("computer"), null);
+      assert.equal(target.searchParams.get("desktop_state"), login.state);
+      assert.equal(target.searchParams.get("code_challenge"), login.challenge);
+    }
+  });
+
+  test("Continue as authorize endpoint issues a single-use PKCE-bound Desktop code from a valid Web Bearer session yielding an independent Desktop session", async () => {
+    const github = fakeGitHub();
+    service = await startService({ outbound: github.outbound });
+    const webToken = await signInOnWeb(service, github);
+    const login = pkce();
+
+    const authorizeResponse = await service.fetch("/api/auth/desktop/authorize", {
+      method: "POST",
+      headers: {
+        Origin: service.webOrigin,
+        Authorization: `Bearer ${webToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ state: login.state, code_challenge: login.challenge }),
+      ip: "203.0.113.10",
+    });
+    assert.equal(authorizeResponse.status, 200, await authorizeResponse.clone().text());
+    assert.equal(authorizeResponse.headers.get("access-control-allow-origin"), service.webOrigin);
+    assert.equal(authorizeResponse.headers.get("cache-control"), "no-store");
+    const { token } = (await authorizeResponse.json()) as { token: string };
+
+    const handoff = readDesktopHandoff(buildDesktopCallbackUrl(token));
+    assert.ok(handoff?.kind === "code");
+    assert.equal(handoff.state, login.state);
+
+    // Wrong PKCE verifier cannot exchange the code.
+    const wrongVerifier = await exchange(service, {
+      token: handoff.code,
+      state: login.state,
+      code_verifier: pkce().verifier,
+    });
+    assert.equal(wrongVerifier.status, 400);
+
+    // Issue a fresh code to redeem with the matching PKCE verifier.
+    const secondLogin = pkce();
+    const secondAuth = await service.fetch("/api/auth/desktop/authorize", {
+      method: "POST",
+      headers: {
+        Origin: service.webOrigin,
+        Authorization: `Bearer ${webToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ state: secondLogin.state, code_challenge: secondLogin.challenge }),
+      ip: "203.0.113.11",
+    });
+    assert.equal(secondAuth.status, 200);
+    const { token: secondToken } = (await secondAuth.json()) as { token: string };
+    const secondHandoff = readDesktopHandoff(buildDesktopCallbackUrl(secondToken));
+    assert.ok(secondHandoff?.kind === "code");
+
+    const exchanged = await exchange(service, {
+      token: secondHandoff.code,
+      state: secondLogin.state,
+      code_verifier: secondLogin.verifier,
+    });
+    assert.equal(exchanged.status, 200);
+    const { token: desktopToken } = (await exchanged.json()) as { token: string };
+    assert.ok(desktopToken);
+    assert.notEqual(desktopToken, webToken);
+
+    // Single-use: replaying the same code fails.
+    assert.equal(
+      (
+        await exchange(service, {
+          token: secondHandoff.code,
+          state: secondLogin.state,
+          code_verifier: secondLogin.verifier,
+        })
+      ).status,
+      404,
+    );
+
+    // Independent sessions: signing out Web does not revoke Desktop.
+    const signedOutWeb = await service.fetch("/api/auth/sign-out", {
+      method: "POST",
+      headers: {
+        Origin: service.webOrigin,
+        Authorization: `Bearer ${webToken}`,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    });
+    assert.equal(signedOutWeb.status, 200);
+    const desktopSession = accountSessionSchema.parse(
+      await (
+        await service.fetch("/api/auth/get-session", {
+          headers: { Authorization: `Bearer ${desktopToken}` },
+        })
+      ).json(),
+    );
+    assert.equal(desktopSession?.user.name, "Ada Lovelace");
+  });
+
+  test("Continue as authorize endpoint rejects missing Bearer, cookie-only auth, bogus Bearer with valid cookie, expired sessions, PATs, and invalid PKCE/state", async () => {
+    const github = fakeGitHub();
+    service = await startService({ outbound: github.outbound });
+    const webToken = await signInOnWeb(service, github);
+    const login = pkce();
+
+    // Capture a real signed session cookie (from /electron/token) to prove cookie-only auth is rejected.
+    const cookieLogin = pkce();
+    const fromDesktop = await signInFromDesktop(service, github, cookieLogin);
+    const fromDesktopHandoff = readDesktopHandoff(fromDesktop.deepLink);
+    assert.ok(fromDesktopHandoff?.kind === "code");
+    const desktopExchanged = await exchange(service, {
+      token: fromDesktopHandoff.code,
+      state: cookieLogin.state,
+      code_verifier: cookieLogin.verifier,
+    });
+    assert.equal(desktopExchanged.status, 200);
+    const jar = new CookieJar();
+    jar.store(desktopExchanged);
+    assert.ok(jar.header().length > 0, "expected signed session cookie from exchange");
+    // Sanity check: the cookie genuinely authenticates cookie-accepting routes like /get-session.
+    const cookieSession = accountSessionSchema.parse(
+      await (
+        await service.fetch("/api/auth/get-session", { headers: { cookie: jar.header() } })
+      ).json(),
+    );
+    assert.equal(cookieSession?.user.name, "Ada Lovelace");
+
+    const postAuthorize = (headers: Record<string, string>, body: unknown, ip: string) =>
+      service!.fetch("/api/auth/desktop/authorize", {
+        method: "POST",
+        headers: { Origin: service!.webOrigin, "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+        ip,
+      });
+
+    // Missing Bearer.
+    assert.equal(
+      (
+        await postAuthorize(
+          {},
+          { state: login.state, code_challenge: login.challenge },
+          "203.0.113.20",
+        )
+      ).status,
+      401,
+    );
+
+    // Cookie-only (no Bearer header).
+    assert.equal(
+      (
+        await postAuthorize(
+          { cookie: jar.header() },
+          { state: login.state, code_challenge: login.challenge },
+          "203.0.113.21",
+        )
+      ).status,
+      401,
+    );
+
+    // Invalid Bearer paired with a valid session cookie must NOT fall back to the cookie.
+    assert.equal(
+      (
+        await postAuthorize(
+          { Authorization: "Bearer bogus-token-value", cookie: jar.header() },
+          { state: login.state, code_challenge: login.challenge },
+          "203.0.113.22",
+        )
+      ).status,
+      401,
+    );
+
+    // Expired Bearer session.
+    const expired = await createTestAccount(await service.d1(), { expiresInMs: -1000 });
+    assert.equal(
+      (
+        await postAuthorize(
+          { Authorization: `Bearer ${expired.sessionToken}` },
+          { state: login.state, code_challenge: login.challenge },
+          "203.0.113.23",
+        )
+      ).status,
+      401,
+    );
+
+    // Valid Personal Access Token is strictly forbidden (403).
+    const pat = await createPersonalAccessToken(service, webToken, {
+      name: "ci-pat",
+      expiresInDays: 7,
+    });
+    const patResponse = await postAuthorize(
+      { Authorization: `Bearer ${pat.token}` },
+      { state: login.state, code_challenge: login.challenge },
+      "203.0.113.24",
+    );
+    assert.equal(patResponse.status, 403);
+    assert.deepEqual(
+      ((await patResponse.json()) as { code: string }).code,
+      PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
+    );
+
+    // Invalid Personal Access Token returns 401.
+    const badPatResponse = await postAuthorize(
+      { Authorization: `Bearer sigo_pat_${"0".repeat(36)}` },
+      { state: login.state, code_challenge: login.challenge },
+      "203.0.113.25",
+    );
+    assert.equal(badPatResponse.status, 401);
+    assert.deepEqual(
+      ((await badPatResponse.json()) as { code: string }).code,
+      INVALID_PERSONAL_ACCESS_TOKEN_CODE,
+    );
+
+    // Missing or invalid PKCE / state parameters return 400.
+    const invalidBodies = [
+      { state: login.state },
+      { code_challenge: login.challenge },
+      { state: "short", code_challenge: login.challenge },
+      { state: login.state, code_challenge: "bad!challenge" },
+      { state: "bad space state", code_challenge: login.challenge },
+    ];
+    for (const [index, body] of invalidBodies.entries()) {
+      const response = await postAuthorize(
+        { Authorization: `Bearer ${webToken}` },
+        body,
+        `203.0.113.${30 + index}`,
+      );
+      assert.equal(response.status, 400, `expected 400 for body ${JSON.stringify(body)}`);
+    }
+  });
+
+  test("Continue as authorize endpoint enforces sign-in IP rate limiting per cf-connecting-ip", async () => {
+    const github = fakeGitHub();
+    service = await startService({ outbound: github.outbound });
+    const webToken = await signInOnWeb(service, github);
+
+    const attempt = (ip: string) => {
+      const login = pkce();
+      return service!.fetch("/api/auth/desktop/authorize", {
+        method: "POST",
+        headers: {
+          Origin: service!.webOrigin,
+          Authorization: `Bearer ${webToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ state: login.state, code_challenge: login.challenge }),
+        ip,
+      });
+    };
+
+    const statuses: number[] = [];
+    for (let index = 0; index < 4; index++) {
+      statuses.push((await attempt("203.0.113.41")).status);
+    }
+    assert.deepEqual(statuses, [200, 200, 200, 429]);
+    assert.equal((await attempt("203.0.113.42")).status, 200);
   });
 });

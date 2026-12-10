@@ -3,14 +3,19 @@ import { createHash, randomBytes } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  ACCOUNT_AUTH_PATH,
+  DESKTOP_AUTHORIZE_PATH,
   DESKTOP_CALLBACK_URL,
   DESKTOP_CONNECTED_PATH,
+  DESKTOP_SIGN_IN_COMPUTER_PARAM,
   DESKTOP_SIGN_IN_PATH,
   readDesktopHandoff,
 } from "#test-fixtures/accounts-contract";
 
+import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
+import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 
 // Web Desktop sign-in flow (SIGO-550 / Decision 0101): Desktop opens the system browser to sign in ->
 // browser completes OAuth -> lands on `/desktop/connected` (Connected to Sigo), strips credentials from
@@ -33,10 +38,15 @@ function pkce() {
   };
 }
 
-function desktopSignInEntry(serviceOrigin: URL, login: { state: string; challenge: string }) {
+function desktopSignInEntry(
+  serviceOrigin: URL,
+  login: { state: string; challenge: string },
+  computer?: string,
+) {
   const url = new URL(DESKTOP_SIGN_IN_PATH, serviceOrigin);
   url.searchParams.set("state", login.state);
   url.searchParams.set("code_challenge", login.challenge);
+  if (computer !== undefined) url.searchParams.set(DESKTOP_SIGN_IN_COMPUTER_PARAM, computer);
   return url.href;
 }
 
@@ -69,7 +79,9 @@ test("Desktop sign-in lands on Connected to Sigo with account name and avatar, s
   const login = pkce();
   await page.goto(desktopSignInEntry(site.service.origin, login));
 
-  await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Sign in to Sigo Desktop", exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
 
   await expect(page.getByRole("heading", { name: "Connected to Sigo" })).toBeVisible();
@@ -228,4 +240,197 @@ test("canceling Desktop GitHub OAuth lands on oauthFailed with inline error, not
   const loginUrl = new URL(page.url());
   expect(loginUrl.pathname).toBe("/login");
   expect(loginUrl.searchParams.get("service")).toBe(site.service.origin.origin);
+});
+
+test("signed-in Web Desktop sign-in shows Continue as with Computer name, never authorizes before click, and enters Connected to Sigo on click", async ({
+  page,
+}) => {
+  const github = fakeGitHub({ ...DEFAULT_GITHUB_USER, avatarUrl: TEST_AVATAR_DATA_URI });
+  site = await startAccountSite({ github });
+  const webToken = await signInOnWeb(site.service, github);
+  await signInAs(page, site.service, webToken);
+  await captureDesktopDeepLinks(page);
+
+  const authorizeRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === ACCOUNT_AUTH_PATH + DESKTOP_AUTHORIZE_PATH) {
+      authorizeRequests.push(request.method());
+    }
+  });
+
+  const login = pkce();
+  await page.goto(desktopSignInEntry(site.service.origin, login, "MacBook Pro"));
+
+  await expect(
+    page.getByRole("heading", { name: "Sign in to Sigo Desktop on MacBook Pro", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "You are already signed in to Sigo in this browser. Confirm to connect this computer.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText("Ada Lovelace", { exact: true })).toBeVisible();
+  await expect(page.getByText("ada@example.test", { exact: true })).toBeVisible();
+  await expect(page.locator('img[data-slot="avatar-image"]').first()).toHaveAttribute(
+    "src",
+    TEST_AVATAR_DATA_URI,
+  );
+  await expect(
+    page.getByText(
+      "Confirming here signs in only Sigo Desktop on MacBook Pro. Desktop and browser keep separate account sessions.",
+    ),
+  ).toBeVisible();
+  const continueButton = page.getByRole("button", { name: "Continue as Ada Lovelace" });
+  const anotherButton = page.getByRole("button", { name: "Use another account" });
+  await expect(continueButton).toBeVisible();
+  await expect(anotherButton).toBeVisible();
+
+  // Critical security guarantee: no authorization code is issued until the user explicitly clicks Continue as.
+  expect(authorizeRequests).toEqual([]);
+
+  await continueButton.click();
+  await expect(page.getByRole("heading", { name: "Connected to Sigo" })).toBeVisible();
+  expect(authorizeRequests).toEqual(["POST"]);
+  expect(new URL(page.url()).pathname).toBe(DESKTOP_CONNECTED_PATH);
+  expect(new URL(page.url()).hash).toBe("");
+  await expect(page.getByRole("banner")).toContainText("Ada Lovelace");
+
+  const openSigo = page.getByRole("link", { name: "Open Sigo" });
+  const deepLink = await openSigo.getAttribute("href");
+  expect(deepLink).toBeTruthy();
+  await expect.poll(() => readCapturedDesktopDeepLinks(page)).toEqual([deepLink!]);
+  const desktopHandoff = readDesktopHandoff(deepLink!);
+  expect(desktopHandoff?.kind).toBe("code");
+  if (desktopHandoff?.kind !== "code") throw new Error("Expected desktop code handoff");
+  expect(desktopHandoff.state).toBe(login.state);
+
+  const exchanged = await site.service.fetch("/api/auth/electron/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      token: desktopHandoff.code,
+      state: login.state,
+      code_verifier: login.verifier,
+    }),
+  });
+  expect(exchanged.status).toBe(200);
+  const { token: desktopToken } = (await exchanged.json()) as { token: string };
+  expect(desktopToken).toBeTruthy();
+  expect(desktopToken).not.toBe(webToken);
+});
+
+test("Continue as falls back to provider selection when the Web session expired before clicking", async ({
+  page,
+}) => {
+  const github = fakeGitHub();
+  site = await startAccountSite({ github });
+  const webToken = await signInOnWeb(site.service, github);
+  await signInAs(page, site.service, webToken);
+
+  const login = pkce();
+  await page.goto(desktopSignInEntry(site.service.origin, login, "Work Mac"));
+  await expect(
+    page.getByRole("heading", { name: "Sign in to Sigo Desktop on Work Mac", exact: true }),
+  ).toBeVisible();
+  const continueButton = page.getByRole("button", { name: "Continue as Ada Lovelace" });
+  await expect(continueButton).toBeVisible();
+
+  // Expire/revoke the Web session on the server before the user clicks Continue as.
+  const revoked = await site.service.fetch("/api/auth/sign-out", {
+    method: "POST",
+    headers: {
+      Origin: site.webOrigin,
+      Authorization: `Bearer ${webToken}`,
+      "Content-Type": "application/json",
+    },
+    body: "{}",
+  });
+  expect(revoked.status).toBe(200);
+
+  await continueButton.click();
+
+  // Falls back cleanly to provider selection while keeping Desktop Computer context and clearing stale token.
+  await expect(
+    page.getByRole("heading", { name: "Sign in to Sigo Desktop on Work Mac", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with GitHub" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+  await expect(continueButton).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe("/login");
+  const storedToken = await page.evaluate(
+    (key) => localStorage.getItem(key),
+    `sigo-account:${site.service.origin.origin}`,
+  );
+  expect(storedToken).toBeNull();
+});
+
+test("Use another account preserves Computer name and Last used, replaces Web session on completion, and invalid Computer name falls back cleanly", async ({
+  page,
+}) => {
+  const github = fakeGitHub();
+  site = await startAccountSite({ github });
+  await captureDesktopDeepLinks(page);
+  await routeGitHub(page, github, true);
+
+  // Seed an existing Web session for Grace Hopper and a Last used GitHub hint.
+  const grace = await createTestAccount(await site.service.d1(), {
+    name: "Grace Hopper",
+    email: "grace@example.test",
+  });
+  await signInAs(page, site.service, grace.sessionToken);
+  await page.addInitScript(([key]) => localStorage.setItem(key, "github"), [
+    `sigo:last-used-provider:${site.service.origin.origin}`,
+  ] as const);
+
+  // First verify an invalid Computer name directly on /login falls back to "Sign in to Sigo Desktop".
+  const invalidLoginUrl = new URL("/login", site.webOrigin);
+  invalidLoginUrl.searchParams.set("service", site.service.origin.origin);
+  invalidLoginUrl.searchParams.set("desktop_state", "desktopState1234");
+  invalidLoginUrl.searchParams.set("code_challenge", "desktopChallenge1234");
+  invalidLoginUrl.searchParams.set(DESKTOP_SIGN_IN_COMPUTER_PARAM, "Bad\nName");
+  await page.goto(invalidLoginUrl.href);
+  await expect(
+    page.getByRole("heading", { name: "Sign in to Sigo Desktop", exact: true }),
+  ).toBeVisible();
+
+  // Now start a valid Desktop sign-in with Computer name -> Continue as Grace Hopper -> Use another account -> sign in as Ada.
+  const login = pkce();
+  await page.goto(desktopSignInEntry(site.service.origin, login, "Studio Mac"));
+  await expect(
+    page.getByRole("heading", { name: "Sign in to Sigo Desktop on Studio Mac", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue as Grace Hopper" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Use another account" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Sign in to Sigo Desktop on Studio Mac", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Sign in once to connect this computer and keep your account signed in on this browser.",
+    ),
+  ).toBeVisible();
+  const githubButton = page.getByRole("button", { name: "Continue with GitHub" });
+  await expect(githubButton).toContainText("Last used");
+
+  await githubButton.click();
+  await expect(page.getByRole("heading", { name: "Connected to Sigo" })).toBeVisible();
+  await expect(page.getByRole("banner")).toContainText("Ada Lovelace");
+  await expect(page.getByRole("region", { name: "Connected to Sigo" })).toContainText(
+    "ada@example.test",
+  );
+
+  // Browser Web session was replaced with Ada Lovelace's account.
+  const newWebToken = await page.evaluate(
+    (key) => localStorage.getItem(key),
+    `sigo-account:${site.service.origin.origin}`,
+  );
+  expect(newWebToken).toBeTruthy();
+  expect(newWebToken).not.toBe(grace.sessionToken);
+  const webSession = (await (
+    await site.service.fetch("/api/auth/get-session", {
+      headers: { Origin: site.webOrigin, Authorization: `Bearer ${newWebToken}` },
+    })
+  ).json()) as { user: { name: string; email: string } };
+  expect(webSession.user.name).toBe("Ada Lovelace");
 });

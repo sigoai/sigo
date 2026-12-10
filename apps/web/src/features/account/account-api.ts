@@ -244,3 +244,13 @@ export function issueAddDeviceLogin(service: URL, signal?: AbortSignal): Promise
 export function cancelAddDeviceLogin(service: URL, token: string): Promise<void> {
   return withSession(service, (account) => account.cancelAddDeviceLogin(token));
 }
+
+/** "Continue as": exchange the active Web Bearer session for a fresh PKCE-bound one-time Desktop authorization code (decision 0101). */
+export function authorizeDesktop(
+  service: URL,
+  state: string,
+  codeChallenge: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  return withSession(service, (account) => account.authorizeDesktop(state, codeChallenge, signal));
+}

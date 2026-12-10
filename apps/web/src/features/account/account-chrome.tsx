@@ -24,6 +24,20 @@ export function Brand() {
   );
 }
 
+const AVATAR_SIZE_CLASS = {
+  xs: "size-5",
+  sm: undefined,
+  md: "size-9",
+  xl: "size-13",
+} as const;
+
+const AVATAR_FALLBACK_CLASS = {
+  xs: "bg-surface-card text-caption",
+  sm: "bg-fill-regular text-caption",
+  md: "bg-fill-strong text-body-lg",
+  xl: "bg-fill-strong text-headline",
+} as const;
+
 /** Circular account avatar: renders OAuth photo when available, falling back to the account's first initial. */
 export function AccountAvatar({
   name,
@@ -32,23 +46,18 @@ export function AccountAvatar({
 }: {
   name: string;
   image?: string | null | undefined;
-  size?: "sm" | "xl";
+  size?: "xs" | "sm" | "md" | "xl";
 }) {
   const initial = name.trim().slice(0, 1).toUpperCase() || "?";
   const photo = typeof image === "string" && image.length > 0 ? image : undefined;
   return (
     <Avatar
       aria-hidden="true"
-      size={size === "sm" ? "sm" : "lg"}
-      className={cn(size === "xl" && "size-13")}
+      size={size === "xs" || size === "sm" ? "sm" : "lg"}
+      className={cn(AVATAR_SIZE_CLASS[size])}
     >
       {photo && <AvatarImage src={photo} alt="" className="object-cover" />}
-      <AvatarFallback
-        className={cn(
-          "font-semibold text-fg",
-          size === "sm" ? "bg-fill-regular text-caption" : "bg-fill-strong text-headline",
-        )}
-      >
+      <AvatarFallback className={cn("font-semibold text-fg", AVATAR_FALLBACK_CLASS[size])}>
         {initial}
       </AvatarFallback>
     </Avatar>

@@ -11,7 +11,9 @@ import {
   DESKTOP_CONNECTED_PATH,
   DESKTOP_HANDOFF_PATH,
   DESKTOP_SIGN_IN_CHALLENGE_PARAM,
+  DESKTOP_SIGN_IN_COMPUTER_PARAM,
   DESKTOP_SIGN_IN_STATE_PARAM,
+  desktopComputerNameSchema,
   desktopSignInParamSchema,
   isAllowedWebOrigin,
   normalizeDesktopErrorCode,
@@ -122,6 +124,8 @@ export function redirectDesktopSignIn(request: Request, config: AccountServiceCo
   target.searchParams.set("service", config.serviceOrigin);
   target.searchParams.set(DESKTOP_SIGN_IN_STATE_PARAM, state.data);
   target.searchParams.set(DESKTOP_SIGN_IN_CHALLENGE_PARAM, challenge.data);
+  const computer = desktopComputerNameSchema.safeParse(query.get(DESKTOP_SIGN_IN_COMPUTER_PARAM));
+  if (computer.success) target.searchParams.set(DESKTOP_SIGN_IN_COMPUTER_PARAM, computer.data);
   return new Response(null, {
     status: 302,
     headers: { Location: target.href, "Cache-Control": "no-store" },

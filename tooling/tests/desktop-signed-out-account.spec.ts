@@ -2,7 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
-import { DESKTOP_CALLBACK_URL } from "#test-fixtures/accounts-contract";
+import {
+  DESKTOP_CALLBACK_URL,
+  DESKTOP_SIGN_IN_COMPUTER_PARAM,
+} from "#test-fixtures/accounts-contract";
 
 import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
@@ -35,7 +38,9 @@ test("desktop signed-out sidebar and Account phases: signedOut, signingIn, faile
   site = await startAccountSite({ github });
   const { service } = site;
 
-  app = await launchDesktop(root, service.origin);
+  app = await launchDesktop(root, service.origin, {
+    env: { SIGO_COMPUTER_NAME: "Studio MacBook" },
+  });
   const window = await app.firstWindow({ timeout: 10_000 });
   const sidebar = window.getByRole("complementary", { name: "Sidebar" });
   const footer = window.getByLabel("Footer");
@@ -108,6 +113,10 @@ test("desktop signed-out sidebar and Account phases: signedOut, signingIn, faile
     ...(Reflect.get(globalThis, "openedUrls") as string[]),
   ]);
   expect(firstOpened).toHaveLength(1);
+  // SIGO-552: Desktop attaches the local Computer name (honoring SIGO_COMPUTER_NAME) when opening the browser sign-in flow.
+  expect(new URL(firstOpened[0]!).searchParams.get(DESKTOP_SIGN_IN_COMPUTER_PARAM)).toBe(
+    "Studio MacBook",
+  );
   await account.getByRole("button", { name: "Open browser again" }).click();
   await expect
     .poll(() => app!.evaluate(() => (Reflect.get(globalThis, "openedUrls") as string[]).length))
