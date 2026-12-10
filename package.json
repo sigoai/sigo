@@ -28,6 +28,7 @@
     "design:generate": "node tooling/design/src/cli.ts generate",
     "design:check": "node tooling/design/src/cli.ts check",
     "design:render": "node tooling/design/src/cli.ts render",
+    "design:render:twice": "node tooling/design/src/cli.ts render-twice",
     "design:fixtures": "node tooling/design/src/cli.ts fixtures",
     "design:capture": "node tooling/tests/capture-workbench.ts",
     "design:baseline": "node tooling/design/src/cli.ts baseline",

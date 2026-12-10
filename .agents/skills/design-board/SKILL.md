@@ -50,9 +50,12 @@ Done when `pnpm tokens:check` and `pnpm design:check` report zero errors on the 
 ```sh
 pnpm design:render <Board>                                  # all states × themes in spec.md
 pnpm design:render <Board> --state <axis>=<value> --theme light
+pnpm design:render:twice <Board>                            # render twice, fail on any pixel difference
 ```
 
 PNGs are written to `docs/design/export/<Board>/` (gitignored, 2× scale at `canvas.json` dimensions). Inspect every rendered PNG for layout, copy, state differences, dark/light themes, overflow, and unresolved `{{...}}` placeholders. See [docs/design/export/README.md](../../../docs/design/export/README.md) for renderer details.
+
+Rendering uses only the bundled fonts in `tooling/design/fonts` and never touches the network. If a render fails with "Text was drawn with host fonts", the board uses a family or glyph the bundle lacks: map the family in `tooling/design/src/render-fonts.ts` or add an OFL font file with its license. After touching animation, effects, or randomness in a board, run `pnpm design:render:twice <Board>`; any difference means the PNG is not a stable reference.
 
 ## 5. Syncing Token Stylesheets & Calibration (Optional External Canvas)
 

@@ -17,8 +17,14 @@ import {
   shrinkLiteralBaseline,
 } from "./literal-colors.ts";
 import { readManifest } from "./manifest.ts";
-import { renderShots } from "./render-shots.ts";
-import { FIXED_THEME, customShot, renderStates } from "./shots.ts";
+import { HostFontError, renderShots } from "./render-shots.ts";
+import {
+  RenderSelectionError,
+  parseRenderArgs,
+  selectRenderTargets,
+  type RenderSelection,
+} from "./render-targets.ts";
+import { runRenderTwice } from "./render-twice-command.ts";
 
 // Entry point for pnpm design:*: the repo root is fixed three levels above this file.
 const root = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
@@ -27,6 +33,33 @@ const [command, ...args] = process.argv.slice(2);
 function fail(message: string): never {
   console.error(message);
   process.exit(1);
+}
+
+function selectionOrFail(args: string[], usage: string) {
+  try {
+    return parseRenderArgs(args, usage);
+  } catch (error) {
+    if (error instanceof RenderSelectionError) fail(error.message);
+    throw error;
+  }
+}
+
+function targetsOrFail(at: string, selection: RenderSelection) {
+  try {
+    return selectRenderTargets(at, selection);
+  } catch (error) {
+    if (error instanceof RenderSelectionError) fail(error.message);
+    throw error;
+  }
+}
+
+async function renderOrFail<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof HostFontError) fail(error.message);
+    throw error;
+  }
 }
 
 if (command === "generate") {
@@ -90,68 +123,26 @@ if (command === "generate") {
 } else if (command === "render") {
   const usage =
     "Usage: render [board…] [--state axis=value]… [--theme theme] [--out dir]. Without --state, renders all states recorded in the manifest.";
-  const positional: string[] = [];
-  const state: Record<string, string> = {};
-  let theme: string | undefined;
-  let out: string | undefined;
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    if (arg === undefined) continue;
-    if (!arg.startsWith("--")) {
-      positional.push(arg);
-      continue;
-    }
-    const value = args[index + 1];
-    if (value === undefined || value.startsWith("--")) fail(`${arg} is missing a value. ${usage}`);
-    index += 1;
-    if (arg === "--state") {
-      const [axis, ...rest] = value.split("=");
-      if (!axis || rest.length === 0) fail(`--state must be written as axis=value: ${value}`);
-      state[axis] = rest.join("=");
-    } else if (arg === "--theme") theme = value;
-    else if (arg === "--out") out = value;
-    else fail(`Unknown argument ${arg}. ${usage}`);
-  }
-  const read = readManifest(root);
-  if (!read.ok) fail(read.problems.join("\n"));
-  const { boards } = readBoards(root);
-  const unknown = positional.filter((name) => !boards.some((board) => board.name === name));
-  if (unknown.length > 0) fail(`No such boards: ${unknown.join(", ")}`);
-  const chosen =
-    positional.length > 0 ? boards.filter((board) => positional.includes(board.name)) : boards;
-  const custom = Object.keys(state).length > 0;
-  if (custom && chosen.length !== 1) fail("--state can only be used with one board");
-  const targets = chosen.flatMap((board) => {
-    for (const axis of Object.keys(state)) {
-      const known = board.axes.find((item) => item.name === axis);
-      if (!known)
-        fail(
-          `${board.name} has no state axis ${axis}: ${board.axes.map((item) => item.name).join(", ")}`,
-        );
-      const axisValue = state[axis];
-      if (axisValue === undefined || !known.options.includes(axisValue))
-        fail(`${board.name} ${axis} has no value ${axisValue}: ${known.options.join(", ")}`);
-    }
-    const themes = theme ? [theme] : board.themes.length > 0 ? board.themes : [FIXED_THEME];
-    const shots = custom
-      ? themes.map((item) => customShot(state, item))
-      : renderStates(board, read.manifest.entries).filter((shot) => !theme || shot.theme === theme);
-    return shots.map((shot) => ({ board, shot }));
-  });
+  const { out, ...selection } = selectionOrFail(args, usage);
+  const targets = targetsOrFail(root, selection);
   // Absolute paths are used as-is; relative paths are resolved against the repo root.
   const outDir = out === undefined ? undefined : resolve(root, out);
-  const written = await renderShots(
-    root,
-    targets,
-    outDir === undefined
-      ? {}
-      : { out: (target) => join(outDir, target.board.name, target.shot.file) },
+  const written = await renderOrFail(() =>
+    renderShots(
+      root,
+      targets,
+      outDir === undefined
+        ? {}
+        : { out: (target) => join(outDir, target.board.name, target.shot.file) },
+    ),
   );
   const shown = (dir: string) => (relative(root, dir).startsWith("..") ? dir : relative(root, dir));
   const dirs = [...new Set(written.map((file) => shown(dirname(file))))];
   console.log(
     `Rendered ${written.length} image(s) (2×) to ${dirs.length === 1 ? dirs[0] : `${dirs.length} directories (${dirname(dirs[0] ?? "")}/<board>/)`}`,
   );
+} else if (command === "render-twice") {
+  await runRenderTwice(root, args);
 } else if (command === "fixtures") {
   const dryRun = args.includes("--dry-run");
   const positional: string[] = [];
@@ -330,7 +321,7 @@ if (command === "generate") {
   );
 } else {
   console.error(
-    "Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board…] [--state axis=value]… [--theme theme] [--out dir]|baseline|fixtures [board…] [--out dir] [--gallery-origin URL] [--dry-run]|sync|sync:record <version>",
+    "Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board…] [--state axis=value]… [--theme theme] [--out dir]|render-twice [board…] [--state axis=value]… [--theme theme] [--out dir] [--root dir]|baseline|fixtures [board…] [--out dir] [--gallery-origin URL] [--dry-run]|sync|sync:record <version>",
   );
   process.exit(2);
 }
