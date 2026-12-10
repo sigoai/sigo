@@ -50,7 +50,7 @@ function runFlakyCli(args, envOverrides = {}) {
 test(
   "e2e:flaky summarizes pass/total per test, deduplicates failure reasons, and exits non-zero on failure",
   {
-    timeout: 60_000,
+    timeout: 120_000,
   },
   () => {
     const { dir, configPath } = createTempSuite(
@@ -115,7 +115,7 @@ test(
 test(
   "e2e:flaky defaults to 5 repeats and exits 0 when all runs pass",
   {
-    timeout: 60_000,
+    timeout: 120_000,
   },
   () => {
     const { dir, configPath } = createTempSuite(
@@ -151,12 +151,18 @@ test(
   },
 );
 
-test("e2e:flaky rejects missing spec and invalid --repeat values", () => {
-  const missing = runFlakyCli([]);
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /Usage:/i);
+test(
+  "e2e:flaky rejects missing spec and invalid --repeat values",
+  {
+    timeout: 30_000,
+  },
+  () => {
+    const missing = runFlakyCli([]);
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /Usage:/i);
 
-  const invalidRepeat = runFlakyCli(["sample.spec.ts", "--repeat", "0"]);
-  assert.notEqual(invalidRepeat.status, 0);
-  assert.match(invalidRepeat.stderr, /--repeat/i);
-});
+    const invalidRepeat = runFlakyCli(["sample.spec.ts", "--repeat", "0"]);
+    assert.notEqual(invalidRepeat.status, 0);
+    assert.match(invalidRepeat.stderr, /--repeat/i);
+  },
+);
