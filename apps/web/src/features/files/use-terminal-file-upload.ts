@@ -12,12 +12,14 @@ import {
 
 export function useTerminalFileUpload() {
   const [state, setState] = useState<TerminalUploadState | null>(null);
-  const current = useRef<AbortController | undefined>(undefined);
+  const current = useRef<{ controller: AbortController; cancelable: boolean } | undefined>(
+    undefined,
+  );
   useEffect(
     () => () => {
-      const controller = current.current;
+      const operation = current.current;
       current.current = undefined;
-      controller?.abort();
+      operation?.controller.abort();
     },
     [],
   );
@@ -29,9 +31,10 @@ export function useTerminalFileUpload() {
     computer: string,
     focus: () => void,
   ) {
-    current.current?.abort();
+    current.current?.controller.abort();
     const controller = new AbortController();
-    current.current = controller;
+    const operation = { controller, cancelable: false };
+    current.current = operation;
     const binding = expected && target?.bindFileUpload?.(expected, controller.signal);
     if (!binding) {
       current.current = undefined;
@@ -43,10 +46,12 @@ export function useTerminalFileUpload() {
     }
     focus();
     void uploadFilesIntoTerminal(items, computer, binding, (next) => {
-      if (current.current === controller) setState(next);
+      if (current.current !== operation) return;
+      operation.cancelable = next.kind === "uploading";
+      setState(next);
     }).finally(() => {
       binding.dispose();
-      if (current.current === controller) current.current = undefined;
+      if (current.current === operation) current.current = undefined;
     });
   }
 
@@ -54,10 +59,10 @@ export function useTerminalFileUpload() {
     state,
     start,
     cancel: () => {
-      const controller = current.current;
-      if (!controller) return;
+      const operation = current.current;
+      if (!operation?.cancelable) return;
       current.current = undefined;
-      controller.abort();
+      operation.controller.abort();
       setState(fileUploadFailure("Upload canceled. No paths were inserted."));
     },
     close: () => setState(null),
