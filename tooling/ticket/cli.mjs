@@ -5,8 +5,8 @@
 //   check                                            Run full quality gate and record by tree hash
 //   show     <ID>                                    Read a ticket (auto-resolves sigo workspace) as JSON
 //   evidence <ID> [--blocked]                        Validate evidence format only (no gate check, no tracker writes)
-//   start    <ID> [--here] [--dry-run] [--board <Board>]...
-//                                                    Verify preconditions → create/reuse worktree → in_progress → evidence template
+//   start    <ID> [--here | --on-main] [--dry-run] [--board <Board>]...
+//                                                    Verify preconditions -> create/reuse worktree (or start on main) -> in_progress -> evidence template
 //   close    <ID> [--in-review | --blocked <reason>] [--dry-run]
 //                                                    Verify commits/checks/evidence → check boxes → post comment → advance status → audit
 //   audit    <ID>                                    Read-only ticket audit with numbered follow-up actions
@@ -43,7 +43,7 @@ const USAGE = `Usage:
   ticket check
   ticket show <ID>
   ticket evidence <ID> [--blocked]
-  ticket start <ID> [--here] [--dry-run] [--board <Board>]...
+  ticket start <ID> [--here | --on-main] [--dry-run] [--board <Board>]...
   ticket close <ID> [--in-review | --blocked <reason>] [--dry-run]
   ticket audit <ID>
   ticket land|cleanup <ID> [--branch <branch>]
@@ -58,7 +58,7 @@ const FLAGS = {
   check: { bool: [], value: [] },
   show: { bool: [], value: [] },
   evidence: { bool: ["--blocked"], value: [] },
-  start: { bool: ["--here", "--dry-run"], value: ["--board"] },
+  start: { bool: ["--here", "--on-main", "--dry-run"], value: ["--board"] },
   close: { bool: ["--in-review", "--dry-run"], value: ["--blocked"] },
   audit: { bool: [], value: [] },
   land: { bool: [], value: ["--branch"] },
@@ -94,6 +94,9 @@ export function parseArgs(argv) {
   }
   if (positional.length !== ARITY[command] || !positional.every(isTicketId)) {
     return { error: USAGE };
+  }
+  if (flags.has("--here") && flags.has("--on-main")) {
+    return { error: `--here and --on-main are mutually exclusive\n${USAGE}` };
   }
   if (flags.has("--in-review") && values.has("--blocked")) {
     return { error: `--in-review and --blocked are mutually exclusive\n${USAGE}` };
@@ -201,6 +204,7 @@ export function main(argv, { cwd = process.cwd(), tracker, out, err } = {}) {
             cwd,
             tracker: trackerOf(),
             here: args.flags.has("--here"),
+            onMain: args.flags.has("--on-main"),
             boards: args.boards,
             log: (line) => warn(`${line}\n`),
           })}\n`,

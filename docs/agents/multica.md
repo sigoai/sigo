@@ -2,7 +2,7 @@
 
 > **Maintainer-only**: This document describes Sigo's internal maintainer workflow on Multica. External open-source contributors use **GitHub Issues and Pull Requests** (see [CONTRIBUTING.md](../../CONTRIBUTING.md)) and do not need Multica access or `tooling/ticket/`.
 
-This file is the shared source of truth for Sigo's Multica tracker conventions. Maintainer skills (`architecture-to-tickets`, `triage-batch`, `ticket-pipeline`, `implement-ticket`) share the project, status keys, labels, and CLI rules here.
+This file is the shared source of truth for Sigo's Multica tracker conventions. Maintainer skills (`architecture-to-tickets`, `triage-batch`, `ticket-pipeline`, `ship-ticket`) share the project, status keys, labels, and CLI rules here.
 
 ## Project & Naming
 

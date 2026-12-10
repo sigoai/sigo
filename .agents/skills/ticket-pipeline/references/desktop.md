@@ -5,7 +5,7 @@
 Three platform constraints shape this workflow:
 
 - **Only user turns can spawn sessions**: `start_session` is rejected during wakeups from other sessions, so pre-launch all pending ticket sessions and the unified review-fix session during Step 2 (confirmation).
-- **`/implement-ticket` must start the first prompt** because it sets `disable-model-invocation: true`.
+- **`/ship-ticket` must start the first prompt** because it sets `disable-model-invocation: true`.
 - **Background polling loops may drop on app restart/idle**: always send an explicit `SendMessage` wake-up upon release.
 
 ## Pre-Launch Parameters
@@ -28,13 +28,13 @@ Start one fresh session per pending ticket. Omit the `model` parameter so the ch
 First ticket on a line:
 
 ```text
-/implement-ticket SIGO-<n> Start with `start SIGO-<n> --here`. Closing: stay strictly in scope; commit per commit skill without pushing; run pnpm check:full on the final tree; stop and report once `close` passes with all ✓.
+/ship-ticket SIGO-<n> Start with `start SIGO-<n> --here`. Closing: stay strictly in scope; commit per commit skill without pushing; run pnpm check:full on the final tree; stop and report once `close` passes with all ✓.
 ```
 
 Queued downstream ticket:
 
 ```text
-/implement-ticket SIGO-<n> Queue: before reading or editing code, run `until node tooling/ticket/cli.mjs pipeline ready SIGO-<p> SIGO-<n>; do sleep 60; done` in background and wait for it to exit or for the orchestrator's release message. Start with `start SIGO-<n> --here`. Closing: (same as above).
+/ship-ticket SIGO-<n> Queue: before reading or editing code, run `until node tooling/ticket/cli.mjs pipeline ready SIGO-<p> SIGO-<n>; do sleep 60; done` in background and wait for it to exit or for the orchestrator's release message. Start with `start SIGO-<n> --here`. Closing: (same as above).
 ```
 
 Unified review-fix session (`name`: `sigo-<p>-review`):

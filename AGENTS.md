@@ -81,7 +81,7 @@ Before starting a task, load the matching `.agents/skills/<name>/SKILL.md` (`.cl
 
 Project maintainers track internal milestones in [Multica](https://multica.sigla.pro/sigo/issues) (`SIGO-<n>`). Read tickets via `node tooling/ticket/cli.mjs show SIGO-<n>` (auto-resolves the `sigo` workspace), and manage ticket lifecycle via `node tooling/ticket/cli.mjs start|close|land|cleanup` rather than running manual tracker write commands.
 
-The following maintainer-only skills carry `disable-model-invocation: true` (for `architecture-to-tickets`, `ticket-pipeline`, `implement-ticket`, and plugin commands `/to-spec`, `/to-tickets`) and must only be invoked when explicitly requested by a maintainer:
+The following maintainer-only skills carry `disable-model-invocation: true` (for `architecture-to-tickets`, `ticket-pipeline`, `ship-ticket`, and plugin commands `/to-spec`, `/to-tickets`) and must only be invoked when explicitly requested by a maintainer:
 
 | Maintainer Task                                                                        | Skill                      |
 | -------------------------------------------------------------------------------------- | -------------------------- |
@@ -89,7 +89,7 @@ The following maintainer-only skills carry `disable-model-invocation: true` (for
 | Verify and classify architecture, review, or diagnostic findings into staged tickets   | `architecture-to-tickets`  |
 | Batch-triage Multica SIGO tickets                                                      | `triage-batch`             |
 | Orchestrate a parent ticket across child sessions, handoffs, unified review, and close | `ticket-pipeline`          |
-| Implement a single Multica ticket in an isolated session                               | `implement-ticket`         |
+| Ship a single Multica ticket end-to-end (start, implement, review, commit, close)      | `ship-ticket`              |
 
 Maintainer-only ticket docs:
 

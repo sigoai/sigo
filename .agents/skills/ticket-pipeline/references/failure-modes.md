@@ -26,4 +26,4 @@ Resolve these before launching the first child session in a new worktree:
 | `hc` session reported done, but `hc wait` stays `working`           | Leftover background process in worktree; check `$T audit <ID>` for PIDs and have child stop them |
 | Pipeline still says `waiting on earlier stage` after marking `skip` | Re-run `$T pipeline plan <PARENT>` so `skip` lifts the stage barrier                             |
 | Primary checkout `pnpm check:full` fails after landing to `main`    | Check for untracked local files (e.g., `.claude/settings.local.json`) before debugging code      |
-| Two sessions need Simulator or Electron concurrently                | Acquire `<git common dir>/ticket-pipeline/device.lock` per `implement-ticket`                    |
+| Two sessions need Simulator or Electron concurrently                | Acquire `<git common dir>/ticket-pipeline/device.lock` per `ship-ticket`                         |

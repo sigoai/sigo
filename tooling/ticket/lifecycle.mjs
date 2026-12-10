@@ -45,6 +45,29 @@ export function evidencePath(dir, id) {
   return join(dir, ".scratch", "ticket", id, "evidence.md");
 }
 
+function onMainMetaPath(dir, id) {
+  return join(dir, ".scratch", "ticket", id, "on-main.json");
+}
+
+function readOnMainBase(dir, id) {
+  const file = onMainMetaPath(dir, id);
+  if (!existsSync(file)) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Blocked(
+      `Invalid on-main metadata at ${file}; remove it and re-run start ${id} --on-main`,
+    );
+  }
+  if (typeof parsed?.base !== "string" || parsed.base.length === 0) {
+    throw new Blocked(
+      `Invalid on-main metadata at ${file}; remove it and re-run start ${id} --on-main`,
+    );
+  }
+  return parsed.base;
+}
+
 /** Validates evidence format only; does not check quality gates or modify the tracker. */
 export function validateEvidence(id, { cwd, tracker, blocked = false }) {
   const dir = toplevel(cwd);
@@ -104,9 +127,10 @@ function blockerStatuses(tracker, issue) {
 }
 
 /**
- * Checks start preconditions → prepares worktree → moves ticket to in_progress → generates evidence template.
+ * Checks start preconditions -> prepares worktree (or stays on main) -> moves ticket to in_progress -> generates evidence template.
  * Returns the checkout root path.
  * `here`: work in the current checkout (non-main branch), e.g., pipeline child tickets sharing a parent worktree.
+ * `onMain`: work directly on `main` without creating a worktree; rejects non-main branches.
  */
 export function start(
   id,
@@ -114,12 +138,16 @@ export function start(
     cwd,
     tracker,
     here = false,
+    onMain = false,
     boards = [],
     createWorktree = defaultCreateWorktree,
     install = defaultInstall,
     log = () => {},
   },
 ) {
+  if (here && onMain) {
+    throw new Blocked("--here and --on-main are mutually exclusive");
+  }
   const issue = tracker.get(id);
   const problems = startProblems(issue, blockerStatuses(tracker, issue));
   if (problems.length > 0) {
@@ -144,19 +172,32 @@ export function start(
     return needsPlan;
   };
 
+  if (onMain) {
+    const dir = toplevel(cwd);
+    const branch = currentBranch(dir);
+    if (branch !== MAIN_BRANCH) {
+      throw new Blocked(
+        `--on-main requires ${MAIN_BRANCH} (current branch: ${branch || "detached HEAD"}); switch to ${MAIN_BRANCH} or omit --on-main`,
+      );
+    }
+  }
+
   if (tracker.dryRun) {
     reportPreflight(toplevel(cwd));
-    const planned = here
-      ? toplevel(cwd)
-      : (worktreeOf(mainRoot(cwd), ticketBranch(mainRoot(cwd), id)) ??
-        `<new worktree ${ticketBranch(mainRoot(cwd), id)}>`);
+    const planned =
+      here || onMain
+        ? toplevel(cwd)
+        : (worktreeOf(mainRoot(cwd), ticketBranch(mainRoot(cwd), id)) ??
+          `<new worktree ${ticketBranch(mainRoot(cwd), id)}>`);
     if (issue.status !== "in_progress") tracker.setStatus(id, "in_progress");
     log(`[dry-run] checkout ${planned}; evidence template ${evidencePath(planned, id)}`);
     return planned;
   }
 
   let dir;
-  if (here) {
+  if (onMain) {
+    dir = toplevel(cwd);
+  } else if (here) {
     dir = toplevel(cwd);
     if (currentBranch(dir) === MAIN_BRANCH) {
       throw new Blocked(
@@ -181,6 +222,13 @@ export function start(
     writeFileSync(file, evidenceTemplate(id, criteriaOf(issue.description), { plan }));
     log(`Evidence template created at ${file}`);
   }
+  if (onMain) {
+    const metaFile = onMainMetaPath(dir, id);
+    if (!existsSync(metaFile)) {
+      mkdirSync(join(metaFile, ".."), { recursive: true });
+      writeFileSync(metaFile, `${JSON.stringify({ base: headSha(dir) }, null, 2)}\n`);
+    }
+  }
   return dir;
 }
 
@@ -189,9 +237,11 @@ const LOCAL_STATUS = { done: "done", in_review: "review", blocked: "blocked" };
 /**
  * Commit range base. Parent tickets with pipeline state use the recorded planning base
  * so landing before closing does not yield an empty `main..HEAD` range.
+ * Tickets started with `--on-main` use the recorded start HEAD on `main`.
  */
 function commitBase(dir, id) {
-  return hasState(dir, id) ? loadState(dir, id).base : MAIN_BRANCH;
+  if (hasState(dir, id)) return loadState(dir, id).base;
+  return readOnMainBase(dir, id) ?? MAIN_BRANCH;
 }
 
 /**
@@ -212,7 +262,7 @@ export function close(
 ) {
   const dir = toplevel(cwd);
   const branch = currentBranch(dir);
-  if (branch === MAIN_BRANCH) {
+  if (branch === MAIN_BRANCH && !readOnMainBase(dir, id)) {
     throw new Blocked(`Run close on the ticket branch, not on ${MAIN_BRANCH}`);
   }
 
