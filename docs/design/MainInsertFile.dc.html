@@ -19,7 +19,7 @@ body{margin:0}
   <dc-import name="DeskShell" theme="{{theme}}" focus="zsh" claude-view="terminal" pane-props="{{paneProps}}" hint-size="100%,900px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"step":{"editor":"enum","options":["menu","drop","uploading","done","failed","unknown"],"default":"menu"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"step":{"editor":"enum","options":["menu","drop","localDrop","observingDrop","uploading","done","failed","unknown"],"default":"menu"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     // Insert file (SIGO-281): pick a regular file and send it to the machine where the terminal actually runs; after it is fully written to disk, the path is inserted once, and the user keeps editing and committing.
@@ -29,6 +29,8 @@ class Component extends DCLogic {
     const zsh = {};
     if (step === 'menu') zsh.menu = 'insertFile';
     if (step === 'drop') zsh.drop = { title: 'Release to send crash report.log to vps-tokyo', detail: 'Saved to the directory next to the terminal; the path is inserted when done, without auto-Enter' };
+    if (step === 'localDrop') zsh.drop = { title: 'Insert path into zsh', detail: "Won't press Enter" };
+    if (step === 'observingDrop') zsh.drop = { title: 'Take control to insert' };
     const t = {
       uploading: { state: 'uploading', title: 'Sending crash report.log', meta: '1.8 / 4.2 MB · vps-tokyo', progress: 43 },
       done: { state: 'done', title: 'Path inserted', meta: 'crash report.log · 4.2 MB', detail: "~/.local/state/herdr/files/t7/'crash report.log' written to the command line; you can keep editing before pressing Enter" },

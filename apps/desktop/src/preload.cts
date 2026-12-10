@@ -67,6 +67,9 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
   conversationsChannel: {
     connect: (): void => electron.ipcRenderer.send("conversations-channel-connect"),
   },
+  // Read native paths from dropped Files in the isolated preload; synthetic Files have no path.
+  getPathForFile: (file: Parameters<Electron.WebUtils["getPathForFile"]>[0]): string =>
+    electron.webUtils.getPathForFile(file),
   // Local-only OS file actions for this computer (ADR-0038, Decision 0081, SIGO-431).
   files: {
     openPath: (path: string): Promise<unknown> =>

@@ -3383,6 +3383,44 @@
     {
       "board": "MainInsertFile",
       "state": {
+        "step": "localDrop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/workspace-tab-panel.tsx#WorkspaceTabPanel"
+      },
+      "fixture": "e2e:tooling/tests/terminal-file-drop.spec.ts#drops a Desktop file into the local terminal as an absolute path without Enter",
+      "status": "implemented",
+      "deviations": [
+        {
+          "ticket": "SIGO-600",
+          "what": "The overlay reuses the existing Files rail drop surface, tokens, inset, and upload icon.",
+          "why": "Decision 0106 uses the existing Files rail overlay for native file drops."
+        }
+      ]
+    },
+    {
+      "board": "MainInsertFile",
+      "state": {
+        "step": "observingDrop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/workspace-tab-panel.tsx#WorkspaceTabPanel"
+      },
+      "fixture": "e2e:tooling/tests/terminal-file-drop.spec.ts#blocks Desktop file drops while Observing and after a takeover during the drag",
+      "status": "implemented",
+      "deviations": [
+        {
+          "ticket": "SIGO-600",
+          "what": "The overlay reuses the existing Files rail drop surface, tokens, inset, and upload icon.",
+          "why": "Decision 0106 uses the existing Files rail overlay for native file drops."
+        }
+      ]
+    },
+    {
+      "board": "MainInsertFile",
+      "state": {
         "step": "menu|drop|uploading|done|failed|unknown"
       },
       "platform": "web",

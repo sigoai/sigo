@@ -100,6 +100,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         // Files channel and local-only OS file actions (ADR-0038, decision 0081, SIGO-431).
         "filesChannel",
         "files",
+        "getPathForFile",
         "clipboard",
         "account",
         "signIn",

@@ -106,7 +106,7 @@ export function joinRootAndRelativePath(
 export async function sendTextToTerminalTarget(
   target: TerminalSendTarget | undefined,
   rawText: string,
-  options?: GuardedPasteOptions,
+  options?: GuardedPasteOptions & { readonly beforeSend?: () => void },
 ): Promise<SendToTerminalOutcome> {
   const safe = sanitizeSingleLinePasteText(rawText);
   if (safe.length === 0) {
@@ -124,6 +124,7 @@ export async function sendTextToTerminalTarget(
       ...(holderName && { holderName }),
     };
   }
+  options?.beforeSend?.();
   const result = await target.guardedPaste(safe, options);
   if (result.status === "sent") {
     return { status: "sent", text: safe };

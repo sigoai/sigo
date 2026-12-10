@@ -43,6 +43,8 @@ export interface DesktopWorkbench {
   filesChannel?: { connect(): void };
   /** Chat channel (ADR-0012, SIGO-490): negotiated like the Files channel, replying via `{sigo: "conversations-channel-link"}`. */
   conversationsChannel?: { connect(): void };
+  /** Absolute native path of a dropped File, or an empty string when it has no backing file. */
+  getPathForFile?: (file: File) => string;
   /** Local-only OS file actions for this computer (ADR-0038, Decision 0081, SIGO-431). */
   files?: {
     openPath(path: string): Promise<unknown>;

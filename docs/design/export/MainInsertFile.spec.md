@@ -3,7 +3,7 @@
 # Desktop · Workbench · Insert file (MainInsertFile)
 
 - Source: [MainInsertFile.dc.html](../MainInsertFile.dc.html)
-- Source hash: `sha256:4847beabc9f9eeea`
+- Source hash: `sha256:f5979f5f7ec771f3`
 - Page title: Sigo Workbench · Insert file
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,13 +16,15 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `step` | enum | menu / drop / uploading / done / failed / unknown | "menu" |
+| `step` | enum | menu / drop / localDrop / observingDrop / uploading / done / failed / unknown | "menu" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | step=menu / drop / uploading / done / failed / unknown | desktop | not-started | 0 |
+| step=localDrop | desktop | implemented | 1 |
+| step=observingDrop | desktop | implemented | 1 |
 | step=menu / drop / uploading / done / failed / unknown | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render MainInsertFile` into `docs/design/export/MainInsertFile/`, 2×, not committed):
@@ -41,6 +43,10 @@ State screenshots (run `pnpm design:render MainInsertFile` into `docs/design/exp
 | step=failed | light | `MainInsertFile/step-failed.light.png` |
 | step=unknown | dark | `MainInsertFile/step-unknown.dark.png` |
 | step=unknown | light | `MainInsertFile/step-unknown.light.png` |
+| step=localDrop | dark | `MainInsertFile/step-localDrop.dark.png` |
+| step=localDrop | light | `MainInsertFile/step-localDrop.light.png` |
+| step=observingDrop | dark | `MainInsertFile/step-observingDrop.dark.png` |
+| step=observingDrop | light | `MainInsertFile/step-observingDrop.light.png` |
 
 ## Shared components
 
@@ -66,6 +72,9 @@ The template has no copy.
 
 - “Release to send crash report.log to vps-tokyo”
 - “Saved to the directory next to the terminal; the path is inserted when done, without auto-Enter”
+- “Insert path into zsh”
+- “Won't press Enter”
+- “Take control to insert”
 - “Sending crash report.log”
 - “Path inserted”
 - “crash report.log · 4.2 MB”
