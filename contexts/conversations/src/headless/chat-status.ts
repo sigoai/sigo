@@ -1,5 +1,9 @@
 import type { ConversationState } from "../client.ts";
-import type { ConversationSendFailure, ConversationUnavailableReason } from "../contract.ts";
+import type {
+  ConversationImageFailure,
+  ConversationSendFailure,
+  ConversationUnavailableReason,
+} from "../contract.ts";
 
 // What the Chat view says when it cannot show a conversation or a message did not go out (decision 0091), shared by
 // Web, Desktop and Mobile.
@@ -25,6 +29,17 @@ export const CHAT_SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
   not_open: "Chat is not connected yet. Try again in a moment.",
   unknown: "Could not confirm the message reached the terminal. Check it before sending again.",
 };
+
+export const CHAT_IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> = {
+  forbidden: "This device can view this terminal but not type into it.",
+  invalid: "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.",
+  unavailable: "This terminal cannot take images right now.",
+  not_open: "Chat is not connected yet. Try again in a moment.",
+  failed: "The image did not upload. Try again.",
+};
+
+/** Why attaching an image is greyed out: a Chat bridge whose agent declares no image input (decision 0105). */
+export const CHAT_IMAGES_REFUSED = "This agent doesn't take images in Chat.";
 
 export type ChatViewStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
 

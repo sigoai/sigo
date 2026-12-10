@@ -2,9 +2,11 @@
 // latest entry while the reader is at the bottom, older pages on scroll to the top, and the request card pinned above
 // the composer. The composer is the system text input (CJK IME works natively), with no key bar.
 // Presentation only: conversation data and sending come in through props; the view switch lives in the screen header.
-import { useRef, useState } from "react";
+import type { ChatFileMatch, SearchChatFiles } from "@sigo/files/client";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
   Text,
   View,
@@ -23,6 +25,7 @@ import { ChatComposer } from "../chat-composer/ChatComposer.tsx";
 import { ChatSurface } from "../chat/ChatSurface.tsx";
 import { RequestCard, type RequestCardProps } from "../request-card/RequestCard.tsx";
 import { ChatEntryView } from "./ChatEntryView.tsx";
+import { ChatFilePicker } from "./ChatFilePicker.tsx";
 import type { ChatEntry } from "./chatThreadTypes.ts";
 
 /** Request card data; callbacks are supplied by ChatThread's `onKey` / `onTerminal` / `onInbox`. */
@@ -50,6 +53,17 @@ export interface ChatThreadProps {
   readonly onInbox: () => void;
   /** "Attach image or paste screenshot" on the left of the composer; hidden if omitted. */
   readonly onAttach?: (() => void) | undefined;
+  /**
+   * A native control in the attach slot instead (the system paste button), given `track`: hand it an image upload that
+   * resolves with what goes before the message (its path), and Send waits while it is on its way.
+   */
+  readonly attach?:
+    | ((track: (upload: Promise<string | undefined>) => void) => ReactNode)
+    | undefined;
+  /** The agent takes no images (decision 0105): the attach button is greyed out, and tapping it explains why. */
+  readonly onAttachRefused?: (() => void) | undefined;
+  /** Files for the `@` picker; without it, `@` is plain text. */
+  readonly searchFiles?: SearchChatFiles | undefined;
   /** An earlier page is loading: shows the "Loading earlier messages" pill. */
   readonly loadingOlder?: boolean | undefined;
   /** Earlier messages exist: called when the reader scrolls near the top. */
@@ -79,6 +93,10 @@ const NOTICES: Record<
   },
 };
 
+/** `@` and what follows it right before the caret, as in Claude Code's own input. */
+const MENTION = /(?:^|\s)@([^\s@]*)$/;
+const SEARCH_DELAY_MS = 120;
+
 /** Distance from an edge that still counts as being at it. */
 const EDGE = 48;
 /** Text-line bars under the first bubble, as on the board (static classes so NativeWind sees them). */
@@ -103,11 +121,61 @@ export function ChatThread({
   onTerminal,
   onInbox,
   onAttach,
+  attach,
+  onAttachRefused,
+  searchFiles,
   loadingOlder = false,
   onLoadOlder,
   agentName = "claude",
 }: ChatThreadProps) {
+  const colors = useThemeColors();
   const [draft, setDraft] = useState("");
+  const [caret, setCaret] = useState(0);
+  /** Set once to put the caret after an inserted file, then released to the input. */
+  const [selection, setSelection] = useState<{ start: number; end: number }>();
+  const [found, setFound] = useState<{ query: string; files: readonly ChatFileMatch[] }>();
+  const [uploading, setUploading] = useState(0);
+  const typed = searchFiles ? MENTION.exec(draft.slice(0, caret))?.[1] : undefined;
+  const search = useEffectEvent((query: string, signal: AbortSignal) =>
+    searchFiles?.(query, signal),
+  );
+  useEffect(() => {
+    if (typed === undefined) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void search(typed, controller.signal)?.then(
+        (files) => {
+          if (!controller.signal.aborted) setFound({ query: typed, files });
+        },
+        // A failed search offers nothing; typing on searches again.
+        () => undefined,
+      );
+    }, SEARCH_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [typed]);
+  const suggestions = typed !== undefined && found?.query === typed ? found.files : [];
+
+  function pick(file: ChatFileMatch) {
+    const start = draft.slice(0, caret).lastIndexOf("@") + 1;
+    // A folder stays open for its contents; a file ends the mention.
+    const inserted = file.mention + (file.folder ? "" : " ");
+    const end = start + inserted.length;
+    setDraft(draft.slice(0, start) + inserted + draft.slice(caret));
+    setCaret(end);
+    setSelection({ start: end, end });
+  }
+
+  function track(upload: Promise<string | undefined>) {
+    setUploading((count) => count + 1);
+    void upload
+      .then((text) => {
+        if (text) setDraft((current) => (current ? `${text} ${current}` : `${text} `));
+      })
+      .finally(() => setUploading((count) => count - 1));
+  }
   const scroll = useRef<ScrollViewInstance>(null);
   /** Following the latest entry: true until the reader scrolls up, and again once they are back at the bottom. */
   const following = useRef(true);
@@ -142,21 +210,50 @@ export function ChatThread({
                 <RequestCard {...request} onKey={onKey} onTerminal={onTerminal} onInbox={onInbox} />
               </View>
             )}
+            {suggestions.length > 0 && <ChatFilePicker files={suggestions} onPick={pick} />}
             <ChatComposer
               value={draft}
               onChangeText={setDraft}
+              selection={selection}
+              onSelectionChange={({ nativeEvent }) => {
+                setCaret(nativeEvent.selection.end);
+                setSelection(undefined);
+              }}
               placeholder={`Message ${agentName}`}
               onSend={send}
               onStop={() => undefined}
               busy={false}
               ready={status === "open" || status === "notStarted"}
+              sending={uploading > 0}
+              sendingLabel="Uploading image"
               sendLabel="Send"
               stopLabel="Stop"
+              leadingAction={
+                onAttachRefused ? (
+                  <Pressable
+                    testID="chat-thread-composer-upload-refused"
+                    accessibilityRole="button"
+                    accessibilityLabel="Attach image or paste screenshot"
+                    accessibilityState={{ disabled: true }}
+                    onPress={onAttachRefused}
+                    className="-ml-[10px] h-[36px] w-[36px] shrink-0 items-center justify-center"
+                  >
+                    <Icon name="add" size={22} color={colors.fgDisabled} />
+                  </Pressable>
+                ) : (
+                  attach?.(track)
+                )
+              }
               {...(onAttach && {
                 onPickUpload: { label: "Attach image or paste screenshot", onPress: onAttach },
               })}
               testID="chat-thread-composer"
             />
+            {uploading > 0 && (
+              <Text className="mx-[26px] -mt-[6px] text-[13px] leading-[18px] text-fg-subtle">
+                {uploading === 1 ? "Uploading 1 image" : `Uploading ${uploading} images`}
+              </Text>
+            )}
           </View>
         ) : null
       }

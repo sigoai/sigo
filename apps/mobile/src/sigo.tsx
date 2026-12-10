@@ -197,6 +197,7 @@ function TerminalScreen({
       <TerminalChat
         environment={environment}
         reference={link.reference}
+        cwd={projection.terminal?.cwd}
         active={active}
         onTerminal={() => setChosenView("terminal")}
         onInbox={onInbox}

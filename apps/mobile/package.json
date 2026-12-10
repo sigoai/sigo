@@ -28,6 +28,7 @@
     "@sigo/conversations": "workspace:*",
     "@sigo/design-tokens": "workspace:*",
     "@sigo/environment": "workspace:*",
+    "@sigo/files": "workspace:*",
     "@sigo/layout": "workspace:*",
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",

@@ -1,10 +1,11 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type {
-  ConversationImageFailure,
   ConversationSendFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import {
+  CHAT_IMAGE_FAILURE_COPY,
+  CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
   chatViewStatus,
@@ -32,16 +33,6 @@ export function chatUnavailableCopy(reason: ConversationUnavailableReason): stri
   return CHAT_UNAVAILABLE_COPY[reason];
 }
 
-const IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> = {
-  forbidden: "This device can view this terminal but not type into it.",
-  invalid: "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.",
-  unavailable: "This terminal cannot take images right now.",
-  not_open: "Chat is not connected yet. Try again in a moment.",
-  failed: "The image did not upload. Try again.",
-};
-
-const IMAGES_REFUSED = "This agent doesn't take images in Chat.";
-
 /** Uploads a composer image; resolves with its quoted path, or explains why not and resolves with nothing. */
 async function attachImage(
   upload: ChatImageUpload,
@@ -54,7 +45,7 @@ async function attachImage(
     : "invalid";
   if (typeof outcome !== "string") return outcome.path;
   // The user removed it: nothing to explain.
-  if (!signal.aborted) toast.error(IMAGE_FAILURE_COPY[outcome]);
+  if (!signal.aborted) toast.error(CHAT_IMAGE_FAILURE_COPY[outcome]);
   return undefined;
 }
 
@@ -133,9 +124,9 @@ export function PaneChatBody({
         searchFiles: files?.search,
         // An agent that takes no images explains why on paste or drop too.
         attachImage: refusesImages
-          ? () => Promise.resolve(void toast.error(IMAGES_REFUSED))
+          ? () => Promise.resolve(void toast.error(CHAT_IMAGES_REFUSED))
           : (image, signal) => attachImage(agent.uploadImage, image, signal),
-        imagesRefused: refusesImages ? IMAGES_REFUSED : undefined,
+        imagesRefused: refusesImages ? CHAT_IMAGES_REFUSED : undefined,
         listCommands: agent.commands,
       }}
       loadingOlder={state.status === "open" && state.older === "loading"}

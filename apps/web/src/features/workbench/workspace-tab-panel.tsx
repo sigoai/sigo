@@ -1,5 +1,6 @@
 import { chatPermission } from "@sigo/conversations/headless";
 import type { RepositoryProjection } from "@sigo/environment/contract";
+import { chatFileSearch } from "@sigo/files/client";
 import {
   isFilePane,
   isTerminalPane,
@@ -20,7 +21,6 @@ import {
 
 import { PaneCard, toast, type ChatToolOpen } from "../../ui/index.ts";
 import { useChatActivity } from "../conversations/chat-activity.ts";
-import { chatFileSearch } from "../conversations/chat-mentions.ts";
 import { PaneChatBody } from "../conversations/pane-chat.tsx";
 import { useChatRequest } from "../conversations/use-chat-request.ts";
 import { usePaneChat } from "../conversations/use-pane-chat.ts";

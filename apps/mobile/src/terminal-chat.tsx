@@ -1,4 +1,6 @@
 import {
+  CHAT_IMAGE_FAILURE_COPY,
+  CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
   chatPermission,
   chatViewStatus,
@@ -6,6 +8,7 @@ import {
   useConversation,
 } from "@sigo/conversations/headless";
 import type { ProjectedTerminalProgram } from "@sigo/environment/contract";
+import { chatFileSearch } from "@sigo/files/client";
 import {
   quickReplyInputSchema,
   sameTerminalReference,
@@ -15,12 +18,19 @@ import {
 } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { View } from "react-native";
+import { toByteArray } from "react-native-quick-base64";
 
 import { conversationsClientFor } from "./conversations-channel.ts";
 import { previewInboxRequest, replyInboxRequest, subscribeInbox } from "./environment-api.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
+import { filesClientFor } from "./files-channel.ts";
 import { sendCardReply } from "./inbox/card-reply.ts";
 import { useNow } from "./inbox/inbox-screen.tsx";
+import {
+  CLIPBOARD_FAILURES,
+  type TerminalClipboardOperation,
+} from "./terminal-clipboard-operation.ts";
+import { TerminalSystemPaste, type ClipboardContent } from "./terminal-system-paste.tsx";
 import { Callout, ChatThread } from "./ui/index.ts";
 
 // Chat view of an agent terminal on the phone (ADR-0012, decisions 0034, 0094, SIGO-496): the conversation from the
@@ -30,6 +40,8 @@ import { Callout, ChatThread } from "./ui/index.ts";
 const KEY_TIMEOUT_MS = 25_000;
 /** Pause before following the Inbox again after its stream ends. */
 const INBOX_RETRY_MS = 3_000;
+/** How long the system paste button may take to hand over the clipboard once tapped. */
+const CLIPBOARD_READ_MS = 15_000;
 
 /**
  * Whether a terminal's agent has a Chat source (ADR-0012): Claude Code always; Codex and Antigravity only when Sigo
@@ -83,6 +95,7 @@ function useTerminalInbox(
 export function TerminalChat({
   environment,
   reference,
+  cwd,
   active,
   header,
   onTerminal,
@@ -91,6 +104,8 @@ export function TerminalChat({
 }: {
   readonly environment: EnvironmentConnection;
   readonly reference: TerminalReference;
+  /** The terminal's working folder: `@` mentions are relative to it. */
+  readonly cwd?: string | null | undefined;
   /** In the foreground: the conversation and Inbox are followed only then. */
   readonly active: boolean;
   readonly header: ReactNode;
@@ -123,6 +138,47 @@ export function TerminalChat({
     if (outcome === "sent") return true;
     setNotice(CHAT_SEND_FAILURE_COPY[outcome]);
     return false;
+  }
+
+  /** What a paste puts before the message: an uploaded image's path, or the text pasted; why not otherwise. */
+  async function pasted(
+    content: ClipboardContent,
+    signal: AbortSignal,
+  ): Promise<string | undefined> {
+    setNotice("");
+    if (content.kind === "text") return content.text || undefined;
+    if (content.kind !== "image") {
+      setNotice(CLIPBOARD_FAILURES[content.kind]);
+      return undefined;
+    }
+    const image = { type: content.type, bytes: toByteArray(content.data) };
+    const outcome = client ? await client.uploadImage(reference, image, signal) : "not_open";
+    if (typeof outcome !== "string") return outcome.path;
+    if (!signal.aborted) setNotice(CHAT_IMAGE_FAILURE_COPY[outcome]);
+    return undefined;
+  }
+
+  /** A paste from the system paste button, handed to the thread so Send waits for its upload. */
+  function startPaste(
+    track: (upload: Promise<string | undefined>) => void,
+  ): TerminalClipboardOperation {
+    const controller = new AbortController();
+    // The executor runs at once, so `settle` is set before anything can call it.
+    let settle: ((text: string | undefined) => void) | undefined;
+    track(new Promise((resolve) => (settle = resolve)));
+    // The system may never hand the clipboard over; Send must not wait on it forever.
+    const reading = setTimeout(() => controller.abort(), CLIPBOARD_READ_MS);
+    controller.signal.addEventListener("abort", () => settle?.(undefined), { once: true });
+    return {
+      signal: controller.signal,
+      cancel: () => controller.abort(),
+      // Chat uploads through its own channel, whoever controls the terminal.
+      controlChanged: () => undefined,
+      async complete(content) {
+        clearTimeout(reading);
+        settle?.(await pasted(content, controller.signal));
+      },
+    };
   }
 
   function onKey(key: string) {
@@ -183,6 +239,21 @@ export function TerminalChat({
         onKey={onKey}
         onTerminal={onTerminal}
         onInbox={onInbox}
+        searchFiles={
+          client && state.status === "open"
+            ? chatFileSearch(filesClientFor(environment), reference, cwd ?? undefined)
+            : undefined
+        }
+        attach={
+          client && state.status === "open" && state.images !== false
+            ? (track) => <TerminalSystemPaste onStart={() => startPaste(track)} />
+            : undefined
+        }
+        onAttachRefused={
+          state.status === "open" && state.images === false
+            ? () => setNotice(CHAT_IMAGES_REFUSED)
+            : undefined
+        }
       />
     </View>
   );

@@ -17,6 +17,7 @@ const fake = vi.hoisted(() => ({
   inbox: undefined as TerminalInbox | undefined,
   preview: vi.fn(async () => ({ status: "current" })),
   reply: vi.fn(async () => ({ status: "sent" })),
+  upload: vi.fn(async (): Promise<{ path: string } | string> => ({ path: "'/tmp/sigo-chat.png'" })),
 }));
 
 vi.mock("react-native", () => ({ View: "View" }));
@@ -30,11 +31,18 @@ vi.mock("./conversations-channel.ts", () => {
     },
     getState: () => fake.state,
     send: fake.send,
+    uploadImage: fake.upload,
     loadOlder: vi.fn(),
     retry: vi.fn(),
   } as unknown as ConversationsClient;
   return { conversationsClientFor: () => client };
 });
+vi.mock("./files-channel.ts", () => ({ filesClientFor: () => ({}) }));
+// The system paste button is native; Chat only needs the operation it starts.
+vi.mock("./terminal-system-paste.tsx", () => ({ TerminalSystemPaste: "TerminalSystemPaste" }));
+vi.mock("react-native-quick-base64", () => ({
+  toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
+}));
 vi.mock("./environment-api.ts", () => ({
   subscribeInbox: async function* () {
     if (fake.inbox) yield fake.inbox;
@@ -216,4 +224,51 @@ test("an unavailable conversation says why and keeps the terminal a tap away", a
     statusDetail:
       "This version of the agent is not supported by this version of Sigo. The terminal view still works.",
   });
+});
+
+const notice = (renderer: Root) =>
+  renderer.container.queryAll((node) => node.type === "Callout")[0]?.props.children;
+
+test("offers @ files and the system paste button once Chat is open; a pasted image goes before the message (SIGO-501)", async () => {
+  fake.state = { status: "open", conversationId: "c1", entries: [] };
+  const renderer = await screen();
+  expect(thread(renderer).props.searchFiles).toBeTypeOf("function");
+  expect(thread(renderer).props.onAttachRefused).toBeUndefined();
+  let upload: Promise<string | undefined> | undefined;
+  const paste = thread(renderer).props.attach(
+    (next: Promise<string | undefined>) => (upload = next),
+  );
+  const operation = paste.props.onStart();
+  await act(() => operation.complete({ kind: "image", type: "image/png", data: "iVBORw==" }));
+  await expect(upload).resolves.toBe("'/tmp/sigo-chat.png'");
+  expect(fake.upload).toHaveBeenCalledWith(
+    reference,
+    { type: "image/png", bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47]) },
+    expect.any(AbortSignal),
+  );
+
+  // An empty clipboard or a refused upload says why and adds nothing.
+  const empty = thread(renderer).props.attach(
+    (next: Promise<string | undefined>) => (upload = next),
+  );
+  await act(() => empty.props.onStart().complete({ kind: "empty" }));
+  await expect(upload).resolves.toBeUndefined();
+  expect(notice(renderer)).toBe("Nothing to paste from the clipboard.");
+  fake.upload.mockResolvedValueOnce("forbidden");
+  const refused = thread(renderer).props.attach(
+    (next: Promise<string | undefined>) => (upload = next),
+  );
+  await act(() =>
+    refused.props.onStart().complete({ kind: "image", type: "image/png", data: "iVBORw==" }),
+  );
+  await expect(upload).resolves.toBeUndefined();
+  expect(notice(renderer)).toBe("This device can view this terminal but not type into it.");
+});
+
+test("greys out attaching for an agent that takes no images, and says why when tapped (decision 0105)", async () => {
+  fake.state = { status: "open", conversationId: "c1", entries: [], images: false };
+  const renderer = await screen();
+  expect(thread(renderer).props.attach).toBeUndefined();
+  act(() => thread(renderer).props.onAttachRefused());
+  expect(notice(renderer)).toBe("This agent doesn't take images in Chat.");
 });

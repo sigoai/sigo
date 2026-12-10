@@ -2362,10 +2362,26 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/ui/patterns/chat-composer/ChatComposer.tsx#ChatComposer"
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
-      "status": "not-started",
-      "deviations": []
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "The attach slot is the system paste button (iOS paste control, Android clipboard button), not a + that opens the photo picker",
+          "why": "The app has no photo picker module yet; the paste button is what the terminal view already uses and needs no photo library permission",
+          "ticket": "SIGO-501"
+        },
+        {
+          "what": "A pasted image shows no thumbnail: once uploaded, its path (or a Chat bridge's [Image 1]) goes in front of the draft, and Send shows a spinner with Uploading 1 image under the composer until then",
+          "why": "Smallest version that sends images from the phone; thumbnails with remove buttons come with the photo picker",
+          "ticket": "SIGO-501"
+        },
+        {
+          "what": "The @ picker has no selected row and the mention stays plain @path text in the draft",
+          "why": "There is no keyboard to move a selection on the phone; plain text keeps the system input and CJK IME intact, as on web (SIGO-491)",
+          "ticket": "SIGO-501"
+        }
+      ]
     },
     {
       "board": "IOSChat",

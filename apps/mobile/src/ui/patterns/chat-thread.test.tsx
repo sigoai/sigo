@@ -294,4 +294,58 @@ describe("ChatThread (IOSChat)", () => {
     expect(onSend).toHaveBeenCalledExactlyOnceWith("run check");
     expect(byTestID(renderer, "chat-thread-composer-input").props.value).toBe("run check");
   });
+
+  it("lists files for @ above the composer and puts the picked one in the draft (SIGO-501)", async () => {
+    vi.useFakeTimers();
+    const searchFiles = vi.fn(async () => [
+      { mention: "src/app.ts", name: "app.ts", dir: "src" },
+      { mention: "docs/", folder: true as const, name: "docs/", dir: "" },
+    ]);
+    const { renderer } = renderThread({ searchFiles });
+    const input = () => byTestID(renderer, "chat-thread-composer-input");
+    act(() => input().props.onChangeText("look at @ap"));
+    act(() =>
+      input().props.onSelectionChange({ nativeEvent: { selection: { start: 11, end: 11 } } }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(searchFiles).toHaveBeenCalledWith("ap", expect.any(AbortSignal));
+    expect(textOf(byTestID(renderer, "chat-file-picker"))).toContain("app.ts");
+    const row = all(renderer, (props) => props.accessibilityLabel === "app.ts, src");
+    act(() => row[0]?.props.onPress());
+    expect(input().props.value).toBe("look at @src/app.ts ");
+    expect(input().props.selection).toEqual({ start: 20, end: 20 });
+    expect(all(renderer, (props) => props.testID === "chat-file-picker")).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it("keeps Send waiting while a pasted image uploads, then puts its path before the draft", async () => {
+    let track: ((upload: Promise<string | undefined>) => void) | undefined;
+    const { renderer } = renderThread({
+      attach: (next) => {
+        track = next;
+        return null;
+      },
+    });
+    let finish: (text: string | undefined) => void = () => undefined;
+    act(() => track?.(new Promise((resolve) => (finish = resolve))));
+    act(() => byTestID(renderer, "chat-thread-composer-input").props.onChangeText("what is this"));
+    expect(byTestID(renderer, "chat-thread-composer-send").props.accessibilityLabel).toBe(
+      "Uploading image",
+    );
+    expect(textOf(renderer.container)).toContain("Uploading 1 image");
+    await act(async () => finish("'/tmp/sigo-chat.png'"));
+    expect(byTestID(renderer, "chat-thread-composer-input").props.value).toBe(
+      "'/tmp/sigo-chat.png' what is this",
+    );
+    expect(byTestID(renderer, "chat-thread-composer-send").props.accessibilityLabel).toBe("Send");
+  });
+
+  it("greys out attach for an agent that takes no images, and says why when tapped (decision 0105)", () => {
+    const onAttachRefused = vi.fn();
+    const { renderer } = renderThread({ onAttachRefused });
+    const button = byTestID(renderer, "chat-thread-composer-upload-refused");
+    expect(button.props.accessibilityState).toEqual({ disabled: true });
+    act(() => button.props.onPress());
+    expect(onAttachRefused).toHaveBeenCalledOnce();
+  });
 });

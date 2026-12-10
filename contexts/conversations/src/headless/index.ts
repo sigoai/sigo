@@ -57,6 +57,8 @@ export { startsTurn, toChatEntries, workedFor } from "./chat-entries.ts";
 export { chatPermission, type ChatPermission } from "./chat-permission.ts";
 export type * from "./chat-view-types.ts";
 export {
+  CHAT_IMAGE_FAILURE_COPY,
+  CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
   chatViewStatus,

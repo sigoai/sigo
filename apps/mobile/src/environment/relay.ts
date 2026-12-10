@@ -3,6 +3,7 @@ import {
   CONVERSATIONS_CHANNEL_PATH,
   MAX_CONVERSATIONS_MESSAGE_BYTES,
 } from "@sigo/conversations/contract";
+import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract";
 import {
   openStreamThroughRelay,
   requestThroughRelay,
@@ -17,6 +18,7 @@ import {
 import { accountApi } from "../account/account-api.ts";
 import { readServiceRelay } from "../account/service-relay.ts";
 import { forgetConversationsClients } from "../conversations-channel.ts";
+import { forgetFilesClients } from "../files-channel.ts";
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import type { EnvironmentConnection } from "./connection.ts";
 import { loadOrCreateDevice } from "./device-key.ts";
@@ -136,7 +138,16 @@ export function relayConnection(
                 maxMessageBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
                 downstreamFraming: "message" as const,
               }
-            : { path: TERMINAL_RECORDS_PATH, maxMessageBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES };
+            : channel === "files"
+              ? {
+                  path: FILES_CHANNEL_PATH,
+                  maxMessageBytes: MAX_FILES_FRAME_BYTES,
+                  downstreamFraming: "message" as const,
+                }
+              : {
+                  path: TERMINAL_RECORDS_PATH,
+                  maxMessageBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
+                };
         return openStreamThroughRelay(
           await target(route.path, signal),
           { ...route, body: proof, session },
@@ -207,5 +218,6 @@ export function pinnedRelayConnection(
 export function forgetRelayConnections(): void {
   resetEnvironmentProjectionStores();
   forgetConversationsClients();
+  forgetFilesClients();
   connections.clear();
 }

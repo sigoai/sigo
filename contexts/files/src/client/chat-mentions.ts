@@ -1,11 +1,28 @@
-import type { FilesChannelClient } from "@sigo/files/client";
-import type { FilesSearchEntry } from "@sigo/files/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 
-import type { ChatFileMatch, SearchChatFiles } from "../../ui/index.ts";
+import type { FilesSearchEntry } from "../contract.ts";
+import type { FilesChannelClient } from "./files-channel-client.ts";
 
 // Files for the Chat composer's `@` picker (decision 0090), searched on the terminal's computer through the Files
-// channel, like the Files rail.
+// channel, like the Files rail. Shared by Chat on web and on the phone.
+
+/**
+ * A file or folder the `@` picker offers: `mention` is the text inserted after `@` (a folder's ends in `/`), `matches`
+ * mark the typed part of `name`.
+ */
+export interface ChatFileMatch {
+  readonly mention: string;
+  readonly folder?: true | undefined;
+  readonly name: string;
+  readonly dir: string;
+  readonly matches?: readonly (readonly [number, number])[] | undefined;
+}
+
+/** Files matching what follows `@`, best first; an empty query or one ending in `/` lists that folder. */
+export type SearchChatFiles = (
+  query: string,
+  signal: AbortSignal,
+) => Promise<readonly ChatFileMatch[]>;
 
 const PICKER_ROWS = 8;
 

@@ -252,6 +252,9 @@ importers:
       '@sigo/environment':
         specifier: workspace:*
         version: link:../../contexts/environment
+      '@sigo/files':
+        specifier: workspace:*
+        version: link:../../contexts/files
       '@sigo/layout':
         specifier: workspace:*
         version: link:../../contexts/layout

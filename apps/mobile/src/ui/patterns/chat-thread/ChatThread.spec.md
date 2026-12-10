@@ -53,18 +53,18 @@ The other axes are the desktop Chat states at phone size (decision [0094](../../
 
 ## Props mapping
 
-| Board          | Code              | Notes                                                                                                       |
-| -------------- | ----------------- | ----------------------------------------------------------------------------------------------------------- |
-| `requestMode`  | `request.options` | Present selects `options`; omitted selects `terminal`; omitting `request` hides card                        |
-| `status`       | `status`          | `statusDetail` replaces the notice text; `onRetry` shows `Try again` on `error`                             |
-| `scene`        | `entries`         | Board content sets; gallery fixtures `CHAT_THREAD_TOOLS`, `CHAT_THREAD_SUBAGENTS`, `CHAT_THREAD_BLOCKS`     |
-| `composer`     | —                 | Not implemented yet: typing, `@` suggestions and image attachments                                          |
-| `activity`     | —                 | Not implemented yet: running strip above the composer                                                       |
-| `loadingOlder` | `loadingOlder`    | `onLoadOlder` is called when the reader scrolls near the top                                                |
-| `jumpToLatest` | —                 | Not implemented yet: `3 new messages` pill when scrolled up                                                 |
-| `viewMenu`     | —                 | Screen shell, not this component: the title opens a menu of `Terminal` / `Chat` / `Changes` (decision 0095) |
+| Board          | Code                    | Notes                                                                                                                                     |
+| -------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `requestMode`  | `request.options`       | Present selects `options`; omitted selects `terminal`; omitting `request` hides card                                                      |
+| `status`       | `status`                | `statusDetail` replaces the notice text; `onRetry` shows `Try again` on `error`                                                           |
+| `scene`        | `entries`               | Board content sets; gallery fixtures `CHAT_THREAD_TOOLS`, `CHAT_THREAD_SUBAGENTS`, `CHAT_THREAD_BLOCKS`                                   |
+| `composer`     | `searchFiles`, `attach` | `@` suggestions above the composer from `searchFiles`; images through the native control `attach` renders, Send waiting while they upload |
+| `activity`     | —                       | Not implemented yet: running strip above the composer                                                                                     |
+| `loadingOlder` | `loadingOlder`          | `onLoadOlder` is called when the reader scrolls near the top                                                                              |
+| `jumpToLatest` | —                       | Not implemented yet: `3 new messages` pill when scrolled up                                                                               |
+| `viewMenu`     | —                       | Screen shell, not this component: the title opens a menu of `Terminal` / `Chat` / `Changes` (decision 0095)                               |
 
-Code also accepts `entries`, `request`, `onSend` (resolves false when the message did not go out; the text comes back), `onKey`, `onTerminal` (`Open in terminal` and `Handle in terminal`), `onInbox` (`N more`), optional `onAttach`, and `agentName` for the placeholder.
+Code also accepts `entries`, `request`, `onSend` (resolves false when the message did not go out; the text comes back), `onKey`, `onTerminal` (`Open in terminal` and `Handle in terminal`), `onInbox` (`N more`), optional `onAttach` (a plain `+` button), `attach` (a native control in that slot, such as the system paste button, given `track` for its upload), `onAttachRefused` (the agent takes no images: the `+` is greyed out and tapping it explains why, decision 0105), `searchFiles` (files for `@`; a picked file goes in as `@path`, a folder lists what is inside), and `agentName` for the placeholder.
 
 ## Tokens
 

@@ -19,7 +19,7 @@ export {
 export class InboxConnectionChanged extends Error {}
 
 /** Streaming channels a device opens on the computer's Companion with an `observe` proof. */
-export type StreamChannel = "terminal" | "conversations";
+export type StreamChannel = "terminal" | "conversations" | "files";
 
 /** Terminal data channel tunnel (ADR-0028): downstream record bytes are not aligned to record boundaries; upstream sends one or more complete records per message. */
 export interface RecordsTunnel {
