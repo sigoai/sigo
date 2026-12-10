@@ -30,6 +30,11 @@ on:
         type: choice
         options: [production, staging]
         default: production
+      rebaseline-from:
+        description: Active production SHA (40 characters) to acknowledge when production is not an ancestor of main (forces full verification)
+        type: string
+        required: false
+        default: ""
 permissions:
   contents: read
   actions: read
@@ -102,6 +107,7 @@ jobs:
         env:
           RELEASE_BASELINE: ${{ steps.baseline.outputs.snapshot }}
           RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
+          RELEASE_REBASELINE_FROM: ${{ github.event_name == 'workflow_dispatch' && inputs.rebaseline-from || '' }}
         run: node tooling/check/plan-official-release.mjs
   build:
     needs: plan

@@ -52,7 +52,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function plan(sha: string, status: string, base: string | null) {
+function plan(sha: string, status: string, base: string | null, rebaselineFrom?: string) {
   return spawnSync(process.execPath, [planner], {
     cwd: directory,
     env: {
@@ -60,6 +60,7 @@ function plan(sha: string, status: string, base: string | null) {
       GITHUB_OUTPUT: join(directory, "outputs"),
       RELEASE_SHA: sha,
       RELEASE_BASELINE: JSON.stringify({ status, sha: base, token }),
+      RELEASE_REBASELINE_FROM: rebaselineFrom ?? "",
     },
     encoding: "utf8",
   });
@@ -106,6 +107,48 @@ it("rejects candidates outside main and candidates older than active production"
   const outside = plan(commit("Other branch"), "verified", production);
   expect(outside.status).toBe(1);
   expect(outside.stderr).toContain("The candidate is not on main");
+});
+
+it("allows explicit CAS rebaseline from a non-ancestor production SHA with full verification", () => {
+  const unknownProduction = "240405cd18a85418e44ccaf6b47e590df1f75871";
+
+  const rejectedWithoutAck = plan(copy, "reconcile", unknownProduction);
+  expect(rejectedWithoutAck.status).toBe(1);
+  expect(rejectedWithoutAck.stderr).toContain("The active production SHA is not an ancestor");
+
+  const rejectedInvalid = plan(copy, "reconcile", unknownProduction, "not-a-sha");
+  expect(rejectedInvalid.status).toBe(1);
+  expect(rejectedInvalid.stderr).toContain("The rebaseline SHA must be a 40-character commit SHA");
+
+  const rejectedMismatch = plan(copy, "reconcile", unknownProduction, production);
+  expect(rejectedMismatch.status).toBe(1);
+  expect(rejectedMismatch.stderr).toContain(
+    "The rebaseline SHA does not match the active production SHA",
+  );
+
+  const rejectedEmpty = plan(copy, "empty", null, unknownProduction);
+  expect(rejectedEmpty.status).toBe(1);
+  expect(rejectedEmpty.stderr).toContain(
+    "The rebaseline SHA does not match the active production SHA",
+  );
+
+  for (const status of ["reconcile", "verified"] as const) {
+    const result = plan(copy, status, unknownProduction, unknownProduction);
+    expect(result).toMatchObject({ status: 0, stderr: "" });
+    expect(JSON.parse(result.stdout)).toMatchObject({ base: null, candidate: copy });
+  }
+  const outputs = readFileSync(join(directory, "outputs"), "utf8");
+  expect(outputs.match(/^checks=\["e2e","e2e-real-core","renderer-gpu"\]$/gmu)).toHaveLength(2);
+
+  write("apps/web/src/copy.ts", 'export const label = "Outside main";');
+  const outsideMain = plan(
+    commit("Other branch"),
+    "reconcile",
+    unknownProduction,
+    unknownProduction,
+  );
+  expect(outsideMain.status).toBe(1);
+  expect(outsideMain.stderr).toContain("The candidate is not on main");
 });
 
 it("requires every planned shard to prove success for the exact candidate and attempt", () => {

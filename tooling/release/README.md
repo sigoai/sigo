@@ -31,6 +31,13 @@ jobs to pass. Every planned Web shard supplies an exact-SHA success proof for th
 current workflow attempt. The build is bound to the same attempt and the
 promotion uses its immutable artifact ID and digest.
 
+When active production runs a commit that is not an ancestor of `main` (for
+example, after a repository history reset), automatic pushes fail closed. To
+cut over explicitly, dispatch `action=release` on `main` with `rebaseline-from`
+set to the exact 40-character active production SHA. The planner verifies that
+`rebaseline-from` matches live production and forces all Official Service release
+suites before promoting through staging to production.
+
 Promotion and rollback share the `release` concurrency group. The lock covers
 staging through production, including environment approvals and smoke checks.
 Before changing staging and again before applying any production migration, the
