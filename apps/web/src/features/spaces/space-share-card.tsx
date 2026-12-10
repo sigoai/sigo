@@ -144,7 +144,7 @@ export function SpaceShareCard({
     <section
       data-slot="space-share-card"
       aria-labelledby={titleId}
-      className="flex w-110 max-w-[calc(100vw-2rem)] flex-col rounded-card bg-surface-popover text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+      className="flex w-110 max-w-[calc(100vw-2rem)] flex-col rounded-card bg-surface-popover text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay [--line:var(--line-overlay-divider)]"
     >
       <h2 id={titleId} className="m-0 px-4 pt-3.5 pb-2.5 text-body-lg font-semibold">
         Invite to {spaceName}
@@ -152,7 +152,7 @@ export function SpaceShareCard({
 
       {canInvite && inviteRow && <SpaceShareInviteRow spaceName={spaceName} {...inviteRow} />}
 
-      <div role="separator" className="bg-line-overlay-divider h-px" />
+      <div role="separator" className="h-px bg-line" />
 
       <div role="group" aria-labelledby={peopleHeadingId} className="px-2 pt-2 pb-1">
         <h3
@@ -210,12 +210,12 @@ export function SpaceShareCard({
 
       {isOwner && inviteLinkFooter && (
         <>
-          <div role="separator" className="bg-line-overlay-divider h-px" />
+          <div role="separator" className="h-px bg-line" />
           {inviteLinkFooter}
         </>
       )}
 
-      <div role="separator" className="bg-line-overlay-divider h-px" />
+      <div role="separator" className="h-px bg-line" />
       <div className="flex h-10 items-center px-4">
         <button
           type="button"
