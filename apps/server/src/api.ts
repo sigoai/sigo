@@ -28,11 +28,19 @@ import {
   WEBHOOK_ROUTES_PATH,
 } from "@sigo/cloud-environments/contract";
 import {
+  EMAIL_TEST_PATH,
   readLiveActivityInstallationPath,
   readPushCredentialPath,
   readPushGatewayPath,
   readPushInstallationPath,
 } from "@sigo/notifications/contract";
+import {
+  rateLimitEmails,
+  selectEmailSender,
+  type EmailEnv,
+  type EmailRateLimiter,
+  type EmailSender,
+} from "@sigo/notifications/email";
 import { sweepLiveActivities } from "@sigo/notifications/gateway";
 import { ENVIRONMENT_LINK_STATUS_PATH, readBootstrapGrantPath } from "@sigo/relay/contract";
 import { readEnvironmentQuota, unlinkAccountEnvironments } from "@sigo/relay/server";
@@ -60,6 +68,7 @@ import {
 } from "./cloud-api.ts";
 import type { CloudEnvironmentDO } from "./cloud-environment.ts";
 import { openDatabase, type Database } from "./database.ts";
+import { handleEmailTest } from "./email-test-api.ts";
 import {
   handleLiveActivityInstallationRequest,
   readApns,
@@ -85,7 +94,7 @@ export { CloudEnvironmentDO } from "./cloud-environment.ts";
 export type { RelayControlPort } from "./relay-control.ts";
 
 /** Bindings of the API role (ADR-0040), shared by `sigo-server` and the self-host Worker. */
-export interface ApiEnv extends ApnsBindings {
+export interface ApiEnv extends ApnsBindings, EmailEnv {
   CLOUD_ENVIRONMENT: DurableObjectNamespace<CloudEnvironmentDO>;
   CLOUD_STORAGE: R2Bucket;
   DB: D1Database;
@@ -111,6 +120,8 @@ export interface ApiEnv extends ApnsBindings {
   SIGO_CLOUD_ADMIN_SECRET?: string;
   SIGO_RELEASE_SHA?: string;
   SIGO_RELEASE?: string;
+  /** Abuse limit for outgoing email (Workers Rate Limiting binding); emails are unlimited without it. */
+  EMAIL_RATE_LIMITER?: EmailRateLimiter;
 }
 
 /** Ports the Worker entry injects; production entries pass only `waitUntil` and get the defaults otherwise. */
@@ -119,6 +130,8 @@ export interface ApiOptions {
   spaceEntitlement?: SpaceEntitlement;
   /** The request's `ExecutionContext.waitUntil`, for writes that may finish after the response (token lastUsedAt). */
   waitUntil?: (promise: Promise<unknown>) => void;
+  /** Outgoing email channel; defaults to the sender the Worker configuration selects (ADR-0052). */
+  emailSender?: EmailSender;
 }
 
 interface ApiContext {
@@ -130,6 +143,7 @@ interface ApiContext {
   accounts: AccountService | undefined;
   config: AccountServiceConfig | undefined;
   spaceEntitlement: SpaceEntitlement;
+  email: EmailSender;
 }
 
 /** Same IP exceeded quota: 429, while still allowing Web to read the error code. */
@@ -151,7 +165,7 @@ async function rateLimited(
 
 /** Account, Environment link, and BootstrapGrant routes plus the Account-session-only routes. */
 async function routeAccount(
-  { request, url, env, db, cloud, accounts, config, spaceEntitlement }: ApiContext,
+  { request, url, env, db, cloud, accounts, config, spaceEntitlement, email }: ApiContext,
   relay: RelayControlPort,
 ): Promise<Response | undefined> {
   if (!accounts || !config) return;
@@ -174,6 +188,14 @@ async function routeAccount(
       accounts,
       config,
       entitlement: spaceEntitlement,
+    });
+  }
+  if (url.pathname === EMAIL_TEST_PATH) {
+    return handleEmailTest(request, {
+      accounts,
+      config,
+      email,
+      adminSecret: env.SIGO_CLOUD_ADMIN_SECRET,
     });
   }
   const installation = readLiveActivityInstallationPath(url.pathname);
@@ -314,6 +336,7 @@ async function route(
     accounts,
     config,
     spaceEntitlement: options.spaceEntitlement ?? alwaysAllowSpaceEntitlement,
+    email: rateLimitEmails(options.emailSender ?? selectEmailSender(env), env.EMAIL_RATE_LIMITER),
   };
   try {
     return (

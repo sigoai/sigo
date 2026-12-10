@@ -42,6 +42,7 @@ export default defineConfig({
       "packages/terminal-view/vitest.config.ts",
       "tooling/design/vitest.config.ts",
       "tooling/dev/vitest.config.ts",
+      "tooling/email-templates/vitest.config.ts",
       "tooling/release/vitest.config.ts",
       {
         resolve: {

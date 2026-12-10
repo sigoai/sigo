@@ -102,6 +102,20 @@ const wranglerEnvironmentSchema = z.strictObject({
     )
     .optional(),
   r2_buckets: z.array(z.strictObject({ binding: z.string(), bucket_name: z.string() })).optional(),
+  // Cloudflare Email Service binding without address restrictions (ADR-0052).
+  send_email: z.array(z.strictObject({ name: z.string() })).optional(),
+  ratelimits: z
+    .array(
+      z.strictObject({
+        name: z.string(),
+        namespace_id: z.string().regex(/^\d+$/),
+        simple: z.strictObject({
+          limit: z.number().int().positive(),
+          period: z.union([z.literal(10), z.literal(60)]),
+        }),
+      }),
+    )
+    .optional(),
   triggers: z.strictObject({ crons: z.array(z.string()) }).optional(),
   durable_objects: z
     .strictObject({

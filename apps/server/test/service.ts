@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { Miniflare, type MiniflareOptions, type WorkerOptions } from "miniflare";
 import { unstable_getMiniflareWorkerOptions } from "wrangler";
+import { z } from "zod";
 
 import { applyMigrations } from "./d1.ts";
 
@@ -70,6 +71,8 @@ export interface ServiceOptions extends ServiceFaults {
   persistRoot?: string;
   /** `deny` runs the test-only API build (`test/workers/space-entitlement-denied.ts`) that refuses every Space write. */
   spaceEntitlement?: "deny";
+  /** `recording` runs the test-only API build (`test/workers/recording-email.ts`) whose emails `sentEmails()` reads. */
+  email?: "recording";
 }
 
 export interface ServiceRequest {
@@ -105,6 +108,8 @@ export interface TestService {
   restart(whileDown?: () => Promise<void>): Promise<void>;
   /** Switch outage faults on or off. Persisted services cold-start the replacement after the old one stops. */
   reconfigure(faults: ServiceFaults): Promise<void>;
+  /** Emails the recording build sent so far, oldest first; needs `email: "recording"`. */
+  sentEmails(): Promise<RecordedEmail[]>;
   dispose(): Promise<void>;
 }
 
@@ -145,6 +150,30 @@ function builtWorkerOptions(app: "server" | "relay", name: string, bundle = "ind
   };
 }
 
+/** Mirrors the route in `test/workers/recording-email.ts`. */
+const SENT_EMAILS_PATH = "/__test/sent-emails";
+
+const recordedEmailsSchema = z.array(
+  z.object({
+    to: z.string(),
+    subject: z.string(),
+    html: z.string(),
+    text: z.string(),
+    initiator: z.string().optional(),
+    links: z.array(z.string()),
+  }),
+);
+
+export type RecordedEmail = z.infer<typeof recordedEmailsSchema>[number];
+
+function serverBundle(options: ServiceOptions) {
+  if (options.spaceEntitlement === "deny" && options.email === "recording")
+    throw new Error("Pick one test-only API build: spaceEntitlement or email.");
+  if (options.spaceEntitlement === "deny") return "test/space-entitlement-denied.js";
+  if (options.email === "recording") return "test-email/recording-email.js";
+  return undefined;
+}
+
 function relayListenOrigin(options: ServiceOptions) {
   if (options.relayOrigin) return new URL(options.relayOrigin);
   if (options.relayPort !== undefined) return new URL(`http://127.0.0.1:${options.relayPort}`);
@@ -171,11 +200,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
   };
   function config(faults: ServiceFaults): MiniflareOptions {
     const server = {
-      ...builtWorkerOptions(
-        "server",
-        SERVER,
-        options.spaceEntitlement === "deny" ? "test/space-entitlement-denied.js" : undefined,
-      ),
+      ...builtWorkerOptions("server", SERVER, serverBundle(options)),
       d1Databases,
       r2Buckets: faults.cloudStorageUnavailable ? {} : r2Buckets,
       bindings: {
@@ -302,6 +327,11 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
           "dispatchRelay needs the hostname-routed Relay; connect to relayOrigin instead.",
         );
       return currentWorker().dispatchFetch(new URL(path, relayOrigin).href, init);
+    },
+    async sentEmails() {
+      if (options.email !== "recording") throw new Error('sentEmails() needs email: "recording".');
+      const response = await send(new URL(SENT_EMAILS_PATH, origin), {});
+      return recordedEmailsSchema.parse(await response.json());
     },
     d1: () => currentWorker().getD1Database("DB", SERVER),
     r2: () => currentWorker().getR2Bucket("CLOUD_STORAGE", SERVER),

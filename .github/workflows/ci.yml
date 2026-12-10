@@ -80,6 +80,7 @@ jobs:
           pnpm lint
           pnpm tokens:check
           pnpm design:check
+          pnpm email:check
           pnpm db:check
   types:
     needs: plan
