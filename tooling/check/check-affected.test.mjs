@@ -398,7 +398,7 @@ test("check:affected treats top-level tooling/*.mjs lint rule edits as shared co
   assert.match(lintRun.stderr, /^contexts\/alpha\/src\/index\.ts:1\s+\S+\s+.+/m);
 });
 
-function addManifestTarget(repo, { exceptions = [] } = {}) {
+function addManifestTarget(repo, notes = {}) {
   writeFiles(repo, {
     "docs/design/manifest.json": JSON.stringify(
       {
@@ -409,7 +409,7 @@ function addManifestTarget(repo, { exceptions = [] } = {}) {
             platform: "web",
             target: { component: "apps/web/src/ui/desk-thing.tsx#DeskThing" },
             status: "implemented",
-            exceptions,
+            ...notes,
           },
           {
             board: "DeskThing",
@@ -486,6 +486,26 @@ test("check:affected does not hint for UI code whose manifest record registers a
 
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stdout + result.stderr, /design\/board-lead/);
+});
+
+test("check:affected still hints for UI code whose record only carries legacy deviations", () => {
+  const repo = createWorkspaceRepo();
+  addManifestTarget(repo, {
+    legacyDeviations: [{ what: "No hover glow", reason: "Migrated hand note", ticket: "SIGO-1" }],
+  });
+  git(repo, ["checkout", "-q", "-b", "feat/code-with-legacy-note"]);
+  writeFiles(repo, { "apps/web/src/ui/desk-thing.tsx": "export const DeskThing = 2;\n" });
+
+  const result = spawnSync(process.execPath, [CHECK_AFFECTED_CLI], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    result.stdout,
+    /^apps\/web\/src\/ui\/desk-thing\.tsx:1\s+design\/board-lead\s+.*docs\/design\/DeskThing\.dc\.html/m,
+  );
 });
 
 test("check:affected keeps the failing exit code and lists board-lead hints with failure diagnostics", () => {

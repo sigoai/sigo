@@ -1,7 +1,10 @@
 import { resolve } from "node:path";
 import process from "node:process";
 
+import { z } from "zod";
+
 import { readBoards } from "./boards.ts";
+import { describeConformanceResult, summarizeConformance } from "./conformance-format.ts";
 import { implementationSources } from "./conformance-sources.ts";
 import { CONFORMANCE_RECORD_PATH, recordReport } from "./conformance-status.ts";
 import { runConformance, type ConformanceReport, type ConformanceResult } from "./conformance.ts";
@@ -10,7 +13,7 @@ import { PLATFORMS, readManifest, type Platform } from "./manifest.ts";
 import { HostFontError } from "./render-shots.ts";
 
 export const CONFORMANCE_USAGE =
-  "conformance [board…] [--json] [--record] [--platform p[,p…]] [--out dir] [--shots dir] [--gallery-origin URL] [--simulator UDID|name] [--metro-port port] [--root dir]";
+  "conformance [board...] [--json] [--record] [--platform p[,p...]] [--out dir] [--shots dir] [--gallery-origin URL] [--simulator UDID|name] [--metro-port port] [--root dir]";
 
 const USAGE = `Usage: ${CONFORMANCE_USAGE}. Compares each manifest state with an implementation target and a fixture against its board render; without boards, every board. Implementation screenshots come from the Gallery (gallery: fixtures), a booted iOS simulator (mobile-gallery: fixtures; --simulator, --metro-port) or the design shot store (e2e: and manual:verify-web|verify-desktop fixtures; --shots, default $${DESIGN_SHOTS_ENV} or ${DEFAULT_DESIGN_SHOTS}). Reports only: exit 0 whatever the outcomes. --record also writes the compared outcomes into ${CONFORMANCE_RECORD_PATH}; run pnpm design:generate afterwards to compute manifest statuses.`;
 
@@ -80,36 +83,25 @@ function parseArgs(args: string[]): Args {
   return parsed;
 }
 
+const platformsSchema = z.array(z.enum(PLATFORMS));
+
 function parsePlatforms(value: string): Platform[] {
   const names = value.split(",").map((name) => name.trim());
-  const unknown = names.filter((name) => !(PLATFORMS as readonly string[]).includes(name));
-  if (unknown.length > 0)
-    throw new UsageError(
-      `Unknown platform ${unknown.join(", ")} (available: ${PLATFORMS.join(", ")}). ${USAGE}`,
-    );
-  return names as Platform[];
+  const parsed = platformsSchema.safeParse(names);
+  if (parsed.success) return parsed.data;
+  const unknown = names.filter((name) => !z.enum(PLATFORMS).safeParse(name).success);
+  throw new UsageError(
+    `Unknown platform ${unknown.join(", ")} (available: ${PLATFORMS.join(", ")}). ${USAGE}`,
+  );
 }
 
-const percent = (ratio: number) => `${(ratio * 100).toFixed(2)}%`;
-
 function line(result: ConformanceResult): string {
-  const label = `${result.board}/${result.file} [${result.fixture}]`;
-  switch (result.status) {
-    case "pass":
-    case "over-threshold":
-      return `  ${result.status === "pass" ? "pass" : "OVER"} ${label}: ${percent(result.diff?.ratio ?? 0)} differ (threshold ${percent(result.threshold)}) -> ${result.images?.sideBySide ?? ""}`;
-    case "missing-implementation":
-      return `  missing ${label}: ${result.reason ?? ""}`;
-    case "exception":
-      return `  exception ${label}: ${result.reason ?? ""}`;
-  }
+  const { verdict, detail } = describeConformanceResult(result);
+  return `  ${verdict} ${result.board}/${result.file} [${result.fixture}]: ${detail}`;
 }
 
 function printSummary(report: ConformanceReport) {
-  const { summary } = report;
-  console.log(
-    `Design conformance: ${summary.total} state(s): ${summary.pass} pass, ${summary["over-threshold"]} over threshold, ${summary["missing-implementation"]} missing implementation screenshot, ${summary.exception} exception(s).`,
-  );
+  console.log(`Design conformance: ${summarizeConformance(report.summary)}.`);
   for (const result of report.results) console.log(line(result));
   console.log(`Report: ${report.out}/report.json`);
 }
