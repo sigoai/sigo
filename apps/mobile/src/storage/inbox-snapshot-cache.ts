@@ -57,7 +57,7 @@ function folderBasename(cwd: string | null): string | null {
   return segment ? truncateCodePoints(segment, MAX_INBOX_SNAPSHOT_TITLE_LENGTH) : null;
 }
 
-function normalizeOrigin(origin: string): string {
+export function normalizeServiceOrigin(origin: string): string {
   return readRelayOrigin(origin)?.origin ?? origin;
 }
 
@@ -67,7 +67,9 @@ const boundedLabelSchema = z
 
 const folderBasenameSchema = boundedLabelSchema.refine((value) => !/[/\\]/.test(value));
 
-const timestampSchema = z.number().int().nonnegative();
+const nonNegativeIntSchema = z.number().int().nonnegative();
+const timestampSchema = nonNegativeIntSchema;
+const turnSchema = nonNegativeIntSchema;
 
 // Strict allowlist of display-only metadata fields (ADR-0054): prompt bodies (`message`),
 // `request` payloads, `handoff`, `fallback` terminal lists, full paths, and terminal bytes are never stored.
@@ -83,7 +85,7 @@ const sanitizedInboxEntrySchema = z
     cwd: folderBasenameSchema.nullable(),
     progress: z.number().int().min(0).max(255).nullable(),
     since: timestampSchema.nullable(),
-    turn: timestampSchema,
+    turn: turnSchema,
     parent: terminalReferenceSchema.nullable(),
     detached: z.literal(true).optional(),
     mark: inboxMarkSchema,
@@ -166,12 +168,12 @@ function serializeBoundedSnapshot(entries: readonly InboxEntry[], savedAt: numbe
 }
 
 export function inboxSnapshotStoragePrefix(origin: string): string {
-  return `${INBOX_SNAPSHOT_PREFIX}${remoteAccessStoragePrefix(normalizeOrigin(origin))}`;
+  return `${INBOX_SNAPSHOT_PREFIX}${remoteAccessStoragePrefix(normalizeServiceOrigin(origin))}`;
 }
 
 export function inboxSnapshotStorageKey(scope: RemoteAccessScope): string {
   return `${INBOX_SNAPSHOT_PREFIX}${remoteAccessStorageKey({
-    origin: normalizeOrigin(scope.origin),
+    origin: normalizeServiceOrigin(scope.origin),
     environmentId: scope.environmentId,
   })}`;
 }

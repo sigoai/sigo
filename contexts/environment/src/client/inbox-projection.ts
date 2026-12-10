@@ -314,8 +314,18 @@ export class AccountInboxStore<T> {
       retryMs: this.#retryMs,
       preserveSnapshot: true,
     });
-    store.subscribe(() => this.#publish());
-    return { computer, store, release: undefined, hydrated: false };
+    const entry: ComputerProjection<T> = { computer, store, release: undefined, hydrated: false };
+    store.subscribe(() => {
+      const state = store.getState();
+      if (state.failure && !state.refused && state.inbox === undefined) {
+        const before = store.getState();
+        this.#hydrate(entry);
+        // Synchronous hydration already updated store state and published via its nested notification.
+        if (store.getState() !== before) return;
+      }
+      this.#publish();
+    });
+    return entry;
   }
 
   #hydrate(entry: ComputerProjection<T>): void {

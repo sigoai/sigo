@@ -77,13 +77,25 @@ export function useNow(): number {
 
 const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
 
+/** Account computer list loading and onboarding state for InboxScreen. */
+export interface InboxComputersState {
+  /** False while the account computer list is still loading so the zero-computer guide does not flash. */
+  loaded: boolean;
+  /** True when `/v1/account/environments` failed to load (excluding session expiry). */
+  failed: boolean;
+  /** Refetch the account computer list. */
+  onRetry: () => void;
+  /** Signed-in account name shown in the zero-computer guide. */
+  accountName?: string | undefined;
+  /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
+  onConfirmDevice?: (() => void) | undefined;
+}
+
 export function InboxScreen({
   service,
   inboxes,
   feed,
-  computersLoaded = true,
-  accountName,
-  onConfirmDevice,
+  computersState,
   onRetry,
   initialVerification,
   selected,
@@ -103,12 +115,7 @@ export function InboxScreen({
   service: URL;
   inboxes: readonly ComputerInbox[];
   feed: AccountInboxFeed;
-  /** False while the account computer list is still loading so the zero-computer guide does not flash. */
-  computersLoaded?: boolean | undefined;
-  /** Signed-in account name shown in the zero-computer guide. */
-  accountName?: string | undefined;
-  /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
-  onConfirmDevice?: (() => void) | undefined;
+  computersState?: InboxComputersState | undefined;
   onRetry: (environmentId: string) => void;
   initialVerification?: InboxVerification | undefined;
   /** Highlighted entry in the wide-window sidebar (terminal currently viewed in the right pane). */
@@ -277,15 +284,21 @@ export function InboxScreen({
     onShowInSpaces: showEntryInSpaces,
   };
   const replyComputer = replying && view.computers.get(replying.entry.reference.environmentId);
-  const loadingComputers = !computersLoaded && inboxes.length === 0;
+  const computersLoaded = computersState?.loaded ?? true;
+  const computersFailed =
+    Boolean(computersState?.failed) && !computersLoaded && inboxes.length === 0;
+  const loadingComputers = !computersLoaded && !computersFailed && inboxes.length === 0;
   const waiting =
     loadingComputers || (!hasEntries && view.degraded.length === 0 && view.loading > 0);
   const showEmpty =
     !waiting &&
+    !computersFailed &&
     !hasEntries &&
     view.degraded.length === 0 &&
     view.refused.length === 0 &&
     view.unreachable.length === 0;
+  const accountName = computersState?.accountName;
+  const onConfirmDevice = computersState?.onConfirmDevice;
   const showNoComputerGuide =
     showEmpty && inboxes.length === 0 && accountName !== undefined && onConfirmDevice !== undefined;
   return (
@@ -360,6 +373,18 @@ export function InboxScreen({
               testID={`inbox-refused-${computer.id}`}
             />
           ))}
+          {computersFailed && (
+            <Callout
+              tone="destructive"
+              alert
+              testID="inbox-computers-failed"
+              {...(computersState?.onRetry && {
+                action: { label: "Retry", onPress: computersState.onRetry },
+              })}
+            >
+              Could not reach the server. Check your connection and try again.
+            </Callout>
+          )}
           {waiting && (
             <SkeletonList
               count={3}

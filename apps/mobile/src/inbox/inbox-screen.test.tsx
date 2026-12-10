@@ -147,9 +147,13 @@ describe("InboxScreen zero-computer guide", () => {
         service={new URL("https://api.sigo.sh")}
         inboxes={[]}
         feed={makeFeed()}
-        computersLoaded={false}
-        accountName="alex-chen"
-        onConfirmDevice={vi.fn()}
+        computersState={{
+          loaded: false,
+          failed: false,
+          onRetry: vi.fn(),
+          accountName: "alex-chen",
+          onConfirmDevice: vi.fn(),
+        }}
         onRetry={vi.fn()}
         openTerminal={vi.fn()}
         showInSpaces={vi.fn()}
@@ -163,9 +167,58 @@ describe("InboxScreen zero-computer guide", () => {
     expect(
       renderer.container.queryAll((element) => element.props.testID === "inbox-none"),
     ).toHaveLength(0);
+    expect(
+      renderer.container.queryAll((element) => element.props.testID === "inbox-computers-failed"),
+    ).toHaveLength(0);
     const skeletons = renderer.container.queryAll((element) => element.type === "SkeletonList");
     expect(skeletons).toHaveLength(1);
     expect(skeletons[0]?.props.accessibilityLabel).toBe("Loading Inbox");
+
+    act(() => renderer.unmount());
+  });
+
+  it("shows a retryable error callout instead of spinning on SkeletonList when computers fail to load", () => {
+    const onRetryComputers = vi.fn();
+    const renderer = render(
+      <InboxScreen
+        service={new URL("https://api.sigo.sh")}
+        inboxes={[]}
+        feed={makeFeed()}
+        computersState={{
+          loaded: false,
+          failed: true,
+          onRetry: onRetryComputers,
+          accountName: "alex-chen",
+          onConfirmDevice: vi.fn(),
+        }}
+        onRetry={vi.fn()}
+        openTerminal={vi.fn()}
+        showInSpaces={vi.fn()}
+        onSettings={vi.fn()}
+      />,
+    );
+
+    expect(renderer.container.queryAll((element) => element.type === "SkeletonList")).toHaveLength(
+      0,
+    );
+    expect(
+      renderer.container.queryAll((element) => element.props.testID === "no-computer"),
+    ).toHaveLength(0);
+    expect(
+      renderer.container.queryAll((element) => element.props.testID === "inbox-none"),
+    ).toHaveLength(0);
+
+    const callout = renderer.container.queryAll(
+      (element) => element.props.testID === "inbox-computers-failed",
+    )[0];
+    expect(callout).toBeDefined();
+    expect(callout?.props.tone).toBe("destructive");
+    const action = callout?.props.action as { label: string; onPress: () => void } | undefined;
+    expect(action?.label).toBe("Retry");
+    act(() => {
+      action?.onPress();
+    });
+    expect(onRetryComputers).toHaveBeenCalledTimes(1);
 
     act(() => renderer.unmount());
   });
@@ -179,9 +232,13 @@ describe("InboxScreen zero-computer guide", () => {
           service={new URL(origin)}
           inboxes={[]}
           feed={makeFeed()}
-          computersLoaded
-          accountName="alex-chen"
-          onConfirmDevice={onConfirmDevice}
+          computersState={{
+            loaded: true,
+            failed: false,
+            onRetry: vi.fn(),
+            accountName: "alex-chen",
+            onConfirmDevice,
+          }}
           onRetry={vi.fn()}
           openTerminal={vi.fn()}
           showInSpaces={vi.fn()}
@@ -252,9 +309,13 @@ describe("InboxScreen zero-computer guide", () => {
         service={new URL("https://api.sigo.sh")}
         inboxes={[emptyComputerInbox]}
         feed={makeFeed()}
-        computersLoaded
-        accountName="alex-chen"
-        onConfirmDevice={vi.fn()}
+        computersState={{
+          loaded: true,
+          failed: false,
+          onRetry: vi.fn(),
+          accountName: "alex-chen",
+          onConfirmDevice: vi.fn(),
+        }}
         onRetry={vi.fn()}
         openTerminal={vi.fn()}
         showInSpaces={vi.fn()}

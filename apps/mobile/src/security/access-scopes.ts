@@ -22,6 +22,7 @@ import { z } from "zod";
 import {
   eraseInboxSnapshots,
   loadInboxSnapshot,
+  normalizeServiceOrigin,
   removeInboxSnapshot,
   saveInboxSnapshot,
 } from "../storage/inbox-snapshot-cache.ts";
@@ -197,7 +198,7 @@ export function createMobileInboxSnapshotCache(origin: string): Omit<
 > & {
   load(environmentId: string): TerminalInbox | undefined;
 } {
-  const normalized = readRelayOrigin(origin)?.origin ?? origin;
+  const normalized = normalizeServiceOrigin(origin);
   return {
     load(environmentId) {
       const scope = { origin: normalized, environmentId };

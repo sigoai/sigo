@@ -992,10 +992,7 @@ export function TerminalObserver({
       (status === "observing" || reconnecting || Boolean(connectionIssue?.blocking))) ||
     draft !== "";
   const composerReadOnly = (unavailable || identityMismatch) && draft !== "";
-  const showUnsentDraftNotice =
-    !connectionProbe &&
-    (failed || reconnecting || Boolean(connectionIssue?.blocking)) &&
-    draft !== "";
+  const showUnsentDraftNotice = bannerVisible && draft !== "";
   const draftNotice = showUnsentDraftNotice ? (
     <View testID="terminal-draft-notice" className="px-1">
       <Text className="text-label text-fg-muted">

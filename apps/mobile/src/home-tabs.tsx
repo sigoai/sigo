@@ -115,7 +115,12 @@ export function HomeTabs({
   onConfirmDevice: () => void;
   onExpired: () => void;
 }) {
-  const { computers, readAt, retry: refreshComputers } = useComputers(service, onExpired);
+  const {
+    computers,
+    readAt,
+    failed: computersFailed,
+    retry: refreshComputers,
+  } = useComputers(service, onExpired);
   useLiveActivitySync(service);
   const { feed, inboxes, retry } = useAccountInbox(service, computers?.environments, active);
   const accountBots = useAccountBots(service, computers?.environments, active);
@@ -207,9 +212,13 @@ export function HomeTabs({
       service={service}
       inboxes={inboxes}
       feed={feed}
-      computersLoaded={computers !== undefined}
-      accountName={account.name}
-      onConfirmDevice={onConfirmDevice}
+      computersState={{
+        loaded: computers !== undefined,
+        failed: computersFailed,
+        onRetry: refreshComputers,
+        accountName: account.name,
+        onConfirmDevice,
+      }}
       onRetry={(id) => {
         refreshComputers();
         retry(id);

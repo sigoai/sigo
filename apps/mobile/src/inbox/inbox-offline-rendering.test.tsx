@@ -232,7 +232,6 @@ describe("InboxScreen offline state (IOSStateOffline)", () => {
         service={new URL("https://api.sigo.sh")}
         inboxes={[onlineInbox, offlineInbox]}
         feed={makeFeed()}
-        computersLoaded
         onRetry={onRetry}
         openTerminal={openTerminal}
         showInSpaces={vi.fn()}

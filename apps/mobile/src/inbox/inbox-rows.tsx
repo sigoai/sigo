@@ -26,7 +26,14 @@ import {
   type SwipeAction,
 } from "../ui/index.ts";
 import { replyNoticeAction } from "./card-reply.ts";
-import { elapsed, entryMeta, kindLabel, tileLetter, tileName } from "./inbox-view.ts";
+import {
+  elapsed,
+  entryMeta,
+  kindLabel,
+  offlineEntryMeta,
+  tileLetter,
+  tileName,
+} from "./inbox-view.ts";
 import { CARD_REPLY_KEYS, cardKeyLabel, keyGlyph, staleCopy } from "./quick-reply-view.ts";
 import { useCardReply } from "./use-card-reply.ts";
 
@@ -167,12 +174,9 @@ function EntryRow({
   const unread = !offline && !entry.mark.read;
   const kind = offline ? undefined : kindLabel(entry);
   const ask = !offline && entry.group === "attention" ? entry.message : null;
-  const details = entryMeta(
-    entry,
-    helpers,
-    computer ? { name: computer.name, offline: false } : undefined,
-  );
-  const meta = offline ? `${STATUS_LABEL[entry.group]} · ${details}` : details;
+  const meta = offline
+    ? offlineEntryMeta(entry, helpers, computer?.name, STATUS_LABEL[entry.group])
+    : entryMeta(entry, helpers, computer);
   const time = offline ? "" : elapsed(entry.since, context.now);
   const selected =
     context.selected !== undefined && sameTerminalReference(context.selected, entry.reference);
