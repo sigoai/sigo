@@ -121,7 +121,7 @@ function request(
   };
 }
 
-const FAST = { pollMs: 1, timeoutMs: 2000 };
+const FAST = { pollMs: 1, timeoutMs: 2000, device: IPHONE.udid };
 
 const missingReasons = (captures: ImplementationCapture[]) =>
   captures.map((capture) => (capture.status === "missing" ? capture.reason : "captured"));
@@ -185,21 +185,23 @@ describe("iOS simulator implementation screenshots", () => {
     expect(missingReasons(captures)).toEqual([expect.stringContaining("sh.sigo.app")]);
   });
 
-  test("several candidate simulators need an explicit choice", async () => {
-    const second = { ...IPHONE, udid: "UDID-2", name: "iPhone Air" };
-    const states = { RequestCard: ["platform=ios requestMode=options"] };
-    const ambiguous = await simulatorSource({
-      driver: driver([IPHONE, second], states),
-      ...FAST,
-    }).capture([request({ platform: "ios", requestMode: "options" })]);
-    expect(missingReasons(ambiguous)).toEqual([expect.stringContaining("--simulator")]);
+  test("capture is opt-in: without a chosen simulator the source leaves booted simulators alone", async () => {
+    const fake = driver([IPHONE], { RequestCard: ["platform=ios requestMode=options"] });
+    const captures = await simulatorSource({ driver: fake }).capture([
+      request({ platform: "ios", requestMode: "options" }),
+    ]);
+    expect(missingReasons(captures)).toEqual([expect.stringContaining("--simulator")]);
+    expect(fake.opened).toEqual([]);
+  });
 
-    const chosen = await simulatorSource({
-      driver: driver([IPHONE, second], states),
-      device: "iPhone Air",
+  test("the simulator can be chosen by name", async () => {
+    const second = { ...IPHONE, udid: "UDID-2", name: "iPhone Air" };
+    const captures = await simulatorSource({
       ...FAST,
+      driver: driver([IPHONE, second], { RequestCard: ["platform=ios requestMode=options"] }),
+      device: "iPhone Air",
     }).capture([request({ platform: "ios", requestMode: "options" })]);
-    expect(missingReasons(chosen)).toEqual(["captured"]);
+    expect(missingReasons(captures)).toEqual(["captured"]);
   });
 
   test("a state the mobile Gallery cannot show is missing, and later states are still captured", async () => {
@@ -225,9 +227,12 @@ describe("iOS simulator implementation screenshots", () => {
           .png()
           .toBuffer(),
     };
-    const captures = await simulatorSource({ driver: stuck, pollMs: 1, timeoutMs: 30 }).capture([
-      request({ requestMode: "options" }),
-    ]);
+    const captures = await simulatorSource({
+      driver: stuck,
+      device: IPHONE.udid,
+      pollMs: 1,
+      timeoutMs: 30,
+    }).capture([request({ requestMode: "options" })]);
     expect(missingReasons(captures)).toEqual([expect.stringContaining("Metro")]);
   });
 

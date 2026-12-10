@@ -16,7 +16,7 @@ import { RENDER_DPR } from "./render-shots.ts";
 
 /**
  * Implementation screenshots from the mobile Gallery on a booted iOS simulator (`mobile-gallery:<component>` fixtures),
- * driven with the same `xcrun simctl` commands as the verify-mobile skill. The source needs a dev build of this checkout
+ * driven with the same `xcrun simctl` commands as the verify-mobile skill, only on the simulator named by `device`. The source needs a dev build of this checkout
  * installed on the simulator with Metro serving it (`pnpm --filter @sigo/mobile ios --device <UDID>`); without one, every
  * state is missing its screenshot rather than failing.
  *
@@ -56,7 +56,7 @@ export type SimulatorDriver = {
 };
 
 export type SimulatorSourceOptions = {
-  /** UDID or name of the simulator to use; required when several booted simulators have the dev build. */
+  /** UDID or name of the simulator to capture on; without it every state is missing (capture relaunches the app). */
   device?: string;
   /** Metro port serving this checkout; without it the dev build uses the port it was built with. */
   metroPort?: number;
@@ -128,7 +128,7 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 /** The simulator to capture on, or why there is none. */
 async function pickDevice(
   driver: SimulatorDriver,
-  wanted: string | undefined,
+  wanted: string,
 ): Promise<{ udid: string } | { problem: string }> {
   let devices: BootedSimulator[];
   try {
@@ -136,30 +136,16 @@ async function pickDevice(
   } catch (error) {
     return { problem: `iOS simulator tools are unavailable (${errorMessage(error)})` };
   }
-  if (wanted !== undefined) {
-    const device = devices.find((candidate) => [candidate.udid, candidate.name].includes(wanted));
-    if (device === undefined) return { problem: `No booted iOS simulator named ${wanted}` };
-    if (!device.appInstalled)
-      return {
-        problem: `${device.name} has no Sigo dev build (${SIGO_BUNDLE_ID}); install one with pnpm --filter @sigo/mobile ios --device ${device.udid}`,
-      };
-    return device;
-  }
-  if (devices.length === 0)
+  const device = devices.find((candidate) => [candidate.udid, candidate.name].includes(wanted));
+  if (device === undefined)
     return {
-      problem:
-        "No booted iOS simulator; boot one and install the Sigo dev build (see the verify-mobile skill)",
+      problem: `No booted iOS simulator named ${wanted}; boot it and install the Sigo dev build (see the verify-mobile skill)`,
     };
-  const ready = devices.filter((device) => device.appInstalled);
-  if (ready.length === 0)
+  if (!device.appInstalled)
     return {
-      problem: `No booted iOS simulator has the Sigo dev build (${SIGO_BUNDLE_ID}); install one with pnpm --filter @sigo/mobile ios --device <UDID>`,
+      problem: `${device.name} has no Sigo dev build (${SIGO_BUNDLE_ID}); install one with pnpm --filter @sigo/mobile ios --device ${device.udid}`,
     };
-  if (ready.length > 1)
-    return {
-      problem: `Several booted simulators have the Sigo dev build (${ready.map((device) => `${device.name} ${device.udid}`).join(", ")}); pass --simulator <UDID>`,
-    };
-  return ready[0]!;
+  return device;
 }
 
 const stateCode = (state: Record<string, string>) =>
@@ -241,6 +227,10 @@ async function waitFor<T>(
   return undefined;
 }
 
+/** Capture relaunches the app, so it never picks a simulator on its own (check:affected runs conformance unattended). */
+const OPT_IN =
+  "iOS simulator capture is opt-in: pass --simulator <UDID|name> of a booted simulator with the Sigo dev build";
+
 const NOT_SHOWN =
   "the dev build never showed the capture screen; is Metro serving this checkout (pnpm --filter @sigo/mobile ios --device <UDID>)?";
 
@@ -288,7 +278,11 @@ export function simulatorSource(options: SimulatorSourceOptions = {}): Implement
     crop: true,
     capture: async (requests) => {
       const needed = requests.some(onIos);
-      const device = needed ? await pickDevice(driver, options.device) : undefined;
+      const device = !needed
+        ? undefined
+        : options.device === undefined
+          ? { problem: OPT_IN }
+          : await pickDevice(driver, options.device);
       const captures: ImplementationCapture[] = [];
       for (const request of requests) {
         if (!onIos(request)) {
