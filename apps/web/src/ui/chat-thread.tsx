@@ -238,6 +238,7 @@ function ChatMessageList({
   }
   // The last entry the user had seen when they scrolled up; counting from it ignores pages loaded above.
   const [seenId, setSeenId] = useState<string | undefined>();
+  const [pointerInside, setPointerInside] = useState(false);
   const lastId = entries.at(-1)?.id;
   const unseen = following
     ? 0
@@ -286,10 +287,16 @@ function ChatMessageList({
         role="region"
         aria-label="Conversation"
         data-slot="chat-thread-list"
+        // The scrollbar shows while the pointer is over the list or it is scrolled back, as the terminal's does
+        // (styles.css `.chat-scroll`). Attributes, not `:hover`: Chromium repaints a styled scrollbar only on them.
+        data-pointer-inside={pointerInside ? "" : undefined}
+        data-scrolled-back={following ? undefined : ""}
         // The list scrolls even when nothing in it can take focus, so keyboard users reach it directly.
         tabIndex={0}
         onScroll={onScroll}
-        className="flex min-h-0 flex-1 flex-col overflow-auto [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
+        onPointerEnter={() => setPointerInside(true)}
+        onPointerLeave={() => setPointerInside(false)}
+        className="chat-scroll flex min-h-0 flex-1 flex-col overflow-auto [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
       >
         {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows.
             The list scrolls edge to edge; its content is one centred column, at most 720 with gutters (decision 0096). */}

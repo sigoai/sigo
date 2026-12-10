@@ -10,7 +10,7 @@ Body of a pane card switched to the `Chat` view: conversation messages, collapsi
 ## Structure
 
 - Root: vertical flex filling its parent; adds `surface-card` fill when not `bare`.
-- Message list: scrollable, padding 16 / 20, messages aligned to the bottom while remaining scrollable to the top, gap 14, body 13 / 20. `entries` render by `kind`:
+- Message list: scrollable, padding 16 / 20, messages aligned to the bottom while remaining scrollable to the top, gap 14, body 13 / 20. Its scrollbar matches the terminal's: an 8px `var(--fill-scrollbar)` thumb on a `var(--fill-faint)` track, 4px from the right edge and the ends, shown while the pointer is over the list and in `var(--fill-scrollbar-hover)` while scrolled back from the latest; the gutter is kept on both sides so the column stays centred. `entries` render by `kind`:
   - `separator`: session divider (`role="separator"`, `line-hair` lines on both sides, e.g. `New conversation · 10:12`).
   - `user`: right-aligned bubble on `fill-regular`, radius 24 (`radius-bubble`, capsule on a single line), max width 78%.
   - `agent`: plain unboxed prose; `{ code }` spans use `fill-regular`, `radius-inner`, `accent`, monospace.

@@ -291,8 +291,16 @@ describe("ChatThread", () => {
     ];
     rerender(<ChatThread entries={more} onKey={vi.fn()} onTerminal={vi.fn()} />);
     expect(list.scrollTop).toBe(200);
+    // Scrolled back, the scrollbar stays in view, as the terminal's does.
+    expect(list).toHaveAttribute("data-scrolled-back");
     fireEvent.click(screen.getByRole("button", { name: "2 new messages" }));
     expect(list.scrollTop).toBe(1000);
+    expect(list).not.toHaveAttribute("data-scrolled-back");
+    // The pointer over the list shows the scrollbar too.
+    fireEvent.pointerEnter(list);
+    expect(list).toHaveAttribute("data-pointer-inside");
+    fireEvent.pointerLeave(list);
+    expect(list).not.toHaveAttribute("data-pointer-inside");
     expect(screen.queryByRole("button", { name: /new message/ })).toBeNull();
     // Back at the bottom, the next entry follows without a capsule.
     rerender(
