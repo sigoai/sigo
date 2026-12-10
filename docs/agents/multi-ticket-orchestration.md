@@ -4,6 +4,10 @@
 
 When orchestrating SIGO child tickets via `/implement-spec` or `ticket-pipeline`, use this reference to manage worktrees, coordinate shared fixtures, and close tickets.
 
+## Child Session Model
+
+When using `/implement-spec` or `ticket-pipeline` for Sigo child tickets, use the current orchestrator session's model for all child sessions.
+
 ## Shared Files and Fixtures
 
 - If parallel tickets create or touch a shared file (package `vitest.config.ts`, root `projects` entry, `CompanionHost`, shared test fixture), record which ticket creates the file before dispatch. Instruct sibling implementers to wait for it or append cleanly without recreating it.

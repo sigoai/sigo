@@ -6,7 +6,7 @@ This file is the shared source of truth for Sigo's Multica tracker conventions. 
 
 ## Project & Naming
 
-- Project title: `Sigo`. Ticket key prefix: `SIGO` (for example, `SIGO-23`). Workspace slug: `sigo`. URL pattern: `multica.sigla.pro/sigo/issues/SIGO-<n>`.
+- Project title: `Sigo`. Ticket key prefix: `SIGO` (for example, `SIGO-23`). Workspace slug: `sigo`. Issue tracker: [Multica](https://multica.sigla.pro/sigo/issues) (`multica.sigla.pro/sigo/issues/SIGO-<n>`).
 - A maintainer's default local Multica workspace may not be `sigo`. `tooling/ticket/` automatically resolves the `sigo` workspace when `MULTICA_WORKSPACE_ID` is unset. Before running raw `multica` read commands, export it once:
 
 ```sh
@@ -83,4 +83,22 @@ multica issue status <ID> cancelled --duplicate-of <original-id>
 
 When developing or testing ticket skills or `tooling/ticket/`, only read-only tracker commands, local fixtures, unit-test stub trackers, and `tooling/ticket/cli.mjs ... --dry-run` are permitted. Never mutate live Multica tickets while testing tooling; only write to live tickets when a maintainer explicitly executes ticket implementation, triage, or a parent pipeline.
 
-For ticket implementation, always use `node tooling/ticket/cli.mjs start|close` (which passes `--no-start` and streams bodies over stdin) rather than hand-running raw `multica` write commands.
+For ticket implementation, always use `node tooling/ticket/cli.mjs start|close|land|cleanup` (which passes `--no-start` and streams bodies over stdin) rather than hand-running raw `multica` write commands.
+
+## Maintainer Skills
+
+Project skills live under `.agents/skills/<name>/SKILL.md` (`.claude/skills` is a symlink to the same directory). The following maintainer-only skills carry `disable-model-invocation: true` (for `architecture-to-tickets`, `ticket-pipeline`, `ship-ticket`, and plugin commands `/to-spec`, `/to-tickets`) and must only be invoked when explicitly requested by a maintainer:
+
+| Maintainer Task                                                                        | Skill                       |
+| -------------------------------------------------------------------------------------- | --------------------------- |
+| Turn a finalized plan into a parent spec ticket and staged child tickets               | `/to-spec` -> `/to-tickets` |
+| Verify and classify architecture, review, or diagnostic findings into staged tickets   | `architecture-to-tickets`   |
+| Batch-triage Multica SIGO tickets                                                      | `triage-batch`              |
+| Orchestrate a parent ticket across child sessions, handoffs, unified review, and close | `ticket-pipeline`           |
+| Ship a single Multica ticket end-to-end (start, implement, review, commit, close)      | `ship-ticket`               |
+
+## Related Maintainer Docs
+
+- [issue-tracker.md](./issue-tracker.md): how planning and triage skills map onto Multica (`SIGO-<n>`), issue language rules, and the Matt Pocock skill flow.
+- [triage-labels.md](./triage-labels.md): canonical triage labels and paired Multica status keys.
+- [multi-ticket-orchestration.md](./multi-ticket-orchestration.md): child session model inheritance, worktree setup, shared fixtures, and closing rules.

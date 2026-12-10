@@ -42,6 +42,8 @@ Present the `show` table (order, lines with rationale, expected pause points, ha
 
 ## 3. Dispatch Sessions
 
+Use the current orchestrator session's model for all child sessions (see [docs/agents/multi-ticket-orchestration.md](../../../docs/agents/multi-ticket-orchestration.md)).
+
 Choose by runner environment:
 
 - **Desktop session API (`start_session`)**: follow [references/desktop.md](references/desktop.md) to pre-launch sessions for pending tickets and the review-fix pass during the confirmation turn.

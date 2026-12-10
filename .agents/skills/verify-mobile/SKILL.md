@@ -1,6 +1,6 @@
 ---
 name: verify-mobile
-description: Verify the Sigo native iOS or Android app on simulators, emulators, or physical devices—checking account access, terminal viewing, implicit takeover, input/CJK, rotation, and system navigation with screenshots and real-core PTY probe evidence. Supports `agent-device` as well as standard Xcode Simulator (`xcrun simctl`) and Android (`adb`) workflows. Use `ship-mobile` for APK/iOS packaging and distribution.
+description: Verify the Sigo native iOS or Android app on simulators, emulators, or physical devices - checking account access, terminal viewing, implicit takeover, input/CJK/IME, rotation, and system navigation with screenshots and real-core PTY probe evidence. Supports `agent-device` as well as standard Xcode Simulator (`xcrun simctl`) and Android (`adb`) workflows. Use `ship-mobile` for APK/iOS packaging and distribution.
 ---
 
 # Mobile Targeted Verification

@@ -85,9 +85,22 @@ Before installing a native build, check active device sessions. Installing the s
 
 Per the root `package.json`:
 
-- `pnpm check` is the fast local gate (formatting, lint, type checks, Rust checks, design/token checks, builds, DB schema checks, mobile bundle check, and Vitest unit tests; excludes Playwright).
-- Run targeted Playwright specs with `pnpm exec playwright test --config tooling/tests/playwright.config.ts <spec>` when changing UI or protocol behavior.
-- Fixture Web E2E, real-core E2E, GPU, and Desktop suites run in the full tier. See [ADR-0041](../adr/0041-ci-tiers-and-trunk-promotion.md) for triggers. Run `pnpm check:full` locally only when explicitly reproducing the full suite.
+- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, Multica auth, Playwright browser) and prints remedy commands for unavailable items (`--json` outputs structured results).
+- `pnpm check:affected` runs fast iterative checks on packages affected by current changes.
+- `pnpm check` is the full local gate (formatting, lint, type checks, Rust checks, design/token checks, builds, DB schema checks, mobile bundle check, and Vitest unit tests; excludes Playwright).
+- When changing UI or protocol behavior, also run targeted Playwright specs:
+
+  ```sh
+  pnpm build:test && SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
+    --config tooling/tests/playwright.config.ts <spec>
+  ```
+
+  Omit `SIGO_TEST_HC` for fixture-only runs.
+
+- CI tiers and trunk release ([ADR-0041](../adr/0041-ci-tiers-and-trunk-promotion.md)):
+  - The required tier runs `static`, `types`, `rust`, `test`, `test-web`, `test-integration`, and `mobile-bundle` on PRs and pushes to `main`.
+  - Add the `ci:full` label to PRs that change the terminal protocol, Companion, Relay transport, renderer, or design-system UI. The full tier adds `test-browser`, `gallery-linux`, fixture Web E2E, real-core E2E, `renderer-gpu`, and Desktop E2E; it also runs nightly and on manual dispatch. Run `pnpm check:full` locally when reproducing the full gate.
+  - Maintainers can push directly to `main` or squash-merge a PR with a Conventional Commit title. A code push to `main` releases to staging, then production, after `ci-ok` passes and while releases are enabled.
 
 Always report quality-gate results, real-core tests, and native device checks separately. Unit tests or protocol fixtures do not substitute for native UI, OS IME behavior, or real-core verification.
 

@@ -20,7 +20,7 @@ git log --oneline --decorate -10
 
 Commands below assume `origin`; if `git remote -v` shows a different target remote, stop and confirm before changing it.
 
-`main` is protected ([ADR-0041](../../../docs/adr/0041-ci-tiers-and-trunk-promotion.md)): changes land through a pull request with the required `ci-ok` check, squash merge, and auto-merge, and every merge releases to staging, then production. Push feature branches here; open the PR and enable auto-merge only when the user asks. Add the `ci:full` label when the change touches the terminal protocol, Companion, Relay transport, or the renderer. Confirm with the user before pushing tags or triggering deployments.
+`main` is protected against force pushes and branch deletion ([ADR-0041](../../../docs/adr/0041-ci-tiers-and-trunk-promotion.md)): maintainers can push directly to `main` or squash-merge a PR with a Conventional Commit title, and a code push to `main` releases to staging, then production, after `ci-ok` passes and while releases are enabled. Push feature branches here; open a PR and enable auto-merge only when the user asks. Add the `ci:full` label when a PR changes the terminal protocol, Companion, Relay transport, or the renderer. Confirm with the user before pushing tags or triggering deployments.
 
 ## Guardrails
 
