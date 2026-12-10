@@ -128,7 +128,7 @@ function ReplyNotice({
     );
   }
   if (reply.state.kind === "refused") {
-    const next = action("Back to Spaces", () => context.onShowInSpaces(entry));
+    const next = action("Back to Projects", () => context.onShowInSpaces(entry));
     return (
       <Callout
         tone="destructive"
@@ -136,7 +136,7 @@ function ReplyNotice({
         testID={`${entryTestId(entry)}-refused`}
         {...(next && { action: next })}
       >
-        Not sent: access revoked. Return to Spaces and reopen this computer.
+        Not sent: access revoked. Return to Projects and reopen this computer.
       </Callout>
     );
   }

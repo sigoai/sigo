@@ -2713,14 +2713,7 @@
         "component": "apps/mobile/src/terminal-connection-banner.tsx#TerminalConnectionBanner"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "On disconnect, the native terminal keeps its last frame and is dimmed; the banner shows the real last-update time and 'Reconnect'; the draft is kept and marked 'Not sent', with send disabled; on first connection failure with no old picture, an honest empty state is shown; terminal invalidation and revoked access use separate copy and do not masquerade as ordinary reconnect. The draft stays editable while disconnected (only sending is blocked), and the banner reuses the terminal page's attention-dim card, not a pixel-for-pixel copy of the board state card",
-          "reason": "SIGO-207 lands frame retention and a visible draft per IOSStateReconnect; the board state PNG is still pending, no pixel-level comparison against the board PNG was done, and simulator screenshots serve only as this ticket's acceptance evidence; draft editability reuses ChatComposer's ready=false semantics, to avoid locking the user's unsent content during disconnect.",
-          "ticket": "SIGO-207"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IOSStateLostControl",

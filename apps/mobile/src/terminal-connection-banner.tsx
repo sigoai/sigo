@@ -134,7 +134,7 @@ export function TerminalConnectionBanner({
   /** Terminal unavailability was already re-checked once: do not offer another retry to avoid futile actions. */
   retryExhausted?: boolean | undefined;
   onRetry: () => void;
-  /** Prefer returning to Spaces when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
+  /** Prefer returning to Projects when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
 }) {
   const colors = useThemeColors();
@@ -142,7 +142,7 @@ export function TerminalConnectionBanner({
   const copy = resolveScopedCopy(issue);
   const returnToSpaces = (kind === "unavailable" || identityMismatch) && onSpaces !== undefined;
   const action = returnToSpaces
-    ? { label: "Back to Spaces", onPress: onSpaces }
+    ? { label: "Back to Projects", onPress: onSpaces }
     : identityMismatch || (kind === "unavailable" && retryExhausted)
       ? undefined
       : { label: copy.retry, onPress: onRetry };
@@ -150,9 +150,9 @@ export function TerminalConnectionBanner({
     <View
       accessibilityRole="alert"
       testID="terminal-connection-banner"
-      className="mx-4 my-1 flex-row items-center gap-3 rounded-banner bg-status-attention-dim px-banner-pad py-3"
+      className="mx-4 mb-2.5 mt-1.5 flex-row items-center gap-3 rounded-banner bg-status-attention-dim px-banner-pad py-3"
     >
-      <Icon name={copy.icon} size={20} color={colors.statusAttention} />
+      <Icon name={copy.icon} size={22} color={colors.statusAttention} />
       <View className="flex-1">
         <Text className="text-body font-semibold text-fg">
           {reconnecting && !identityMismatch ? "Reconnecting…" : copy.title}
@@ -164,7 +164,7 @@ export function TerminalConnectionBanner({
       {reconnecting && !identityMismatch ? (
         <Button
           testID="terminal-connection-banner-button"
-          size="small"
+          size="regular"
           variant="secondary"
           loading
           disabled
@@ -175,7 +175,7 @@ export function TerminalConnectionBanner({
       ) : action === undefined ? null : (
         <Button
           testID="terminal-connection-banner-button"
-          size="small"
+          size="regular"
           variant="secondary"
           accessibilityLabel={action.label}
           onPress={action.onPress}

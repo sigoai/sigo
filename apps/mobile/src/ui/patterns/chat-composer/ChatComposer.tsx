@@ -59,6 +59,8 @@ export interface ChatComposerProps {
   readonly locked?: boolean;
   /** Read-only: preserves the draft as-is, non-editable and non-sendable; used when the terminal is gone but the user still needs to inspect the draft. */
   readonly readOnly?: boolean;
+  /** Optional inline status label inside the input pill to the left of the send button (e.g., "Unsent" while disconnected). */
+  readonly statusLabel?: string | undefined;
   /** Attachment chip above the input; null / omitted = no attachment. */
   readonly attachment?: ChatComposerAttachment | null;
   /** Attachment button inside the input; omitted = this composer does not support attachments. */
@@ -106,6 +108,7 @@ export function ChatComposer({
   allowEmptySend = false,
   locked = false,
   readOnly = false,
+  statusLabel,
   attachment = null,
   onPickUpload,
   leadingAction,
@@ -239,6 +242,13 @@ export function ChatComposer({
             >
               <Icon name="keypad-outline" size={19} color={colors.fgMuted} />
             </Pressable>
+          )}
+          {statusLabel !== undefined && statusLabel !== "" && (
+            <View className="h-[36px] shrink-0 justify-center pr-[2px]">
+              <Text testID={`${testID}-status`} className="text-label text-fg-subtle">
+                {statusLabel}
+              </Text>
+            </View>
           )}
           {!busy && (
             <Pressable

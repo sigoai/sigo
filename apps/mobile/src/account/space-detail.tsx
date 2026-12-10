@@ -73,12 +73,12 @@ export function SpaceDetail({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Back to Spaces"
+        accessibilityLabel="Back to Projects"
         onPress={onBack}
         style={styles.back}
       >
         <Icon name="chevron-back" size={17} color={colors.accent} />
-        <Text className="text-body text-accent">Spaces</Text>
+        <Text className="text-body text-accent">Projects</Text>
       </Pressable>
       <View className="flex-row items-center gap-3 px-1">
         <TerminalTile label={space.name} />
@@ -96,7 +96,7 @@ export function SpaceDetail({
       {loading && !layout && (
         <SkeletonList
           count={2}
-          accessibilityLabel="Loading Space"
+          accessibilityLabel="Loading Project"
           itemClassName="h-[52px] w-full rounded-card"
           className="gap-2"
         />
@@ -143,7 +143,7 @@ export function SpaceDetail({
       {tabs.length === 0 && (
         <EmptyState
           icon="terminal-outline"
-          title="No tabs in this Space"
+          title="No tabs in this Project"
           text="Tabs opened on your computer will appear here."
         />
       )}

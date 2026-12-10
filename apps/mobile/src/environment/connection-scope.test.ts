@@ -171,6 +171,7 @@ describe("connection-scope four-scope failure classification", () => {
     const transportLost = resolveComputerBanner(makeStoreState({ transport: "reconnecting" }));
     expect(transportLost?.scope).toBe("transport");
     expect(transportLost?.title).toContain("Connection lost");
+    expect(transportLost?.detail).toContain("Showing the last loaded Projects and terminals");
   });
 
   it("scopes findMachineForCore and resolveSpaceMachineIssue to the affected remote machine", () => {

@@ -28,7 +28,7 @@ The state column lists the switchable `data-props` attributes of the board, othe
 
 The implementation column is computed from the recorded conformance results (`conformance <passing>/<states>`, exceptions left out): implemented when every state passes, partial otherwise. Records without any compared state keep their hand-maintained status and legacy deviations until their first result.
 
-Coverage: 100 boards, 310 records, implemented 146, partial 61, not started 103; 0 computed from conformance, 310 hand-maintained.
+Coverage: 100 boards, 310 records, implemented 147, partial 60, not started 103; 0 computed from conformance, 310 hand-maintained.
 
 ### Foundations
 
@@ -349,7 +349,7 @@ Coverage: 100 boards, 310 records, implemented 146, partial 61, not started 103;
 | [State · Welcome and sign-in](./IOSStateEmpty.dc.html)      | —     | iOS      | [WelcomeScreen](../../apps/mobile/src/account/welcome-screen.tsx), fixture `manual:verify-mobile`                | implemented                   |
 | [State · No computer yet](./IOSStateNoMachine.dc.html)      | —     | iOS      | [NoComputerGuide](../../apps/mobile/src/account/no-computer-guide.tsx), fixture `manual:verify-mobile`           | implemented                   |
 | [State · Waiting for approval](./IOSStateApproval.dc.html)  | —     | iOS      | [WaitingForApproval](../../apps/mobile/src/account/approval-views.tsx), fixture `manual:verify-mobile`           | implemented                   |
-| [State · Reconnecting](./IOSStateReconnect.dc.html)         | —     | iOS      | [TerminalConnectionBanner](../../apps/mobile/src/terminal-connection-banner.tsx), fixture `manual:verify-mobile` | partial · legacy deviations 1 |
+| [State · Reconnecting](./IOSStateReconnect.dc.html)         | —     | iOS      | [TerminalConnectionBanner](../../apps/mobile/src/terminal-connection-banner.tsx), fixture `manual:verify-mobile` | implemented                   |
 | [State · Control taken over](./IOSStateLostControl.dc.html) | —     | iOS      | [TerminalOtherInput](../../apps/mobile/src/terminal-other-input.tsx), fixture `manual:verify-mobile`             | implemented                   |
 | [State · Stale request](./IOSStateStale.dc.html)            | —     | iOS      | [StaleRequestPanel](../../apps/mobile/src/inbox/stale-request.tsx), fixture `manual:verify-mobile`               | implemented                   |
 | [State · Computer offline](./IOSStateOffline.dc.html)       | —     | iOS      | [InboxScreen](../../apps/mobile/src/inbox/inbox-screen.tsx), fixture `manual:verify-mobile`                      | partial · legacy deviations 1 |
@@ -613,10 +613,6 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 - Legacy: 'Key bar' only shows the current key count and is not tappable; the 'Dictation' row is not done. Reason: The custom page has no board; dictation is handled by the system keyboard (SIGO-93 · iOS, Android)
 - Legacy: The row leading icon background uses neutral fill2 with a foreground icon color, not the board's orange / green / purple / red / blue blocks; switches use the component library Toggle (on state primary color). Reason: There is no matching semantic token; blue also only means 'in progress' (SIGO-93 · iOS, Android)
 - Legacy: The Inbox top right has only a gear, with no 'New terminal'; the Android top bar uses a gear, not the board's avatar circle. Reason: New terminal is not on this route (see new-capabilities-roadmap); design decision 0019 'settings use the standard gear' (SIGO-93 · iOS, Android)
-
-### State · Reconnecting (IOSStateReconnect)
-
-- Legacy: On disconnect, the native terminal keeps its last frame and is dimmed; the banner shows the real last-update time and 'Reconnect'; the draft is kept and marked 'Not sent', with send disabled; on first connection failure with no old picture, an honest empty state is shown; terminal invalidation and revoked access use separate copy and do not masquerade as ordinary reconnect. The draft stays editable while disconnected (only sending is blocked), and the banner reuses the terminal page's attention-dim card, not a pixel-for-pixel copy of the board state card. Reason: SIGO-207 lands frame retention and a visible draft per IOSStateReconnect; the board state PNG is still pending, no pixel-level comparison against the board PNG was done, and simulator screenshots serve only as this ticket's acceptance evidence; draft editability reuses ChatComposer's ready=false semantics, to avoid locking the user's unsent content during disconnect. (SIGO-207 · iOS)
 
 ### State · Computer offline (IOSStateOffline)
 
