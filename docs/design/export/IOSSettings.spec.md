@@ -19,10 +19,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | implemented | 6 |
-| — | android | implemented | 6 |
+| — | ios | implemented | 0 |
+| — | android | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export/IOSSettings/`, 2×, not committed):
 

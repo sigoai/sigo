@@ -5,13 +5,31 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { z } from "zod";
 
+import { designStatusSchema } from "../design/src/status.ts";
+
 const execFileAsync = promisify(execFile);
 
-export const CAPABILITY_NAMES = ["gui", "hc", "devCore", "multica", "playwright"];
+export const CAPABILITY_NAMES = [
+  "gui",
+  "hc",
+  "devCore",
+  "multica",
+  "playwright",
+  "canvasSync",
+  "designRender",
+];
+
+// Canvas sync and design render data come from `design status --json` (tooling/design/src/status.ts), not from probes here.
+const DESIGN_CLI = fileURLToPath(new URL("../design/src/cli.ts", import.meta.url));
+const BROWSER_REMEDY = "pnpm exec playwright install chromium";
+const FONTS_REMEDY = "git checkout -- tooling/design/fonts";
+/** The shared `design status` run has its own deadline, so one probe's abort cannot cancel it for the other. */
+const DESIGN_STATUS_TIMEOUT_MS = 3000;
 
 const DEV_CORE_SESSION = "sigo-dev";
 const MULTICA_WORKSPACE_SLUG = "sigo";
@@ -32,7 +50,9 @@ export const FALLBACK_REMEDIES = {
   hc: 'Install herdr-core (hc) and export SIGO_TEST_HC="$(command -v hc)"',
   devCore: "pnpm dev --dev-core",
   multica: "multica auth login",
-  playwright: "pnpm exec playwright install chromium",
+  playwright: BROWSER_REMEDY,
+  canvasSync: "pnpm design:sync",
+  designRender: `${BROWSER_REMEDY} && ${FONTS_REMEDY}`,
 };
 
 const devCoreStatusSchema = z.object({
@@ -345,8 +365,78 @@ async function probePlaywright(system, signal) {
   }
 }
 
-export function createBuiltInProbes(system) {
+async function readDesignStatus(system, signal) {
+  const { stdout } = await system.run(process.execPath, [DESIGN_CLI, "status", "--json"], {
+    env: system.env,
+    signal,
+  });
+  const parsedJson = parseJson(stdout);
+  if (!parsedJson.ok) throw new Error(`design status returned invalid JSON: ${parsedJson.error}`);
+  const status = designStatusSchema.safeParse(parsedJson.value);
+  if (!status.success) throw new Error("design status returned an unexpected payload");
+  return status.data;
+}
+
+async function probeCanvasSync(designStatus) {
+  const { canvas } = await designStatus;
+  if (!canvas.ok) {
+    return {
+      available: false,
+      detail: `Canvas sync record unreadable: ${canvas.error}`,
+      remedy: FALLBACK_REMEDIES.canvasSync,
+    };
+  }
+  const pending = canvas.changed.length + canvas.removed.length;
+  const urlNote = canvas.canvasConfigured
+    ? ""
+    : "; SIGO_DESIGN_CANVAS_URL unset, so publishing stays Unverified";
   return {
+    available: true,
+    detail: `${pending} board file(s) pending publish, base version ${canvas.version ?? "(none yet)"}${urlNote}`,
+    remedy: null,
+  };
+}
+
+/** The iOS simulator only matters for mobile conformance, so it is a sub-detail that never makes designRender unavailable. */
+function simulatorNote(simulator) {
+  const remedy = simulator.remedy ? ` (remedy: ${simulator.remedy})` : "";
+  return simulator.available
+    ? `; ${simulator.detail}${remedy}`
+    : `; iOS simulator capture unavailable: ${simulator.detail}${remedy}`;
+}
+
+async function probeDesignRender(designStatus) {
+  const { chromium, fonts, simulator } = (await designStatus).render;
+  if (chromium.available && fonts.available) {
+    return {
+      available: true,
+      detail: `Chromium (${chromium.detail}) and ${fonts.detail}${simulatorNote(simulator)}`,
+      remedy: null,
+    };
+  }
+  const missing = [chromium, fonts].filter((item) => !item.available);
+  const remedies = [
+    ...(chromium.available ? [] : [BROWSER_REMEDY]),
+    ...(fonts.available ? [] : [FONTS_REMEDY]),
+  ];
+  return {
+    available: false,
+    detail: `${missing.map((item) => item.detail).join("; ")}${simulatorNote(simulator)}`,
+    remedy: remedies.join(" && "),
+  };
+}
+
+export function createBuiltInProbes(system) {
+  // Both design probes read one `design status --json` run, started lazily by whichever probe runs first. It runs under
+  // its own deadline rather than the first probe's signal, so aborting that probe leaves the other one its result.
+  let designStatus;
+  const sharedDesignStatus = () => {
+    designStatus ??= readDesignStatus(system, AbortSignal.timeout(DESIGN_STATUS_TIMEOUT_MS));
+    return designStatus;
+  };
+  return {
+    canvasSync: () => probeCanvasSync(sharedDesignStatus()),
+    designRender: () => probeDesignRender(sharedDesignStatus()),
     gui: (signal) => probeGui(system, signal),
     hc: (signal) => probeHc(system, signal),
     devCore: (signal) => probeDevCore(system, signal),

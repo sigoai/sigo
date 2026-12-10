@@ -22,10 +22,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal | desktop | partial | 5 |
-| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal | web | partial | 5 |
+| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal | desktop | partial | 0 |
+| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal | web | partial | 0 |
 | claudeView=chat | desktop | not-started | 0 |
 | claudeView=chat | web | not-started | 0 |
 

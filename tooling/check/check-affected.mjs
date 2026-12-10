@@ -6,6 +6,12 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
+  designReport,
+  detectBoardLead,
+  detectConformanceBoards,
+  formatBoardLeadHints,
+} from "./design-affected.mjs";
+import {
   emitDiagnosticResult,
   executeDiagnosticSteps,
   formatSuccessSummary,
@@ -30,7 +36,7 @@ const ROOT_TOOLING_INPUT = /^tooling\/(?:(?:check|ticket|harness|tests)\/|[^/]+\
 const DESIGN_BOARD_FILE = /^docs\/design\/([^/]+)\.dc\.html$/;
 const DESIGN_SPEC_FILE = /^docs\/design\/export\/([^/]+)\.spec\.md$/;
 const DESIGN_GLOBAL_INPUT =
-  /^(?:docs\/design\/(?:manifest\.json|canvas\.json|README\.md|sigo-[^/]+\.css|[^/]+\.baseline\.json|canvas-[^/]+\.json)|docs\/design-system\/components\/|packages\/design-tokens\/|tooling\/design\/)|^apps\/[^/]+\/src\/.*\.spec\.md$/;
+  /^(?:docs\/design\/(?:manifest\.json|conformance-results\.json|canvas\.json|README\.md|sigo-[^/]+\.css|[^/]+\.baseline\.json|canvas-[^/]+\.json)|docs\/design-system\/components\/|packages\/design-tokens\/|tooling\/design\/)|^apps\/[^/]+\/src\/.*\.spec\.md$/;
 
 function tryGit(cwd, args) {
   try {
@@ -165,6 +171,8 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   });
 
   const design = detectDesignImpact(cwd, files);
+  const boardLead = detectBoardLead(cwd, files);
+  const conformance = { boards: detectConformanceBoards(cwd, files, design) };
 
   return {
     baseRef: resolvedRef,
@@ -177,6 +185,8 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
     rootTooling,
     rootLintFiles,
     design,
+    boardLead,
+    conformance,
     graph,
   };
 }
@@ -355,7 +365,7 @@ function summarizeScope(plan) {
   return parts.length > 0 ? parts.join(", ") : `${plan.changedFiles.length} changed file(s)`;
 }
 
-export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = {}) {
+export async function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = {}) {
   const writeOut = out ?? ((text) => process.stdout.write(text));
   const writeErr = err ?? ((text) => process.stderr.write(text));
   const parsed = parseArgs(argv);
@@ -365,6 +375,7 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
   }
 
   const plan = planAffected({ cwd, ...(parsed.baseRef ? { baseRef: parsed.baseRef } : {}) });
+  const hintText = formatBoardLeadHints(plan.boardLead);
   if (parsed.dryRun) {
     if (parsed.json) {
       writeOut(
@@ -378,12 +389,15 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
             packageDirs: plan.packageDirs,
             rootTooling: plan.rootTooling,
             design: plan.design,
+            boardLead: plan.boardLead,
+            conformance: plan.conformance,
           },
           null,
           2,
         )}\n`,
       );
     } else {
+      writeOut(hintText);
       writeOut(formatSuccessSummary("check:affected", 0, `dry-run, ${summarizeScope(plan)}`));
     }
     return 0;
@@ -396,6 +410,7 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
 
   const steps = buildAffectedSteps(cwd, plan);
   if (steps.length === 0) {
+    writeOut(hintText);
     writeOut(formatSuccessSummary("check:affected", 0, "no checks needed"));
     return 0;
   }
@@ -406,6 +421,13 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
     steps,
     packageDirs: plan.graph.dirByName,
   });
+  const report = designReport(cwd, {
+    boardLead: plan.boardLead,
+    conformanceBoards: plan.conformance.boards,
+    rootScripts: plan.graph.rootScripts,
+    gatesPassed: result.ok,
+  });
+  if (report) (result.ok ? writeOut : writeErr)(report);
   return emitDiagnosticResult(result, {
     name: "check:affected",
     detail: summarizeScope(plan),
@@ -415,5 +437,5 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  process.exitCode = runCheckAffected(process.argv.slice(2));
+  process.exitCode = await runCheckAffected(process.argv.slice(2));
 }

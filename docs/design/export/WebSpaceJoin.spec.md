@@ -21,7 +21,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=signedOut / ready / otherAccount / upgrade / expired / revoked / linkOff / alreadyMember / joined, source=invitation / link | web | not-started | 0 |
 | state=signedOut / ready / otherAccount / upgrade / expired / revoked / linkOff / alreadyMember / joined, source=invitation / link | desktop | not-started | 0 |

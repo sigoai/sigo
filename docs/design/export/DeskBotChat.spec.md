@@ -22,11 +22,11 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, panel=closed / tasks / library, env=online | desktop | implemented | 1 |
-| platform=desktop, panel=closed, env=localOffline / quotaExhausted | desktop | implemented | 1 |
-| platform=web, panel=tasks, env=online | web | implemented | 1 |
+| platform=desktop, panel=closed / tasks / library, env=online | desktop | implemented | 0 |
+| platform=desktop, panel=closed, env=localOffline / quotaExhausted | desktop | implemented | 0 |
+| platform=web, panel=tasks, env=online | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 

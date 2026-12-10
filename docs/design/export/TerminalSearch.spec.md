@@ -20,16 +20,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=empty / loading / matches / caseSensitive / noMatch / error / unavailable / truncated / returned | web | partial | 2 |
-| state=matches | desktop | partial | 1 |
-| state=empty / loading / caseSensitive / noMatch / error / unavailable / truncated / returned | desktop | partial | 1 |
-| state=largeResults / pageLoading / pageError | web | partial | 1 |
-| state=waitingForScreen / refreshed | web | partial | 1 |
-| state=refreshError | web | partial | 1 |
-| state=largeResults | desktop | partial | 1 |
-| state=pageLoading / pageError / waitingForScreen / refreshed / refreshError | desktop | partial | 1 |
+| state=empty / loading / matches / caseSensitive / noMatch / error / unavailable / truncated / returned | web | partial | 0 |
+| state=matches | desktop | partial | 0 |
+| state=empty / loading / caseSensitive / noMatch / error / unavailable / truncated / returned | desktop | partial | 0 |
+| state=largeResults / pageLoading / pageError | web | partial | 0 |
+| state=waitingForScreen / refreshed | web | partial | 0 |
+| state=refreshError | web | partial | 0 |
+| state=largeResults | desktop | partial | 0 |
+| state=pageLoading / pageError / waitingForScreen / refreshed / refreshError | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render TerminalSearch` into `docs/design/export/TerminalSearch/`, 2×, not committed):
 

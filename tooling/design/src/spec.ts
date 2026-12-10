@@ -278,7 +278,7 @@ export function renderBoardSpec(board: Board, source: BoardSource, entries: Boar
     const state = Object.entries(entry.state)
       .map(([axis, value]) => `${axis}=${stateValues(value).join(" / ")}`)
       .join(", ");
-    return `| ${state || "—"} | ${entry.platform} | ${entry.status} | ${entry.deviations.length} |`;
+    return `| ${state || "—"} | ${entry.platform} | ${entry.status} | ${entry.exceptions?.length ?? 0} |`;
   });
   const shots = renderStates(board, entries).map((shot) => {
     const state = Object.entries(shot.state)
@@ -322,7 +322,7 @@ export function renderBoardSpec(board: Board, source: BoardSource, entries: Boar
       `Manifest records (\`docs/design/manifest.json\`):`,
       records.length > 0
         ? [
-            "| State | Platform | Implementation | Deviations |",
+            "| State | Platform | Implementation | Exceptions |",
             "| --- | --- | --- | --- |",
             ...records,
           ].join("\n")

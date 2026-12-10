@@ -34,7 +34,7 @@ const SCHEME_OPTIONS = [
 ] as const;
 
 /** Renders an error inline when a single state throws so one component does not crash the whole screen; dev builds still show the redbox. */
-class StateBoundary extends Component<
+export class StateBoundary extends Component<
   { readonly id: string; readonly children: ReactNode },
   { readonly error: string | null }
 > {
