@@ -416,7 +416,7 @@ const WorkspacePane = memo(function WorkspacePane({
   });
   // Inbox entry: titlebar status icon, agent name, and Needs-you bar come from here; subscribes only to this terminal.
   const { entry: reported, attention } = usePaneInbox(reference);
-  const chat = usePaneChat(client, reference, live, reported?.agent);
+  const chat = usePaneChat(client, reference, live, reported?.agent, `${viewportKey}:view`);
   const chatRequest = useChatRequest(client, reported, attention, chat.view === "chat");
   const chatActivity = useChatActivity(
     reported,

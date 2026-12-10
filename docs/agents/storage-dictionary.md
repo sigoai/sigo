@@ -253,7 +253,7 @@ Local-owner credential ([ADR-0014](../adr/0014-one-environment-service-per-compu
 See the [Client Persisted Store Registry](#client-persisted-store-registry) for validated preference Stores.
 
 - `sigo-account:<serviceOrigin>` → account Bearer session token (`account-api.ts`); cleared on sign-out or session expiry.
-- `sigo:viewport:<JSON [environmentId, coreId, tabId, paneId, address]>` (+ `:font`, `:history`) → per-pane font size and scrollback offset.
+- `sigo:viewport:<JSON [environmentId, coreId, tabId, paneId, address]>` (+ `:font`, `:history`, `:view`) → per-pane font size, scrollback offset, and `1` while the pane shows Chat (absent for the default Terminal view, ADR-0012).
 - `sigo:sidebar-collapsed` → `true` / `false` (`chrome-preferences.ts`), device-local.
 - `sigo:files-rail-open` → `true` / `false` (`chrome-preferences.ts`), device-local Files rail visibility toggle.
 - `sigo:files-rail-width` → integer pixel width in `[220, 480]` validated with Zod (`shell-motion.ts`), device-local remembered Files rail width.

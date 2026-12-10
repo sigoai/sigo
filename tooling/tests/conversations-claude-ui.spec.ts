@@ -508,6 +508,15 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(fresh).toBeVisible({ timeout: 10_000 });
     expect((await fresh.boundingBox())!.y).toBeGreaterThan((await divider.boundingBox())!.y);
     await expect(note(250)).toHaveCount(1);
+
+    // The pane remembers Chat on this device: after a reload it opens on Chat again, on the conversation Claude is in.
+    await page.reload();
+    await expect(chatLayer.getByText("after clear", { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(note(250)).toHaveCount(0);
+    // Plain terminals keep the default Terminal view.
+    await expect(plainPane.locator('[data-slot="pane-card-chat"]')).toHaveCount(0);
   } finally {
     await local?.dispose();
     if (coreStarted) {
