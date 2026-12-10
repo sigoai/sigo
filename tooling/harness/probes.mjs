@@ -5,13 +5,27 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { z } from "zod";
 
 const execFileAsync = promisify(execFile);
 
-export const CAPABILITY_NAMES = ["gui", "hc", "devCore", "multica", "playwright"];
+export const CAPABILITY_NAMES = [
+  "gui",
+  "hc",
+  "devCore",
+  "multica",
+  "playwright",
+  "canvasSync",
+  "designRender",
+];
+
+// Canvas sync and design render data come from `design status --json` (tooling/design/src/status.ts), not from probes here.
+const DESIGN_CLI = fileURLToPath(new URL("../design/src/cli.ts", import.meta.url));
+const BROWSER_REMEDY = "pnpm exec playwright install chromium";
+const FONTS_REMEDY = "git checkout -- tooling/design/fonts";
 
 const DEV_CORE_SESSION = "sigo-dev";
 const MULTICA_WORKSPACE_SLUG = "sigo";
@@ -32,8 +46,26 @@ export const FALLBACK_REMEDIES = {
   hc: 'Install herdr-core (hc) and export SIGO_TEST_HC="$(command -v hc)"',
   devCore: "pnpm dev --dev-core",
   multica: "multica auth login",
-  playwright: "pnpm exec playwright install chromium",
+  playwright: BROWSER_REMEDY,
+  canvasSync: "pnpm design:sync",
+  designRender: `${BROWSER_REMEDY} && ${FONTS_REMEDY}`,
 };
+
+const readinessSchema = z.object({ available: z.boolean(), detail: z.string() });
+
+const designStatusSchema = z.object({
+  canvas: z.discriminatedUnion("ok", [
+    z.object({
+      ok: z.literal(true),
+      version: z.string().nullable(),
+      changed: z.array(z.string()),
+      removed: z.array(z.string()),
+      canvasConfigured: z.boolean(),
+    }),
+    z.object({ ok: z.literal(false), error: z.string() }),
+  ]),
+  render: z.object({ chromium: readinessSchema, fonts: readinessSchema }),
+});
 
 const devCoreStatusSchema = z.object({
   pid: z.number().int().positive(),
@@ -345,8 +377,69 @@ async function probePlaywright(system, signal) {
   }
 }
 
-export function createBuiltInProbes(system) {
+async function readDesignStatus(system, signal) {
+  const { stdout } = await system.run(process.execPath, [DESIGN_CLI, "status", "--json"], {
+    env: system.env,
+    signal,
+  });
+  const parsedJson = parseJson(stdout);
+  if (!parsedJson.ok) throw new Error(`design status returned invalid JSON: ${parsedJson.error}`);
+  const status = designStatusSchema.safeParse(parsedJson.value);
+  if (!status.success) throw new Error("design status returned an unexpected payload");
+  return status.data;
+}
+
+async function probeCanvasSync(designStatus) {
+  const { canvas } = await designStatus;
+  if (!canvas.ok) {
+    return {
+      available: false,
+      detail: `Canvas sync record unreadable: ${canvas.error}`,
+      remedy: FALLBACK_REMEDIES.canvasSync,
+    };
+  }
+  const pending = canvas.changed.length + canvas.removed.length;
+  const urlNote = canvas.canvasConfigured
+    ? ""
+    : "; SIGO_DESIGN_CANVAS_URL unset, so publishing stays Unverified";
   return {
+    available: true,
+    detail: `${pending} board file(s) pending publish, base version ${canvas.version ?? "(none yet)"}${urlNote}`,
+    remedy: null,
+  };
+}
+
+async function probeDesignRender(designStatus) {
+  const { chromium, fonts } = (await designStatus).render;
+  if (chromium.available && fonts.available) {
+    return {
+      available: true,
+      detail: `Chromium (${chromium.detail}) and ${fonts.detail}`,
+      remedy: null,
+    };
+  }
+  const missing = [chromium, fonts].filter((item) => !item.available);
+  const remedies = [
+    ...(chromium.available ? [] : [BROWSER_REMEDY]),
+    ...(fonts.available ? [] : [FONTS_REMEDY]),
+  ];
+  return {
+    available: false,
+    detail: missing.map((item) => item.detail).join("; "),
+    remedy: remedies.join(" && "),
+  };
+}
+
+export function createBuiltInProbes(system) {
+  // Both design probes read one `design status --json` run; started lazily by whichever probe runs first.
+  let designStatus;
+  const sharedDesignStatus = (signal) => {
+    designStatus ??= readDesignStatus(system, signal);
+    return designStatus;
+  };
+  return {
+    canvasSync: (signal) => probeCanvasSync(sharedDesignStatus(signal)),
+    designRender: (signal) => probeDesignRender(sharedDesignStatus(signal)),
     gui: (signal) => probeGui(system, signal),
     hc: (signal) => probeHc(system, signal),
     devCore: (signal) => probeDevCore(system, signal),
