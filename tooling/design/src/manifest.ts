@@ -39,6 +39,18 @@ const exceptionSchema = z.strictObject({
   ticket: ticketSchema.optional(),
 });
 
+/**
+ * Legacy deviation: a hand-written note migrated from the pre-conformance `deviations` field (SIGO-575). It is an
+ * informational initial value only: it never keeps a state out of `pnpm design:conformance` (only `exceptions` do). Once the
+ * record has its first conformance result, `pnpm design:generate` drops its legacy deviations and `design:check` rejects any
+ * left behind; a gap the implementation genuinely cannot close must be re-registered as an exception.
+ */
+const legacyDeviationSchema = z.strictObject({
+  what: z.string().trim().min(1),
+  reason: z.string().trim().min(1),
+  ticket: ticketSchema.optional(),
+});
+
 const targetSchema = z.strictObject({
   route: z.string().min(1).optional(),
   component: z
@@ -69,6 +81,7 @@ export const boardEntrySchema = z.strictObject({
    */
   status: z.enum(STATUSES),
   exceptions: z.array(exceptionSchema).optional(),
+  legacyDeviations: z.array(legacyDeviationSchema).optional(),
   conformance: entryConformanceSchema.optional(),
 });
 
@@ -84,6 +97,7 @@ export type Manifest = z.infer<typeof manifestSchema>;
 export type Platform = BoardEntry["platform"];
 export type Status = BoardEntry["status"];
 export type BoardException = NonNullable<BoardEntry["exceptions"]>[number];
+export type LegacyDeviation = NonNullable<BoardEntry["legacyDeviations"]>[number];
 
 export type ManifestRead = { ok: true; manifest: Manifest } | { ok: false; problems: string[] };
 

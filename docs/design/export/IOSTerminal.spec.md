@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| mode=observe / control, prompt=none, interrupted=none, pinch=false | ios | partial | 7 |
+| mode=observe / control, prompt=none, interrupted=none, pinch=false | ios | partial | 0 |
 | prompt=jump / unavailable, pinch=false | ios | not-started | 0 |
 | interrupted=resume / shellOnly, pinch=false | ios | not-started | 0 |
 | pinch=true | ios | not-started | 0 |

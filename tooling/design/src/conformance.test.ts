@@ -191,6 +191,16 @@ describe("design conformance", () => {
     });
   });
 
+  test("legacy deviations migrated from the hand-maintained manifest do not skip comparison", async () => {
+    const { report } = await run([
+      entry("large", {
+        legacyDeviations: [{ what: "Older copy", reason: "Copy update pending", ticket: "SIGO-2" }],
+      }),
+    ]);
+    expect(byKind(report, "large")).toMatchObject({ status: "over-threshold", reason: null });
+    expect(report.summary.exception).toBe(0);
+  });
+
   test("each state goes to the first source of its fixture kind that accepts the fixture", async () => {
     const root = tempRoot();
     const seen: Record<string, string[]> = { workbench: [], other: [] };

@@ -1,5 +1,5 @@
 {
-  "$comment": "Design manifest: board × state × platform → landing point, implementation status and explicit exceptions. Status is computed from docs/design/conformance-results.json once a record has compared states; until then it is hand-maintained. For schema and checks see tooling/design; run pnpm design:generate after editing.",
+  "$comment": "Design manifest: board × state × platform → landing point, implementation status and explicit exceptions. Status is computed from docs/design/conformance-results.json once a record has compared states; until then it is hand-maintained, and legacyDeviations (migrated hand notes, never skip comparison) stay as initial notes. For schema and checks see tooling/design; run pnpm design:generate after editing.",
   "entries": [
     {
       "board": "Foundations",
@@ -54,13 +54,8 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "requestMode": "options|terminal",
-            "status": "open",
-            "activity": "none"
-          },
           "what": "The composer toolbar has no `+` (Add image or file) yet; Send sits alone on the right",
           "reason": "Image paste and `@` file references (decision 0090) are not built yet; a `+` that opens nothing would mislead",
           "ticket": "SIGO-491"
@@ -80,13 +75,8 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "requestMode": "options|terminal",
-            "status": "open",
-            "activity": "none"
-          },
           "what": "The composer toolbar has no `+` (Add image or file) yet; Send sits alone on the right",
           "reason": "Image paste and `@` file references (decision 0090) are not built yet; a `+` that opens nothing would mislead",
           "ticket": "SIGO-491"
@@ -104,11 +94,8 @@
       },
       "fixture": "gallery:chat-thread-states",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "status": "loading|notStarted|unavailable|error"
-          },
           "what": "The composer toolbar has no `+` (Add image or file) yet; Send sits alone on the right",
           "reason": "Image paste and `@` file references (decision 0090) are not built yet; a `+` that opens nothing would mislead",
           "ticket": "SIGO-491"
@@ -150,11 +137,8 @@
       },
       "fixture": "gallery:chat-thread-states",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "status": "loading|notStarted|unavailable|error"
-          },
           "what": "The composer toolbar has no `+` (Add image or file) yet; Send sits alone on the right",
           "reason": "Image paste and `@` file references (decision 0090) are not built yet; a `+` that opens nothing would mislead",
           "ticket": "SIGO-491"
@@ -195,11 +179,8 @@
         "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
       },
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "activity": "agents"
-          },
           "what": "Only the header row: Working, elapsed time and the turn's output tokens. No subagent rows, agent count, chevron or fold, and the time restarts after a request is answered",
           "reason": "Subagent rows need subagent transcripts, which come with step 7 (notices, subagents)",
           "ticket": "SIGO-490"
@@ -226,11 +207,8 @@
         "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
       },
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "activity": "agents"
-          },
           "what": "Only the header row: Working, elapsed time and the turn's output tokens. No subagent rows, agent count, chevron or fold, and the time restarts after a request is answered",
           "reason": "Subagent rows need subagent transcripts, which come with step 7 (notices, subagents)",
           "ticket": "SIGO-490"
@@ -264,129 +242,48 @@
       },
       "fixture": "e2e:tooling/tests/desktop.spec.ts#desktop discovers local core offline, edits layout and terminal, and restores same program after reopen @desktop",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "desktop",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "DeskShell only hosts the whole-window grid, sidebar collapse and dimMain; focus, panes, viewer, offlineMachine/offlineFor and grid are provided by data and context, platform comes from WorkbenchContext, and workNotice goes through the Workspace notices slot",
           "reason": "Data-driven, no display props",
           "ticket": "SIGO-141"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "desktop",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
           "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "desktop",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "desktop",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
           "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "desktop",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "The desktop sidebar expand/collapse button tooltip shows the current sidebar shortcut (macOS ⌘B, Windows/Linux Ctrl+Shift+B); when the layout cannot be confirmed, the reason is shown. The native View menu names items by current visibility state; the Web sidebar button only shows the action name",
           "reason": "Parent ticket's platform default and layout semantics; reuses DeskShell's sidebar button, position and tokens",
           "ticket": "SIGO-230"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "desktop",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "The desktop terminal menu provides one-step Project creation with its current effective platform key; explicit rejection and unknown result each show a notice",
           "reason": "Boards do not cover the native menu or the one-step creation failure state; reuses existing actions and notice components",
           "ticket": "SIGO-235"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "desktop",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "Close-pane and close-tab states that keep running, end confirmation, no-target and failure feedback are in docs/design/SIGO-236-close-states.md",
           "reason": "Existing boards do not cover the close and end flow; reference state PNG is missing",
           "ticket": "SIGO-236"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "desktop",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "Tab, pane and Inbox navigation hints and no-target states are in docs/design/SIGO-237-navigation-states.md",
           "reason": "Existing boards lack navigation actions, target availability states and corresponding reference PNGs",
           "ticket": "SIGO-237"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "desktop",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "Pane maximize, layout drafts, cancel, conflict and tab rename are in docs/design/SIGO-238-layout-states.md",
           "reason": "Boards lack local layout modes and focus states; reference PNG is missing",
           "ticket": "SIGO-238"
@@ -420,129 +317,48 @@
       },
       "fixture": "e2e:tooling/tests/workbench-routes.spec.ts#local workbench uses /computers/<id>, reload keeps Space, history preserves connection and sidebar collapse, Inbox locates pane, Cmd+K opens Peek for a terminal, and invalid routes recover",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "web",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "DeskShell only hosts the whole-window grid, sidebar collapse and dimMain; focus, panes, viewer, offlineMachine/offlineFor and grid are provided by data and context, platform comes from WorkbenchContext, and workNotice goes through the Workspace notices slot",
           "reason": "Data-driven, no display props",
           "ticket": "SIGO-141"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "web",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
           "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "web",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "web",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
           "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "web",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "The desktop sidebar expand/collapse button tooltip shows the current sidebar shortcut (macOS ⌘B, Windows/Linux Ctrl+Shift+B); when the layout cannot be confirmed, the reason is shown. The native View menu names items by current visibility state; the Web sidebar button only shows the action name",
           "reason": "Parent ticket's platform default and layout semantics; reuses DeskShell's sidebar button, position and tokens",
           "ticket": "SIGO-230"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "web",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "One-step Project creation shows a notice on explicit rejection or unknown result respectively; for unknown result, the notice first asks the user to check the sidebar",
           "reason": "Boards do not cover the failure and unknown-result states of one-step creation; reuses existing notice components",
           "ticket": "SIGO-235"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "web",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "Close-pane and close-tab states that keep running, end confirmation, no-target and failure feedback are in docs/design/SIGO-236-close-states.md",
           "reason": "Existing boards do not cover the close and end flow; reference state PNG is missing",
           "ticket": "SIGO-236"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "web",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "Tab, pane and Inbox navigation hints and no-target states are in docs/design/SIGO-237-navigation-states.md",
           "reason": "Existing boards lack navigation actions, target availability states and corresponding reference PNGs",
           "ticket": "SIGO-237"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal",
-            "bots": "signedOut",
-            "platform": "web",
-            "sidebarCollapsed": "false|true",
-            "paneLayout": "split"
-          },
           "what": "Pane maximize, layout drafts, cancel, conflict and tab rename are in docs/design/SIGO-238-layout-states.md",
           "reason": "Boards lack local layout modes and focus states; reference PNG is missing",
           "ticket": "SIGO-238"
@@ -634,81 +450,33 @@
       },
       "fixture": "gallery:pane-card",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell",
-            "head": "true"
-          },
           "what": "The terminal pane menu's 'Font size' submenu supports increase, decrease and follow-appearance, and shows current effective keys and aliases; when font size is 10 or 20 the corresponding boundary action is disabled; the single-select area marks the current override or appearance default.",
           "reason": "SIGO-240 reuses the pane card menu and the 10–20 font size range. The board only shows the menu entry; the submenu and font-size boundary states are not drawn.",
           "ticket": "SIGO-240"
         },
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell",
-            "head": "true"
-          },
           "what": "PaneCard's status, focused, title and meta match the board by name; ptySize and note go in the actions slot, notice is a node (TakeoverBanner), footer is a node (one of: waiting-for-reply bar / exit bar / disconnected bar; exit is not listed separately), offline is a boolean; status has one extra value, done. See apps/web/src/ui/pane-card.spec.md for the mapping",
           "reason": "These parts carry timing, retry, rerun and other behaviors and belong to the workbench feature layer; the component library only handles card appearance",
           "ticket": "SIGO-140"
         },
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell",
-            "head": "true"
-          },
           "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented; there is no one-time :focus-visible focus ring when keyboard-switching panes. The terminal body's default background follows the card surface (the whole card brightens when focused)",
           "reason": "Body padding and canvas layout change PTY size calculation, so this ticket does not touch terminal size; the focus ring needs separate logic for brief display",
           "ticket": "SIGO-140"
         },
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell",
-            "head": "true"
-          },
           "what": "Long-term workbench deviation: live panes keep View in the pane menu. Terminal is selected, and Chat is disabled with an explanation when unavailable. The board shows the title-bar switch when chat is available.",
           "reason": "Decision 0055 retains the title-bar switch for the design. The workbench keeps more room for the terminal in narrow panes by using a single-row header without the switch.",
           "ticket": "SIGO-297"
         },
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell",
-            "head": "true"
-          },
           "what": "Workbench pane title bars are drawn by the terminal renderer (ADR-0049 decision 2) with its bundled Inter (Regular 400 / SemiBold 600) through the glyph atlas on every platform, so on macOS title text is Inter instead of the -apple-system / SF Pro of the DOM layer; characters Inter lacks use the terminal fonts, and CJK / emoji use the platform UI font list.",
           "reason": "Title text shares the renderer's shaping and glyph atlas (no per-run canvas raster or bitmap upload); the system UI font is only reachable through the browser canvas. Maintainer decision for SIGO-529.",
           "ticket": "SIGO-529"
         },
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell",
-            "head": "true"
-          },
           "what": "The PTY grid label (cols x rows) is not painted in the native title bar; it stays in the accessible DOM layer for screen readers only.",
           "reason": "Maintainer decision for SIGO-529: the title bar keeps only the board's visible content; the grid size remains available to assistive technology.",
           "ticket": "SIGO-529"
@@ -744,75 +512,33 @@
       },
       "fixture": "gallery:pane-card",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell"
-          },
           "what": "The terminal pane menu's 'Font size' submenu supports increase, decrease and follow-appearance, and shows current effective keys and aliases; when font size is 10 or 20 the corresponding boundary action is disabled; the single-select area marks the current override or appearance default.",
           "reason": "SIGO-240 reuses the pane card menu and the 10–20 font size range. The board only shows the menu entry; the submenu and font-size boundary states are not drawn.",
           "ticket": "SIGO-240"
         },
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell"
-          },
           "what": "PaneCard's status, focused, title and meta match the board by name; ptySize and note go in the actions slot, notice is a node (TakeoverBanner), footer is a node (one of: waiting-for-reply bar / exit bar / disconnected bar; exit is not listed separately), offline is a boolean; status has one extra value, done. See apps/web/src/ui/pane-card.spec.md for the mapping",
           "reason": "These parts carry timing, retry, rerun and other behaviors and belong to the workbench feature layer; the component library only handles card appearance",
           "ticket": "SIGO-140"
         },
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell"
-          },
           "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented; there is no one-time :focus-visible focus ring when keyboard-switching panes. The terminal body's default background follows the card surface (the whole card brightens when focused)",
           "reason": "Body padding and canvas layout change PTY size calculation, so this ticket does not touch terminal size; the focus ring needs separate logic for brief display",
           "ticket": "SIGO-140"
         },
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell"
-          },
           "what": "Long-term workbench deviation: live panes keep View in the pane menu. Terminal is selected, and Chat is disabled with an explanation when unavailable. The board shows the title-bar switch when chat is available.",
           "reason": "Decision 0055 retains the title-bar switch for the design. The workbench keeps more room for the terminal in narrow panes by using a single-row header without the switch.",
           "ticket": "SIGO-297"
         },
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell"
-          },
           "what": "Workbench pane title bars are drawn by the terminal renderer (ADR-0049 decision 2) with its bundled Inter (Regular 400 / SemiBold 600) through the glyph atlas on every platform, so on macOS title text is Inter instead of the -apple-system / SF Pro of the DOM layer; characters Inter lacks use the terminal fonts, and CJK / emoji use the platform UI font list.",
           "reason": "Title text shares the renderer's shaping and glyph atlas (no per-run canvas raster or bitmap upload); the system UI font is only reachable through the browser canvas. Maintainer decision for SIGO-529.",
           "ticket": "SIGO-529"
         },
         {
-          "state": {
-            "status": "attention|active|idle|exited",
-            "focused": "true|false",
-            "view": "terminal",
-            "chatAvailable": "false",
-            "agent": "claude|codex|agy|shell"
-          },
           "what": "The PTY grid label (cols x rows) is not painted in the native title bar; it stays in the accessible DOM layer for screen readers only.",
           "reason": "Maintainer decision for SIGO-529: the title bar keeps only the board's visible content; the grid size remains available to assistive technology.",
           "ticket": "SIGO-529"
@@ -884,19 +610,13 @@
       },
       "fixture": "e2e:tooling/tests/pane-drag.spec.ts#pane title bar drag swaps two panes keeping ids, weights, terminal connections, and focus",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "drag": "none|grip|dragSource|ghost|dropLeft|dropRight|dropTop|dropBottom|dropSwap|dropOuter"
-          },
           "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage.setDimmedPane (renderer-drawn dims, SIGO-529) rather than as a DOM overlay inside PaneCard.",
           "reason": "Decision 0082 and ADR-0028: painting the dim wash in the single canvas keeps it pixel-aligned with canvas-rendered terminal content and title bars without adding an extra stacking context or DOM repaint lag.",
           "ticket": "SIGO-439"
         },
         {
-          "state": {
-            "drag": "none|grip|dragSource|ghost|dropLeft|dropRight|dropTop|dropBottom|dropSwap|dropOuter"
-          },
           "what": "Drop-zone overlays (dropLeft, dropRight, dropTop, dropBottom, dropSwap, dropOuter) and the follow-the-pointer ghost label (ghost) render in PaneDragOverlay at the tab stage layer (apps/web/src/features/workbench/pane-drag-overlay.tsx) rather than as props on PaneCard; PaneCard exposes draggable, dragging, and onHeaderPointerDown for the title-bar hover grip (grip) and drag initiation.",
           "reason": "Decision 0082: a single shared overlay morphs smoothly across sibling panes and outer layout edges with the snappy spring without unmounting per card, while PaneCard stays a stateless UI primitive.",
           "ticket": "SIGO-439"
@@ -914,19 +634,13 @@
       },
       "fixture": "e2e:tooling/tests/pane-drag.spec.ts#pane title bar drag swaps two panes keeping ids, weights, terminal connections, and focus",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "drag": "none|grip|dragSource|ghost|dropLeft|dropRight|dropTop|dropBottom|dropSwap|dropOuter"
-          },
           "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage.setDimmedPane (renderer-drawn dims, SIGO-529) rather than as a DOM overlay inside PaneCard.",
           "reason": "Decision 0082 and ADR-0028: painting the dim wash in the single canvas keeps it pixel-aligned with canvas-rendered terminal content and title bars without adding an extra stacking context or DOM repaint lag.",
           "ticket": "SIGO-439"
         },
         {
-          "state": {
-            "drag": "none|grip|dragSource|ghost|dropLeft|dropRight|dropTop|dropBottom|dropSwap|dropOuter"
-          },
           "what": "Drop-zone overlays (dropLeft, dropRight, dropTop, dropBottom, dropSwap, dropOuter) and the follow-the-pointer ghost label (ghost) render in PaneDragOverlay at the tab stage layer (apps/web/src/features/workbench/pane-drag-overlay.tsx) rather than as props on PaneCard; PaneCard exposes draggable, dragging, and onHeaderPointerDown for the title-bar hover grip (grip) and drag initiation.",
           "reason": "Decision 0082: a single shared overlay morphs smoothly across sibling panes and outer layout edges with the snappy spring without unmounting per card, while PaneCard stays a stateless UI primitive.",
           "ticket": "SIGO-439"
@@ -946,13 +660,8 @@
       },
       "fixture": "gallery:request-card",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desk",
-            "requestMode": "options|terminal",
-            "settled": "false"
-          },
           "what": "Implementation is still key-state based (1–3 / ⏎ / esc + handle in terminal); the board changed to an option state (buttons with option text) and a terminal state (only 'handle in terminal')",
           "reason": "Decision 0057 (2026-12-03): when options cannot be read, only 'Handle in terminal' is offered; code pending follow-up; the data source for option text belongs to SIGO-320",
           "ticket": "SIGO-319"
@@ -972,13 +681,8 @@
       },
       "fixture": "mobile-gallery:RequestCard",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "ios",
-            "requestMode": "options|terminal",
-            "settled": "false"
-          },
           "what": "Implementation is still key-state based (1–3 / ⏎ / esc + handle in terminal); the board changed to an option state (buttons with option text) and a terminal state (only 'handle in terminal')",
           "reason": "Decision 0057 (2026-12-03): when options cannot be read, only 'Handle in terminal' is offered; code pending follow-up; the data source for option text belongs to SIGO-320",
           "ticket": "SIGO-319"
@@ -997,23 +701,13 @@
         "component": "apps/web/src/ui/request-card.tsx#RequestCard"
       },
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desk",
-            "requestMode": "options",
-            "settled": "true"
-          },
           "what": "Settled question and answer key use fg-muted instead of fg-subtle",
           "reason": "fg-subtle on fill-faint reads 4.45:1 in dark (WCAG 1.4.3)",
           "ticket": "SIGO-490"
         },
         {
-          "state": {
-            "platform": "desk",
-            "requestMode": "options",
-            "settled": "true"
-          },
           "what": "Without core options the answer shows only the key sent (or the text), not an option label",
           "reason": "Core reports no option text yet (SIGO-320); the card stays in keys mode (SIGO-319)",
           "ticket": "SIGO-490"
@@ -1045,13 +739,8 @@
       },
       "fixture": "gallery:chat-tool-row",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "kind": "command|file|edit|search|thinking|other",
-            "status": "done",
-            "expanded": "false"
-          },
           "what": "Summaries come from what the transcript holds: a finished command shows its last output line, a fetch its URL, and thinking no duration",
           "reason": "Claude's transcript records no curated summary, response size or thinking time",
           "ticket": "SIGO-490"
@@ -1071,13 +760,8 @@
       },
       "fixture": "gallery:chat-tool-row",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "kind": "command",
-            "status": "running|failed|interrupted",
-            "expanded": "false"
-          },
           "what": "A running command says Running without elapsed seconds",
           "reason": "The transcript gives only the start; rows do not tick a clock",
           "ticket": "SIGO-490"
@@ -1097,23 +781,13 @@
       },
       "fixture": "gallery:chat-tool-row",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "kind": "command|file|edit|search|thinking|other",
-            "status": "done",
-            "expanded": "true"
-          },
           "what": "Line numbers and an open row's summary use fg-muted instead of fg-subtle",
           "reason": "fg-subtle on fill-faint / fill-hover reads 4.45:1 in dark (WCAG 1.4.3)",
           "ticket": "SIGO-490"
         },
         {
-          "state": {
-            "kind": "command|file|edit|search|thinking|other",
-            "status": "done",
-            "expanded": "true"
-          },
           "what": "Search shows the matches in the agent's output with no 'showing N' split, and Show all appears only when Chat holds more than 12 lines",
           "reason": "Results are cut to 200 lines before they travel; a cut body ends with '… N more lines in the terminal'",
           "ticket": "SIGO-490"
@@ -1133,13 +807,8 @@
       },
       "fixture": "gallery:chat-tool-row",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "kind": "command",
-            "status": "failed",
-            "expanded": "true"
-          },
           "what": "FAIL lines in the output are not tinted danger",
           "reason": "Output is shown as the agent got it, without parsing test runner formats",
           "ticket": "SIGO-490"
@@ -1159,13 +828,8 @@
       },
       "fixture": "gallery:chat-tool-row",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "kind": "command|file|edit|search|thinking|other",
-            "status": "done",
-            "expanded": "false"
-          },
           "what": "Summaries come from what the transcript holds: a finished command shows its last output line, a fetch its URL, and thinking no duration",
           "reason": "Claude's transcript records no curated summary, response size or thinking time",
           "ticket": "SIGO-490"
@@ -1185,13 +849,8 @@
       },
       "fixture": "gallery:chat-tool-row",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "kind": "command",
-            "status": "running|failed|interrupted",
-            "expanded": "false"
-          },
           "what": "A running command says Running without elapsed seconds",
           "reason": "The transcript gives only the start; rows do not tick a clock",
           "ticket": "SIGO-490"
@@ -1211,23 +870,13 @@
       },
       "fixture": "gallery:chat-tool-row",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "kind": "command|file|edit|search|thinking|other",
-            "status": "done",
-            "expanded": "true"
-          },
           "what": "Line numbers and an open row's summary use fg-muted instead of fg-subtle",
           "reason": "fg-subtle on fill-faint / fill-hover reads 4.45:1 in dark (WCAG 1.4.3)",
           "ticket": "SIGO-490"
         },
         {
-          "state": {
-            "kind": "command|file|edit|search|thinking|other",
-            "status": "done",
-            "expanded": "true"
-          },
           "what": "Search shows the matches in the agent's output with no 'showing N' split, and Show all appears only when Chat holds more than 12 lines",
           "reason": "Results are cut to 200 lines before they travel; a cut body ends with '… N more lines in the terminal'",
           "ticket": "SIGO-490"
@@ -1247,13 +896,8 @@
       },
       "fixture": "gallery:chat-tool-row",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "kind": "command",
-            "status": "failed",
-            "expanded": "true"
-          },
           "what": "FAIL lines in the output are not tinted danger",
           "reason": "Output is shown as the agent got it, without parsing test runner formats",
           "ticket": "SIGO-490"
@@ -1297,11 +941,8 @@
       },
       "fixture": "gallery:chat-blocks",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "block": "markdown"
-          },
           "what": "Markdown links keep a faint accent underline (40% of the link colour) instead of bare accent text",
           "reason": "Without an underline, dark accent on body text is about 2.3:1, which fails WCAG 1.4.1 link-in-text-block (axe in the Gallery); the board's links rely on colour alone",
           "ticket": "SIGO-492"
@@ -1319,11 +960,8 @@
       },
       "fixture": "gallery:chat-blocks",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "block": "notices"
-          },
           "what": "The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are",
           "reason": "Claude Code writes API errors as system records with retry state that the transcript reader does not read yet",
           "ticket": "SIGO-492"
@@ -1353,11 +991,8 @@
       },
       "fixture": "gallery:chat-blocks",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "block": "background"
-          },
           "what": "Only the finish notice is drawn, for background commands, with Claude's one-line summary as its text; background subagent groups and the result preview are not implemented yet",
           "reason": "Claude Code writes a task notification for every background task; subagent groups need subagent transcripts, a later Chat step",
           "ticket": "SIGO-492"
@@ -1384,11 +1019,8 @@
       },
       "fixture": "gallery:chat-blocks",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "block": "markdown"
-          },
           "what": "Markdown links keep a faint accent underline (40% of the link colour) instead of bare accent text",
           "reason": "Without an underline, dark accent on body text is about 2.3:1, which fails WCAG 1.4.1 link-in-text-block (axe in the Gallery); the board's links rely on colour alone",
           "ticket": "SIGO-492"
@@ -1406,11 +1038,8 @@
       },
       "fixture": "gallery:chat-blocks",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "block": "notices"
-          },
           "what": "The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are",
           "reason": "Claude Code writes API errors as system records with retry state that the transcript reader does not read yet",
           "ticket": "SIGO-492"
@@ -1440,11 +1069,8 @@
       },
       "fixture": "gallery:chat-blocks",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "block": "background"
-          },
           "what": "Only the finish notice is drawn, for background commands, with Claude's one-line summary as its text; background subagent groups and the result preview are not implemented yet",
           "reason": "Claude Code writes a task notification for every background task; subagent groups need subagent transcripts, a later Chat step",
           "ticket": "SIGO-492"
@@ -1482,11 +1108,8 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "mention"
-          },
           "what": "The picked file goes into the draft as `@path` text, not an inline chip; the picker also lists folders (a picked folder lists what is inside), as Claude Code's own `@` does",
           "reason": "The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads",
           "ticket": "SIGO-491"
@@ -1504,11 +1127,8 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "typing"
-          },
           "what": "A `/` at the start opens the agent's commands above the box, and long pastes collapse to `[Pasted text #n]` (decision 0099); the board does not draw the `/` menu yet",
           "reason": "The composer types into Claude Code, so it takes Claude Code's input habits; drawn in code first, from the `@` picker's parts",
           "ticket": "SIGO-491"
@@ -1526,11 +1146,8 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "image"
-          },
           "what": "An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner",
           "reason": "A large image on a slow link can take a while, and the user should not have to wait for it just to drop it",
           "ticket": "SIGO-491"
@@ -1560,11 +1177,8 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "mention"
-          },
           "what": "The picked file goes into the draft as `@path` text, not an inline chip; the picker also lists folders (a picked folder lists what is inside), as Claude Code's own `@` does",
           "reason": "The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads",
           "ticket": "SIGO-491"
@@ -1582,11 +1196,8 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "typing"
-          },
           "what": "A `/` at the start opens the agent's commands above the box, and long pastes collapse to `[Pasted text #n]` (decision 0099); the board does not draw the `/` menu yet",
           "reason": "The composer types into Claude Code, so it takes Claude Code's input habits; drawn in code first, from the `@` picker's parts",
           "ticket": "SIGO-491"
@@ -1604,11 +1215,8 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "image"
-          },
           "what": "An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner",
           "reason": "A large image on a slow link can take a while, and the user should not have to wait for it just to drop it",
           "ticket": "SIGO-491"
@@ -1629,53 +1237,28 @@
       },
       "fixture": "e2e:tooling/tests/desktop-appearance.spec.ts#appearance settings switch density to compact and theme to light and persist across reopen @desktop",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "page": "general|appearance|account",
-            "platform": "desktop",
-            "signedIn": "true"
-          },
           "what": "The board navigation has a 'Notifications' placeholder; the code has no such page",
           "reason": "This page has no design or implementation yet; the placeholder exists only in the board",
           "ticket": "SIGO-143"
         },
         {
-          "state": {
-            "page": "general|appearance|account",
-            "platform": "desktop",
-            "signedIn": "true"
-          },
           "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states. Navigation provides a button back to the command palette",
           "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
         },
         {
-          "state": {
-            "page": "general|appearance|account",
-            "platform": "desktop",
-            "signedIn": "true"
-          },
           "what": "The shortcut page has a 'copy on select' toggle above the action list and a local save-failure notice.",
           "reason": "Follows the DeskAppearance settings group style. Existing navigation boards do not include a clipboard settings state.",
           "ticket": "SIGO-233"
         },
         {
-          "state": {
-            "page": "general|appearance|account",
-            "platform": "desktop",
-            "signedIn": "true"
-          },
           "what": "The board navigation adds a 'Plan and usage' section (page=plan); the code has no such page yet",
           "reason": "Decision 0054: the usage entry is in the account row and the settings popup; the page is pending implementation",
           "ticket": "SIGO-309"
         },
         {
-          "state": {
-            "page": "general|appearance|account",
-            "platform": "desktop",
-            "signedIn": "true"
-          },
           "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
           "reason": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
           "ticket": "SIGO-309"
@@ -1695,53 +1278,28 @@
       },
       "fixture": "e2e:tooling/tests/workbench-routes.spec.ts#local workbench uses /computers/<id>, reload keeps Space, history preserves connection and sidebar collapse, Inbox locates pane, Cmd+K opens Peek for a terminal, and invalid routes recover",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "page": "appearance|account",
-            "platform": "web",
-            "signedIn": "true"
-          },
           "what": "The board navigation has a 'Notifications' placeholder; the code has no such page",
           "reason": "This page has no design or implementation yet; the placeholder exists only in the board",
           "ticket": "SIGO-143"
         },
         {
-          "state": {
-            "page": "appearance|account",
-            "platform": "web",
-            "signedIn": "true"
-          },
           "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states. Navigation provides a button back to the command palette",
           "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
         },
         {
-          "state": {
-            "page": "appearance|account",
-            "platform": "web",
-            "signedIn": "true"
-          },
           "what": "The shortcut page has a 'copy on select' toggle above the action list and a local save-failure notice.",
           "reason": "Follows the DeskAppearance settings group style. Existing navigation boards do not include a clipboard settings state.",
           "ticket": "SIGO-233"
         },
         {
-          "state": {
-            "page": "appearance|account",
-            "platform": "web",
-            "signedIn": "true"
-          },
           "what": "The board navigation adds a 'Plan and usage' section (page=plan); the code has no such page yet",
           "reason": "Decision 0054: the usage entry is in the account row and the settings popup; the page is pending implementation",
           "ticket": "SIGO-309"
         },
         {
-          "state": {
-            "page": "appearance|account",
-            "platform": "web",
-            "signedIn": "true"
-          },
           "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
           "reason": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
           "ticket": "SIGO-309"
@@ -1761,53 +1319,28 @@
       },
       "fixture": "e2e:tooling/tests/pane-chrome.spec.ts#local workbench: pane header shows status, agent name, and core grid; typing takes control and waiting bar matches Inbox",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal"
-          },
           "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
           "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal"
-          },
           "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal"
-          },
           "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
           "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal"
-          },
           "what": "When switching workbench scenes, 'Opening…' shows at the bottom-right corner of the window. On failure, the reason and a 'Retry' button show in the same place.",
           "reason": "While the target's whole pane group is being prepared, the source view is kept; a separate status area lets the user know the selection took effect and retry after failure (ADR-0025).",
           "ticket": "SIGO-247"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -1827,53 +1360,28 @@
       },
       "fixture": "e2e:tooling/tests/pane-chrome.spec.ts#local workbench: pane header shows status, agent name, and core grid; typing takes control and waiting bar matches Inbox",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal"
-          },
           "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
           "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal"
-          },
           "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal"
-          },
           "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
           "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal"
-          },
           "what": "When switching workbench scenes, 'Opening…' shows at the bottom-right corner of the window. On failure, the reason and a 'Retry' button show in the same place.",
           "reason": "While the target's whole pane group is being prepared, the source view is kept; a separate status area lets the user know the selection took effect and retry after failure (ADR-0025).",
           "ticket": "SIGO-247"
         },
         {
-          "state": {
-            "focus": "claude|zsh|dev",
-            "claudeView": "terminal",
-            "requestMode": "options|terminal"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -1907,21 +1415,18 @@
       },
       "fixture": "e2e:tooling/tests/desktop-appearance.spec.ts#appearance settings switch density to compact and theme to light and persist across reopen @desktop",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
           "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "state": {},
           "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "state": {},
           "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
           "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
@@ -1937,21 +1442,18 @@
       },
       "fixture": "e2e:tooling/tests/workbench-routes.spec.ts#local workbench uses /computers/<id>, reload keeps Space, history preserves connection and sidebar collapse, Inbox locates pane, Cmd+K opens Peek for a terminal, and invalid routes recover",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
           "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "state": {},
           "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "state": {},
           "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
           "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
@@ -2092,9 +1594,8 @@
       },
       "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "The header 'Add computer' action button, per-computer 'N needs you' attention capsule, core/terminal count metadata, and 'Awaiting approval' row state are not yet implemented on Web",
           "reason": "Relay's AccountEnvironments payload only exposes online state, latencyMs, linkedAt, and lastSeenAt without E2E terminal metadata, and Web has no dedicated Add computer flow yet; visual 0055/0056 alignment preserves existing behavior",
           "ticket": "SIGO-315"
@@ -2112,11 +1613,8 @@
       },
       "fixture": "e2e:tooling/tests/desktop-add-phone.spec.ts#desktop Add phone: scanning QR signs in and trusts in one step (bypassing approval code), shows connected, and prevents reuse @desktop",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "waiting|connected"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2135,21 +1633,13 @@
       },
       "fixture": "e2e:tooling/tests/desktop-devices.spec.ts#desktop Account and devices: account and computers, new device notice, approval with verification code, revoke, local-only toggle, sign out @desktop",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop",
-            "requireApproval": "true"
-          },
           "what": "The device box has an extra 'Revoked or declined' list and 'Restore' button (not on the board); the local browser's 'Account and devices' also uses this section",
           "reason": "The local owner must be able to complete sigo devices restore in the page; after revocation the device record is deleted, so only the first 12 characters of the ID and the revocation date are shown",
           "ticket": "SIGO-166"
         },
         {
-          "state": {
-            "platform": "desktop",
-            "requireApproval": "true"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2168,21 +1658,13 @@
       },
       "fixture": "e2e:tooling/tests/desktop-devices.spec.ts#desktop Account and devices: account and computers, new device notice, approval with verification code, revoke, local-only toggle, sign out @desktop",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop",
-            "requireApproval": "false"
-          },
           "what": "The device box has an extra 'Revoked or declined' list and 'Restore' button (not on the board); the local browser's 'Account and devices' also uses this section",
           "reason": "The local owner must be able to complete sigo devices restore in the page; after revocation the device record is deleted, so only the first 12 characters of the ID and the revocation date are shown",
           "ticket": "SIGO-166"
         },
         {
-          "state": {
-            "platform": "desktop",
-            "requireApproval": "false"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2201,12 +1683,8 @@
       },
       "fixture": "e2e:tooling/tests/new-device.spec.ts#That's me dismisses notice; device list shows name, type, added method, and last active",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "web",
-            "requireApproval": "true"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2225,12 +1703,8 @@
       },
       "fixture": "e2e:tooling/tests/new-device.spec.ts#That's me dismisses notice; device list shows name, type, added method, and last active",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "web",
-            "requireApproval": "false"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2246,39 +1720,33 @@
       },
       "fixture": "e2e:tooling/tests/command-palette.spec.ts#desktop: opens command palette with platform shortcut and restores focus to terminal @desktop",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "The desktop command palette hint shows ⇧⌘P or Ctrl+Shift+P, and the old ⌘K is removed",
           "reason": "The parent ticket's platform default table adjusted the command palette shortcut",
           "ticket": "SIGO-230"
         },
         {
-          "state": {},
           "what": "Adds the shortcut section entry, action conditions and unavailable reasons, effective bindings and aliases. When the sidebar is collapsed, the tab bar keeps the palette entry",
           "reason": "The existing board has no corresponding content state; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
         },
         {
-          "state": {},
           "what": "Close-pane and close-tab states that keep running, end confirmation, no-target and failure feedback are in docs/design/SIGO-236-close-states.md",
           "reason": "Existing boards do not cover the close and end flow; reference state PNG is missing",
           "ticket": "SIGO-236"
         },
         {
-          "state": {},
           "what": "Tab, pane and Inbox navigation hints and no-target states are in docs/design/SIGO-237-navigation-states.md",
           "reason": "Existing boards lack navigation actions, target availability states and corresponding reference PNGs",
           "ticket": "SIGO-237"
         },
         {
-          "state": {},
           "what": "Pane maximize, layout drafts, cancel, conflict and tab rename are in docs/design/SIGO-238-layout-states.md",
           "reason": "Boards lack local layout modes and focus states; reference PNG is missing",
           "ticket": "SIGO-238"
         },
         {
-          "state": {},
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2294,33 +1762,28 @@
       },
       "fixture": "e2e:tooling/tests/command-palette.spec.ts#browser: opens command palette from toolbar, searches terminals and Spaces, and runs actions",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "Adds the shortcut section entry, action conditions and unavailable reasons, effective bindings and aliases. When the sidebar is collapsed, the tab bar keeps the palette entry",
           "reason": "The existing board has no corresponding content state; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
         },
         {
-          "state": {},
           "what": "Close-pane and close-tab states that keep running, end confirmation, no-target and failure feedback are in docs/design/SIGO-236-close-states.md",
           "reason": "Existing boards do not cover the close and end flow; reference state PNG is missing",
           "ticket": "SIGO-236"
         },
         {
-          "state": {},
           "what": "Tab, pane and Inbox navigation hints and no-target states are in docs/design/SIGO-237-navigation-states.md",
           "reason": "Existing boards lack navigation actions, target availability states and corresponding reference PNGs",
           "ticket": "SIGO-237"
         },
         {
-          "state": {},
           "what": "Pane maximize, layout drafts, cancel, conflict and tab rename are in docs/design/SIGO-238-layout-states.md",
           "reason": "Boards lack local layout modes and focus states; reference PNG is missing",
           "ticket": "SIGO-238"
         },
         {
-          "state": {},
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2360,15 +1823,13 @@
       },
       "fixture": "e2e:tooling/tests/new-worktree.spec.ts#local workbench: creates worktree when opening terminal without adding disk worktree sidebar rows or running hooks, and rejects duplicate branch",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "New tab (Cmd+T or Terminal in the tab bar Create menu) and splits (toolbar and shortcut) directly open a login shell in the source terminal's directory (direct tabs fall back to the Project checkout/folder, then home); on success focus moves to the new pane. Sidebar +, Command Palette, and Desktop menu open the New terminal dialog; on creation failure the reason shows in the dialog and input is kept",
           "reason": "The board only describes the default state and does not draw the shortcut entry or failure state",
           "ticket": "SIGO-235"
         },
         {
-          "state": {},
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2384,15 +1845,13 @@
       },
       "fixture": "e2e:tooling/tests/new-worktree.spec.ts#local workbench: creates worktree when opening terminal without adding disk worktree sidebar rows or running hooks, and rejects duplicate branch",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "Terminal in the tab bar Create menu and split shortcuts or toolbar buttons open a login shell in the source terminal's directory (direct tabs fall back to the Project checkout/folder, then home); on success focus moves to the new pane. When choosing command and worktree in the New terminal dialog (opened from sidebar + or Command Palette), creation failure shows the reason in the dialog and keeps input",
           "reason": "The board only describes the default state and does not draw the shortcut entry or failure state",
           "ticket": "SIGO-235"
         },
         {
-          "state": {},
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2410,67 +1869,43 @@
       },
       "fixture": "e2e:tooling/tests/desktop-appearance.spec.ts#appearance settings switch density to compact and theme to light and persist across reopen @desktop",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "Font size range 10–20px (board max 18), default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
           "reason": "Only when the local side holds input is the row/column recomputed with the new char width and the size sent, to avoid a watching device changing someone else's layout",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "Whether a font is installed is determined by measuring character width (measure the font with three generic fallbacks and compare with pure fallback); uninstalled options are greyed out and marked 'Not installed'",
           "reason": "document.fonts.check always returns true for local font names without an @font-face",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "The paper scheme background uses the terminal light background #FCFCFD (board card #FBFBFC); the scheme card preview font size uses the caption type scale (board 10px)",
           "reason": "Follows the terminal light background already used on all three platforms, so 'Follow theme' and terminal-* token share the same value; the Web shell does not write px values",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "Default scheme is 'Follow theme' (the board example selected Sigo)",
           "reason": "Keeps the previous behavior where the terminal changes with the theme",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "When the local side holds input, changing the scheme does not rebuild the terminal; colors switch when input rights move elsewhere or on reopen; font and size take effect immediately",
           "reason": "Rebuilding the terminal would lose input rights",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "On desktop, settings open from the sidebar bottom gear or ⌘,; the popup has 'General', 'Appearance' and 'Account and devices'; Web is the same popup showing only 'Appearance' and 'Account and devices', opened from the gear or ⌘K",
           "reason": "Core selection belongs only to desktop; ⌘, is reserved by the browser",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "The layout pane 'Font size' dropdown can set font size individually (10–20), default 'Follow appearance'",
           "reason": "The board does not draw per-pane font size; the appearance page's terminal font size serves as the default",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2488,67 +1923,43 @@
       },
       "fixture": "e2e:tooling/tests/workbench-routes.spec.ts#local workbench uses /computers/<id>, reload keeps Space, history preserves connection and sidebar collapse, Inbox locates pane, Cmd+K opens Peek for a terminal, and invalid routes recover",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "Font size range 10–20px (board max 18), default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
           "reason": "Only when the local side holds input is the row/column recomputed with the new char width and the size sent, to avoid a watching device changing someone else's layout",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "Whether a font is installed is determined by measuring character width (measure the font with three generic fallbacks and compare with pure fallback); uninstalled options are greyed out and marked 'Not installed'",
           "reason": "document.fonts.check always returns true for local font names without an @font-face",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "The paper scheme background uses the terminal light background #FCFCFD (board card #FBFBFC); the scheme card preview font size uses the caption type scale (board 10px)",
           "reason": "Follows the terminal light background already used on all three platforms, so 'Follow theme' and terminal-* token share the same value; the Web shell does not write px values",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "Default scheme is 'Follow theme' (the board example selected Sigo)",
           "reason": "Keeps the previous behavior where the terminal changes with the theme",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "When the local side holds input, changing the scheme does not rebuild the terminal; colors switch when input rights move elsewhere or on reopen; font and size take effect immediately",
           "reason": "Rebuilding the terminal would lose input rights",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "On desktop, settings open from the sidebar bottom gear or ⌘,; the popup has 'General', 'Appearance' and 'Account and devices'; Web is the same popup showing only 'Appearance' and 'Account and devices', opened from the gear or ⌘K",
           "reason": "Core selection belongs only to desktop; ⌘, is reserved by the browser",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "The layout pane 'Font size' dropdown can set font size individually (10–20), default 'Follow appearance'",
           "reason": "The board does not draw per-pane font size; the appearance page's terminal font size serves as the default",
           "ticket": "SIGO-94"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2566,43 +1977,28 @@
       },
       "fixture": "e2e:tooling/tests/pane-states.spec.ts#local workbench: pane shows exit code 1 after program exits and Rerun starts a new process",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "Implementation is still tiled panes; the board has changed to pane cards (DeskShell → PaneCard); the notice bar, exit bar and disconnected bar use a neutral seg-bg background, and when sized to the other side the local sides use hover striped edges",
           "reason": "The board's card conversion on 2026-11-27 came after implementation; indigo is reserved for interactive controls, amber only means Needs you, and errors are shown only with destructive in the status icon and terminal output",
           "ticket": "SIGO-110"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "No takeover button, read-only label, ⌘⇧T, 'Take back' or 'Confirm before takeover'; within 10 seconds after another device last typed, the title bar writes '<device name> typed just now' in secondary color",
           "reason": "Implicit takeover: typing takes over",
           "ticket": "SIGO-116"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "The notice bar appears only when this pane holds input and another device types; the second line fixedly reads 'The screen is now laid out at the other side's size; typing here switches back to this device's size.', and if a visible short input was not delivered, 'The last y you pressed was not delivered.' is prefixed; it collapses after local input or 10 seconds of inactivity",
           "reason": "Does not judge whether the other side is a phone; only describes size changes and lost input",
           "ticket": "SIGO-116"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "Process exited: the title bar status icon becomes a red cross and no control hint is shown; the bottom reads 'Process exited · code N · N minutes ago' (no code if ended by a signal), offering 'Rerun' and 'Close pane'; a terminal already exited on open shows only a one-line explanation and an exit bar",
           "reason": "Rerun reuses the original command, directory, name and tag to start a new terminal and replaces the old terminal in the layout; if it exited while being watched, the last frame is kept; if it exited beforehand there is no frame to keep",
           "ticket": "SIGO-110"
         },
         {
-          "state": {
-            "platform": "desktop"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2620,51 +2016,33 @@
       },
       "fixture": "e2e:tooling/tests/pane-states.spec.ts#local workbench: pane shows exit code 1 after program exits and Rerun starts a new process",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "Implementation is still tiled panes; the board has changed to pane cards (DeskShell → PaneCard); the notice bar, exit bar and disconnected bar use a neutral seg-bg background, and when sized to the other side the local sides use hover striped edges",
           "reason": "The board's card conversion on 2026-11-27 came after implementation; indigo is reserved for interactive controls, amber only means Needs you, and errors are shown only with destructive in the status icon and terminal output",
           "ticket": "SIGO-110"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "No takeover button, read-only label, ⌘⇧T, 'Take back' or 'Confirm before takeover'; within 10 seconds after another device last typed, the title bar writes '<device name> typed just now' in secondary color",
           "reason": "Implicit takeover: typing takes over",
           "ticket": "SIGO-116"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "The notice bar appears only when this pane holds input and another device types; the second line fixedly reads 'The screen is now laid out at the other side's size; typing here switches back to this device's size.', and if a visible short input was not delivered, 'The last y you pressed was not delivered.' is prefixed; it collapses after local input or 10 seconds of inactivity",
           "reason": "Does not judge whether the other side is a phone; only describes size changes and lost input",
           "ticket": "SIGO-116"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "Process exited: the title bar status icon becomes a red cross and no control hint is shown; the bottom reads 'Process exited · code N · N minutes ago' (no code if ended by a signal), offering 'Rerun' and 'Close pane'; a terminal already exited on open shows only a one-line explanation and an exit bar",
           "reason": "Rerun reuses the original command, directory, name and tag to start a new terminal and replaces the old terminal in the layout; if it exited while being watched, the last frame is kept; if it exited beforehand there is no frame to keep",
           "ticket": "SIGO-110"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "Computer disconnected appears only on Web: the picture is dimmed and desaturated (40%), does not accept pointer input, and the bottom reads '<computer name> disconnected N minutes · this is the picture from before the disconnect, agents keep running' with a 'Retry'; a single terminal page applies the same",
           "reason": "Desktop only connects to the local core; disconnection uses the DeskStateCoreLost banner; when the board has platform=desktop the disconnected card stays online and the sidebar shows no disconnected computer",
           "ticket": "SIGO-110"
         },
         {
-          "state": {
-            "platform": "web"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2680,9 +2058,8 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "On the phone top, '<device name> typed just now · sized to the other side' shows only within 10 seconds after another device last typed, not persistently; the notice bar collapses after 10 seconds or after this device sends; the draft always stays in the input box",
           "reason": "Implicit takeover: phone and desktop follow the same notice rules",
           "ticket": "SIGO-116"
@@ -2698,33 +2075,28 @@
       },
       "fixture": "e2e:tooling/tests/desktop-core-lost.spec.ts#desktop local core disconnect: banner overlays dimmed last frame with reconnect countdown and clears on recovery @desktop",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "The banner sits over the top of the pane area; the tab bar and panes below are dimmed and desaturated (45%) and do not accept pointer input; sidebar is not dimmed (the board sidebar is 50% and reads 'Reconnecting')",
           "reason": "Keeps the account and settings entries",
           "ticket": "SIGO-108"
         },
         {
-          "state": {},
           "what": "The countdown occupies its own line: 'Retried N times, next in N seconds'; before the first retry it writes 'Reconnecting in N seconds'; while re-reading it writes 'Reconnecting…'",
           "reason": "Exponential backoff 1 → 2 → 4 → 8 → 16 → 30 seconds, capped, so the user knows when it will try again",
           "ticket": "SIGO-108"
         },
         {
-          "state": {},
           "what": "When the source is a local scan and the socket file is gone, it writes 'herdr-core not found locally' and the start command, without writing the socket path",
           "reason": "In this case core stopped normally; offers the next step the user can take",
           "ticket": "SIGO-108"
         },
         {
-          "state": {},
           "what": "'View connection log' opens an in-app dialog listing connected, failed-to-connect and core-switch records since this launch",
           "reason": "In memory only, not persisted to disk",
           "ticket": "SIGO-108"
         },
         {
-          "state": {},
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -2743,39 +2115,23 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "handoff": "true|false",
-            "pins": "none"
-          },
           "what": "The summary card has landed; still no real Project / worktree mapping (the description line uses the cwd directory name + computer name); core has no last-summary field for non-blocked states, so in-progress / done cards show no summary; the helper is still an indented row under the card; the board's state PNG is still pending capture",
           "reason": "SIGO-204 completes the summary card and in-card reply; core has no terminal-to-Project mapping, so it honestly degrades to the cwd directory name, without inferring agent state or the last summary; the simulator screenshot serves as evidence for this ticket and is not registered as a board PNG.",
           "ticket": "SIGO-204"
         },
         {
-          "state": {
-            "handoff": "true|false",
-            "pins": "none"
-          },
           "what": "In-card reply hitting 401 / revoked permission reports 'Not sent: access expired' and offers 'Back to Projects', no longer prompting 'may have been delivered'",
           "reason": "SIGO-202 A4 makes in-card reply distinguish 'definitely not sent' from 'result unknown': the access-denied and revoked-while-disconnected branches use the same judgment, so users don't go check the terminal and duplicate keys that were never sent.",
           "ticket": "SIGO-202"
         },
         {
-          "state": {
-            "handoff": "true|false",
-            "pins": "none"
-          },
           "what": "The home-page bottom tabs already use the system native material, selected state and motion; the old board still draws the custom bottom bar",
           "reason": "The merged native tab bar follows the latest design decision 0018; the old bottom-bar drawing will be synced with the board.",
           "ticket": "SIGO-217"
         },
         {
-          "state": {
-            "handoff": "true|false",
-            "pins": "none"
-          },
           "what": "Implementation still shows 1–3 / ⏎ / esc reply keys and the in-card reply hint on the 'Needs you' card; the board removed them per decision 0057",
           "reason": "Decision 0057 (2026-12-03) moves replies into the detail view, consistent with desktop, with cards matching desktop; code pending follow-up",
           "ticket": "SIGO-319"
@@ -2808,25 +2164,21 @@
           "state": {
             "scene": "terminal"
           },
+          "what": "Native-only surface: the Lock Screen Live Activity and Dynamic Island are drawn by the SwiftUI widget extension (apps/mobile/plugins/live-activity/SigoLiveActivityWidget.swift), outside the React Native app",
+          "reason": "Neither the mobile Gallery nor the simulator capture screen can show a Live Activity, so design:conformance cannot capture it; verify it by hand with verify-mobile.",
+          "ticket": "SIGO-579"
+        }
+      ],
+      "legacyDeviations": [
+        {
           "what": "The manifest target points to useLiveActivitySync, which only handles live-activity push token and registration sync; the visual is rendered by apps/mobile/plugins/live-activity/SigoLiveActivityWidget.swift#SigoLiveActivityWidget",
           "reason": "Keep the sync hook as the data entry and list the visual entry separately, to avoid treating the sync hook as the board implementation; this ticket only does baseline verification.",
           "ticket": "SIGO-203"
         },
         {
-          "state": {
-            "scene": "terminal"
-          },
           "what": "Live-activity notification actions are still 1 / 2 / ⏎ keys; the board changes them to buttons with option text",
           "reason": "Decision 0057 (2026-12-03): offer clickable options only when option text is visible; when options cannot be read, only 'Handle in terminal'; code pending follow-up",
           "ticket": "SIGO-319"
-        },
-        {
-          "state": {
-            "scene": "terminal"
-          },
-          "what": "Native-only surface: the Lock Screen Live Activity and Dynamic Island are drawn by the SwiftUI widget extension (apps/mobile/plugins/live-activity/SigoLiveActivityWidget.swift), outside the React Native app",
-          "reason": "Neither the mobile Gallery nor the simulator capture screen can show a Live Activity, so design:conformance cannot capture it; verify it by hand with verify-mobile.",
-          "ticket": "SIGO-579"
         }
       ]
     },
@@ -2846,17 +2198,16 @@
           "state": {
             "scene": "bots"
           },
-          "what": "Manifest target points to useLiveActivitySync for data registration while visual Lock Screen and Dynamic Island rendering lives in apps/mobile/plugins/live-activity/SigoLiveActivityWidget.swift#SigoLiveActivityWidget ('Bots · N tasks running · M need you', linking to sigo://inbox?group=attention)",
-          "reason": "Follows IOSLockScreen scene=terminal convention; zero-migration encrypted front projection reuses SigoLiveActivityAttributes without exposing Bot names to the relay",
-          "ticket": "SIGO-378"
-        },
-        {
-          "state": {
-            "scene": "bots"
-          },
           "what": "Native-only surface: the Lock Screen Live Activity and Dynamic Island are drawn by the SwiftUI widget extension (apps/mobile/plugins/live-activity/SigoLiveActivityWidget.swift), outside the React Native app",
           "reason": "Neither the mobile Gallery nor the simulator capture screen can show a Live Activity, so design:conformance cannot capture it; verify it by hand with verify-mobile.",
           "ticket": "SIGO-579"
+        }
+      ],
+      "legacyDeviations": [
+        {
+          "what": "Manifest target points to useLiveActivitySync for data registration while visual Lock Screen and Dynamic Island rendering lives in apps/mobile/plugins/live-activity/SigoLiveActivityWidget.swift#SigoLiveActivityWidget ('Bots · N tasks running · M need you', linking to sigo://inbox?group=attention)",
+          "reason": "Follows IOSLockScreen scene=terminal convention; zero-migration encrypted front projection reuses SigoLiveActivityAttributes without exposing Bot names to the relay",
+          "ticket": "SIGO-378"
         }
       ]
     },
@@ -2874,80 +2225,38 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "mode": "observe|control",
-            "prompt": "none",
-            "interrupted": "none",
-            "pinch": "false"
-          },
           "what": "The page header has been restored to the structure shared by phone and iPad: back to Inbox, real terminal title, working directory · computer subtitle and a 'More' menu; address, core, copy link, read screen text and scroll history moved into the menu, and the other-device-typed notice moved to the header. Still missing the pane indicator / in-tab switch and the 'Terminal | Chat' view switch",
           "reason": "SIGO-205 rearranges the header in sigo.tsx and split/terminal-detail-header.tsx; terminal-observer.tsx keeps only the terminal body and menu; the pane indicator and 'Terminal | Chat' switch come in later batches (layout projection merged with SIGO-201), so this batch adds no non-functional entry. The subtitle uses only the real cwd directory name and does not pass the directory off as a Project.",
           "ticket": "SIGO-205"
         },
         {
-          "state": {
-            "mode": "observe|control",
-            "prompt": "none",
-            "interrupted": "none",
-            "pinch": "false"
-          },
           "what": "The input bar has been replaced with a capsule ChatComposer: send, show/hide terminal keys, and the three-page key bar (6 keys per page, including direction controls and a separate Return, modifier lock, hold-to-repeat on backspace) have landed; arrow keys follow DECCKM, modified function keys follow the kitty keyboard protocol; the key bar is 84 high to give the page-turn row a 44pt hit area; attachments and standalone dictation are not provided; the capsule uses surface-float solid instead of the board's glass; the placeholder does not write '⏎ Send' (Return only inserts a newline, to avoid mis-sending on IME candidate confirmation); iPad still has no key bar",
           "reason": "SIGO-206 implements typing-takes-over per decision 0015 and ADR-0016; attachments / paste screenshots need a new upload channel, dictation is handed to the system keyboard (keeping the SIGO-142 trade-off); keys only go through the existing data channel, and after disconnect, backgrounding or failure the queue is dropped, not cached and replayed. DECCKM / kitty mode is mirrored to JS from PTY output; the native surface still draws by its own parsing.",
           "ticket": "SIGO-206"
         },
         {
-          "state": {
-            "mode": "observe|control",
-            "prompt": "none",
-            "interrupted": "none",
-            "pinch": "false"
-          },
           "what": "The key face uses the component library KeyCap's fill-key solid background; the board's key face is transparent",
           "reason": "SIGO-206 reuses the component library KeyCap with the fill-key / fill-key-active slots, and does not write a transparent key face on the terminal page; the deviation from TerminalKeyBar.spec.md is consistent.",
           "ticket": "SIGO-206"
         },
         {
-          "state": {
-            "mode": "observe|control",
-            "prompt": "none",
-            "interrupted": "none",
-            "pinch": "false"
-          },
           "what": "The key bar's page-turn row is 44 high with an extra right arrow, and the key bar overall is 84 high; the board's page turn is just a row of dots",
           "reason": "SIGO-206 makes page turn a real button of full-row 44pt to guarantee the touch hit area; the deviation from TerminalKeyBar.spec.md is consistent.",
           "ticket": "SIGO-206"
         },
         {
-          "state": {
-            "mode": "observe|control",
-            "prompt": "none",
-            "interrupted": "none",
-            "pinch": "false"
-          },
           "what": "In landscape with the soft keyboard open, the page header keeps only the 'More' menu; the terminal title, subtitle and back-to-Inbox collapse; closing the keyboard first restores the full header",
           "reason": "SIGO-205 fixes selection when tools are unreachable in landscape + keyboard, keeping only 'More' so reading screen text, history and copy remain reachable; the board has no landscape keyboard state. SIGO-209 verified on the 390×844 iPhone 14 simulator in landscape that 'More' is visible and clickable, and PTY size changes with rotation.",
           "ticket": "SIGO-205"
         },
         {
-          "state": {
-            "mode": "observe|control",
-            "prompt": "none",
-            "interrupted": "none",
-            "pinch": "false"
-          },
           "what": "When observing a wide terminal, the top-right mini viewport updates with horizontal scroll and size changes, with the column count shown next to the hint; the background uses the unified surface-float solid",
           "reason": "SIGO-220 reads the real terminal column count and native scroll position. The hint uses a solid background to improve readability in both light and dark themes; hidden when there is no horizontal overflow. Board state PNG still pending capture.",
           "ticket": "SIGO-220"
         },
         {
-          "state": {
-            "mode": "observe|control",
-            "prompt": "none",
-            "interrupted": "none",
-            "pinch": "false"
-          },
           "what": "The input bar's left side provides system paste; images insert their path directly into the terminal, text goes into the draft. iOS uses UIPasteControl, Android uses a paste key to read the system clipboard. Light/dark reference PNGs for the observe / control states are still missing",
           "reason": "ADR-0027 requires the user to trigger native paste and to submit the inserted path themselves. This ticket only implements paste. The system control appearance is decided by the platform; the four rows lacking reference screenshots keep a comparison gap.",
           "ticket": "SIGO-270"
@@ -2969,39 +2278,18 @@
       },
       "fixture": "mobile-gallery:ChatThread",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "requestMode": "options|terminal",
-            "status": "open",
-            "scene": "turn",
-            "composer": "idle",
-            "activity": "none"
-          },
           "what": "ChatThread only covers the conversation body below the segmented control; the header (back, title, pane dots, pane map, more) belongs to the screen shell and has not yet been wired into the iOS terminal page",
           "reason": "This ticket only does display components; screen wiring is done together with the conversation view data layer (ADR-0012)",
           "ticket": "SIGO-142"
         },
         {
-          "state": {
-            "requestMode": "options|terminal",
-            "status": "open",
-            "scene": "turn",
-            "composer": "idle",
-            "activity": "none"
-          },
           "what": "The input box reuses ChatComposer: there is no 'Dictation' key from the board, the capsule is surface-float solid rather than glass, and the send key is greyed out when the draft is empty (the board shows accent always on)",
           "reason": "The system keyboard has built-in dictation, which RN cannot trigger from a button; chat-composer is the shared mobile input bar and its material is not changed for a single screen",
           "ticket": "SIGO-142"
         },
         {
-          "state": {
-            "requestMode": "options|terminal",
-            "status": "open",
-            "scene": "turn",
-            "composer": "idle",
-            "activity": "none"
-          },
           "what": "The component still renders the glass `Terminal | Chat` segmented control under the header; the board removed it and switches views from the title menu (Terminal / Chat / Changes)",
           "reason": "SIGO-142 built the segmented control per decision 0034; decision 0095 later moved view switching into the screen header, which belongs to the screen shell and has not been wired yet",
           "ticket": "SIGO-142"
@@ -3075,12 +2363,8 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "step": "request|done",
-            "requestMode": "options|terminal"
-          },
           "what": "Queue covers Bot Question (inline quick options), Guardrail/Delivery ('View' opens full-screen inspection), and terminal Attention requests with skip and completion summary",
           "reason": "SIGO-378 integrates BotTask Decision cards into the 'Handle one by one' queue while preserving terminal fallback",
           "ticket": "SIGO-378"
@@ -3120,33 +2404,28 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "Phone Projects first lists authorized computers; after entering a computer, it lists real Projects on each core and hc machine target of that computer; this is not the board's single-page multi-computer list",
           "reason": "Phones still connect grouped by 'My computers'; approval and offline state belong to each single computer (SIGO-201)",
           "ticket": "SIGO-201"
         },
         {
-          "state": {},
           "what": "The inline pane mini-map draws only neutral cells, not colored by agent state; after tapping a Project, the detail page lists tabs and pane terminals",
           "reason": "On phone this time we only do browsing and resuming; the list does not subscribe to each computer's Inbox state (SIGO-201)",
           "ticket": "SIGO-201"
         },
         {
-          "state": {},
           "what": "The Projects list adds a connection-status row for hc machine targets: when a target is disconnected, needs re-login, or its layout is temporarily unreadable, the machine name and status are written above the Project list",
           "reason": "Machine targets are reached through the local core; disconnection must be shown separately from a Project being closed, and it re-reads automatically after recovery (SIGO-200/SIGO-201; the board does not draw machine status)",
           "ticket": "SIGO-200"
         },
         {
-          "state": {},
           "what": "A machine target that is online but has no Project yet gets an extra row 'Online · no Project yet'; targets whose layout read failed do not show this row, to avoid duplicating the status row",
           "reason": "Machine targets need a visible entry, and the same machine must not show both 'Layout temporarily unreadable' and 'No Project yet' (SIGO-200 review)",
           "ticket": "SIGO-200"
         },
         {
-          "state": {},
           "what": "The end of the Projects list adds a 'Terminals not in a Project' group, listing terminals that are still running in the directory but not referenced by any Project pane",
           "reason": "Phones must be able to reach temporary terminals started by `hc run`; the board only draws the Project list (SIGO-201 review)",
           "ticket": "SIGO-201"
@@ -3188,39 +2467,33 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "The account row subtitle writes the email and 'Official server / custom server host', not 'GitHub login'",
           "reason": "The session has no login method",
           "ticket": "SIGO-93"
         },
         {
-          "state": {},
           "what": "The computer row connection mode only says 'Relay · end-to-end encrypted', with no 'LAN direct'; the group note drops 'automatically direct when on the same network'; the terminal count is the number of terminals in this computer's Inbox projection",
           "reason": "Direct connection waits for line A stage 6",
           "ticket": "SIGO-93"
         },
         {
-          "state": {},
           "what": "'Needs you' is not a toggle; this row shows the system's current authorization and preview settings, and tapping it opens Sigo's notifications page in system settings",
           "reason": "Whether the lock screen shows the question summary is left to the system (ADR-0007)",
           "ticket": "SIGO-93"
         },
         {
-          "state": {},
           "what": "'Key bar' only shows the current key count and is not tappable; the 'Dictation' row is not done",
           "reason": "The custom page has no board; dictation is handled by the system keyboard",
           "ticket": "SIGO-93"
         },
         {
-          "state": {},
           "what": "The row leading icon background uses neutral fill2 with a foreground icon color, not the board's orange / green / purple / red / blue blocks; switches use the component library Toggle (on state primary color)",
           "reason": "There is no matching semantic token; blue also only means 'in progress'",
           "ticket": "SIGO-93"
         },
         {
-          "state": {},
           "what": "The Inbox top right has only a gear, with no 'New terminal'; the Android top bar uses a gear, not the board's avatar circle",
           "reason": "New terminal is not on this route (see new-capabilities-roadmap); design decision 0019 'settings use the standard gear'",
           "ticket": "SIGO-93"
@@ -3236,39 +2509,33 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "The account row subtitle writes the email and 'Official server / custom server host', not 'GitHub login'",
           "reason": "The session has no login method",
           "ticket": "SIGO-93"
         },
         {
-          "state": {},
           "what": "The computer row connection mode only says 'Relay · end-to-end encrypted', with no 'LAN direct'; the group note drops 'automatically direct when on the same network'; the terminal count is the number of terminals in this computer's Inbox projection",
           "reason": "Direct connection waits for line A stage 6",
           "ticket": "SIGO-93"
         },
         {
-          "state": {},
           "what": "'Needs you' is not a toggle; this row shows the system's current authorization and preview settings, and tapping it opens Sigo's notifications page in system settings",
           "reason": "Whether the lock screen shows the question summary is left to the system (ADR-0007)",
           "ticket": "SIGO-93"
         },
         {
-          "state": {},
           "what": "'Key bar' only shows the current key count and is not tappable; the 'Dictation' row is not done",
           "reason": "The custom page has no board; dictation is handled by the system keyboard",
           "ticket": "SIGO-93"
         },
         {
-          "state": {},
           "what": "The row leading icon background uses neutral fill2 with a foreground icon color, not the board's orange / green / purple / red / blue blocks; switches use the component library Toggle (on state primary color)",
           "reason": "There is no matching semantic token; blue also only means 'in progress'",
           "ticket": "SIGO-93"
         },
         {
-          "state": {},
           "what": "The Inbox top right has only a gear, with no 'New terminal'; the Android top bar uses a gear, not the board's avatar circle",
           "reason": "New terminal is not on this route (see new-capabilities-roadmap); design decision 0019 'settings use the standard gear'",
           "ticket": "SIGO-93"
@@ -3294,9 +2561,8 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "The sample summary card has an extra line above it, 'Example · your agents will show here after sign-in', and the whole card is hidden from screen readers; the board is a purely decorative card without this description line",
           "reason": "SIGO-208 explicitly labels the example purpose to avoid treating demo entries as real account data; screen readers only read the description, not the fake entries.",
           "ticket": "SIGO-208"
@@ -3312,9 +2578,8 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "The empty state lacks the 'Send download link to computer' share button",
           "reason": "Depends on a publicly usable Sigo computer download page and distribution channel; this batch keeps the command-line login and short-code confirmation entry, and the download share waits until the capability is ready.",
           "ticket": "SIGO-217"
@@ -3340,9 +2605,8 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "On disconnect, the native terminal keeps its last frame and is dimmed; the banner shows the real last-update time and 'Reconnect'; the draft is kept and marked 'Not sent', with send disabled; on first connection failure with no old picture, an honest empty state is shown; terminal invalidation and revoked access use separate copy and do not masquerade as ordinary reconnect. The draft stays editable while disconnected (only sending is blocked), and the banner reuses the terminal page's attention-dim card, not a pixel-for-pixel copy of the board state card",
           "reason": "SIGO-207 lands frame retention and a visible draft per IOSStateReconnect; the board state PNG is still pending, no pixel-level comparison against the board PNG was done, and simulator screenshots serve only as this ticket's acceptance evidence; draft editability reuses ChatComposer's ready=false semantics, to avoid locking the user's unsent content during disconnect.",
           "ticket": "SIGO-207"
@@ -3378,9 +2642,8 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "Offline entries reuse the Inbox shared card and the system native bottom bar; on first open of an offline terminal there is no readable snapshot",
           "reason": "Known states are grouped by computer, and the bottom bar follows design decision 0018. The first offline snapshot is deferred to later; this batch reuses SIGO-207's frame retention for an already-open terminal that disconnected.",
           "ticket": "SIGO-221"
@@ -3396,69 +2659,58 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {},
           "what": "Switches by window width, breakpoint 960pt (sidebar minimum 320 + 80 columns × 8pt cells); narrower than the breakpoint falls back to Inbox / Projects bottom tabs",
           "reason": "The basis is written in the SIGO-95 ticket comments",
           "ticket": "SIGO-95"
         },
         {
-          "state": {},
           "what": "In 'Jump to terminal or Project', Project still only matches computers and does not index each computer's Project rows; terminals only search reported terminals in each computer's Inbox and degraded live terminals, not all terminals per machine",
           "reason": "Phones browse real Projects by computer first; search does not index the layout of all computers in this ticket (SIGO-201)",
           "ticket": "SIGO-201"
         },
         {
-          "state": {},
           "what": "Projects content lists computers first, and only after entering a computer shows the Project · worktree list; Projects can collapse, the Inbox section cannot be collapsed separately",
           "reason": "Follows SIGO-201's computer and Project navigation and account access path.",
           "ticket": "SIGO-201"
         },
         {
-          "state": {},
           "what": "The right column header left-aligns the real terminal title and 'Working directory · computer', with no 'Project · worktree · computer' or pane label; the subtitle falls back to 'terminal address · core' when cwd is missing; other-device typing notice and reply box follow the phone terminal page",
           "reason": "The phone terminal page only gets the cwd directory name and computer name; Project and pane projection is chosen in the left-column Projects detail (SIGO-201 merged)",
           "ticket": "SIGO-95"
         },
         {
-          "state": {},
           "what": "A 'More' menu is added on the right side of the right-column header, collecting address, core, copy link, read screen text and scroll history; the board's iPad header has no such menu",
           "reason": "SIGO-205 moves terminal tools from the body into a discoverable entry; the iPad path uses the same menu so tools are not lost in a cross-platform regression; to be aligned when the board catches up",
           "ticket": "SIGO-205"
         },
         {
-          "state": {},
           "what": "No esc ctrl tab ↑ ↓ ⏎ key bar: the terminal view takes keys directly; hardware keyboard (including ctrl / alt) and soft keyboard are both encoded into terminal bytes and sent via the takeover channel; ⌘ shortcuts (⌘J, ⌘K, etc.) are not done",
           "reason": "Key press is takeover; ⌘ shortcuts need a self-written native module",
           "ticket": "SIGO-95"
         },
         {
-          "state": {},
           "what": "On wide screens the quick reply spreads across the right column, the card is capped at 640pt and centered, and a 'Close quick reply' button replaces tapping blank space to close",
           "reason": "On wide screens quick reply is not a half-sheet overlay; an explicit close is used instead",
           "ticket": "SIGO-95"
         },
         {
-          "state": {},
           "what": "Sidebar summary card uses 8pt left/right and 14pt corner radius; the board source still uses 12pt left/right and 16pt corner radius",
           "reason": "SIGO-222 adopts the 8pt / 14pt size confirmed in this batch; selected and unselected share the size, preserving the reply action and screen-reader order.",
           "ticket": "SIGO-222"
         },
         {
-          "state": {},
           "what": "iPad sidebar still has Inbox on top with Projects docked at the bottom (max 45%); the board has changed to Projects on top (max 45%) with Inbox below filling the remaining height",
           "reason": "Design decision 0010 reorders this; implementation pending SIGO-302",
           "ticket": "SIGO-302"
         },
         {
-          "state": {},
           "what": "The left-column top is still a full-row 'Jump to terminal or Project' search box; the board has changed to a 44pt magnifier button at the right of the Projects section header, with ⌘K going directly when a keyboard is attached",
           "reason": "Design decision 0010 'jump entry': touch screens have no shortcuts, so the icon entry is kept but does not take a full row; implementation happens with the SIGO-302 iPad sidebar reorder",
           "ticket": "SIGO-302"
         },
         {
-          "state": {},
           "what": "The sidebar Inbox card reuses the mobile summary card and still carries 1–3 / ⏎ / esc reply keys; the board removed them per decision 0057",
           "reason": "Decision 0057 (2026-12-03) moves replies into the detail view, consistent with desktop, with cards matching desktop; code pending follow-up",
           "ticket": "SIGO-319"
@@ -3476,35 +2728,23 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "pins": "none"
-          },
           "what": "The summary card has landed; still no real Project / worktree mapping (the description line uses the cwd directory name + computer name); core has no last-summary field for non-blocked states, so in-progress / done cards show no summary; the helper is still an indented row under the card; the board's state PNG is still pending capture",
           "reason": "SIGO-204 completes the summary card and in-card reply; core has no terminal-to-Project mapping, so it honestly degrades to the cwd directory name, without inferring agent state or the last summary; the simulator screenshot serves as evidence for this ticket and is not registered as a board PNG.",
           "ticket": "SIGO-204"
         },
         {
-          "state": {
-            "pins": "none"
-          },
           "what": "In-card reply hitting 401 / revoked permission reports 'Not sent: access expired' and offers 'Back to Projects', no longer prompting 'may have been delivered'",
           "reason": "SIGO-202 A4 makes in-card reply distinguish 'definitely not sent' from 'result unknown': the access-denied and revoked-while-disconnected branches use the same judgment, so users don't go check the terminal and duplicate keys that were never sent.",
           "ticket": "SIGO-202"
         },
         {
-          "state": {
-            "pins": "none"
-          },
           "what": "The home-page bottom tabs already use the system native material, selected state and motion; the old board still draws the custom bottom bar",
           "reason": "The merged native tab bar follows the latest design decision 0018; the old bottom-bar drawing will be synced with the board.",
           "ticket": "SIGO-217"
         },
         {
-          "state": {
-            "pins": "none"
-          },
           "what": "Implementation still shows 1–3 / ⏎ / esc reply keys and the in-card reply hint on the 'Needs you' card; the board removed them per decision 0057",
           "reason": "Decision 0057 (2026-12-03) moves replies into the detail view, consistent with desktop, with cards matching desktop; code pending follow-up",
           "ticket": "SIGO-319"
@@ -3522,67 +2762,43 @@
       },
       "fixture": "manual:verify-web",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "On the main screen, history can be reviewed via the workbench's page-turn and top/bottom actions; page turn keeps one row, and 'Back to latest' shows with the reading position. When an action hits a boundary, the screen is in the alternate buffer, or the mode has not synced, function keys continue on their original input path.",
           "reason": "SIGO-240 reuses the unified scroll area, history identity and Host mode. The board does not show keyboard triggering or boundary release; reference PNGs for each state are missing.",
           "ticket": "SIGO-240"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "While terminal mode has not been synced, the viewport pauses local history review and explains the reason next to the action.",
           "reason": "Review depends on the active-screen mode reported by Host. The board does not yet include the mode-syncing state.",
           "ticket": "SIGO-232"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "The terminal feedback area shows explicit copy or paste failure, mode pending sync, and paste result unknown.",
           "reason": "The board does not include clipboard feedback states. After failure, the user's input position is kept and feasible actions are offered.",
           "ticket": "SIGO-233"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "Image paste on a local terminal shows an image upload failure, or that the path was not written or delivery result is unknown, in the existing terminal feedback area.",
           "reason": "The board does not include image-paste feedback states; reference PNGs for each state are missing. Reuses the copy and screen-reader semantics of the terminal feedback area.",
           "ticket": "SIGO-267"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "Relayed environments and machine targets reuse the terminal feedback area, and indicate that the target is unavailable or the target machine's path cannot be pasted to.",
           "reason": "The board does not include cross-machine image-paste feedback states; reuses the existing feedback position and screen-reader semantics.",
           "ticket": "SIGO-269"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "States for pane maximize and split restore are in docs/design/SIGO-238-layout-states.md",
           "reason": "The existing fullscreen state does not cover local maximize that keeps the workbench shell; reference PNG is missing",
           "ticket": "SIGO-238"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "Shows the configured font size by default. The full-picture scale is kept until the next explicit fit; after fitting, 'Full picture' and 'Original size' are shown side by side.",
           "reason": "Design decision 0040 has been updated; the original board only shows the toggle button.",
           "ticket": "SIGO-272"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "When the local VT scrolls to the top of history, a one-line read-only hint 'Already the earliest output kept by core' is centered at the top of the pane; it collapses when leaving the top, with no backfill entry",
           "reason": "herdr-core only keeps about 2630 lines; the local side replayed more at mount, so no earlier output can be fetched (ADR-0028); the board has no such state, so for now a hint is made with surface-card and label text styles, pending a board addition.",
           "ticket": "SIGO-301"
@@ -3600,67 +2816,43 @@
       },
       "fixture": "manual:verify-web",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "On the main screen, history can be reviewed via the workbench's page-turn and top/bottom actions; page turn keeps one row, and 'Back to latest' shows with the reading position. When an action hits a boundary, the screen is in the alternate buffer, or the mode has not synced, function keys continue on their original input path.",
           "reason": "SIGO-240 reuses the unified scroll area, history identity and Host mode. The board does not show keyboard triggering or boundary release; reference PNGs for each state are missing.",
           "ticket": "SIGO-240"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "While terminal mode has not been synced, the viewport pauses local history review and explains the reason next to the action.",
           "reason": "Review depends on the active-screen mode reported by Host. The board does not yet include the mode-syncing state.",
           "ticket": "SIGO-232"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "The terminal feedback area shows explicit copy or paste failure, mode pending sync, and paste result unknown.",
           "reason": "The board does not include clipboard feedback states. After failure, the user's input position is kept and feasible actions are offered.",
           "ticket": "SIGO-233"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "Image paste on a local terminal shows an image upload failure, or that the path was not written or delivery result is unknown, in the existing terminal feedback area.",
           "reason": "The board does not include image-paste feedback states; reference PNGs for each state are missing. Reuses the copy and screen-reader semantics of the terminal feedback area.",
           "ticket": "SIGO-267"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "Relayed environments and machine targets reuse the terminal feedback area, and indicate that the target is unavailable or the target machine's path cannot be pasted to.",
           "reason": "The board does not include cross-machine image-paste feedback states; reuses the existing feedback position and screen-reader semantics.",
           "ticket": "SIGO-269"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "States for pane maximize and split restore are in docs/design/SIGO-238-layout-states.md",
           "reason": "The existing fullscreen state does not cover local maximize that keeps the workbench shell; reference PNG is missing",
           "ticket": "SIGO-238"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "Shows the configured font size by default. The full-picture scale is kept until the next explicit fit; after fitting, 'Full picture' and 'Original size' are shown side by side.",
           "reason": "Design decision 0040 has been updated; the original board only shows the toggle button.",
           "ticket": "SIGO-272"
         },
         {
-          "state": {
-            "state": "latest|history|fit|original|fullscreen"
-          },
           "what": "When the local VT scrolls to the top of history, a one-line read-only hint 'Already the earliest output kept by core' is centered at the top of the pane; it collapses when leaving the top, with no backfill entry",
           "reason": "herdr-core only keeps about 2630 lines; the local side replayed more at mount, so no earlier output can be fetched (ADR-0028); the board has no such state, so for now a hint is made with surface-card and label text styles, pending a board addition.",
           "ticket": "SIGO-301"
@@ -3678,39 +2870,23 @@
         "component": "apps/web/src/features/workbench/terminal-observer.tsx#TerminalObserver"
       },
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "web",
-            "state": "uncalibrated|settings|testing|notReceived|received|ready|input|output|menu"
-          },
           "what": "The standalone terminal has no pane menu. The input box and screen-reader output list each have an accessible name.",
           "reason": "The board illustrates keyboard access in a workbench pane and does not show the standalone terminal or the screen-reader output list.",
           "ticket": "SIGO-229"
         },
         {
-          "state": {
-            "platform": "web",
-            "state": "uncalibrated|settings|testing|notReceived|received|ready|input|output|menu"
-          },
           "what": "Saving the exit shortcut can fail with a storage error. The calibration dialog keeps the tested combination available for retry.",
           "reason": "The board covers testing and confirmation but does not show a failed save.",
           "ticket": "SIGO-229"
         },
         {
-          "state": {
-            "platform": "web",
-            "state": "uncalibrated|settings|testing|notReceived|received|ready|input|output|menu"
-          },
           "what": "On the Web output area, Shift+Enter focuses the pane menu. Safari's Tab navigation scope depends on browser settings.",
           "reason": "WebKit default navigation may skip buttons. The output area provides an explicit shortcut to the menu and preserves the browser's natural Tab order.",
           "ticket": "SIGO-228"
         },
         {
-          "state": {
-            "platform": "web",
-            "state": "uncalibrated|settings|testing|notReceived|received|ready|input|output|menu"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -3729,21 +2905,13 @@
         "component": "apps/web/src/features/workbench/terminal-observer.tsx#TerminalObserver"
       },
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop",
-            "state": "settings|testing|notReceived|received|ready|input|output|menu"
-          },
           "what": "The standalone terminal has no pane menu. The input box and screen-reader output list each have an accessible name.",
           "reason": "The board illustrates keyboard access in a workbench pane and does not show the standalone terminal or the screen-reader output list.",
           "ticket": "SIGO-229"
         },
         {
-          "state": {
-            "platform": "desktop",
-            "state": "settings|testing|notReceived|received|ready|input|output|menu"
-          },
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
@@ -3762,19 +2930,13 @@
       },
       "fixture": "e2e:tooling/tests/terminal-search.spec.ts#browser searches current terminal, wraps matches, and restores input focus",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "empty|loading|matches|caseSensitive|noMatch|error|unavailable|truncated|returned"
-          },
           "what": "The search bar floats at the top right of the current terminal; navigation and close use named icon buttons.",
           "reason": "The overlay fixes the terminal grid measurement area and keeps the PTY size while search is open. Icon buttons keep their accessible names.",
           "ticket": "SIGO-239"
         },
         {
-          "state": {
-            "state": "empty|loading|matches|caseSensitive|noMatch|error|unavailable|truncated|returned"
-          },
           "what": "Local VT returns all matches at once (cap 10,000); no truncated paging state appears; the board has no such part.",
           "reason": "Local search runs on libghostty-vt in the worker; results are small and fast, so paging is not needed.",
           "ticket": "SIGO-287"
@@ -3792,11 +2954,8 @@
       },
       "fixture": "e2e:tooling/tests/terminal-search.spec.ts#desktop native find shortcut opens search once and restores terminal focus @desktop",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "matches"
-          },
           "what": "The search bar floats at the top right of the current terminal; navigation and close use named icon buttons.",
           "reason": "The overlay fixes the terminal grid measurement area and keeps the PTY size while search is open. Icon buttons keep their accessible names.",
           "ticket": "SIGO-239"
@@ -3814,11 +2973,8 @@
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "empty|loading|caseSensitive|noMatch|error|unavailable|truncated|returned"
-          },
           "what": "Implementation screenshots and board reference PNGs for the corresponding desktop state are pending",
           "reason": "Existing desktop screenshots only verify the match state; the shortcut journey separately verifies focus returns after cancel.",
           "ticket": "SIGO-228"
@@ -3836,11 +2992,8 @@
       },
       "fixture": "e2e:tooling/tests/terminal-search.spec.ts#local VT: returns all 1004 matches, wraps around ends, and scrolls active match into view",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "largeResults|pageLoading|pageError"
-          },
           "what": "Board reference PNG for the paging state is pending export",
           "reason": "Existing Web large-result screenshots, plus cross-page loading and error screenshots from protocol fixtures.",
           "ticket": "SIGO-228"
@@ -3858,11 +3011,8 @@
       },
       "fixture": "e2e:tooling/tests/terminal-search.spec.ts#local VT: keeps active match during streaming output, waits during synchronized output, and re-searches after screen clear",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "waitingForScreen|refreshed"
-          },
           "what": "Board reference PNG for the sync state is pending export",
           "reason": "Waiting-screen and repositioning copy and terminal state have been verified on a real isolated Web, and screenshots saved.",
           "ticket": "SIGO-228"
@@ -3880,11 +3030,8 @@
       },
       "fixture": "manual:verify-web",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "refreshError"
-          },
           "what": "Web implementation screenshot and board reference PNG for the refresh-failed state are pending",
           "reason": "View tests cover refresh failure and retry; the error state is to be confirmed in the workbench and captured later.",
           "ticket": "SIGO-228"
@@ -3902,11 +3049,8 @@
       },
       "fixture": "e2e:tooling/tests/terminal-search.spec.ts#desktop native find shortcut opens search once and restores terminal focus @desktop",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "largeResults"
-          },
           "what": "Desktop board reference PNG for the large-result state is pending export",
           "reason": "Real Electron assertions total 1004 items; after the first 1000 items a large-result screenshot is saved separately.",
           "ticket": "SIGO-228"
@@ -3924,11 +3068,8 @@
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "pageLoading|pageError|waitingForScreen|refreshed|refreshError"
-          },
           "what": "Desktop implementation screenshots and board reference PNGs for paging and sync states are pending",
           "reason": "To trigger the corresponding states on desktop separately and verify copy and buttons.",
           "ticket": "SIGO-228"
@@ -3947,39 +3088,23 @@
       },
       "status": "partial",
       "fixture": "manual:verify-desktop",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop",
-            "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
-          },
           "what": "The alias example uses the font-size action; the actual list shows the action catalog connected by the current client.",
           "reason": "The font-size action is connected by a later sub-ticket; the editor already reads the effective aliases from the catalog.",
           "ticket": "SIGO-241"
         },
         {
-          "state": {
-            "platform": "desktop",
-            "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
-          },
           "what": "Shortcut settings adds a backup-and-restore card, import preview, conflicts and disabled items, restore confirmation and corruption feedback; the editor adds single-action restore",
           "reason": "Reuses the same settings route and editor. The board lacks states for file read/write, per-item conflict exclusion and device-scope confirmation; presented with existing cards and dialogs.",
           "ticket": "SIGO-243"
         },
         {
-          "state": {
-            "platform": "desktop",
-            "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
-          },
           "what": "Shortcut settings adds an active test-press area showing the current combination, context and ownership; cleared on blur or exit.",
           "reason": "The board has no diagnostic state; reuses settings cards and existing components; states see docs/design/SIGO-244-shortcut-diagnostic.md.",
           "ticket": "SIGO-244"
         },
         {
-          "state": {
-            "platform": "desktop",
-            "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
-          },
           "what": "The 'Back to output' action provides a recalibration entry, reusing the test-press, not-received and received states of the terminal keyboard board, and shows the current combination and conflicts.",
           "reason": "The desktop board does not include exit-key calibration; a new combination must be received in the test area and save confirmed before an existing exit key is replaced.",
           "ticket": "SIGO-228"
@@ -3998,21 +3123,13 @@
       },
       "status": "partial",
       "fixture": "manual:verify-web",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "web",
-            "state": "list|recording|position|conflict|protected|unavailable|disabled|terminal|layoutConflict"
-          },
           "what": "Shortcut settings adds a backup-and-restore card, import preview, conflicts and disabled items, restore confirmation and corruption feedback; the editor adds single-action restore",
           "reason": "Reuses the same settings route and editor, and explicitly keeps the exit key that was test-pressed locally. The board lacks states for file read/write, per-item conflict exclusion and device-scope confirmation.",
           "ticket": "SIGO-243"
         },
         {
-          "state": {
-            "platform": "web",
-            "state": "list|recording|position|conflict|protected|unavailable|disabled|terminal|layoutConflict"
-          },
           "what": "Shortcut settings adds an active test-press area showing the current combination, context and ownership; cleared on blur or exit.",
           "reason": "The board has no diagnostic state; reuses settings cards and existing components; states see docs/design/SIGO-244-shortcut-diagnostic.md.",
           "ticket": "SIGO-244"
@@ -4312,13 +3429,8 @@
       },
       "fixture": "gallery:bot-decision-card",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desk",
-            "kind": "question|guardrail|delivery|failed|setting",
-            "state": "open"
-          },
           "what": "Guardrail action section uses 'Pending action' heading instead of 'Will run' to avoid exposing the internal term Run in user-facing copy; SettingsCard service picker wires up in SIGO-376/377",
           "reason": "GLOSSARY.md and ADR-0029 prohibit exposing Run in user-facing UI; Connectors land in SIGO-376/377",
           "ticket": "SIGO-373"
@@ -4339,14 +3451,8 @@
       },
       "fixture": "gallery:bot-decision-card",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desk",
-            "kind": "guardrail|delivery",
-            "state": "resolved|resolvedElsewhere|stale",
-            "viewer": "owner"
-          },
           "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
           "reason": "Space collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
           "ticket": "SIGO-391"
@@ -4368,15 +3474,8 @@
       },
       "fixture": "gallery:bot-decision-card",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desk",
-            "kind": "delivery",
-            "state": "open",
-            "preview": "ready|unavailable|asleep",
-            "viewer": "owner"
-          },
           "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
           "reason": "Space collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
           "ticket": "SIGO-391"
@@ -4409,13 +3508,8 @@
       },
       "fixture": "mobile-gallery:BotDecisionCard",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "ios",
-            "kind": "question|guardrail|delivery|failed|setting",
-            "state": "open"
-          },
           "what": "Guardrail action section uses 'Pending action' heading instead of 'Will run' to avoid exposing the internal term Run in user-facing copy",
           "reason": "GLOSSARY.md and ADR-0029 prohibit exposing Run in user-facing UI, matching desktop BotDecisionCard",
           "ticket": "SIGO-378"
@@ -4436,14 +3530,8 @@
       },
       "fixture": "mobile-gallery:BotDecisionCard",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "ios",
-            "kind": "guardrail|delivery",
-            "state": "resolved|resolvedElsewhere|stale",
-            "viewer": "owner"
-          },
           "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
           "reason": "Space collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
           "ticket": "SIGO-391"
@@ -4465,15 +3553,8 @@
       },
       "fixture": "mobile-gallery:BotDecisionCard",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "ios",
-            "kind": "delivery",
-            "state": "open",
-            "preview": "ready|unavailable|asleep",
-            "viewer": "owner"
-          },
           "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
           "reason": "Space collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
           "ticket": "SIGO-391"
@@ -4506,13 +3587,8 @@
       },
       "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "bots": "empty|populated|localOffline|quotaExhausted",
-            "platform": "desktop",
-            "boards": "off"
-          },
           "what": "Sidebar Bots section lands empty, populated, paused folding ('Paused N'), 'Hide from sidebar', and multi-device unread bold sync; localOffline and quotaExhausted visual states await Cloud environments and quota tracking",
           "reason": "Stage 2 (SIGO-370) delivers the local/online Bot vertical slice; Cloud environment offline/quota states land in SIGO-371+",
           "ticket": "SIGO-370"
@@ -4532,13 +3608,8 @@
       },
       "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "bots": "empty|populated|localOffline|quotaExhausted",
-            "platform": "web",
-            "boards": "off"
-          },
           "what": "Sidebar Bots section lands empty, populated, paused folding ('Paused N'), 'Hide from sidebar', and multi-device unread bold sync; localOffline and quotaExhausted visual states await Cloud environments and quota tracking",
           "reason": "Stage 2 (SIGO-370) delivers the local/online Bot vertical slice; Cloud environment offline/quota states land in SIGO-371+",
           "ticket": "SIGO-370"
@@ -4555,13 +3626,8 @@
       "platform": "desktop",
       "target": {},
       "status": "not-started",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "boards": "solo|shared",
-            "bots": "populated",
-            "platform": "desktop"
-          },
           "what": "Footer Spaces entry (decision 0069) and Space Task rows (including delegation requests) in Inbox (decision 0067, ADR-0033) are not implemented",
           "reason": "Space collaboration (ADR-0033) is in design; the SIGO-391 child tickets are being rescoped from Workspaces to Spaces",
           "ticket": "SIGO-391"
@@ -4578,13 +3644,8 @@
       "platform": "web",
       "target": {},
       "status": "not-started",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "boards": "solo|shared",
-            "bots": "populated",
-            "platform": "web"
-          },
           "what": "Footer Spaces entry (decision 0069) and Space Task rows (including delegation requests) in Inbox (decision 0067, ADR-0033) are not implemented",
           "reason": "Space collaboration (ADR-0033) is in design; the SIGO-391 child tickets are being rescoped from Workspaces to Spaces",
           "ticket": "SIGO-391"
@@ -4604,13 +3665,8 @@
       },
       "fixture": "e2e:tooling/tests/bot-delivery-proof.spec.ts#Delivery DecisionCard, read-only diff viewer, authenticated Live Preview wake/open, Request changes, Approve merge guardrail, and Bot Home Tasks/Materials",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop",
-            "panel": "closed|tasks|library",
-            "env": "online"
-          },
           "what": "Right-hand Bot home panel labels the second tab 'Materials' (per Decision 0051) instead of 'Library'",
           "reason": "Decision 0051 specifies 'Materials' as the canonical tab name for Delivery evidence, SOUL.md, and MEMORY.md",
           "ticket": "SIGO-373"
@@ -4630,13 +3686,8 @@
       },
       "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#renders Plan and usage states, Spaces cloud status, DeskBotNew cloud auto-provision & lock, 80% notice, zero-wake offline/quota browsing, and Bot migration UI",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop",
-            "panel": "closed",
-            "env": "localOffline|quotaExhausted"
-          },
           "what": "Offline strip CTA uses full label 'Move to cloud environment' and quota lock card CTA uses plural 'View plans'",
           "reason": "Matches SIGO-379 acceptance criteria wording verbatim while keeping capsule button geometry and --accent primary hierarchy",
           "ticket": "SIGO-379"
@@ -4656,13 +3707,8 @@
       },
       "fixture": "e2e:tooling/tests/bot-delivery-proof.spec.ts#Delivery DecisionCard, read-only diff viewer, authenticated Live Preview wake/open, Request changes, Approve merge guardrail, and Bot Home Tasks/Materials",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "web",
-            "panel": "tasks",
-            "env": "online"
-          },
           "what": "Right-hand Bot home panel labels the second tab 'Materials' (per Decision 0051) instead of 'Library'",
           "reason": "Decision 0051 specifies 'Materials' as the canonical tab name for Delivery evidence, SOUL.md, and MEMORY.md",
           "ticket": "SIGO-373"
@@ -4682,13 +3728,8 @@
       },
       "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop",
-            "step": "dialog",
-            "env": "local|cloudTrial|cloudExhausted"
-          },
           "what": "Board dropped the preset chips, 'What it does', the Agent row, the import link, and Cancel; shipped NewBotDialog still has them and the first-message starter prompts replace presets. cloudTrial remaining-quota and cloudExhausted upgrade states await Cloud quota ledger integration",
           "reason": "Dialog simplification is design-first; code follows in a later ticket. Cloud trial/quota accounting is scoped to SIGO-371+",
           "ticket": "SIGO-370"
@@ -4708,13 +3749,8 @@
       },
       "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop",
-            "step": "firstMessage",
-            "env": "local|cloudTrial"
-          },
           "what": "Opening conversation renders the created divider and opening assistant message summarizing the 3 default guardrails; inline repo/connector Settings cards land in later capability stages",
           "reason": "Inline Settings cards for repositories and connected services are scoped to SIGO-372/SIGO-375",
           "ticket": "SIGO-370"
@@ -4734,13 +3770,8 @@
       },
       "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "web",
-            "step": "dialog",
-            "env": "local"
-          },
           "what": "Board dropped the preset chips, 'What it does', the Agent row, the import link, and Cancel; shipped NewBotDialog still has them and the first-message starter prompts replace presets",
           "reason": "Matches SIGO-370 acceptance criteria and Decision 0052",
           "ticket": "SIGO-370"
@@ -4760,13 +3791,8 @@
       },
       "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#local-only users never see unsolicited cloud upgrade prompts",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "page": "plan",
-            "platform": "desktop|web",
-            "signedIn": "true"
-          },
           "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
           "reason": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
           "ticket": "SIGO-309"
@@ -4785,12 +3811,8 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "ios",
-            "bots": "empty|populated|localOffline|quotaExhausted"
-          },
           "what": "Supports empty, populated, paused, offline, and quota-exhausted desaturated row states; live offline read-snapshot hydration and quota exhaustion ledger wiring land in SIGO-379",
           "reason": "Stage 6 (SIGO-379) owns encrypted R2 read-snapshot offline browsing and Cloud quota enforcement",
           "ticket": "SIGO-378"
@@ -4837,13 +3859,8 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "page": "chat",
-            "sheet": "none",
-            "voice": "recording|transcribed"
-          },
           "what": "Hold-to-dictate mic button implements full recording/cancel/transcribed draft-box state machine via optional native SigoVoiceDictation bridge, falling back to an explicit device-unavailable notice when native speech recognition is not linked",
           "reason": "Speech recognition requires native iOS SFSpeechRecognizer / Android SpeechRecognizer entitlements verified on device",
           "ticket": "SIGO-378"
@@ -4976,12 +3993,8 @@
         "component": "apps/web/src/features/spaces/new-space-dialog.tsx#NewSpaceDialog"
       },
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "blank|suggested|keyTaken|keyInvalid|submitting",
-            "platform": "desktop"
-          },
           "what": "Cancel and Create Space use the shared Button (secondary / accent) at 30px height, and the Space key field uses the shared Input well with a mono label-size value.",
           "reason": "Visual values go through the UI component library instead of board-local inline styles.",
           "ticket": "SIGO-476"
@@ -5000,12 +4013,8 @@
         "component": "apps/web/src/features/spaces/new-space-dialog.tsx#NewSpaceDialog"
       },
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "blank|suggested|keyTaken|keyInvalid|submitting",
-            "platform": "web"
-          },
           "what": "Cancel and Create Space use the shared Button (secondary / accent) at 30px height, and the Space key field uses the shared Input well with a mono label-size value.",
           "reason": "Visual values go through the UI component library instead of board-local inline styles.",
           "ticket": "SIGO-476"
@@ -5064,48 +4073,28 @@
         "component": "apps/web/src/features/spaces/space-settings-dialog.tsx#SpaceSettingsDialog"
       },
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "owner|member|keyTaken|delete",
-            "platform": "desktop"
-          },
           "what": "Members, Statuses, and Labels are listed in the nav but not available (no link), and `Manage members` / `View members` render disabled.",
           "reason": "Those pages arrive with later tickets; SIGO-477 builds the frame and General only.",
           "ticket": "SIGO-477"
         },
         {
-          "state": {
-            "state": "owner|member|keyTaken|delete",
-            "platform": "desktop"
-          },
           "what": "A Member's `Leave Space…` renders disabled instead of the danger-colored enabled button.",
           "reason": "Leaving has no API yet.",
           "ticket": "SIGO-477"
         },
         {
-          "state": {
-            "state": "owner|member|keyTaken|delete",
-            "platform": "desktop"
-          },
           "what": "Name and Space key save in place on Enter or blur and color on click; a version conflict shows an inline alert above the Space group and reloads the latest values.",
           "reason": "The board has no save affordance or conflict state; this follows the account Settings rule that changes apply immediately (ADR-0045 version CAS).",
           "ticket": "SIGO-477"
         },
         {
-          "state": {
-            "state": "owner|member|keyTaken|delete",
-            "platform": "desktop"
-          },
           "what": "A Member sees the Space color as a single swatch image (`Color N`) instead of a disabled one-item radio group, and a one-member Space reads `Only you` in Visibility.",
           "reason": "A read-only value is not a control; the board only draws the shared state.",
           "ticket": "SIGO-477"
         },
         {
-          "state": {
-            "state": "owner|member|keyTaken|delete",
-            "platform": "desktop"
-          },
           "what": "The delete confirmation drops `and its 49 Tasks` and the Bots sentence (it reads `Payments disappears for all 3 members right away.`, or `Payments disappears right away.` for a Space with one member), and the restore deadline is computed when the dialog opens.",
           "reason": "Spaces have no Tasks or Bots yet (SIGO-474 scope); the copy names only what is actually hidden.",
           "ticket": "SIGO-478"
@@ -5124,48 +4113,28 @@
         "component": "apps/web/src/features/spaces/space-settings-dialog.tsx#SpaceSettingsDialog"
       },
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "state": "owner|member|keyTaken|delete",
-            "platform": "web"
-          },
           "what": "Members, Statuses, and Labels are listed in the nav but not available (no link), and `Manage members` / `View members` render disabled.",
           "reason": "Those pages arrive with later tickets; SIGO-477 builds the frame and General only.",
           "ticket": "SIGO-477"
         },
         {
-          "state": {
-            "state": "owner|member|keyTaken|delete",
-            "platform": "web"
-          },
           "what": "A Member's `Leave Space…` renders disabled instead of the danger-colored enabled button.",
           "reason": "Leaving has no API yet.",
           "ticket": "SIGO-477"
         },
         {
-          "state": {
-            "state": "owner|member|keyTaken|delete",
-            "platform": "web"
-          },
           "what": "Name and Space key save in place on Enter or blur and color on click; a version conflict shows an inline alert above the Space group and reloads the latest values.",
           "reason": "The board has no save affordance or conflict state; this follows the account Settings rule that changes apply immediately (ADR-0045 version CAS).",
           "ticket": "SIGO-477"
         },
         {
-          "state": {
-            "state": "owner|member|keyTaken|delete",
-            "platform": "web"
-          },
           "what": "A Member sees the Space color as a single swatch image (`Color N`) instead of a disabled one-item radio group, and a one-member Space reads `Only you` in Visibility.",
           "reason": "A read-only value is not a control; the board only draws the shared state.",
           "ticket": "SIGO-477"
         },
         {
-          "state": {
-            "state": "owner|member|keyTaken|delete",
-            "platform": "web"
-          },
           "what": "The delete confirmation drops `and its 49 Tasks` and the Bots sentence (it reads `Payments disappears for all 3 members right away.`, or `Payments disappears right away.` for a Space with one member), and the restore deadline is computed when the dialog opens.",
           "reason": "Spaces have no Tasks or Bots yet (SIGO-474 scope); the copy names only what is actually hidden.",
           "ticket": "SIGO-478"
@@ -5208,27 +4177,13 @@
       },
       "fixture": "e2e:tooling/tests/spaces.spec.ts#creates a Space from the switcher and shows it there",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "tab": "tasks|pages|designs",
-            "menu": "closed|spaces|recentlyDeleted|members",
-            "space": "payments|personal",
-            "primary": "true|false",
-            "platform": "desktop"
-          },
           "what": "Only the Space switcher (Space list with keys, Recently deleted with time left and Restore, New Space…, Space settings) and the Only you hint are built. Tabs, members, Invite, the primary button, and All Spaces are not.",
           "reason": "SIGO-476 built the create/list tracer bullet and SIGO-478 Recently deleted; Tasks, Pages, and members are later milestones.",
           "ticket": "SIGO-478"
         },
         {
-          "state": {
-            "tab": "tasks|pages|designs",
-            "menu": "closed|spaces|recentlyDeleted|members",
-            "space": "payments|personal",
-            "primary": "true|false",
-            "platform": "desktop"
-          },
           "what": "`Restore` is a menu item (role menuitem) inside the Recently deleted row instead of a bare button, and the menu stays open after restoring so the Space is seen moving back into the list.",
           "reason": "Radix menus move focus only between menu items; a bare button would be unreachable with the arrow keys.",
           "ticket": "SIGO-478"
@@ -5250,27 +4205,13 @@
       },
       "fixture": "e2e:tooling/tests/spaces.spec.ts#creates a Space from the switcher and shows it there",
       "status": "partial",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "tab": "tasks|pages|designs",
-            "menu": "closed|spaces|recentlyDeleted|members",
-            "space": "payments|personal",
-            "primary": "true|false",
-            "platform": "web"
-          },
           "what": "Only the Space switcher (Space list with keys, Recently deleted with time left and Restore, New Space…, Space settings) and the Only you hint are built. Tabs, members, Invite, the primary button, and All Spaces are not.",
           "reason": "SIGO-476 built the create/list tracer bullet and SIGO-478 Recently deleted; Tasks, Pages, and members are later milestones.",
           "ticket": "SIGO-478"
         },
         {
-          "state": {
-            "tab": "tasks|pages|designs",
-            "menu": "closed|spaces|recentlyDeleted|members",
-            "space": "payments|personal",
-            "primary": "true|false",
-            "platform": "web"
-          },
           "what": "`Restore` is a menu item (role menuitem) inside the Recently deleted row instead of a bare button, and the menu stays open after restoring so the Space is seen moving back into the list.",
           "reason": "Radix menus move focus only between menu items; a bare button would be unreachable with the arrow keys.",
           "ticket": "SIGO-478"
@@ -5564,11 +4505,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/files-diff.spec.ts#toggles File | Diff with +N −M header counts, Shiki diff syntax highlighting, Changed-files-only Diff default, and wide layout",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "diff"
-          },
           "what": "Peek header displays +N −M diff line counts beside the File|Diff toggle and diff lines carry Shiki --syntax-* highlighting",
           "reason": "SIGO-428 acceptance criteria explicitly require +N −M counts in the Peek header (reusing FilePeek pane header typography/tokens) and syntax highlighting on diff lines (ADR-0039).",
           "ticket": "SIGO-428"
@@ -5598,11 +4536,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/files-pane.spec.ts#pins files via all triggers, rejects binary files, deduplicates by focusing existing pane, opens links in Peek, and syncs live to a second client",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "pane"
-          },
           "what": "Public release of File panes waits on upstream herdr-app schema coordination so older herdr-app builds accept { file: { path } } blocks",
           "reason": "ADR-0039 gates public release of File panes until upstream herdr-app accepts { file: { path } } block content without dropping nodes.",
           "ticket": "SIGO-432"
@@ -5644,11 +4579,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/files-diff.spec.ts#toggles File | Diff with +N −M header counts, Shiki diff syntax highlighting, Changed-files-only Diff default, and wide layout",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "diff"
-          },
           "what": "Peek header displays +N −M diff line counts beside the File|Diff toggle and diff lines carry Shiki --syntax-* highlighting",
           "reason": "SIGO-428 acceptance criteria explicitly require +N −M counts in the Peek header (reusing FilePeek pane header typography/tokens) and syntax highlighting on diff lines (ADR-0039).",
           "ticket": "SIGO-428"
@@ -5678,11 +4610,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/files-pane.spec.ts#pins files via all triggers, rejects binary files, deduplicates by focusing existing pane, opens links in Peek, and syncs live to a second client",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "pane"
-          },
           "what": "Public release of File panes waits on upstream herdr-app schema coordination so older herdr-app builds accept { file: { path } } blocks",
           "reason": "ADR-0039 gates public release of File panes until upstream herdr-app accepts { file: { path } } block content without dropping nodes.",
           "ticket": "SIGO-432"
@@ -5712,11 +4641,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/files-diff.spec.ts#toggles File | Diff with +N −M header counts, Shiki diff syntax highlighting, Changed-files-only Diff default, and wide layout",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "diff"
-          },
           "what": "Peek header displays +N −M diff line counts beside the File|Diff toggle and diff lines carry Shiki --syntax-* highlighting",
           "reason": "SIGO-428 acceptance criteria explicitly require +N −M counts in the Peek header (reusing FilePeek pane header typography/tokens) and syntax highlighting on diff lines (ADR-0039).",
           "ticket": "SIGO-428"
@@ -5746,11 +4672,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/files-diff.spec.ts#toggles File | Diff with +N −M header counts, Shiki diff syntax highlighting, Changed-files-only Diff default, and wide layout",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "diff"
-          },
           "what": "Peek header displays +N −M diff line counts beside the File|Diff toggle and diff lines carry Shiki --syntax-* highlighting",
           "reason": "SIGO-428 acceptance criteria explicitly require +N −M counts in the Peek header (reusing FilePeek pane header typography/tokens) and syntax highlighting on diff lines (ADR-0039).",
           "ticket": "SIGO-428"
@@ -5780,11 +4703,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron Peek observes, sends controlled Escape, and pins to the workspace @desktop",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "observing"
-          },
           "what": "The size notice shows the measured PTY dimensions.",
           "reason": "The last control holder may be unknown.",
           "ticket": "SIGO-453"
@@ -5802,11 +4722,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron Peek observes, sends controlled Escape, and pins to the workspace @desktop",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "control"
-          },
           "what": "The former Observing strip retains its height and takes the terminal background.",
           "reason": "The first takeover uses the settled viewport and sends one PTY size.",
           "ticket": "SIGO-453"
@@ -5824,11 +4741,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron keeps the last styled frame when an open Peek finishes (dark) @desktop",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "exited"
-          },
           "what": "A cold or unpainted exit shows the retained plain-text screen. An available live frame keeps its VT styles.",
           "reason": "herdr-core terminal.read returns text with normalized wrapping and trailing whitespace and omits VT attributes.",
           "ticket": "SIGO-453"
@@ -5846,11 +4760,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron shows the Peek header before the first terminal frame (dark) @desktop",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "loading"
-          },
           "what": "The loading presentation reserves the same status-strip height as the live view.",
           "reason": "The first usable frame and input share a settled viewport.",
           "ticket": "SIGO-453"
@@ -5880,11 +4791,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#observes an Inbox helper until the first key resizes its PTY and arrives once (dark)",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "observing"
-          },
           "what": "The size notice shows the measured PTY dimensions.",
           "reason": "The last control holder may be unknown.",
           "ticket": "SIGO-453"
@@ -5902,11 +4810,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#observes an Inbox helper until the first key resizes its PTY and arrives once (dark)",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "control"
-          },
           "what": "The former Observing strip retains its height and takes the terminal background.",
           "reason": "The first takeover uses the settled viewport and sends one PTY size.",
           "ticket": "SIGO-453"
@@ -5924,11 +4829,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#keeps the last styled frame when an open Peek finishes (dark)",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "exited"
-          },
           "what": "A cold or unpainted exit shows the retained plain-text screen. An available live frame keeps its VT styles.",
           "reason": "herdr-core terminal.read returns text with normalized wrapping and trailing whitespace and omits VT attributes.",
           "ticket": "SIGO-453"
@@ -5946,11 +4848,8 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#shows the Peek header before the first terminal frame (dark)",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "peek": "loading"
-          },
           "what": "The loading presentation reserves the same status-strip height as the live view.",
           "reason": "The first usable frame and input share a settled viewport.",
           "ticket": "SIGO-453"
@@ -6235,21 +5134,13 @@
       },
       "fixture": "gallery:access-tokens",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "desktop",
-            "view": "empty|list|create|noExpiry|created|revoke|limit"
-          },
           "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
           "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
           "ticket": "SIGO-536"
         },
         {
-          "state": {
-            "platform": "desktop",
-            "view": "empty|list|create|noExpiry|created|revoke|limit"
-          },
           "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
           "reason": "Decision 0100 orders it after Models; it stays last among the sections the code has",
           "ticket": "SIGO-536"
@@ -6268,21 +5159,13 @@
       },
       "fixture": "e2e:tooling/tests/personal-access-tokens.spec.ts#create a Personal access token, see it once, then revoke it",
       "status": "implemented",
-      "exceptions": [
+      "legacyDeviations": [
         {
-          "state": {
-            "platform": "web",
-            "view": "empty|list|create|noExpiry|created|revoke|limit"
-          },
           "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
           "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
           "ticket": "SIGO-536"
         },
         {
-          "state": {
-            "platform": "web",
-            "view": "empty|list|create|noExpiry|created|revoke|limit"
-          },
           "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
           "reason": "Decision 0100 orders it after Models; it stays last among the sections the code has",
           "ticket": "SIGO-536"

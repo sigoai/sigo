@@ -21,8 +21,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | implemented | 2 |
-| — | web | implemented | 2 |
+| — | desktop | implemented | 0 |
+| — | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskNewTerminal` into `docs/design/export/DeskNewTerminal/`, 2×, not committed):
 

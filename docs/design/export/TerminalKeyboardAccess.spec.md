@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=web, state=uncalibrated / settings / testing / notReceived / received / ready / input / output / menu | web | partial | 4 |
-| platform=desktop, state=settings / testing / notReceived / received / ready / input / output / menu | desktop | partial | 2 |
+| platform=web, state=uncalibrated / settings / testing / notReceived / received / ready / input / output / menu | web | partial | 0 |
+| platform=desktop, state=settings / testing / notReceived / received / ready / input / output / menu | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render TerminalKeyboardAccess` into `docs/design/export/TerminalKeyboardAccess/`, 2×, not committed):
 

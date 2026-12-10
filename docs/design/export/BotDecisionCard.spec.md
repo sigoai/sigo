@@ -28,13 +28,13 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, kind=question / guardrail / delivery / failed / setting, state=open | desktop | partial | 1 |
-| platform=desk, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale, viewer=owner | desktop | partial | 1 |
-| platform=desk, kind=delivery, state=open, preview=ready / unavailable / asleep, viewer=owner | desktop | partial | 1 |
+| platform=desk, kind=question / guardrail / delivery / failed / setting, state=open | desktop | partial | 0 |
+| platform=desk, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale, viewer=owner | desktop | partial | 0 |
+| platform=desk, kind=delivery, state=open, preview=ready / unavailable / asleep, viewer=owner | desktop | partial | 0 |
 | platform=desk, kind=delivery, state=open, preview=ready, viewer=reviewer / teammate | desktop | not-started | 0 |
-| platform=ios, kind=question / guardrail / delivery / failed / setting, state=open | ios | partial | 1 |
-| platform=ios, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale, viewer=owner | ios | partial | 1 |
-| platform=ios, kind=delivery, state=open, preview=ready / unavailable / asleep, viewer=owner | ios | partial | 1 |
+| platform=ios, kind=question / guardrail / delivery / failed / setting, state=open | ios | partial | 0 |
+| platform=ios, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale, viewer=owner | ios | partial | 0 |
+| platform=ios, kind=delivery, state=open, preview=ready / unavailable / asleep, viewer=owner | ios | partial | 0 |
 | platform=ios, kind=delivery, state=open, preview=ready, viewer=reviewer / teammate | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/export/BotDecisionCard/`, 2×, not committed):

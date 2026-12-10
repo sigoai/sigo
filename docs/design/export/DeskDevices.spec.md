@@ -27,10 +27,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, requireApproval=true | desktop | implemented | 2 |
-| platform=desktop, requireApproval=false | desktop | implemented | 2 |
-| platform=web, requireApproval=true | web | implemented | 1 |
-| platform=web, requireApproval=false | web | implemented | 1 |
+| platform=desktop, requireApproval=true | desktop | implemented | 0 |
+| platform=desktop, requireApproval=false | desktop | implemented | 0 |
+| platform=web, requireApproval=true | web | implemented | 0 |
+| platform=web, requireApproval=false | web | implemented | 0 |
 | platform=desktop, account=signedOut / signingIn / failed / cliLinked | desktop | implemented | 0 |
 | platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | implemented | 0 |
 | platform=desktop, link=linked / environmentTaken / keyChanged | desktop | implemented | 0 |

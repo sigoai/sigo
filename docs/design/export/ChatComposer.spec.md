@@ -23,13 +23,13 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=idle | desktop | implemented | 0 |
-| state=mention | desktop | implemented | 1 |
-| state=typing | desktop | implemented | 1 |
-| state=image | desktop | implemented | 1 |
+| state=mention | desktop | implemented | 0 |
+| state=typing | desktop | implemented | 0 |
+| state=image | desktop | implemented | 0 |
 | state=idle | web | implemented | 0 |
-| state=mention | web | implemented | 1 |
-| state=typing | web | implemented | 1 |
-| state=image | web | implemented | 1 |
+| state=mention | web | implemented | 0 |
+| state=typing | web | implemented | 0 |
+| state=image | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatComposer` into `docs/design/export/ChatComposer/`, 2×, not committed):
 

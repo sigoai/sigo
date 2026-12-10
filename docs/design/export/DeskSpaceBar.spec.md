@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| tab=tasks / pages / designs, menu=closed / spaces / recentlyDeleted / members, space=payments / personal, primary=true / false, platform=desktop | desktop | partial | 2 |
-| tab=tasks / pages / designs, menu=closed / spaces / recentlyDeleted / members, space=payments / personal, primary=true / false, platform=web | web | partial | 2 |
+| tab=tasks / pages / designs, menu=closed / spaces / recentlyDeleted / members, space=payments / personal, primary=true / false, platform=desktop | desktop | partial | 0 |
+| tab=tasks / pages / designs, menu=closed / spaces / recentlyDeleted / members, space=payments / personal, primary=true / false, platform=web | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskSpaceBar` into `docs/design/export/DeskSpaceBar/`, 2×, not committed):
 

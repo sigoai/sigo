@@ -169,6 +169,11 @@ const computedStatuses: DesignCheck = {
     const problems: string[] = [];
     for (const [index, computed] of computeStatuses(boards, manifest, conformance)) {
       const entry = manifest.entries[index]!;
+      if (entry.legacyDeviations !== undefined) {
+        problems.push(
+          `entries[${index}] (${entry.board} · ${entry.platform}): legacyDeviations are superseded by its conformance results (${computed.pass}/${computed.states} passing); run pnpm design:generate to drop them (register a gap the implementation cannot close as an exception)`,
+        );
+      }
       if (entry.status === computed.status) continue;
       problems.push(
         `entries[${index}] (${entry.board} · ${entry.platform}): status is ${entry.status}, but its conformance results (${computed.pass}/${computed.states} passing) compute ${computed.status}; run pnpm design:generate (status is not hand-maintained once results exist)`,

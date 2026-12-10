@@ -52,16 +52,16 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell, head=true | desktop | partial | 6 |
+| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell, head=true | desktop | partial | 0 |
 | view=chat, chatAvailable=true, requestMode=options / terminal | desktop | implemented | 0 |
-| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell | web | partial | 6 |
+| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell | web | partial | 0 |
 | view=chat, chatAvailable=true, requestMode=options / terminal | web | implemented | 0 |
 | status=attention / active / idle / exited, focused=true / false, view=summary | desktop | not-started | 0 |
 | status=attention / active / idle / exited, focused=true / false, view=summary | web | not-started | 0 |
 | view=changes | desktop | not-started | 0 |
 | view=changes | web | not-started | 0 |
-| drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | implemented | 2 |
-| drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | web | implemented | 2 |
+| drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | implemented | 0 |
+| drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | web | implemented | 0 |
 | head=false | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/PaneCard/`, 2×, not committed):

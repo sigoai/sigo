@@ -22,15 +22,15 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| peek=observing | desktop | implemented | 1 |
-| peek=control | desktop | implemented | 1 |
-| peek=exited | desktop | implemented | 1 |
-| peek=loading | desktop | implemented | 1 |
+| peek=observing | desktop | implemented | 0 |
+| peek=control | desktop | implemented | 0 |
+| peek=exited | desktop | implemented | 0 |
+| peek=loading | desktop | implemented | 0 |
 | peek=nested | desktop | implemented | 0 |
-| peek=observing | web | implemented | 1 |
-| peek=control | web | implemented | 1 |
-| peek=exited | web | implemented | 1 |
-| peek=loading | web | implemented | 1 |
+| peek=observing | web | implemented | 0 |
+| peek=control | web | implemented | 0 |
+| peek=exited | web | implemented | 0 |
+| peek=loading | web | implemented | 0 |
 | peek=nested | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/export/TerminalPeek/`, 2×, not committed):

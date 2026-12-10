@@ -437,6 +437,32 @@ describe("design:check", () => {
     ]);
   });
 
+  test("legacy deviations keep every state comparable and are dropped at the record's first conformance result", () => {
+    const root = repo((manifest) => {
+      manifest.entries[0]!.legacyDeviations = [
+        { what: "no shadow", reason: "migrated hand note", ticket: "SIGO-9" },
+      ];
+    });
+    expect(messages(root)).toEqual([]);
+    const readme = () => readFileSync(join(root, "docs/design/README.md"), "utf8");
+    expect(readme()).toContain("| implemented · legacy deviations 1 |");
+    expect(readme()).toContain("- Legacy: no shadow. Reason: migrated hand note (SIGO-9 · Desktop mode=a)");
+
+    recordResults(root, [
+      result("mode-a.dark.png", "pass"),
+      result("mode-a.light.png", "over-threshold"),
+    ]);
+    expect(messages(root)).toContain(
+      "entries[0] (DeskThing · desktop): legacyDeviations are superseded by its conformance results (1/2 passing); run pnpm design:generate to drop them (register a gap the implementation cannot close as an exception)",
+    );
+    generateDesign(root);
+    expect(messages(root)).toEqual([]);
+    const entry = readManifestFile(root).entries[0]!;
+    expect(entry.status).toBe("partial");
+    expect(entry).not.toHaveProperty("legacyDeviations");
+    expect(readme()).not.toContain("no shadow");
+  });
+
   test("an unreadable conformance record is reported", () => {
     const root = repo();
     write(root, RECORD_PATH, JSON.stringify({ version: 1, results: [{ board: "DeskThing" }] }));

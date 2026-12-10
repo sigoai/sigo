@@ -94,7 +94,7 @@ function renderBoards(boards: Board[], manifest: Manifest, record: ConformanceRe
     .join(", ");
   const blocks: string[] = [
     "The state column lists the switchable `data-props` attributes of the board, other than `theme`; `a / b` means the record holds for several values.",
-    `The implementation column is computed from the recorded conformance results (\`conformance <passing>/<states>\`, exceptions left out): implemented when every state passes, partial otherwise. Records without any compared state keep their hand-maintained status until their first result.`,
+    `The implementation column is computed from the recorded conformance results (\`conformance <passing>/<states>\`, exceptions left out): implemented when every state passes, partial otherwise. Records without any compared state keep their hand-maintained status and legacy deviations until their first result.`,
     `Coverage: ${byBoard.size} boards, ${manifest.entries.length} records, ${coverage}; ${computed.size} computed from conformance, ${manifest.entries.length - computed.size} hand-maintained.`,
   ];
   for (const group of BOARD_GROUPS) {
@@ -106,7 +106,8 @@ function renderBoards(boards: Board[], manifest: Manifest, record: ConformanceRe
         const result = computed.get(indexes.get(entry)!);
         const measured = result ? ` · conformance ${result.pass}/${result.states}` : "";
         const exceptions = entry.exceptions?.length ?? 0;
-        const noted = exceptions > 0 ? ` · exceptions ${exceptions}` : "";
+        const legacy = entry.legacyDeviations?.length ?? 0;
+        const noted = `${exceptions > 0 ? ` · exceptions ${exceptions}` : ""}${legacy > 0 ? ` · legacy deviations ${legacy}` : ""}`;
         rows.push(
           `| ${index === 0 ? boardLink(board) : ""} | ${stateLabel(entry.state)} | ${PLATFORM_LABEL[entry.platform]} | ${targetLabel(entry)} | ${STATUS_LABEL[entry.status]}${measured}${noted} |`,
         );
@@ -125,40 +126,71 @@ function renderBoards(boards: Board[], manifest: Manifest, record: ConformanceRe
   return blocks.join("\n\n");
 }
 
+type NoteLine = { line: string; ticket: string | undefined; scopes: string[] };
+
+/** Merges identical notes (same text + ticket) of one board and lists the scopes they apply to in parentheses. */
+function mergeNotes(
+  notes: { what: string; reason: string; ticket: string | undefined; scope: string }[],
+  prefix: string,
+): string[] {
+  const merged = new Map<string, NoteLine>();
+  for (const note of notes) {
+    const key = `${note.what}\0${note.reason}\0${note.ticket ?? ""}`;
+    const item = merged.get(key) ?? {
+      line: `${prefix}${note.what}. Reason: ${note.reason}`,
+      ticket: note.ticket,
+      scopes: [],
+    };
+    if (!item.scopes.includes(note.scope)) item.scopes.push(note.scope);
+    merged.set(key, item);
+  }
+  return [...merged.values()].map(
+    (item) =>
+      `- ${item.line} (${[...(item.ticket ? [item.ticket] : []), item.scopes.join(", ")].join(" · ")})`,
+  );
+}
+
+function scopeLabel(platform: Platform, state: Record<string, string>): string {
+  return Object.keys(state).length > 0
+    ? `${PLATFORM_LABEL[platform]} ${stateLabel(state)}`
+    : PLATFORM_LABEL[platform];
+}
+
 function renderExceptions(boards: Board[], manifest: Manifest): string {
   const byName = new Map(boards.map((board) => [board.name, board]));
   const blocks: string[] = [
     "Exceptions are recorded in one place only, in the manifest: each says how the implementation differs, gives the reason, and names the board state it covers; `pnpm design:check` rejects exceptions without a reason or with a state the board does not have. `pnpm design:conformance` reports covered states as exceptions instead of comparing them. When the same exception applies to several platforms or states, it is merged into one line.",
+    "Lines marked Legacy are deviations migrated from the hand-maintained manifest: informational only, they never keep a state out of the comparison, and `pnpm design:generate` drops them once their record has its first conformance result. Re-register a gap the implementation cannot close as an exception.",
   ];
   for (const [name, entries] of entriesByBoard(manifest)) {
-    // Merge identical exceptions (same what + reason + ticket) and list the applicable scopes in parentheses.
-    const merged = new Map<
-      string,
-      { line: string; ticket: string | undefined; scopes: string[] }
-    >();
-    for (const entry of entries) {
-      for (const exception of entry.exceptions ?? []) {
-        const scope =
-          Object.keys(exception.state).length > 0
-            ? `${PLATFORM_LABEL[entry.platform]} ${stateLabel(exception.state)}`
-            : PLATFORM_LABEL[entry.platform];
-        const key = `${exception.what}\0${exception.reason}\0${exception.ticket ?? ""}`;
-        const item = merged.get(key) ?? {
-          line: `${exception.what}. Reason: ${exception.reason}`,
-          ticket: exception.ticket,
-          scopes: [],
-        };
-        if (!item.scopes.includes(scope)) item.scopes.push(scope);
-        merged.set(key, item);
-      }
-    }
-    if (merged.size === 0) continue;
-    const board = byName.get(name);
-    const lines = [...merged.values()].map(
-      (item) =>
-        `- ${item.line} (${[...(item.ticket ? [item.ticket] : []), item.scopes.join(", ")].join(" · ")})`,
+    const exceptions = mergeNotes(
+      entries.flatMap((entry) =>
+        (entry.exceptions ?? []).map(({ what, reason, ticket, state }) => ({
+          what,
+          reason,
+          ticket,
+          scope: scopeLabel(entry.platform, state),
+        })),
+      ),
+      "",
     );
-    blocks.push(`### ${board ? board.title : name} (${name})`, lines.join("\n"));
+    const legacy = mergeNotes(
+      entries.flatMap((entry) =>
+        (entry.legacyDeviations ?? []).map(({ what, reason, ticket }) => ({
+          what,
+          reason,
+          ticket,
+          scope: scopeLabel(entry.platform, entry.state),
+        })),
+      ),
+      "Legacy: ",
+    );
+    if (exceptions.length + legacy.length === 0) continue;
+    const board = byName.get(name);
+    blocks.push(
+      `### ${board ? board.title : name} (${name})`,
+      [...exceptions, ...legacy].join("\n"),
+    );
   }
   return blocks.join("\n\n");
 }

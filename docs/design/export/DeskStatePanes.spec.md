@@ -22,9 +22,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop | desktop | partial | 5 |
-| platform=web | web | partial | 6 |
-| — | ios | partial | 1 |
+| platform=desktop | desktop | partial | 0 |
+| platform=web | web | partial | 0 |
+| — | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskStatePanes` into `docs/design/export/DeskStatePanes/`, 2×, not committed):
 

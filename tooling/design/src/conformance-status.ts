@@ -14,7 +14,8 @@ import { expectedShots } from "./shots.ts";
 /**
  * Manifest implementation status computed from conformance results. `pnpm design:conformance --record` keeps the compared
  * outcomes (pass / over threshold) of each board state in a committed record; `pnpm design:generate` derives each record's
- * status from it. Records without any compared state keep their hand-maintained status (migration).
+ * status from it. Records without any compared state keep their hand-maintained status and legacy deviations (migration);
+ * only explicit `exceptions` keep a state out of the comparison.
  */
 
 export const CONFORMANCE_RECORD_PATH = `${DESIGN_DIR}/conformance-results.json`;
@@ -174,7 +175,10 @@ export function staleResults(
   return record.results.filter((result) => !live.has(keyOf(result)));
 }
 
-/** The manifest with every computed status written in; entries without compared results keep theirs. */
+/**
+ * The manifest with every computed status written in; entries without compared results keep theirs. A record with a computed
+ * status also loses its legacy deviations: they were initial values for the hand-maintained status the results replace.
+ */
 export function withComputedStatuses(
   boards: Board[],
   manifest: Manifest,
@@ -185,7 +189,10 @@ export function withComputedStatuses(
     ...manifest,
     entries: manifest.entries.map((entry, index) => {
       const status = computed.get(index)?.status;
-      return status === undefined || status === entry.status ? entry : { ...entry, status };
+      if (status === undefined) return entry;
+      if (status === entry.status && entry.legacyDeviations === undefined) return entry;
+      const { legacyDeviations: _superseded, ...kept } = entry;
+      return { ...kept, status };
     }),
   };
 }
