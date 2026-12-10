@@ -610,6 +610,7 @@ export {
   projectedMachineSchema,
   projectedTerminalProgramSchema,
   projectedTerminalSchema,
+  CODEX_CHAT_LABEL,
   readEnvironmentStreamEvents,
   type ApplyEnvironmentStreamResult,
   type ClientTransportScope,

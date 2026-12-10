@@ -1,4 +1,4 @@
-export { CLAUDE_CODE_APP } from "./contract/agents.ts";
+export { CLAUDE_CODE_APP, CODEX_APP } from "./contract/agents.ts";
 export {
   conversationEntrySchema,
   conversationToolKindSchema,

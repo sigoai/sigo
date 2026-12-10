@@ -31,6 +31,14 @@ export const CLAUDE_CODE_VERSIONS = { from: [2, 1, 0], below: [3, 0, 0] } as con
 
 /** Whether Claude Code `version` is one the adapter supports; a version it cannot read is not. */
 export function supportedClaudeVersion(version: string): boolean {
+  return versionWithin(version, CLAUDE_CODE_VERSIONS);
+}
+
+/** Whether `version` (`major.minor.patch`, anything after ignored) is at least `from` and below `below`. */
+export function versionWithin(
+  version: string,
+  { from, below }: { readonly from: readonly number[]; readonly below: readonly number[] },
+): boolean {
   const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
   if (!match) return false;
   const parts = match.slice(1, 4).map(Number);
@@ -41,7 +49,7 @@ export function supportedClaudeVersion(version: string): boolean {
     }
     return 0;
   };
-  return compare(CLAUDE_CODE_VERSIONS.from) >= 0 && compare(CLAUDE_CODE_VERSIONS.below) < 0;
+  return compare(from) >= 0 && compare(below) < 0;
 }
 
 export type ClaudeSessionFile =

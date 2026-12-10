@@ -4,19 +4,23 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 
 import {
   CLAUDE_CODE_APP,
+  CODEX_APP,
   CONVERSATIONS_MAX_SUBSCRIPTIONS,
   CONVERSATIONS_OLDER_PAGE_COUNT,
   CONVERSATIONS_OPEN_LATEST_COUNT,
   decodeConversationsRequest,
   decodeUnknownConversationsRequest,
+  type ConversationEntry,
   type ConversationSendFailure,
   type ConversationsEndReason,
   type ConversationsResponse,
   type ConversationUnavailableReason,
 } from "../contract.ts";
 import { listClaudeCommands } from "./claude-commands.ts";
-import { startClaudeFeed, type ClaudeFeed } from "./claude-feed.ts";
+import { startClaudeFeed, type ConversationFeed } from "./claude-feed.ts";
 import { resolveClaudeConversation } from "./claude-session.ts";
+import { startCodexFeed } from "./codex-feed.ts";
+import { codexReportPath, resolveCodexConversation } from "./codex-session.ts";
 import { chunkWithinBudget } from "./frame-budget.ts";
 import { ChatImageUploads, type SaveChatImage } from "./image-uploads.ts";
 
@@ -27,6 +31,16 @@ export interface ConversationTerminalFacts {
   readonly pid: number | undefined;
   /** The terminal runs on a remote machine, so its pid and transcript are not on this computer. */
   readonly remoteMachine?: boolean | undefined;
+  /** The launch token Sigo labelled a Codex terminal with when it added the Chat hook; checked before use. */
+  readonly codexChat?: string | undefined;
+}
+
+/** What every feed gets from the channel: how much to open with, how often to poll, and where entries go. */
+interface FeedCallbacks {
+  readonly latestCount: number;
+  readonly pollMs: number;
+  readonly onEntries: (entries: readonly ConversationEntry[]) => void;
+  readonly onUnreadable: () => void;
 }
 
 export interface ConversationChannelTransport {
@@ -34,7 +48,7 @@ export interface ConversationChannelTransport {
   close(reason: ConversationsEndReason): void;
 }
 
-/** Claude writes its session file at startup and its transcript on the first message: until then there is no conversation yet. */
+/** No conversation yet: Claude writes its transcript, and Codex runs its hook, on the first message. */
 const NOT_STARTED_REASONS: ReadonlySet<ConversationUnavailableReason> = new Set([
   "no_session_for_pid",
   "transcript_not_found",
@@ -43,6 +57,8 @@ const NOT_STARTED_REASONS: ReadonlySet<ConversationUnavailableReason> = new Set(
 export interface ConversationChannelSessionOptions {
   readonly transport: ConversationChannelTransport;
   readonly claudeHome: string;
+  /** Folder the Codex Chat hook reports into (see `codexChatHookArgs`); omitted, Codex has no Chat. */
+  readonly codexReports?: string | undefined;
   readonly latestCount?: number | undefined;
   /** How often a subscription without a conversation yet, or a new conversation without a transcript yet, checks again (default 1 s). */
   readonly notStartedPollMs?: number | undefined;
@@ -76,7 +92,7 @@ export function createConversationChannelSession(
   const notStartedPollMs = options.notStartedPollMs ?? 1000;
   const lifetime = new AbortController();
   /** Open conversations: each follows its agent's conversation and pages its history. */
-  const feeds = new Map<number, ClaudeFeed>();
+  const feeds = new Map<number, ConversationFeed>();
   const opening = new Set<number>();
   /** Terminal of each live subscription (opening or open), so a send reaches only a terminal whose Chat is shown. */
   const references = new Map<number, TerminalReference>();
@@ -112,11 +128,11 @@ export function createConversationChannelSession(
       if (facts.app === undefined)
         return send({ id, op: "unavailable", reason: "not_agent_terminal" });
       if (facts.remoteMachine) return send({ id, op: "unavailable", reason: "remote_machine" });
-      if (facts.app !== CLAUDE_CODE_APP)
-        return send({ id, op: "unavailable", reason: "unsupported_agent" });
-      const resolved = await resolveClaudeConversation({ claudeHome, pid: facts.pid });
+      const source = conversationSource(facts);
+      if ("reason" in source) return send({ id, op: "unavailable", reason: source.reason });
+      const resolved = await source.resolve();
       if (lifetime.signal.aborted || !opening.has(id)) return;
-      if (resolved.ok) return startConversation(id, resolved);
+      if (resolved.ok) return startConversation(id, source.start(resolved));
       if (!NOT_STARTED_REASONS.has(resolved.reason))
         return send({ id, op: "unavailable", reason: resolved.reason });
       // Re-checks the terminal too, so an agent that exits before its first message ends as unavailable.
@@ -129,16 +145,46 @@ export function createConversationChannelSession(
     }
   }
 
+  /** How to find and follow the conversation of the agent in a terminal, or why Chat cannot. */
+  function conversationSource(facts: ConversationTerminalFacts):
+    | { readonly reason: ConversationUnavailableReason }
+    | {
+        readonly resolve: () => Promise<
+          | { readonly ok: true; readonly sessionId: string; readonly transcriptPath: string }
+          | { readonly ok: false; readonly reason: ConversationUnavailableReason }
+        >;
+        readonly start: (resolved: {
+          readonly sessionId: string;
+          readonly transcriptPath: string;
+        }) => (feed: FeedCallbacks) => Promise<ConversationFeed>;
+      } {
+    const { pid } = facts;
+    if (facts.app === CLAUDE_CODE_APP) {
+      if (pid === undefined) return { reason: "no_foreground_process" };
+      return {
+        resolve: () => resolveClaudeConversation({ claudeHome, pid }),
+        start: (resolved) => (callbacks) =>
+          startClaudeFeed({ claudeHome, pid, ...resolved, ...callbacks }),
+      };
+    }
+    if (facts.app !== CODEX_APP) return { reason: "unsupported_agent" };
+    const reportPath =
+      options.codexReports && facts.codexChat
+        ? codexReportPath(options.codexReports, facts.codexChat)
+        : undefined;
+    if (!reportPath) return { reason: "not_launched_by_sigo" };
+    return {
+      resolve: () => resolveCodexConversation(reportPath),
+      start: (resolved) => (callbacks) => startCodexFeed({ reportPath, ...resolved, ...callbacks }),
+    };
+  }
+
   async function startConversation(
     id: number,
-    resolved: { readonly pid: number; readonly sessionId: string; readonly transcriptPath: string },
+    start: (feed: FeedCallbacks) => Promise<ConversationFeed>,
   ): Promise<void> {
     let unreadable = false;
-    const feed = await startClaudeFeed({
-      claudeHome,
-      pid: resolved.pid,
-      sessionId: resolved.sessionId,
-      transcriptPath: resolved.transcriptPath,
+    const feed = await start({
       latestCount,
       pollMs: notStartedPollMs,
       onEntries: (entries) => {

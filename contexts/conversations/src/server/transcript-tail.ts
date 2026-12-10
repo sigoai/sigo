@@ -4,6 +4,9 @@ import { open } from "node:fs/promises";
 import type { ConversationEntry } from "../contract/entry.ts";
 import { parseClaudeLine, type ClaudeLineResult } from "./claude-transcript.ts";
 
+/** What one transcript line gives: entries, a record skipped on purpose, one the adapter does not know, or garbage. */
+export type TranscriptLineResult = ClaudeLineResult;
+
 export interface TranscriptTail {
   /** Every entry present when the tail started, in transcript order. */
   readonly initial: readonly ConversationEntry[];
@@ -44,7 +47,7 @@ export async function startTranscriptTail(
     parse = parseClaudeLine,
     onUnreadable,
   }: {
-    readonly parse?: ((line: string) => ClaudeLineResult) | undefined;
+    readonly parse?: ((line: string) => TranscriptLineResult) | undefined;
     /** Called once when the transcript turns unreadable after the tail started; nothing streams after it. */
     readonly onUnreadable?: (() => void) | undefined;
   } = {},

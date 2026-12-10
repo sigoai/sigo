@@ -185,7 +185,8 @@ function TerminalScreen({
   // An agent terminal with Chat opens in Chat (decision 0034); the title switches views (decision 0095). Without a Chat
   // source (another program, or the agent exited) the terminal view shows.
   const chatAvailable =
-    projection.terminal?.state === "live" && hasChatSource(projection.terminal.program);
+    projection.terminal?.state === "live" &&
+    hasChatSource(projection.terminal.program, projection.terminal.chatHook === true);
   const view: TerminalView = chatAvailable ? chosenView : "terminal";
   const viewSwitch = chatAvailable ? { current: view, onSelect: setChosenView } : undefined;
   const viewTitle =

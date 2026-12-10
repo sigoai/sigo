@@ -76,6 +76,9 @@ export const projectedTerminalProgramSchema: z.ZodObject<{
 });
 export type ProjectedTerminalProgram = z.infer<typeof projectedTerminalProgramSchema>;
 
+/** Label on a Codex Sigo launched with its Chat hook: the launch token the hook reports under (ADR-0012). */
+export const CODEX_CHAT_LABEL: string = "sigo.codex-chat";
+
 /** Single terminal entry in the projection (matches `terminalSchema` in `@sigo/terminals/contract`). */
 export const projectedTerminalSchema: z.ZodObject<{
   address: z.ZodString;
@@ -86,6 +89,7 @@ export const projectedTerminalSchema: z.ZodObject<{
   exitCode: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   finishedAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   program: z.ZodOptional<typeof projectedTerminalProgramSchema>;
+  chatHook: z.ZodOptional<z.ZodLiteral<true>>;
 }> = z.object({
   address: referencePart,
   name: z.string().nullable().default(null),
@@ -95,6 +99,8 @@ export const projectedTerminalSchema: z.ZodObject<{
   exitCode: z.number().int().nullable().optional(),
   finishedAt: z.number().int().nonnegative().nullable().optional(),
   program: projectedTerminalProgramSchema.optional(),
+  /** Sigo launched this Codex with its Chat hook, so Chat can follow it; a Codex typed into a terminal cannot be. */
+  chatHook: z.literal(true).optional(),
 });
 export type ProjectedTerminal = z.infer<typeof projectedTerminalSchema>;
 

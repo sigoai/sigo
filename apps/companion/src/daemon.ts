@@ -800,6 +800,8 @@ async function runCompanion(
   lock: InstanceLock,
 ): Promise<Companion> {
   const { stateDirectory } = options;
+  // Where the hook Sigo adds to Codex says which conversation it is in (ADR-0012); private to this user.
+  const codexReports = join(stateDirectory, "codex-chat");
   const fixedSockets = options.coreSockets && [...options.coreSockets];
   const coreSource = (): Promise<CoreSource> =>
     fixedSockets
@@ -926,6 +928,7 @@ async function runCompanion(
   const conversationsChannels = new ConversationsChannels({
     coreSessions,
     environmentId,
+    codexReports,
     terminalControl,
     shuttingDown: () => shutdown.signal.aborted,
   });
@@ -1185,6 +1188,7 @@ async function runCompanion(
         layoutWatches,
         environmentId,
         repositories,
+        codexReports,
         origin,
         watchCore,
         handoff: handoffReports,

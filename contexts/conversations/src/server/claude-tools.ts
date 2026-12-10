@@ -11,7 +11,7 @@ type ToolResultEntry = Extract<ConversationEntry, { kind: "tool_result" }>;
 /** Lines of output, excerpt or diff Chat keeps per result; the row says how many there were. */
 export const TOOL_OUTPUT_MAX_LINES = 200;
 /** Characters of output Chat keeps per result, for outputs with very long lines. */
-const TOOL_OUTPUT_MAX_CHARS = 32 * 1024;
+export const TOOL_OUTPUT_MAX_CHARS: number = 32 * 1024;
 const INPUT_VALUE_MAX_CHARS = 500;
 const INPUT_MAX_KEYS = 12;
 
@@ -82,11 +82,11 @@ export function toolCallEntry(
   };
 }
 
-function firstString(input: Record<string, unknown>): unknown {
+export function firstString(input: Record<string, unknown>): unknown {
   return Object.values(input).find((value) => typeof value === "string");
 }
 
-function inputLines(input: Record<string, unknown>): { key: string; value: string }[] {
+export function inputLines(input: Record<string, unknown>): { key: string; value: string }[] {
   return Object.entries(input)
     .slice(0, INPUT_MAX_KEYS)
     .map(([key, value]) => ({
@@ -184,7 +184,7 @@ export function toolResultEntry(
   return { ...base, ...cut(text), ...(exit && { exitCode: Number(exit[1]) }), ...stamp };
 }
 
-function cut(text: string): { text: string; lineCount: number } {
+export function cut(text: string): { text: string; lineCount: number } {
   const lines = text === "" ? [] : text.replace(/\n$/, "").split("\n");
   return {
     text: lines.slice(0, TOOL_OUTPUT_MAX_LINES).join("\n").slice(0, TOOL_OUTPUT_MAX_CHARS),
@@ -208,6 +208,17 @@ function editChange(
           },
         ]
       : result.structuredPatch;
+  return keptHunks(all);
+}
+
+/** Hunks cut to the lines Chat keeps, with `added` / `removed` counted over the whole change. */
+export function keptHunks(
+  all: readonly {
+    readonly oldStart: number;
+    readonly newStart: number;
+    readonly lines: readonly string[];
+  }[],
+): Pick<ToolResultEntry, "hunks" | "added" | "removed"> {
   let added = 0;
   let removed = 0;
   let budget = TOOL_OUTPUT_MAX_LINES;

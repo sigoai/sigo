@@ -92,11 +92,12 @@ function screen() {
   );
 }
 
-test("only an agent-reported Claude Code terminal has a Chat source", () => {
-  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: true })).toBe(true);
-  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: false })).toBe(false);
-  expect(hasChatSource({ key: "codex", name: "Codex", agent: true })).toBe(false);
-  expect(hasChatSource(undefined)).toBe(false);
+test("agent-reported Claude Code has a Chat source, Codex only with Sigo's Chat hook", () => {
+  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: true }, false)).toBe(true);
+  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: false }, false)).toBe(false);
+  expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, true)).toBe(true);
+  expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, false)).toBe(false);
+  expect(hasChatSource(undefined, true)).toBe(false);
 });
 
 test("draws the conversation, its request card from the Inbox, and answers through Quick reply", async () => {

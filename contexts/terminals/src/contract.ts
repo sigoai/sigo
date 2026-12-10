@@ -11,6 +11,7 @@ import { terminalProgramSchema } from "./programs.ts";
 import { referencePart, terminalReferenceSchema, type TerminalReference } from "./reference.ts";
 
 export type { DirectoryFreshness, LocalCoreStatus };
+export { CODEX_CHAT_LABEL } from "@sigo/environment/contract";
 export { terminalProgramSchema, type TerminalProgram } from "./programs.ts";
 export { shownTitle, tabLabel, type TabLabelTerminal } from "./tab-label.ts";
 
@@ -45,6 +46,7 @@ export const terminalSchema: z.ZodObject<{
   exitCode: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   finishedAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   program: z.ZodOptional<typeof terminalProgramSchema>;
+  chatHook: z.ZodOptional<z.ZodLiteral<true>>;
 }> = z.object({
   address: referencePart,
   name: z.string().nullable().default(null),
@@ -63,6 +65,8 @@ export const terminalSchema: z.ZodObject<{
    * Program running inside the terminal (identified by Companion from herdr-app's program table): used for display when the tab is unnamed. Omitted by older Companion versions.
    */
   program: terminalProgramSchema.optional(),
+  /** Sigo launched this Codex with its Chat hook, so Chat can follow it; a Codex typed into a terminal cannot be. */
+  chatHook: z.literal(true).optional(),
 });
 
 /**

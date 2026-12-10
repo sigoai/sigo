@@ -52,6 +52,7 @@ function harness(
   const closed: string[] = [];
   const session = createConversationChannelSession({
     claudeHome: home,
+    codexReports: join(home, "codex-reports"),
     latestCount: 2,
     notStartedPollMs: 20,
     resolveTerminal: async () => facts,
@@ -367,12 +368,58 @@ describe("conversation channel", () => {
   it("marks shells and other agents not available for Chat", async () => {
     const shell = harness({ app: undefined, pid: 5 });
     shell.open();
-    const codex = harness({ app: "codex", pid: 6 });
-    codex.open();
+    const opencode = harness({ app: "opencode", pid: 6 });
+    opencode.open();
     await vi.waitFor(() => expect(shell.sent).toHaveLength(1));
-    await vi.waitFor(() => expect(codex.sent).toHaveLength(1));
+    await vi.waitFor(() => expect(opencode.sent).toHaveLength(1));
     expect(shell.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "not_agent_terminal" });
-    expect(codex.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "unsupported_agent" });
+    expect(opencode.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "unsupported_agent" });
+  });
+
+  describe("Codex", () => {
+    const TOKEN = "6f1c2e0a-3b4d-4c5e-8f70-123456789abc";
+    const codexLine = (ordinal: number, type: string, payload: object) =>
+      `${JSON.stringify({ timestamp: "2026-12-10T09:00:00.000Z", ordinal, type, payload })}\n`;
+
+    it("has no Chat for a Codex typed into the terminal, which has no hook", async () => {
+      const h = harness({ app: "codex", pid: 6 });
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      expect(h.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "not_launched_by_sigo" });
+      const forged = harness({ app: "codex", pid: 6, codexChat: "../../somewhere" });
+      forged.open();
+      await vi.waitFor(() => expect(forged.sent).toHaveLength(1));
+      expect(forged.sent[0]).toMatchObject({ reason: "not_launched_by_sigo" });
+    });
+
+    it("waits for the first message, then opens the rollout the hook reported", async () => {
+      const reports = join(home, "codex-reports");
+      await mkdir(reports);
+      const rollout = join(home, "rollout-2026-12-10T09-00-00-s1.jsonl");
+      await writeFile(
+        rollout,
+        codexLine(0, "session_meta", { id: "s1", cwd: "/work", cli_version: "0.175.0" }) +
+          codexLine(1, "event_msg", {
+            type: "item_completed",
+            item: { type: "UserMessage", id: "u1", content: [{ type: "text", text: "hello" }] },
+          }),
+      );
+      const h = harness({ app: "codex", pid: 6, codexChat: TOKEN });
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toEqual([{ id: 1, op: "not_started" }]));
+      await writeFile(
+        join(reports, `${TOKEN}.json`),
+        JSON.stringify({ session_id: "s1", transcript_path: rollout, source: "startup" }),
+      );
+      await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+      expect(h.sent[1]).toEqual({
+        id: 1,
+        op: "opened",
+        conversationId: "s1",
+        entries: [{ id: "u1", kind: "user", text: "hello", at: "2026-12-10T09:00:00.000Z" }],
+      });
+      h.session.close();
+    });
   });
 
   it("never maps a terminal on a remote machine to a local transcript", async () => {

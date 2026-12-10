@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, stat } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
-import { posix } from "node:path";
+import { join, posix } from "node:path";
 
+import { codexChatHookArgs } from "@sigo/conversations/server";
 import {
   ENVIRONMENT_STREAM_PATH,
   WORKTREE_CATALOG_PATH,
@@ -50,6 +51,7 @@ import {
 } from "@sigo/layout/server";
 import type { InboxSource } from "@sigo/notifications/server";
 import {
+  CODEX_CHAT_LABEL,
   diffInbox,
   FINISHED_TERMINAL_SCREEN_PATH,
   finishedTerminalScreenSchema,
@@ -188,6 +190,32 @@ export interface WorkbenchOptions {
   layoutWatches?: LayoutWatchHub;
   /** Reports success or failure of each terminal directory read (used by Companion connection logs), with live terminal count on success. */
   onDirectoryRead?: (result: { live: number } | { error: unknown }) => void;
+  /** Folder the Codex Chat hook reports into (ADR-0012); omitted, Codex launches without Chat. */
+  codexReports?: string;
+}
+
+/**
+ * Launches Codex from the create menu with the hook that names its conversation (ADR-0012), on this computer only:
+ * Chat reads the report and rollout from local files. The terminal is labelled with the token the hook reports under.
+ * shortcut: report files stay after Codex exits (a few hundred bytes each); sweep old ones if the folder grows.
+ */
+function withCodexChat(
+  launcher: TerminalLauncher,
+  reports: string | undefined,
+  machine: unknown,
+): TerminalLauncher {
+  if (!reports || machine) return launcher;
+  return {
+    ...launcher,
+    async agentLaunch(preset) {
+      if (preset !== "codex") return undefined;
+      const token = randomUUID();
+      const args = codexChatHookArgs(join(reports, `${token}.json`));
+      if (!args) return undefined;
+      await mkdir(reports, { recursive: true, mode: 0o700 });
+      return { args, labels: { [CODEX_CHAT_LABEL]: token } };
+    },
+  };
 }
 
 /** Environment user's login shell and home directory: new terminals wrap `[shell, "-l", "-c", command]`, and repo-less Spaces open in home. */
@@ -617,7 +645,11 @@ async function layout(
       intent.kind === "create-terminal"
         ? await createTerminal(
             documents,
-            coreTerminalLauncher(core, options.repositories, core.coreId, controller.signal),
+            withCodexChat(
+              coreTerminalLauncher(core, options.repositories, core.coreId, controller.signal),
+              options.codexReports,
+              core.machine,
+            ),
             loginShell(),
             { ...edit.data, intent },
           )

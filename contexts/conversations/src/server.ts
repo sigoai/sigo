@@ -16,4 +16,5 @@ export {
   type ConversationChannelTransport,
   type ConversationTerminalFacts,
 } from "./server/conversation-channel-session.ts";
+export { codexChatHookArgs } from "./server/codex-hook.ts";
 export { startTranscriptTail, type TranscriptTail } from "./server/transcript-tail.ts";

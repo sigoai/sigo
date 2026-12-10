@@ -11,7 +11,7 @@ import type { TranscriptTail } from "./transcript-tail.ts";
 // One open Chat's view of Claude Code (ADR-0012): the transcript of the conversation the agent is in, followed when
 // `/clear` or resume moves it to another, and the earlier history of the first conversation shown, paged on demand.
 
-export interface ClaudeFeed {
+export interface ConversationFeed {
   /** The transcript already kept failing to parse: Chat cannot show it (ADR-0012 fail safe). */
   readonly unreadable: boolean;
   /** What Chat opens with: the conversation, its latest entries, and whether earlier ones exist. */
@@ -41,7 +41,7 @@ export async function startClaudeFeed(options: {
   readonly onEntries: (entries: readonly ConversationEntry[]) => void;
   /** The conversation followed turned unreadable after the feed started; nothing more streams. */
   readonly onUnreadable: () => void;
-}): Promise<ClaudeFeed> {
+}): Promise<ConversationFeed> {
   const { claudeHome, pid, latestCount, pollMs, onEntries, onUnreadable } = options;
   let stopped = false;
   let current = options.sessionId;

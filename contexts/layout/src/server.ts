@@ -393,6 +393,13 @@ export interface TerminalLauncher {
     request: NewWorktree,
   ): Promise<{ cwd: string } | { rejected: WorktreeRejection }>;
   /**
+   * Extra arguments and labels for an agent the create menu launches, such as the hook that gives Codex a Chat
+   * (ADR-0012); undefined launches the agent plain.
+   */
+  agentLaunch?(
+    preset: AgentPreset,
+  ): Promise<{ args: readonly string[]; labels: Record<string, string> } | undefined>;
+  /**
    * Start the terminal and return its address and actual launch cwd (written to Space `folder`). When `cwd` is null,
    * the target core decides (used by `hc machine` targets to land in that machine's own home directory, SIGO-200).
    */
@@ -408,13 +415,23 @@ export interface TerminalLauncher {
 
 /**
  * Build argv for a new terminal: always wrap in the user's login shell to match their PATH; omit `-c` when opening a plain shell.
+ * An agent stays one command with `agentArgs` quoted onto it, so core's `foreground.pid` is the agent itself.
  */
-export function terminalArgv(shell: string, run: CreateTerminal["run"]): string[] {
+export function terminalArgv(
+  shell: string,
+  run: CreateTerminal["run"],
+  agentArgs: readonly string[] = [],
+): string[] {
   if (run.kind === "shell") return [shell, "-l"];
-  if (run.kind === "agent-preset")
-    return targetLoginArgv(`${AGENT_PROGRAMS[run.preset]} <&3 >&4 2>&5 3<&- 4>&- 5>&-`);
+  if (run.kind === "agent-preset") {
+    const command = [AGENT_PROGRAMS[run.preset], ...agentArgs.map(shellQuote)].join(" ");
+    return targetLoginArgv(`${command} <&3 >&4 2>&5 3<&- 4>&- 5>&-`);
+  }
   return [shell, "-l", "-c", run.command];
 }
+
+/** POSIX single quotes, which zsh, bash and fish all read the same way for text without a backslash. */
+const shellQuote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
 const AGENT_PROGRAMS: Record<AgentPreset, string> = {
   claude: "claude",
@@ -560,8 +577,12 @@ export async function createTerminal(
     placement.kind === "tab-current-directory"
       ? tabId
       : placement.tabId;
+  const agent =
+    intent.run.kind === "agent-preset"
+      ? await launcher.agentLaunch?.(intent.run.preset)
+      : undefined;
   const started = await launcher.run({
-    argv: terminalArgv(shell, intent.run),
+    argv: terminalArgv(shell, intent.run, agent?.args),
     cwd,
     ...(intent.run.kind !== "agent-preset" &&
       homeFallback !== undefined &&
@@ -574,6 +595,7 @@ export async function createTerminal(
       [HERDR_TAB_LABEL]: targetTabId,
       [HERDR_SEEN_LABEL]: "0",
       ...(intent.name && { [TERMINAL_NAME_LABEL]: intent.name }),
+      ...agent?.labels,
     },
   });
   let placed: { result: EditResult; placed: boolean };

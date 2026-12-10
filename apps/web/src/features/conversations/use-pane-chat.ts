@@ -1,9 +1,11 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import {
   CLAUDE_CODE_APP,
+  CODEX_APP,
   type ConversationCommand,
   type ConversationImageFailure,
   type ConversationSendFailure,
+  type ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import { useConversation } from "@sigo/conversations/headless";
 import type { TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
@@ -45,9 +47,17 @@ export type ChatImageUpload = (
   signal: AbortSignal,
 ) => Promise<{ readonly path: string } | ConversationImageFailure>;
 
-/** Only Claude Code has a transcript source so far (ADR-0012); compares the raw `status.app`, not the display label. */
-export function hasChatSource(app: string | null | undefined): boolean {
-  return app === CLAUDE_CODE_APP;
+/**
+ * Why a terminal has no Chat source, or undefined when it has one (ADR-0012): Claude Code always, Codex only when Sigo
+ * launched it with the Chat hook. Compares the raw `status.app`, not the display label.
+ */
+export function missingChatSource(
+  app: string | null | undefined,
+  chatHook: boolean,
+): ConversationUnavailableReason | undefined {
+  if (app === CLAUDE_CODE_APP) return undefined;
+  if (app === CODEX_APP) return chatHook ? undefined : "not_launched_by_sigo";
+  return app ? "unsupported_agent" : "not_agent_terminal";
 }
 
 /**
@@ -61,6 +71,8 @@ export function usePaneChat(
   reference: TerminalReference,
   live: boolean,
   app: string | null | undefined,
+  /** Sigo launched this Codex with the Chat hook (the directory's `chatHook`). */
+  chatHook: boolean,
   viewKey?: string,
 ): PaneChat {
   const [chosen, setChosen] = useState<PaneCardView>(() =>
@@ -72,7 +84,8 @@ export function usePaneChat(
     else removeViewportPreference(viewKey);
   };
   const desktop = useDesktopBridge();
-  const available = live && hasChatSource(app);
+  const missing = missingChatSource(app, chatHook);
+  const available = live && missing === undefined;
   const shown = chosen === "chat" && available;
   // The registry caches one client per Environment, so this lookup is idempotent.
   const conversations = shown ? getConversationsClient(client, desktop) : undefined;
@@ -80,7 +93,7 @@ export function usePaneChat(
   return {
     view: shown ? "chat" : "terminal",
     available,
-    reason: chatUnavailableCopy(app ? "unsupported_agent" : "not_agent_terminal"),
+    reason: chatUnavailableCopy(missing ?? "unsupported_agent"),
     setView,
     conversation,
     retry: () => conversations?.retry(reference),

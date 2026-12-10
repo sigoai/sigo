@@ -16,7 +16,7 @@ import {
 } from "@sigo/conversations/server";
 import type { CoreSessions } from "@sigo/environment/server";
 import type { StreamTunnelRoute } from "@sigo/relay/contract";
-import type { TerminalReference } from "@sigo/terminals/contract";
+import { CODEX_CHAT_LABEL, type TerminalReference } from "@sigo/terminals/contract";
 import type { TerminalControl } from "@sigo/terminals/server";
 import { z } from "zod";
 
@@ -38,6 +38,7 @@ import type { WorkbenchAccess } from "./workbench.ts";
 const terminalFactsSchema = z.object({
   foreground: z.object({ pid: z.number().int().positive().nullish() }).nullish(),
   status: z.object({ app: z.string().optional() }).nullish(),
+  labels: z.record(z.string(), z.string()).nullish(),
 });
 
 export const CONVERSATIONS_STREAM_ROUTE: StreamTunnelRoute = {
@@ -57,6 +58,8 @@ export interface ConversationsChannelsOptions {
   readonly shuttingDown?: () => boolean;
   /** Overrides `~/.claude` (tests). */
   readonly claudeHome?: string | undefined;
+  /** Folder the Codex Chat hook reports into; omitted, Codex has no Chat. */
+  readonly codexReports?: string | undefined;
 }
 
 export class ConversationsChannels {
@@ -93,6 +96,7 @@ export class ConversationsChannels {
       app: facts.data.status?.app,
       pid: facts.data.foreground?.pid ?? undefined,
       remoteMachine: core.machine !== undefined,
+      codexChat: facts.data.labels?.[CODEX_CHAT_LABEL],
     };
   }
 
@@ -102,6 +106,7 @@ export class ConversationsChannels {
     const session = createConversationChannelSession({
       transport,
       claudeHome: this.#options.claudeHome ?? join(homedir(), ".claude"),
+      codexReports: this.#options.codexReports,
       resolveTerminal: (reference, signal) => this.#resolveTerminal(reference, signal),
       send: async (reference, text, signal) => {
         const control = this.#options.terminalControl;
