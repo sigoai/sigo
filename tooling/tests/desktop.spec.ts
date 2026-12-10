@@ -101,6 +101,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         "filesChannel",
         "files",
         "getPathForFile",
+        "conversationsChannel",
         "clipboard",
         "account",
         "signIn",
@@ -109,6 +110,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         "signOut",
         "setService",
         "environments",
+        "removeEnvironment",
         // Account credentials for opening other Computers via Relay: only Relay JWT and delegated grant, no Bearer token (SIGO-167).
         "relay",
         "cloud",
@@ -117,6 +119,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         "processLog",
         "loginItem",
         "onLoginItemChange",
+        "updates",
         "livePreview",
         "onAccountChange",
       ].sort(),
