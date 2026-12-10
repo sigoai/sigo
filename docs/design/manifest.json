@@ -1578,13 +1578,42 @@
     },
     {
       "board": "WebPair",
-      "state": {},
+      "state": {
+        "mode": "web",
+        "lastUsed": "none"
+      },
       "platform": "web",
       "target": {
         "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
       },
       "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
       "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "WebPair",
+      "state": {
+        "mode": "web",
+        "lastUsed": "github|google"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
+      },
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "WebPair",
+      "state": {
+        "mode": "desktop|desktopContinue",
+        "lastUsed": "none"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
+      },
+      "status": "not-started",
       "deviations": []
     },
     {
@@ -5260,6 +5289,16 @@
           "ticket": "SIGO-536"
         }
       ]
+    },
+    {
+      "board": "WebDesktopConnected",
+      "state": {
+        "state": "success|webFailed|oauthFailed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
     }
   ]
 }
