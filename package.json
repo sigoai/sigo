@@ -38,6 +38,7 @@
     "test:artifacts": "vitest run --project artifacts",
     "test:tooling": "vitest run --project tooling",
     "test:e2e": "playwright test --config tooling/tests/playwright.config.ts",
+    "e2e:flaky": "node tooling/tests/e2e-flaky.ts",
     "test:desktop:switch": "pnpm test:e2e --project=desktop desktop-tui-continuity.spec.ts terminal-scene-continuity.spec.ts",
     "test:gallery": "playwright test --config tooling/tests/playwright-gallery.config.ts",
     "gallery:linux": "node tooling/tests/gallery-linux.mjs",
