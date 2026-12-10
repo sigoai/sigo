@@ -50,8 +50,10 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     },
   },
   clipboard: {
-    read: (includeFiles?: boolean): Promise<unknown> =>
-      electron.ipcRenderer.invoke("workbench-clipboard-read", includeFiles),
+    read: (mode?: boolean | "upload"): Promise<unknown> =>
+      electron.ipcRenderer.invoke("workbench-clipboard-read", mode),
+    readFile: (selection: string, item: string): Promise<unknown> =>
+      electron.ipcRenderer.invoke("workbench-clipboard-read-file", selection, item),
     readText: (): Promise<unknown> => electron.ipcRenderer.invoke("workbench-clipboard-read-text"),
     writeText: (text: string): Promise<void> =>
       electron.ipcRenderer.invoke("workbench-clipboard-write-text", text),

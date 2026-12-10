@@ -5,6 +5,7 @@ import { useRef, useState, type RefObject } from "react";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { sendTextToTerminalTarget } from "../files/files-send-to-terminal.ts";
 import { formatLocalFileDrop } from "../files/local-file-drop.ts";
+import type { TerminalFilePasteHandler } from "../files/terminal-file-upload.ts";
 import { readTerminalAutoCopy } from "../settings/terminal-keyboard-preferences.ts";
 import { canRunShortcut, consumeNativePaste, isShortcutTarget, useShortcut } from "./shortcuts.ts";
 import type { ViewerConnection } from "./terminal-session-types.ts";
@@ -30,6 +31,7 @@ export function useTerminalClipboard(
     active,
     inputEnabled,
     localFiles = false,
+    onPasteFiles,
     report,
     reportImage,
   }: {
@@ -37,12 +39,15 @@ export function useTerminalClipboard(
     active: boolean;
     inputEnabled: boolean;
     localFiles?: boolean;
+    onPasteFiles?: TerminalFilePasteHandler | undefined;
     report: (message: string) => void;
     reportImage: (message: string) => void;
   },
 ) {
   const desktop = useDesktopBridge();
   const readLocalFiles = !!desktop && localFiles;
+  const readUploadFiles = !!desktop && !localFiles && !!onPasteFiles;
+  const explicitMode = readUploadFiles ? "upload" : readLocalFiles;
   const [hasSelection, setHasSelection] = useState(false);
   const clipboard = userTerminalClipboard(desktop);
   const latestPaste = useRef<AbortController | undefined>(undefined);
@@ -88,7 +93,7 @@ export function useTerminalClipboard(
     const cancel = () => operation.abort();
     viewer.cancelClipboard = cancel;
     const { terminal, localVt: local, visibilityRevision, inputRevision } = viewer;
-    const expectedControl = readLocalFiles ? local?.controlSnapshot() : undefined;
+    const expectedControl = explicitMode ? local?.controlSnapshot() : undefined;
     const originFocus = document.activeElement;
     const originViewport = viewport.current;
     const listen = { signal };
@@ -154,7 +159,21 @@ export function useTerminalClipboard(
         return;
       }
       if (!(content instanceof Blob)) {
-        const paths = readLocalFiles && formatLocalFileDrop(content);
+        if (content.kind === "file-selection") {
+          if (!onPasteFiles || terminal.pasteBlocked || viewer.localVt !== local) return;
+          // The upload binding owns cancellation after the clipboard read completes.
+          release();
+          onPasteFiles(
+            content.items,
+            local && {
+              getControlSnapshot: () => local.controlSnapshot(),
+              bindFileUpload: (expected, signal) => local.bindFileUpload(expected, signal),
+            },
+            expectedControl,
+          );
+          return;
+        }
+        const paths = readLocalFiles && formatLocalFileDrop(content.paths);
         if (!paths || !local || viewer.localVt !== local || !expectedControl) {
           reportImage("Could not insert paths into the terminal.");
           return;
@@ -231,7 +250,7 @@ export function useTerminalClipboard(
         report(clipboardFailure("paste", !!desktop, "unavailable"));
         return;
       }
-      void paste(viewer, () => clipboard.read(readLocalFiles));
+      void paste(viewer, () => clipboard.read(explicitMode));
     },
     {
       registered: active,
@@ -315,14 +334,17 @@ export function useTerminalClipboard(
         const image = clipboardEventImage(event.clipboardData);
         // Desktop native events may only include text; copied file references are read from Electron's system clipboard.
         const readNative =
-          !!desktop && !!clipboard && event.isTrusted && (!image || readLocalFiles);
+          !!desktop && !!clipboard && event.isTrusted && (!image || explicitMode !== false);
         if (!image && !readNative) return;
         event.preventDefault();
         event.stopPropagation();
         if (view.pasteBlocked) return report(pasteReason[view.pasteBlocked]);
         void paste(viewer, async () => {
           if (!readNative) return image ?? text;
-          const content = await clipboard.read(readLocalFiles);
+          const content = await clipboard.read(explicitMode).catch((error: unknown) => {
+            if (readUploadFiles && image) return image;
+            throw error;
+          });
           return typeof content === "string" && image ? image : content;
         });
       },

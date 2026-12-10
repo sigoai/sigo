@@ -462,14 +462,9 @@ const WorkspacePane = memo(function WorkspacePane({
   const baseMeta = metaParts.filter((part): part is string => Boolean(part)).join(" · ");
   const title = node.title || reported?.title || entry?.name || entry?.title || address || "Pane";
   const desktopBridge = useDesktopBridge();
+  const localFilePaths = client.target.via === "local" && !machine && !address.includes("/");
   const getPathForFile =
-    live &&
-    client.target.via === "local" &&
-    !machine &&
-    !address.includes("/") &&
-    chat.view === "terminal"
-      ? desktopBridge?.getPathForFile
-      : undefined;
+    live && localFilePaths && chat.view === "terminal" ? desktopBridge?.getPathForFile : undefined;
   const fileUpload = useTerminalFileUpload();
   const uploadComputer = machine?.name ?? address.split("/").at(0) ?? "Remote machine";
   const computerName =
@@ -879,6 +874,10 @@ const WorkspacePane = memo(function WorkspacePane({
       inboxEntry={reported}
       onConnectionEnd={coreLink.probeEnvironment ?? actions.refreshTerminals}
       frame={frame}
+      localFilePaths={localFilePaths}
+      onPasteFiles={(items, target, expected) =>
+        fileUpload.start(items, target, expected, computerName)
+      }
       cardFocused={focused}
       visible={visible}
       presented={presented}

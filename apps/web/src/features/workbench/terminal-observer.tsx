@@ -50,6 +50,8 @@ export function TerminalObserver({
   viewportKey,
   paneFontSize,
   frame,
+  onPasteFiles,
+  localFilePaths,
   cardFocused,
   exited = false,
   pane,
@@ -114,7 +116,8 @@ export function TerminalObserver({
     target: actionTarget,
     active: activeTerminal,
     inputEnabled: keyboard.enabled,
-    localFiles: client.target.via === "local" && !address.includes("/"),
+    localFiles: localFilePaths,
+    onPasteFiles,
     report: setOperationError,
     reportImage: setImageError,
   });

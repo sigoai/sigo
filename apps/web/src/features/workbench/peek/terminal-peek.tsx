@@ -323,6 +323,12 @@ export function TerminalPeek({
               targetLoss={targetLoss}
               recovered={recoveries > 0}
               reference={reference}
+              localFilePaths={
+                client.target.via === "local" &&
+                !!core &&
+                !core.machine &&
+                !reference.address.includes("/")
+              }
               title={title}
               onConnectionEnd={onConnectionEnd}
               presented={active}

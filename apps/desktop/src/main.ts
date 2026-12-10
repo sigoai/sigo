@@ -37,7 +37,11 @@ import {
   type AgentAccount,
   type AgentLaunch,
 } from "./agent-session.ts";
-import { readTerminalClipboard } from "./clipboard-image.ts";
+import {
+  clipboardFileId,
+  createTerminalClipboard,
+  terminalClipboardMode,
+} from "./clipboard-files.ts";
 import { CompanionClient, findServingCompanion, type OwnerSession } from "./companion-client.ts";
 import { CompanionEnvironment } from "./companion-environment.ts";
 import { CompanionHost } from "./companion-host.ts";
@@ -231,7 +235,12 @@ async function start() {
 
   // Current workbench window; declared early because host state callbacks may fire synchronously before a window opens.
   let window:
-    | { view: BrowserWindow; lifetime: AbortController; companion: OwnerSession }
+    | {
+        view: BrowserWindow;
+        lifetime: AbortController;
+        companion: OwnerSession;
+        terminalClipboard: ReturnType<typeof createTerminalClipboard>;
+      }
     | undefined;
   // Tray is created once Account is ready; earlier state changes are picked up by its initial refresh.
   let tray: SigoTray | undefined;
@@ -455,20 +464,30 @@ async function start() {
     )
       throw new Error("Invalid local workbench sender.");
   }
-  ipcMain.handle("workbench-clipboard-read", (event, includeFiles: unknown) => {
+  function focusedWorkbench(event: IpcMainInvokeEvent) {
     assertWorkbench(event);
-    if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
-    return readTerminalClipboard(z.boolean().default(false).parse(includeFiles));
-  });
+    const current = window;
+    if (!current?.view.isFocused()) throw new Error("Workbench window is not focused.");
+    return current;
+  }
+  ipcMain.handle("workbench-clipboard-read", (event, mode: unknown) =>
+    focusedWorkbench(event).terminalClipboard.read(terminalClipboardMode.parse(mode)),
+  );
+  ipcMain.handle("workbench-clipboard-read-file", (event, selection: unknown, item: unknown) =>
+    focusedWorkbench(event).terminalClipboard.readFile(
+      clipboardFileId.parse(selection),
+      clipboardFileId.parse(item),
+    ),
+  );
   ipcMain.handle("workbench-clipboard-read-text", (event) => {
-    assertWorkbench(event);
-    if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
+    focusedWorkbench(event);
     return clipboard.readText();
   });
   ipcMain.handle("workbench-clipboard-write-text", (event, value: unknown) => {
-    assertWorkbench(event);
-    if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
-    return clipboard.writeText(z.string().parse(value));
+    const current = focusedWorkbench(event);
+    const text = z.string().parse(value);
+    current.terminalClipboard.invalidate();
+    return clipboard.writeText(text);
   });
   ipcMain.handle("workbench-stage-screenshot", (event, target: unknown, path: unknown) => {
     assertWorkbench(event);
@@ -846,7 +865,14 @@ async function start() {
     quitGuard.watch(view);
     const lifetime = new AbortController();
     // One Local owner session per window: independent takeover scope; its observation streams close with `lifetime` on window close.
-    window = { view, lifetime, companion: companionClient.session() };
+    const terminalClipboard = createTerminalClipboard();
+    window = { view, lifetime, companion: companionClient.session(), terminalClipboard };
+    view.on("blur", terminalClipboard.invalidate);
+    view.webContents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) terminalClipboard.invalidate();
+    });
+    view.webContents.on("render-process-gone", terminalClipboard.invalidate);
+    view.once("closed", terminalClipboard.invalidate);
     // Never open new windows; web and mailto links clicked in a Terminal are handed to the system browser.
     view.webContents.setWindowOpenHandler(({ url }) => {
       const target = externalLinkTarget(url);

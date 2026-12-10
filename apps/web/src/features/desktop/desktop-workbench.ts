@@ -60,7 +60,8 @@ export interface DesktopWorkbench {
     onCommand(listener: (command: unknown) => void): () => void;
   };
   clipboard: {
-    read(includeFiles?: boolean): Promise<unknown>;
+    read(mode?: boolean | "upload"): Promise<unknown>;
+    readFile(selection: string, item: string): Promise<unknown>;
     readText(): Promise<unknown>;
     writeText(text: string): Promise<void>;
   };

@@ -1,9 +1,22 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { z } from "zod";
 
+import { samplePng } from "./clipboard-image-fixture.ts";
 import {
   holdCorePut,
   machineProbeName,
@@ -11,6 +24,7 @@ import {
 } from "./clipboard-machine-fixture.ts";
 import { cleanUp, evidenceDir, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
+import { nativeKey } from "./desktop-keyboard.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
@@ -151,6 +165,78 @@ test("rejects unsupported items and inserts the landed paths together in drop or
         .toMatchObject({ keys: before.keys + pastedPaths(...paths) });
       expect(readdirSync(targetFiles).toSorted()).toEqual(["first.log", "second.log"]);
       await page.screenshot({ path: join(evidenceDir("SIGO-602"), "batch.dark.png") });
+    } finally {
+      await local.dispose();
+    }
+  });
+});
+
+test("pastes ordered Finder files into a Remote machine and reports rejected items", async ({
+  page,
+}) => {
+  test.skip(!hc, "Requires two isolated real cores and PTY probes");
+  await withClipboardMachine(hc!, async ({ root, source, destination, targetFiles, hostFiles }) => {
+    await seedSinglePaneSpace(destination.socketPath);
+    const local = await startLocalEnvironment({ root, coreSocket: source.socketPath });
+    try {
+      await page.addInitScript(() => {
+        const selectionId = crypto.randomUUID();
+        const first = crypto.randomUUID();
+        const last = crypto.randomUUID();
+        Reflect.set(window, "desktopWorkbench", {
+          service: null,
+          titleBar: "native",
+          shortcuts: { sync: async () => {}, onCommand: () => () => {} },
+          account: async () => ({ kind: "signed_out" }),
+          environments: async () => undefined,
+          onCompanionChange: () => () => {},
+          onAccountChange: () => () => {},
+          clipboard: {
+            read: async (mode: unknown) =>
+              mode === "upload"
+                ? {
+                    kind: "file-selection",
+                    selectionId,
+                    items: [
+                      { kind: "file", id: first, name: "second.log", size: 5 },
+                      { kind: "folder", name: "logs" },
+                      { kind: "too-large", name: "large.log" },
+                      { kind: "file", id: last, name: "first.log", size: 4 },
+                    ],
+                  }
+                : { kind: "text", text: "not file paths" },
+            readFile: async (selection: string, item: string) => {
+              if (selection !== selectionId || (item !== first && item !== last))
+                throw new Error("Wrong clipboard selection.");
+              return {
+                kind: "bytes",
+                bytes: new TextEncoder().encode(item === first ? "alpha" : "beta"),
+              };
+            },
+          },
+        });
+      });
+      await local.signIn(page);
+      await page.goto(local.href);
+      await openTerminal(page);
+      const before = await destination.probe();
+      const host = await source.probe();
+      await page
+        .getByRole("textbox", { name: "Terminal input" })
+        .press(process.platform === "darwin" ? "Meta+v" : "Control+Shift+v");
+      await expect(uploadStrip(page)).toContainText("2 paths inserted");
+      await expect(uploadStrip(page)).toContainText(
+        "Folders can only be inserted into terminals on this computer",
+      );
+      await expect(uploadStrip(page)).toContainText("large.log exceeds the 8 MiB limit.");
+      const paths = [join(targetFiles, "second.log"), join(targetFiles, "first.log")];
+      expect(readFileSync(paths[0]!, "utf8")).toBe("alpha");
+      expect(readFileSync(paths[1]!, "utf8")).toBe("beta");
+      await expect
+        .poll(destination.probe)
+        .toMatchObject({ keys: before.keys + pastedPaths(...paths) });
+      expect(await source.probe()).toMatchObject({ keys: host.keys });
+      expect(existsSync(hostFiles) ? readdirSync(hostFiles) : []).toEqual([]);
     } finally {
       await local.dispose();
     }
@@ -343,6 +429,154 @@ test("uploads a Desktop drop to a Remote machine and inserts a POSIX path @deskt
       writeFileSync(
         join(evidenceDir("SIGO-602"), "desktop-file-upload.json"),
         JSON.stringify({ before, after: await destination.probe(), path }, null, 2),
+      );
+    } finally {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+      await expect.poll(() => app.windows().length).toBe(0);
+      await app.close();
+    }
+  });
+});
+
+test("Desktop pastes Finder files into a Remote machine through the clipboard IPC @desktop", async () => {
+  test.skip(
+    !hc || process.env.SIGO_TEST_DESKTOP !== "1" || process.platform !== "darwin",
+    "Requires macOS Electron and two isolated real cores",
+  );
+  test.setTimeout(75_000);
+  await withClipboardMachine(hc!, async ({ root, source, destination, targetFiles, hostFiles }) => {
+    await seedSinglePaneSpace(destination.socketPath);
+    const file = join(root, "report.log");
+    const image = join(root, "copy.png");
+    const folder = join(root, "logs");
+    const large = join(root, "large.log");
+    const fifo = join(root, "selection.pipe");
+    writeFileSync(file, "native Finder data");
+    writeFileSync(image, samplePng);
+    mkdirSync(folder);
+    writeFileSync(large, "");
+    truncateSync(large, 8 * 1024 * 1024 + 1);
+    execFileSync("mkfifo", [fifo]);
+    const app = await launchDesktop(root, undefined, { env: { HC_SOCKET: source.socketPath } });
+    try {
+      await app.evaluate(
+        ({ clipboard, ClipboardItem }, paths) => {
+          // Stub the native boundary with Finder's file URL items and fallback text; keep the system clipboard untouched.
+          Object.defineProperty(clipboard, "read", {
+            configurable: true,
+            value: async () =>
+              paths.map(
+                (path) =>
+                  new ClipboardItem({
+                    "text/uri-list": new Blob([path + "\r\n"], { type: "text/uri-list" }),
+                    "text/plain": path,
+                  }),
+              ),
+          });
+        },
+        [file, folder, large, fifo, image].map((path) => pathToFileURL(path).href),
+      );
+      const page = await app.firstWindow();
+      await openTerminal(page);
+      await expect
+        .poll(() =>
+          app.evaluate(({ app: electron, BrowserWindow }) => {
+            const view = BrowserWindow.getAllWindows()[0];
+            if (!view) return false;
+            if (!view.isFocused()) {
+              electron.focus({ steal: true });
+              view.focus();
+              view.webContents.focus();
+            }
+            return view.isFocused();
+          }),
+        )
+        .toBe(true);
+      const bridgeAttempt = await page.evaluate(async (rawPath) => {
+        const host: unknown = Reflect.get(window, "desktopWorkbench");
+        if (!host || typeof host !== "object" || !("clipboard" in host)) return;
+        const bridge = host.clipboard;
+        if (
+          !bridge ||
+          typeof bridge !== "object" ||
+          !("read" in bridge) ||
+          typeof bridge.read !== "function" ||
+          !("readFile" in bridge) ||
+          typeof bridge.readFile !== "function"
+        )
+          return;
+
+        const selected: unknown = await bridge.read("upload");
+        if (
+          !selected ||
+          typeof selected !== "object" ||
+          !("selectionId" in selected) ||
+          !("items" in selected) ||
+          !Array.isArray(selected.items)
+        )
+          return;
+        const item: unknown = selected.items[0];
+        if (!item || typeof item !== "object" || !("id" in item)) return;
+        let rawPathRejected = false;
+        try {
+          await bridge.readFile(selected.selectionId, rawPath);
+        } catch {
+          rawPathRejected = true;
+        }
+        await bridge.read("upload");
+        const oldItem: unknown = await bridge.readFile(selected.selectionId, item.id);
+        return { selected, oldItem, rawPathRejected };
+      }, file);
+      const result = z
+        .object({
+          selected: z.object({
+            kind: z.literal("file-selection"),
+            selectionId: z.uuid(),
+            items: z.array(z.looseObject({ kind: z.string(), name: z.string() })),
+          }),
+          oldItem: z.object({ kind: z.literal("unavailable") }),
+          rawPathRejected: z.literal(true),
+        })
+        .parse(bridgeAttempt);
+      expect(result.selected.items).toEqual([
+        { kind: "file", id: expect.any(String), name: "report.log", size: 18 },
+        { kind: "folder", name: "logs" },
+        { kind: "too-large", name: "large.log" },
+        { kind: "unavailable", name: "selection.pipe" },
+        { kind: "file", id: expect.any(String), name: "copy.png", size: samplePng.length },
+      ]);
+      const before = await destination.probe();
+      const host = await source.probe();
+      await nativeKey(app, "V", ["meta"]);
+      await expect(uploadStrip(page)).toContainText("2 paths inserted");
+      await expect(uploadStrip(page)).toContainText("large.log exceeds the 8 MiB limit.");
+      await expect(uploadStrip(page)).toContainText("selection.pipe could not be read.");
+      const paths = [join(targetFiles, "report.log"), join(targetFiles, "copy.png")];
+      expect(readFileSync(paths[0]!, "utf8")).toBe("native Finder data");
+      expect(readFileSync(paths[1]!)).toEqual(samplePng);
+      await expect
+        .poll(destination.probe)
+        .toMatchObject({ keys: before.keys + pastedPaths(...paths) });
+      expect(await source.probe()).toMatchObject({ keys: host.keys });
+      expect(existsSync(hostFiles) ? readdirSync(hostFiles) : []).toEqual([]);
+      const finderPaste = await destination.probe();
+      await app.evaluate(({ clipboard }) => {
+        Object.defineProperty(clipboard, "read", { value: async () => [] });
+        Object.defineProperty(clipboard, "readText", { value: () => "plain text" });
+      });
+      await nativeKey(app, "V", ["control"]);
+      const rawPasteKeys = finderPaste.keys + "16";
+      await expect.poll(destination.probe).toMatchObject({ keys: rawPasteKeys });
+      await nativeKey(app, "V", ["meta"]);
+      const text = Buffer.from("\x1b[200~plain text\x1b[201~").toString("hex");
+      await expect.poll(destination.probe).toMatchObject({ keys: rawPasteKeys + text });
+      writeFileSync(
+        join(evidenceDir("SIGO-599"), "desktop-finder-file-upload.json"),
+        JSON.stringify(
+          { before, finderPaste, after: await destination.probe(), paths, host },
+          null,
+          2,
+        ),
       );
     } finally {
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());

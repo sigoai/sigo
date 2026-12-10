@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { TerminalPaneTargetHandle } from "../workbench/terminal-pane-targets.ts";
 import type { TerminalControlSnapshot } from "../workbench/terminal-session-types.ts";
 import {
   fileUploadFailure,
   uploadControlFailure,
   uploadFilesIntoTerminal,
+  type TerminalFileUploadTarget,
   type TerminalUploadItem,
   type TerminalUploadState,
 } from "./terminal-file-upload.ts";
@@ -26,10 +26,10 @@ export function useTerminalFileUpload() {
 
   function start(
     items: readonly TerminalUploadItem[],
-    target: TerminalPaneTargetHandle | undefined,
+    target: TerminalFileUploadTarget | undefined,
     expected: TerminalControlSnapshot | undefined,
     computer: string,
-    focus: () => void,
+    focus?: () => void,
   ) {
     current.current?.controller.abort();
     const controller = new AbortController();
@@ -44,7 +44,7 @@ export function useTerminalFileUpload() {
       );
       return;
     }
-    focus();
+    focus?.();
     void uploadFilesIntoTerminal(items, computer, binding, (next) => {
       if (current.current !== operation) return;
       operation.cancelable = next.kind === "uploading";

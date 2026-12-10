@@ -1,5 +1,6 @@
 import { MAX_TERMINAL_IMAGE_BYTES, terminalUploadNameSchema } from "@sigo/terminals/contract";
 
+import type { TerminalPaneTargetHandle } from "../workbench/terminal-pane-targets.ts";
 import type {
   TerminalControlSnapshot,
   TerminalFileUploadBinding,
@@ -7,10 +8,28 @@ import type {
 import { holderDisplayName } from "./files-send-to-terminal.ts";
 import { formatLocalFileDrop } from "./local-file-drop.ts";
 
+type ClipboardUploadFile = {
+  kind: "clipboard-file";
+  name: string;
+  size: number;
+  read(): Promise<{ kind: "file"; file: File } | { kind: "too-large" | "unavailable" }>;
+};
+
 export type TerminalUploadItem =
   | { kind: "file"; file: File }
-  | { kind: "folder"; name: string }
-  | { kind: "unavailable"; name: string };
+  | ClipboardUploadFile
+  | { kind: "folder" | "too-large" | "unavailable"; name: string };
+
+export type TerminalFileUploadTarget = Pick<
+  TerminalPaneTargetHandle,
+  "getControlSnapshot" | "bindFileUpload"
+>;
+
+export type TerminalFilePasteHandler = (
+  items: readonly TerminalUploadItem[],
+  target: TerminalFileUploadTarget | undefined,
+  expected: TerminalControlSnapshot | undefined,
+) => void;
 
 export type TerminalUploadState =
   | {
@@ -50,21 +69,26 @@ export function uploadControlFailure(
 
 function prepareUpload(items: readonly TerminalUploadItem[]) {
   const failures: string[] = [];
-  const files: File[] = [];
+  const files: (File | ClipboardUploadFile)[] = [];
   for (const item of items) {
-    if (item.kind === "folder") {
+    if (item.kind === "file" || item.kind === "clipboard-file") {
+      const file = item.kind === "file" ? item.file : item;
+      if (file.size > MAX_TERMINAL_IMAGE_BYTES)
+        failures.push(fileReadFailure(file.name, "too-large"));
+      else if (!terminalUploadNameSchema.safeParse(file.name).success)
+        failures.push(`${file.name} has an unsupported filename.`);
+      else files.push(file);
+    } else if (item.kind === "folder") {
       failures.push(`${item.name}: Folders can only be inserted into terminals on this computer`);
-    } else if (item.kind === "unavailable") {
-      failures.push(`${item.name} could not be read.`);
-    } else if (item.file.size > MAX_TERMINAL_IMAGE_BYTES) {
-      failures.push(`${item.file.name} exceeds the 8 MiB limit.`);
-    } else if (!terminalUploadNameSchema.safeParse(item.file.name).success) {
-      failures.push(`${item.file.name} has an unsupported filename.`);
     } else {
-      files.push(item.file);
+      failures.push(fileReadFailure(item.name, item.kind));
     }
   }
   return { files, failures };
+}
+
+function fileReadFailure(name: string, reason: "too-large" | "unavailable") {
+  return reason === "too-large" ? `${name} exceeds the 8 MiB limit.` : `${name} could not be read.`;
 }
 
 export async function uploadFilesIntoTerminal(
@@ -79,7 +103,11 @@ export async function uploadFilesIntoTerminal(
   const uploads = files.length === 1 ? files[0]?.name : `${files.length} files`;
   const paths: string[] = [];
   let received = 0;
-  for (const file of files) {
+  const stopped = () =>
+    uploadControlFailure(binding.getControlSnapshot()) ??
+    fileUploadFailure("Upload stopped. No paths were inserted.");
+  for (const item of files) {
+    if (binding.signal.aborted) return update(stopped());
     let fileReceived = 0;
     const progress = (chunkReceived = 0) => {
       fileReceived = chunkReceived;
@@ -93,13 +121,20 @@ export async function uploadFilesIntoTerminal(
       });
     };
     progress();
-    const landing = await binding.upload(file, progress);
-    if (binding.signal.aborted || landing.result === "rejected") {
-      return update(
-        uploadControlFailure(binding.getControlSnapshot()) ??
-          fileUploadFailure("Upload stopped. No paths were inserted."),
-      );
+    let file: File;
+    if (item instanceof File) file = item;
+    else {
+      const loaded = await item.read().catch(() => ({ kind: "unavailable" }) as const);
+      if (binding.signal.aborted) return update(stopped());
+      if (loaded.kind !== "file") {
+        failures.push(fileReadFailure(item.name, loaded.kind));
+        total -= item.size;
+        continue;
+      }
+      file = loaded.file;
     }
+    const landing = await binding.upload(file, progress);
+    if (binding.signal.aborted || landing.result === "rejected") return update(stopped());
     if (landing.result === "unsupported") {
       return update(fileUploadFailure(`Update Sigo on ${computer} to upload files.`));
     }

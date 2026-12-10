@@ -1,5 +1,3 @@
-// Shared types and pure calculations for terminal observation Panes: connection status, Pane connection object, takeover checks, and grid sizing.
-// Lifecycle lives in terminal-session.ts; data channel, input, and Take control live in local-vt/local-vt-link.ts (ADR-0028).
 import type { TerminalView } from "@sigo/terminal-view";
 import type {
   ControlHolder,
@@ -11,6 +9,9 @@ import type {
 import type { ReactNode, RefObject } from "react";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
+// Shared types and pure calculations for terminal observation Panes: connection status, Pane connection object, takeover checks, and grid sizing.
+// Lifecycle lives in terminal-session.ts; data channel, input, and Take control live in local-vt/local-vt-link.ts (ADR-0028).
+import type { TerminalFilePasteHandler } from "../files/terminal-file-upload.ts";
 import type { terminalLook } from "../settings/terminal-appearance.ts";
 import type { TargetLoss } from "./machine-target-status.ts";
 import type { PaneConnection } from "./pane-chrome.tsx";
@@ -160,6 +161,9 @@ export interface TerminalObserverProps {
   paneFontSize?: number | undefined;
   /** Layout Panes place size and control hints in their own header bar; Terminal Peek owns its own header. */
   frame?: (chrome: TerminalChrome, view: ReactNode) => ReactNode;
+  localFilePaths: boolean;
+  onPasteFiles?: TerminalFilePasteHandler;
+
   /**
    * Whether the outer Pane card is focused (decision 0023): terminal background follows card surface so the whole card brightens on focus change.
    * Terminal Peek has no Pane card.
