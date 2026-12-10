@@ -986,6 +986,185 @@ test.describe("Spaces: settings General", () => {
   });
 });
 
+// Space topbar Share popover and `Members can invite` toggle (SIGO-587, board DeskSpaceShare & DeskBoardMembers):
+// topbar avatar stack (up to 4 + +N) and Invite button visibility by role & toggle, collaborator suggestions from
+// another shared Space, pasting multiple emails -> optimistic pending rows + toast + collapse, and Members toggle.
+test.describe("Spaces: topbar Share popover and Members can invite", () => {
+  test.setTimeout(90_000);
+
+  test("topbar Share popover pastes multiple emails, suggests collaborators, and toggles Members can invite", async ({
+    browser,
+    page,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-space-share-");
+    const core = await startCore(join(root, "core"), "space-share");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    let memberContext: import("@playwright/test").BrowserContext | undefined;
+    let guestContext: import("@playwright/test").BrowserContext | undefined;
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({
+        webOrigin: localEnv.origin,
+        email: "recording",
+      });
+      disposeService = () => service.dispose();
+      const d1 = await service.d1();
+
+      const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+      const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+      const ana = await createTestAccount(d1, { name: "Ana", email: "ana@example.com" });
+      const ken = await createTestAccount(d1, { name: "Ken", email: "ken.sato@example.com" });
+      const sam = await createTestAccount(d1, { name: "Sam", email: "sam.rivera@example.com" });
+      const joy = await createTestAccount(d1, { name: "Joy Chen", email: "joy.chen@example.com" });
+
+      // Primary Space with 5 members (Owner + 3 Members + 1 Guest) so avatar stack shows 4 + "+1".
+      const created = await service.fetch("/v1/spaces", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${owner.sessionToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      });
+      expect(created.status).toBe(201);
+      const space = (await created.json()) as { id: string };
+      await addSpaceMember(d1, space.id, mei, { role: "member" });
+      await addSpaceMember(d1, space.id, ana, { role: "member" });
+      await addSpaceMember(d1, space.id, ken, { role: "member" });
+      await addSpaceMember(d1, space.id, sam, { role: "guest" });
+
+      // Secondary Space shared with Joy Chen so Joy appears as a collaborator suggestion in Payments.
+      const otherSpace = await service.fetch("/v1/spaces", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${owner.sessionToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: "Platform", key: "PLT", color: "tile-2" }),
+      });
+      expect(otherSpace.status).toBe(201);
+      const otherSpaceData = (await otherSpace.json()) as { id: string };
+      await addSpaceMember(d1, otherSpaceData.id, joy, { role: "member" });
+
+      // Owner opens Payments and sees avatar stack (+1) and Invite button.
+      await localEnv.signIn(page);
+      await signInAs(page, service, owner.sessionToken);
+      const paymentsUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&spaces=${space.id}`;
+      await page.goto(paymentsUrl, { waitUntil: "domcontentloaded" });
+
+      const topBar = page.locator('[data-slot="space-top-bar"]');
+      const avatarStack = topBar.getByRole("button", { name: "People with access: 5" });
+      await expect(avatarStack).toBeVisible();
+      await expect(avatarStack).toContainText("+1");
+      await expect(topBar.getByRole("button", { name: "Invite", exact: true })).toBeVisible();
+
+      // Clicking the avatar stack opens the Share popover.
+      await avatarStack.click();
+      const shareCard = page.locator('[data-slot="space-share-card"]');
+      await expect(shareCard).toBeVisible();
+      await expect(shareCard.getByRole("heading", { name: "Invite to Payments" })).toBeVisible();
+      await expect(shareCard).toContainText("leen@example.com");
+
+      // Typing suggests collaborator Joy Chen from Platform; picking it creates a chip.
+      const emailInput = shareCard.getByRole("textbox", { name: "Add emails" });
+      await emailInput.fill("jo");
+      const suggestions = shareCard.getByRole("listbox", { name: "Suggestions" });
+      await expect(suggestions).toBeVisible();
+      await suggestions.getByRole("option", { name: /Joy Chen/ }).click();
+      await expect(
+        shareCard.getByRole("button", { name: "Remove joy.chen@example.com" }),
+      ).toBeVisible();
+
+      // Pasting multiple emails (comma, space, newline) splits into chips, flags malformed and already-in-Space.
+      await emailInput.evaluate((input) => {
+        const dt = new DataTransfer();
+        dt.setData(
+          "text/plain",
+          "jonas@example.com, priya@example.com\nnot-an-email ken.sato@example.com",
+        );
+        input.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+        );
+      });
+      await expect(
+        shareCard.getByRole("button", { name: "Remove jonas@example.com" }),
+      ).toBeVisible();
+      await expect(
+        shareCard.getByRole("button", { name: "Remove priya@example.com" }),
+      ).toBeVisible();
+      await expect(shareCard.getByText("Ken · Already in Payments")).toBeVisible();
+
+      // Clicking Invite sends the 3 valid emails and immediately shows pending rows + toast + collapse (>6 rows).
+      await shareCard.getByRole("button", { name: "Invite", exact: true }).click();
+      await expect(page.getByText("Invited 3 people")).toBeVisible();
+      await expect(shareCard).toContainText("joy.chen@example.com");
+      await expect(shareCard).toContainText("jonas@example.com");
+      await expect(shareCard).toContainText("priya@example.com");
+      await expect(shareCard).toContainText(/Invited · expires in [67] days/);
+
+      const showAll = shareCard.getByRole("button", { name: "Show all 8" });
+      await expect(showAll).toBeVisible();
+      await showAll.click();
+      await expect(showAll).toBeHidden();
+      await expect(shareCard).toContainText("Sam");
+
+      // Manage members jumps straight to Space settings > Members.
+      await shareCard.getByRole("button", { name: "Manage members" }).click();
+      const settingsDialog = page.getByRole("dialog", { name: "Space settings: Payments" });
+      await expect(settingsDialog).toBeVisible();
+      const invitationsGroup = settingsDialog.getByRole("region", { name: "Invitations" });
+      const membersCanInviteSwitch = invitationsGroup.getByRole("switch", {
+        name: "Members can invite",
+      });
+      await expect(membersCanInviteSwitch).toHaveAttribute("aria-checked", "true");
+
+      // Member sees Invite button while Members can invite is on; Member view hides emails.
+      memberContext = await browser.newContext();
+      const memberPage = await memberContext.newPage();
+      await localEnv.signIn(memberPage);
+      await signInAs(memberPage, service, mei.sessionToken);
+      await memberPage.goto(paymentsUrl, { waitUntil: "domcontentloaded" });
+      const memberTopBar = memberPage.locator('[data-slot="space-top-bar"]');
+      const memberInviteBtn = memberTopBar.getByRole("button", { name: "Invite", exact: true });
+      await expect(memberInviteBtn).toBeVisible();
+      await memberInviteBtn.click();
+      const memberShareCard = memberPage.locator('[data-slot="space-share-card"]');
+      await expect(memberShareCard).toBeVisible();
+      await expect(memberShareCard).not.toContainText("leen@example.com");
+      await expect(memberShareCard.getByRole("button", { name: "View members" })).toBeVisible();
+      await memberPage.keyboard.press("Escape");
+
+      // Guest never sees Invite button.
+      guestContext = await browser.newContext();
+      const guestPage = await guestContext.newPage();
+      await localEnv.signIn(guestPage);
+      await signInAs(guestPage, service, sam.sessionToken);
+      await guestPage.goto(paymentsUrl, { waitUntil: "domcontentloaded" });
+      const guestTopBar = guestPage.locator('[data-slot="space-top-bar"]');
+      await expect(
+        guestTopBar.getByRole("button", { name: "People with access: 5" }),
+      ).toBeVisible();
+      await expect(guestTopBar.getByRole("button", { name: "Invite", exact: true })).toHaveCount(0);
+
+      // Owner turns off Members can invite -> Member loses Invite button on focus/refresh.
+      await membersCanInviteSwitch.click();
+      await expect(membersCanInviteSwitch).toHaveAttribute("aria-checked", "false");
+
+      await memberPage.bringToFront();
+      await memberPage.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(memberInviteBtn).toHaveCount(0);
+    } finally {
+      await memberContext?.close();
+      await guestContext?.close();
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 // Account-level Space Inbox items and informational notifications (ADR-0052, SIGO-586, board DeskInboxSpaceItems):
 // Invitee sees verified-email invitations in Inbox `Needs you`, clicks Join to enter the Space and appear in Members,
 // inviter sees `<name> joined <Space>` in `Done` (clears on read), removed member sees `You were removed from <Space>`

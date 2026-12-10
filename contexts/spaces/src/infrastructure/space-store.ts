@@ -177,6 +177,9 @@ async function updateSpaceOnce(
       ...(update.name !== undefined && { name: update.name }),
       ...(key !== undefined && { key }),
       ...(update.color !== undefined && { color: update.color }),
+      ...(update.membersCanInvite !== undefined && {
+        membersCanInvite: update.membersCanInvite,
+      }),
       version: sql`${spaces.version} + 1`,
       updatedAt: now,
     })

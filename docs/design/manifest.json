@@ -4264,9 +4264,9 @@
           "ticket": "SIGO-589"
         },
         {
-          "what": "The page omits the Owner's `Invitations` group (Members can invite, Invite link) and `Your Bots on this Space`.",
-          "why": "Members can invite ships in SIGO-587 and the Invite link in SIGO-588; Space Bots have no Cloud model yet.",
-          "ticket": "SIGO-587"
+          "what": "The Owner's `Invitations` group renders `Members can invite` without the `Invite link` row, and the page omits `Your Bots on this Space`.",
+          "why": "Invite link ships in SIGO-588; Space Bots have no Cloud model yet.",
+          "ticket": "SIGO-588"
         },
         {
           "what": "The search is a real text field (192 wide instead of 172 so `Filter by name or email` fits) and a filter with no matches reads `No one matches this filter.`; the filter segments use radio semantics with `<Name>, <count>` labels.",
@@ -4315,9 +4315,9 @@
           "ticket": "SIGO-589"
         },
         {
-          "what": "The page omits the Owner's `Invitations` group (Members can invite, Invite link) and `Your Bots on this Space`.",
-          "why": "Members can invite ships in SIGO-587 and the Invite link in SIGO-588; Space Bots have no Cloud model yet.",
-          "ticket": "SIGO-587"
+          "what": "The Owner's `Invitations` group renders `Members can invite` without the `Invite link` row, and the page omits `Your Bots on this Space`.",
+          "why": "Invite link ships in SIGO-588; Space Bots have no Cloud model yet.",
+          "ticket": "SIGO-588"
         },
         {
           "what": "The search is a real text field (192 wide instead of 172 so `Filter by name or email` fits) and a filter with no matches reads `No one matches this filter.`; the filter segments use radio semantics with `<Name>, <count>` labels.",
@@ -5234,7 +5234,32 @@
       "board": "DeskSpaceShare",
       "state": {
         "platform": "desktop",
-        "state": "owner|typing|chips|requests|linkOn|member|sent"
+        "state": "owner|typing|chips|member|sent"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/spaces/space-share-popover.tsx#SpaceSharePopover"
+      },
+      "fixture": "gallery:space-share",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "The Owner view omits the `Invite link` footer row until Invite links land.",
+          "why": "Invite links ship in SIGO-588; omitting non-functional controls avoids a dead toggle.",
+          "ticket": "SIGO-588"
+        },
+        {
+          "what": "The live popover does not evaluate invitees' join quota while typing yet (the over-quota chip and inline `Invite as Guest instead` note are implemented and rendered in Gallery).",
+          "why": "Per-person join quota enforcement and pre-check ship in SIGO-590.",
+          "ticket": "SIGO-590"
+        }
+      ]
+    },
+    {
+      "board": "DeskSpaceShare",
+      "state": {
+        "platform": "desktop",
+        "state": "requests|linkOn"
       },
       "platform": "desktop",
       "target": {},
@@ -5245,7 +5270,32 @@
       "board": "DeskSpaceShare",
       "state": {
         "platform": "web",
-        "state": "owner|typing|chips|requests|linkOn|member|sent"
+        "state": "owner|typing|chips|member|sent"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/spaces/space-share-popover.tsx#SpaceSharePopover"
+      },
+      "fixture": "e2e:tooling/tests/spaces.spec.ts#topbar Share popover pastes multiple emails, suggests collaborators, and toggles Members can invite",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "The Owner view omits the `Invite link` footer row until Invite links land.",
+          "why": "Invite links ship in SIGO-588; omitting non-functional controls avoids a dead toggle.",
+          "ticket": "SIGO-588"
+        },
+        {
+          "what": "The live popover does not evaluate invitees' join quota while typing yet (the over-quota chip and inline `Invite as Guest instead` note are implemented and rendered in Gallery).",
+          "why": "Per-person join quota enforcement and pre-check ship in SIGO-590.",
+          "ticket": "SIGO-590"
+        }
+      ]
+    },
+    {
+      "board": "DeskSpaceShare",
+      "state": {
+        "platform": "web",
+        "state": "requests|linkOn"
       },
       "platform": "web",
       "target": {},

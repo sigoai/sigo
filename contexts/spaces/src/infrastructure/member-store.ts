@@ -1,14 +1,16 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 
 import type { SpaceMembershipEffects } from "../application/space-membership-effects.ts";
 import {
   FORMER_MEMBER_LABEL,
+  spaceCollaboratorSchema,
   spaceMemberEventKindSchema,
   spaceMemberEventSchema,
   spaceMemberImpactSchema,
   spaceMemberViaSchema,
   spaceRoleSchema,
   type SpaceAuthor,
+  type SpaceCollaborator,
   type SpaceMember,
   type SpaceMemberEvent,
   type SpaceMemberImpact,
@@ -271,4 +273,44 @@ export async function resolveSpaceAuthors(
     );
   }
   return result;
+}
+
+/**
+ * Distinct Accounts sharing at least one live Space with `accountId` (excluding `accountId`), sorted by name then
+ * email. Returns only `{ accountId, name, email }` so no Space names, ids, or roles are disclosed (SIGO-587).
+ */
+export async function listSpaceCollaborators(
+  db: SpacesDatabase,
+  profiles: MemberProfiles,
+  accountId: string,
+): Promise<SpaceCollaborator[]> {
+  const myLiveSpaces = db
+    .select({ spaceId: spaceMemberships.spaceId })
+    .from(spaceMemberships)
+    .innerJoin(spaces, and(eq(spaces.id, spaceMemberships.spaceId), isNull(spaces.deletedAt)))
+    .where(eq(spaceMemberships.accountId, accountId));
+
+  const rows = await db
+    .selectDistinct({ accountId: spaceMemberships.accountId })
+    .from(spaceMemberships)
+    .where(
+      and(
+        inArray(spaceMemberships.spaceId, myLiveSpaces),
+        ne(spaceMemberships.accountId, accountId),
+      ),
+    );
+  if (rows.length === 0) return [];
+
+  const profileRows = await profiles(rows.map((row) => row.accountId));
+  return profileRows
+    .map((profile) =>
+      spaceCollaboratorSchema.parse({
+        accountId: profile.id,
+        name: profile.name,
+        email: profile.email,
+      }),
+    )
+    .toSorted(
+      (left, right) => left.name.localeCompare(right.name) || left.email.localeCompare(right.email),
+    );
 }

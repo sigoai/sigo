@@ -10,6 +10,7 @@ import {
   useSetSpaceMemberRole,
   useSpaceInvitations,
   useSpaceMembers,
+  useUpdateSpace,
   type SpacesApi,
 } from "@sigo/spaces/headless";
 import { useQueryClient } from "@tanstack/react-query";
@@ -27,6 +28,7 @@ import {
   DropdownMenuTrigger,
   SegmentedToggleGroup,
   SegmentedToggleGroupItem,
+  Switch,
 } from "../../ui/index.ts";
 import { spaceFailureMessage } from "./space-copy.ts";
 import { SpaceInviteDialog } from "./space-invite-dialog.tsx";
@@ -44,8 +46,9 @@ import { SpacePendingInvitations } from "./space-pending-invitations.tsx";
 
 // Space settings > Members (board DeskBoardMembers, decision 0105): member list with All / Members / Guests / Pending
 // filter and name/email search, Invite people dialog and Pending invitations management, Owner role changes (with
-// Member -> Guest confirmation), row removal (with Remove confirmation and Task reassignment), and Owner-only
-// Membership history. Transitional: Invitations group (SIGO-587, SIGO-588) and Make Owner… (SIGO-591) arrive later.
+// Member -> Guest confirmation), row removal (with Remove confirmation and Task reassignment), Owner-only Invitations
+// settings (`Members can invite`), and Owner-only Membership history. Transitional: Invite link (SIGO-588) and
+// Make Owner… (SIGO-591) arrive later.
 
 type MembersTab = MemberFilter | "pending";
 
@@ -106,8 +109,48 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
           Loading members…
         </p>
       )}
+      {owner && <InvitationsSettings api={api} space={space} />}
       {owner && <MembershipHistory api={api} spaceId={space.id} />}
     </>
+  );
+}
+
+function InvitationsSettings({ api, space }: { api: SpacesApi; space: Space }) {
+  const update = useUpdateSpace(api);
+  const failure = update.isError ? spaceFailureMessage(update.error, "change") : undefined;
+
+  return (
+    <section aria-label="Invitations" className="flex flex-col gap-1.5">
+      <h2 className="m-0 text-label font-semibold text-fg-subtle">Invitations</h2>
+      <div className="border-t border-line-hair">
+        <div className="flex min-h-14 items-center gap-3">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-body font-medium text-fg">Members can invite</span>
+            <span className="text-label text-fg-subtle">
+              Members can invite people and approve requests
+            </span>
+          </span>
+          <Switch
+            size="md"
+            aria-label="Members can invite"
+            checked={space.membersCanInvite}
+            disabled={update.isPending}
+            onCheckedChange={(checked) => {
+              update.mutate({
+                id: space.id,
+                version: space.version,
+                membersCanInvite: checked,
+              });
+            }}
+          />
+        </div>
+      </div>
+      {failure && (
+        <p role="alert" className="m-0 text-label text-danger">
+          {failure}
+        </p>
+      )}
+    </section>
   );
 }
 

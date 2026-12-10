@@ -419,7 +419,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     />
   ) : null;
   const rightAnchor =
-    sidebar && (!currentBot.page || filesOpen) ? (
+    sidebar && !search.spaces && (!currentBot.page || filesOpen) ? (
       <FilesRailToggleButton open={filesOpen} onToggle={() => setFilesOpen(!filesOpen)} />
     ) : null;
   const filePanePinningEnabled = isFilePanePinningEnabled();

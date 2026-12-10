@@ -8,13 +8,18 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const emailSchema = z.email();
 
-export type EmailChipKind = "valid" | "malformed" | "alreadyMember";
+export type EmailChipKind = "valid" | "malformed" | "quota" | "alreadyMember";
 
 export interface EmailChip {
   readonly raw: string;
   readonly normalized: string;
   readonly kind: EmailChipKind;
   readonly memberName?: string;
+}
+
+/** True when clicking Invite sends an invitation for this chip (over-quota chips still send, decision 0105). */
+export function isSendableEmailChip(chip: EmailChip): boolean {
+  return chip.kind === "valid" || chip.kind === "quota";
 }
 
 /** Splits pasted or typed email input on commas, semicolons, whitespace, and newlines. */
