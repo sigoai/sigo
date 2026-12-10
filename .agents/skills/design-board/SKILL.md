@@ -66,25 +66,27 @@ If maintainers also mirror boards to an external design canvas:
 
 Design work fills context fast. Follow these by default:
 
-- Never call `list_files` on the canvas artifact: it lists about 130 entries, including type assets. Use `canvas-sync.json` and the last publish result instead.
+- Never list the canvas artifact's files: it holds about 130 entries, including type assets. Use `canvas-sync.json` and `pnpm design:publish:prepare` instead.
 - Do not read a whole `.dc.html` or the whole SKILL.md. Use `grep -n` for the line, then `sed -n 'a,bp'` for that range.
 - Read `docs/design/export/<Board>.spec.md` for structure and copy; open `.dc.html` only for the exact values you change.
 - Render one state at a time (`--state axis=value --theme light`). View a PNG only when you need to check visually.
 - For cross-board searches ("which boards use X", "where is token Y"), delegate to an Explore agent and take back only its conclusion.
-- Keep edits small: `edit_version` for one file, the full `publish_files` patch only for a batch.
+- Keep publishes small: publish only the files `design:publish:prepare` staged, never the whole design directory.
 - Split work into separate sessions: board edits, tooling changes, and canvas publish. Compact or start a new session when a phase ends.
 
 ## Publish to the Canvas
 
-The repo is the source of truth; the canvas artifact ("Sigo design boards") is a published copy for sharing. Never edit the canvas first and pull back: change the repo, verify, then publish.
+The repo is the source of truth; the canvas artifact ("Sigo design boards") is a published copy for sharing. Never edit the canvas first and pull back: change the repo, verify, then publish. Publishing needs the Artifact tool with write access to that artifact; CI never publishes. The canvas address is not committed (ADR-0029 keeps private canvas URLs out of the repo): maintainers export `SIGO_DESIGN_CANVAS_URL`. `canvas-sync.json` accepts a `url` field (and `design:sync:record` keeps it) for private forks, but do not commit a claude.ai address there: the repository hygiene test rejects it.
 
-1. Edit `docs/design/*.dc.html` / `canvas.json`, then `pnpm design:generate`, `pnpm design:check`, and `pnpm design:render <Board>` for visual review.
-2. `pnpm design:sync --json` runs `design:check` again and prints only the changed files as JSON (`files` with `as`/`path`, plus `remove`) compared with `docs/design/canvas-sync.json`. Token stylesheets are not included; follow the stylesheet steps below.
-3. Publish with `publish_files` (mode `patch`), passing `files` from the JSON, `remove` if non-empty, `base_version` = the live version from the last publish result, and `shared_live: public` with `artifact_title`. Do not call `list_files` to find the version: the last publish result or `canvas-sync.json`'s `version` is enough. If the publish conflicts, read the live version from the refusal, not from a full listing. For a one-file tweak, use `edit_version` on that `project/<name>` path instead.
-4. Run `pnpm design:sync:record <artifact-version-id>` with the version the publish returned. This records the hashes, so the next `design:sync` shows only new changes.
-5. Token stylesheets: after `pnpm tokens:generate`, re-upload `sigo-desk.css` / `sigo-ios.css` / `sigo-android.css`, replace the `/_blob/` addresses in the boards, and update `docs/design/canvas-stylesheets.json` so `design:check` clears the pending notice.
+1. **Prepare.** After editing boards (`pnpm design:generate`, `pnpm design:check`, `pnpm design:render <Board>`), run `pnpm design:publish:prepare --json`. It runs `design:check` and exits non-zero without staging anything on errors. On success it prints `canvas` (artifact url), `baseVersion`, `stagingDir` (holds `project/<file>`), `files` (published path → staged path, `null` = remove), and `recorded` (published path → hash at the last publish, `null` = never published). Only changed files are staged; a new board also stages `canvas.json`. The default staging dir is `.scratch/canvas-publish` (ignored); `--out` must be outside the repo or under `.scratch/`. Token stylesheets are not included; see step 7.
+2. **Read live.** Call Artifact `action: "read"` with `url` = `canvas` and `paths` = every key of `recorded` whose value is not `null`, and `out_dir` = a fresh directory (for example `.scratch/canvas-live`). Skip this step if every value is `null`.
+3. **Compare.** Run `pnpm design:publish:compare <out_dir> --json`. `status: "match"` means the canvas still holds what was last recorded. `status: "conflict"` (exit 1) lists `conflicts` changed on the canvas since the record: stop, do not publish, and report the files to the user.
+4. **Publish.** Artifacts are public, so confirm the publish with the user first. Call Artifact publish with `url` = `canvas`, `root` = `stagingDir`, and `files` = the `files` map from step 1. Do not pass the whole design directory.
+5. **Refused publish.** If the publish is refused because the live version moved on (for example the Design type itself was updated), repeat steps 2-4 against the version the refusal hands back. Retry at most three times, then stop and report.
+6. **Record.** Run `pnpm design:sync:record <artifact-version-id>` with the version the publish returned, and commit `docs/design/canvas-sync.json`. This keeps `url` and records the hashes, so the next prepare stages only new changes.
+7. **Token stylesheets.** After `pnpm tokens:generate`, re-upload `sigo-desk.css` / `sigo-ios.css` / `sigo-android.css`, replace the `/_blob/` addresses in the boards, and update `docs/design/canvas-stylesheets.json` so `design:check` clears the pending notice.
 
-Do not publish a board that fails `design:check`: `design:sync` stops on errors. Artifacts are public, so confirm the publish with the user first.
+Without the Artifact tool, a canvas address (`canvas: null`), or access to the canvas (external contributors, CI), run step 1 only and mark the publish as **Unverified (no canvas access)** in evidence; every other design check still runs locally. `pnpm design:sync` prints the same change list for a quick look without staging.
 
 ## Wrap-Up
 
