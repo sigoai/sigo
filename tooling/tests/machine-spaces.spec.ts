@@ -119,6 +119,10 @@ test("同一台 hc machine 经多条入口发现只留可用的那条；打开�
   local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
   await local.signIn(page);
   const screen = await captureScreen(page);
+  // Keep this viewer observing so the remote grid follows polling instead of a local control lease.
+  await page.addInitScript(() => {
+    Document.prototype.hasFocus = () => false;
+  });
   await page.goto(local.href);
 
   // Same target appears once: only tx's Space row appears among machine names, and directory lists one machine core.
