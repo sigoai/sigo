@@ -1,6 +1,5 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import { clearServiceAccountQueries } from "@sigo/accounts/headless";
-import { readRelayOrigin } from "@sigo/relay/contract";
 import { SPACE_ERROR_CODES, type SpaceColor } from "@sigo/spaces/contract";
 import {
   createSpacesApi,
@@ -43,6 +42,7 @@ import { leaveApp } from "../account/page-location.ts";
 import { isOfficial, selectedService } from "../account/service-choice.ts";
 import { PROVIDERS } from "../account/sign-in-page.tsx";
 import { desktopProxyFetch } from "../desktop/desktop-proxy-fetch.ts";
+import { readDesktopService } from "../desktop/host-relay-account.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import {
@@ -365,7 +365,7 @@ export function SpaceJoinView({
               <Button
                 type="button"
                 variant="ghost"
-                size="medium"
+                size="regular"
                 disabled={actionPending}
                 className="text-fg-muted"
                 onClick={onDecline}
@@ -390,7 +390,7 @@ export function SpaceJoinView({
               <Button
                 type="button"
                 variant="ghost"
-                size="medium"
+                size="regular"
                 disabled={actionPending}
                 className="text-fg-muted"
                 onClick={onUseAnotherAccount}
@@ -459,7 +459,7 @@ export function SpaceJoinPage() {
   const search = route.useSearch();
   const context = route.useRouteContext();
   const bridge = useDesktopBridge();
-  const service = selectedService(search) ?? readRelayOrigin(bridge?.service ?? undefined);
+  const service = selectedService(search) ?? (bridge ? readDesktopService(bridge) : undefined);
 
   if (!service) return <MissingService />;
   return (
@@ -503,7 +503,7 @@ function SpaceJoinWithService({
 
   const authRevision = isDesktop
     ? desktopAccount.data?.kind === "signed_in"
-      ? desktopAccount.data.email
+      ? desktopAccount.data.account.email
       : "signed-out"
     : (browserSession.data?.user.id ?? "signed-out");
 
