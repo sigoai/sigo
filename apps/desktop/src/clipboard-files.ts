@@ -45,9 +45,13 @@ async function describeFile(
 export function createTerminalClipboard() {
   let revision = 0;
   let selection:
-    | { id: string; paths: readonly string[]; files: Map<string, ClipboardFile> }
+    | {
+        id: string;
+        paths: readonly string[];
+        files: Map<string, ClipboardFile>;
+        readingFile: boolean;
+      }
     | undefined;
-  let readingFile = false;
 
   function invalidate() {
     revision++;
@@ -70,15 +74,15 @@ export function createTerminalClipboard() {
       }
       if (pending !== revision) throw new Error("Clipboard selection changed.");
       const id = randomUUID();
-      selection = { id, paths: content.paths, files };
+      selection = { id, paths: content.paths, files, readingFile: false };
       return { kind: "file-selection", selectionId: id, items } as const;
     },
     async readFile(selectionId: string, itemId: string) {
       const snapshot = selection?.id === selectionId ? selection : undefined;
       const file = snapshot?.files.get(itemId);
-      if (!snapshot || !file || readingFile) return { kind: "unavailable" } as const;
+      if (!snapshot || !file || snapshot.readingFile) return { kind: "unavailable" } as const;
 
-      readingFile = true;
+      snapshot.readingFile = true;
       snapshot.files.delete(itemId);
       try {
         const current = await readClipboardFilePaths(await clipboard.read());
@@ -96,7 +100,7 @@ export function createTerminalClipboard() {
         // File movement, replacement or an OS clipboard rejection only fails the requested item.
         return { kind: "unavailable" } as const;
       } finally {
-        readingFile = false;
+        snapshot.readingFile = false;
       }
     },
   };

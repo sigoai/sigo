@@ -3,7 +3,7 @@ import { ImagePasteFailure, terminalImageNotice } from "@sigo/terminals/client";
 import { useRef, useState, type RefObject } from "react";
 
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { sendTextToTerminalTarget } from "../files/files-send-to-terminal.ts";
+import { holderDisplayName } from "../files/files-send-to-terminal.ts";
 import { formatLocalFileDrop } from "../files/local-file-drop.ts";
 import type { TerminalFilePasteHandler } from "../files/terminal-file-upload.ts";
 import { readTerminalAutoCopy } from "../settings/terminal-keyboard-preferences.ts";
@@ -94,6 +94,7 @@ export function useTerminalClipboard(
     viewer.cancelClipboard = cancel;
     const { terminal, localVt: local, visibilityRevision, inputRevision } = viewer;
     const expectedControl = explicitMode ? local?.controlSnapshot() : undefined;
+    const originMount = explicitMode ? local?.captureMount() : undefined;
     const originFocus = document.activeElement;
     const originViewport = viewport.current;
     const listen = { signal };
@@ -160,7 +161,13 @@ export function useTerminalClipboard(
       }
       if (!(content instanceof Blob)) {
         if (content.kind === "file-selection") {
-          if (!onPasteFiles || terminal.pasteBlocked || viewer.localVt !== local) return;
+          if (
+            !onPasteFiles ||
+            terminal.pasteBlocked ||
+            viewer.localVt !== local ||
+            !originMount?.()
+          )
+            return;
           // The upload binding owns cancellation after the clipboard read completes.
           release();
           onPasteFiles(
@@ -174,29 +181,38 @@ export function useTerminalClipboard(
           return;
         }
         const paths = readLocalFiles && formatLocalFileDrop(content.paths);
-        if (!paths || !local || viewer.localVt !== local || !expectedControl) {
+        if (!paths || !local || viewer.localVt !== local || !expectedControl || !originMount?.()) {
           reportImage("Could not insert paths into the terminal.");
           return;
         }
         if (terminal.pasteBlocked || expectedControl.owner === "other") return;
         release();
-        const result = await sendTextToTerminalTarget(
-          {
-            getControlSnapshot: () => local.controlSnapshot(),
-            guardedPaste: (text, options) => local.guardedPaste(text, options),
-          },
-          paths,
-          { expectedControl, singleRecord: true },
-        );
-        if (!ownsFeedback()) return;
-        if (result.status === "unknown")
-          reportImage("Insert outcome unknown. Check the terminal before retrying.");
-        else if (result.status === "aborted")
+        const binding = local.bindFileUpload(expectedControl, viewer.signal);
+        if (!binding) {
+          const control = local.controlSnapshot();
           reportImage(
-            result.reason === "taken_over"
-              ? `${result.holderName ?? "Another device"} just took control. Nothing was sent.`
+            control.owner === "other"
+              ? `${holderDisplayName(control.holder) ?? "Another device"} just took control. Nothing was sent.`
               : "Could not insert paths into the terminal.",
           );
+          return;
+        }
+        try {
+          const result = await binding.insert(paths);
+          if (!ownsFeedback()) return;
+          if (result.status === "unknown")
+            reportImage("Insert outcome unknown. Check the terminal before retrying.");
+          else if (result.status === "aborted") {
+            const control = binding.getControlSnapshot();
+            reportImage(
+              control.owner === "other"
+                ? `${holderDisplayName(control.holder) ?? "Another device"} just took control. Nothing was sent.`
+                : "Could not insert paths into the terminal.",
+            );
+          }
+        } finally {
+          binding.dispose();
+        }
         return;
       }
       image = true;

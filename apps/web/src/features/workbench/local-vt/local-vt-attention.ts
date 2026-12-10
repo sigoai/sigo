@@ -127,6 +127,26 @@ export class LocalVtAttention {
     signal.addEventListener("abort", () => this.#controlListeners.delete(listener), { once: true });
   }
 
+  /** A takeover can publish owner none before the new lease is granted. */
+  waitForOtherControl(timeoutMs: number): Promise<TerminalControlSnapshot | undefined> {
+    if (this.#owner === "other") return Promise.resolve(this.controlSnapshot());
+    const stop = new AbortController();
+    const signal = AbortSignal.any([
+      this.#ports.signal,
+      stop.signal,
+      AbortSignal.timeout(timeoutMs),
+    ]);
+    if (signal.aborted) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      this.watchControl((event) => {
+        if (event?.owner === "none") return;
+        resolve(event?.owner === "other" ? this.controlSnapshot() : undefined);
+        stop.abort();
+      }, signal);
+      signal.addEventListener("abort", () => resolve(undefined), { once: true });
+    });
+  }
+
   /** This client holds input ownership with no takeover in flight. */
   ownsInput(): boolean {
     return (

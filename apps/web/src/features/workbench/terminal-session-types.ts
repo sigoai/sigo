@@ -39,8 +39,6 @@ export interface GuardedPasteOptions {
   readonly expectedControl?: TerminalControlSnapshot | undefined;
   /** File upload can commit only under the lease captured before any bytes were sent. */
   readonly heldEpoch?: number;
-  /** File paths must be submitted as one indivisible input record. */
-  readonly singleRecord?: boolean;
 }
 
 export type GuardedPasteResult =
@@ -59,6 +57,15 @@ export interface TakeoverNotice {
 }
 
 export type FileLandingResult = Exclude<FileUploadStatus, { result: "progress" }>;
+
+/** Control was lost before submitting a file path. The new holder may arrive in a later record. */
+export class TerminalFileControlChange {
+  readonly control: Promise<TerminalControlSnapshot | undefined>;
+
+  constructor(control: Promise<TerminalControlSnapshot | undefined>) {
+    this.control = control;
+  }
+}
 
 export interface TerminalFileUploadBinding {
   readonly signal: AbortSignal;

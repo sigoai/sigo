@@ -31,7 +31,9 @@ export async function stageScreenshotDrop(
   if ((await realpath(source)) !== source) throw new Error("Invalid screenshot drop.");
 
   // Read the temporary file before making any core calls. Core's terminal file transfer is limited to 8 MiB.
+  signal.throwIfAborted();
   const screenshot = await readBoundedFile(source, constants.O_NOFOLLOW);
+  signal.throwIfAborted();
   if (screenshot.kind !== "bytes") throw new Error("Screenshot exceeds the core file size limit.");
   return environment.stageScreenshot(target, file, screenshot.bytes, signal);
 }

@@ -23,13 +23,14 @@ import {
   encodeGuardedPasteBytes,
   hasControlChangedToOther,
 } from "../../files/files-send-to-terminal.ts";
-import type {
-  FileLandingResult,
-  GuardedPasteOptions,
-  GuardedPasteResult,
-  TerminalControlSnapshot,
-  TerminalFileUploadBinding,
-  ViewerConnection,
+import {
+  TerminalFileControlChange,
+  type FileLandingResult,
+  type GuardedPasteOptions,
+  type GuardedPasteResult,
+  type TerminalControlSnapshot,
+  type TerminalFileUploadBinding,
+  type ViewerConnection,
 } from "../terminal-session-types.ts";
 import { TAKE_RECEIPT_TIMEOUT_MS } from "./channel-mount.ts";
 import type { LocalChannel, LocalMount } from "./local-channel.ts";
@@ -272,19 +273,28 @@ export class LocalVtInput {
       epoch !== undefined &&
       attention.ownsInput() &&
       attention.controlSnapshot().epoch === epoch;
+    const cancelForControl = () => {
+      lifetime.abort(
+        new TerminalFileControlChange(attention.waitForOtherControl(TAKE_RECEIPT_TIMEOUT_MS)),
+      );
+    };
     let takeId: number | undefined;
     let settleControl: (() => void) | undefined;
     attention.watchControl((event) => {
+      if (!event || !visible()) {
+        cancel();
+        return;
+      }
       const current = attention.controlSnapshot();
       if (epoch !== undefined) {
-        if (!valid()) cancel();
-      } else if (!event || current.owner === "other" || !visible()) {
-        cancel();
+        if (!valid()) cancelForControl();
+      } else if (current.owner === "other") {
+        cancelForControl();
       } else if (takeId === undefined) {
-        if (current.owner !== initial.owner || current.epoch !== initial.epoch) cancel();
+        if (current.owner !== initial.owner || current.epoch !== initial.epoch) cancelForControl();
       } else if (event.takeId === takeId) {
         if (event.take !== "taken" || !attention.ownsInput()) {
-          cancel();
+          cancelForControl();
           return;
         }
         epoch = current.epoch;
@@ -391,10 +401,7 @@ export class LocalVtInput {
     }
     const bytes = encodeGuardedPasteBytes(text, model.getMode(2004));
     if (bytes.byteLength === 0) return { status: "aborted", reason: "unavailable" };
-    if (
-      (heldEpoch !== undefined || options?.singleRecord) &&
-      bytes.byteLength > MAX_TERMINAL_INPUT_CHUNK_BYTES
-    ) {
+    if (heldEpoch !== undefined && bytes.byteLength > MAX_TERMINAL_INPUT_CHUNK_BYTES) {
       return { status: "aborted", reason: "too_large" };
     }
     this.#ports.viewer.cancelClipboard?.();
@@ -403,7 +410,7 @@ export class LocalVtInput {
     const outcome = await new Promise<"accepted" | "aborted" | "unknown">((resolve) => {
       this.#guarded.set(guardedId, {
         resolve,
-        unknownIfDisconnected: heldEpoch !== undefined || options?.singleRecord === true,
+        unknownIfDisconnected: heldEpoch !== undefined,
       });
     });
     if (outcome === "accepted") return { status: "sent" };

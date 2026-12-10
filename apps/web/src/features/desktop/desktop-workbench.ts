@@ -49,7 +49,12 @@ export interface DesktopWorkbench {
   /** Local-only OS file actions for this computer (ADR-0038, Decision 0081, SIGO-431). */
   files?: {
     /** Stage a native macOS screenshot thumbnail, or return undefined for other dropped files. */
-    stageScreenshot?(file: File, target: TerminalReference): Promise<unknown> | undefined;
+    stageScreenshot?(
+      file: File,
+      target: TerminalReference,
+      request: string,
+    ): Promise<unknown> | undefined;
+    cancelScreenshot?(request: string): void;
     openPath(path: string): Promise<unknown>;
     revealInFolder(path: string): Promise<unknown>;
   };

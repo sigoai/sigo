@@ -1,7 +1,7 @@
 import type { TerminalView, TerminalViewEvents } from "@sigo/terminal-view";
 import {
   createMemoryHistory,
-  createRootRoute,
+  createRootRouteWithContext,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -9,10 +9,11 @@ import { act, render, waitFor } from "@testing-library/react";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { saveTerminalAutoCopy } from "../settings/terminal-keyboard-preferences.ts";
 import { runShortcut, startShortcuts } from "./shortcuts.ts";
-import type { ViewerConnection } from "./terminal-session-types.ts";
+import type { TerminalControlSnapshot, ViewerConnection } from "./terminal-session-types.ts";
 import { useTerminalClipboard } from "./use-terminal-clipboard.ts";
 
 function createSelectionView() {
@@ -46,7 +47,13 @@ function createSelectionView() {
   };
 }
 
-async function mountClipboardHarness() {
+async function mountClipboardHarness({
+  host,
+  localVt,
+}: {
+  host?: Pick<DesktopWorkbench, "clipboard">;
+  localVt?: ViewerConnection["localVt"];
+} = {}) {
   const selectionView = createSelectionView();
   const report = vi.fn();
   const controller = new AbortController();
@@ -57,6 +64,7 @@ async function mountClipboardHarness() {
     visibilityRevision: 1,
     disconnect: () => {},
     terminal: selectionView.view,
+    ...(localVt && { localVt }),
   };
 
   function Harness() {
@@ -66,6 +74,7 @@ async function mountClipboardHarness() {
       target: "terminal-1",
       active: true,
       inputEnabled: true,
+      localFiles: !!host,
       report,
       reportImage: () => {},
     });
@@ -76,9 +85,12 @@ async function mountClipboardHarness() {
     return <div ref={viewport} data-testid="terminal-viewport" />;
   }
 
-  const root = createRootRoute({ component: Harness });
+  const root = createRootRouteWithContext<{ host?: Pick<DesktopWorkbench, "clipboard"> }>()({
+    component: Harness,
+  });
   const router = createRouter({
     routeTree: root,
+    context: host ? { host } : {},
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const rendered = render(<RouterProvider router={router} />);
@@ -195,3 +207,59 @@ test("leaves clipboard untouched when copy-on-select is off by default and write
   expect(writeText).toHaveBeenCalledWith("copied while on");
   expect(harness.report).not.toHaveBeenCalled();
 });
+
+for (const change of ["mount", "control epoch"] as const) {
+  test(`does not paste Finder files after the terminal's ${change} changes while reading`, async ({
+    onTestFinished,
+  }) => {
+    let mount = 1;
+    let epoch = 42;
+    const guardedPaste = vi.fn();
+    const insert = vi.fn();
+    const getControlSnapshot = () => ({ owner: "self", epoch }) as const;
+    const bindFileUpload = vi.fn((expected: TerminalControlSnapshot, signal: AbortSignal) =>
+      expected.epoch === epoch
+        ? { signal, getControlSnapshot, insert, upload: vi.fn(), dispose: vi.fn() }
+        : undefined,
+    );
+    let finish: (() => void) | undefined;
+    const read = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ kind: "files", paths: ["/work/report.log"] });
+        }),
+    );
+    const harness = await mountClipboardHarness({
+      host: { clipboard: { read, readText: vi.fn(), readFile: vi.fn(), writeText: vi.fn() } },
+      localVt: {
+        controlSnapshot: getControlSnapshot,
+        captureMount: () => {
+          const original = mount;
+          return () => mount === original;
+        },
+        guardedPaste,
+        bindFileUpload,
+        pasteImage: vi.fn(),
+        visibilityChanged: vi.fn(),
+        viewportChanged: vi.fn(),
+        cellChanged: vi.fn(),
+        redraw: vi.fn(),
+        canRedraw: vi.fn(),
+      },
+    });
+    onTestFinished(harness.cleanup);
+    await act(async () => {
+      runShortcut("paste");
+    });
+    expect(read).toHaveBeenCalledWith(true);
+    // The same client can be the current owner again under a different control generation.
+    if (change === "mount") mount++;
+    else epoch++;
+    await act(async () => finish?.());
+    expect(guardedPaste).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+    expect(bindFileUpload.mock.calls.map(([expected]) => expected)).toEqual(
+      change === "mount" ? [] : [{ owner: "self", epoch: 42 }],
+    );
+  });
+}

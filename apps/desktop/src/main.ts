@@ -240,6 +240,7 @@ async function start() {
         lifetime: AbortController;
         companion: OwnerSession;
         terminalClipboard: ReturnType<typeof createTerminalClipboard>;
+        screenshotRequests: Map<string, AbortController>;
       }
     | undefined;
   // Tray is created once Account is ready; earlier state changes are picked up by its initial refresh.
@@ -489,15 +490,39 @@ async function start() {
     current.terminalClipboard.invalidate();
     return clipboard.writeText(text);
   });
-  ipcMain.handle("workbench-stage-screenshot", (event, target: unknown, path: unknown) => {
-    assertWorkbench(event);
-    if (!window || window.lifetime.signal.aborted) throw new Error("Workbench window is closed.");
-    return stageScreenshotDrop(
-      environment,
-      terminalReferenceSchema.parse(target),
-      z.string().min(1).max(4096).parse(path),
-      AbortSignal.any([window.lifetime.signal, AbortSignal.timeout(15000)]),
-    );
+  const screenshotRequestId = z.uuid();
+  ipcMain.handle(
+    "workbench-stage-screenshot",
+    async (event, target: unknown, path: unknown, request: unknown) => {
+      assertWorkbench(event);
+      const current = window;
+      if (!current || current.lifetime.signal.aborted)
+        throw new Error("Workbench window is closed.");
+      const id = screenshotRequestId.parse(request);
+      if (current.screenshotRequests.has(id)) throw new Error("Screenshot request already exists.");
+      const controller = new AbortController();
+      current.screenshotRequests.set(id, controller);
+      try {
+        return await stageScreenshotDrop(
+          environment,
+          terminalReferenceSchema.parse(target),
+          z.string().min(1).max(4096).parse(path),
+          AbortSignal.any([current.lifetime.signal, controller.signal, AbortSignal.timeout(15000)]),
+        );
+      } finally {
+        current.screenshotRequests.delete(id);
+      }
+    },
+  );
+  ipcMain.on("workbench-cancel-screenshot", (event, request: unknown) => {
+    try {
+      assertWorkbench(event);
+    } catch {
+      // Renderer cancellation may arrive after the Workbench has navigated or closed.
+      return;
+    }
+    const id = screenshotRequestId.safeParse(request);
+    if (id.success) window?.screenshotRequests.get(id.data)?.abort();
   });
   ipcMain.on(terminalRecordsChannels.connect, (event) => {
     try {
@@ -866,7 +891,13 @@ async function start() {
     const lifetime = new AbortController();
     // One Local owner session per window: independent takeover scope; its observation streams close with `lifetime` on window close.
     const terminalClipboard = createTerminalClipboard();
-    window = { view, lifetime, companion: companionClient.session(), terminalClipboard };
+    window = {
+      view,
+      lifetime,
+      companion: companionClient.session(),
+      terminalClipboard,
+      screenshotRequests: new Map(),
+    };
     view.on("blur", terminalClipboard.invalidate);
     view.webContents.on("did-start-navigation", (details) => {
       if (details.isMainFrame && !details.isSameDocument) terminalClipboard.invalidate();

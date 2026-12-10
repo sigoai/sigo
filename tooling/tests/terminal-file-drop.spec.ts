@@ -7,6 +7,7 @@ import { samplePng } from "./clipboard-image-fixture.ts";
 import { cleanUp, evidenceDir, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { openRecordsChannel, referenceFor } from "./records-channel.ts";
 
 const terminalScreen = (pane: Locator) => pane.getByRole("region", { name: "Terminal screen" });
 const dropOverlay = (pane: Locator) => pane.getByRole("region", { name: "Release to send file" });
@@ -41,11 +42,15 @@ async function withDropProbe(
         onAccountChange: () => () => {},
         getPathForFile: (file: File) => (file.name === "synthetic.log" ? "" : file.name),
         files: {
-          stageScreenshot(file: File) {
+          stageScreenshot(file: File, _target: unknown, request: string) {
             if (file.name !== "/temporary/held-screenshot.png") return undefined;
             return new Promise<string>((resolve) => {
               Reflect.set(window, "releaseScreenshotDrop", () => resolve("/landed/Screenshot.png"));
+              Reflect.set(window, "pendingScreenshotDrop", request);
             });
+          },
+          cancelScreenshot(request: string) {
+            Reflect.set(window, "canceledScreenshotDrop", request);
           },
         },
         ...(paths && { clipboard: { read: async () => ({ kind: "files", paths }) } }),
@@ -227,6 +232,58 @@ test("does not insert a staged Desktop screenshot after focus leaves the drop pa
     });
     await input.press("x");
     await expect.poll(probe).toMatchObject({ keys: "78" });
+  });
+});
+
+test("cancels a staged Desktop screenshot and names the device that took control", async ({
+  page,
+}) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core and PTY probe");
+  await withDropProbe(page, async (pane, probe, local) => {
+    await dispatchDrop(terminalScreen(pane), "drop", ["/temporary/held-screenshot.png"]);
+    await expect
+      .poll(() => page.evaluate(() => typeof Reflect.get(window, "releaseScreenshotDrop")))
+      .toBe("function");
+    // Use a separate Local owner session without changing the browser's focus.
+    const owner = await local.owner();
+    const other = await openRecordsChannel(local.origin, owner.cookie);
+    try {
+      const reference = await referenceFor(page, "t7");
+      other.send(
+        { kind: "mount", mountId: 1, reference, visible: true },
+        { kind: "take", mountId: 1, takeId: 1, cols: 80, rows: 24 },
+      );
+      const control = await other.control(1, 1);
+      expect(control.take).toBe("taken");
+      await expect(
+        page.getByText("This computer just took control of drop-probe. Nothing was sent."),
+      ).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const request = Reflect.get(window, "pendingScreenshotDrop");
+            return (
+              typeof request === "string" &&
+              request === Reflect.get(window, "canceledScreenshotDrop")
+            );
+          }),
+        )
+        .toBe(true);
+      await page.evaluate(async () => {
+        Reflect.get(window, "releaseScreenshotDrop")();
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      });
+      other.send({
+        kind: "input",
+        mountId: 1,
+        epoch: control.epoch,
+        seq: 1,
+        data: Buffer.from("x"),
+      });
+      await expect.poll(probe).toMatchObject({ keys: "78" });
+    } finally {
+      other.close();
+    }
   });
 });
 

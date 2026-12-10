@@ -648,7 +648,9 @@ const WorkspacePane = memo(function WorkspacePane({
           onFocus();
           handle?.focus();
         },
-        stageScreenshot: (file) => desktopBridge?.files?.stageScreenshot?.(file, reference),
+        stageScreenshot: (file, request) =>
+          desktopBridge?.files?.stageScreenshot?.(file, reference, request),
+        cancelScreenshot: (request) => desktopBridge?.files?.cancelScreenshot?.(request),
       });
     } catch {
       // The native bridge can reject a File without a supported backing object.
