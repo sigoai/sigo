@@ -1,9 +1,19 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type {
-  ConversationImageFailure,
   ConversationSendFailure,
+  ConversationStopFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
+import {
+  CHAT_IMAGE_FAILURE_COPY,
+  CHAT_IMAGES_REFUSED,
+  CHAT_SEND_FAILURE_COPY,
+  CHAT_CONFIG_FAILURE_COPY,
+  CHAT_STOP_FAILURE_COPY,
+  CHAT_UNAVAILABLE_COPY,
+  chatViewStatus,
+  toChatEntries,
+} from "@sigo/conversations/headless";
 import { terminalImageTypeSchema } from "@sigo/terminals/contract";
 
 import {
@@ -17,41 +27,14 @@ import {
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyFileText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
-import { toChatEntries } from "./chat-entries.ts";
 import { HighlightedToolLines } from "./chat-tool-lines.tsx";
 import type { ChatRequestState } from "./use-chat-request.ts";
 // Type only: use-pane-chat imports this module's copy at runtime.
 import type { ChatImageUpload, PaneChat } from "./use-pane-chat.ts";
 
-const UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
-  not_agent_terminal: "Regular terminals have no chat history",
-  unsupported_agent: "Chat is not available for this agent yet",
-  remote_machine: "Chat is not available for terminals on a remote machine yet",
-  no_foreground_process: "No agent process is running in this terminal",
-  no_session_for_pid: "This agent has not started a conversation yet",
-  invalid_session_file: "Could not read this agent's session",
-  transcript_not_found: "This conversation's transcript was not found",
-};
-
 export function chatUnavailableCopy(reason: ConversationUnavailableReason): string {
-  return UNAVAILABLE_COPY[reason];
+  return CHAT_UNAVAILABLE_COPY[reason];
 }
-
-const SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
-  blocked: "The agent is waiting on a request. Answer it first.",
-  forbidden: "This device can view this terminal but not type into it.",
-  unavailable: "This terminal can no longer take input.",
-  not_open: "Chat is not connected yet. Try again in a moment.",
-  unknown: "Could not confirm the message reached the terminal. Check it before sending again.",
-};
-
-const IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> = {
-  forbidden: "This device can view this terminal but not type into it.",
-  invalid: "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.",
-  unavailable: "This terminal cannot take images right now.",
-  not_open: "Chat is not connected yet. Try again in a moment.",
-  failed: "The image did not upload. Try again.",
-};
 
 /** Uploads a composer image; resolves with its quoted path, or explains why not and resolves with nothing. */
 async function attachImage(
@@ -65,7 +48,7 @@ async function attachImage(
     : "invalid";
   if (typeof outcome !== "string") return outcome.path;
   // The user removed it: nothing to explain.
-  if (!signal.aborted) toast.error(IMAGE_FAILURE_COPY[outcome]);
+  if (!signal.aborted) toast.error(CHAT_IMAGE_FAILURE_COPY[outcome]);
   return undefined;
 }
 
@@ -76,8 +59,30 @@ async function sendMessage(
 ): Promise<boolean> {
   const outcome = await send(text);
   if (outcome === "sent") return true;
-  toast.error(SEND_FAILURE_COPY[outcome]);
+  toast.error(CHAT_SEND_FAILURE_COPY[outcome]);
   return false;
+}
+
+/** Stops the agent's turn; when core saw no stop, says why and offers the terminal, where it can be stopped. */
+async function stopTurn(
+  stop: () => Promise<"stopped" | ConversationStopFailure>,
+  onTerminal: () => void,
+): Promise<void> {
+  const outcome = await stop();
+  if (outcome === "stopped") return;
+  toast.error(CHAT_STOP_FAILURE_COPY[outcome], {
+    action: { label: "Open in terminal", onClick: onTerminal },
+  });
+}
+
+/** Switches an agent setting; when it did not change, says why. */
+async function changeSetting(
+  setConfig: PaneChatAgent["setConfig"],
+  configId: string,
+  value: string,
+): Promise<void> {
+  const outcome = await setConfig(configId, value);
+  if (outcome !== "set") toast.error(CHAT_CONFIG_FAILURE_COPY[outcome]);
 }
 
 /** The thread's status and its message for a conversation state (decision 0091). */
@@ -85,25 +90,8 @@ function threadStatus(
   state: ConversationState,
   onRetry: () => void,
 ): Pick<ChatThreadProps, "status" | "statusDetail" | "onRetry"> {
-  switch (state.status) {
-    case "loading":
-    case "notStarted":
-    case "open":
-      return { status: state.status };
-    case "unavailable":
-      return {
-        status: "unavailable",
-        statusDetail: `${chatUnavailableCopy(state.reason)}. The terminal view still works.`,
-      };
-    case "error":
-      return { status: "error", onRetry };
-    case "closed":
-      // The channel ended for good (for example access was revoked): retrying here cannot help.
-      return {
-        status: "error",
-        statusDetail: "Chat lost its connection to this computer. The terminal is unaffected.",
-      };
-  }
+  const { status, detail, retry } = chatViewStatus(state);
+  return { status, ...(detail && { statusDetail: detail }), ...(retry && { onRetry }) };
 }
 
 /** The pane's files as Chat reaches them: open one in the file peek, or search for the `@` picker. */
@@ -112,8 +100,14 @@ export interface PaneChatFiles {
   readonly search: SearchChatFiles;
 }
 
-/** What Chat does through the agent: send a message, save an image, list the `/` commands, page earlier messages. */
-export type PaneChatAgent = Pick<PaneChat, "send" | "uploadImage" | "commands" | "loadOlder">;
+/**
+ * What Chat does through the agent: send a message, stop its turn, save an image, list `/` commands, switch a setting,
+ * page back.
+ */
+export type PaneChatAgent = Pick<
+  PaneChat,
+  "send" | "stop" | "uploadImage" | "commands" | "setConfig" | "loadOlder"
+>;
 
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
@@ -122,6 +116,7 @@ export function PaneChatBody({
   activity,
   files,
   agent,
+  agentName,
   onTerminal,
   onRetry,
 }: {
@@ -130,10 +125,13 @@ export function PaneChatBody({
   readonly activity?: ChatActivity | undefined;
   readonly files?: PaneChatFiles | undefined;
   readonly agent: PaneChatAgent;
+  /** The agent named in the composer (`chatAgentName`). */
+  readonly agentName?: string | undefined;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
 }) {
   const desktopBridge = useDesktopBridge();
+  const refusesImages = state.status === "open" && state.images === false;
   return (
     <ChatThread
       bare
@@ -157,9 +155,19 @@ export function PaneChatBody({
       onOpenFile={files?.open}
       onCopy={(text) => void copyFileText(text, "Copied message", desktopBridge)}
       composer={{
+        agentName,
         searchFiles: files?.search,
-        attachImage: (image, signal) => attachImage(agent.uploadImage, image, signal),
+        // An agent that takes no images explains why on paste or drop too.
+        attachImage: refusesImages
+          ? () => Promise.resolve(void toast.error(CHAT_IMAGES_REFUSED))
+          : (image, signal) => attachImage(agent.uploadImage, image, signal),
+        imagesRefused: refusesImages ? CHAT_IMAGES_REFUSED : undefined,
         listCommands: agent.commands,
+        // Stop shows while core reports the agent working, the same signal as the running strip (SIGO-511).
+        onStop: activity ? () => stopTurn(agent.stop, onTerminal) : undefined,
+        // A Chat bridge's agent settings, as it reports them (decision 0109).
+        settings: state.status === "open" ? state.config : undefined,
+        onSetting: (configId, value) => changeSetting(agent.setConfig, configId, value),
       }}
       loadingOlder={state.status === "open" && state.older === "loading"}
       onLoadOlder={

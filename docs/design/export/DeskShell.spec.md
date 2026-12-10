@@ -44,21 +44,21 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, sidebarCollapsed=false / true, paneLayout=split | desktop | partial | 9 |
+| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, sidebarCollapsed=false / true, paneLayout=split | desktop | partial | 0 |
 | claudeView=chat, platform=desktop | desktop | not-started | 0 |
-| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=web, sidebarCollapsed=false / true, paneLayout=split | web | partial | 9 |
+| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=web, sidebarCollapsed=false / true, paneLayout=split | web | partial | 0 |
 | claudeView=chat, platform=web | web | not-started | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | claudeView=changes, platform=web | web | not-started | 0 |
 | tabCreateOpen=true / false, platform=web | web | implemented | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | implemented | 0 |
 | tabCreateOpen=true, platform=web | web | implemented | 0 |
-| bots=empty / populated / localOffline / quotaExhausted, platform=desktop, boards=off | desktop | partial | 1 |
-| bots=empty / populated / localOffline / quotaExhausted, platform=web, boards=off | web | partial | 1 |
-| boards=solo / shared, bots=populated, platform=desktop | desktop | not-started | 1 |
-| boards=solo / shared, bots=populated, platform=web | web | not-started | 1 |
+| bots=empty / populated / localOffline / quotaExhausted, platform=desktop, boards=off | desktop | partial | 0 |
+| bots=empty / populated / localOffline / quotaExhausted, platform=web, boards=off | web | partial | 0 |
+| boards=solo / shared, bots=populated, platform=desktop | desktop | not-started | 0 |
+| boards=solo / shared, bots=populated, platform=web | web | not-started | 0 |
 | bots=signedOut, platform=desktop | desktop | implemented | 0 |
 | paneLayout=single, platform=desktop | desktop | not-started | 0 |
 | paneLayout=single, platform=web | web | not-started | 0 |

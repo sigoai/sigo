@@ -19,9 +19,9 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ipad | partial | 11 |
+| — | ipad | partial | 0 |
 
 State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/IPadSplit/`, 2×, not committed):
 

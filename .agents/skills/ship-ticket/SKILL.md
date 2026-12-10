@@ -34,7 +34,7 @@ $T start <ID> --here     # existing ticket branch or pipeline child ticket: work
 multica issue comment list <ID> --output json --compact
 ```
 
-- Run `pnpm harness status --json` to check local verification capabilities (`gui`, `hc`, `devCore`, `multica`, `playwright`) and remedies for any unavailable items before writing code.
+- Run `pnpm harness status --json` to check local verification capabilities (`gui`, `hc`, `devCore`, `multica`, `playwright`, `canvasSync`, `designRender`) and remedies for any unavailable items before writing code. `canvasSync` shows how many board files are pending publish to the canvas and the base version; `designRender` shows whether Chromium and the bundled fonts for `pnpm design:render` are present.
 - On `main`, default to `$T start <ID> --on-main` unless the maintainer asks for an isolated worktree (`$T start <ID>`). On any non-`main` branch, `--on-main` exits 1; use `--here` or omit both flags to use a dedicated worktree.
 - `start` verifies preconditions (`backlog`/`todo`/`in_progress`, `ready-for-agent` label, `- [ ]` acceptance criteria, satisfied blockers), transitions the ticket to `in_progress`, queries `harness status --json`, and creates `.scratch/ticket/<ID>/evidence.md` with a `Verification Plan` listing available vs unavailable platforms and pre-populated `Unverified` items carrying each unavailable item's `remedy` command. If blocked, stop without writing code and report back.
 - For UI or native app comparisons, locate affected boards in the design index and pass `start --board <Board>` (repeatable) to run preflight checks; record verification ownership and constraints in the starting evidence template. Read any upstream handoff comments posted by the orchestrator and handle items assigned to this ticket.
@@ -85,6 +85,8 @@ Fill `.scratch/ticket/<ID>/evidence.md` (place screenshots/logs under the same d
 - **Deviations**: numbered items explaining partial or missed behaviors (or `None`).
 - **Transitional Artifacts**: each item naming `removed by SIGO-x` (or `None`).
 - **Unverified**: unavailable platforms from `harness status --json` with their exact `remedy` command, plus missing devices, credentials, external services, or unrun real-core checks (or `None`).
+
+If the ticket changed design boards (`docs/design/*.dc.html` or `canvas.json`), publish the canvas after the change merges: follow the [design-board](../design-board/SKILL.md) skill's "Publish to the Canvas" steps, run `pnpm design:sync:record <version>`, and record the published canvas version in evidence (or mark it **Unverified (no canvas access)** when `canvasSync` reports `SIGO_DESIGN_CANVAS_URL` unset or the Artifact tool is unavailable).
 
 Stop all background shells, Metro, Companion, Electron, and isolated cores started by this session first (leftover processes fail closing audit and stall `hc wait`).
 

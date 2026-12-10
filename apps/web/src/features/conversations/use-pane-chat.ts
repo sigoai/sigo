@@ -1,9 +1,15 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import {
+  AGY_BRIDGE_APP,
+  ANTIGRAVITY_APP,
   CLAUDE_CODE_APP,
+  CODEX_APP,
   type ConversationCommand,
   type ConversationImageFailure,
   type ConversationSendFailure,
+  type ConversationConfigFailure,
+  type ConversationStopFailure,
+  type ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import { useConversation } from "@sigo/conversations/headless";
 import type { TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
@@ -14,7 +20,6 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import {
   readViewportPreference,
-  removeViewportPreference,
   saveViewportPreference,
 } from "../settings/viewport-preferences.ts";
 import { getConversationsClient } from "./conversations-channel-registry.ts";
@@ -32,10 +37,17 @@ export interface PaneChat {
   readonly retry: () => void;
   /** Types a message into the terminal (paste plus Enter) while its Chat shows. */
   readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
+  /** Stops the agent's turn with its own stop key while its Chat shows (SIGO-511). */
+  readonly stop: () => Promise<"stopped" | ConversationStopFailure>;
   /** Saves an image pasted into the composer next to the terminal; resolves with its quoted path. */
   readonly uploadImage: ChatImageUpload;
   /** The agent's slash commands for the composer's `/` menu. */
   readonly commands: () => Promise<readonly ConversationCommand[]>;
+  /** Switches one of the agent's settings (a Chat bridge, decision 0109). */
+  readonly setConfig: (
+    configId: string,
+    value: string,
+  ) => Promise<"set" | ConversationConfigFailure>;
   /** Asks for the page of messages before the earliest one shown. */
   readonly loadOlder: () => void;
 }
@@ -45,49 +57,81 @@ export type ChatImageUpload = (
   signal: AbortSignal,
 ) => Promise<{ readonly path: string } | ConversationImageFailure>;
 
-/** Only Claude Code has a transcript source so far (ADR-0012); compares the raw `status.app`, not the display label. */
-export function hasChatSource(app: string | null | undefined): boolean {
-  return app === CLAUDE_CODE_APP;
+/**
+ * Why a terminal has no Chat source, or undefined when it has one (ADR-0012): Claude Code always; Codex and
+ * Antigravity only when Sigo launched them with the Chat hook or the Chat bridge. Compares the raw `status.app`, not
+ * the display label.
+ */
+export function missingChatSource(
+  app: string | null | undefined,
+  chatHook: boolean,
+): ConversationUnavailableReason | undefined {
+  if (app === CLAUDE_CODE_APP) return undefined;
+  if (app === CODEX_APP || app === AGY_BRIDGE_APP)
+    return chatHook ? undefined : "not_launched_by_sigo";
+  if (app === ANTIGRAVITY_APP) return "not_launched_by_sigo";
+  return app ? "unsupported_agent" : "not_agent_terminal";
+}
+
+/** The pane's `:view` preference: the view chosen in it; absent, the agent's default. */
+export const PANE_VIEW_STORED: Readonly<Record<PaneCardView, number>> = { chat: 1, terminal: 2 };
+
+/**
+ * The view a pane shows: the one chosen in it, else Chat for a Chat bridge, whose terminal is only a plain text view,
+ * and Terminal for every other agent. Chat needs a Chat source.
+ */
+export function shownView(
+  stored: number,
+  app: string | null | undefined,
+  available: boolean,
+): PaneCardView {
+  if (!available) return "terminal";
+  if (stored === PANE_VIEW_STORED.chat) return "chat";
+  if (stored === PANE_VIEW_STORED.terminal) return "terminal";
+  return app === AGY_BRIDGE_APP ? "chat" : "terminal";
 }
 
 /**
  * A pane's Chat view (ADR-0012): which view shows, whether Chat can be chosen, and the conversation. The
  * conversation is subscribed only while Chat is showing, so Companion tails transcripts for visible panes only.
- * Choosing Chat is remembered on this device under `viewKey` (stored as `1`; Terminal, the default, removes it), so
- * the pane opens on Chat again after a reload or reconnect, once its agent reports in.
+ * The view chosen is remembered on this device under `viewKey` (see `PANE_VIEW_STORED`), so the pane opens on it again
+ * after a reload or reconnect, once its agent reports in.
  */
 export function usePaneChat(
   client: EnvironmentClient,
   reference: TerminalReference,
   live: boolean,
   app: string | null | undefined,
+  /** Sigo launched this agent with the Chat hook or the Chat bridge (the directory's `chatHook`). */
+  chatHook: boolean,
   viewKey?: string,
 ): PaneChat {
-  const [chosen, setChosen] = useState<PaneCardView>(() =>
-    readViewportPreference(viewKey, 0) === 1 ? "chat" : "terminal",
-  );
+  const [stored, setStored] = useState(() => readViewportPreference(viewKey, 0));
   const setView = (view: PaneCardView) => {
-    setChosen(view);
-    if (view === "chat") saveViewportPreference(viewKey, 1);
-    else removeViewportPreference(viewKey);
+    setStored(PANE_VIEW_STORED[view]);
+    saveViewportPreference(viewKey, PANE_VIEW_STORED[view]);
   };
   const desktop = useDesktopBridge();
-  const available = live && hasChatSource(app);
-  const shown = chosen === "chat" && available;
+  const missing = missingChatSource(app, chatHook);
+  const available = live && missing === undefined;
+  const shown = shownView(stored, app, available) === "chat";
   // The registry caches one client per Environment, so this lookup is idempotent.
   const conversations = shown ? getConversationsClient(client, desktop) : undefined;
   const conversation = useConversation(conversations, reference);
   return {
     view: shown ? "chat" : "terminal",
     available,
-    reason: chatUnavailableCopy(app ? "unsupported_agent" : "not_agent_terminal"),
+    reason: chatUnavailableCopy(missing ?? "unsupported_agent"),
     setView,
     conversation,
     retry: () => conversations?.retry(reference),
     send: (text) => conversations?.send(reference, text) ?? Promise.resolve("not_open"),
+    stop: () => conversations?.stop(reference) ?? Promise.resolve("not_open"),
     uploadImage: (image, signal) =>
       conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
     commands: () => conversations?.commands(reference) ?? Promise.resolve([]),
+    setConfig: (configId, value) =>
+      conversations?.setConfig(reference, configId, value) ?? Promise.resolve("not_open"),
     loadOlder: () => conversations?.loadOlder(reference),
   };
 }

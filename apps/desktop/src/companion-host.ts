@@ -1,7 +1,11 @@
 import type { CompanionHolder, CompanionHostState } from "@sigo/environment/contract";
 import { utilityProcess, type MessagePortMain, type UtilityProcess } from "electron";
 
-import { companionMessageSchema, type HostMessage } from "./companion-messages.ts";
+import {
+  companionMessageSchema,
+  ELECTRON_EXEC_ENV,
+  type HostMessage,
+} from "./companion-messages.ts";
 import { watchHolderExit } from "./holder-exit.ts";
 import type { CompanionDiagnosticEvent } from "./process-log.ts";
 
@@ -148,6 +152,7 @@ export class CompanionHost {
       // `NODE_OPTIONS` does not reach a utility process; V8 flags must be passed here (SIGO-524 follow-up M2).
       execArgv: [V8_YOUNG_GENERATION_FLAG],
       stdio: "pipe",
+      env: { ...process.env, [ELECTRON_EXEC_ENV]: process.execPath },
     });
     child.stdout?.pipe(process.stdout, { end: false });
     child.stderr?.pipe(process.stderr, { end: false });

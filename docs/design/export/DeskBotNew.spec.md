@@ -22,11 +22,11 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, step=dialog, env=local / cloudTrial / cloudExhausted | desktop | partial | 1 |
-| platform=desktop, step=firstMessage, env=local / cloudTrial | desktop | partial | 1 |
-| platform=web, step=dialog, env=local | web | partial | 1 |
+| platform=desktop, step=dialog, env=local / cloudTrial / cloudExhausted | desktop | partial | 0 |
+| platform=desktop, step=firstMessage, env=local / cloudTrial | desktop | partial | 0 |
+| platform=web, step=dialog, env=local | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/DeskBotNew/`, 2×, not committed):
 

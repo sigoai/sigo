@@ -1,8 +1,10 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type { ConversationSendFailure } from "@sigo/conversations/contract";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
+import { Toaster } from "../../ui/sonner.tsx";
 import { PaneChatBody } from "./pane-chat.tsx";
 
 vi.mock("../desktop/use-desktop-bridge.ts", () => ({
@@ -21,7 +23,14 @@ function renderBody(
     <PaneChatBody
       state={state}
       request={{ request: undefined, onKey: vi.fn() }}
-      agent={{ send, uploadImage: vi.fn(), commands: vi.fn(async () => []), loadOlder: vi.fn() }}
+      agent={{
+        send,
+        stop: vi.fn(),
+        uploadImage: vi.fn(),
+        commands: vi.fn(async () => []),
+        setConfig: vi.fn(),
+        loadOlder: vi.fn(),
+      }}
       onTerminal={onTerminal}
       onRetry={onRetry}
     />,
@@ -30,6 +39,30 @@ function renderBody(
 }
 
 describe("PaneChatBody", () => {
+  test("names the terminal's own agent in the composer", () => {
+    render(
+      <PaneChatBody
+        state={{ status: "open", conversationId: "c1", entries: [] }}
+        request={{ request: undefined, onKey: vi.fn() }}
+        agent={{
+          send: vi.fn(),
+          stop: vi.fn(),
+          uploadImage: vi.fn(),
+          commands: vi.fn(async () => []),
+          setConfig: vi.fn(),
+          loadOlder: vi.fn(),
+        }}
+        agentName="agy"
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "Message agy" })).toHaveAttribute(
+      "placeholder",
+      "Message agy; sending takes control",
+    );
+  });
+
   test("shows the conversation entries with a composer that types into the terminal", async () => {
     const { send } = renderBody({
       status: "open",
@@ -61,6 +94,118 @@ describe("PaneChatBody", () => {
     await waitFor(() => expect(box).toHaveValue("ship it"));
   });
 
+  test("greys out Attach image with the reason for an agent that takes no images, and uploads nothing pasted", async () => {
+    const uploadImage = vi.fn();
+    render(
+      <PaneChatBody
+        state={{ status: "open", conversationId: "c1", entries: [], images: false }}
+        request={{ request: undefined, onKey: vi.fn() }}
+        agent={{
+          send: vi.fn(),
+          stop: vi.fn(),
+          uploadImage,
+          commands: vi.fn(async () => []),
+          setConfig: vi.fn(),
+          loadOlder: vi.fn(),
+        }}
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    const box = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.paste(box, {
+      clipboardData: { files: [new File(["png"], "shot.png", { type: "image/png" })] },
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add image or file" }));
+    const item = screen.getByRole("menuitem", { name: /Attach image/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent("This agent doesn't take images in Chat.");
+    expect(uploadImage).not.toHaveBeenCalled();
+  });
+
+  test("offers Stop only while the agent works, and offers the terminal when core saw no stop (SIGO-511)", async () => {
+    const stop = vi.fn(async () => "not_stopped" as const);
+    const onTerminal = vi.fn();
+    const props = {
+      state: { status: "open", conversationId: "c1", entries: [] } as const,
+      request: { request: undefined, onKey: vi.fn() },
+      agent: {
+        send: vi.fn(),
+        stop,
+        uploadImage: vi.fn(),
+        commands: vi.fn(async () => []),
+        setConfig: vi.fn(),
+        loadOlder: vi.fn(),
+      },
+      onTerminal,
+      onRetry: vi.fn(),
+    };
+    const { rerender } = render(
+      <>
+        <PaneChatBody {...props} />
+        <Toaster containerAriaLabel="Notifications" />
+      </>,
+    );
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    rerender(
+      <>
+        <PaneChatBody {...props} activity={{ detail: "14 s" }} />
+        <Toaster containerAriaLabel="Notifications" />
+      </>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(stop).toHaveBeenCalledOnce();
+    expect(
+      await screen.findByText("Stop didn't take effect: the agent is still working."),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Open in terminal" }));
+    expect(onTerminal).toHaveBeenCalled();
+  });
+
+  test("shows a bridge agent's settings in the composer and says why one did not change (decision 0109)", async () => {
+    const setConfig = vi.fn(async () => "failed" as const);
+    render(
+      <>
+        <PaneChatBody
+          state={{
+            status: "open",
+            conversationId: "c1",
+            entries: [],
+            config: [
+              {
+                id: "mode",
+                name: "Mode",
+                value: "default",
+                choices: [
+                  { value: "default", name: "Default" },
+                  { value: "plan", name: "Plan" },
+                ],
+              },
+            ],
+          }}
+          request={{ request: undefined, onKey: vi.fn() }}
+          agent={{
+            send: vi.fn(),
+            stop: vi.fn(),
+            uploadImage: vi.fn(),
+            commands: vi.fn(async () => []),
+            setConfig,
+            loadOlder: vi.fn(),
+          }}
+          onTerminal={vi.fn()}
+          onRetry={vi.fn()}
+        />
+        <Toaster containerAriaLabel="Notifications" />
+      </>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Mode: Default" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Plan" }));
+    expect(setConfig).toHaveBeenCalledExactlyOnceWith("mode", "plan");
+    expect(await screen.findByText("The agent didn't take that setting.")).toBeVisible();
+  });
+
   test("explains why Chat is unavailable and offers the terminal", () => {
     const { onTerminal } = renderBody({ status: "unavailable", reason: "unsupported_agent" });
     const notice = screen.getByRole("status");
@@ -71,6 +216,19 @@ describe("PaneChatBody", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open in terminal" }));
     expect(onTerminal).toHaveBeenCalledOnce();
+  });
+
+  test("says when the agent's version is unsupported or its transcript cannot be read (ADR-0012 fail safe)", () => {
+    renderBody({ status: "unavailable", reason: "unsupported_agent_version" });
+    expect(screen.getByRole("status").textContent).toContain(
+      "This version of the agent is not supported by this version of Sigo. The terminal view still works.",
+    );
+    cleanup();
+    renderBody({ status: "unavailable", reason: "unreadable_transcript" });
+    expect(screen.getByRole("status").textContent).toContain(
+      "This conversation's transcript could not be read. The terminal view still works.",
+    );
+    expect(screen.getByRole("button", { name: "Open in terminal" })).toBeTruthy();
   });
 
   test("shows a conversation-shaped skeleton while the conversation opens", () => {
@@ -146,8 +304,10 @@ describe("PaneChatBody", () => {
         files={{ open: openFile, search: vi.fn(async () => []) }}
         agent={{
           send: vi.fn(async () => "sent" as const),
+          stop: vi.fn(),
           uploadImage: vi.fn(),
           commands: vi.fn(async () => []),
+          setConfig: vi.fn(),
           loadOlder: vi.fn(),
         }}
         onTerminal={vi.fn()}

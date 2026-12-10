@@ -133,7 +133,11 @@ function HomeTabBarDemo() {
             label: "Bots",
             icon: { sf: "circle.hexagongrid.fill", md: "hub" },
           },
-          { key: "spaces", label: "Spaces", icon: { sf: "square.stack.fill", md: "view_agenda" } },
+          {
+            key: "spaces",
+            label: "Projects",
+            icon: { sf: "square.stack.fill", md: "view_agenda" },
+          },
         ]}
         selected={selected}
         onSelect={setSelected}
@@ -141,7 +145,7 @@ function HomeTabBarDemo() {
           <Text className="p-4 text-body text-fg">Inbox · Native glass tab bar · 3 need you</Text>
         }
         bots={<Text className="p-4 text-body text-fg">Bots · Chat list</Text>}
-        spaces={<Text className="p-4 text-body text-fg">Spaces · Native tab</Text>}
+        spaces={<Text className="p-4 text-body text-fg">Projects · Native tab</Text>}
       />
     </View>
   );

@@ -535,6 +535,12 @@ export class TerminalControl {
       if (!isTerminalUnavailable(error)) throw error;
       return "unavailable";
     }
+    this.#credit(reference, holder);
+    return "sent";
+  }
+
+  /** Input from Chat reached the terminal: `holder` handled it and, with no lease held, now owns input. */
+  #credit(reference: TerminalReference, holder: ControlHolder) {
     const key = targetKey(reference);
     this.#record(key, { holder, at: Date.now(), input: null });
     const group = this.#terminals.get(key);
@@ -545,7 +551,29 @@ export class TerminalControl {
         this.#publish(group);
       }
     }
-    return "sent";
+  }
+
+  /**
+   * Stop from the Chat composer (SIGO-511): core presses the program's own stop key and reports whether the turn
+   * stopped. Like `send`, it never resizes the PTY and, with no lease held, gives `holder` input ownership.
+   */
+  async interrupt(
+    reference: TerminalReference,
+    holder: ControlHolder,
+    signal: AbortSignal,
+  ): Promise<"stopped" | "not_stopped" | "unavailable" | "unknown"> {
+    let outcome: string;
+    try {
+      const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
+      if (!core.interrupt) return "unavailable";
+      ({ outcome } = await core.interrupt(reference.address, signal));
+    } catch (error) {
+      if (isWriteOutcomeUnknown(error)) return "unknown";
+      if (!isTerminalUnavailable(error)) throw error;
+      return "unavailable";
+    }
+    this.#credit(reference, holder);
+    return outcome === "stopped" ? "stopped" : "not_stopped";
   }
 
   /** Party that handled the request via Sigo after it entered blocked (`since`); earlier records belong to prior requests and do not count. */

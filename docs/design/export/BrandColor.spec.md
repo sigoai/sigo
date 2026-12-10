@@ -17,7 +17,7 @@ The board has no attributes.
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | — | desktop | implemented | 0 |
 | — | web | implemented | 0 |

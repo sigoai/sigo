@@ -6,6 +6,12 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
+  designReport,
+  detectBoardLead,
+  detectConformanceBoards,
+  formatBoardLeadHints,
+} from "./design-affected.mjs";
+import {
   emitDiagnosticResult,
   executeDiagnosticSteps,
   formatSuccessSummary,
@@ -26,11 +32,12 @@ const SHARED_CONFIG_INPUT =
   /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json|patches\/|tooling\/typescript-config\/|tooling\/[^/]+\.mjs$|tooling\/state-test-setup\.ts$)/;
 
 const ROOT_TOOLING_INPUT = /^tooling\/(?:(?:check|ticket|harness|tests)\/|[^/]+\.mjs$)/;
+const DOCS_INPUT = /^(?:docs\/.*\.md|[^/]+\.md)$/;
 
 const DESIGN_BOARD_FILE = /^docs\/design\/([^/]+)\.dc\.html$/;
 const DESIGN_SPEC_FILE = /^docs\/design\/export\/([^/]+)\.spec\.md$/;
 const DESIGN_GLOBAL_INPUT =
-  /^(?:docs\/design\/(?:manifest\.json|canvas\.json|README\.md|sigo-[^/]+\.css|[^/]+\.baseline\.json|canvas-[^/]+\.json)|docs\/design-system\/components\/|packages\/design-tokens\/|tooling\/design\/)|^apps\/[^/]+\/src\/.*\.spec\.md$/;
+  /^(?:docs\/design\/(?:manifest\.json|conformance-results\.json|canvas\.json|README\.md|sigo-[^/]+\.css|[^/]+\.baseline\.json|canvas-[^/]+\.json)|docs\/design-system\/components\/|packages\/design-tokens\/|tooling\/design\/)|^apps\/[^/]+\/src\/.*\.spec\.md$/;
 
 function tryGit(cwd, args) {
   try {
@@ -158,6 +165,7 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   const rootDepAffected = packages.some((name) => graph.rootWorkspaceDeps.has(name));
   const rootTooling =
     allPackages || rootDepAffected || files.some((file) => ROOT_TOOLING_INPUT.test(file));
+  const docsCheck = !allPackages && !rootTooling && files.some((file) => DOCS_INPUT.test(file));
 
   const rootLintFiles = existingChangedFiles.filter((file) => {
     if (!LINTABLE_FILE.test(file)) return false;
@@ -165,6 +173,8 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   });
 
   const design = detectDesignImpact(cwd, files);
+  const boardLead = detectBoardLead(cwd, files);
+  const conformance = { boards: detectConformanceBoards(cwd, files, design) };
 
   return {
     baseRef: resolvedRef,
@@ -175,8 +185,11 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
     packages,
     packageDirs,
     rootTooling,
+    docsCheck,
     rootLintFiles,
     design,
+    boardLead,
+    conformance,
     graph,
   };
 }
@@ -301,6 +314,13 @@ export function buildAffectedSteps(cwd, plan) {
         args: ["run", "--project", "tooling"],
         env: testEnv,
       });
+    } else if (plan.docsCheck && existsSync(join(cwd, "tooling/tests/docs.test.mjs"))) {
+      steps.push({
+        name: "test:docs",
+        command: resolveToolBin(cwd, "vitest"),
+        args: ["run", "--project", "tooling", "tooling/tests/docs.test.mjs"],
+        env: testEnv,
+      });
     }
   }
 
@@ -346,6 +366,7 @@ function summarizeScope(plan) {
     parts.push(`${plan.packages.length} package${plan.packages.length === 1 ? "" : "s"}`);
   }
   if (plan.rootTooling && !plan.allPackages) parts.push("tooling");
+  if (plan.docsCheck) parts.push("docs");
   if (plan.design.mode === "all") parts.push("design:all");
   else if (plan.design.mode === "boards") {
     parts.push(
@@ -355,7 +376,7 @@ function summarizeScope(plan) {
   return parts.length > 0 ? parts.join(", ") : `${plan.changedFiles.length} changed file(s)`;
 }
 
-export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = {}) {
+export async function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = {}) {
   const writeOut = out ?? ((text) => process.stdout.write(text));
   const writeErr = err ?? ((text) => process.stderr.write(text));
   const parsed = parseArgs(argv);
@@ -365,6 +386,7 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
   }
 
   const plan = planAffected({ cwd, ...(parsed.baseRef ? { baseRef: parsed.baseRef } : {}) });
+  const hintText = formatBoardLeadHints(plan.boardLead);
   if (parsed.dryRun) {
     if (parsed.json) {
       writeOut(
@@ -377,13 +399,17 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
             packages: plan.packages,
             packageDirs: plan.packageDirs,
             rootTooling: plan.rootTooling,
+            docsCheck: plan.docsCheck,
             design: plan.design,
+            boardLead: plan.boardLead,
+            conformance: plan.conformance,
           },
           null,
           2,
         )}\n`,
       );
     } else {
+      writeOut(hintText);
       writeOut(formatSuccessSummary("check:affected", 0, `dry-run, ${summarizeScope(plan)}`));
     }
     return 0;
@@ -396,6 +422,7 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
 
   const steps = buildAffectedSteps(cwd, plan);
   if (steps.length === 0) {
+    writeOut(hintText);
     writeOut(formatSuccessSummary("check:affected", 0, "no checks needed"));
     return 0;
   }
@@ -406,6 +433,13 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
     steps,
     packageDirs: plan.graph.dirByName,
   });
+  const report = designReport(cwd, {
+    boardLead: plan.boardLead,
+    conformanceBoards: plan.conformance.boards,
+    rootScripts: plan.graph.rootScripts,
+    gatesPassed: result.ok,
+  });
+  if (report) (result.ok ? writeOut : writeErr)(report);
   return emitDiagnosticResult(result, {
     name: "check:affected",
     detail: summarizeScope(plan),
@@ -415,5 +449,5 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  process.exitCode = runCheckAffected(process.argv.slice(2));
+  process.exitCode = await runCheckAffected(process.argv.slice(2));
 }

@@ -21,7 +21,8 @@ export function fitEntry(
   entry: ConversationEntry,
   budget: number = FRAME_ENTRIES_BUDGET,
 ): ConversationEntry {
-  if (entryBytes(entry) <= budget) return entry;
+  // A permission request has no free text to shorten; its question, options and kept hunks are bounded.
+  if (entryBytes(entry) <= budget || entry.kind === "permission") return entry;
   // Longest prefix that still fits, found by bisection and measured each time, since JSON escaping varies.
   let low = 0;
   let high = entry.text.length;
@@ -37,20 +38,26 @@ export function fitEntry(
   return { ...entry, text: entry.text.slice(0, end) + TRUNCATED_MARKER };
 }
 
-/** The newest entries, at most `count`, that fit in one frame together, in transcript order. */
+/**
+ * The newest entries, at most `count`, that fit in one frame together, in transcript order. A subagent's nested
+ * entries come along with their call without counting, so a busy subagent does not crowd out the conversation.
+ */
 export function latestWithinBudget(
   entries: readonly ConversationEntry[],
   count: number,
   budget: number = FRAME_ENTRIES_BUDGET,
 ): ConversationEntry[] {
   const picked: ConversationEntry[] = [];
+  let counted = 0;
   let used = 0;
   for (const original of entries.toReversed()) {
-    if (picked.length >= count) break;
+    const nested = "parent" in original && original.parent !== undefined;
+    if (!nested && counted >= count) break;
     const entry = fitEntry(original, budget);
     const size = entryBytes(entry);
     if (used + size > budget) break;
     used += size;
+    if (!nested) counted += 1;
     picked.push(entry);
   }
   return picked.toReversed();

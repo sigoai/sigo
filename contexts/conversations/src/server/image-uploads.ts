@@ -11,13 +11,20 @@ import {
 // terminal image paste (ADR-0027). Slices must arrive in order; anything else fails the upload. Saving returns the
 // path quoted for the terminal's shell, which the composer puts in front of the message it sends.
 
-/** Saves a finished image on the terminal's computer; returns the quoted path or why it was not saved. */
+/** What stands for a saved image in a message (its quoted path, or a Chat bridge's `[Image 1]`), or why it was not saved. */
+export type ChatImageOutcome = { readonly path: string } | ConversationImageFailure;
+
+/**
+ * Saves a finished image on the terminal's computer; returns the quoted path or why it was not saved. With `agent`
+ * (a Chat bridge whose agent takes images), an image that passes the same checks goes to it instead.
+ */
 export type SaveChatImage = (
   reference: TerminalReference,
   type: TerminalImageType,
   bytes: Buffer,
   signal: AbortSignal,
-) => Promise<{ readonly path: string } | ConversationImageFailure>;
+  agent?: (type: TerminalImageType, bytes: Uint8Array) => Promise<ChatImageOutcome>,
+) => Promise<ChatImageOutcome>;
 
 type ImageSlice = Extract<ConversationsRequest, { op: "image" }>;
 

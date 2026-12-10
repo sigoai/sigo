@@ -69,7 +69,7 @@ const space: ComputerSpace = {
 };
 
 describe("SpaceDetail", () => {
-  it("handles Android hardware back by returning to Spaces list", () => {
+  it("handles Android hardware back by returning to Projects list", () => {
     const onBack = vi.fn();
     const renderer = createRoot({ textComponentTypes: ["Text"] });
     act(() =>
@@ -146,6 +146,12 @@ describe("SpaceDetail", () => {
       ),
     );
     const back = renderer.container.queryAll((element) => element.type === "Pressable")[0];
+    expect(back?.props.accessibilityLabel).toBe("Back to Projects");
+    const backText = back
+      ?.queryAll((element) => element.type === "Text")
+      .flatMap((node) => node.children)
+      .join("");
+    expect(backText).toBe("Projects");
     const style = Array.isArray(back?.props.style)
       ? Object.assign({}, ...back.props.style)
       : back?.props.style;

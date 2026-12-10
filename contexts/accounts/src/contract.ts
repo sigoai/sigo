@@ -346,6 +346,8 @@ export const DESKTOP_PROTOCOL = "sh.sigo.desktop";
 export const DESKTOP_CALLBACK_URL: string = `${DESKTOP_PROTOCOL}:/auth/callback`;
 /** Deep link triggered by `Try again` on `/desktop/connected` (`oauthFailed` state) to ask Desktop to start a fresh PKCE sign-in. */
 export const DESKTOP_RETRY_URL: string = `${DESKTOP_PROTOCOL}:/auth/retry`;
+/** Latest Sigo Desktop installer download page (shared by Web and Mobile across official and self-hosted Services). */
+export const DESKTOP_DOWNLOAD_URL = "https://github.com/sigoai/sigo/releases/latest";
 /** Desktop workbench protocol: renderer pages are served under `sigo-local://workbench/` (standard secure scheme registered by Electron). */
 export const DESKTOP_WORKBENCH_SCHEME = "sigo-local";
 export const DESKTOP_WORKBENCH_HOST = "workbench";

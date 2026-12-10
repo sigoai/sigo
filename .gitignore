@@ -13,6 +13,10 @@ __pycache__/
 apps/mobile/.expo/
 apps/mobile/android/
 apps/mobile/ios/
+# EAS local build output and App Store Connect API keys (never commit .p8 private keys).
+apps/mobile/build/
+apps/mobile/credentials/
+*.ipa
 apps/mobile/modules/*/android/build/
 apps/mobile/modules/*/android/.gradle/
 

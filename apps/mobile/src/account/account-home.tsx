@@ -184,6 +184,12 @@ export function AccountHome({
         setComputer(undefined);
         onTab("spaces");
       }}
+      onConfirmDevice={() => {
+        setComputer(undefined);
+        setConfirmingDevice(true);
+        if (split) onSpacesOpen(true);
+        else onTab("spaces");
+      }}
       onExpired={account.reload}
       activeSpace={activeSpace}
       onSpaceJoined={onSpaceJoined}

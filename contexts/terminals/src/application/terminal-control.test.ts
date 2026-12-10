@@ -153,6 +153,41 @@ describe("TerminalControl sends a Chat message", () => {
   });
 });
 
+describe("TerminalControl stops the agent's turn from Chat (SIGO-511)", () => {
+  const PHONE = { kind: "device", name: "Phone" } as const;
+  function control(interrupt: () => Promise<{ key: string; outcome: string }>) {
+    const core = {
+      coreId: "core-1",
+      directory: { terminals: [{ address: "t1", state: "live" }] },
+      interrupt: (address: string) =>
+        address === "t1" ? interrupt() : Promise.reject(new TerminalUnavailable()),
+    };
+    return new TerminalControl({ find: async () => core } as unknown as CoreSessions, "env-1");
+  }
+
+  test("through core's stop key, crediting the stopper like a Chat message", async () => {
+    const stopper = control(async () => ({ key: "esc", outcome: "stopped" }));
+    const before = watched(stopper);
+    await expect(stopper.interrupt(REFERENCE, PHONE, AbortSignal.timeout(1000))).resolves.toBe(
+      "stopped",
+    );
+    expect(stopper.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE, input: null });
+    expect(watched(stopper).generation).not.toBe(before.generation);
+  });
+
+  test("says so when core did not see the turn stop, and maps a missing terminal", async () => {
+    const stubborn = control(async () => ({ key: "esc", outcome: "still_working" }));
+    await expect(stubborn.interrupt(REFERENCE, PHONE, AbortSignal.timeout(1000))).resolves.toBe(
+      "not_stopped",
+    );
+    const gone = new TerminalControl(failingCore(new TerminalUnavailable()), "env-1");
+    await expect(gone.interrupt(REFERENCE, PHONE, AbortSignal.timeout(1000))).resolves.toBe(
+      "unavailable",
+    );
+    expect(gone.handlerSince(REFERENCE, 0)).toBeNull();
+  });
+});
+
 describe("TerminalControl takeover from another holder", () => {
   // hc sizes a terminal to its last active viewer and falls back to 200x120 when none is attached:
   // detaching the previous holder before the taker attaches walks the PTY through that fallback, so the program sees two SIGWINCHes (SIGO-355).

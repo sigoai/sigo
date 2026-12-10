@@ -9,6 +9,7 @@ import type {
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
+import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { markInboxEntry } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
@@ -80,10 +81,25 @@ const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
 const EMPTY_SPACE_ITEMS: readonly SpaceInboxItem[] = [];
 const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
+/** Account computer list loading and onboarding state for InboxScreen. */
+export interface InboxComputersState {
+  /** False while the account computer list is still loading so the zero-computer guide does not flash. */
+  loaded: boolean;
+  /** True when `/v1/account/environments` failed to load (excluding session expiry). */
+  failed: boolean;
+  /** Refetch the account computer list. */
+  onRetry: () => void;
+  /** Signed-in account name shown in the zero-computer guide. */
+  accountName?: string | undefined;
+  /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
+  onConfirmDevice?: (() => void) | undefined;
+}
+
 export function InboxScreen({
   service,
   inboxes,
   feed,
+  computersState,
   onRetry,
   initialVerification,
   selected,
@@ -106,6 +122,7 @@ export function InboxScreen({
   service: URL;
   inboxes: readonly ComputerInbox[];
   feed: AccountInboxFeed;
+  computersState?: InboxComputersState | undefined;
   onRetry: (environmentId: string) => void;
   initialVerification?: InboxVerification | undefined;
   /** Highlighted entry in the wide-window sidebar (terminal currently viewed in the right pane). */
@@ -283,10 +300,30 @@ export function InboxScreen({
     onShowInSpaces: showEntryInSpaces,
   };
   const replyComputer = replying && view.computers.get(replying.entry.reference.environmentId);
-  const waiting = !hasEntries && view.degraded.length === 0 && view.loading > 0;
+  const computersLoaded = computersState?.loaded ?? true;
+  const computersFailed =
+    Boolean(computersState?.failed) && !computersLoaded && inboxes.length === 0;
+  const loadingComputers = !computersLoaded && !computersFailed && inboxes.length === 0;
+  const waiting =
+    loadingComputers || (!hasEntries && view.degraded.length === 0 && view.loading > 0);
+  const showEmpty =
+    !waiting &&
+    !computersFailed &&
+    !hasEntries &&
+    view.degraded.length === 0 &&
+    view.refused.length === 0 &&
+    view.unreachable.length === 0;
+  const accountName = computersState?.accountName;
+  const onConfirmDevice = computersState?.onConfirmDevice;
+  const showNoComputerGuide =
+    showEmpty && inboxes.length === 0 && accountName !== undefined && onConfirmDevice !== undefined;
   return (
     <>
-      <ScrollView contentContainerStyle={{ paddingBottom: tabInset + 24 }} testID="inbox-screen">
+      <ScrollView
+        {...(showNoComputerGuide && { className: "bg-surface-grouped" })}
+        contentContainerStyle={{ paddingBottom: tabInset + 24 }}
+        testID="inbox-screen"
+      >
         <InboxHeader
           inboxes={inboxes}
           filter={filter}
@@ -352,6 +389,18 @@ export function InboxScreen({
               testID={`inbox-refused-${computer.id}`}
             />
           ))}
+          {computersFailed && (
+            <Callout
+              tone="destructive"
+              alert
+              testID="inbox-computers-failed"
+              {...(computersState?.onRetry && {
+                action: { label: "Retry", onPress: computersState.onRetry },
+              })}
+            >
+              Could not reach the server. Check your connection and try again.
+            </Callout>
+          )}
           {waiting && (
             <SkeletonList
               count={3}
@@ -371,22 +420,21 @@ export function InboxScreen({
               }}
             />
           ))}
-          {!waiting &&
-            !hasEntries &&
-            view.degraded.length === 0 &&
-            view.refused.length === 0 &&
-            view.unreachable.length === 0 && (
-              <EmptyState
-                icon="file-tray-outline"
-                title={inboxes.length === 0 ? "No computers yet" : "Inbox is clear"}
-                text={
-                  inboxes.length === 0
-                    ? "Install Sigo on a computer and sign in with the same account to see its agents here."
-                    : "Agents reporting status on your computers will appear here."
-                }
-                testID="inbox-none"
-              />
-            )}
+          {showNoComputerGuide && (
+            <NoComputerGuide name={accountName} onConfirmDevice={onConfirmDevice} />
+          )}
+          {showEmpty && !showNoComputerGuide && (
+            <EmptyState
+              icon="file-tray-outline"
+              title={inboxes.length === 0 ? "No computers yet" : "Inbox is clear"}
+              text={
+                inboxes.length === 0
+                  ? "Install Sigo on a computer and sign in with the same account to see its agents here."
+                  : "Agents reporting status on your computers will appear here."
+              }
+              testID="inbox-none"
+            />
+          )}
         </Inset>
         {filteredBotTasks.length > 0 && onOpenBot && onViewBotCard && onAnswerBotQuestion && (
           <BotInboxSections

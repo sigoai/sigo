@@ -1,9 +1,9 @@
 import type { ConversationEntry } from "@sigo/conversations/contract";
+import { startsTurn } from "@sigo/conversations/headless";
 import type { InboxEntry } from "@sigo/terminals/contract";
 
 import type { ChatActivity } from "../../ui/index.ts";
 import { useNow } from "../workbench/use-now.ts";
-import { startsTurn } from "./chat-entries.ts";
 
 // The running strip's header (decision 0093): while the agent works, how long the turn has run and the output
 // tokens it has reported so far. Subagent rows come with subagent support.

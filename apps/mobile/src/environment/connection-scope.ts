@@ -116,7 +116,7 @@ export function resolveComputerBanner(
       scope: "transport",
       title: "Connection lost, reconnecting",
       detail:
-        "Showing the last loaded Spaces and terminals. They will sync automatically once reconnected.",
+        "Showing the last loaded Projects and terminals. They will sync automatically once reconnected.",
       tone: "warning",
     };
   }

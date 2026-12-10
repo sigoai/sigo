@@ -1,87 +1,15 @@
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import {
-  Button,
-  Callout,
-  FormScrollView,
-  Icon,
-  IconHero,
-  SettingsGroup,
-  SettingsRow,
-  SkeletonList,
-  Spinner,
-  useCopy,
-  type IconName,
-} from "../ui/index.ts";
+import { Callout, FormScrollView, SettingsGroup, SettingsRow, SkeletonList } from "../ui/index.ts";
 import { DeleteAccountGroup } from "./account-deletion.tsx";
 import { computerStatus } from "./computer-status.ts";
+import { NoComputerGuide } from "./no-computer-guide.tsx";
 import { useComputers, type Computer } from "./use-computers.ts";
 
-// Account-route screens: "Account" and "Computers" groups in IOSSettings, and IOSStateNoMachine ("Send download link
-// to computer" is deferred pending a download page; top-right settings live in settings/settings-screen.tsx;
-// device-code confirmation lives in device-confirm.tsx).
+// Account-route screens: "Account" and "Computers" groups in IOSSettings, and IOSStateNoMachine (NoComputerGuide;
+// top-right settings live in settings/settings-screen.tsx; device-code confirmation lives in device-confirm.tsx).
 // Welcome and sign-in (IOSStateEmpty) live in welcome-screen.tsx; QR scan enters pair-screen.tsx (IOSPair).
-
-const PHONE_NAME = Platform.OS === "ios" ? "iPhone" : "phone";
-
-function NoComputer({ name, onConfirmDevice }: { name: string; onConfirmDevice: () => void }) {
-  const { copy, isCopied } = useCopy();
-  const copied = isCopied("sigo login");
-  return (
-    <View style={styles.empty} testID="no-computer">
-      <IconHero
-        icon="laptop-outline"
-        tone="accent"
-        size="lg"
-        title="No computer yet"
-        className="px-3"
-      >
-        Install Sigo on a computer and sign in as {name}.{"\n"}It appears here automatically once
-        the computer is online.
-      </IconHero>
-      <SettingsGroup footer={`CLI sign-in shows a device code. Confirm it on this ${PHONE_NAME}.`}>
-        <SettingsRow
-          label="Server has no GUI"
-          sub={<Text className="font-mono text-label text-fg-muted">sigo login</Text>}
-          leading={<RowIcon name="terminal-outline" />}
-          control={
-            <Button
-              size="small"
-              variant="ghost"
-              leftIcon={copied ? "checkmark" : "copy-outline"}
-              accessibilityLabel="Copy command"
-              onPress={() => copy("sigo login")}
-            >
-              {copied ? "Copied" : "Copy"}
-            </Button>
-          }
-        />
-        <SettingsRow
-          label="Enter device code from computer"
-          leading={<RowIcon name="key-outline" />}
-          chevron
-          accessibilityRole="button"
-          onPress={onConfirmDevice}
-          testID="confirm-device-code"
-        />
-      </SettingsGroup>
-      <View accessibilityLiveRegion="polite" style={styles.waiting}>
-        <Spinner tone="neutral" />
-        <Text className="text-body text-fg-muted">Waiting for computer to come online…</Text>
-      </View>
-    </View>
-  );
-}
-
-function RowIcon({ name }: { name: IconName }) {
-  const colors = useThemeColors();
-  return (
-    <View style={[styles.rowIcon, { backgroundColor: colors.fillRegular }]}>
-      <Icon name={name} size={18} color={colors.fg} />
-    </View>
-  );
-}
 
 export function ComputersScreen({
   service,
@@ -135,7 +63,7 @@ export function ComputersScreen({
       )}
       {computers && computers.environments.length === 0 && (
         <>
-          <NoComputer name={name} onConfirmDevice={onConfirmDevice} />
+          <NoComputerGuide name={name} onConfirmDevice={onConfirmDevice} />
           <SettingsGroup caption="Account">
             <SettingsRow label={name} sub={`${email} · ${service.host}`} />
           </SettingsGroup>
@@ -184,15 +112,6 @@ function StatusDot({ online }: { online: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  empty: { gap: 28, paddingTop: 24 },
-  waiting: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  rowIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   dotBox: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
   dot: { width: 9, height: 9, borderRadius: 999 },
 });

@@ -2,15 +2,28 @@ import { watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { ConversationEntry } from "../contract.ts";
+import type { TerminalImageType } from "@sigo/terminals/contract";
+
+import type {
+  ConversationCommand,
+  ConversationConfigFailure,
+  ConversationConfigOption,
+  ConversationEntry,
+  ConversationSendFailure,
+  ConversationStopFailure,
+} from "../contract.ts";
 import { findClaudeTranscript, readClaudeSessionFile } from "./claude-session.ts";
+import { startConversationTail } from "./claude-subagents.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
-import { startTranscriptTail, type TranscriptTail } from "./transcript-tail.ts";
+import type { ChatImageOutcome } from "./image-uploads.ts";
+import type { TranscriptTail } from "./transcript-tail.ts";
 
 // One open Chat's view of Claude Code (ADR-0012): the transcript of the conversation the agent is in, followed when
 // `/clear` or resume moves it to another, and the earlier history of the first conversation shown, paged on demand.
 
-export interface ClaudeFeed {
+export interface ConversationFeed {
+  /** The transcript already kept failing to parse: Chat cannot show it (ADR-0012 fail safe). */
+  readonly unreadable: boolean;
   /** What Chat opens with: the conversation, its latest entries, and whether earlier ones exist. */
   readonly opening: {
     readonly conversationId: string;
@@ -19,6 +32,22 @@ export interface ClaudeFeed {
   };
   /** The entries just before the earliest sent, newest that fit first; `more` while earlier ones remain. */
   older(count: number): { readonly entries: readonly ConversationEntry[]; readonly more: boolean };
+  /** Hands a composer message to the agent directly (a Chat bridge); without it, messages are typed into the terminal. */
+  send?(text: string): Promise<"sent" | ConversationSendFailure>;
+  /** The agent's slash commands as it reported them (a Chat bridge); without it, Claude Code's are listed. */
+  commands?(): readonly ConversationCommand[];
+  /** The agent's settings (a Chat bridge whose agent reports ACP config options); without it, Chat shows none. */
+  config?(): readonly ConversationConfigOption[];
+  setConfig?(configId: string, value: string): Promise<"set" | ConversationConfigFailure>;
+  /** Stops the agent's turn itself (a Chat bridge cancels it through ACP); without it, core presses the stop key. */
+  stopTurn?(): Promise<"stopped" | ConversationStopFailure>;
+  /**
+   * Hands a pasted image to the agent directly (a Chat bridge whose agent takes images), answering with what stands for
+   * it in a message; without it, images are saved next to the terminal (ADR-0027).
+   */
+  attachImage?(type: TerminalImageType, bytes: Uint8Array): Promise<ChatImageOutcome>;
+  /** The agent takes no images (a Chat bridge whose agent does not declare image input). */
+  readonly refusesImages?: true | undefined;
   stop(): void;
 }
 
@@ -36,13 +65,17 @@ export async function startClaudeFeed(options: {
   /** How often a new conversation's transcript is looked for until Claude writes it. */
   readonly pollMs: number;
   readonly onEntries: (entries: readonly ConversationEntry[]) => void;
-}): Promise<ClaudeFeed> {
-  const { claudeHome, pid, latestCount, pollMs, onEntries } = options;
+  /** The conversation followed turned unreadable after the feed started; nothing more streams. */
+  readonly onUnreadable: () => void;
+}): Promise<ConversationFeed> {
+  const { claudeHome, pid, latestCount, pollMs, onEntries, onUnreadable } = options;
   let stopped = false;
   let current = options.sessionId;
-  let tail: TranscriptTail | undefined = await startTranscriptTail(
+  let tail: TranscriptTail | undefined = await startConversationTail(
     options.transcriptPath,
     onEntries,
+    pollMs,
+    onUnreadable,
   );
   // The first conversation's history when Chat opened; `from` is the earliest entry of it sent so far.
   const history = tail.initial;
@@ -56,9 +89,10 @@ export async function startClaudeFeed(options: {
       const path = await findClaudeTranscript(claudeHome, target);
       if (stopped || current !== target) return;
       if (path) {
-        const next = await startTranscriptTail(path, onEntries);
+        const next = await startConversationTail(path, onEntries, pollMs, onUnreadable);
         if (stopped || current !== target) return next.stop();
         tail = next;
+        if (next.unreadable) return onUnreadable();
         if (next.initial.length > 0) onEntries(latestWithinBudget(next.initial, latestCount));
         return;
       }
@@ -93,6 +127,7 @@ export async function startClaudeFeed(options: {
   watcher.on("error", () => watcher.close());
 
   return {
+    unreadable: tail.unreadable,
     opening: { conversationId: options.sessionId, entries: latest, more: from > 0 },
     older(count) {
       const page = latestWithinBudget(history.slice(0, from), count);

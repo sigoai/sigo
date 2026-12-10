@@ -20,9 +20,9 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| pins=none | android | partial | 4 |
+| pins=none | android | partial | 0 |
 | pins=pinned / menu | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render AndroidInbox` into `docs/design/export/AndroidInbox/`, 2×, not committed):

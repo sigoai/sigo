@@ -11,7 +11,7 @@ Shared bottom capsule composer on mobile: multiline text input, send/stop toggle
 - Root: vertical gap 10; `float` (default) adds horizontal `gutter`, top 20, bottom safe area, and an upward fade from `fadeColor`; `inline` renders only the capsule.
 - Optional `header`: slot above the capsule (hosts `TerminalKeyBar` on the terminal screen).
 - Optional attachment chip: 36pt capsule showing filename, size/status, and remove button; red outline on error.
-- Input row: capsule (min height 48, radius 24, `surface-float`, horizontal padding 16 / 6) containing optional attach/system action, multiline input, optional terminal-keys toggle, and send button; when `busy`, the send button yields to a circular stop button outside the capsule.
+- Input row: capsule (min height 48, radius 24, `surface-float`, horizontal padding 16 / 6) containing optional attach/system action, multiline input, optional terminal-keys toggle, optional inline `statusLabel` (e.g., `Unsent` when disconnected), and send button; when `busy`, the send button yields to a circular stop button outside the capsule.
 - Send button: 36pt circle, `fill-primary` with `fg-on-primary` arrow; switches to `fill-strong` + `fg-disabled` when disabled due to empty draft or not ready; `sending` keeps `fill-primary` with a same-sized spinner for contrast.
 - Terminal-keys toggle: 36pt circle, `fill-key-active` when expanded and transparent when collapsed. Both 36pt buttons expand hit targets to 44pt via `hitSlopFor(36)`.
 
@@ -27,6 +27,7 @@ Shared bottom capsule composer on mobile: multiline text input, send/stop toggle
 - `ready=false`: Send is disabled while the input stays editable.
 - `locked`: clears input and disables editing.
 - `readOnly`: keeps draft visible for review without allowing edits or sends (e.g., when a terminal has ended).
+- `statusLabel`: renders subtle inline text inside the capsule immediately left of the send button (e.g., `Unsent` during `IOSStateReconnect`).
 - `attachment`: renders chip; `invalid` adds error border.
 - `keysExpanded`: controls accessibility expanded state and active background for the terminal-keys toggle.
 
@@ -40,6 +41,7 @@ Shared bottom capsule composer on mobile: multiline text input, send/stop toggle
 | Terminal keys btn   | `onToggleKeys`                   | Passed on terminal screen; expanded state renders `TerminalKeyBar` in header |
 | Dictation button    | —                                | Omitted; handled by system keyboard (SIGO-142)                               |
 | Send button         | `onSend`                         | Same semantics                                                               |
+| Inline status label | `statusLabel`                    | Optional subtle label left of Send (`Unsent` on `IOSStateReconnect`)         |
 | `{{keys}}` bar      | `header`                         | Caller passes `TerminalKeyBar`                                               |
 
 ## Tokens

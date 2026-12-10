@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { chatFileMatch, chatListedFolder, chatMention } from "./chat-mentions.ts";
+import { chatFileMatch, chatListedFolder, chatMention } from "./client/chat-mentions.ts";
 
 describe("chatMention", () => {
   test("is relative to the agent's folder when the file is inside it", () => {

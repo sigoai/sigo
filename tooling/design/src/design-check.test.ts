@@ -27,10 +27,10 @@ const README = `# Design
 <!-- design:boards:start -->
 <!-- design:boards:end -->
 
-## Deviations from the boards
+## Exceptions to the boards
 
-<!-- design:deviations:start -->
-<!-- design:deviations:end -->
+<!-- design:exceptions:start -->
+<!-- design:exceptions:end -->
 `;
 
 type Manifest = { entries: Record<string, unknown>[] };
@@ -45,7 +45,6 @@ function validManifest(): Manifest {
         target: { component: "apps/web/src/thing.tsx#Thing" },
         fixture: "gallery:thing",
         status: "implemented",
-        deviations: [],
       },
       {
         board: "DeskThing",
@@ -54,7 +53,14 @@ function validManifest(): Manifest {
         target: { component: "apps/web/src/thing.tsx#OtherThing" },
         fixture: "e2e:tooling/tests/thing.spec.ts#Thing case",
         status: "partial",
-        deviations: [{ what: "no animation", why: "waiting on motion token", ticket: "SIGO-7" }],
+        exceptions: [
+          {
+            state: { mode: "b" },
+            what: "no animation",
+            reason: "waiting on motion token",
+            ticket: "SIGO-7",
+          },
+        ],
       },
       {
         board: "IOSPlain",
@@ -62,7 +68,6 @@ function validManifest(): Manifest {
         platform: "ios",
         target: {},
         status: "not-started",
-        deviations: [],
       },
     ],
   };
@@ -296,18 +301,176 @@ describe("design:check", () => {
     ]);
   });
 
-  test("fails when a deviation lacks a ticket or the ticket format is wrong", () => {
+  const exceptionMessages = (root: string) =>
+    checkDesign(root)
+      .filter((problem) => problem.level === "error")
+      .map((problem) => problem.message);
+
+  test("fails when an exception has no reason, a malformed ticket, or no board state", () => {
     const root = repo();
     const manifest = JSON.parse(readFileSync(join(root, "docs/design/manifest.json"), "utf8"));
-    manifest.entries[1].deviations = [
-      { what: "no animation", why: "waiting on motion token" },
-      { what: "no shadow", why: "waiting on token", ticket: "#12" },
+    manifest.entries[1].exceptions = [
+      { state: { mode: "b" }, what: "no animation" },
+      { state: { mode: "b" }, what: "no shadow", reason: " ", ticket: "#12" },
+      { what: "no blur", reason: "waiting on token" },
     ];
     write(root, "docs/design/manifest.json", JSON.stringify(manifest));
-    expect(messages(root)).toEqual([
-      "docs/design/manifest.json entries[1].deviations[0].ticket: every deviation must carry a ticket",
-      "docs/design/manifest.json entries[1].deviations[1].ticket: the ticket must be written as SIGO-<n>",
+    expect(exceptionMessages(root)).toEqual([
+      "docs/design/manifest.json entries[1].exceptions[0].reason: an exception must give its reason (why the implementation cannot match the board)",
+      "docs/design/manifest.json entries[1].exceptions[1].reason: an exception must give its reason (why the implementation cannot match the board)",
+      "docs/design/manifest.json entries[1].exceptions[1].ticket: the ticket must be written as SIGO-<n>",
+      "docs/design/manifest.json entries[1].exceptions[2].state: an exception must name the board state it covers",
     ]);
+  });
+
+  test("fails when an exception references a board state that does not exist or lies outside its record", () => {
+    const root = repo((manifest) => {
+      manifest.entries[1]!.exceptions = [
+        { state: { size: "lg" }, what: "no animation", reason: "motion token" },
+        { state: { mode: "c" }, what: "no shadow", reason: "shadow token" },
+        { state: { mode: "a" }, what: "no blur", reason: "blur token" },
+        { state: {}, what: "no border", reason: "border token" },
+        { state: { open: "true" }, what: "no glow", reason: "glow token" },
+      ];
+    });
+    expect(exceptionMessages(root)).toEqual([
+      "entries[1] (DeskThing · web) exceptions[0]: state.size is not a state attribute of the board (options: mode, open)",
+      "entries[1] (DeskThing · web) exceptions[1]: state.mode=c is not a value of the board (a / b)",
+      "entries[1] (DeskThing · web) exceptions[2]: state mode=a covers no state of this record (mode=b, open=true / false)",
+      "entries[1] (DeskThing · web) exceptions[3]: state is empty; name the board state the exception covers",
+    ]);
+  });
+
+  test("a record on the board default (empty state) may register an exception with an empty state", () => {
+    const root = repo((manifest) => {
+      manifest.entries.push({
+        board: "DeskThing",
+        state: {},
+        platform: "ios",
+        target: {},
+        status: "not-started",
+        exceptions: [{ state: {}, what: "no blur", reason: "no native blur yet" }],
+      });
+    });
+    expect(messages(root)).toEqual([]);
+  });
+
+  const RECORD_PATH = "docs/design/conformance-results.json";
+  const recordResults = (root: string, results: object[]) =>
+    write(root, RECORD_PATH, JSON.stringify({ version: 1, results }));
+  const readManifestFile = (root: string) =>
+    JSON.parse(readFileSync(join(root, "docs/design/manifest.json"), "utf8")) as Manifest;
+  const result = (file: string, status: string, fixture = "gallery:thing") => ({
+    board: "DeskThing",
+    file,
+    fixture,
+    status,
+  });
+
+  test("records with conformance results get their status computed; records without keep theirs", () => {
+    const root = repo();
+    recordResults(root, [
+      result("mode-a.dark.png", "pass"),
+      result("mode-a.light.png", "over-threshold"),
+    ]);
+    expect(messages(root)).toEqual([
+      "entries[0] (DeskThing · desktop): status is implemented, but its conformance results (1/2 passing) compute partial; run pnpm design:generate (status is not hand-maintained once results exist)",
+      "docs/design/README.md section boards is out of sync with the manifest; run pnpm design:generate (do not edit by hand)",
+    ]);
+
+    generateDesign(root);
+    expect(messages(root)).toEqual([]);
+    expect(readManifestFile(root).entries.map((entry) => entry.status)).toEqual([
+      "partial",
+      "partial",
+      "not-started",
+    ]);
+    const readme = readFileSync(join(root, "docs/design/README.md"), "utf8");
+    expect(readme).toContain("| partial · conformance 1/2 |");
+    expect(readme).toContain("| partial · exceptions 1 |");
+    expect(readme).toContain("1 computed from conformance, 2 hand-maintained.");
+    expect(readFileSync(join(root, "docs/design/export/DeskThing.spec.md"), "utf8")).toContain(
+      "| mode=a | desktop | partial | 0 |",
+    );
+
+    recordResults(root, [result("mode-a.dark.png", "pass"), result("mode-a.light.png", "pass")]);
+    generateDesign(root);
+    expect(readManifestFile(root).entries[0]!.status).toBe("implemented");
+    expect(readFileSync(join(root, "docs/design/README.md"), "utf8")).toContain(
+      "| implemented · conformance 2/2 |",
+    );
+  });
+
+  test("computed statuses are reproducible: generating twice from the same results writes the same files", () => {
+    const root = repo();
+    recordResults(root, [result("mode-a.light.png", "pass")]);
+    generateDesign(root);
+    const files = ["docs/design/manifest.json", "docs/design/README.md", RECORD_PATH];
+    const first = files.map((file) => readFileSync(join(root, file), "utf8"));
+    generateDesign(root);
+    expect(files.map((file) => readFileSync(join(root, file), "utf8"))).toEqual(first);
+    // One passing state and one without a compared result is partial, not implemented.
+    expect(readManifestFile(root).entries[0]!.status).toBe("partial");
+  });
+
+  test("states covered by an exception are left out of the computation; stale results fail until regenerated", () => {
+    const root = repo((manifest) => {
+      manifest.entries[0]!.exceptions = [
+        { state: { mode: "a" }, what: "no shadow", reason: "waiting on elevation token" },
+      ];
+    });
+    recordResults(root, [
+      result("mode-a.dark.png", "over-threshold"),
+      result("mode-b__open-true.dark.png", "pass", "e2e:tooling/tests/thing.spec.ts#Thing case"),
+    ]);
+    expect(messages(root)).toEqual([
+      `${RECORD_PATH} result DeskThing/mode-a.dark.png [gallery:thing] matches no compared manifest state (state, fixture, or exception changed); run pnpm design:generate to drop it`,
+      `${RECORD_PATH} result DeskThing/mode-b__open-true.dark.png [e2e:tooling/tests/thing.spec.ts#Thing case] matches no compared manifest state (state, fixture, or exception changed); run pnpm design:generate to drop it`,
+    ]);
+    generateDesign(root);
+    expect(messages(root)).toEqual([]);
+    expect(JSON.parse(readFileSync(join(root, RECORD_PATH), "utf8")).results).toEqual([]);
+    expect(readManifestFile(root).entries.map((entry) => entry.status)).toEqual([
+      "implemented",
+      "partial",
+      "not-started",
+    ]);
+  });
+
+  test("legacy deviations keep every state comparable and are dropped at the record's first conformance result", () => {
+    const root = repo((manifest) => {
+      manifest.entries[0]!.legacyDeviations = [
+        { what: "no shadow", reason: "migrated hand note", ticket: "SIGO-9" },
+      ];
+    });
+    expect(messages(root)).toEqual([]);
+    const readme = () => readFileSync(join(root, "docs/design/README.md"), "utf8");
+    expect(readme()).toContain("| implemented · legacy deviations 1 |");
+    expect(readme()).toContain(
+      "- Legacy: no shadow. Reason: migrated hand note (SIGO-9 · Desktop mode=a)",
+    );
+
+    recordResults(root, [
+      result("mode-a.dark.png", "pass"),
+      result("mode-a.light.png", "over-threshold"),
+    ]);
+    expect(messages(root)).toContain(
+      "entries[0] (DeskThing · desktop): legacyDeviations are superseded by its conformance results (1/2 passing); run pnpm design:generate to drop them (register a gap the implementation cannot close as an exception)",
+    );
+    generateDesign(root);
+    expect(messages(root)).toEqual([]);
+    const entry = readManifestFile(root).entries[0]!;
+    expect(entry.status).toBe("partial");
+    expect(entry).not.toHaveProperty("legacyDeviations");
+    expect(readme()).not.toContain("no shadow");
+  });
+
+  test("an unreadable conformance record is reported", () => {
+    const root = repo();
+    write(root, RECORD_PATH, JSON.stringify({ version: 1, results: [{ board: "DeskThing" }] }));
+    expect(messages(root)[0]).toMatch(
+      /^docs\/design\/conformance-results\.json results\[0\]\.file: /,
+    );
   });
 
   test("reports field paths when the manifest does not match the schema", () => {
@@ -385,18 +548,18 @@ describe("design:check", () => {
     );
   });
 
-  test("fails after hand-editing the generated index or deviations section, passes after regenerating", () => {
+  test("fails after hand-editing the generated index or exceptions section, passes after regenerating", () => {
     const root = repo();
     const path = join(root, "docs/design/README.md");
     const generated = readFileSync(path, "utf8");
     expect(generated).toContain("| [Desktop · Thing](./DeskThing.dc.html) | mode=a | Desktop |");
     expect(generated).toContain(
-      "- no animation. Reason: waiting on motion token (SIGO-7 · Web mode=b, open=true / false)",
+      "- no animation. Reason: waiting on motion token (SIGO-7 · Web mode=b)",
     );
 
     writeFileSync(path, generated.replace("no animation", "no transition"));
     expect(messages(root)).toEqual([
-      "docs/design/README.md section deviations is out of sync with the manifest; run pnpm design:generate (do not edit by hand)",
+      "docs/design/README.md section exceptions is out of sync with the manifest; run pnpm design:generate (do not edit by hand)",
     ]);
     writeFileSync(path, generated.replace("| partial", "| implemented"));
     expect(messages(root)).toEqual([
@@ -559,7 +722,6 @@ describe("design:check", () => {
       platform: "web",
       target: {},
       status: "not-started",
-      deviations: [],
     });
     write(root, "docs/design/manifest.json", JSON.stringify(manifest, null, 2));
     generateDesign(root);

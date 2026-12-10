@@ -1,31 +1,31 @@
 ---
 name: ship-mobile
-description: Build Android APKs for device sideloading, run native iOS development builds on physical iPhones, and assess iOS `.ipa` sideloading and TestFlight readiness for Sigo. Clearly distinguishes working local build paths from unconfigured store/distribution infrastructure (`eas.json`, EAS project, distribution certificates, TestFlight).
+description: Build Android APKs for device sideloading, run native iOS development builds on physical iPhones, sideload iOS `.ipa` files, and ship iOS builds to TestFlight for Sigo. Clearly distinguishes working local build paths from still-unconfigured store infrastructure (Play Store, App Store review).
 ---
 
 # Mobile Packaging, Device Installation & Distribution Readiness
 
-`apps/mobile` is a runnable native Expo app (SDK 57, React Native 0.86.3). **Local native builds work today; store and TestFlight distribution pipelines are not yet configured.** Never claim TestFlight or store release is ready until every gap in Section 1 is closed and verified with build evidence.
+`apps/mobile` is a runnable native Expo app (SDK 57, React Native 0.86.3). **Local native builds and iOS TestFlight distribution work today; Play Store and public App Store release are not yet configured.** Never claim a build reached testers until `pnpm asc builds` shows it `VALID`.
 
 Shared isolated-core setup, evidence format, and cleanup rules live in [docs/agents/acceptance.md](../../../docs/agents/acceptance.md); mobile user flows live in [README.md](../../../README.md).
 
 ## 1. Current Capabilities & Gaps
 
-| Path                   | Available Today                                                                | Gaps                                                                                                        | Status                          |
-| ---------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| Android release APK    | `expo prebuild` + `./gradlew :app:assembleRelease` produces an installable APK | Signed with debug keystore only (not for public distribution); not on Play Store                            | Verified locally                |
-| Android device install | `adb devices` + `adb install -r`                                               | Requires connected Android device with USB debugging enabled                                                | Commands ready; device required |
-| Android dev build      | `pnpm --filter @sigo/mobile android --device` (debug, requires Metro)          | Requires device and `adb`                                                                                   | Device required                 |
-| iOS simulator          | `expo run:ios` generates project and runs on simulator                         | Requires macOS + Xcode                                                                                      | Local Xcode build               |
-| iOS device dev build   | `expo run:ios --device` builds and installs over USB                           | Requires Apple Development Team, device UDID/trust, Xcode sign-in                                           | Credentials & device required   |
-| iOS `.ipa` sideload    | Extract `Payload/*.app` from a signed `.ipa` and install via `xcrun devicectl` | `devicectl` rejects `.ipa` directly; repo has no archive/export script or distribution provisioning profile | Install command only            |
-| TestFlight             | None                                                                           | No `eas.json`, EAS project, App Store Connect app record, ASC API key, or distribution certificate          | **Not configured**              |
+| Path                   | Available Today                                                                                              | Gaps                                                                                                        | Status                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| Android release APK    | `expo prebuild` + `./gradlew :app:assembleRelease` produces an installable APK                               | Signed with debug keystore only (not for public distribution); not on Play Store                            | Verified locally                |
+| Android device install | `adb devices` + `adb install -r`                                                                             | Requires connected Android device with USB debugging enabled                                                | Commands ready; device required |
+| Android dev build      | `pnpm --filter @sigo/mobile android --device` (debug, requires Metro)                                        | Requires device and `adb`                                                                                   | Device required                 |
+| iOS simulator          | `expo run:ios` generates project and runs on simulator                                                       | Requires macOS + Xcode                                                                                      | Local Xcode build               |
+| iOS device dev build   | `expo run:ios --device` builds and installs over USB                                                         | Requires Apple Development Team, device UDID/trust, Xcode sign-in                                           | Credentials & device required   |
+| iOS `.ipa` sideload    | Extract `Payload/*.app` from a signed `.ipa` and install via `xcrun devicectl`                               | `devicectl` rejects `.ipa` directly; repo has no archive/export script or distribution provisioning profile | Install command only            |
+| TestFlight             | `pnpm ship:ios` (local `eas build` + `eas submit`); see [references/testflight.md](references/testflight.md) | Internal testers only; external testing needs Beta App Review                                               | Configured                      |
 
 App identity (`apps/mobile/app.json`):
 
 - Display name `Sigo`, slug/scheme `sigo`
 - iOS bundle identifier and Android `applicationId`: `sh.sigo.app`
-- Version `0.0.0`, Android `versionCode 1`
+- Marketing version from `app.json` `expo.version`; iOS build number managed remotely by EAS, Android `versionCode 1`
 - Android `compileSdk 36`, `targetSdk 36`, `minSdk 24`, ABIs `arm64-v8a`, `x86_64`
 - iOS deployment target `16.4`
 
@@ -144,13 +144,13 @@ rm -rf "$WORK"
 
 Requires matching device UDID in the provisioning profile, valid development/ad-hoc certificate, and an unlocked screen (`kAMDMobileImageMounterDeviceLocked` if locked).
 
-### 4.3 TestFlight (Not Yet Configured)
+### 4.3 TestFlight
 
-Missing pieces before TestFlight is possible: `apps/mobile/eas.json`, an EAS project (`extra.eas.projectId`), `eas-cli`, App Store Connect app record, distribution certificate/profile, ASC API key (stored outside the repo), and push credentials (Section 5). Do not run `eas submit` or create accounts without explicit operator authorization.
+Follow [references/testflight.md](references/testflight.md) whenever shipping an iOS build to testers, running the first-credentials setup for a bundle, or debugging EAS signing and submit failures.
 
 ## 5. Push Notification Build Gaps
 
-`apps/mobile/app.json` currently omits `extra.eas.projectId` and `expo.android.googleServicesFile`. Local APKs/dev builds work in the foreground, but encrypted push registration requires configuring APNs/FCM and setting `EXPO_PUBLIC_EAS_PROJECT_ID` (and `SIGO_EXPO_ACCESS_TOKEN` on Companion when Expo push tokens are enforced).
+The EAS project ID lives in `apps/mobile/app.json` (`extra.eas.projectId`) and the production build profile injects `EXPO_PUBLIC_EAS_PROJECT_ID`, so TestFlight builds can register Expo push tokens. Local APKs/dev builds need `EXPO_PUBLIC_EAS_PROJECT_ID` set by hand; Android push additionally needs `expo.android.googleServicesFile` (FCM), which is not configured. Delivery also requires an APNs key attached to the EAS project (see the first-credentials section of [references/testflight.md](references/testflight.md)) and `SIGO_EXPO_ACCESS_TOKEN` on Companion when Expo push tokens are enforced.
 
 ## 6. Troubleshooting
 
@@ -166,6 +166,6 @@ Missing pieces before TestFlight is possible: `apps/mobile/eas.json`, an EAS pro
 
 ## 7. Boundaries
 
-- Never upload to App Store Connect / Play Store / TestFlight or create external accounts unless explicitly authorized with credentials ready.
-- Never commit `apps/mobile/android`, `apps/mobile/ios`, keystores, or signing keys.
+- Submit to TestFlight only when the operator asks for a release; upload to Play Store or submit for App Store review only when explicitly authorized with credentials ready.
+- Never commit `apps/mobile/android`, `apps/mobile/ios`, `apps/mobile/credentials`, `.ipa` files, keystores, or signing keys.
 - Never wipe or overwrite a user's daily device app data without consent.

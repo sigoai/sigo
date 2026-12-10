@@ -72,6 +72,34 @@ test("show prints JSON for a single ticket via the tracker", () => {
   });
 });
 
+test("show --summary prints a compact ticket overview with status, stage, labels, and criteria", () => {
+  const lines = [];
+  const tracker = {
+    get: (id) => ({
+      identifier: id,
+      title: "Compact summary",
+      status: "todo",
+      stage: 2,
+      labels: [{ name: "feat" }, { name: "ready-for-agent" }],
+      description: "## Acceptance criteria\n- [x] Done item\n- [ ] Open item\n",
+    }),
+  };
+  assert.equal(
+    main(["show", "SIGO-596", "--summary"], { tracker, out: (text) => lines.push(text) }),
+    0,
+  );
+  assert.equal(
+    lines.join(""),
+    [
+      "SIGO-596 [status=todo stage=2 labels=feat,ready-for-agent] Compact summary",
+      "Acceptance criteria:",
+      "- [x] Done item",
+      "- [ ] Open item",
+      "",
+    ].join("\n"),
+  );
+});
+
 test("evidence validates both English and legacy Chinese evidence files without modifying tracker", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sigo-evidence-cli-")));
   try {

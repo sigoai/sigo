@@ -1,0 +1,27 @@
+{
+  "cli": {
+    "version": ">= 24.12.1",
+    "appVersionSource": "remote",
+    "requireCommit": true
+  },
+  "build": {
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_SIGO_SERVICE_ORIGIN": "https://api.sigo.sh",
+        "EXPO_PUBLIC_EAS_PROJECT_ID": "95eecd9b-f145-4d9c-b039-128711383f75"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascApiKeyPath": "./credentials/asc-api-key.p8",
+        "ascApiKeyId": "M9A3N4S9Z6",
+        "ascApiKeyIssuerId": "c744f032-bbb8-402b-b00a-8399b2348156",
+        "ascAppId": "6845472106",
+        "appleTeamId": "724DYNL74A"
+      }
+    }
+  }
+}

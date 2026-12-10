@@ -27,6 +27,8 @@ Amber card pinned above the mobile Chat composer whenever an agent is blocked wa
 
 Derived from whether `options` is passed: `terminal` when option text is unavailable, `options` once structured options arrive (SIGO-320).
 
+A Chat bridge's permission request ([0106](../../../../../../docs/design/decisions/0106-bridge-permission-card.md)) uses `options` mode with the protocol's options and draws the tool it asks about as its Chat `ChatToolRow` between the question and the options, open to an edit's change and without a status mark.
+
 `settled` turns the card neutral (`fill-faint`, `line-hair` ring) and replaces the options with who answered and the chosen answer, for example `Answered on iPhone · just now` with a `status-done` check; the card then leaves (decision [0092](../../../../../../docs/design/decisions/0092-request-card-answered-elsewhere.md)).
 
 ## Props mapping
@@ -40,6 +42,7 @@ Derived from whether `options` is passed: `terminal` when option text is unavail
 | `question`    | `question`            | Same name                                                                           |
 | `more`        | `others` + `onInbox`  | Remaining count; tapping invokes `onInbox` to return to Inbox                       |
 | `options`     | `options`             | Same name (`{ key, text }`); tapping invokes `onKey(key)`                           |
+| —             | `tool`                | A Chat bridge's permission request: the tool's Chat row, open to its change (0106)  |
 | `onTerminal`  | `onTerminal`          | Same name: `Handle in terminal` opens the terminal screen                           |
 
 Code also accepts `onKey` to emit the selected option key in `options` mode (existing keypad mode follow-up in SIGO-319).

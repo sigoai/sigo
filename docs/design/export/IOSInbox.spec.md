@@ -22,9 +22,9 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| handoff=true / false, pins=none, spaceItems=false | ios | partial | 4 |
+| handoff=true / false, pins=none, spaceItems=false | ios | partial | 0 |
 | handoff=true / false, pins=pinned / menu, spaceItems=false | ios | not-started | 0 |
 | handoff=true / false, pins=none, spaceItems=true | ios | implemented | 0 |
 

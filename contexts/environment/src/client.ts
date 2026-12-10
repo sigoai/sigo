@@ -27,4 +27,5 @@ export {
   type AccountComputer,
   type ComputerInbox,
   type InboxProjection,
+  type InboxSnapshotCache,
 } from "./client/inbox-projection.ts";

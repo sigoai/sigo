@@ -102,6 +102,7 @@ import {
 } from "@sigo/terminals/server";
 
 import { AccountLinker } from "./account-link.ts";
+import { createAgentLimitsReader } from "./agent-limits.ts";
 import { ownerAccess } from "./api-context.ts";
 import {
   createBotPushSource,
@@ -183,6 +184,11 @@ export interface CompanionOptions {
    */
   lazyBotRuntime?: boolean;
   stateDirectory: string;
+  /**
+   * Runs the Chat bridge entry (`sigo chat`, ADR-0012); Companion appends the agent and the folder bridges listen in.
+   * Omitted, the create menu launches Antigravity plain, without Chat.
+   */
+  chatBridgeCommand?: readonly string[];
   /**
    * Fixed core socket list (for CLI `SIGO_CORE_SOCKETS` multi-core mode). When unset, resolves before each
    * connection in order: HC_SOCKET -> saved selection in state directory -> local scan, matching the desktop workbench.
@@ -800,6 +806,10 @@ async function runCompanion(
   lock: InstanceLock,
 ): Promise<Companion> {
   const { stateDirectory } = options;
+  // Where the hook Sigo adds to Codex says which conversation it is in (ADR-0012); private to this user.
+  const codexReports = join(stateDirectory, "codex-chat");
+  // Where Chat bridges listen, one socket per bridge process (ADR-0012); private to this user.
+  const chatBridges = join(stateDirectory, "chat-bridges");
   const fixedSockets = options.coreSockets && [...options.coreSockets];
   const coreSource = (): Promise<CoreSource> =>
     fixedSockets
@@ -926,6 +936,8 @@ async function runCompanion(
   const conversationsChannels = new ConversationsChannels({
     coreSessions,
     environmentId,
+    codexReports,
+    chatBridges,
     terminalControl,
     shuttingDown: () => shutdown.signal.aborted,
   });
@@ -1002,6 +1014,40 @@ async function runCompanion(
     if (!botRuntime) throw new Error("Bot runtime is not loaded.");
     return botRuntime;
   }
+  // Agent limits share ADR-0032's quota record with Bots (ADR-0053). Reading limits never loads the Bot runtime:
+  // without it no Bot is running, so there is nothing to pause.
+  const agentLimits = createAgentLimitsReader({
+    ...(options.modelAccess?.now !== undefined && { now: options.modelAccess.now }),
+    quota: {
+      exhaustion(agent) {
+        const key = subscriptionKeyForCli(agent);
+        const window = botRuntime?.modelAccess
+          .getQuotaSnapshot()
+          .windows.find((candidate) => candidate.subscriptionKey === key);
+        if (window?.status !== "exhausted") return undefined;
+        return {
+          exhaustedAt: window.exhaustedAt ?? Date.now(),
+          // A reset time Model Access estimated by backoff is not the vendor's; show it as unknown.
+          resetsAt: window.probeCount === 0 ? window.resetsAt : null,
+        };
+      },
+      report(agent, resetsAt) {
+        const runtime = botRuntime;
+        if (!runtime) return;
+        const key = subscriptionKeyForCli(agent);
+        const window = runtime.modelAccess
+          .getQuotaSnapshot()
+          .windows.find((candidate) => candidate.subscriptionKey === key);
+        if (window?.status === "exhausted" && window.resetsAt === resetsAt) return;
+        runtime.modelAccess.reportQuotaExhausted({
+          subscriptionKey: key,
+          resetsAt,
+          reason: "Agent limit used up",
+          affectedBotIds: findBotsUsingSubscription(runtime.bots, runtime.modelAccess, key, []),
+        });
+      },
+    },
+  });
   // Live Preview listener (ADR-0049 decision 8): built on the first Live Preview route, `/preview/` page, or tunneled
   // preview request, independently of the Bot runtime.
   let livePreview: LivePreviewBroker | undefined;
@@ -1185,6 +1231,11 @@ async function runCompanion(
         layoutWatches,
         environmentId,
         repositories,
+        codexReports,
+        ...(options.chatBridgeCommand && {
+          chatBridge: { command: options.chatBridgeCommand, folder: chatBridges },
+        }),
+        agentLimits,
         origin,
         watchCore,
         handoff: handoffReports,

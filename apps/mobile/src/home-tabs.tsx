@@ -74,7 +74,7 @@ function tabItems(attention: number): TabBarItem<HomeTab>[] {
       label: "Bots",
       icon: { sf: "circle.hexagongrid.fill", md: "hub" },
     },
-    { key: "spaces", label: "Spaces", icon: { sf: "square.stack.fill", md: "view_agenda" } },
+    { key: "spaces", label: "Projects", icon: { sf: "square.stack.fill", md: "view_agenda" } },
   ];
 }
 
@@ -97,6 +97,7 @@ export function HomeTabs({
   showInSpaces,
   account,
   onOpenAccount,
+  onConfirmDevice,
   onExpired,
   activeSpace,
   onSpaceJoined,
@@ -133,6 +134,8 @@ export function HomeTabs({
   account: { name: string; email: string };
   /** Settings account row: switch to "My computers" in Spaces (account screen). */
   onOpenAccount: () => void;
+  /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
+  onConfirmDevice: () => void;
   onExpired: () => void;
   /** Currently active Space in this mobile session; triggers removed state when access is revoked. */
   activeSpace?: { readonly id: string; readonly name: string } | undefined;
@@ -140,7 +143,12 @@ export function HomeTabs({
   onOpenSpaceJoin?: ((target: MobileSpaceJoinTarget) => void) | undefined;
   onActiveSpaceRemoved?: ((spaceName: string) => void) | undefined;
 }) {
-  const { computers, readAt, retry: refreshComputers } = useComputers(service, onExpired);
+  const {
+    computers,
+    readAt,
+    failed: computersFailed,
+    retry: refreshComputers,
+  } = useComputers(service, onExpired);
   useLiveActivitySync(service);
   useAccountPushSync(service);
   const { feed, inboxes, retry } = useAccountInbox(service, computers?.environments, active);
@@ -320,6 +328,13 @@ export function HomeTabs({
       service={service}
       inboxes={inboxes}
       feed={feed}
+      computersState={{
+        loaded: computers !== undefined,
+        failed: computersFailed,
+        onRetry: refreshComputers,
+        accountName: account.name,
+        onConfirmDevice,
+      }}
       onRetry={(id) => {
         refreshComputers();
         retry(id);
@@ -398,7 +413,7 @@ export function HomeTabs({
         ) : (
           <View style={styles.search}>
             <SearchField
-              placeholder="Jump to terminal or Space"
+              placeholder="Jump to terminal or Project"
               value={query}
               onChangeText={setQuery}
               testID="sidebar-search"
@@ -435,13 +450,13 @@ export function HomeTabs({
               <View testID="sidebar-spaces" style={styles.docked}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Spaces"
+                  accessibilityLabel="Projects"
                   accessibilityState={{ expanded: spacesOpen }}
                   testID="sidebar-spaces-toggle"
                   onPress={() => onSpacesOpen(!spacesOpen)}
                   style={[styles.spacesHeader, { borderTopColor: colors.line }]}
                 >
-                  <Text className="flex-1 text-title-lg font-semibold text-fg">Spaces</Text>
+                  <Text className="flex-1 text-title-lg font-semibold text-fg">Projects</Text>
                   <Icon
                     accessible={false}
                     name={spacesOpen ? "chevron-down" : "chevron-up"}

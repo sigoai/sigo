@@ -1,5 +1,6 @@
 // Fixed Gallery data: offline and without core; timestamps are pinned for deterministic screenshots.
 import type {
+  ChatEntry,
   ChatMessageView,
   ChatReaction,
   ChatReplyRef,
@@ -12,6 +13,8 @@ import type {
 export const FIXED_NOW = Date.parse("2026-11-27T02:30:00.000Z");
 
 export const noop = (): void => undefined;
+/** Chat send that always goes out. */
+export const sent = async (): Promise<boolean> => true;
 
 export const SPACE_NAMES = ["herdbeat", "sigo-web", "relay", "notes"] as const;
 
@@ -191,9 +194,9 @@ export const CHAT_THREAD_ENTRIES = [
         kind: "command",
         label: "pnpm check",
         summary: "412 passed · 0 failed",
-        done: true,
+        status: "done",
       },
-      { id: "read", kind: "file", label: "Read", summary: "acceptance.md" },
+      { id: "read", kind: "file", label: "Read", summary: "acceptance.md", status: "done" },
       { id: "think", kind: "thinking", label: "Thinking · 12s" },
     ],
   },
@@ -205,6 +208,144 @@ export const CHAT_THREAD_ENTRIES = [
     ],
   },
 ] as const;
+
+/** IOSChat scene=tools (decisions 0094, 0098): a failed command opened inline, an edit, a search, a running command. */
+export const CHAT_THREAD_TOOLS = [
+  { kind: "user", id: "u1", text: "Run the Codex rollout tests and fix whatever fails." },
+  { kind: "markdown", id: "m1", text: "One test failed. Fixing the fixture and running it again." },
+  {
+    kind: "tools",
+    id: "tools",
+    tools: [
+      {
+        id: "vitest",
+        kind: "command",
+        label: "pnpm vitest run",
+        summary: "1 failed · 411 passed",
+        status: "failed",
+        defaultExpanded: true,
+        block: {
+          label: "Command output",
+          lines: [
+            { parts: [{ text: "FAIL  src/codex-rollout.test.ts > reads spawn_agent calls" }] },
+            { parts: [{ text: "AssertionError: expected 2 to be 3", tone: "danger" }] },
+            { parts: [{ text: " ❯ src/codex-rollout.test.ts:48:21" }] },
+          ],
+          lead: "Exit 1",
+        },
+      },
+      {
+        id: "edit",
+        kind: "edit",
+        label: "Edit",
+        summary: "codex-rollout.ts",
+        counts: { added: 4, removed: 2 },
+        status: "done",
+      },
+      {
+        id: "search",
+        kind: "search",
+        label: "Search",
+        summary: "spawn_agent · 6 files",
+        status: "done",
+      },
+      {
+        id: "rerun",
+        kind: "command",
+        label: "pnpm vitest run",
+        summary: "12 s",
+        status: "running",
+      },
+    ],
+  },
+] as const satisfies readonly ChatEntry[];
+
+/** IOSChat scene=subagents (decisions 0089, 0094): two background subagents and the finish notice one points to. */
+export const CHAT_THREAD_SUBAGENTS = [
+  {
+    kind: "user",
+    id: "u1",
+    text: "Map the transcript records and review ChatThread against its board, in the background.",
+  },
+  {
+    kind: "markdown",
+    id: "m1",
+    text: "Both checks run in the background. I'll merge once they report.",
+  },
+  {
+    kind: "subagent",
+    id: "explore",
+    agent: {
+      type: "Explore",
+      task: "Find every record kind in transcripts",
+      meta: "Background · 9 tools · 2 m",
+      status: "running",
+      background: true,
+      activity: { verb: "Read", subject: "…/subagents/agent-a3f.jsonl" },
+      tools: [],
+    },
+  },
+  {
+    kind: "subagent",
+    id: "review",
+    agent: {
+      type: "Review",
+      task: "Check ChatThread against its board",
+      meta: "Background · 4 tools · 1 m 12 s",
+      status: "done",
+      background: true,
+      finished: { time: "12:48", notice: "review-done" },
+      tools: [
+        { id: "r1", label: "Read", summary: "ChatThread.tsx", status: "done" },
+        { id: "r2", label: "Read", summary: "IOSChat.dc.html", status: "done" },
+        { id: "r3", label: "rg -n toolRow", summary: "6 matches", status: "done", mono: true },
+        { id: "r4", label: "Read", summary: "ChatComposer.tsx", status: "done" },
+      ],
+      result: "No mismatches in the tool rows.",
+    },
+  },
+  { kind: "markdown", id: "m2", text: "Meanwhile, the composer spec is updated." },
+  {
+    kind: "notice",
+    id: "review-done",
+    text: "Review finished",
+    detail: "in the background, 1 m 12 s",
+    time: "12:48",
+    tone: "done",
+    preview:
+      "No mismatches in the tool rows. The composer keeps the capsule radius after it grows past two lines; see ChatComposer.tsx line 88.",
+  },
+] as const satisfies readonly ChatEntry[];
+
+/** IOSChat scene=blocks (decisions 0089, 0094): a compaction divider, then a heading, code and a table that scroll sideways. */
+export const CHAT_THREAD_BLOCKS = [
+  {
+    kind: "compaction",
+    id: "compacted",
+    text: "Kept: the settled request card design and the open review comments.",
+    time: "11:40",
+  },
+  { kind: "user", id: "u1", text: "Make RequestCard.dc.html match this screenshot." },
+  {
+    kind: "markdown",
+    id: "m1",
+    text: [
+      "### Settled state",
+      "",
+      "The card keeps the question and says where it was answered:",
+      "",
+      "```tsx",
+      'if (settled) return <SettledHeader by="iPhone" at={answeredAt} />;',
+      "return <Options options={options} />;",
+      "```",
+      "",
+      "| State | Header | Body |",
+      "| --- | --- | --- |",
+      "| Waiting | Needs you | Options |",
+      "| Answered | Answered on iPhone | Chosen option |",
+    ].join("\n"),
+  },
+] as const satisfies readonly ChatEntry[];
 
 /** Request card fixture (RequestCard board): waited 4 min with 1 more waiting. */
 export const CHAT_REQUEST = {

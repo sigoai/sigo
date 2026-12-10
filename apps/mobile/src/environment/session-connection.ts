@@ -8,6 +8,7 @@ import type {
   EnvironmentReply,
   RecordsTunnel,
   SessionLease,
+  StreamChannel,
 } from "./connection.ts";
 import { AccessRefused } from "./join.ts";
 
@@ -30,7 +31,12 @@ export interface SessionTransport {
     signal: AbortSignal,
     beforeSend?: () => void,
   ): Promise<SessionTransportResponse>;
-  openRecords?(proof: string, session: string | null, signal: AbortSignal): Promise<RecordsTunnel>;
+  openRecords?(
+    proof: string,
+    session: string | null,
+    signal: AbortSignal,
+    channel?: StreamChannel,
+  ): Promise<RecordsTunnel>;
 }
 
 export interface SessionConnectionOptions {
@@ -80,8 +86,8 @@ export function sessionConnection(options: SessionConnectionOptions): Environmen
 
   function recordsWith(current: () => string | null) {
     if (!transport.openRecords) return undefined;
-    return (proof: string, signal: AbortSignal) =>
-      transport.openRecords?.(proof, current(), signalFor(signal)) ??
+    return (proof: string, signal: AbortSignal, channel?: StreamChannel) =>
+      transport.openRecords?.(proof, current(), signalFor(signal), channel) ??
       Promise.reject(new Error("Records tunnel is not supported."));
   }
 

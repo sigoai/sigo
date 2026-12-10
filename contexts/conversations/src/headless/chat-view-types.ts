@@ -1,0 +1,158 @@
+// Presentation shape of the Chat view, shared by Web, Desktop and Mobile (ADR-0012): what each client's ChatThread
+// draws. `toChatEntries` maps conversation entries to it; fixtures write it directly.
+
+type ChatToolKind = "command" | "file" | "edit" | "search" | "thinking" | "other";
+type ChatToolStatus = "running" | "done" | "failed" | "interrupted";
+
+/** A run of text in a tool body line; `match` underlines a search hit, `caption` is a sans group heading. */
+interface ChatToolSpan {
+  text: string;
+  tone?: "plain" | "comment" | "danger" | "match" | "caption" | "key" | "operator" | "string";
+}
+
+/** One line of a tool body's code surface, with optional number and diff-sign columns. */
+interface ChatToolLine {
+  /** Number column; an empty string keeps the column without a number. */
+  num?: string | undefined;
+  sign?: "+" | "-" | " " | undefined;
+  /** Diff hunk header row. */
+  hunk?: boolean | undefined;
+  parts: readonly ChatToolSpan[];
+}
+
+interface ChatToolBlock {
+  /** Accessible name of the code surface, such as `Command output`. */
+  label: string;
+  lines: readonly ChatToolLine[];
+  /** Lines the tool produced in all, when more than `lines` holds; names the `Show all` action. */
+  total?: number | undefined;
+  /** Text of the `Show all` action when the count would mislead, such as for search matches. */
+  showAllLabel?: string | undefined;
+  /** File the lines come from: the caller may colour them (`renderLines`). */
+  path?: string | undefined;
+  /** Footer facts; `lead` is red when the tool failed. */
+  lead?: string | undefined;
+  rest?: string | undefined;
+  /** File the footer's `Open file` / `Open diff` action opens in the file peek (decision 0088). */
+  open?: ChatToolOpen | undefined;
+}
+
+/**
+ * A file to open in the file peek: absolute, or relative to the agent's working directory (a Markdown link); the
+ * line to show; and whether to open its changes.
+ */
+interface ChatToolOpen {
+  file: string;
+  line?: number | undefined;
+  diff?: boolean | undefined;
+}
+
+/** Tool call row data; the caller maps it from the conversation. */
+interface ChatTool {
+  id: string;
+  kind: ChatToolKind;
+  label: string;
+  /** One-line result summary after the label; failed and interrupted rows end with the reason. */
+  summary?: string | undefined;
+  /** Dot at the row end; omitted for finished thinking, which reports no result. */
+  status?: ChatToolStatus | undefined;
+  /** `+N −M` on an edit row. */
+  counts?: { added: number; removed: number } | undefined;
+  /** Thinking body: paragraphs of prose. */
+  thoughts?: readonly string[] | undefined;
+  /** Every other body: one code surface with a footer. */
+  block?: ChatToolBlock | undefined;
+  defaultExpanded?: boolean | undefined;
+}
+
+type ChatSubagentStatus = "running" | "done" | "failed" | "interrupted";
+
+/** One tool the subagent used, as a nested line: what it is and its one-line result. */
+interface ChatSubagentTool {
+  id: string;
+  label: string;
+  summary: string;
+  status: ChatSubagentStatus;
+  /** The label is a command line. */
+  mono?: boolean | undefined;
+}
+
+interface ChatSubagent {
+  /** The kind of subagent, such as `Explore`. */
+  type: string;
+  task: string;
+  /** Tool count and time, with `Background ·` in front for a background subagent. */
+  meta: string;
+  status: ChatSubagentStatus;
+  background?: boolean | undefined;
+  /** While it runs: its latest action, a verb and what it acts on. */
+  activity?: { verb: string; subject: string } | undefined;
+  /** A background subagent's finish: when, and the id of the notice that holds its result. */
+  finished?: { time?: string | undefined; notice: string } | undefined;
+  tools: readonly ChatSubagentTool[];
+  result?: string | undefined;
+  defaultExpanded?: boolean | undefined;
+}
+
+/** Body text span: strings are plain text; `{ code }` is inline code (monospace, subtle background, `accent` text). */
+type ChatSpan = string | { code: string };
+
+type ChatEntry =
+  /** Separator at conversation switches (`/clear`, resume), e.g., "New conversation · 10:12". */
+  | { kind: "separator"; id: string; label: string; time?: string | undefined }
+  /** `time` (`HH:MM`) shows with Copy when the message is hovered or focused (decision 0102). */
+  | { kind: "user"; id: string; text: string; time?: string | undefined }
+  | { kind: "agent"; id: string; spans: readonly ChatSpan[] }
+  /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
+  /** `answer`: a finished turn's answer, which shows its time and Copy on hover; the steps of a turn do not (decision 0102). */
+  | { kind: "markdown"; id: string; text: string; time?: string | undefined; answer?: boolean }
+  /** A slash or `!` command the user ran, as typed, with the first line it printed (decision 0089). */
+  | {
+      kind: "command";
+      id: string;
+      command: string;
+      output?: string | undefined;
+      time?: string | undefined;
+    }
+  /**
+   * A quiet row for something the agent was told, such as a background task finishing (decision 0089). A background
+   * subagent's finish adds `detail` after the text and a two-line `preview` of its result.
+   */
+  | {
+      kind: "notice";
+      id: string;
+      text: string;
+      detail?: string | undefined;
+      preview?: string | undefined;
+      tone: "done" | "failed" | "stopped";
+      time?: string | undefined;
+    }
+  /** A subagent the agent started, with its nested tools and result (decision 0089). */
+  | { kind: "subagent"; id: string; agent: ChatSubagent }
+  /** A finished turn's work before its answer, folded into one line such as "Worked for 4m 12s" (decision 0102). */
+  | { kind: "work"; id: string; label: string; entries: readonly ChatEntry[] }
+  /** Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary. */
+  | { kind: "compaction"; id: string; text: string; time?: string | undefined }
+  | { kind: "tools"; id: string; tools: readonly ChatTool[] }
+  /** List of completed items reported by the agent (ticket id + title). */
+  | {
+      kind: "checklist";
+      id: string;
+      title: string;
+      items: readonly { id: string; label: string }[];
+    };
+
+export type {
+  ChatEntry,
+  ChatSpan,
+  ChatSubagent,
+  ChatSubagentStatus,
+  ChatSubagentTool,
+  ChatTool,
+  ChatToolBlock,
+  ChatToolKind,
+  ChatToolLine,
+  ChatToolOpen,
+  ChatToolSpan,
+  ChatToolStatus,
+};

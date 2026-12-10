@@ -1,0 +1,349 @@
+import type { ConversationsClient, ConversationState } from "@sigo/conversations/client";
+import type { InboxEntry, TerminalInbox } from "@sigo/terminals/contract";
+import { act, type ReactElement } from "react";
+import { createRoot, type Root, type TestInstance } from "test-renderer";
+import { expect, test, vi } from "vitest";
+
+import type { EnvironmentConnection } from "./environment/connection.ts";
+import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
+
+const reference = { environmentId: "env", coreId: "core", address: "t1" };
+const other = { environmentId: "env", coreId: "core", address: "t2" };
+
+const fake = vi.hoisted(() => ({
+  state: { status: "loading" } as ConversationState,
+  listeners: new Set<() => void>(),
+  send: vi.fn(async (): Promise<string> => "sent"),
+  inbox: undefined as TerminalInbox | undefined,
+  preview: vi.fn(async () => ({ status: "current" })),
+  reply: vi.fn(async () => ({ status: "sent" })),
+  stop: vi.fn(async (): Promise<string> => "not_stopped"),
+  setConfig: vi.fn(async (): Promise<string> => "failed"),
+  commands: vi.fn(async () => [{ name: "compact", description: "Compact the conversation" }]),
+  upload: vi.fn(async (): Promise<{ path: string } | string> => ({ path: "'/tmp/sigo-chat.png'" })),
+}));
+
+vi.mock("react-native", () => ({ View: "View" }));
+vi.mock("./ui/index.ts", () => ({ Callout: "Callout", ChatThread: "ChatThread" }));
+vi.mock("./inbox/inbox-screen.tsx", () => ({ useNow: () => 1_000 }));
+vi.mock("./conversations-channel.ts", () => {
+  const client = {
+    watch: (_reference: unknown, listener: () => void) => {
+      fake.listeners.add(listener);
+      return () => fake.listeners.delete(listener);
+    },
+    getState: () => fake.state,
+    send: fake.send,
+    uploadImage: fake.upload,
+    stop: fake.stop,
+    setConfig: fake.setConfig,
+    commands: fake.commands,
+    loadOlder: vi.fn(),
+    retry: vi.fn(),
+  } as unknown as ConversationsClient;
+  return { conversationsClientFor: () => client };
+});
+vi.mock("./files-channel.ts", () => ({ filesClientFor: () => ({}) }));
+// The system paste button is native; Chat only needs the operation it starts.
+vi.mock("./terminal-system-paste.tsx", () => ({ TerminalSystemPaste: "TerminalSystemPaste" }));
+vi.mock("react-native-quick-base64", () => ({
+  toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
+}));
+vi.mock("./environment-api.ts", () => ({
+  subscribeInbox: async function* () {
+    if (fake.inbox) yield fake.inbox;
+    await new Promise(() => undefined);
+  },
+  previewInboxRequest: fake.preview,
+  replyInboxRequest: fake.reply,
+}));
+
+function entry(at: typeof reference, fields: Partial<InboxEntry>): InboxEntry {
+  return {
+    reference: at,
+    createdAt: 1,
+    group: "attention",
+    state: "blocked",
+    title: "claude",
+    agent: "claude-code",
+    kind: "question",
+    message: "Advance to done?",
+    progress: null,
+    since: 400,
+    turn: 3,
+    parent: null,
+    cwd: null,
+    request: { reference: at, createdAt: 1, turn: 3, blockedAt: 400 },
+    mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
+    ...fields,
+  };
+}
+
+function setState(state: ConversationState) {
+  fake.state = state;
+  for (const listener of fake.listeners) listener();
+}
+
+async function render(node: ReactElement): Promise<Root> {
+  const renderer = createRoot({ textComponentTypes: ["Text", "Callout"] });
+  await act(async () => renderer.render(node));
+  return renderer;
+}
+
+const thread = (renderer: Root): TestInstance =>
+  renderer.container.queryAll((node) => node.type === "ChatThread")[0] as TestInstance;
+
+function screen() {
+  return render(
+    <TerminalChat
+      environment={{} as EnvironmentConnection}
+      reference={reference}
+      active
+      header={null}
+      onTerminal={vi.fn()}
+      onInbox={vi.fn()}
+    />,
+  );
+}
+
+test("agent-reported Claude Code has a Chat source, Codex only with Sigo's Chat hook", () => {
+  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: true }, false)).toBe(true);
+  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: false }, false)).toBe(false);
+  expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, true)).toBe(true);
+  expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, false)).toBe(false);
+  expect(hasChatSource(undefined, true)).toBe(false);
+});
+
+test("Antigravity has a Chat source only as the Chat bridge Sigo launched", () => {
+  const antigravity = { key: "antigravity", name: "Antigravity", agent: true };
+  expect(hasChatSource(antigravity, true)).toBe(true);
+  expect(hasChatSource(antigravity, false)).toBe(false);
+});
+
+test("draws the conversation, its request card from the Inbox, and answers through Quick reply", async () => {
+  fake.inbox = {
+    entries: [entry(reference, {}), entry(other, {})],
+    fallback: null,
+  };
+  const renderer = await screen();
+  expect(thread(renderer).props.status).toBe("loading");
+
+  await act(async () =>
+    setState({
+      status: "open",
+      conversationId: "c1",
+      entries: [{ kind: "user", id: "u1", text: "ship it", at: "2026-12-10T10:00:00Z" }],
+      older: "available",
+    }),
+  );
+  const props = thread(renderer).props;
+  expect(props.status).toBe("open");
+  expect(props.entries).toContainEqual(expect.objectContaining({ kind: "user", text: "ship it" }));
+  expect(props.request).toEqual({
+    question: "Advance to done?",
+    waitedSince: 400,
+    now: 1_000,
+    others: 1,
+  });
+  expect(props.onLoadOlder).toBeTypeOf("function");
+
+  await act(async () => props.onKey("1"));
+  expect(fake.preview).toHaveBeenCalledOnce();
+  expect(fake.reply).toHaveBeenCalledWith(
+    expect.anything(),
+    entry(reference, {}).request,
+    { kind: "key", key: "1" },
+    expect.any(AbortSignal),
+    undefined,
+  );
+});
+
+test("names the terminal's own agent in the composer, Claude Code as claude", async () => {
+  fake.inbox = { entries: [entry(reference, { agent: "agy" })], fallback: null };
+  const renderer = await screen();
+  expect(thread(renderer).props.agentName).toBe("agy");
+  fake.inbox = { entries: [entry(reference, { agent: "claude-code" })], fallback: null };
+  const again = await screen();
+  expect(thread(again).props.agentName).toBe("claude");
+});
+
+test("a Chat bridge's permission request brings its options and the tool it asks about", async () => {
+  const question = "Allow Write hello.txt?";
+  fake.inbox = {
+    entries: [entry(reference, { agent: "agy", kind: "permission", message: question })],
+    fallback: null,
+  };
+  const renderer = await screen();
+  await act(async () =>
+    setState({
+      status: "open",
+      conversationId: "c1",
+      entries: [
+        {
+          kind: "tool_call",
+          id: "t1",
+          toolUseId: "tc1",
+          tool: "edit",
+          name: "write_file",
+          text: "hello.txt",
+        },
+        {
+          kind: "permission",
+          id: "p1",
+          toolUseId: "tc1",
+          question,
+          options: [
+            { key: "1", text: "Allow" },
+            { key: "2", text: "Deny" },
+          ],
+          hunks: [{ oldStart: 0, newStart: 1, lines: ["+hello"] }],
+          added: 1,
+          removed: 0,
+        },
+      ],
+    }),
+  );
+  expect(thread(renderer).props.request).toMatchObject({
+    question,
+    options: [
+      { key: "1", text: "Allow" },
+      { key: "2", text: "Deny" },
+    ],
+    tool: { kind: "edit", summary: "hello.txt", defaultExpanded: true },
+  });
+});
+
+test("a message that did not go out explains why and goes back into the composer", async () => {
+  fake.inbox = undefined;
+  setState({
+    status: "open",
+    conversationId: "c1",
+    entries: [],
+  });
+  fake.send.mockResolvedValueOnce("blocked");
+  const renderer = await screen();
+  let outcome: boolean | undefined;
+  await act(async () => {
+    outcome = await thread(renderer).props.onSend("hello");
+  });
+  expect(outcome).toBe(false);
+  const notice = renderer.container.queryAll((node) => node.type === "Callout")[0];
+  expect(notice?.props.children).toBe("The agent is waiting on a request. Answer it first.");
+});
+
+test("an unavailable conversation says why and keeps the terminal a tap away", async () => {
+  setState({ status: "unavailable", reason: "unsupported_agent_version" });
+  const renderer = await screen();
+  expect(thread(renderer).props).toMatchObject({
+    status: "unavailable",
+    statusDetail:
+      "This version of the agent is not supported by this version of Sigo. The terminal view still works.",
+  });
+});
+
+const notice = (renderer: Root) =>
+  renderer.container.queryAll((node) => node.type === "Callout")[0]?.props.children;
+
+test("offers @ files and the system paste button once Chat is open; a pasted image goes before the message (SIGO-501)", async () => {
+  fake.state = { status: "open", conversationId: "c1", entries: [] };
+  const renderer = await screen();
+  expect(thread(renderer).props.searchFiles).toBeTypeOf("function");
+  expect(thread(renderer).props.onAttachRefused).toBeUndefined();
+  let upload: Promise<string | undefined> | undefined;
+  const paste = thread(renderer).props.attach(
+    (next: Promise<string | undefined>) => (upload = next),
+  );
+  const operation = paste.props.onStart();
+  await act(() => operation.complete({ kind: "image", type: "image/png", data: "iVBORw==" }));
+  await expect(upload).resolves.toBe("'/tmp/sigo-chat.png'");
+  expect(fake.upload).toHaveBeenCalledWith(
+    reference,
+    { type: "image/png", bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47]) },
+    expect.any(AbortSignal),
+  );
+
+  // An empty clipboard or a refused upload says why and adds nothing.
+  const empty = thread(renderer).props.attach(
+    (next: Promise<string | undefined>) => (upload = next),
+  );
+  await act(() => empty.props.onStart().complete({ kind: "empty" }));
+  await expect(upload).resolves.toBeUndefined();
+  expect(notice(renderer)).toBe("Nothing to paste from the clipboard.");
+  fake.upload.mockResolvedValueOnce("forbidden");
+  const refused = thread(renderer).props.attach(
+    (next: Promise<string | undefined>) => (upload = next),
+  );
+  await act(() =>
+    refused.props.onStart().complete({ kind: "image", type: "image/png", data: "iVBORw==" }),
+  );
+  await expect(upload).resolves.toBeUndefined();
+  expect(notice(renderer)).toBe("This device can view this terminal but not type into it.");
+});
+
+test("greys out attaching for an agent that takes no images, and says why when tapped (decision 0107)", async () => {
+  fake.state = { status: "open", conversationId: "c1", entries: [], images: false };
+  const renderer = await screen();
+  expect(thread(renderer).props.attach).toBeUndefined();
+  act(() => thread(renderer).props.onAttachRefused());
+  expect(notice(renderer)).toBe("This agent doesn't take images in Chat.");
+});
+
+test("offers Stop only while the agent works; when core saw no stop it says so and offers the terminal (SIGO-511)", async () => {
+  fake.state = { status: "open", conversationId: "c1", entries: [] };
+  fake.inbox = {
+    entries: [entry(reference, { state: "working", kind: null, message: null, request: null })],
+    fallback: null,
+  };
+  const onTerminal = vi.fn();
+  const renderer = await render(
+    <TerminalChat
+      environment={{} as EnvironmentConnection}
+      reference={reference}
+      active
+      header={null}
+      onTerminal={onTerminal}
+      onInbox={vi.fn()}
+    />,
+  );
+  await vi.waitFor(() => expect(thread(renderer).props.onStop).toBeTypeOf("function"));
+  await act(() => thread(renderer).props.onStop());
+  expect(fake.stop).toHaveBeenCalledWith(reference);
+  const callout = renderer.container.queryAll((node) => node.type === "Callout")[0];
+  expect(callout?.props.children).toBe("Stop didn't take effect: the agent is still working.");
+  act(() => callout?.props.action.onPress());
+  expect(onTerminal).toHaveBeenCalled();
+  fake.inbox = undefined;
+});
+
+test("shows a bridge agent's settings and commands, and says why a setting did not change (SIGO-512)", async () => {
+  const config = [
+    {
+      id: "mode",
+      name: "Mode",
+      value: "default",
+      choices: [
+        { value: "default", name: "Default" },
+        { value: "plan", name: "Plan" },
+      ],
+    },
+  ];
+  fake.state = { status: "open", conversationId: "c1", entries: [], config };
+  const renderer = await render(
+    <TerminalChat
+      environment={{} as EnvironmentConnection}
+      reference={reference}
+      active
+      header={null}
+      onTerminal={vi.fn()}
+      onInbox={vi.fn()}
+    />,
+  );
+  await vi.waitFor(() => expect(thread(renderer).props.settings).toEqual(config));
+  await expect(thread(renderer).props.listCommands()).resolves.toEqual([
+    { name: "compact", description: "Compact the conversation" },
+  ]);
+  await act(async () => thread(renderer).props.onSetting("mode", "plan"));
+  expect(fake.setConfig).toHaveBeenCalledWith(reference, "mode", "plan");
+  const callout = renderer.container.queryAll((node) => node.type === "Callout")[0];
+  expect(callout?.props.children).toBe("The agent didn't take that setting.");
+});

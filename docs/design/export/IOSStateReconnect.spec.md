@@ -19,9 +19,9 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | partial | 1 |
+| — | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSStateReconnect` into `docs/design/export/IOSStateReconnect/`, 2×, not committed):
 

@@ -53,9 +53,38 @@ pnpm design:render                       # All boards × all states listed in sp
 pnpm design:render PaneCard MainChanges  # Specific boards
 pnpm design:render PaneCard --state changesState=failed --theme light   # Single state outside the table
 pnpm design:render MainChanges --out .scratch/boards                     # Custom output directory
+pnpm design:render:twice                 # Render every state twice and fail on any pixel difference
+pnpm design:render:twice DeskQueue --theme light --out .scratch/twice     # Specific boards; differing pairs are written as <file>.first.png / .second.png
 ```
 
-The renderer ([`tooling/design/src/render.ts`](../../../tooling/design/src/render.ts)) runs in node and expands each board into static HTML following the canvas template semantics: it runs `renderVals()` (the script runs in a vm sandbox that only receives `DCLogic`), resolves `{{ path }}` dot lookups, handles `sc-if` / `sc-for`, and recursively mounts child boards for `<dc-import>`. `/_blob/…` stylesheets are swapped back to the generated stylesheets in the repo according to [`canvas-stylesheets.json`](../canvas-stylesheets.json), and fonts are loaded from Google Fonts as declared in each board's `<helmet>`. Playwright then takes screenshots at the `w × h` from `canvas.json` with a device pixel ratio of 2 and locale `en-US`. The whole repo yields about 400 images and takes a few dozen seconds.
+The renderer ([`tooling/design/src/render.ts`](../../../tooling/design/src/render.ts)) runs in node and expands each board into static HTML following the canvas template semantics: it runs `renderVals()` (the script runs in a vm sandbox that only receives `DCLogic`), resolves `{{ path }}` dot lookups, handles `sc-if` / `sc-for`, and recursively mounts child boards for `<dc-import>`. `/_blob/…` stylesheets are swapped back to the generated stylesheets in the repo according to [`canvas-stylesheets.json`](../canvas-stylesheets.json). Playwright then takes screenshots ([`render-shots.ts`](../../../tooling/design/src/render-shots.ts)) at the `w × h` from `canvas.json` with a device pixel ratio of 2, locale `en-US`, and time zone UTC. The whole repo yields about 1,800 images and takes a few minutes.
+
+#### Bundled fonts
+
+Rendering never uses host fonts or the network. The Google Fonts links in each board's `<helmet>` are dropped, every request other than the page and the bundled font files is aborted, and the page gets `@font-face` rules ([`render-fonts.ts`](../../../tooling/design/src/render-fonts.ts)) that map every family name boards use onto the fonts in [`tooling/design/fonts`](../../../tooling/design/fonts) (all SIL OFL 1.1; the license files and `fonts.json`, which records each file's npm source, sit next to them):
+
+| Family names in boards                                                                            | Bundled font                                                                                    |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `-apple-system`, `BlinkMacSystemFont`, `SF Pro Text`, `PingFang SC`, `Inter`, `Inter Variable`, … | Inter (variable)                                                                                |
+| `JetBrains Mono`, `JetBrains Mono Variable`, `SFMono-Regular`, `Menlo`, …                         | JetBrains Mono (variable)                                                                       |
+| `Roboto`                                                                                          | Roboto (variable)                                                                               |
+| `Roboto Mono`                                                                                     | Roboto Mono (variable)                                                                          |
+| Glyphs none of the above have (`⌘`, `❯`, `●`, `└`, `→`, `👍`, …)                                  | Noto Sans Symbols 2, Noto Sans Math, Noto Color Emoji (one emoji subset) inside the same family |
+
+So an iOS board that asks for `-apple-system` draws Inter on macOS and Linux alike. The canvas is unaffected: it keeps loading the fonts the board declares. Elements with no `font-family` default to Inter instead of Chromium's serif.
+
+After rendering, the renderer asks Chromium (CDP `CSS.getPlatformFontsForNode`) which fonts drew each text run. If any text was drawn with a host font (a generic-only stack such as `font-family: serif`, or a glyph no bundled font covers, e.g. CJK), the render fails and names the board, state, family, and text. Fix it by mapping the family in `render-fonts.ts` or adding an OFL font file that covers the glyphs; generic keywords (`system-ui`, `sans-serif`, `monospace`) cannot be remapped, so they only work as the tail of a stack.
+
+#### Deterministic capture
+
+The same board state renders to the same pixels every time:
+
+- Chromium runs with `--run-all-compositor-stages-before-draw` (every tile is rasterized before a frame is drawn; DeskQueue used to capture one 127 px tile unrasterized), `--disable-partial-raster`, no LCD or subpixel text, no font hinting, and an sRGB color profile.
+- Before the screenshot the page waits for `document.fonts.ready`, finishes finite animations and transitions, cancels infinite ones (BrandHalftone's loading dots), and waits two animation frames.
+
+`pnpm design:render:twice [board…]` checks this: it renders every selected state in two separate browser passes, each expanding the board again, and compares the PNGs pixel by pixel. It prints `<Board>/<file>: N pixel(s) differ` for each mismatch, writes both images to `.scratch/design-render-twice/` (or `--out`), and exits 1; it exits 0 when everything is identical. A board whose `renderVals()` uses `Math.random()` or the clock fails it.
+
+Rendering on macOS and on Linux uses the same font files, but Skia rasterizes glyph edges slightly differently per OS, so PNGs are only guaranteed identical between runs on the same OS.
 
 Only the first frame is rendered: events, `setState`, and animations do not run. To see how something looks after an interaction, make it a state of the board (an enum or boolean axis in `data-props`).
 
@@ -63,7 +92,7 @@ Only the first frame is rendered: events, `setState`, and animations do not run.
 
 The canvas is the source of truth for local rendering. The renderer reproduces only the parts of the canvas template semantics that boards actually use. If a board uses syntax the renderer does not recognize, the `render` item of `design:check` reports an error instead of silently drawing it wrong. The scope checked one by one against the canvas is recorded below; append to it when the scope grows:
 
-- 2026-12-03: all 57 boards exported from the canvas "All artboards (.png zip)" (default state, default theme, 2×) were compared one by one, threshold 24/255. 55 of them differ by ≤ 0.67%. The rest cluster on rows that begin with symbols such as `●` and `❯`: the Google Fonts subset of the monospace font lacks these glyphs, so the fallback font's width differs from the canvas by 1–2 px and the whole row shifts. This is acceptable; thin red lines that appear only on such rows during comparison need not be chased.
+- 2026-12-03 (before bundled fonts): all 57 boards exported from the canvas "All artboards (.png zip)" (default state, default theme, 2×) were compared one by one, threshold 24/255. 55 of them differ by ≤ 0.67%. The rest cluster on rows that begin with symbols such as `●` and `❯`: the Google Fonts subset of the monospace font lacks these glyphs, so the fallback font's width differs from the canvas by 1–2 px and the whole row shifts. This is acceptable; thin red lines that appear only on such rows during comparison need not be chased. Since SIGO-571, local renders use the bundled fonts (Inter in place of SF Pro for iOS boards), so their text differs from a macOS canvas export by design.
 - Found in the same pass: the canvas only calls `renderVals()`. TerminalViewport and TerminalSearch used `render()` at the time and came out completely blank on the canvas. They have been renamed, and since then the `render` check reports `render()` as an error.
 - Not covered: non-default states. Light themes were checked only on boards whose default is light. For the calibration method, see the "Calibrating local rendering" section of the [`design-board` skill](../../../.agents/skills/design-board/SKILL.md).
 

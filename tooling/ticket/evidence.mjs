@@ -17,6 +17,8 @@ const CAPABILITY_LABELS = {
   devCore: "Shared dev core (devCore)",
   multica: "Multica tracker (multica)",
   playwright: "Web / Browser E2E (playwright)",
+  canvasSync: "Canvas sync (canvasSync)",
+  designRender: "Design render (designRender)",
 };
 
 const capabilityStatusSchema = z.object({

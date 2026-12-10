@@ -1,0 +1,293 @@
+import {
+  CHAT_IMAGE_FAILURE_COPY,
+  CHAT_IMAGES_REFUSED,
+  CHAT_SEND_FAILURE_COPY,
+  CHAT_CONFIG_FAILURE_COPY,
+  CHAT_STOP_FAILURE_COPY,
+  chatAgentName,
+  chatPermission,
+  chatViewStatus,
+  toChatEntries,
+  useConversation,
+} from "@sigo/conversations/headless";
+import type { ProjectedTerminalProgram } from "@sigo/environment/contract";
+import { chatFileSearch } from "@sigo/files/client";
+import {
+  quickReplyInputSchema,
+  sameTerminalReference,
+  type InboxEntry,
+  type TerminalInbox,
+  type TerminalReference,
+} from "@sigo/terminals/contract";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { View } from "react-native";
+import { toByteArray } from "react-native-quick-base64";
+
+import { conversationsClientFor } from "./conversations-channel.ts";
+import { previewInboxRequest, replyInboxRequest, subscribeInbox } from "./environment-api.ts";
+import type { EnvironmentConnection } from "./environment/connection.ts";
+import { filesClientFor } from "./files-channel.ts";
+import { sendCardReply } from "./inbox/card-reply.ts";
+import { useNow } from "./inbox/inbox-screen.tsx";
+import {
+  CLIPBOARD_FAILURES,
+  type TerminalClipboardOperation,
+} from "./terminal-clipboard-operation.ts";
+import { TerminalSystemPaste, type ClipboardContent } from "./terminal-system-paste.tsx";
+import { Callout, ChatThread } from "./ui/index.ts";
+
+// Chat view of an agent terminal on the phone (ADR-0012, decisions 0034, 0094, SIGO-496): the conversation from the
+// computer's Chat channel, the request card from its Inbox, and sending into the same terminal.
+
+/** Replying via Relay takes two round trips (verify and send). */
+const KEY_TIMEOUT_MS = 25_000;
+/** Pause before following the Inbox again after its stream ends. */
+const INBOX_RETRY_MS = 3_000;
+/** How long the system paste button may take to hand over the clipboard once tapped. */
+const CLIPBOARD_READ_MS = 15_000;
+
+/**
+ * Whether a terminal's agent has a Chat source (ADR-0012): Claude Code always; Codex and Antigravity only when Sigo
+ * launched them with the Chat hook or the Chat bridge (`chatHook`). The program table resolves the reported app
+ * (`claude-code`, `codex`, the bridge's `agy`) to its key; `agent` says the agent reported it, as Web's `status.app`
+ * check does.
+ */
+export function hasChatSource(
+  program: ProjectedTerminalProgram | undefined,
+  chatHook: boolean,
+): boolean {
+  if (program?.agent !== true) return false;
+  return (
+    program.key === "claude" ||
+    ((program.key === "codex" || program.key === "antigravity") && chatHook)
+  );
+}
+
+/** This terminal's Inbox entry and how many others wait, followed while `enabled`. */
+function useTerminalInbox(
+  environment: EnvironmentConnection,
+  reference: TerminalReference,
+  enabled: boolean,
+): { readonly entry: InboxEntry | undefined; readonly others: number } {
+  const [inbox, setInbox] = useState<TerminalInbox>();
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      while (!signal.aborted) {
+        try {
+          for await (const next of subscribeInbox(environment, signal)) setInbox(next);
+        } catch {
+          // Stream refused or dropped: the card keeps its last state and the stream is opened again.
+        }
+        await new Promise((resolve) => setTimeout(resolve, INBOX_RETRY_MS));
+      }
+    })();
+    return () => controller.abort();
+  }, [environment, enabled]);
+  const entries = enabled ? (inbox?.entries ?? []) : [];
+  return {
+    entry: entries.find((entry) => sameTerminalReference(entry.reference, reference)),
+    others: entries.filter(
+      (entry) => entry.state === "blocked" && !sameTerminalReference(entry.reference, reference),
+    ).length,
+  };
+}
+
+export function TerminalChat({
+  environment,
+  reference,
+  cwd,
+  active,
+  header,
+  onTerminal,
+  onInbox,
+  onViewing,
+}: {
+  readonly environment: EnvironmentConnection;
+  readonly reference: TerminalReference;
+  /** The terminal's working folder: `@` mentions are relative to it. */
+  readonly cwd?: string | null | undefined;
+  /** In the foreground: the conversation and Inbox are followed only then. */
+  readonly active: boolean;
+  readonly header: ReactNode;
+  readonly onTerminal: () => void;
+  readonly onInbox: () => void;
+  /** Reading this terminal's conversation counts as viewing it, like the terminal view's live frame. */
+  readonly onViewing?: ((viewing: boolean) => void) | undefined;
+}) {
+  const client = active ? conversationsClientFor(environment) : undefined;
+  const state = useConversation(client, reference);
+  const { entry, others } = useTerminalInbox(environment, reference, active);
+  const [sending, setSending] = useState(false);
+  const [notice, setNoticeState] = useState({ text: "", terminal: false });
+  // `terminal`: the notice offers Open in terminal, where the agent can be handled by hand.
+  const setNotice = (text: string, terminal = false) => setNoticeState({ text, terminal });
+  const now = useNow();
+  const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
+  // A Chat bridge's permission request brings its options and the tool it asks about (decision 0106).
+  const permission =
+    request && state.status === "open" ? chatPermission(state.entries, entry?.message) : undefined;
+  const { status, detail, retry } = chatViewStatus(state);
+  const viewing = state.status === "open";
+  const reportViewing = useEffectEvent((value: boolean) => onViewing?.(value));
+  useEffect(() => {
+    reportViewing(viewing);
+    return () => reportViewing(false);
+  }, [viewing]);
+
+  async function send(text: string): Promise<boolean> {
+    setNotice("");
+    const outcome = client ? await client.send(reference, text) : "not_open";
+    if (outcome === "sent") return true;
+    setNotice(CHAT_SEND_FAILURE_COPY[outcome]);
+    return false;
+  }
+
+  /** Switches an agent setting (a Chat bridge, decision 0109); the new settings come back in the conversation. */
+  async function changeSetting(configId: string, value: string): Promise<void> {
+    if (!client) return;
+    setNotice("");
+    const outcome = await client.setConfig(reference, configId, value);
+    if (outcome !== "set") setNotice(CHAT_CONFIG_FAILURE_COPY[outcome]);
+  }
+
+  /** Stops the agent's turn; when core saw no stop, says why and offers the terminal (SIGO-511). */
+  async function stop(): Promise<void> {
+    setNotice("");
+    const outcome = client ? await client.stop(reference) : "not_open";
+    if (outcome !== "stopped") setNotice(CHAT_STOP_FAILURE_COPY[outcome], true);
+  }
+
+  /** What a paste puts before the message: an uploaded image's path, or the text pasted; why not otherwise. */
+  async function pasted(
+    content: ClipboardContent,
+    signal: AbortSignal,
+  ): Promise<string | undefined> {
+    setNotice("");
+    if (content.kind === "text") return content.text || undefined;
+    if (content.kind !== "image") {
+      setNotice(CLIPBOARD_FAILURES[content.kind]);
+      return undefined;
+    }
+    const image = { type: content.type, bytes: toByteArray(content.data) };
+    const outcome = client ? await client.uploadImage(reference, image, signal) : "not_open";
+    if (typeof outcome !== "string") return outcome.path;
+    if (!signal.aborted) setNotice(CHAT_IMAGE_FAILURE_COPY[outcome]);
+    return undefined;
+  }
+
+  /** A paste from the system paste button, handed to the thread so Send waits for its upload. */
+  function startPaste(
+    track: (upload: Promise<string | undefined>) => void,
+  ): TerminalClipboardOperation {
+    const controller = new AbortController();
+    // The executor runs at once, so `settle` is set before anything can call it.
+    let settle: ((text: string | undefined) => void) | undefined;
+    track(new Promise((resolve) => (settle = resolve)));
+    // The system may never hand the clipboard over; Send must not wait on it forever.
+    const reading = setTimeout(() => controller.abort(), CLIPBOARD_READ_MS);
+    controller.signal.addEventListener("abort", () => settle?.(undefined), { once: true });
+    return {
+      signal: controller.signal,
+      cancel: () => controller.abort(),
+      // Chat uploads through its own channel, whoever controls the terminal.
+      controlChanged: () => undefined,
+      async complete(content) {
+        clearTimeout(reading);
+        settle?.(await pasted(content, controller.signal));
+      },
+    };
+  }
+
+  function onKey(key: string) {
+    const input = quickReplyInputSchema.safeParse({ kind: "key", key });
+    if (!request || sending || !input.success || input.data.kind !== "key") return;
+    setSending(true);
+    setNotice("");
+    void sendCardReply({
+      environment,
+      request,
+      key: input.data.key,
+      signal: AbortSignal.timeout(KEY_TIMEOUT_MS),
+      preview: previewInboxRequest,
+      send: replyInboxRequest,
+    }).then((outcome) => {
+      setSending(false);
+      if (outcome.kind === "unconfirmed")
+        setNotice("Could not confirm the key reached the terminal. Check the terminal first.");
+      else if (outcome.kind === "failed")
+        setNotice("Could not reach the computer. Nothing was sent.");
+      else if (outcome.kind === "refused")
+        setNotice("This device can no longer reach this computer. Nothing was sent.");
+    });
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      {header}
+      {notice.text !== "" && (
+        <View className="px-[16px] pb-[8px]">
+          <Callout
+            tone="warning"
+            alert
+            testID="terminal-chat-notice"
+            {...(notice.terminal && { action: { label: "Open in terminal", onPress: onTerminal } })}
+          >
+            {notice.text}
+          </Callout>
+        </View>
+      )}
+      <ChatThread
+        // While the agent waits on the user, the current turn keeps its steps in view (decision 0102).
+        entries={state.status === "open" ? toChatEntries(state.entries, request !== undefined) : []}
+        status={status}
+        statusDetail={detail}
+        onRetry={retry ? () => client?.retry(reference) : undefined}
+        request={
+          request && {
+            question: entry?.message ?? entry?.title ?? "",
+            waitedSince: entry?.since ?? null,
+            now,
+            others,
+            ...(permission && { options: permission.options, tool: permission.tool }),
+          }
+        }
+        loadingOlder={state.status === "open" && state.older === "loading"}
+        onLoadOlder={
+          state.status === "open" && state.older === "available"
+            ? () => client?.loadOlder(reference)
+            : undefined
+        }
+        agentName={chatAgentName(entry?.agent)}
+        onSend={send}
+        // Stop shows while core reports the agent working (SIGO-511).
+        onStop={client && state.status === "open" && entry?.state === "working" ? stop : undefined}
+        onKey={onKey}
+        onTerminal={onTerminal}
+        onInbox={onInbox}
+        settings={state.status === "open" ? state.config : undefined}
+        onSetting={(configId, value) => void changeSetting(configId, value)}
+        listCommands={
+          client && state.status === "open" ? () => client.commands(reference) : undefined
+        }
+        searchFiles={
+          client && state.status === "open"
+            ? chatFileSearch(filesClientFor(environment), reference, cwd ?? undefined)
+            : undefined
+        }
+        attach={
+          client && state.status === "open" && state.images !== false
+            ? (track) => <TerminalSystemPaste onStart={() => startPaste(track)} />
+            : undefined
+        }
+        onAttachRefused={
+          state.status === "open" && state.images === false
+            ? () => setNotice(CHAT_IMAGES_REFUSED)
+            : undefined
+        }
+      />
+    </View>
+  );
+}

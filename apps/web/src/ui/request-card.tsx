@@ -1,6 +1,8 @@
+import type { ChatTool } from "@sigo/conversations/headless";
 import { CircleCheck } from "lucide-react";
 import type * as React from "react";
 
+import { ChatToolRow } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
 import { waitedLabel } from "./lib/waited.ts";
 import { StatusDot } from "./status-badge.tsx";
@@ -39,6 +41,8 @@ interface RequestCardProps extends Omit<React.ComponentProps<"section">, "childr
   others: number;
   /** Options emitted by core; switches to options mode (full-row option buttons) when provided, otherwise key mode (`1`-`3`, `⏎`, `esc`). */
   options?: readonly RequestOption[] | undefined;
+  /** The tool a permission request asks about, drawn as its Chat row opened to the change (decision 0106). */
+  tool?: ChatTool | undefined;
   /** Answered somewhere else: the card turns neutral, says who answered and what, and offers nothing to press (decision 0092). */
   settled?: RequestSettled | undefined;
   /** Invoked when a key or option is pressed: receives the key name to send to the terminal (`1`, `enter`, `esc`, or option `key`). */
@@ -57,6 +61,7 @@ function RequestCard({
   question,
   others,
   options,
+  tool,
   settled,
   onKey,
   onTerminal,
@@ -105,6 +110,7 @@ function RequestCard({
         )}
       </div>
       <p className="m-0 text-body leading-5 font-medium text-fg">{question}</p>
+      {tool && <ChatToolRow tool={tool} />}
       {options ? (
         <div role="group" aria-label="Options" className="flex flex-col gap-1.5">
           {options.map((option) => (

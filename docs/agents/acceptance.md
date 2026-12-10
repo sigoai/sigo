@@ -85,8 +85,8 @@ Before installing a native build, check active device sessions. Installing the s
 
 Per the root `package.json`:
 
-- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, Multica auth, Playwright browser) and prints remedy commands for unavailable items (`--json` outputs structured results).
-- `pnpm check:affected` runs fast iterative checks on packages affected by current changes.
+- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, Multica auth, Playwright browser, canvas sync pending files and base version, design render browser and bundled fonts) and prints remedy commands for unavailable items (`--json` outputs structured results).
+- `pnpm check:affected` runs fast iterative checks on packages affected by current changes. It also prints non-blocking `design/board-lead` hints when a file listed as a `docs/design/manifest.json` implementation target changes without its `docs/design/<Board>.dc.html`; update the board first or register an explicit exception on that record (records with an exception stay silent; exit code is unaffected). When the change affects a design board or a manifest implementation target of a board with a fixture, it also runs `design:conformance --json` on those boards after the gating steps and prints one `design/conformance` line per state (outcome, difference ratio, side-by-side image) plus the report path; this is report-only and never changes the exit code. A board whose conformance passes in that run also silences its `design/board-lead` hints. Without a browser or a Gallery build, conformance is reported as `skipped` with the reason.
 - `pnpm check` is the full local gate (formatting, lint, type checks, Rust checks, design/token checks, builds, DB schema checks, mobile bundle check, and Vitest unit tests; excludes Playwright).
 - When changing UI or protocol behavior, also run targeted Playwright specs:
 

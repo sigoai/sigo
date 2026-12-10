@@ -86,20 +86,79 @@ const conversationImageCancelSchema: z.ZodObject<{
 /** Commands a `/` in the composer can offer; the rest are left out. */
 export const CONVERSATIONS_MAX_COMMANDS: number = 400;
 
+/** Longest description and input hint a command keeps. */
+export const CONVERSATION_COMMAND_DESCRIPTION_CHARS: number = 300;
+export const CONVERSATION_COMMAND_HINT_CHARS: number = 200;
+
 /**
  * A slash command the agent takes: built in, or one of the user's own commands or skills. `terminal` marks one that
- * opens a dialog in the terminal, which Chat cannot show.
+ * opens a dialog in the terminal, which Chat cannot show; `hint` says what to type after it (a Chat bridge's agent).
  */
 export const conversationCommandSchema: z.ZodObject<{
   name: z.ZodString;
   description: z.ZodString;
   terminal: z.ZodOptional<z.ZodLiteral<true>>;
+  hint: z.ZodOptional<z.ZodString>;
 }> = z.object({
   name: z.string().regex(/^\w[\w:.-]{0,127}$/),
-  description: z.string().max(300),
+  description: z.string().max(CONVERSATION_COMMAND_DESCRIPTION_CHARS),
   terminal: z.literal(true).optional(),
+  hint: z.string().min(1).max(CONVERSATION_COMMAND_HINT_CHARS).optional(),
 });
 export type ConversationCommand = z.infer<typeof conversationCommandSchema>;
+
+/** Settings a conversation shows at most, and choices one setting offers at most; the rest are left out. */
+export const CONVERSATIONS_MAX_CONFIG_OPTIONS: number = 16;
+export const CONVERSATIONS_MAX_CONFIG_CHOICES: number = 100;
+
+const configValueSchema: z.ZodString = z.string().min(1).max(256);
+
+/**
+ * A setting a Chat bridge's agent reports (ACP `configOptions`, SIGO-512), shown as one selector in the composer.
+ * `value` is the current choice; `category` (model, thought level, mode...) is for presentation only.
+ */
+export const conversationConfigOptionSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  category: z.ZodOptional<z.ZodString>;
+  value: z.ZodString;
+  choices: z.ZodArray<
+    z.ZodObject<{
+      value: z.ZodString;
+      name: z.ZodString;
+      description: z.ZodOptional<z.ZodString>;
+    }>
+  >;
+}> = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(128),
+  category: z.string().min(1).max(64).optional(),
+  value: configValueSchema,
+  choices: z
+    .array(
+      z.object({
+        value: configValueSchema,
+        name: z.string().min(1).max(256),
+        description: z.string().min(1).max(300).optional(),
+      }),
+    )
+    .min(1)
+    .max(CONVERSATIONS_MAX_CONFIG_CHOICES),
+});
+export type ConversationConfigOption = z.infer<typeof conversationConfigOptionSchema>;
+
+/**
+ * Why a setting did not change: this caller may not control terminals, the agent has no settings Chat can change (not
+ * a Chat bridge, or it ended), the subscription is not open, the agent refused it, or the outcome is unknown.
+ */
+export const conversationConfigFailureSchema: z.ZodEnum<{
+  forbidden: "forbidden";
+  unavailable: "unavailable";
+  not_open: "not_open";
+  failed: "failed";
+  unknown: "unknown";
+}> = z.enum(["forbidden", "unavailable", "not_open", "failed", "unknown"]);
+export type ConversationConfigFailure = z.infer<typeof conversationConfigFailureSchema>;
 
 export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   [
@@ -119,6 +178,14 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
     typeof conversationImageCancelSchema,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"commands">; seq: z.ZodNumber }>,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"older">; seq: z.ZodNumber }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"stop">; seq: z.ZodNumber }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"set_config">;
+      seq: z.ZodNumber;
+      configId: z.ZodString;
+      value: z.ZodString;
+    }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({ id: requestIdSchema, op: z.literal("open"), reference: terminalReferenceSchema }),
@@ -137,6 +204,16 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   z.object({ id: requestIdSchema, op: z.literal("commands"), seq: requestIdSchema }),
   /** The page of entries before the earliest one sent for the subscription `id` (scrolling up, ADR-0012). */
   z.object({ id: requestIdSchema, op: z.literal("older"), seq: requestIdSchema }),
+  /** Stops the agent's current turn in the terminal of the subscription `id` with the program's own stop key (SIGO-511). */
+  z.object({ id: requestIdSchema, op: z.literal("stop"), seq: requestIdSchema }),
+  /** Switches one of the agent's settings for the subscription `id` (a Chat bridge, SIGO-512). */
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("set_config"),
+    seq: requestIdSchema,
+    configId: z.string().min(1).max(128),
+    value: configValueSchema,
+  }),
 ]);
 export type ConversationsRequest = z.infer<typeof conversationsRequestSchema>;
 
@@ -160,6 +237,20 @@ export const conversationSendFailureSchema: z.ZodEnum<{
   unknown: "unknown";
 }> = z.enum(["blocked", "forbidden", "unavailable", "not_open", "unknown"]);
 export type ConversationSendFailure = z.infer<typeof conversationSendFailureSchema>;
+
+/**
+ * Why Stop did not end the turn: core pressed the stop key but did not see the agent stop working, this caller may not
+ * control terminals, the terminal cannot take input (or its agent has no way to stop from Chat yet), the subscription
+ * is not open, or the outcome is unknown (check the terminal).
+ */
+export const conversationStopFailureSchema: z.ZodEnum<{
+  not_stopped: "not_stopped";
+  forbidden: "forbidden";
+  unavailable: "unavailable";
+  not_open: "not_open";
+  unknown: "unknown";
+}> = z.enum(["not_stopped", "forbidden", "unavailable", "not_open", "unknown"]);
+export type ConversationStopFailure = z.infer<typeof conversationStopFailureSchema>;
 
 /**
  * Why a pasted image was not saved: this caller may not control terminals, it is not an image of a supported type,
@@ -191,6 +282,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       conversationId: z.ZodString;
       entries: z.ZodArray<typeof conversationEntrySchema>;
       more: z.ZodOptional<z.ZodLiteral<true>>;
+      images: z.ZodOptional<z.ZodLiteral<false>>;
     }>,
     z.ZodObject<{
       id: z.ZodNumber;
@@ -225,6 +317,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       seq: z.ZodNumber;
       reason: typeof conversationSendFailureSchema;
     }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"stopped">; seq: z.ZodNumber }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"stop_failed">;
+      seq: z.ZodNumber;
+      reason: typeof conversationStopFailureSchema;
+    }>,
     z.ZodObject<{
       id: z.ZodNumber;
       op: z.ZodLiteral<"image_saved">;
@@ -250,6 +349,18 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       entries: z.ZodArray<typeof conversationEntrySchema>;
       more: z.ZodOptional<z.ZodLiteral<true>>;
     }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"config">;
+      options: z.ZodArray<typeof conversationConfigOptionSchema>;
+    }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"config_set">; seq: z.ZodNumber }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"config_failed">;
+      seq: z.ZodNumber;
+      reason: typeof conversationConfigFailureSchema;
+    }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({
@@ -259,6 +370,8 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     entries: z.array(conversationEntrySchema),
     /** Earlier entries exist; `older` pages them in. */
     more: z.literal(true).optional(),
+    /** The agent takes no images (a Chat bridge whose agent does not declare image input), so Chat attaches none. */
+    images: z.literal(false).optional(),
   }),
   z.object({
     id: requestIdSchema,
@@ -283,6 +396,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     seq: requestIdSchema,
     reason: conversationSendFailureSchema,
   }),
+  z.object({ id: requestIdSchema, op: z.literal("stopped"), seq: requestIdSchema }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("stop_failed"),
+    seq: requestIdSchema,
+    reason: conversationStopFailureSchema,
+  }),
   /** The image is saved on the terminal's computer; `path` is quoted for its shell, ready to type. */
   z.object({
     id: requestIdSchema,
@@ -296,7 +416,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     seq: requestIdSchema,
     reason: conversationImageFailureSchema,
   }),
-  /** Built-in commands first, then the user's own; empty when the subscription is not open on a Claude terminal. */
+  /** Claude Code's built-in commands first, then the user's own, or a Chat bridge agent's; empty for other agents. */
   z.object({
     id: requestIdSchema,
     op: z.literal("commands"),
@@ -310,6 +430,19 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     seq: requestIdSchema,
     entries: z.array(conversationEntrySchema),
     more: z.literal(true).optional(),
+  }),
+  /** The agent's settings, after `opened` and whenever they change; only for an agent that reports some. */
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("config"),
+    options: z.array(conversationConfigOptionSchema).max(CONVERSATIONS_MAX_CONFIG_OPTIONS),
+  }),
+  z.object({ id: requestIdSchema, op: z.literal("config_set"), seq: requestIdSchema }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("config_failed"),
+    seq: requestIdSchema,
+    reason: conversationConfigFailureSchema,
   }),
 ]);
 export type ConversationsResponse = z.infer<typeof conversationsResponseSchema>;

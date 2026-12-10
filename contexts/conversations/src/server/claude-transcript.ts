@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { ConversationEntry } from "../contract/entry.ts";
+import { NOTICE_RESULT_MAX_CHARS, type ConversationEntry } from "../contract/entry.ts";
 import { toolCallEntry, toolResultEntry } from "./claude-tools.ts";
 
 export interface TranscriptDropCounts {
@@ -14,6 +14,9 @@ export interface ParsedTranscript {
   readonly entries: readonly ConversationEntry[];
   readonly dropped: TranscriptDropCounts;
 }
+
+/** Characters of a subagent tool's summary line kept for its nested row. */
+const NESTED_LINE_MAX_CHARS = 500;
 
 export type ClaudeLineResult =
   | { readonly kind: "entries"; readonly entries: readonly ConversationEntry[] }
@@ -91,7 +94,14 @@ function textOf(content: string | readonly z.infer<typeof textBlockSchema>[] | u
     .join("\n\n");
 }
 
-export function parseClaudeLine(line: string): ClaudeLineResult {
+/**
+ * Maps one transcript line. With `parent`, the line comes from the file of a subagent that call started (decision
+ * 0089): only its tool calls and results show, nested under that call, each result cut to its summary line.
+ */
+export function parseClaudeLine(
+  line: string,
+  { parent }: { readonly parent?: string } = {},
+): ClaudeLineResult {
   let json: unknown;
   try {
     json = JSON.parse(line);
@@ -112,11 +122,15 @@ export function parseClaudeLine(line: string): ClaudeLineResult {
     toolUseResult,
     attachment,
   } = record.data;
-  if (type === "attachment") return queuedEntry(attachment, { uuid, isSidechain, at: timestamp });
+  if (type === "attachment") {
+    return parent
+      ? { kind: "ignored" }
+      : queuedEntry(attachment, { uuid, isSidechain, at: timestamp });
+  }
   if (IGNORED_TYPES.has(type)) return { kind: "ignored" };
   if (type !== "user" && type !== "assistant") return { kind: "unknown" };
   // Subagent chatter and injected meta prompts are not part of the visible conversation.
-  if (isSidechain || isMeta || !uuid) return { kind: "ignored" };
+  if ((isSidechain && !parent) || isMeta || !uuid) return { kind: "ignored" };
   const content = message?.content;
   const blocks: readonly Block[] =
     typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []);
@@ -158,7 +172,25 @@ export function parseClaudeLine(line: string): ClaudeLineResult {
         entry.usage = usage;
     }
   }
-  return entries.length > 0 ? { kind: "entries", entries } : { kind: "ignored" };
+  const shown = parent ? entries.flatMap((entry) => nestedEntry(entry, parent)) : entries;
+  return shown.length > 0 ? { kind: "entries", entries: shown } : { kind: "ignored" };
+}
+
+/**
+ * A subagent's tool call or result as a nested row needs it: tagged with the call that started the subagent, without
+ * usage (the subagent's tokens are not the turn's), and a result cut to the line its summary shows (the failure
+ * reason, or the last line of output) with the counts kept.
+ */
+function nestedEntry(entry: ConversationEntry, parent: string): ConversationEntry[] {
+  if (entry.kind === "tool_call") {
+    const { usage: _usage, ...call } = entry;
+    return [{ ...call, parent }];
+  }
+  if (entry.kind !== "tool_result") return [];
+  const { hunks: _hunks, ...result } = entry;
+  const lines = result.text.split("\n").filter((line) => line.trim() !== "");
+  const line = (result.status === "failed" ? lines[0] : lines.at(-1)) ?? "";
+  return [{ ...result, text: line.trim().slice(0, NESTED_LINE_MAX_CHARS), parent }];
 }
 
 /**
@@ -200,14 +232,15 @@ function tagText(text: string, name: string): string | undefined {
 function injectedText(
   text: string,
 ):
-  | { kind: "notice"; text: string; tone: "done" | "failed" | "stopped" }
+  | ({ kind: "notice" } & NonNullable<ReturnType<typeof taskNotice>>)
   | { kind: "command" | "command_output"; text: string }
   | undefined {
   const notice = taskNotice(text);
   if (notice) return { kind: "notice", ...notice };
   const trimmed = text.trim();
   if (/^\[Request interrupted by user[^\]]*\]$/.test(trimmed)) {
-    return { kind: "notice", text: "Interrupted", tone: "stopped" };
+    // Stop, not Interrupted: that word is for a terminal lost to a restart (GLOSSARY).
+    return { kind: "notice", text: "Stopped", tone: "stopped" };
   }
   if (/^<command-(name|message|args)>/.test(trimmed)) {
     const name = tagText(trimmed, "command-name") ?? "";
@@ -232,15 +265,35 @@ function injectedText(
  * Claude Code tells the agent a background task finished by writing a user-role `<task-notification>` record; it is
  * not something the user said, so it reads as a notice with the task's summary.
  */
-function taskNotice(
-  text: string,
-): { text: string; tone: "done" | "failed" | "stopped" } | undefined {
+function taskNotice(text: string):
+  | {
+      text: string;
+      tone: "done" | "failed" | "stopped";
+      toolUseId?: string;
+      result?: string;
+      toolCount?: number;
+      durationMs?: number;
+    }
+  | undefined {
   if (!/^\s*<task-notification>/.test(text)) return undefined;
   const tag = (name: string) => tagText(text, name);
   const status = tag("status");
+  const toolUseId = tag("tool-use-id");
+  const result = tag("result");
+  // A subagent's finish says how many tools it used and how long it ran (Claude Code 2.1.340).
+  const count = (name: string) => {
+    const value = tag(name);
+    return value && /^\d{1,12}$/.test(value) ? Number(value) : undefined;
+  };
+  const toolCount = count("tool_uses");
+  const durationMs = count("duration_ms");
   return {
     text: tag("summary") || "Background task finished",
     tone: status === "completed" ? "done" : status === "failed" ? "failed" : "stopped",
+    ...(toolUseId && toolUseId.length <= 256 && { toolUseId }),
+    ...(result && { result: result.slice(0, NOTICE_RESULT_MAX_CHARS) }),
+    ...(toolCount !== undefined && { toolCount }),
+    ...(durationMs !== undefined && { durationMs }),
   };
 }
 

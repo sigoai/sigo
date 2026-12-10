@@ -1,6 +1,5 @@
-import type { ConversationEntry } from "@sigo/conversations/contract";
-
-import type { ChatTool, ChatToolLine, ChatToolSpan } from "../../ui/index.ts";
+import type { ConversationEntry } from "../contract.ts";
+import type { ChatTool, ChatToolLine, ChatToolSpan } from "./chat-view-types.ts";
 
 // Tool rows for the Chat view (decision 0088): what each kind says on its row, in its body and in its footer.
 
@@ -31,6 +30,8 @@ export function toolRow(
       return { ...row, ...editRow(call, result, status) };
     case "search":
       return { ...row, ...searchRow(call, result, status) };
+    // Subagents get their own group (chat-subagents.ts); one nested deeper still reads as a tool.
+    case "agent":
     case "other":
       return { ...row, ...otherRow(call, result, status) };
   }
@@ -342,4 +343,11 @@ function dotted(...parts: readonly string[]): string {
 
 function plural(count: number, word: string, many = `${word}s`): string {
   return `${count} ${count === 1 ? word : many}`;
+}
+
+/** `HH:MM` in local time for a transcript timestamp; undefined when absent or unparseable. */
+export function clockTime(at: string | undefined): string | undefined {
+  const date = at ? new Date(at) : undefined;
+  if (!date || Number.isNaN(date.getTime())) return undefined;
+  return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
 }

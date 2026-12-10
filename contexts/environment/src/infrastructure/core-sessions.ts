@@ -12,7 +12,9 @@ import {
   type CoreMachineExecResult,
   type CoreRunRequest,
   execSessionProgram,
+  interruptSession,
   isCoreFramedModeUnsupported,
+  type CoreInterruptOutcome,
   killSessionTerminal,
   labelSessionTerminal,
   type CoreObserveEvent,
@@ -66,6 +68,7 @@ export interface CoreObserveOptions {
 export type {
   CoreFileReadRequest,
   CoreFileReadResult,
+  CoreInterruptOutcome,
   CoreMachineExecRequest,
   CoreMachineExecResult,
   CoreRunRequest,
@@ -176,6 +179,11 @@ export interface CoreSession {
     input: { keys: readonly string[] } | { text: string; unlessBlocked?: boolean },
     signal: AbortSignal,
   ): Promise<void>;
+  /**
+   * Presses the program's own stop key (`terminal.interrupt`) without a viewer and reports whether it stopped working;
+   * throws `CoreInputUnavailable` like `input`. Absent on test doubles that never stop anything.
+   */
+  interrupt?(address: string, signal: AbortSignal): Promise<CoreInterruptOutcome>;
   /**
    * Saves a file next to a live terminal (`terminal.put_*`, cleaned up with the terminal) and returns its path on the
    * terminal's computer, plus the foreground program for quoting; local cores only.
@@ -933,6 +941,11 @@ function localSession(
     input(address, input, signal) {
       return withCoreSession(path, coreId, rpcSession, signal, (session) =>
         sendSessionInput(session, address, input, signal),
+      );
+    },
+    interrupt(address, signal) {
+      return withCoreSession(path, coreId, rpcSession, signal, (session) =>
+        interruptSession(session, address, signal),
       );
     },
     async putFile(address, name, bytes, signal) {

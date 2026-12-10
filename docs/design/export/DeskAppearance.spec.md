@@ -20,10 +20,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop | desktop | implemented | 8 |
-| platform=web | web | implemented | 8 |
+| platform=desktop | desktop | implemented | 0 |
+| platform=web | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskAppearance` into `docs/design/export/DeskAppearance/`, 2×, not committed):
 

@@ -1,13 +1,18 @@
+import { AccessRefused } from "@sigo/access/client";
 import { queryKeys, remoteAccessStorageKey, remoteEnvironmentKey } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
+import type { TerminalInbox } from "@sigo/terminals/contract";
 import { deleteItemAsync, setItemAsync } from "expo-secure-store";
 import { expect, it, vi } from "vitest";
 
+import { inboxSnapshotStorageKey } from "../storage/inbox-snapshot-cache.ts";
 import { lastTerminalStore } from "../storage/preferences-storage.ts";
 import { terminalLink } from "../terminal-link.ts";
 import {
   authorizeMobileEnvironment,
+  authorizeMobileService,
   bindMobileAccessQueries,
+  createMobileInboxSnapshotCache,
   restoreMobileAccessFences,
   clearMobileEnvironment,
   clearMobileService,
@@ -218,4 +223,117 @@ it("persists closes in SQLite and rejects authorization when marker removal fail
   await authorizeMobileEnvironment(scope);
   expect(mobileAccess.lease(scope).signal.aborted).toBe(false);
   expect(sqlite.has(key)).toBe(false);
+});
+
+function sampleInbox(environmentId: string, title: string): TerminalInbox {
+  return {
+    entries: [
+      {
+        reference: { environmentId, coreId: "core-1", address: "t1" },
+        createdAt: 1_700_000_000_000,
+        group: "active",
+        state: "working",
+        title,
+        agent: "claude",
+        kind: null,
+        message: "sensitive prompt",
+        progress: null,
+        since: 1_700_000_001_000,
+        turn: 1,
+        parent: null,
+        cwd: "/Users/me/project",
+        request: null,
+        mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
+      },
+    ],
+    fallback: null,
+  };
+}
+
+it("wipes only the revoked Computer's offline Inbox cache on AccessRefused and clears all Service caches on sign-out", async () => {
+  const originA = "https://inbox-a.test";
+  const originB = "https://inbox-b.test";
+  const cacheA = createMobileInboxSnapshotCache(originA);
+  const cacheB = createMobileInboxSnapshotCache(originB);
+  const victim = { origin: originA, environmentId: "vps-revoked" };
+  const sibling = { origin: originA, environmentId: "mac-trusted" };
+  const otherService = { origin: originB, environmentId: "vps-revoked" };
+
+  await cacheA.save(victim.environmentId, sampleInbox(victim.environmentId, "Revoked task"));
+  await cacheA.save(sibling.environmentId, sampleInbox(sibling.environmentId, "Sibling task"));
+  await cacheB.save(
+    otherService.environmentId,
+    sampleInbox(otherService.environmentId, "Other service task"),
+  );
+
+  expect(cacheA.load(victim.environmentId)?.entries[0]?.title).toBe("Revoked task");
+  expect(cacheA.load(sibling.environmentId)?.entries[0]?.title).toBe("Sibling task");
+  expect(cacheB.load(otherService.environmentId)?.entries[0]?.title).toBe("Other service task");
+
+  // Single-computer AccessRefused erases only that (origin, environmentId) cache.
+  await clearMobileEnvironment(mobileAccess.lease(victim), new AccessRefused("device_revoked"));
+  expect(sqlite.has(inboxSnapshotStorageKey(victim))).toBe(false);
+  expect(cacheA.load(victim.environmentId)).toBeUndefined();
+  expect(cacheA.load(sibling.environmentId)?.entries[0]?.title).toBe("Sibling task");
+  expect(cacheB.load(otherService.environmentId)?.entries[0]?.title).toBe("Other service task");
+
+  // Writes to the closed computer are ignored fail-closed.
+  await cacheA.save(victim.environmentId, sampleInbox(victim.environmentId, "Late write"));
+  expect(sqlite.has(inboxSnapshotStorageKey(victim))).toBe(false);
+
+  // Sign-out / delete-account clears all offline Inbox caches for originA without touching originB.
+  await clearMobileService(originA);
+  expect(sqlite.has(inboxSnapshotStorageKey(sibling))).toBe(false);
+  expect(cacheA.load(sibling.environmentId)).toBeUndefined();
+  expect(cacheB.load(otherService.environmentId)?.entries[0]?.title).toBe("Other service task");
+
+  await clearMobileService(originB);
+  expect(sqlite.has(inboxSnapshotStorageKey(otherService))).toBe(false);
+});
+
+it("keeps the access fence closed when offline Inbox cache deletion throws until retry succeeds", async () => {
+  const origin = "https://inbox-fail-closed.test";
+  const scope = { origin, environmentId: "vps-retry" };
+  const cache = createMobileInboxSnapshotCache(origin);
+  await cache.save(scope.environmentId, sampleInbox(scope.environmentId, "Cached task"));
+
+  const cacheKey = inboxSnapshotStorageKey(scope);
+  expect(sqlite.has(cacheKey)).toBe(true);
+  errors.remove = cacheKey;
+
+  try {
+    await clearMobileEnvironment(mobileAccess.lease(scope), new AccessRefused("device_revoked"));
+    expect(mobileAccess.isClosed(scope)).toBe(true);
+    expect(cache.load(scope.environmentId)).toBeUndefined();
+    await expect(authorizeMobileEnvironment(scope)).rejects.toThrow("SQLite unavailable");
+    expect(mobileAccess.isClosed(scope)).toBe(true);
+    expect(sqlite.has(cacheKey)).toBe(true);
+
+    errors.remove = "";
+    await authorizeMobileEnvironment(scope);
+    expect(mobileAccess.isClosed(scope)).toBe(false);
+    expect(sqlite.has(cacheKey)).toBe(false);
+  } finally {
+    errors.remove = "";
+  }
+
+  // Verify the same fail-closed guarantee for service-level wipe (sign-out / delete account).
+  const sibling = { origin, environmentId: "mac-retry" };
+  await cache.save(sibling.environmentId, sampleInbox(sibling.environmentId, "Service cached"));
+  const siblingKey = inboxSnapshotStorageKey(sibling);
+  errors.remove = siblingKey;
+  try {
+    await clearMobileService(origin);
+    expect(mobileAccess.isClosed(sibling)).toBe(true);
+    await expect(authorizeMobileService(origin)).rejects.toThrow("SQLite unavailable");
+    expect(mobileAccess.isClosed(sibling)).toBe(true);
+    expect(sqlite.has(siblingKey)).toBe(true);
+
+    errors.remove = "";
+    await authorizeMobileService(origin);
+    expect(mobileAccess.isClosed(sibling)).toBe(false);
+    expect(sqlite.has(siblingKey)).toBe(false);
+  } finally {
+    errors.remove = "";
+  }
 });

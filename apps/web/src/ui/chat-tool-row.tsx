@@ -1,3 +1,10 @@
+import type {
+  ChatTool,
+  ChatToolBlock,
+  ChatToolLine,
+  ChatToolOpen,
+  ChatToolSpan,
+} from "@sigo/conversations/headless";
 import { Braces, ChevronRight, Clock, File, Pencil, Search, SquareTerminal } from "lucide-react";
 import { useState } from "react";
 import type * as React from "react";
@@ -7,70 +14,6 @@ import { Spinner } from "./spinner.tsx";
 import { statusTone } from "./status-badge.tsx";
 
 // One tool call in the Chat stream (decisions 0030, 0088): a 28px row that expands in place to a quiet body.
-
-type ChatToolKind = "command" | "file" | "edit" | "search" | "thinking" | "other";
-type ChatToolStatus = "running" | "done" | "failed" | "interrupted";
-
-/** A run of text in a tool body line; `match` underlines a search hit, `caption` is a sans group heading. */
-interface ChatToolSpan {
-  text: string;
-  tone?: "plain" | "comment" | "danger" | "match" | "caption" | "key" | "operator" | "string";
-}
-
-/** One line of a tool body's code surface, with optional number and diff-sign columns. */
-interface ChatToolLine {
-  /** Number column; an empty string keeps the column without a number. */
-  num?: string | undefined;
-  sign?: "+" | "-" | " " | undefined;
-  /** Diff hunk header row. */
-  hunk?: boolean | undefined;
-  parts: readonly ChatToolSpan[];
-}
-
-interface ChatToolBlock {
-  /** Accessible name of the code surface, such as `Command output`. */
-  label: string;
-  lines: readonly ChatToolLine[];
-  /** Lines the tool produced in all, when more than `lines` holds; names the `Show all` action. */
-  total?: number | undefined;
-  /** Text of the `Show all` action when the count would mislead, such as for search matches. */
-  showAllLabel?: string | undefined;
-  /** File the lines come from: the caller may colour them (`renderLines`). */
-  path?: string | undefined;
-  /** Footer facts; `lead` is red when the tool failed. */
-  lead?: string | undefined;
-  rest?: string | undefined;
-  /** File the footer's `Open file` / `Open diff` action opens in the file peek (decision 0088). */
-  open?: ChatToolOpen | undefined;
-}
-
-/**
- * A file to open in the file peek: absolute, or relative to the agent's working directory (a Markdown link); the
- * line to show; and whether to open its changes.
- */
-interface ChatToolOpen {
-  file: string;
-  line?: number | undefined;
-  diff?: boolean | undefined;
-}
-
-/** Tool call row data; the caller maps it from the conversation. */
-interface ChatTool {
-  id: string;
-  kind: ChatToolKind;
-  label: string;
-  /** One-line result summary after the label; failed and interrupted rows end with the reason. */
-  summary?: string | undefined;
-  /** Dot at the row end; omitted for finished thinking, which reports no result. */
-  status?: ChatToolStatus | undefined;
-  /** `+N −M` on an edit row. */
-  counts?: { added: number; removed: number } | undefined;
-  /** Thinking body: paragraphs of prose. */
-  thoughts?: readonly string[] | undefined;
-  /** Every other body: one code surface with a footer. */
-  block?: ChatToolBlock | undefined;
-  defaultExpanded?: boolean | undefined;
-}
 
 /** Colours the lines of a file excerpt; returns undefined to draw them plain. */
 type RenderToolLines = (lines: readonly ChatToolLine[], path: string) => React.ReactNode;

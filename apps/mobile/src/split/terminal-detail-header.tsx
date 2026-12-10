@@ -2,14 +2,30 @@ import type { ReactNode } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { EmptyState, GlassIconButton, IconButton, supportsLiquidGlass } from "../ui/index.ts";
+import {
+  EmptyState,
+  GlassIconButton,
+  Icon,
+  IconButton,
+  Menu,
+  supportsLiquidGlass,
+} from "../ui/index.ts";
 
-// Terminal detail header (IOSTerminal / IPadSplit): back to Inbox, real terminal title, working directory · computer subtitle,
-// More menu, and "another device recently typed" notice. Pane indicators and view switching depend on SIGO-201 / ADR-0012 and are omitted here.
+// Terminal detail header (IOSTerminal / IPadSplit / IOSChat): back to Inbox, real terminal title, working directory · computer subtitle,
+// More menu, and "another device recently typed" notice. For an agent terminal with Chat, the title is the view switch (decision 0095):
+// the subtitle starts with the current view and a chevron, and tapping it opens a Terminal / Chat menu. Pane indicators are omitted.
 // Phone header is centered; iPad right pane is left-aligned with no back button (left sidebar remains visible).
 
 // oxlint-disable-next-line sigo/derive-from-schema -- Viewport layout mode is a split-breakpoint concept, unrelated to Access DeviceKind.
 export type TerminalDetailLayout = "phone" | "tablet";
+
+export type TerminalView = "terminal" | "chat";
+
+const VIEW_LABEL: Record<TerminalView, string> = { terminal: "Terminal", chat: "Chat" };
+const VIEW_OPTIONS = [
+  { value: "terminal", label: "Terminal", testID: "terminal-view-terminal" },
+  { value: "chat", label: "Chat", testID: "terminal-view-chat" },
+] as const;
 
 export interface TerminalDetailHeaderProps {
   readonly layout: TerminalDetailLayout;
@@ -20,6 +36,10 @@ export interface TerminalDetailHeaderProps {
   readonly trailing?: ReactNode;
   /** Notice below the header (another device recently typed). */
   readonly notice?: ReactNode;
+  /** The view switch, for a terminal that also has a Chat view; omitted, the title is plain. */
+  readonly view?:
+    | { readonly current: TerminalView; readonly onSelect: (view: TerminalView) => void }
+    | undefined;
 }
 
 /** Back to Inbox: system Liquid Glass circle on iOS 26+, solid circular arrow on older iOS and Android. */
@@ -52,25 +72,50 @@ export function TerminalDetailHeader({
   onBack,
   trailing,
   notice,
+  view,
 }: TerminalDetailHeaderProps) {
   const colors = useThemeColors();
   const phone = layout === "phone";
+  const titles = (
+    <View style={phone ? styles.centeredTitles : styles.startTitles}>
+      <Text
+        accessibilityRole="header"
+        numberOfLines={1}
+        className="text-title font-semibold text-fg"
+      >
+        {title}
+      </Text>
+      <View style={styles.subtitle}>
+        <Text numberOfLines={1} className="shrink text-caption text-fg-subtle">
+          {view && (
+            <Text className="font-semibold text-fg-muted">{VIEW_LABEL[view.current]} · </Text>
+          )}
+          {subtitle}
+        </Text>
+        {view && <Icon name="chevron-down" size={10} color={colors.fgSubtle} />}
+      </View>
+    </View>
+  );
   return (
     <View style={{ backgroundColor: colors.surfaceTerminal }} testID="terminal-detail-header">
       <View style={phone ? styles.phoneRow : styles.tabletRow}>
         {phone ? onBack && <BackToInbox onPress={onBack} /> : null}
-        <View style={phone ? styles.centeredTitles : styles.startTitles}>
-          <Text
-            accessibilityRole="header"
-            numberOfLines={1}
-            className="text-title font-semibold text-fg"
-          >
-            {title}
-          </Text>
-          <Text numberOfLines={1} className="text-caption text-fg-subtle">
-            {subtitle}
-          </Text>
-        </View>
+        {view ? (
+          <View style={styles.menu}>
+            <Menu
+              title="View"
+              options={VIEW_OPTIONS}
+              value={view.current}
+              onSelect={view.onSelect}
+              testID="terminal-view-menu"
+              accessibilityLabel={`${title}, ${VIEW_LABEL[view.current]} view. Switch view`}
+            >
+              {titles}
+            </Menu>
+          </View>
+        ) : (
+          titles
+        )}
         <View style={phone ? styles.trailing : undefined}>{trailing}</View>
       </View>
       {notice !== undefined && (
@@ -87,7 +132,7 @@ export function NoTerminalSelected() {
       <EmptyState
         icon="terminal-outline"
         title="Select a terminal"
-        text="Open a terminal from Inbox or Spaces on the left to view and type here."
+        text="Open a terminal from Inbox or Projects on the left to view and type here."
         testID="split-detail-empty"
       />
     </View>
@@ -110,7 +155,15 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 8,
   },
-  centeredTitles: { flex: 1, minWidth: 0, alignItems: "center" },
+  centeredTitles: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  subtitle: { flexDirection: "row", alignItems: "center", gap: 3, maxWidth: "100%" },
+  menu: { flex: 1, minWidth: 0 },
   startTitles: { flex: 1, minWidth: 0, alignItems: "flex-start" },
   trailing: { minWidth: 44, alignItems: "flex-end" },
   centeredNotice: { alignItems: "center", paddingBottom: 8, paddingHorizontal: 16 },

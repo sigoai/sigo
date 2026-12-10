@@ -66,6 +66,8 @@ export type CoreDocumentReply =
 export const EXEC_TIMEOUT_MS = 70_000;
 export const FILE_READ_TIMEOUT_MS = 30_000;
 export const INPUT_TIMEOUT_MS = 10_000;
+/** How long core watches a stopped program before it answers `still_working` (its default is 10). */
+const INTERRUPT_WATCH_SECONDS = 5;
 const MAX_EXEC_STDOUT_BYTES = 8 * 1024 * 1024;
 const MAX_EXEC_STDIN_BYTES = 8 * 1024 * 1024;
 
@@ -338,6 +340,52 @@ export async function sendSessionInput(
     }
     throw error;
   }
+}
+
+/** What core did for `terminal.interrupt`: the stop key it pressed and whether the program stopped working. */
+export interface CoreInterruptOutcome {
+  /** `esc` for a program whose status names an agent core knows, else `ctrl+c`. */
+  readonly key: string;
+  /** `stopped`, `still_working`, `exited` or `unknown` (core 0.1.23); only `stopped` means the turn ended. */
+  readonly outcome: string;
+}
+
+/**
+ * Press the program's own stop key on a long-lived session (`terminal.interrupt`): core picks the key from the
+ * program's status, encodes it as the program negotiated, and watches a few seconds for it to stop working.
+ */
+export async function interruptSession(
+  session: CoreRpcSession,
+  address: string,
+  signal?: AbortSignal,
+): Promise<CoreInterruptOutcome> {
+  let result: unknown;
+  try {
+    result = await session.call(
+      "terminal.interrupt",
+      { terminal: address, timeout: INTERRUPT_WATCH_SECONDS },
+      { timeoutMs: INPUT_TIMEOUT_MS, write: true, ...(signal && { signal }) },
+    );
+  } catch (error) {
+    if (
+      error instanceof CoreRpcError &&
+      (error.kind === "not_found" || error.kind === "finished" || error.kind === "unavailable")
+    ) {
+      throw new CoreInputUnavailable();
+    }
+    throw error;
+  }
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("key" in result) ||
+    !("outcome" in result) ||
+    typeof result.key !== "string" ||
+    typeof result.outcome !== "string"
+  ) {
+    throw new CoreProtocolError("Invalid terminal interrupt reply.");
+  }
+  return { key: result.key, outcome: result.outcome };
 }
 
 /** Read or write a shared document on a long-lived session (`doc.get` / `doc.set`). */

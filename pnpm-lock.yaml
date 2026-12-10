@@ -243,12 +243,18 @@ importers:
       '@sigo/cloud-environments':
         specifier: workspace:*
         version: link:../../contexts/cloud-environments
+      '@sigo/conversations':
+        specifier: workspace:*
+        version: link:../../contexts/conversations
       '@sigo/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
       '@sigo/environment':
         specifier: workspace:*
         version: link:../../contexts/environment
+      '@sigo/files':
+        specifier: workspace:*
+        version: link:../../contexts/files
       '@sigo/layout':
         specifier: workspace:*
         version: link:../../contexts/layout
@@ -1500,6 +1506,9 @@ importers:
       parse5:
         specifier: ^8.1.1
         version: 8.1.1
+      sharp:
+        specifier: 0.35.2
+        version: 0.35.2
       zod:
         specifier: ^4.6.7
         version: 4.6.7

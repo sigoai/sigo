@@ -10,7 +10,7 @@
 // MOBILE_SITE_COMPUTER=none (skip pre-linking a computer to verify the "No computers yet" empty state, then confirm `sigo login` code on mobile);
 // MOBILE_SITE_SECOND_COMPUTER=<name> links a second computer (multi-computer Inbox aggregation), also requiring
 // MOBILE_SITE_SECOND_CORE (second isolated core socket) and MOBILE_SITE_SECOND_STATE (second Companion state dir);
-// `kill -USR1 <pid>` stops / restarts its Companion.
+// `kill -USR1 <pid>` stops / restarts the second computer's Companion (or the primary Companion when no second computer is configured).
 // When a computer is linked, also prints `ADD_PHONE sigo://add?...` matching Desktop's "Add phone" QR payload
 // (a host-issued ticket + one-time login handoff for the fake Account); inject via `xcrun simctl openurl` when the simulator
 // has no camera; `kill -USR2 <pid>` issues a fresh link. When building the App set
@@ -226,19 +226,37 @@ async function linkComputer() {
   const result = await login.exit;
   if (result.code !== 0) throw new Error(`sigo login failed:\n${result.output}`);
 
-  const companion = runCompanion({ ...env, HC_SOCKET: coreSocket, SIGO_PORT: "0" });
-  await companion.origin;
+  let primary: ReturnType<typeof runCompanion> | undefined;
+  async function startPrimary() {
+    primary = runCompanion({ ...env, HC_SOCKET: coreSocket, SIGO_PORT: "0" });
+    return primary.origin;
+  }
+  const companionOrigin = await startPrimary();
   console.log(
-    `READY service=${front} relay=${service.relayOrigin.origin} web=${webEntry()} companion=${await companion.origin}`,
+    `READY service=${front} relay=${service.relayOrigin.origin} web=${webEntry()} companion=${companionOrigin}`,
   );
-  stopCompanion = () => companion.stop();
+  stopCompanion = async () => {
+    await primary?.stop();
+  };
   // Benchmark script retrieves the fake Account session over parent-child IPC to avoid writing sessions to logs.
   if (process.env.MOBILE_SITE_BENCHMARK === "1") {
     if (!process.send) throw new Error("基准模式需要父进程 IPC。");
-    process.send({ service: front, webOrigin, origin: await companion.origin, bearer });
+    process.send({ service: front, webOrigin, origin: companionOrigin, bearer });
     return;
   }
-  if (process.env.MOBILE_SITE_SECOND_COMPUTER) await linkSecondComputer(bearer);
+  if (process.env.MOBILE_SITE_SECOND_COMPUTER) {
+    await linkSecondComputer(bearer);
+  } else {
+    process.on("SIGUSR1", () => {
+      if (primary) {
+        const stopping = primary;
+        primary = undefined;
+        void stopping.stop().then(() => console.log("COMPANION stopped"));
+      } else {
+        void startPrimary().then((origin) => console.log(`COMPANION started companion=${origin}`));
+      }
+    });
+  }
   await printAddPhoneLink(bearer);
   process.on("SIGUSR2", () => void printAddPhoneLink(bearer));
 }

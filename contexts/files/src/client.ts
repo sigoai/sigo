@@ -1,4 +1,12 @@
 export {
+  chatFileMatch,
+  chatFileSearch,
+  chatListedFolder,
+  chatMention,
+  type ChatFileMatch,
+  type SearchChatFiles,
+} from "./client/chat-mentions.ts";
+export {
   buildChangedOnlyTree,
   buildChangesIndex,
   dirContainsChanges,

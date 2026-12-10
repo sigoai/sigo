@@ -4,6 +4,9 @@
 //
 //   pnpm design:capture [--out .scratch/design-review]
 //
+// Each screenshot is also recorded in the design shot store for `pnpm design:conformance` (SIGO_DESIGN_SHOTS, default
+// .scratch/design-shots) as the DeskShell web state it shows.
+//
 // Requires `hc` on PATH (or SIGO_TEST_HC) and a recent `pnpm build:test` build.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +16,9 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "@playwright/test";
 
+import { DEFAULT_DESIGN_SHOTS, DESIGN_SHOTS_ENV } from "../design/src/design-shots.ts";
 import { layoutRpc } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
 const repo = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -87,6 +92,7 @@ const SHOTS = [
 ];
 
 const outDir = parseOutDir(process.argv.slice(2));
+process.env[DESIGN_SHOTS_ENV] ??= join(repo, DEFAULT_DESIGN_SHOTS);
 const hc = resolveHc();
 mkdirSync(outDir, { recursive: true });
 
@@ -235,6 +241,20 @@ try {
     const implPath = join(outDir, `${shot.name}.png`);
     const comparePath = join(outDir, `${shot.name}.compare.png`);
     await page.screenshot({ path: implPath });
+    await recordDesignShot(page, {
+      board: "DeskShell",
+      state: {
+        focus: "claude",
+        paneLayout: "split",
+        claudeView: "terminal",
+        requestMode: "options",
+        platform: "web",
+        // Signed in to a local account with no Bots: the sidebar shows only New Bot.
+        bots: "empty",
+        sidebarCollapsed: String(shot.collapsed),
+      },
+      theme: shot.theme,
+    });
     await context.close();
 
     execFileSync(

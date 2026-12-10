@@ -20,10 +20,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | desktop | implemented | 1 |
-| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | web | implemented | 1 |
+| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | desktop | implemented | 0 |
+| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render LimitNotice` into `docs/design/export/LimitNotice/`, 2×, not committed):
 

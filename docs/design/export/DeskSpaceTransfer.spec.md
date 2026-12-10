@@ -21,10 +21,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=all / send / receive / followUps | desktop | partial | 1 |
-| platform=web, state=all / send / receive / followUps | web | partial | 1 |
+| platform=desktop, state=all / send / receive / followUps | desktop | partial | 0 |
+| platform=web, state=all / send / receive / followUps | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskSpaceTransfer` into `docs/design/export/DeskSpaceTransfer/`, 2×, not committed):
 

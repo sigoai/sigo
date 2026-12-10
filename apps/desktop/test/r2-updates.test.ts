@@ -465,6 +465,9 @@ describe("r2-updates createS3R2Transport", () => {
         return new Response(null, { status: 200 });
       }
       if (method === "HEAD" && url.endsWith("/stable/manifest.json")) {
+        if (headers.get("accept-encoding") !== "identity") {
+          return new Response(null, { headers: { "content-encoding": "gzip" } });
+        }
         return new Response(null, {
           status: 200,
           headers: {
@@ -536,6 +539,26 @@ describe("r2-updates createS3R2Transport", () => {
     expect(fetched?.contentLength).toBe(payload.byteLength);
     expect(new TextDecoder().decode(fetched?.body)).toBe('{"ok":true}\n');
   });
+
+  test.each([null, "", "1e3", "9007199254740992"])(
+    "rejects unverifiable HEAD content length %s",
+    async (contentLength) => {
+      const transport = createS3R2Transport({
+        accountId: "acct123",
+        bucket: "sigo-desktop-updates",
+        accessKeyId: "AKIA_TEST_KEY",
+        secretAccessKey: "SECRET_TEST_VALUE",
+        fetchImpl: async () =>
+          new Response(null, {
+            headers: contentLength === null ? {} : { "content-length": contentLength },
+          }),
+      });
+
+      await expect(transport.headObject(MANIFEST_PATH)).rejects.toThrow(
+        "R2 HEAD returned missing or invalid Content-Length for stable/manifest.json.",
+      );
+    },
+  );
 
   test("redacts credentials from HTTP failure errors", async () => {
     const transport = createS3R2Transport({
