@@ -92,10 +92,13 @@ async function enterClipboardProbe(
   await expect(input).toBeFocused();
   if (probe) {
     await expect.poll(async () => (await probe()).grid).not.toEqual(initial);
-    // Wait until the browser's local VT has rendered row 0 before measuring cells or drag-selecting.
-    await expect(
-      output.getByRole("list", { name: "Terminal output" }).getByRole("listitem").first(),
-    ).toContainText("KEYS[");
+    const { grid } = await probe();
+    await expect(page.getByLabel(`${grid[0]} columns, ${grid[1]} rows`)).toBeVisible();
+    const lines = output.getByRole("list", { name: "Terminal output" }).getByRole("listitem");
+    // Wait until TerminalView.resize(cols, rows) has already fired (which calls pointer.reset()
+    // and resizes the accessible row list to grid[1]) before drag-selecting row 0.
+    await expect(lines).toHaveCount(grid[1]);
+    await expect(lines.first()).toContainText("KEYS[");
   }
   return { output, input };
 }
