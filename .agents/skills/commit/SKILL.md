@@ -24,7 +24,7 @@ Review scope:
 - If a specific file scope was given, include only those files; otherwise include the current task's modified files.
 - Check for `.env*`, keys, packet captures, databases, `dist/`, `.turbo/`, or build artifacts; stop and report if any sensitive content appears.
 
-Commit directly to the current branch unless instructed otherwise; ask for confirmation before committing if on `main` or when unrelated dirty files exist (including when invoked at `/implement`'s commit step).
+Commit directly to the current branch, including `main`, unless instructed otherwise. If unrelated dirty files exist, ask for confirmation before committing. This also applies at `/implement`'s commit step.
 
 ## 2. Stage Explicit Paths Only
 
