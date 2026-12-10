@@ -1,12 +1,13 @@
-import { SPACE_ERROR_CODES } from "@sigo/spaces/contract";
+import { SPACE_ERROR_CODES, type AccessRequestTarget } from "@sigo/spaces/contract";
 import {
   spaceErrorCode,
+  spacesQueryKeys,
   useDeletedSpaces,
   useRestoreSpace,
   useSpace,
   useSpaces,
 } from "@sigo/spaces/headless";
-import { onlineManager } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -15,7 +16,7 @@ import { LimitNotice } from "../../ui/index.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { NewSpaceDialog } from "./new-space-dialog.tsx";
 import { spaceFailureMessage } from "./space-copy.ts";
-import { SpaceNoAccessRemoved } from "./space-no-access.tsx";
+import { SpaceNoAccessRemoved, SpaceNoAccessRequest } from "./space-no-access.tsx";
 import { SpaceSettingsDialog } from "./space-settings-dialog.tsx";
 import { SpaceSharePopover } from "./space-share-popover.tsx";
 import { SpaceSwitcher } from "./space-switcher.tsx";
@@ -23,6 +24,7 @@ import { useSpacesApi } from "./spaces-api.ts";
 import {
   closeSpacesLink,
   shownSpaceId,
+  SPACES_OPEN,
   spaceSettingsLink,
   spacesLink,
   type SpaceSettingsPage,
@@ -38,29 +40,42 @@ import {
 // the inset card below it. When the currently open Space loses access (`NOT_FOUND`), the view switches to
 // DeskSpaceNoAccess `removed` state without disclosing whether the member was removed or the Space was deleted.
 
+export interface LinkedSpaceResource {
+  readonly kind: "task" | "page" | "design";
+  readonly id: string;
+}
+
 export function SpacesView({
   requested,
   settings,
+  resource,
 }: {
   requested: string;
   /** Space settings page open over the view, if any. */
   settings: SpaceSettingsPage | undefined;
+  /** Linked Task, Page, or Design inside the requested Space, if any. */
+  resource?: LinkedSpaceResource | undefined;
 }) {
   const api = useSpacesApi();
   if (!api) return null;
-  return <SignedInSpacesView api={api} requested={requested} settings={settings} />;
+  return (
+    <SignedInSpacesView api={api} requested={requested} settings={settings} resource={resource} />
+  );
 }
 
 function SignedInSpacesView({
   api,
   requested,
   settings,
+  resource,
 }: {
   api: NonNullable<ReturnType<typeof useSpacesApi>>;
   requested: string;
   settings: SpaceSettingsPage | undefined;
+  resource: LinkedSpaceResource | undefined;
 }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const spaces = useSpaces(api);
   const deleted = useDeletedSpaces(api);
   const restore = useRestoreSpace(api);
@@ -73,6 +88,8 @@ function SignedInSpacesView({
   const list = spaces.data ?? [];
   const currentId = shownSpaceId(requested, list);
   const current = list.find(({ id }) => id === currentId);
+  const isForeignLink =
+    requested !== SPACES_OPEN && spaces.isSuccess && !current && tracked?.id !== requested;
 
   if (current && (tracked?.id !== current.id || tracked.name !== current.name)) {
     // Only follow `current` when we have not already been watching another Space that vanished from `list`.
@@ -82,7 +99,7 @@ function SignedInSpacesView({
     }
   }
 
-  const watchedId = tracked?.id ?? current?.id;
+  const watchedId = isForeignLink ? undefined : (tracked?.id ?? current?.id);
   const detail = useSpace(api, watchedId ?? "", { enabled: Boolean(watchedId) });
 
   useEffect(() => {
@@ -94,6 +111,27 @@ function SignedInSpacesView({
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [watchedId, detail]);
+
+  if (isForeignLink) {
+    const target: AccessRequestTarget = resource
+      ? { kind: resource.kind, spaceId: requested, resourceId: resource.id }
+      : { kind: "space", spaceId: requested };
+    return (
+      <SpaceNoAccessRequest
+        api={api}
+        target={target}
+        onAccessGranted={() => {
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) }),
+            queryClient.invalidateQueries({
+              queryKey: spacesQueryKeys.detail(api.origin, requested),
+            }),
+          ]);
+        }}
+      />
+    );
+  }
+
   const detailNotFound =
     detail.isError && spaceErrorCode(detail.error) === SPACE_ERROR_CODES.notFound;
   const trackedVanished =

@@ -20,14 +20,22 @@ import {
   spacesContract,
   type AcceptInvitationOutput,
   type AcceptSpaceTransferOutput,
+  type AccessRequestStatusOutput,
+  type AccessRequestTarget,
+  type ApproveAccessRequestInput,
+  type ApproveAccessRequestOutput,
   type CancelSpaceTransferInput,
   type CancelSpaceTransferOutput,
   type CheckInvitationsInput,
   type CheckInvitationsOutput,
+  type CreateAccessRequestInput,
+  type CreateAccessRequestOutput,
   type CreateInvitationsInput,
   type CreateInvitationsOutput,
   type CreateSpaceInput,
   type CreateSpaceTransferInput,
+  type DeclineAccessRequestInput,
+  type DeclineAccessRequestOutput,
   type DeclineInvitationOutput,
   type DeclineSpaceTransferOutput,
   type DeletedSpace,
@@ -45,6 +53,7 @@ import {
   type RevokeInvitationOutput,
   type SetSpaceMemberRoleInput,
   type Space,
+  type SpaceAccessRequest,
   type SpaceCollaborator,
   type SpaceInboxOutput,
   type SpaceInvitation,
@@ -54,6 +63,8 @@ import {
   type SpaceOwnershipTransfer,
   type SpacesContract,
   type UpdateSpaceInput,
+  type WithdrawAccessRequestInput,
+  type WithdrawAccessRequestOutput,
 } from "../contract.ts";
 
 // Shared client bindings for the Space API (ADR-0044): an oRPC client over the OpenAPI routes, React Query options
@@ -82,6 +93,11 @@ export const spacesQueryKeys: {
     origin: string,
     token: string,
   ): readonly [...SpacesKey, "invitationPreview", string];
+  accessRequests(origin: string, id: string): readonly [...SpacesKey, "accessRequests", string];
+  accessRequestStatus(
+    origin: string,
+    targetKey: string,
+  ): readonly [...SpacesKey, "accessRequestStatus", string];
   memberEvents(origin: string, id: string): readonly [...SpacesKey, "memberEvents", string];
   memberImpact(
     origin: string,
@@ -100,12 +116,20 @@ export const spacesQueryKeys: {
   invitations: (origin, id) => queryKeys.service(origin, "spaces", "invitations", id),
   invitationPreview: (origin, token) =>
     queryKeys.service(origin, "spaces", "invitationPreview", token),
+  accessRequests: (origin, id) => queryKeys.service(origin, "spaces", "accessRequests", id),
+  accessRequestStatus: (origin, targetKey) =>
+    queryKeys.service(origin, "spaces", "accessRequestStatus", targetKey),
   memberEvents: (origin, id) => queryKeys.service(origin, "spaces", "memberEvents", id),
   memberImpact: (origin, id, accountId) =>
     queryKeys.service(origin, "spaces", "memberImpact", id, accountId),
   transfer: (origin, id) => queryKeys.service(origin, "spaces", "transfer", id),
   inbox: (origin) => queryKeys.service(origin, "spaces", "inbox"),
 };
+
+/** Stable cache key for an Access request resource target. */
+export function accessRequestTargetKey(target: AccessRequestTarget): string {
+  return target.kind === "invitation" ? `invitation:${target.token}` : `space:${target.spaceId}`;
+}
 
 /** Polling cadence for account-level Space Inbox items and notifications (ADR-0052, SIGO-586). */
 export const SPACE_INBOX_POLL_INTERVAL_MS = 60_000;
@@ -430,6 +454,155 @@ export function useInvitationPreview(
     enabled: (options?.enabled ?? true) && token.length > 0,
     retry: false,
   });
+}
+
+/** Pending Access requests for one Space; enable only when `space.canInvite` is true. */
+export function useSpaceAccessRequests(
+  api: SpacesApi,
+  id: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<SpaceAccessRequest[]> {
+  return useQuery({
+    ...api.utils.accessRequests.list.queryOptions({
+      input: { id },
+      queryKey: spacesQueryKeys.accessRequests(api.origin, id),
+    }),
+    refetchOnWindowFocus: "always",
+    enabled: options?.enabled ?? true,
+  });
+}
+
+/** Non-disclosing status of the caller's own Access request for a linked resource. */
+export function useAccessRequestStatus(
+  api: SpacesApi,
+  target: AccessRequestTarget,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<AccessRequestStatusOutput> {
+  return useQuery({
+    ...api.utils.accessRequests.status.queryOptions({
+      input: { target },
+      queryKey: spacesQueryKeys.accessRequestStatus(api.origin, accessRequestTargetKey(target)),
+    }),
+    refetchOnWindowFocus: "always",
+    enabled: options?.enabled ?? true,
+    retry: false,
+  });
+}
+
+/** Submits a non-member Access request for a linked Space resource. */
+export function useCreateAccessRequest(
+  api: SpacesApi,
+): UseMutationResult<CreateAccessRequestOutput, Error, CreateAccessRequestInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.accessRequests.create.mutationOptions({
+      onSuccess: async (created, variables) => {
+        const key = spacesQueryKeys.accessRequestStatus(
+          api.origin,
+          accessRequestTargetKey(variables.target),
+        );
+        const next: AccessRequestStatusOutput = {
+          status: "pending",
+          id: created.id,
+          createdAt: created.createdAt,
+        };
+        queryClient.setQueryData<AccessRequestStatusOutput>(key, next);
+        await queryClient.invalidateQueries({ queryKey: key });
+      },
+    }),
+  );
+}
+
+/** Withdraws the caller's own pending Access request. */
+export function useWithdrawAccessRequest(
+  api: SpacesApi,
+): UseMutationResult<WithdrawAccessRequestOutput, Error, WithdrawAccessRequestInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.accessRequests.withdraw.mutationOptions({
+      onSuccess: async () => {
+        await queryClient.invalidateQueries({
+          queryKey: [...spacesQueryKeys.scope(api.origin), "accessRequestStatus"],
+        });
+      },
+    }),
+  );
+}
+
+/** Approves a pending Access request, admitting the requester and updating Share, Members, and Inbox caches. */
+export function useApproveAccessRequest(
+  api: SpacesApi,
+): UseMutationResult<ApproveAccessRequestOutput, Error, ApproveAccessRequestInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.accessRequests.approve.mutationOptions({
+      onSuccess: async (_data, variables) => {
+        queryClient.setQueryData<SpaceAccessRequest[]>(
+          spacesQueryKeys.accessRequests(api.origin, variables.id),
+          (list) => list?.filter((item) => item.id !== variables.requestId),
+        );
+        queryClient.setQueryData<SpaceInboxOutput>(
+          spacesQueryKeys.inbox(api.origin),
+          (current) =>
+            current && {
+              ...current,
+              items: current.items.filter(
+                (item) => item.kind !== "access_request" || item.id !== variables.requestId,
+              ),
+            },
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.accessRequests(api.origin, variables.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.members(api.origin, variables.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.memberEvents(api.origin, variables.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.detail(api.origin, variables.id),
+          }),
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) }),
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) }),
+        ]);
+      },
+    }),
+  );
+}
+
+/** Declines a pending Access request and removes it from Share, Members, and Inbox caches. */
+export function useDeclineAccessRequest(
+  api: SpacesApi,
+): UseMutationResult<DeclineAccessRequestOutput, Error, DeclineAccessRequestInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.accessRequests.decline.mutationOptions({
+      onSuccess: async (_data, variables) => {
+        queryClient.setQueryData<SpaceAccessRequest[]>(
+          spacesQueryKeys.accessRequests(api.origin, variables.id),
+          (list) => list?.filter((item) => item.id !== variables.requestId),
+        );
+        queryClient.setQueryData<SpaceInboxOutput>(
+          spacesQueryKeys.inbox(api.origin),
+          (current) =>
+            current && {
+              ...current,
+              items: current.items.filter(
+                (item) => item.kind !== "access_request" || item.id !== variables.requestId,
+              ),
+            },
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.accessRequests(api.origin, variables.id),
+          }),
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) }),
+        ]);
+      },
+    }),
+  );
 }
 
 /**

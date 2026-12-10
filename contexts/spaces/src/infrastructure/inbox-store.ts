@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 
 import type { SpaceEntitlement } from "../application/space-entitlement.ts";
 import {
@@ -7,15 +7,18 @@ import {
   spaceInviteRoleSchema,
   type AccountNotification,
   type MarkNotificationReadOutput,
+  type SpaceInboxAccessRequestItem,
   type SpaceInboxInvitationItem,
   type SpaceInboxItem,
   type SpaceInboxOutput,
   type SpaceInboxOwnershipTransferItem,
 } from "../contract.ts";
 import {
+  accessRequestDecisionPayloadSchema,
   invitationAcceptedPayloadSchema,
   removedFromSpacePayloadSchema,
   transferDecisionPayloadSchema,
+  type AccessRequestDecisionNotificationPayload,
   type InvitationAcceptedNotificationPayload,
   type RemovedFromSpaceNotificationPayload,
   type TransferDecisionNotificationPayload,
@@ -25,6 +28,7 @@ import { checkCanJoinSpace, checkCanOwnSpace, countOwnedSpaces } from "./member-
 import type { MemberProfiles } from "./member-store.ts";
 import {
   accountNotifications,
+  spaceAccessRequests,
   spaceInvitations,
   spaceMemberships,
   spaceOwnershipTransfers,
@@ -127,6 +131,72 @@ async function listPendingInvitationsForInbox(
 }
 
 /**
+ * Derives pending Access requests for every live Space where `accountId` may invite
+ * (Owner always; Member while `members_can_invite` is on; never Guests).
+ */
+async function listPendingAccessRequestsForInbox(
+  db: SpacesDatabase,
+  profiles: MemberProfiles,
+  accountId: string,
+): Promise<SpaceInboxAccessRequestItem[]> {
+  const requesterAlreadyMember = sql<boolean>`exists (select 1 from ${spaceMemberships} m2 where m2.space_id = ${spaceAccessRequests.spaceId} and m2.account_id = ${spaceAccessRequests.accountId})`;
+
+  const rows = await db
+    .select({
+      id: spaceAccessRequests.id,
+      spaceId: spaces.id,
+      spaceName: spaces.name,
+      spaceColor: spaces.color,
+      requesterAccountId: spaceAccessRequests.accountId,
+      message: spaceAccessRequests.message,
+      createdAt: spaceAccessRequests.createdAt,
+    })
+    .from(spaceAccessRequests)
+    .innerJoin(spaces, eq(spaces.id, spaceAccessRequests.spaceId))
+    .innerJoin(
+      spaceMemberships,
+      and(eq(spaceMemberships.spaceId, spaces.id), eq(spaceMemberships.accountId, accountId)),
+    )
+    .where(
+      and(
+        eq(spaceAccessRequests.status, "pending"),
+        isNull(spaces.deletedAt),
+        or(
+          eq(spaceMemberships.role, "owner"),
+          and(eq(spaceMemberships.role, "member"), eq(spaces.membersCanInvite, true)),
+        ),
+        sql`not ${requesterAlreadyMember}`,
+      ),
+    )
+    .orderBy(desc(spaceAccessRequests.createdAt), desc(spaceAccessRequests.id));
+
+  if (rows.length === 0) return [];
+
+  const requesterProfiles = await profiles([...new Set(rows.map((row) => row.requesterAccountId))]);
+  const profileMap = new Map(requesterProfiles.map((profile) => [profile.id, profile]));
+
+  return rows.map((row) => {
+    const profile = profileMap.get(row.requesterAccountId);
+    return {
+      kind: "access_request" as const,
+      id: row.id,
+      space: {
+        id: row.spaceId,
+        name: row.spaceName,
+        color: spaceColorSchema.parse(row.spaceColor),
+      },
+      requester: {
+        accountId: row.requesterAccountId,
+        name: profile?.name ?? "Someone",
+        email: profile?.email ?? "",
+      },
+      message: row.message,
+      createdAt: row.createdAt,
+    };
+  });
+}
+
+/**
  * Derives pending ownership transfer requests addressed to `accountId` in live Spaces where the caller is still an
  * active `member` and the initiator is still the `owner`.
  */
@@ -219,6 +289,12 @@ async function listUnreadNotifications(
       }
     | {
         readonly id: string;
+        readonly kind: "access_request_approved" | "access_request_declined";
+        readonly payload: AccessRequestDecisionNotificationPayload;
+        readonly createdAt: number;
+      }
+    | {
+        readonly id: string;
         readonly kind: "transfer_accepted" | "transfer_declined";
         readonly payload: TransferDecisionNotificationPayload;
         readonly createdAt: number;
@@ -245,6 +321,16 @@ async function listUnreadNotifications(
       parsedRows.push({
         id: row.id,
         kind: "removed_from_space",
+        payload: parsed.data,
+        createdAt: row.createdAt,
+      });
+    } else if (row.kind === "access_request_approved" || row.kind === "access_request_declined") {
+      const parsed = accessRequestDecisionPayloadSchema.safeParse(raw);
+      if (!parsed.success) continue;
+      actorIds.add(parsed.data.actorAccountId);
+      parsedRows.push({
+        id: row.id,
+        kind: row.kind,
         payload: parsed.data,
         createdAt: row.createdAt,
       });
@@ -280,7 +366,12 @@ async function listUnreadNotifications(
         createdAt: row.createdAt,
       });
     }
-    if (row.kind === "transfer_accepted" || row.kind === "transfer_declined") {
+    if (
+      row.kind === "access_request_approved" ||
+      row.kind === "access_request_declined" ||
+      row.kind === "transfer_accepted" ||
+      row.kind === "transfer_declined"
+    ) {
       return accountNotificationSchema.parse({
         id: row.id,
         kind: row.kind,
@@ -308,8 +399,8 @@ async function listUnreadNotifications(
 
 /**
  * Lists account-level Space Inbox actionable items (`Needs you`) and unread informational notifications (`Done`).
- * Newest first within each list. Future tickets extend `items` with access requests (SIGO-589) and ownership
- * transfers (SIGO-591) without changing the endpoint shape.
+ * Newest first within each list. Future tickets extend `items` with ownership transfers (SIGO-591) without
+ * changing the endpoint shape.
  */
 export async function listAccountSpaceInbox(
   db: SpacesDatabase,
@@ -318,14 +409,14 @@ export async function listAccountSpaceInbox(
   now: number,
 ): Promise<SpaceInboxOutput> {
   const [caller] = await deps.memberProfiles([accountId]);
-  const [invitations, transfers, notifications] = await Promise.all([
+  const [invitations, accessRequests, transfers, notifications] = await Promise.all([
     listPendingInvitationsForInbox(db, deps, accountId, caller, now),
+    listPendingAccessRequestsForInbox(db, deps.memberProfiles, accountId),
     listPendingTransfersForInbox(db, deps, accountId),
     listUnreadNotifications(db, deps.memberProfiles, accountId),
   ]);
 
-  // Note: SIGO-589 appends pending access requests here.
-  const items: SpaceInboxItem[] = [...invitations, ...transfers].toSorted(
+  const items: SpaceInboxItem[] = [...invitations, ...accessRequests, ...transfers].toSorted(
     (left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id),
   );
   return { items, notifications };

@@ -1,4 +1,9 @@
-import type { SpaceCollaborator, SpaceInvitation, SpaceMember } from "@sigo/spaces/contract";
+import type {
+  SpaceAccessRequest,
+  SpaceCollaborator,
+  SpaceInvitation,
+  SpaceMember,
+} from "@sigo/spaces/contract";
 
 import type { EmailChip } from "../../features/spaces/space-invitations.ts";
 import {
@@ -14,9 +19,31 @@ import { GalleryState } from "../gallery-frame.tsx";
 // states plus the topbar avatar stack + Invite trigger. Feature view, so `covers` stays empty.
 
 const NOW = GALLERY_NOW.getTime();
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const noop = () => undefined;
+
+const PENDING_REQUESTS: readonly SpaceAccessRequest[] = [
+  {
+    id: "req-raj",
+    spaceId: "s-pay",
+    accountId: "a-raj",
+    requesterName: "Raj Patel",
+    requesterEmail: "raj@example.com",
+    message: null,
+    createdAt: NOW - 5 * MINUTE,
+  },
+  {
+    id: "req-nora",
+    spaceId: "s-pay",
+    accountId: "a-nora",
+    requesterName: "Nora Kim",
+    requesterEmail: "nora.kim@example.com",
+    message: null,
+    createdAt: NOW - 2 * HOUR,
+  },
+];
 
 const OWNER_MEMBERS: readonly SpaceMember[] = [
   {
@@ -265,6 +292,28 @@ function SpaceShareGallery() {
             focusedVisual: true,
             canSubmit: true,
           }}
+          rows={OWNER_ROWS}
+          expanded={false}
+          onExpandAll={noop}
+          onManageMembers={noop}
+        />
+      </GalleryState>
+
+      <GalleryState title="Pending access requests" code="state=requests">
+        <SpaceShareCard
+          spaceName="Payments"
+          isOwner
+          canInvite
+          inviteRow={{
+            ...BASE_INVITE_HANDLERS,
+            chips: [],
+            draft: "",
+            suggestions: [],
+            showSuggestions: false,
+            canSubmit: false,
+          }}
+          requests={PENDING_REQUESTS}
+          now={NOW}
           rows={OWNER_ROWS}
           expanded={false}
           onExpandAll={noop}

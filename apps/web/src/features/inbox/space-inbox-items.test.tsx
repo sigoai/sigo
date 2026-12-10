@@ -24,6 +24,15 @@ const INVITATION: SpaceInboxItem = {
   expiresAt: NOW + 7 * 24 * HOUR,
 };
 
+const ACCESS_REQUEST: SpaceInboxItem = {
+  kind: "access_request",
+  id: "req-1",
+  space: { id: "s2", name: "Design Crit", color: "tile-3" },
+  requester: { accountId: "a-ken", name: "Ken", email: "ken@example.com" },
+  message: "Joining the review",
+  createdAt: NOW - 9 * MINUTE,
+};
+
 const TRANSFER: SpaceInboxItem = {
   kind: "ownership_transfer",
   id: "tr-1",
@@ -49,8 +58,24 @@ const REMOVED_NOTIFICATION: AccountNotification = {
   createdAt: NOW - 2 * HOUR,
 };
 
-const TRANSFER_ACCEPTED_NOTIFICATION: AccountNotification = {
+const APPROVED_NOTIFICATION: AccountNotification = {
   id: "notif-3",
+  kind: "access_request_approved",
+  space: { id: "s1", name: "Payments", color: "tile-1" },
+  actorName: "Leen",
+  createdAt: NOW - 5 * MINUTE,
+};
+
+const DECLINED_NOTIFICATION: AccountNotification = {
+  id: "notif-4",
+  kind: "access_request_declined",
+  space: { id: "s1", name: "Payments", color: "tile-1" },
+  actorName: "Ken",
+  createdAt: NOW - 40 * MINUTE,
+};
+
+const TRANSFER_ACCEPTED_NOTIFICATION: AccountNotification = {
+  id: "notif-5",
   kind: "transfer_accepted",
   space: { id: "s1", name: "Payments", color: "tile-1" },
   actorName: "Mei",
@@ -58,7 +83,7 @@ const TRANSFER_ACCEPTED_NOTIFICATION: AccountNotification = {
 };
 
 const TRANSFER_DECLINED_NOTIFICATION: AccountNotification = {
-  id: "notif-4",
+  id: "notif-6",
   kind: "transfer_declined",
   space: { id: "s1", name: "Payments", color: "tile-1" },
   actorName: "Ken",
@@ -136,6 +161,36 @@ describe("SpaceInboxItemRow", () => {
     expect(screen.getByRole("button", { name: "Decline" })).toBeDisabled();
   });
 
+  it("renders a Needs you access request with role selector, Approve, and Decline actions", () => {
+    const onApproveRequest = vi.fn();
+    const onDeclineRequest = vi.fn();
+
+    render(
+      <SpaceInboxItemRow
+        item={ACCESS_REQUEST}
+        now={NOW}
+        pending={false}
+        requestRole="guest"
+        onJoin={vi.fn()}
+        onDecline={vi.fn()}
+        onUpgrade={vi.fn()}
+        onApproveRequest={onApproveRequest}
+        onDeclineRequest={onDeclineRequest}
+      />,
+    );
+
+    expect(spaceInboxItemTitle(ACCESS_REQUEST)).toBe("Ken asked to join Design Crit");
+    expect(screen.getByRole("article", { name: "Ken asked to join Design Crit" })).toBeVisible();
+    expect(screen.getByText("“Joining the review”")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Role: Guest" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onApproveRequest).toHaveBeenCalledWith(ACCESS_REQUEST, "guest");
+
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(onDeclineRequest).toHaveBeenCalledWith(ACCESS_REQUEST);
+  });
+
   it("renders a Needs you ownership transfer row with Transfer label and opens on click", () => {
     const onOpenTransfer = vi.fn();
     render(
@@ -161,7 +216,7 @@ describe("SpaceInboxItemRow", () => {
 });
 
 describe("SpaceNotificationRow", () => {
-  it("renders invitation, removal, and transfer notifications as single lines that clear on click", () => {
+  it("renders Done notifications for join, removal, access requests, and ownership transfers", () => {
     const onRead = vi.fn();
 
     const { rerender } = render(
@@ -179,6 +234,20 @@ describe("SpaceNotificationRow", () => {
     expect(screen.getByText("2h")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /You were removed from Payments/ }));
     expect(onRead).toHaveBeenCalledWith(REMOVED_NOTIFICATION);
+
+    rerender(
+      <SpaceNotificationRow notification={APPROVED_NOTIFICATION} now={NOW} onRead={onRead} />,
+    );
+    expect(spaceNotificationTitle(APPROVED_NOTIFICATION)).toBe("Leen approved your request");
+    fireEvent.click(screen.getByRole("button", { name: /Leen approved your request/ }));
+    expect(onRead).toHaveBeenCalledWith(APPROVED_NOTIFICATION);
+
+    rerender(
+      <SpaceNotificationRow notification={DECLINED_NOTIFICATION} now={NOW} onRead={onRead} />,
+    );
+    expect(spaceNotificationTitle(DECLINED_NOTIFICATION)).toBe("Ken declined your request");
+    fireEvent.click(screen.getByRole("button", { name: /Ken declined your request/ }));
+    expect(onRead).toHaveBeenCalledWith(DECLINED_NOTIFICATION);
 
     rerender(
       <SpaceNotificationRow
