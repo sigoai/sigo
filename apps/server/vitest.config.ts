@@ -18,6 +18,7 @@ export default defineConfig({
     // keep the cap strictly as a hang guard inside the test timeout so it fails first with the latest reading.
     expect: { poll: { timeout: 25_000 } },
     environment: "node",
+    globalSetup: ["../../tooling/check/worker-build-server.mjs"],
     include: ["test/**/*.test.ts"],
     testTimeout: 30_000,
     hookTimeout: 30_000,
