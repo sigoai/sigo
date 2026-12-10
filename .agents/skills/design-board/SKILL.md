@@ -28,7 +28,7 @@ Edit `docs/design/<Board>.dc.html` directly following these conventions:
 - **Stylesheets**: reference `./support.js` and the platform token stylesheet in `<head>` (`sigo-desk.css` for Desktop/Web, `sigo-ios.css` for iOS/iPad, `sigo-android.css` for Android). Bind root `class="{{themeClass}}"` (`sd-dark`/`sd-light`, `si-*`, or `sa-*`).
 - **Tokens only**: use `var(--<token>)` from [tokens.md](../../../docs/design-system/tokens.md). Add missing tokens via `design-system` first. Avoid literal colors exceeding `docs/design/literal-colors.baseline.json` (brand marks exempt per Design Decision 0042), and never redefine token custom properties inside board `<style>` blocks (`docs/design/token-redefinitions.baseline.json`). Tighten baselines with `pnpm design:baseline` / `pnpm tokens:baseline` when clearing legacy entries.
 - **State matrix**: inside `<script type="text/x-dc" data-dc-script data-props='...'>`, declare every switchable state besides `theme` (`dark`/`light`) as an `enum` or `boolean` prop, and set `$preview` to board dimensions. Only `enum`/`boolean` props generate manifest/PNG state axes.
-- **Shared components**: reuse `<dc-import name="<Component>" ...>` (`DeskShell`, `PaneCard`, `ChatThread`, `RequestCard`, `DeskSettingsNav`) with kebab-case attributes where slots are not required. If changing a shared component board's props, update the code component and its `.spec.md` via `design-system` (or record a manifest deviation).
+- **Shared components**: reuse `<dc-import name="<Component>" ...>` (`DeskShell`, `PaneCard`, `ChatThread`, `RequestCard`, `DeskSettingsNav`) with kebab-case attributes where slots are not required. If changing a shared component board's props, update the code component and its `.spec.md` via `design-system` (or register a manifest exception).
 - **Semantic markup**: use semantic elements (`section`, `button`, `h1`, etc.), `role`/`aria-label`, `sc-if`/`sc-for`, and inline SVG icons so `spec.md` captures clean structure.
 - **Terminology**: use canonical English product terms from [GLOSSARY.md](../../../GLOSSARY.md) and [ADR-0029](../../../docs/adr/0029-english-only-product-and-terminology.md) (`Computer`, `Remote machine`, `Needs you`, `Waiting for reply`, `Observing`, never `read-only` or `Run` in UI copy).
 
@@ -40,8 +40,8 @@ Done when `pnpm tokens:check` and `pnpm design:check` report zero errors on the 
    - `state`: `data-props` values (`a|b` for multiple values).
    - `target`: route or `path#Export`.
    - `fixture`: single string with prefix `gallery:<GalleryId>` (`apps/web/src/gallery/catalog.ts`), `mobile-gallery:<Component>`, `e2e:<repo-relative-spec>#<exact test title>`, or `manual:<skill>` (must match `.agents/skills/<skill>/SKILL.md`). Required for `implemented`/`partial`; forbidden for `not-started`.
-   - `status`: `implemented` | `partial` | `not-started`.
-   - `deviations`: list any intentional differences from code with an issue/ticket reference.
+   - `status`: `implemented` | `partial` | `not-started`. Once `docs/design/conformance-results.json` holds compared results for a record (`pnpm design:conformance --record`), `pnpm design:generate` computes its status and `design:check` rejects hand edits; records without results keep the hand-maintained value.
+   - `exceptions` (optional): explicit exceptions where the implementation deliberately does not match the board, each `{ "state": { "<axis>": "<value>|<value>" }, "what": "...", "reason": "...", "ticket": "SIGO-<n>" }` (`ticket` optional). `state` must name board attributes and values inside the record's own state (`{}` only when the record's state is empty); covered states are reported as exceptions by `pnpm design:conformance` instead of being compared.
 2. Run `pnpm design:generate` to regenerate `export/<Board>.spec.md` and update `docs/design/README.md`.
 3. Run `pnpm design:check` and confirm zero errors (template rendering, `<dc-import>`, token refs, and fixtures all pass).
 

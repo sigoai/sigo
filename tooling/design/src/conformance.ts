@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 
 import type { Board } from "./boards.ts";
 import { PIXEL_TOLERANCE, compareImages, sideBySide, type ImageSize } from "./conformance-diff.ts";
+import { coveringException } from "./exceptions.ts";
 import { formatFixture, parseFixture, type FixtureTarget } from "./fixtures.ts";
 import type { BoardEntry, Platform } from "./manifest.ts";
 import { renderPngs, type RenderTarget } from "./render-shots.ts";
@@ -85,7 +86,7 @@ export type ConformanceResult = {
   threshold: number;
   diff: ConformanceDiff | null;
   images: ConformanceImages | null;
-  /** Why the implementation screenshot is missing, or the exception's reason. */
+  /** Why the implementation screenshot is missing, or the reason of the exception covering the state. */
   reason: string | null;
 };
 
@@ -135,7 +136,7 @@ function planStates(options: ConformanceOptions): PlannedState[] {
       const key = `${board.name}/${shot.file}/${fixture}`;
       const existing = planned.get(key);
       const threshold = entry.conformance?.threshold;
-      const exception = entry.conformance?.exception;
+      const exception = coveringException(entry, shot)?.reason;
       if (existing) {
         if (!existing.platforms.includes(entry.platform)) existing.platforms.push(entry.platform);
         existing.entries.push(index);

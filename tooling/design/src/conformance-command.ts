@@ -2,15 +2,16 @@ import { resolve } from "node:path";
 import process from "node:process";
 
 import { readBoards } from "./boards.ts";
+import { CONFORMANCE_RECORD_PATH, recordReport } from "./conformance-status.ts";
 import { runConformance, type ConformanceReport, type ConformanceResult } from "./conformance.ts";
 import { gallerySource } from "./gallery-source.ts";
 import { readManifest } from "./manifest.ts";
 import { HostFontError } from "./render-shots.ts";
 
 export const CONFORMANCE_USAGE =
-  "conformance [board…] [--json] [--out dir] [--gallery-origin URL] [--root dir]";
+  "conformance [board…] [--json] [--record] [--out dir] [--gallery-origin URL] [--root dir]";
 
-const USAGE = `Usage: ${CONFORMANCE_USAGE}. Compares each manifest state with an implementation target and a fixture against its board render; without boards, every board. Reports only: exit 0 whatever the outcomes.`;
+const USAGE = `Usage: ${CONFORMANCE_USAGE}. Compares each manifest state with an implementation target and a fixture against its board render; without boards, every board. Reports only: exit 0 whatever the outcomes. --record also writes the compared outcomes into ${CONFORMANCE_RECORD_PATH}; run pnpm design:generate afterwards to compute manifest statuses.`;
 
 /** Default output directory, relative to the root. */
 export const DEFAULT_CONFORMANCE_OUT = ".scratch/design-conformance";
@@ -18,6 +19,7 @@ export const DEFAULT_CONFORMANCE_OUT = ".scratch/design-conformance";
 type Args = {
   boards: string[];
   json: boolean;
+  record: boolean;
   out: string | undefined;
   galleryOrigin: string | undefined;
   root: string | undefined;
@@ -29,6 +31,7 @@ function parseArgs(args: string[]): Args {
   const parsed: Args = {
     boards: [],
     json: false,
+    record: false,
     out: undefined,
     galleryOrigin: undefined,
     root: undefined,
@@ -38,6 +41,10 @@ function parseArgs(args: string[]): Args {
     if (arg === undefined || arg === "--") continue;
     if (arg === "--json") {
       parsed.json = true;
+      continue;
+    }
+    if (arg === "--record") {
+      parsed.record = true;
       continue;
     }
     if (!arg.startsWith("--")) {
@@ -104,8 +111,17 @@ export async function runConformanceCommand(repoRoot: string, args: string[]): P
       out: resolve(root, options.out ?? DEFAULT_CONFORMANCE_OUT),
       ...(threshold === undefined ? {} : { defaultThreshold: threshold }),
     });
-    if (options.json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    else printSummary(report);
+    if (options.record) recordReport(root, report, options.boards);
+    if (options.json) {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+      return;
+    }
+    printSummary(report);
+    if (options.record) {
+      console.log(
+        `Recorded compared outcomes in ${CONFORMANCE_RECORD_PATH}; run pnpm design:generate to compute manifest statuses.`,
+      );
+    }
   } catch (error) {
     if (error instanceof UsageError || error instanceof HostFontError) {
       console.error(error.message);
