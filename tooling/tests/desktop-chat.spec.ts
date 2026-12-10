@@ -9,7 +9,13 @@ import { layoutRpc } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
 // Chat view in Desktop (SIGO-490): the Chat channel reaches the managed Companion through the hosted MessagePort,
-// like the Files channel, and reopens the conversation by itself after Companion restarts.
+// like the Files channel, and reopens the conversation by itself after Companion restarts. The composer's image
+// previews load under the workbench's content policy.
+
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 const FIXTURE = new URL(
   "../../contexts/conversations/test/fixtures/claude-real-shape.jsonl",
@@ -110,6 +116,15 @@ test("Desktop Chat reads a Claude transcript over the hosted channel and survive
       }).toPass({ timeout: 30_000 });
     await openChat();
     await expect(chat.getByText("[redacted user text]").first()).toBeVisible({ timeout: 15_000 });
+    // The composer previews an attached image from an object URL, which the workbench policy must allow.
+    await chat
+      .locator('[data-slot="chat-composer"] input[type="file"]')
+      .setInputFiles({ name: "shot.png", mimeType: "image/png", buffer: PNG });
+    const preview = chat.getByRole("img", { name: "Pasted image 1" });
+    await expect(preview).toBeVisible({ timeout: 10_000 });
+    await expect
+      .poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBeGreaterThan(0);
 
     // Kill the managed Companion; Desktop restarts it and Chat reads the transcript again over a fresh channel.
     // The workbench remounts panes after a restart, so the view returns to Terminal (remembering it is SIGO-495).

@@ -437,9 +437,12 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await chatLayer
       .locator('[data-slot="chat-composer"] input[type="file"]')
       .setInputFiles({ name: "shot.png", mimeType: "image/png", buffer: png });
-    await expect(chatLayer.getByRole("img", { name: "Pasted image 1" })).toBeVisible({
-      timeout: 10_000,
-    });
+    const preview = chatLayer.getByRole("img", { name: "Pasted image 1" });
+    await expect(preview).toBeVisible({ timeout: 10_000 });
+    // A broken image still shows its alt text; the preview must decode (a page policy can block object URLs).
+    await expect
+      .poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBeGreaterThan(0);
     await composer.fill("see this");
     await composer.press("Enter");
     const sentImage = chatLayer.getByText(/sigo-chat\.png' see this$/);

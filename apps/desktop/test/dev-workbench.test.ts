@@ -54,6 +54,8 @@ test("开发 CSP 只为这一个 Vite 来源放行 HMR WebSocket，另放行数�
   expect(policy).not.toContain("http://127.0.0.1");
   expect(policy).toContain("base-uri 'none'");
   expect(policy).toContain("frame-ancestors 'none'");
+  // Same image sources as the packaged policy: pasted-image previews are object URLs.
+  expect(policy).toContain("img-src 'self' blob:;");
 });
 
 let vite: Server;
