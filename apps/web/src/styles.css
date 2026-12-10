@@ -612,6 +612,9 @@
   visibility: hidden;
   content-visibility: hidden;
 }
+.workbench-shell[data-sidebar-phase="collapsed"] .workbench-sidebar [data-slot="status-ping"] {
+  animation-play-state: paused;
+}
 /* Persistent symmetric top-left and top-right toggle anchors: stay pinned at fixed window coordinates across collapse/expand. */
 .workbench-anchor {
   position: absolute;

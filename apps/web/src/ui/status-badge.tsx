@@ -42,23 +42,34 @@ function statusLabel(status: Status) {
 interface StatusDotProps extends Omit<React.ComponentProps<"span">, "children"> {
   status: Status;
   /**
-   * `glyph`: uniform 6px solid circle in Inbox rows and PaneCard headers (red for Needs you, amber-yellow with a 3-pulse concentric ping wave on entering In progress, green for Done, omitted for Idle);
+   * `glyph`: uniform 6px solid circle in Inbox rows and PaneCard headers (red for Needs you, amber-yellow for In progress, green for Done, omitted for Idle);
    * `dot`: 6px solid dot (tabs, worktrees, computer online/offline indicators — renders Idle as well).
    */
   variant?: "glyph" | "dot";
   /**
-   * Identity of the terminal or agent this dot shows (glyph only): its In progress ping then plays only on entering In progress or on its
-   * first appearance in this window, not again when the dot remounts with an unchanged status (Tab revisits, ADR-0049). Unkeyed dots ping
-   * whenever their In progress glyph mounts.
+   * Identity of the terminal or agent this glyph shows. Tracks status for the three-pulse animation across surfaces so Tab revisits
+   * with an unchanged status do not replay it (ADR-0049). Unkeyed glyphs ping when mounted In progress.
    */
   pingKey?: string | undefined;
+  /** Loop the In progress ripple in the Inbox sidebar. Other glyphs play three pulses. */
+  loopPing?: boolean;
 }
 
 /** Status indicator: purely decorative; screen readers rely on the enclosing group or StatusLabel. */
-function StatusDot({ status, variant = "glyph", pingKey, className, ...props }: StatusDotProps) {
+function StatusDot({
+  status,
+  variant = "glyph",
+  pingKey,
+  loopPing = false,
+  className,
+  ...props
+}: StatusDotProps) {
   useEffect(() => {
-    if (pingKey !== undefined && variant === "glyph") statusPings.seen(pingKey, status);
-  }, [pingKey, status, variant]);
+    // A looping Inbox glyph can re-arm the pane's pulse when the terminal leaves In progress.
+    // The pane consumes that pulse when it displays In progress.
+    if (pingKey !== undefined && variant === "glyph" && (!loopPing || status !== "active"))
+      statusPings.seen(pingKey, status);
+  }, [pingKey, status, variant, loopPing]);
   if (variant === "dot")
     return (
       <span
@@ -79,7 +90,7 @@ function StatusDot({ status, variant = "glyph", pingKey, className, ...props }: 
       {...props}
     >
       {status === "active" ? (
-        <ActiveGlyph key={pingKey} pingKey={pingKey} />
+        <ActiveGlyph key={pingKey} pingKey={pingKey} loopPing={loopPing} />
       ) : (
         <span data-chrome-paint="" className="size-[6px] rounded-capsule bg-current" />
       )}
@@ -88,19 +99,18 @@ function StatusDot({ status, variant = "glyph", pingKey, className, ...props }: 
 }
 
 /**
- * In progress: 6px solid amber-yellow dot with a concentric 6px -> ~15.6px ping wave that pulses 3 times when this glyph mounts on
- * entering In progress (or on the terminal's first appearance) and then rests invisible (ADR-0049); a keyed glyph remounting with an
- * unchanged status renders no wave. Reduce Motion hides the wave and keeps the solid dot. `data-chrome-paint` marks static ink a single
- * canvas may paint (pane title bars, SIGO-303 / SIGO-529); the ping animation stays in the DOM.
+ * In progress: solid amber-yellow dot with a concentric wave. Reduce Motion hides the wave and keeps the solid dot.
+ * `data-chrome-paint` marks the static dot for canvas-painted pane title bars (SIGO-303 / SIGO-529).
  */
-function ActiveGlyph({ pingKey }: { pingKey: string | undefined }) {
+function ActiveGlyph({ pingKey, loopPing }: { pingKey: string | undefined; loopPing: boolean }) {
   // Decided once per mount, before the dot reports In progress as seen.
   const [ping] = useState(() => pingKey === undefined || statusPings.shouldPing(pingKey));
   return (
     <span className="relative grid size-[6px] place-items-center">
-      {ping && (
+      {(loopPing || ping) && (
         <span
           data-slot="status-ping"
+          data-loop={loopPing || undefined}
           className="animate-status-ping absolute inset-0 rounded-capsule bg-current motion-reduce:hidden"
         />
       )}

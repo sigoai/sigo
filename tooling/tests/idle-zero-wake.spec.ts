@@ -13,7 +13,7 @@ import {
 import { PERF_LANE_SKIP, perfLane } from "./perf-lane.ts";
 
 // SIGO-531 (ADR-0049 decisions 6 and 7): zero-wake regression gates for the perf lane, on a real isolated core.
-// 1. Visible settled idle: a foreground Tab holding an `In progress` agent plays its 3-pulse status ripple after each of 3 state
+// 1. Visible settled idle with Inbox closed: a foreground Tab holding an `In progress` agent plays its 3-pulse status ripple after each of 3 state
 //    transitions, then rests. Once the ripples settle with no terminal output, no CSS animation keeps running and the page schedules
 //    (almost) no animation frames and submits no GPU work. Catches an infinite ripple or a timer/rAF loop that keeps waking an idle page.
 // 2. Hidden-Tab flood: terminals in a hidden Tab stream colored CJK/ASCII text and rotate their OSC 0 titles at 10 Hz while the visible
@@ -166,7 +166,7 @@ test.describe("Zero wake @perf", () => {
   test.skip(!hc, "Requires SIGO_TEST_HC for real terminals.");
   test.skip(!perfLane, PERF_LANE_SKIP);
 
-  test("In progress ripple settles: a visible idle Tab runs no animation, ~0 frames, and 0 GPU submits", async ({
+  test("Pane ripple settles with Inbox closed: a visible idle Tab runs no animation, ~0 frames, and 0 GPU submits", async ({
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-zero-wake-ripple-");
@@ -208,18 +208,23 @@ test.describe("Zero wake @perf", () => {
       await installWakeProbe(page);
       local = await startLocalEnvironment({ root, coreSocket: socket });
       await openWorkbench(page, local);
+      await page
+        .locator('[data-slot="sidebar-inbox"]')
+        .getByRole("button", { name: /^Inbox/ })
+        .click();
 
-      // 3 transitions into In progress, each replaying the 3-pulse ripple; the ripple must be seen running (positive control).
-      let seenRipple = 0;
-      for (const states of ["working", "idle working", "idle working"]) {
-        for (const state of states.split(" ")) appendFileSync(control, `${state}\n`);
-        await expect
-          .poll(async () => (await runningAnimations(page)).ping, { timeout: 10_000 })
-          .toBeGreaterThan(0);
-        seenRipple += 1;
-        await page.waitForTimeout(1500);
+      const activePaneDot = page.locator(
+        '[data-slot="pane-card-head"] [data-slot="status-dot"][data-tone="active"]',
+      );
+      for (let turn = 0; turn < 3; turn++) {
+        if (turn > 0) {
+          appendFileSync(control, "idle\n");
+          await expect(activePaneDot).toHaveCount(0);
+        }
+        appendFileSync(control, "working\n");
+        await expect(activePaneDot).toHaveCount(1);
+        await expect.poll(async () => (await runningAnimations(page)).ping).toBe(1);
       }
-      expect(seenRipple).toBe(3);
       // 3 x 1.25 s after the last transition the ripple has rested.
       await expect
         .poll(async () => (await runningAnimations(page)).ping, { timeout: 10_000 })

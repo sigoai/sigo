@@ -162,6 +162,7 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
         <StatusDot
           status={entry.group}
           pingKey={entryKey(entry)}
+          loopPing
           className="ml-0.5 transition-opacity group-focus-within:opacity-0 group-hover:opacity-0"
         />
       </Link>
@@ -202,7 +203,7 @@ function HelperRow({
         {entry.title}
       </UnreadTitle>
       <span className="flex-none text-caption text-fg-subtle">{elapsed(entry.since, now)}</span>
-      <StatusDot status={entry.group} pingKey={entryKey(entry)} className="ml-0.5" />
+      <StatusDot status={entry.group} pingKey={entryKey(entry)} loopPing className="ml-0.5" />
     </Link>
   );
 }
@@ -245,7 +246,7 @@ function BotTaskInboxRow({
       <span className="flex-none text-caption leading-4.5 text-fg-subtle">
         {elapsed(entry.since, now)}
       </span>
-      <StatusDot status={entry.inboxGroup} className="ml-0.5" />
+      <StatusDot status={entry.inboxGroup} loopPing className="ml-0.5" />
     </Link>
   );
 }

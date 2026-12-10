@@ -52,7 +52,7 @@ Under ADR-0028, switching across Projects, Tabs, and Inbox achieved zero interme
 
 ### 7. Steady-state 0 FPS status animation and minute-aligned relative clock
 
-- When a terminal enters `In progress` (or first mounts in that state), `StatusDot` plays **3** concentric ripple pulses (`1.25s` each) to draw peripheral attention and then settles into a static 6px solid amber-yellow circle; animations pause immediately when the window blurs or hides. When visible terminals are quiet, the browser compositor and GPU process rest at 0 FPS.
+- When a terminal enters `In progress` (or first mounts in that state), its pane header plays **3** concentric ripple pulses (`1.25s` each) and settles into a static 6px solid amber-yellow circle. The open Inbox sidebar loops the ripple so ongoing work stays visible at a glance. Ripples pause when the window blurs or hides, and Reduce Motion keeps the solid dot. With Inbox closed and visible terminals quiet, the browser compositor and GPU process can rest at 0 FPS.
 - Align the shared relative-time clock store to 60-second minute boundaries via dynamic `setTimeout`, activating 1-second ticks only while a sub-minute countdown control is mounted.
 
 ### 8. Single underlying `herdr-core` stream per terminal and lazy Companion subsystems
@@ -71,4 +71,4 @@ Under ADR-0028, switching across Projects, Tabs, and Inbox achieved zero interme
 
 - Switching Projects, Tabs, and Inbox retains strict zero intermediate frames (< 2 ms synchronous switch work on the main thread) while changing main-thread renderer Wasm memory, GPU vertex buffers, and DOM node count from $O(N)$ to $O(1)$ in the number of visible panes.
 - Marginal memory per background local terminal drops from ~8.4 MiB to ~2.1 MiB (bounded by the 2 MB background VT scrollback tier and ~105 KB compact SAB), cutting an 80-94 pane desktop footprint roughly in half.
-- Quiet visible workbench CPU drops below ~1% (0 FPS compositor sleep), and background-tab output storms trigger zero main-thread `requestAnimationFrame` or GPU submissions.
+- With Inbox closed, quiet visible workbench CPU drops below ~1% (0 FPS compositor sleep). Background-tab terminal output storms trigger zero main-thread `requestAnimationFrame` or terminal GPU submissions.
