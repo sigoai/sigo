@@ -419,7 +419,11 @@ export async function joinByInviteLink(
       output: { space: admitted.space, alreadyMember: admitted.alreadyMember },
     };
   }
-  if (admitted.reason === "not_found" || admitted.reason === "invitation_race") {
+  if (
+    admitted.reason === "not_found" ||
+    admitted.reason === "invitation_race" ||
+    admitted.reason === "access_request_race"
+  ) {
     return { ok: false, reason: "invite_link_invalid" };
   }
   return { ok: false, reason: admitted.reason };
