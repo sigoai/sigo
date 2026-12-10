@@ -22,6 +22,29 @@ describe("toChatEntries", () => {
     ]);
   });
 
+  test("marks a conversation switch with a New conversation divider that ends the turn before it", () => {
+    const at = new Date(2026, 11, 10, 9, 5).toISOString();
+    const chat = toChatEntries([
+      {
+        id: "c1",
+        kind: "tool_call",
+        toolUseId: "t1",
+        tool: "command",
+        name: "Bash",
+        text: "sleep 9",
+      },
+      { id: "new-conversation-1", kind: "new_conversation", text: "", at },
+    ]);
+    expect(chat[1]).toEqual({
+      kind: "separator",
+      id: "new-conversation-1",
+      label: "New conversation",
+      time: "09:05",
+    });
+    // The call never got its result before the switch, so it no longer shows as running.
+    expect(chat[0]).toMatchObject({ kind: "tools", tools: [{ status: "interrupted" }] });
+  });
+
   test("leaves the time off a compaction without a usable timestamp", () => {
     expect(toChatEntries([{ id: "c1", kind: "compaction", text: "kept", at: "soon" }])).toEqual([
       { kind: "compaction", id: "c1", text: "kept", time: undefined },

@@ -6,7 +6,12 @@ import { z } from "zod";
 import type { ConversationUnavailableReason } from "../contract/availability.ts";
 
 export type ClaudeConversationResolution =
-  | { readonly ok: true; readonly sessionId: string; readonly transcriptPath: string }
+  | {
+      readonly ok: true;
+      readonly pid: number;
+      readonly sessionId: string;
+      readonly transcriptPath: string;
+    }
   | { readonly ok: false; readonly reason: ConversationUnavailableReason };
 
 const sessionFileSchema = z.looseObject({
@@ -17,7 +22,12 @@ const sessionFileSchema = z.looseObject({
 });
 
 export type ClaudeSessionFile =
-  | { readonly ok: true; readonly sessionId: string; readonly cwd: string | undefined }
+  | {
+      readonly ok: true;
+      readonly pid: number;
+      readonly sessionId: string;
+      readonly cwd: string | undefined;
+    }
   | { readonly ok: false; readonly reason: ConversationUnavailableReason };
 
 /** A missing file or directory is an expected answer here; anything else (permissions, I/O) is a real failure. */
@@ -59,7 +69,7 @@ export async function readClaudeSessionFile(
   }
   const parsed = sessionFileSchema.safeParse(json);
   if (!parsed.success) return { ok: false, reason: "invalid_session_file" };
-  return { ok: true, sessionId: parsed.data.sessionId, cwd: parsed.data.cwd };
+  return { ok: true, pid, sessionId: parsed.data.sessionId, cwd: parsed.data.cwd };
 }
 
 /**
@@ -70,21 +80,29 @@ export async function resolveClaudeConversation(options: {
   readonly claudeHome: string;
   readonly pid: number | undefined;
 }): Promise<ClaudeConversationResolution> {
-  const { claudeHome } = options;
-  const session = await readClaudeSessionFile(claudeHome, options.pid);
+  const session = await readClaudeSessionFile(options.claudeHome, options.pid);
   if (!session.ok) return session;
-  const { sessionId } = session;
+  const transcriptPath = await findClaudeTranscript(options.claudeHome, session.sessionId);
+  return transcriptPath
+    ? { ok: true, pid: session.pid, sessionId: session.sessionId, transcriptPath }
+    : { ok: false, reason: "transcript_not_found" };
+}
 
+/** The transcript of conversation `sessionId`, in whichever project folder Claude wrote it; undefined until it exists. */
+export async function findClaudeTranscript(
+  claudeHome: string,
+  sessionId: string,
+): Promise<string | undefined> {
   let projectDirs: string[];
   try {
     projectDirs = await readdir(join(claudeHome, "projects"));
   } catch (error: unknown) {
-    if (isMissing(error)) return { ok: false, reason: "transcript_not_found" };
+    if (isMissing(error)) return undefined;
     throw error;
   }
   for (const dir of projectDirs) {
     const transcriptPath = join(claudeHome, "projects", dir, `${sessionId}.jsonl`);
-    if (await exists(transcriptPath)) return { ok: true, sessionId, transcriptPath };
+    if (await exists(transcriptPath)) return transcriptPath;
   }
-  return { ok: false, reason: "transcript_not_found" };
+  return undefined;
 }

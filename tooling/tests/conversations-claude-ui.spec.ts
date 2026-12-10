@@ -478,6 +478,36 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     expect(await (await reply).json()).toMatchObject({ status: "sent" });
     // A Quick reply takes control as the replier (ADR-0007), so the PTY size after it is not Chat's to keep.
     await expect(answered).toHaveCount(0, { timeout: 10_000 });
+
+    // A long conversation opens on its latest page; scrolling up pages in earlier messages above, and what the user
+    // was reading stays in view (ADR-0012).
+    await claudePane.getByRole("button", { name: "Pane menu" }).click();
+    await page.getByRole("menuitemradio", { name: /Terminal/ }).click();
+    core("keys", claude, "p", "enter");
+    await page.waitForTimeout(500);
+    await claudePane.getByRole("button", { name: "Pane menu" }).click();
+    await page.getByRole("menuitemradio", { name: /Chat/ }).click();
+    const note = (n: number) => chatLayer.getByText(`Earlier note ${n}`, { exact: true });
+    await expect(note(250)).toBeVisible({ timeout: 15_000 });
+    await expect(note(50)).toHaveCount(0);
+    await list.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await expect(note(50)).toHaveCount(1, { timeout: 10_000 });
+    await expect(note(51)).toBeInViewport();
+    expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+    // /clear moves Claude to a new conversation: Chat follows it under a divider, keeping the old one above.
+    await composer.fill("/clear");
+    await composer.press("Enter");
+    const divider = chatLayer.getByRole("separator", { name: "New conversation" });
+    await expect(divider).toBeVisible({ timeout: 10_000 });
+    await composer.fill("after clear");
+    await composer.press("Enter");
+    const fresh = chatLayer.getByText("after clear", { exact: true });
+    await expect(fresh).toBeVisible({ timeout: 10_000 });
+    expect((await fresh.boundingBox())!.y).toBeGreaterThan((await divider.boundingBox())!.y);
+    await expect(note(250)).toHaveCount(1);
   } finally {
     await local?.dispose();
     if (coreStarted) {

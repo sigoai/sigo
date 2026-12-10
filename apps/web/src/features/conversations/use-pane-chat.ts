@@ -31,6 +31,8 @@ export interface PaneChat {
   readonly uploadImage: ChatImageUpload;
   /** The agent's slash commands for the composer's `/` menu. */
   readonly commands: () => Promise<readonly ConversationCommand[]>;
+  /** Asks for the page of messages before the earliest one shown. */
+  readonly loadOlder: () => void;
 }
 
 export type ChatImageUpload = (
@@ -71,5 +73,6 @@ export function usePaneChat(
     uploadImage: (image, signal) =>
       conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
     commands: () => conversations?.commands(reference) ?? Promise.resolve([]),
+    loadOlder: () => conversations?.loadOlder(reference),
   };
 }

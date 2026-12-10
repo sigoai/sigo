@@ -11,8 +11,11 @@ export function toChatEntries(entries: readonly ConversationEntry[]): ChatEntry[
   const results = new Map<string, ToolResult>();
   for (const entry of entries)
     if (entry.kind === "tool_result") results.set(entry.toolUseId, entry);
-  // A call with no result is still running, unless the user has spoken since: then the turn ended without it.
-  const lastUser = entries.findLastIndex((entry) => entry.kind === "user");
+  // A call with no result is still running, unless the user has spoken since or the agent moved to another
+  // conversation: then the turn ended without it.
+  const lastUser = entries.findLastIndex(
+    (entry) => entry.kind === "user" || entry.kind === "new_conversation",
+  );
 
   const chat: ChatEntry[] = [];
   let tools: ChatTool[] | undefined;
@@ -37,7 +40,10 @@ export function toChatEntries(entries: readonly ConversationEntry[]): ChatEntry[
 }
 
 function messageEntry(
-  entry: Extract<ConversationEntry, { kind: "user" | "assistant" | "compaction" }>,
+  entry: Extract<
+    ConversationEntry,
+    { kind: "user" | "assistant" | "compaction" | "new_conversation" }
+  >,
 ): ChatEntry {
   switch (entry.kind) {
     case "user":
@@ -46,6 +52,13 @@ function messageEntry(
       return { kind: "markdown", id: entry.id, text: entry.text };
     case "compaction":
       return { kind: "compaction", id: entry.id, text: entry.text, time: clockTime(entry.at) };
+    case "new_conversation":
+      return {
+        kind: "separator",
+        id: entry.id,
+        label: "New conversation",
+        time: clockTime(entry.at),
+      };
   }
 }
 

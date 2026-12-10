@@ -26,7 +26,8 @@ async function readFrom(path: string, offset: number): Promise<Buffer> {
 /**
  * Reads a transcript once, then watches it and emits only entries appended after the last complete
  * line, deduplicated by source id. A half-written trailing line waits for its newline.
- * shortcut: the initial read loads the whole file; page it by byte range when history pagination lands (SIGO-493).
+ * shortcut: the initial read loads the whole file, and the feed keeps its entries for paging; read by byte range
+ * from the end if transcripts grow to tens of MB.
  */
 export async function startTranscriptTail(
   path: string,

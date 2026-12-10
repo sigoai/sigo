@@ -13,6 +13,7 @@ import {
 import { cn } from "./lib/utils.ts";
 import { AnimatePresence, m, presence } from "./motion/index.ts";
 import { RequestCard, type RequestCardProps } from "./request-card.tsx";
+import { Spinner } from "./spinner.tsx";
 import { statusTone } from "./status-badge.tsx";
 
 // Presentation shape for the chat view: describes only what the UI renders; callers map it from conversation logs (ADR-0012 data layer) or fixtures.
@@ -21,8 +22,8 @@ import { statusTone } from "./status-badge.tsx";
 type ChatSpan = string | { code: string };
 
 type ChatEntry =
-  /** Separator at conversation switches (`/clear`, resume), e.g., "New chat · 10:12". */
-  | { kind: "separator"; id: string; label: string; time: string }
+  /** Separator at conversation switches (`/clear`, resume), e.g., "New conversation · 10:12". */
+  | { kind: "separator"; id: string; label: string; time?: string | undefined }
   | { kind: "user"; id: string; text: string }
   | { kind: "agent"; id: string; spans: readonly ChatSpan[] }
   /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
@@ -70,6 +71,10 @@ interface ChatThreadProps {
   renderToolLines?: RenderToolLines | undefined;
   /** The composer's `@` files, images and `/` commands; each is left out without its callback. */
   composer?: ChatComposerOptions | undefined;
+  /** Earlier messages are on their way: a row at the top says so (ADR-0012 pagination). */
+  loadingOlder?: boolean | undefined;
+  /** Asks for earlier messages when the list is scrolled near its top; absent once everything is shown. */
+  onLoadOlder?: (() => void) | undefined;
   /** Opens a tool row's file in the file peek; without it, file and edit footers have no `Open` action. */
   onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
   /** Key or option pressed on the Request card. */
@@ -97,6 +102,8 @@ function ChatThread({
   renderToolLines,
   onOpenFile,
   composer,
+  loadingOlder,
+  onLoadOlder,
   onKey,
   onTerminal,
   bare = false,
@@ -117,6 +124,8 @@ function ChatThread({
         <ChatMessageList
           entries={entries}
           sends={sends}
+          loadingOlder={loadingOlder}
+          onLoadOlder={onLoadOlder}
           renderMarkdown={renderMarkdown}
           renderToolLines={renderToolLines}
           onOpenFile={onOpenFile}
@@ -162,6 +171,8 @@ function ChatThread({
 
 /** How far from the bottom still counts as reading the latest entries. */
 const FOLLOW_SLACK = 16;
+/** How close to the top earlier messages are asked for, so they are usually in before the user gets there. */
+const OLDER_SLACK = 320;
 
 /**
  * Messages pinned to the bottom (decision 0091): new entries follow automatically at the bottom; scrolled up, the
@@ -172,8 +183,15 @@ type EntryRenderers = Pick<ChatThreadProps, "renderMarkdown" | "renderToolLines"
 function ChatMessageList({
   entries,
   sends = 0,
+  loadingOlder = false,
+  onLoadOlder,
   ...renderers
-}: { entries: readonly ChatEntry[]; sends?: number } & EntryRenderers) {
+}: {
+  entries: readonly ChatEntry[];
+  sends?: number;
+  loadingOlder?: boolean | undefined;
+  onLoadOlder?: (() => void) | undefined;
+} & EntryRenderers) {
   const listRef = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
   const [followedSends, setFollowedSends] = useState(sends);
@@ -193,9 +211,25 @@ function ChatMessageList({
     if (following && list) list.scrollTop = list.scrollHeight;
   }, [following, lastId]);
 
+  // Content that appears above (an earlier page, the loading row) moves the list down by its height, so what the
+  // user was reading stays where it was. The browser's own scroll anchoring is off: not every engine has it.
+  const firstId = entries[0]?.id;
+  const above = useRef<{ firstId: string | undefined; loadingOlder: boolean; height: number }>(
+    undefined,
+  );
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const before = above.current;
+    if (before && (before.firstId !== firstId || before.loadingOlder !== loadingOlder))
+      list.scrollTop += list.scrollHeight - before.height;
+    above.current = { firstId, loadingOlder, height: list.scrollHeight };
+  });
+
   function onScroll() {
     const list = listRef.current;
     if (!list) return;
+    if (list.scrollTop <= OLDER_SLACK) onLoadOlder?.();
     const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight <= FOLLOW_SLACK;
     if (atBottom === following) return;
     setFollowing(atBottom);
@@ -218,11 +252,20 @@ function ChatMessageList({
         // The list scrolls even when nothing in it can take focus, so keyboard users reach it directly.
         tabIndex={0}
         onScroll={onScroll}
-        className="flex min-h-0 flex-1 flex-col overflow-auto focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
+        className="flex min-h-0 flex-1 flex-col overflow-auto [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
       >
         {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows.
             The list scrolls edge to edge; its content is one centred column, at most 720 with gutters (decision 0096). */}
         <div className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-3.5 px-5 pt-4 pb-3.5 text-body leading-5">
+          {loadingOlder && (
+            <div
+              role="status"
+              className="flex h-6 shrink-0 items-center justify-center gap-1.5 text-caption text-fg-subtle"
+            >
+              <Spinner className="size-3" />
+              Loading earlier messages
+            </div>
+          )}
           {entries.map((entry) => (
             <ChatEntryView key={entry.id} entry={entry} {...renderers} />
           ))}
@@ -257,9 +300,7 @@ function ChatEntryView({
           className="flex items-center gap-2.5 text-caption text-fg-subtle"
         >
           <span className="h-px flex-1 bg-line-hair" />
-          <span>
-            {entry.label} · {entry.time}
-          </span>
+          <span>{entry.time ? `${entry.label} · ${entry.time}` : entry.label}</span>
           <span className="h-px flex-1 bg-line-hair" />
         </div>
       );

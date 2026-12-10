@@ -1,0 +1,108 @@
+import { watch, type FSWatcher } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import type { ConversationEntry } from "../contract.ts";
+import { findClaudeTranscript, readClaudeSessionFile } from "./claude-session.ts";
+import { latestWithinBudget } from "./frame-budget.ts";
+import { startTranscriptTail, type TranscriptTail } from "./transcript-tail.ts";
+
+// One open Chat's view of Claude Code (ADR-0012): the transcript of the conversation the agent is in, followed when
+// `/clear` or resume moves it to another, and the earlier history of the first conversation shown, paged on demand.
+
+export interface ClaudeFeed {
+  /** What Chat opens with: the conversation, its latest entries, and whether earlier ones exist. */
+  readonly opening: {
+    readonly conversationId: string;
+    readonly entries: readonly ConversationEntry[];
+    readonly more: boolean;
+  };
+  /** The entries just before the earliest sent, newest that fit first; `more` while earlier ones remain. */
+  older(count: number): { readonly entries: readonly ConversationEntry[]; readonly more: boolean };
+  stop(): void;
+}
+
+/**
+ * Tails the transcript of `sessionId`, which Claude Code running as `pid` is in, and watches its session file. When
+ * the session moves to another conversation, `onEntries` gets a `new_conversation` entry, then that conversation's
+ * latest entries once Claude has written its transcript (on its first message), then what it appends.
+ */
+export async function startClaudeFeed(options: {
+  readonly claudeHome: string;
+  readonly pid: number;
+  readonly sessionId: string;
+  readonly transcriptPath: string;
+  readonly latestCount: number;
+  /** How often a new conversation's transcript is looked for until Claude writes it. */
+  readonly pollMs: number;
+  readonly onEntries: (entries: readonly ConversationEntry[]) => void;
+}): Promise<ClaudeFeed> {
+  const { claudeHome, pid, latestCount, pollMs, onEntries } = options;
+  let stopped = false;
+  let current = options.sessionId;
+  let tail: TranscriptTail | undefined = await startTranscriptTail(
+    options.transcriptPath,
+    onEntries,
+  );
+  // The first conversation's history when Chat opened; `from` is the earliest entry of it sent so far.
+  const history = tail.initial;
+  const latest = latestWithinBudget(history, latestCount);
+  let from = history.length - latest.length;
+  let switches = 0;
+
+  /** Starts tailing conversation `target` once its transcript exists, unless the session has moved on by then. */
+  async function tailWhenWritten(target: string): Promise<void> {
+    for (;;) {
+      const path = await findClaudeTranscript(claudeHome, target);
+      if (stopped || current !== target) return;
+      if (path) {
+        const next = await startTranscriptTail(path, onEntries);
+        if (stopped || current !== target) return next.stop();
+        tail = next;
+        if (next.initial.length > 0) onEntries(latestWithinBudget(next.initial, latestCount));
+        return;
+      }
+      await sleep(pollMs);
+    }
+  }
+
+  let checking = Promise.resolve();
+  /** Re-reads the session file; a different conversation id means `/clear` or resume happened. */
+  const check = (): void => {
+    checking = checking.then(async () => {
+      if (stopped) return;
+      const session = await readClaudeSessionFile(claudeHome, pid);
+      // A missing or half-written file is not a switch; the next write is checked again.
+      if (stopped || !session.ok || session.sessionId === current) return;
+      current = session.sessionId;
+      tail?.stop();
+      tail = undefined;
+      switches += 1;
+      const at = new Date().toISOString();
+      onEntries([{ id: `new-conversation-${switches}`, kind: "new_conversation", text: "", at }]);
+      void tailWhenWritten(current).catch(() => undefined);
+    });
+    // A failed read is retried on the next change.
+    checking = checking.catch(() => undefined);
+  };
+  // Claude rewrites `sessions/<pid>.json` within a moment of a switch; the folder is watched so a replaced file counts.
+  const watcher: FSWatcher = watch(join(claudeHome, "sessions"), (_event, name) => {
+    if (name === null || name === `${pid}.json`) check();
+  });
+  // The folder going away just stops following; the open conversation keeps streaming.
+  watcher.on("error", () => watcher.close());
+
+  return {
+    opening: { conversationId: options.sessionId, entries: latest, more: from > 0 },
+    older(count) {
+      const page = latestWithinBudget(history.slice(0, from), count);
+      from -= page.length;
+      return { entries: page, more: from > 0 };
+    },
+    stop() {
+      stopped = true;
+      tail?.stop();
+      watcher.close();
+    },
+  };
+}

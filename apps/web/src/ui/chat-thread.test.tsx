@@ -83,6 +83,17 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("button", { name: /speak|mic|voice/i })).toBeNull();
   });
 
+  test("asks for earlier messages near the top, and says when they are on their way", () => {
+    const onLoadOlder = vi.fn();
+    renderThread({ onLoadOlder });
+    expect(screen.queryByText("Loading earlier messages")).toBeNull();
+    // jsdom lays nothing out, so the list sits at the top already.
+    fireEvent.scroll(screen.getByRole("region", { name: "Conversation" }));
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    renderThread({ loadingOlder: true });
+    expect(screen.getByText("Loading earlier messages")).toHaveAttribute("role", "status");
+  });
+
   test("omits surface-card when bare", () => {
     renderThread({ bare: true });
     expect(document.querySelector('[data-slot="chat-thread"]')).not.toHaveClass("bg-surface-card");

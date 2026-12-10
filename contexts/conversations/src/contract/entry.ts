@@ -15,17 +15,25 @@ const usageSchema: z.ZodOptional<z.ZodObject<{ message: z.ZodString; output: z.Z
   .object({ message: idSchema, output: z.number().int().nonnegative().max(1_000_000_000) })
   .optional();
 
-/** Messages: user turns, assistant text, and the agent's compaction summary. */
+/**
+ * Messages: user turns, assistant text, the agent's compaction summary, and `new_conversation` where the agent moved to
+ * another conversation (`/clear`, resume) while Chat was open; its `text` is empty and `at` is when Chat saw it.
+ */
 const messageEntrySchema: z.ZodObject<{
   id: z.ZodString;
-  kind: z.ZodEnum<{ user: "user"; assistant: "assistant"; compaction: "compaction" }>;
+  kind: z.ZodEnum<{
+    user: "user";
+    assistant: "assistant";
+    compaction: "compaction";
+    new_conversation: "new_conversation";
+  }>;
   text: z.ZodString;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
 }> = z.object({
   /** Stable source ID (transcript record uuid) used for incremental deduplication. */
   id: idSchema,
-  kind: z.enum(["user", "assistant", "compaction"]),
+  kind: z.enum(["user", "assistant", "compaction", "new_conversation"]),
   text: z.string(),
   at: atSchema,
   usage: usageSchema,

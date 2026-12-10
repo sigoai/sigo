@@ -5,6 +5,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import {
   CLAUDE_CODE_APP,
   CONVERSATIONS_MAX_SUBSCRIPTIONS,
+  CONVERSATIONS_OLDER_PAGE_COUNT,
   CONVERSATIONS_OPEN_LATEST_COUNT,
   decodeConversationsRequest,
   decodeUnknownConversationsRequest,
@@ -14,10 +15,10 @@ import {
   type ConversationUnavailableReason,
 } from "../contract.ts";
 import { listClaudeCommands } from "./claude-commands.ts";
+import { startClaudeFeed, type ClaudeFeed } from "./claude-feed.ts";
 import { resolveClaudeConversation } from "./claude-session.ts";
-import { chunkWithinBudget, latestWithinBudget } from "./frame-budget.ts";
+import { chunkWithinBudget } from "./frame-budget.ts";
 import { ChatImageUploads, type SaveChatImage } from "./image-uploads.ts";
-import { startTranscriptTail, type TranscriptTail } from "./transcript-tail.ts";
 
 export interface ConversationTerminalFacts {
   /** `status.app` the terminal reports over OSC 7501; undefined for a plain shell. */
@@ -43,7 +44,7 @@ export interface ConversationChannelSessionOptions {
   readonly transport: ConversationChannelTransport;
   readonly claudeHome: string;
   readonly latestCount?: number | undefined;
-  /** How often a subscription without a conversation yet checks again (default 1 s). */
+  /** How often a subscription without a conversation yet, or a new conversation without a transcript yet, checks again (default 1 s). */
   readonly notStartedPollMs?: number | undefined;
   readonly resolveTerminal: (
     reference: TerminalReference,
@@ -74,7 +75,8 @@ export function createConversationChannelSession(
   const latestCount = options.latestCount ?? CONVERSATIONS_OPEN_LATEST_COUNT;
   const notStartedPollMs = options.notStartedPollMs ?? 1000;
   const lifetime = new AbortController();
-  const tails = new Map<number, TranscriptTail>();
+  /** Open conversations: each follows its agent's conversation and pages its history. */
+  const feeds = new Map<number, ClaudeFeed>();
   const opening = new Set<number>();
   /** Terminal of each live subscription (opening or open), so a send reaches only a terminal whose Chat is shown. */
   const references = new Map<number, TerminalReference>();
@@ -84,9 +86,9 @@ export function createConversationChannelSession(
     if (!closed) transport.send(JSON.stringify(frame));
   };
   const images = new ChatImageUploads(options.saveImage, send);
-  const stopTail = (id: number): void => {
-    tails.get(id)?.stop();
-    tails.delete(id);
+  const stopFeed = (id: number): void => {
+    feeds.get(id)?.stop();
+    feeds.delete(id);
     references.delete(id);
     images.drop(id);
   };
@@ -95,9 +97,9 @@ export function createConversationChannelSession(
     try {
       await openConversation(id, reference);
     } finally {
-      // Whatever the outcome, `opening` only tracks opens in flight; open conversations live in `tails`.
+      // Whatever the outcome, `opening` only tracks opens in flight; open conversations live in `feeds`.
       opening.delete(id);
-      if (!tails.has(id)) references.delete(id);
+      if (!feeds.has(id)) references.delete(id);
     }
   }
 
@@ -129,22 +131,30 @@ export function createConversationChannelSession(
 
   async function startConversation(
     id: number,
-    resolved: { readonly sessionId: string; readonly transcriptPath: string },
+    resolved: { readonly pid: number; readonly sessionId: string; readonly transcriptPath: string },
   ): Promise<void> {
-    const tail = await startTranscriptTail(resolved.transcriptPath, (entries) => {
-      for (const chunk of chunkWithinBudget(entries)) send({ id, op: "entries", entries: chunk });
+    const feed = await startClaudeFeed({
+      claudeHome,
+      pid: resolved.pid,
+      sessionId: resolved.sessionId,
+      transcriptPath: resolved.transcriptPath,
+      latestCount,
+      pollMs: notStartedPollMs,
+      onEntries: (entries) => {
+        for (const chunk of chunkWithinBudget(entries)) send({ id, op: "entries", entries: chunk });
+      },
     });
-    if (lifetime.signal.aborted || !opening.has(id)) {
-      tail.stop();
-      return;
-    }
-    tails.set(id, tail);
-    send({
-      id,
-      op: "opened",
-      conversationId: resolved.sessionId,
-      entries: latestWithinBudget(tail.initial, latestCount),
-    });
+    if (lifetime.signal.aborted || !opening.has(id)) return feed.stop();
+    feeds.set(id, feed);
+    const { conversationId, entries, more } = feed.opening;
+    send({ id, op: "opened", conversationId, entries: [...entries], ...(more && { more }) });
+  }
+
+  /** The page before the earliest entry sent; nothing for a subscription that is not open. */
+  function sendOlder(id: number, seq: number): void {
+    const page = feeds.get(id)?.older(CONVERSATIONS_OLDER_PAGE_COUNT);
+    const more = page?.more === true;
+    send({ id, op: "older", seq, entries: [...(page?.entries ?? [])], ...(more && { more }) });
   }
 
   async function sendMessage(id: number, seq: number, text: string): Promise<void> {
@@ -180,7 +190,7 @@ export function createConversationChannelSession(
   function close(): void {
     closed = true;
     lifetime.abort();
-    for (const id of tails.keys()) stopTail(id);
+    for (const id of feeds.keys()) stopFeed(id);
     opening.clear();
     references.clear();
     images.close();
@@ -199,11 +209,12 @@ export function createConversationChannelSession(
       }
       if (request.op === "close") {
         opening.delete(request.id);
-        return stopTail(request.id);
+        return stopFeed(request.id);
       }
       if (request.op === "send") return void sendMessage(request.id, request.seq, request.text);
       if (request.op === "image") return images.receive(request, references.get(request.id));
       if (request.op === "image_cancel") return images.cancel(request.id, request.seq);
+      if (request.op === "older") return sendOlder(request.id, request.seq);
       if (request.op === "commands") {
         return void listCommands(request.id, request.seq).catch(() =>
           send({ id: request.id, op: "commands", seq: request.seq, commands: [] }),
@@ -211,8 +222,8 @@ export function createConversationChannelSession(
       }
       if (
         opening.has(request.id) ||
-        tails.has(request.id) ||
-        tails.size + opening.size >= CONVERSATIONS_MAX_SUBSCRIPTIONS
+        feeds.has(request.id) ||
+        feeds.size + opening.size >= CONVERSATIONS_MAX_SUBSCRIPTIONS
       ) {
         return send({ id: request.id, op: "error", code: "limit_exceeded" });
       }

@@ -112,8 +112,8 @@ export interface PaneChatFiles {
   readonly search: SearchChatFiles;
 }
 
-/** What the composer does through the agent's terminal: send a message, save an image, list the `/` commands. */
-export type PaneChatAgent = Pick<PaneChat, "send" | "uploadImage" | "commands">;
+/** What Chat does through the agent: send a message, save an image, list the `/` commands, page earlier messages. */
+export type PaneChatAgent = Pick<PaneChat, "send" | "uploadImage" | "commands" | "loadOlder">;
 
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
@@ -155,6 +155,10 @@ export function PaneChatBody({
         attachImage: (image, signal) => attachImage(agent.uploadImage, image, signal),
         listCommands: agent.commands,
       }}
+      loadingOlder={state.status === "open" && state.older === "loading"}
+      onLoadOlder={
+        state.status === "open" && state.older === "available" ? agent.loadOlder : undefined
+      }
       request={request.request}
       activity={activity}
       onSend={(text) => sendMessage(agent.send, text)}

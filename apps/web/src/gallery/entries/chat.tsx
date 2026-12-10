@@ -115,21 +115,36 @@ function ChatToolRowGallery() {
 }
 
 function ChatThreadStatesGallery() {
-  return CHAT_STATUSES.map(({ status, detail }) => (
-    <GalleryState key={status} title="Desk chat view" code={`status=${status}`}>
-      <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
-        <ChatThread
-          entries={[]}
-          status={status}
-          statusDetail={detail}
-          onRetry={noop}
-          onSend={noop}
-          onKey={noop}
-          onTerminal={noop}
-        />
-      </div>
-    </GalleryState>
-  ));
+  return (
+    <>
+      {CHAT_STATUSES.map(({ status, detail }) => (
+        <GalleryState key={status} title="Desk chat view" code={`status=${status}`}>
+          <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
+            <ChatThread
+              entries={[]}
+              status={status}
+              statusDetail={detail}
+              onRetry={noop}
+              onSend={noop}
+              onKey={noop}
+              onTerminal={noop}
+            />
+          </div>
+        </GalleryState>
+      ))}
+      <GalleryState title="Earlier messages on their way" code="loadingOlder=true">
+        <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
+          <ChatThread
+            entries={GALLERY_CHAT_ENTRIES.slice(0, 3)}
+            loadingOlder
+            onSend={noop}
+            onKey={noop}
+            onTerminal={noop}
+          />
+        </div>
+      </GalleryState>
+    </>
+  );
 }
 
 // Decision 0091 states, with the board's unavailable reason.

@@ -125,8 +125,11 @@
         "loadingOlder": "true|false"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread-states",
+      "status": "implemented",
       "deviations": []
     },
     {
@@ -167,8 +170,11 @@
         "loadingOlder": "true|false"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread-states",
+      "status": "implemented",
       "deviations": []
     },
     {

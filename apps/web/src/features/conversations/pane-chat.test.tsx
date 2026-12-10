@@ -21,7 +21,7 @@ function renderBody(
     <PaneChatBody
       state={state}
       request={{ request: undefined, onKey: vi.fn() }}
-      agent={{ send, uploadImage: vi.fn(), commands: vi.fn(async () => []) }}
+      agent={{ send, uploadImage: vi.fn(), commands: vi.fn(async () => []), loadOlder: vi.fn() }}
       onTerminal={onTerminal}
       onRetry={onRetry}
     />,
@@ -148,6 +148,7 @@ describe("PaneChatBody", () => {
           send: vi.fn(async () => "sent" as const),
           uploadImage: vi.fn(),
           commands: vi.fn(async () => []),
+          loadOlder: vi.fn(),
         }}
         onTerminal={vi.fn()}
         onRetry={vi.fn()}
