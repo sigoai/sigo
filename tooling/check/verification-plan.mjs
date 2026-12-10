@@ -72,13 +72,13 @@ const CHECKS = {
     matches: (file) => artifactTestFiles.includes(file),
     packages: [...WEB_PROCESSES, "@sigo/turbo-cache", "@sigo/desktop", "@sigo/dev"],
   },
-  "test-browser": {
-    prerequisites: ["turbo:terminal-browser-build", "playwright:chromium", "playwright:webkit"],
-    packages: ["@sigo/terminal-renderer", "@sigo/terminal-view", "@sigo/terminal-vt"],
-  },
   "mobile-bundle": {
     prerequisites: ["turbo:build --filter=@sigo/mobile^..."],
     packages: ["@sigo/mobile"],
+  },
+  "test-browser": {
+    prerequisites: ["turbo:terminal-browser-build", "playwright:chromium", "playwright:webkit"],
+    packages: ["@sigo/terminal-renderer", "@sigo/terminal-view", "@sigo/terminal-vt"],
   },
   "gallery-linux": {
     prerequisites: [
