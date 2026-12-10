@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, realpath } from "node:fs/promises";
+import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -8,37 +8,61 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ConversationEntry } from "./contract.ts";
-import { startBridgeFeed } from "./server/bridge-feed.ts";
+import { connectBridge } from "./server/bridge-feed.ts";
+import type { BridgeAgent } from "./server/bridge-protocol.ts";
 import { runChatBridge } from "./server/chat-bridge.ts";
 
 const FAKE_AGENT = fileURLToPath(new URL("../test/fixtures/fake-acp-agent.mjs", import.meta.url));
-const agent = { app: "agy", name: "Antigravity", command: [process.execPath, FAKE_AGENT] };
+const agent: BridgeAgent = {
+  app: "agy",
+  name: "Antigravity",
+  command: [process.execPath, FAKE_AGENT],
+  versions: {
+    command: [process.execPath, FAKE_AGENT, "--version"],
+    from: [1, 5, 0],
+    below: [2, 0, 0],
+  },
+};
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
+/** A folder for the agent; it reports real paths (macOS keeps temp folders behind a symlink). */
+const folder = async () => realpath(await mkdtemp(join(tmpdir(), "sigo-bridge-")));
+
 /** A bridge on a terminal made of two pipes, as `sigo chat agy` runs on a core terminal. */
-async function bridge() {
-  // The agent reports real paths (macOS keeps temp folders behind a symlink).
-  const dir = await realpath(await mkdtemp(join(tmpdir(), "sigo-bridge-")));
+async function bridge(
+  options: { dir?: string; conversationFile?: string; agent?: BridgeAgent } = {},
+) {
+  const dir = options.dir ?? (await folder());
   const socketPath = join(dir, `${Math.floor(Math.random() * 1e6)}.sock`);
   const input = new PassThrough();
   const output = new PassThrough();
   let screen = "";
   output.on("data", (chunk: Buffer) => (screen += chunk.toString()));
-  const exited = runChatBridge({ agent, socketPath, cwd: dir, input, output });
+  const exited = runChatBridge({
+    agent: options.agent ?? agent,
+    socketPath,
+    cwd: dir,
+    input,
+    output,
+    ...(options.conversationFile && { conversationFile: options.conversationFile }),
+  });
   cleanups.push(() => input.end());
   return { dir, socketPath, input, exited, screen: () => screen };
 }
 
+/** What Companion learns when it connects, once the bridge listens. */
+const opening = (socketPath: string) =>
+  vi.waitFor(() => connectBridge(socketPath), { timeout: 5000 });
+
 async function feedOf(socketPath: string) {
   const received: ConversationEntry[] = [];
-  const feed = await vi.waitFor(
-    () => startBridgeFeed({ socketPath, latestCount: 50, onEntries: (e) => received.push(...e) }),
-    { timeout: 5000 },
-  );
+  const opened = await opening(socketPath);
+  if (!opened.ok) throw new Error(`bridge unavailable: ${opened.reason}`);
+  const feed = await opened.start({ latestCount: 50, onEntries: (e) => received.push(...e) });
   cleanups.push(() => feed.stop());
   return { feed, received };
 }
@@ -55,7 +79,7 @@ describe("Chat bridge (S1, fake ACP agent)", () => {
     const b = await bridge();
     const { feed, received } = await feedOf(b.socketPath);
     expect(feed.opening.entries).toEqual([]);
-    expect(feed.opening.conversationId).toMatch(/^fake-/);
+    expect(feed.opening.conversationId).toMatch(/^[0-9a-f-]{36}$/);
 
     expect(await feed.send?.("hello there")).toBe("sent");
     await vi.waitFor(() => expect(received).toHaveLength(6));
@@ -155,5 +179,87 @@ describe("Chat bridge (S1, fake ACP agent)", () => {
     const one = await feedOf((await bridge()).socketPath);
     const two = await feedOf((await bridge()).socketPath);
     expect(one.feed.opening.conversationId).not.toBe(two.feed.opening.conversationId);
+  });
+
+  describe("restore and failure (SIGO-500)", () => {
+    it("reopens its own conversation after a rerun: the history replays and the conversation goes on", async () => {
+      const dir = await folder();
+      const conversationFile = join(dir, "conversations", "c1.json");
+      const first = await bridge({ dir, conversationFile });
+      const before = await feedOf(first.socketPath);
+      await before.feed.send?.("remember this");
+      await vi.waitFor(() => expect(before.received).toHaveLength(6));
+      first.input.end();
+      expect(await first.exited).toBe(0);
+
+      const again = await bridge({ dir, conversationFile });
+      const after = await feedOf(again.socketPath);
+      expect(after.feed.opening.conversationId).toBe(before.feed.opening.conversationId);
+      // `session/load` replays each turn as one user and one agent chunk.
+      expect(shape(after.feed.opening.entries)).toEqual([
+        { kind: "user", text: "remember this" },
+        { kind: "assistant", text: "You said: remember this." },
+      ]);
+      expect(again.screen()).toContain("› remember this");
+      await after.feed.send?.("and this");
+      await vi.waitFor(() => expect(after.received.at(-1)).toMatchObject({ text: "." }));
+    });
+
+    it("opens only a conversation it created: without its own record it starts a new one", async () => {
+      const dir = await folder();
+      const mine = await feedOf(
+        (await bridge({ dir, conversationFile: join(dir, "a.json") })).socketPath,
+      );
+      const other = await feedOf(
+        (await bridge({ dir, conversationFile: join(dir, "b.json") })).socketPath,
+      );
+      expect(other.feed.opening.conversationId).not.toBe(mine.feed.opening.conversationId);
+    });
+
+    it("shows account errors and failed requests as agent messages, and keeps going", async () => {
+      const b = await bridge();
+      const { feed, received } = await feedOf(b.socketPath);
+      await feed.send?.("verify me");
+      await vi.waitFor(() =>
+        expect(received.at(-1)).toMatchObject({ kind: "assistant", text: "Verification Required" }),
+      );
+      await feed.send?.("crash now");
+      await vi.waitFor(() =>
+        expect(received.at(-1)).toMatchObject({ kind: "assistant", text: "Internal error" }),
+      );
+      await feed.send?.("still there?");
+      await vi.waitFor(() =>
+        expect(received.at(-1)).toMatchObject({ kind: "assistant", text: "." }),
+      );
+    });
+
+    it("asks to sign in when the agent is signed out, and starts once it is", async () => {
+      const signedOut = { ...agent, command: [process.execPath, FAKE_AGENT, "--signed-out"] };
+      const b = await bridge({ agent: signedOut });
+      await vi.waitFor(() => expect(b.screen()).toContain("Sign in to Antigravity"));
+      expect(await opening(b.socketPath)).toEqual({ ok: false, reason: "agent_signed_out" });
+      await writeFile(join(b.dir, "signed-in"), "");
+      b.input.write("\n");
+      const { feed } = await vi.waitFor(() => feedOf(b.socketPath), { timeout: 5000 });
+      expect(feed.opening.conversationId).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
+    it("makes Chat unavailable for an unsupported agent version, and the terminal keeps working", async () => {
+      const old = {
+        ...agent,
+        versions: {
+          ...agent.versions!,
+          command: [process.execPath, FAKE_AGENT, "--version", "0.9.0"],
+        },
+      };
+      const b = await bridge({ agent: old });
+      expect(await opening(b.socketPath)).toEqual({
+        ok: false,
+        reason: "unsupported_agent_version",
+      });
+      expect(b.screen()).toContain("Antigravity 0.9.0");
+      b.input.write("typed here\n");
+      await vi.waitFor(() => expect(b.screen()).toContain("You said: typed here."));
+    });
   });
 });

@@ -1,14 +1,16 @@
+import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { ReadStream } from "node:tty";
+import { parseArgs, promisify } from "node:util";
 
 import { z } from "zod";
 
 import { PERMISSION_KEYS, type ConversationEntry } from "../contract/entry.ts";
-import { startAcpAgent } from "./acp-connection.ts";
+import { AcpError, startAcpAgent } from "./acp-connection.ts";
 import {
   mergeToolCall,
   parseToolCall,
@@ -23,13 +25,16 @@ import {
   type BridgeAgent,
   type BridgeMessage,
 } from "./bridge-protocol.ts";
+import { versionWithin } from "./claude-session.ts";
 
-// `sigo chat <agent>` (ADR-0012): the terminal's program. It starts the agent's ACP server, opens a conversation of
-// its own with `session/new` (never one started elsewhere: agy has no lock, so a second writer silently loses turns),
-// shows a minimal text view, reports status over OSC 7501 so the terminal shows in Inbox, and serves the conversation
-// to Companion on `socketPath`. Messages come from Chat on any device or from the keyboard, and run one at a time.
-// A permission request waits for one key in the terminal, typed there or sent by Quick reply from any device (decision
-// 0104); while it waits the terminal reports `blocked`, so Inbox shows Needs you and settles the request everywhere.
+// `sigo chat <agent>` (ADR-0012): the terminal's program. It starts the agent's ACP server, opens a conversation of its
+// own with `session/new` (never one started elsewhere: agy has no lock, so a second writer silently loses turns), and
+// records it so the same terminal run again (a rerun, or a restore after a restart) reopens it with `session/load`,
+// which replays its history. It shows a minimal text view, reports status over OSC 7501 so the terminal shows in Inbox,
+// and serves the conversation to Companion on `socketPath`. Messages come from Chat on any device or from the keyboard,
+// and run one at a time. A permission request waits for one key in the terminal, typed there or sent by Quick reply
+// from any device (decision 0104); while it waits the terminal reports `blocked`, so Inbox shows Needs you and settles
+// the request everywhere.
 
 const notificationSchema = z.looseObject({
   update: z.looseObject({
@@ -51,6 +56,41 @@ const permissionSchema = z.looseObject({
     .min(1),
 });
 const sessionSchema = z.looseObject({ sessionId: z.string().min(1).max(256) });
+const recordSchema = z.object({ sessionId: z.string().min(1).max(256) });
+
+/** ACP's `auth_required` error: the agent is not signed in. */
+const AUTH_REQUIRED = -32000;
+const VERSION_TIMEOUT_MS = 5_000;
+
+const signedOut = (error: unknown) => error instanceof AcpError && error.code === AUTH_REQUIRED;
+
+/** What the agent's version command prints, when outside the versions the bridge drives (ADR-0012 fail safe). */
+async function unsupportedVersion(agent: BridgeAgent): Promise<string | undefined> {
+  if (!agent.versions) return undefined;
+  const [file = "", ...args] = agent.versions.command;
+  const printed = await promisify(execFile)(file, args, { timeout: VERSION_TIMEOUT_MS }).then(
+    ({ stdout }) => stdout.trim().split("\n")[0] ?? "",
+    () => "",
+  );
+  return versionWithin(printed, agent.versions) ? undefined : printed;
+}
+
+/** The conversation this terminal's bridge created before, from its record. */
+async function recordedSession(file: string | undefined): Promise<string | undefined> {
+  const text = file && (await readFile(file, "utf8").catch(() => undefined));
+  if (!text) return undefined;
+  try {
+    return recordSchema.safeParse(JSON.parse(text)).data?.sessionId;
+  } catch {
+    // A damaged record names no conversation; the bridge starts a new one and records that.
+    return undefined;
+  }
+}
+
+async function recordSession(file: string, sessionId: string): Promise<void> {
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  await writeFile(file, JSON.stringify({ sessionId }), { mode: 0o600 });
+}
 
 /** The entry kind an ACP update streams text into, if any. */
 function streamedKind(sessionUpdate: string): "assistant" | "thinking" | undefined {
@@ -70,8 +110,10 @@ export async function runChatBridge(options: {
   readonly cwd: string;
   readonly input: NodeJS.ReadableStream;
   readonly output: NodeJS.WritableStream;
+  /** Where the bridge records the conversation it creates, so a later run in this terminal reopens it. */
+  readonly conversationFile?: string | undefined;
 }): Promise<number> {
-  const { agent, socketPath, cwd, input, output } = options;
+  const { agent, socketPath, cwd, input, output, conversationFile } = options;
   // On a real terminal a permission key comes without Enter (raw mode), as Quick reply sends it; otherwise the terminal
   // echoes and edits lines itself.
   const tty = input instanceof ReadStream ? input : undefined;
@@ -85,12 +127,19 @@ export async function runChatBridge(options: {
   write(
     `${agent.name} · Sigo Chat\nMessages from Chat on any device show here. Type a message and press Enter.\n`,
   );
+  const unsupported = await unsupportedVersion(agent);
+  if (unsupported !== undefined)
+    write(
+      `\n${unsupported ? `${agent.name} ${unsupported}` : `This version of ${agent.name}`} is not supported by this version of Sigo, so Chat is unavailable. It still works here.\n`,
+    );
 
   const entries: ConversationEntry[] = [];
   const subscribers = new Set<Socket>();
   let counter = 0;
   /** The kind of the chunk streamed last in this turn, so the next chunk of that kind continues it. */
-  let streaming: "assistant" | "thinking" | undefined;
+  let streaming: "assistant" | "thinking" | "user" | undefined;
+  /** While `session/load` replays the conversation, its user turns arrive as chunks too. */
+  let loading = false;
   const add = (entry: ConversationEntry) => {
     entries.push(entry);
     for (const socket of subscribers) send(socket, { op: "entries", entries: [entry] });
@@ -136,7 +185,11 @@ export async function runChatBridge(options: {
       const { update } = notification.data;
       const kind = streamedKind(update.sessionUpdate);
       const chunk = textSchema.safeParse(update.content).data?.text;
-      if (kind && chunk) {
+      if (loading && update.sessionUpdate === "user_message_chunk" && chunk) {
+        add({ id: `user-${++counter}`, kind: "user", text: chunk, ...stamp() });
+        streaming = "user";
+        write(`\n› ${chunk}\n`);
+      } else if (kind && chunk) {
         if (streaming !== kind) write(kind === "thinking" ? "\n(thinking) " : "\n");
         add({
           id: `${kind}-${++counter}`,
@@ -199,25 +252,82 @@ export async function runChatBridge(options: {
     },
   });
 
-  let sessionId: string;
+  /** Opens the conversation this terminal created before, else a new one it records; undefined while signed out. */
+  const openSession = async (): Promise<string | undefined> => {
+    const recorded = await recordedSession(conversationFile);
+    if (recorded) {
+      loading = true;
+      try {
+        await acp.request("session/load", { sessionId: recorded, cwd, mcpServers: [] });
+        return recorded;
+      } catch (error) {
+        if (signedOut(error)) return undefined;
+        // The agent no longer has it: start over in a new conversation.
+        entries.length = 0;
+      } finally {
+        loading = false;
+        streaming = undefined;
+        write("\n");
+      }
+    }
+    try {
+      const created = sessionSchema.parse(
+        await acp.request("session/new", { cwd, mcpServers: [] }),
+      ).sessionId;
+      if (conversationFile)
+        await recordSession(conversationFile, created).catch(() =>
+          write(
+            "\nThis conversation could not be saved, so running this terminal again starts a new one.\n",
+          ),
+        );
+      return created;
+    } catch (error) {
+      if (signedOut(error)) return undefined;
+      throw error;
+    }
+  };
+  // The agent's own program signs in.
+  const signIn = () =>
+    write(
+      `\nSign in to ${agent.name}: run ${agent.command[0] ?? ""} in another terminal and log in, then press Enter here.\n`,
+    );
+  const couldNotStart = (error: unknown) =>
+    write(
+      `\n${agent.name} could not start: ${error instanceof Error ? error.message : "unknown error"}\n`,
+    );
+
+  let sessionId: string | undefined;
   try {
     await acp.request("initialize", {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     });
-    sessionId = sessionSchema.parse(
-      await acp.request("session/new", { cwd, mcpServers: [] }),
-    ).sessionId;
+    sessionId = await openSession();
   } catch (error) {
-    write(
-      `\n${agent.name} could not start: ${error instanceof Error ? error.message : "unknown error"}\n`,
-    );
+    couldNotStart(error);
     acp.close();
     return 1;
   }
+  if (sessionId === undefined) signIn();
+  let retrying = false;
+  const retrySignIn = async () => {
+    if (retrying) return;
+    retrying = true;
+    try {
+      sessionId = await openSession();
+      if (sessionId === undefined) signIn();
+      else write(`\nSigned in to ${agent.name}.\n`);
+    } catch (error) {
+      couldNotStart(error);
+    } finally {
+      retrying = false;
+    }
+  };
 
   let queue = Promise.resolve();
   const prompt = (text: string, fromChat: boolean) => {
+    const id = sessionId;
+    if (id === undefined) return;
     add({ id: `user-${++counter}`, kind: "user", text, ...stamp() });
     // The keyboard already echoed what was typed here.
     if (fromChat) write(`\n› ${text}\n`);
@@ -225,7 +335,7 @@ export async function runChatBridge(options: {
       streaming = undefined;
       status("working");
       try {
-        await acp.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
+        await acp.request("session/prompt", { sessionId: id, prompt: [{ type: "text", text }] });
       } catch (error) {
         const message = error instanceof Error ? error.message : "The agent did not answer";
         add({ id: `assistant-${++counter}`, kind: "assistant", text: message, ...stamp() });
@@ -240,6 +350,13 @@ export async function runChatBridge(options: {
   await mkdir(dirname(socketPath), { recursive: true, mode: 0o700 });
   await rm(socketPath, { force: true });
   const server = createServer((socket) => {
+    // No conversation for Chat (yet): say why and hang up; Companion asks again while the agent is signed out.
+    if (unsupported !== undefined || sessionId === undefined) {
+      const reason = unsupported === undefined ? "agent_signed_out" : "unsupported_agent_version";
+      socket.on("error", () => socket.destroy());
+      socket.end(`${JSON.stringify({ op: "unavailable", reason } satisfies BridgeMessage)}\n`);
+      return;
+    }
     subscribers.add(socket);
     send(socket, { op: "hello", conversationId: sessionId, entries });
     const lines = createInterface({ input: socket });
@@ -270,7 +387,11 @@ export async function runChatBridge(options: {
     }
     const lines = (typed + text).split(/\r\n|\r|\n/);
     typed = lines.pop() ?? "";
-    for (const line of lines) if (line.trim() !== "") prompt(line, false);
+    for (const line of lines) {
+      // Signed out, Enter tries again.
+      if (sessionId === undefined) void retrySignIn();
+      else if (line.trim() !== "") prompt(line, false);
+    }
   };
   input.on("data", onData);
   const closed = new Promise<"terminal">((resolve) => {
@@ -287,25 +408,50 @@ export async function runChatBridge(options: {
   return finished === "agent" ? 1 : 0;
 }
 
+/** `sigo chat` arguments, or undefined when they are not valid. */
+function bridgeArgs(args: readonly string[]) {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: [...args],
+      options: { bridges: { type: "string" }, conversation: { type: "string" } },
+      allowPositionals: true,
+    });
+  } catch {
+    // Unknown or incomplete flags: the caller prints the usage.
+    return undefined;
+  }
+  const { positionals, values } = parsed;
+  const [name = ""] = positionals;
+  const agent = Object.hasOwn(BRIDGE_AGENTS, name) ? BRIDGE_AGENTS[name] : undefined;
+  const valid =
+    positionals.length === 1 &&
+    (values.bridges === undefined || isAbsolute(values.bridges)) &&
+    (values.conversation === undefined || /^[\w-]{1,64}$/.test(values.conversation));
+  return agent && valid ? { agent, ...values } : undefined;
+}
+
 /**
- * `sigo chat <agent> [--bridges <folder>]`: the Chat bridge on this terminal's standard streams, listening in
- * `folder` (default `defaultBridges`) where Companion looks for it. Resolves with the exit code.
+ * `sigo chat <agent> [--bridges <folder>] [--conversation <id>]`: the Chat bridge on this terminal's standard streams,
+ * listening in `folder` (default `defaultBridges`) where Companion looks for it. With `id`, which the Create menu puts in
+ * the terminal's command so a rerun or a restore passes it again, it records its conversation under that name and
+ * reopens it on the next run. Resolves with the exit code.
  */
 export async function chatBridgeMain(
   args: readonly string[],
   defaultBridges: string,
 ): Promise<number> {
-  const [name = "", flag, folder] = args;
-  const agent = Object.hasOwn(BRIDGE_AGENTS, name) ? BRIDGE_AGENTS[name] : undefined;
-  const flagValid =
-    flag === undefined || (flag === "--bridges" && folder !== undefined && isAbsolute(folder));
-  if (!agent || !flagValid || args.length > 3) {
+  const parsed = bridgeArgs(args);
+  if (!parsed) {
     process.stderr.write(
-      `Usage: sigo chat <${Object.keys(BRIDGE_AGENTS).join("|")}> [--bridges <folder>]\n`,
+      `Usage: sigo chat <${Object.keys(BRIDGE_AGENTS).join("|")}> [--bridges <folder>] [--conversation <id>]\n`,
     );
     return 2;
   }
-  const socketPath = join(folder ?? defaultBridges, `${process.pid}.sock`);
+  const { agent, bridges: folder = defaultBridges, conversation } = parsed;
+  // shortcut: records are never removed (one small file per bridge terminal ever opened); prune them if that adds up.
+  const conversationFile = conversation && join(folder, "conversations", `${conversation}.json`);
+  const socketPath = join(folder, `${process.pid}.sock`);
   // Ctrl+C or a closed terminal ends the bridge at once; its socket must not outlive it.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.once(signal, () => {
@@ -319,5 +465,6 @@ export async function chatBridgeMain(
     cwd: process.cwd(),
     input: process.stdin,
     output: process.stdout,
+    conversationFile,
   });
 }

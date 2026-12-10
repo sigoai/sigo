@@ -97,7 +97,7 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
     await expect.poll(() => channel.frames[0]?.op, { timeout: 10_000 }).toBe("opened");
     expect(channel.frames[0]).toMatchObject({
       entries: [],
-      conversationId: expect.stringMatching(/^fake-/),
+      conversationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
 
     channel.send({ id: 1, op: "send", seq: 1, text: "hello bridge" });

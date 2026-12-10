@@ -496,6 +496,37 @@ describe("conversation channel", () => {
       await exited;
     });
 
+    it("shows a signed-out bridge as unavailable, and opens its conversation once it is signed in", async () => {
+      const input = new PassThrough();
+      const exited = runChatBridge({
+        agent: {
+          app: "agy",
+          name: "Antigravity",
+          command: [process.execPath, FAKE_AGENT, "--signed-out"],
+        },
+        socketPath: join(home, "bridges", "77.sock"),
+        cwd: home,
+        input,
+        output: new PassThrough(),
+      });
+      const h = harness(bridgeTerminal);
+      h.open();
+      await vi.waitFor(
+        () =>
+          expect(h.sent).toContainEqual({ id: 1, op: "unavailable", reason: "agent_signed_out" }),
+        { timeout: 4000 },
+      );
+      await writeFile(join(home, "signed-in"), "");
+      input.write("\n");
+      await vi.waitFor(
+        () => expect(h.sent).toContainEqual(expect.objectContaining({ op: "opened" })),
+        { timeout: 4000 },
+      );
+      h.session.close();
+      input.end();
+      await exited;
+    });
+
     it("has no Chat for Antigravity's own TUI, which runs without the bridge", async () => {
       const h = harness({ app: "antigravity", pid: 78 });
       h.open();

@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -19,7 +18,7 @@ import {
   type ConversationsResponse,
   type ConversationUnavailableReason,
 } from "../contract.ts";
-import { startBridgeFeed } from "./bridge-feed.ts";
+import { connectBridge } from "./bridge-feed.ts";
 import { bridgeAgentFor } from "./bridge-protocol.ts";
 import { listClaudeCommands } from "./claude-commands.ts";
 import { startClaudeFeed, type ConversationFeed } from "./claude-feed.ts";
@@ -134,7 +133,8 @@ export function createConversationChannelSession(
   }
 
   async function openConversation(id: number, reference: TerminalReference): Promise<void> {
-    let waiting = false;
+    /** What the subscription was last told while it waits: not started, or signed out. */
+    let told: "not_started" | "agent_signed_out" | undefined;
     for (;;) {
       const facts = await options.resolveTerminal(reference, lifetime.signal);
       if (lifetime.signal.aborted || !opening.has(id)) return;
@@ -147,11 +147,19 @@ export function createConversationChannelSession(
       const resolved = await source.open();
       if (lifetime.signal.aborted || !opening.has(id)) return;
       if (resolved.ok) return startConversation(id, resolved.start);
-      if (!NOT_STARTED_REASONS.has(resolved.reason))
+      const signedOut = resolved.reason === "agent_signed_out";
+      if (!NOT_STARTED_REASONS.has(resolved.reason) && !signedOut)
         return send({ id, op: "unavailable", reason: resolved.reason });
-      // Re-checks the terminal too, so an agent that exits before its first message ends as unavailable.
-      if (!waiting) send({ id, op: "not_started" });
-      waiting = true;
+      // Re-checks the terminal too, so an agent that exits before its first message ends as unavailable. A signed-out
+      // bridge stays unavailable until its agent is signed in, then opens without the user asking again.
+      const waiting = signedOut ? "agent_signed_out" : "not_started";
+      if (told !== waiting)
+        send(
+          signedOut
+            ? { id, op: "unavailable", reason: "agent_signed_out" }
+            : { id, op: "not_started" },
+        );
+      told = waiting;
       const paused = await sleep(notStartedPollMs, true, { signal: lifetime.signal }).catch(
         () => false,
       );
@@ -198,13 +206,15 @@ export function createConversationChannelSession(
     }
     if (bridgeAgentFor(facts.app)) {
       if (!options.bridges || pid === undefined) return { reason: "not_launched_by_sigo" };
-      // The bridge listens once its conversation exists; until then there is none to show.
+      // The bridge listens once it knows whether there is a conversation; until then (or if it stops answering) there
+      // is none to show yet, and the terminal is checked again.
       const socketPath = join(options.bridges, `${pid}.sock`);
       return {
         open: async () =>
-          (await stat(socketPath).catch(() => undefined))
-            ? { ok: true, start: (callbacks) => startBridgeFeed({ socketPath, ...callbacks }) }
-            : { ok: false, reason: "no_session_for_pid" },
+          (await connectBridge(socketPath).catch(() => undefined)) ?? {
+            ok: false,
+            reason: "no_session_for_pid",
+          },
       };
     }
     // The agent's own TUI, started without the bridge: nothing names its conversation.

@@ -1,16 +1,37 @@
 #!/usr/bin/env node
-// A stand-in ACP agent (JSON-RPC over stdio, protocolVersion 1) for Chat bridge tests. Each prompt streams two thought
-// chunks, then its reply in three message chunks; a prompt containing "edit" first asks permission to write hello.txt
-// in its folder, as `agy acp` does in mode `default`, and writes it only when allowed.
-import { writeFileSync } from "node:fs";
+// A stand-in ACP agent (JSON-RPC over stdio, protocolVersion 1) for Chat bridge tests, modelled on `agy acp` as probed
+// (docs/prototypes/chat-view/FINDINGS.md):
+// - each prompt streams two thought chunks, then its reply in three message chunks;
+// - a prompt containing "edit" first asks permission to write hello.txt in its folder, and writes it only when allowed;
+// - "verify" answers with an account error as plain message text, and "crash" fails the request;
+// - conversations are kept in its folder, so `session/load` in a later process replays them, one user and one agent
+//   chunk per turn;
+// - `--signed-out` refuses to start a conversation until a `signed-in` file exists in its folder;
+// - `--version [v]` prints its version (default 1.5.27) and exits.
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+
+if (process.argv[2] === "--version") {
+  console.log(process.argv[3] ?? "1.5.27");
+  process.exit(0);
+}
 
 const send = (message) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const update = (sessionId, body) =>
   send({ method: "session/update", params: { sessionId, update: body } });
 const text = (sessionUpdate, value) => ({ sessionUpdate, content: { type: "text", text: value } });
+
+const store = join(process.cwd(), ".fake-acp");
+const turnsOf = (sessionId) => JSON.parse(readFileSync(join(store, `${sessionId}.json`), "utf8"));
+const saveTurns = (sessionId, turns) => {
+  mkdirSync(store, { recursive: true });
+  writeFileSync(join(store, `${sessionId}.json`), JSON.stringify(turns));
+};
+const signedOut = () =>
+  process.argv.includes("--signed-out") && !existsSync(join(process.cwd(), "signed-in"));
 
 let nextRequest = 1000;
 const waiting = new Map();
@@ -21,7 +42,49 @@ const ask = (method, params) =>
     send({ id, method, params });
   });
 
-let sessions = 0;
+async function edit(sessionId) {
+  const path = join(process.cwd(), "hello.txt");
+  const toolCall = {
+    toolCallId: "tc1",
+    name: "write_file",
+    kind: "edit",
+    title: "Write hello.txt",
+    status: "pending",
+    locations: [{ path }],
+    rawInput: { path, content: "hello\n" },
+    content: [{ type: "diff", path, newText: "hello\n" }],
+  };
+  update(sessionId, { sessionUpdate: "tool_call", ...toolCall });
+  const answer = await ask("session/request_permission", {
+    sessionId,
+    toolCall,
+    options: [
+      { optionId: "allow", name: "Allow", kind: "allow_once" },
+      { optionId: "deny", name: "Deny", kind: "reject_once" },
+    ],
+  });
+  const allowed = answer?.outcome?.outcome === "selected" && answer.outcome.optionId === "allow";
+  if (allowed) {
+    update(sessionId, {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "tc1",
+      status: "in_progress",
+    });
+    writeFileSync(path, "hello\n");
+  }
+  update(sessionId, {
+    sessionUpdate: "tool_call_update",
+    toolCallId: "tc1",
+    status: allowed ? "completed" : "failed",
+    ...(!allowed && {
+      content: [{ type: "content", content: { type: "text", text: "Permission denied" } }],
+    }),
+  });
+  const reply = allowed ? "Wrote it." : "Not allowed.";
+  update(sessionId, text("agent_message_chunk", reply));
+  return reply;
+}
+
 createInterface({ input: process.stdin }).on("line", async (line) => {
   const message = JSON.parse(line);
   if (message.id !== undefined && message.method === undefined) {
@@ -31,59 +94,43 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   const { id, method, params } = message;
   if (method === "initialize") {
     send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+  } else if ((method === "session/new" || method === "session/load") && signedOut()) {
+    send({ id, error: { code: -32000, message: "Authentication required" } });
   } else if (method === "session/new") {
-    sessions += 1;
-    send({ id, result: { sessionId: `fake-${process.pid}-${sessions}` } });
+    const sessionId = randomUUID();
+    saveTurns(sessionId, []);
+    send({ id, result: { sessionId } });
+  } else if (method === "session/load") {
+    const { sessionId } = params;
+    if (!existsSync(join(store, `${sessionId}.json`))) {
+      send({ id, error: { code: -32002, message: "Session not found" } });
+      return;
+    }
+    for (const turn of turnsOf(sessionId)) {
+      update(sessionId, text("user_message_chunk", turn.user));
+      update(sessionId, text("agent_message_chunk", turn.agent));
+    }
+    send({ id, result: {} });
   } else if (method === "session/prompt") {
     const { sessionId } = params;
     const said = params.prompt.map((part) => part.text ?? "").join("");
-    if (said.includes("edit")) {
-      // The request shape `agy acp` sent in probing (trimmed): a write it holds until the client answers.
-      const path = join(process.cwd(), "hello.txt");
-      const toolCall = {
-        toolCallId: "tc1",
-        name: "write_file",
-        kind: "edit",
-        title: "Write hello.txt",
-        status: "pending",
-        locations: [{ path }],
-        rawInput: { path, content: "hello\n" },
-        content: [{ type: "diff", path, newText: "hello\n" }],
-      };
-      update(sessionId, { sessionUpdate: "tool_call", ...toolCall });
-      const answer = await ask("session/request_permission", {
-        sessionId,
-        toolCall,
-        options: [
-          { optionId: "allow", name: "Allow", kind: "allow_once" },
-          { optionId: "deny", name: "Deny", kind: "reject_once" },
-        ],
-      });
-      const allowed =
-        answer?.outcome?.outcome === "selected" && answer.outcome.optionId === "allow";
-      if (allowed) {
-        update(sessionId, {
-          sessionUpdate: "tool_call_update",
-          toolCallId: "tc1",
-          status: "in_progress",
-        });
-        writeFileSync(path, "hello\n");
-      }
-      update(sessionId, {
-        sessionUpdate: "tool_call_update",
-        toolCallId: "tc1",
-        status: allowed ? "completed" : "failed",
-        ...(!allowed && {
-          content: [{ type: "content", content: { type: "text", text: "Permission denied" } }],
-        }),
-      });
-      update(sessionId, text("agent_message_chunk", allowed ? "Wrote it." : "Not allowed."));
+    if (said.includes("crash")) {
+      send({ id, error: { code: -32603, message: "Internal error" } });
+      return;
+    }
+    let reply;
+    if (said.includes("edit")) reply = await edit(sessionId);
+    else if (said.includes("verify")) {
+      reply = "Verification Required";
+      update(sessionId, text("agent_message_chunk", reply));
     } else {
       update(sessionId, text("agent_thought_chunk", "Reading "));
       update(sessionId, text("agent_thought_chunk", "the prompt."));
       for (const part of ["You said: ", said, "."])
         update(sessionId, text("agent_message_chunk", part));
+      reply = `You said: ${said}.`;
     }
+    saveTurns(sessionId, [...turnsOf(sessionId), { user: said, agent: reply }]);
     send({ id, result: { stopReason: "end_turn" } });
   } else {
     send({ id, error: { code: -32601, message: `unknown method ${method}` } });

@@ -15,6 +15,7 @@ export const CHAT_UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string
   unsupported_agent_version: "This version of the agent is not supported by this version of Sigo",
   unreadable_transcript: "This conversation's transcript could not be read",
   not_launched_by_sigo: "Chat works for Codex and Antigravity started from the Create menu",
+  agent_signed_out: "The agent is signed out. Its terminal shows how to sign in",
 };
 
 export const CHAT_SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {

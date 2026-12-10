@@ -16,24 +16,48 @@ export interface BridgeAgent {
   readonly name: string;
   /** Starts the agent speaking ACP on stdio. */
   readonly command: readonly string[];
+  /**
+   * Versions the bridge drives (ADR-0012 fail safe): `command` prints the agent's version; outside `from` (inclusive)
+   * to `below`, Chat is unavailable and only the terminal view is offered.
+   */
+  readonly versions?:
+    | {
+        readonly command: readonly string[];
+        readonly from: readonly number[];
+        readonly below: readonly number[];
+      }
+    | undefined;
 }
 
 export const BRIDGE_AGENTS: Readonly<Record<string, BridgeAgent>> = {
-  agy: { app: AGY_BRIDGE_APP, name: "Antigravity", command: ["agy", "acp"] },
+  // Probed with agy 1.5.27 (docs/prototypes/chat-view/FINDINGS.md).
+  agy: {
+    app: AGY_BRIDGE_APP,
+    name: "Antigravity",
+    command: ["agy", "acp"],
+    versions: { command: ["agy", "--version"], from: [1, 5, 0], below: [2, 0, 0] },
+  },
 };
+
+/** Why a bridge serves no conversation to Chat. */
+export type BridgeUnavailable = "unsupported_agent_version" | "agent_signed_out";
 
 /** The bridge agent reporting `app`, if any. */
 export function bridgeAgentFor(app: string | undefined): BridgeAgent | undefined {
   return Object.values(BRIDGE_AGENTS).find((agent) => agent.app === app);
 }
 
-/** The bridge to Companion: the conversation so far on connect, then what it adds; a prompt's receipt. */
+/**
+ * The bridge to Companion: the conversation so far on connect, then what it adds; a prompt's receipt. Instead of
+ * `hello`, `unavailable` says why there is no conversation for Chat, and the bridge closes the connection.
+ */
 export type BridgeMessage =
   | {
       readonly op: "hello";
       readonly conversationId: string;
       readonly entries: readonly ConversationEntry[];
     }
+  | { readonly op: "unavailable"; readonly reason: BridgeUnavailable }
   | { readonly op: "entries"; readonly entries: readonly ConversationEntry[] }
   | { readonly op: "prompted"; readonly seq: number };
 
@@ -49,6 +73,10 @@ const bridgeMessageSchema = z.discriminatedUnion("op", [
     op: z.literal("hello"),
     conversationId: z.string().min(1).max(256),
     entries: z.array(conversationEntrySchema),
+  }),
+  z.object({
+    op: z.literal("unavailable"),
+    reason: z.enum(["unsupported_agent_version", "agent_signed_out"]),
   }),
   z.object({ op: z.literal("entries"), entries: z.array(conversationEntrySchema) }),
   z.object({ op: z.literal("prompted"), seq: z.number().int().nonnegative() }),

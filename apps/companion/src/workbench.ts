@@ -213,7 +213,16 @@ function withAgentChat(
     ...launcher,
     async agentLaunch(preset) {
       if (preset === "antigravity" && chatBridge) {
-        const program = [...chatBridge.command, "agy", "--bridges", chatBridge.folder];
+        // A new id per terminal: the bridge records its conversation under it, and reopens it when the terminal's
+        // command runs again (a rerun or a restore).
+        const program = [
+          ...chatBridge.command,
+          "agy",
+          "--bridges",
+          chatBridge.folder,
+          "--conversation",
+          randomUUID(),
+        ];
         return { program, args: [], labels: { [CHAT_BRIDGE_LABEL]: "agy" } };
       }
       if (preset !== "codex" || !reports) return undefined;
