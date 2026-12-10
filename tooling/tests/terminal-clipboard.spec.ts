@@ -87,7 +87,9 @@ async function enterClipboardProbe(
   await page.getByRole("link", { name: "clipboard-probe", exact: true }).click();
   const output = page.getByRole("region", { name: "Terminal screen" }).first();
   await expect(output).toBeVisible();
-  await output.press("Enter");
+  // Focus terminal input by clicking the viewport instead of pressing Enter on the region: if
+  // focus is already inside the nested input, Enter leaks 0x0d straight into the PTY.
+  await output.click();
   const input = page.getByRole("textbox", { name: "Terminal input" });
   await expect(input).toBeFocused();
   if (probe) {
