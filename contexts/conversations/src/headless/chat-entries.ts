@@ -31,10 +31,22 @@ interface Turn {
  * has finished, everything before its answer folds into one "Worked for" entry (decision 0102); pass `live` while the
  * agent works or waits on a request, so the current turn keeps every step in view.
  */
+/** Streamed chunks joined onto the message or thinking they continue, which keeps the first chunk's id. */
+function joinContinued(entries: readonly ConversationEntry[]): ConversationEntry[] {
+  const joined: ConversationEntry[] = [];
+  for (const entry of entries) {
+    const before = joined.at(-1);
+    if ("continues" in entry && entry.continues && before?.kind === entry.kind) {
+      joined[joined.length - 1] = { ...before, text: before.text + entry.text };
+    } else joined.push(entry);
+  }
+  return joined;
+}
+
 export function toChatEntries(all: readonly ConversationEntry[], live = false): ChatEntry[] {
   // A subagent's own tool calls and results nest under the call that started it (decision 0089).
   const nested = new Map<string, ConversationEntry[]>();
-  const entries = all.filter((entry) => {
+  const entries = joinContinued(all).filter((entry) => {
     const parent = "parent" in entry ? entry.parent : undefined;
     if (parent === undefined) return true;
     nested.set(parent, [...(nested.get(parent) ?? []), entry]);

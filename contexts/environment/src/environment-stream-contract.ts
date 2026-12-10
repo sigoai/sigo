@@ -78,6 +78,15 @@ export type ProjectedTerminalProgram = z.infer<typeof projectedTerminalProgramSc
 
 /** Label on a Codex Sigo launched with its Chat hook: the launch token the hook reports under (ADR-0012). */
 export const CODEX_CHAT_LABEL: string = "sigo.codex-chat";
+/** Label on a terminal Sigo launched running the Chat bridge (`sigo chat <agent>`): the bridge agent (ADR-0012). */
+export const CHAT_BRIDGE_LABEL: string = "sigo.chat-bridge";
+
+/** Whether Sigo launched the terminal's agent with a Chat source: the Codex hook or the Chat bridge (`chatHook`). */
+export function launchedWithChat(
+  labels: Readonly<Record<string, string>> | null | undefined,
+): boolean {
+  return Boolean(labels?.[CODEX_CHAT_LABEL] || labels?.[CHAT_BRIDGE_LABEL]);
+}
 
 /** Single terminal entry in the projection (matches `terminalSchema` in `@sigo/terminals/contract`). */
 export const projectedTerminalSchema: z.ZodObject<{

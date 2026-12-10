@@ -456,6 +456,35 @@ describe("create-terminal 接布局文档", () => {
     expect(parsed.split("\0").slice(0, -1)).toEqual(args);
   });
 
+  test("the Chat bridge runs instead of the agent, as one command a shell parses back exactly", async () => {
+    const { launcher, runs } = fakeLauncher();
+    const program = [
+      "env",
+      "ELECTRON_RUN_AS_NODE=1",
+      "/Applications/Sigo.app/Contents/MacOS/Sigo",
+      "/a b/chat-bridge.js",
+    ];
+    launcher.agentLaunch = async (preset) =>
+      preset === "antigravity"
+        ? { program: [...program, "agy"], args: [], labels: { "sigo.chat-bridge": "agy" } }
+        : undefined;
+    const { documents } = setup();
+    const edit = create(1, {
+      placement: { kind: "tab", spaceId: "sp-a" },
+      run: { kind: "agent-preset", preset: "antigravity" },
+      worktree: "/repo",
+    });
+    await createTerminal(documents, launcher, SHELL, edit);
+    expect(runs[0]?.labels).toMatchObject({ "sigo.chat-bridge": "agy" });
+    const command = runs[0]?.argv.at(-1) ?? "";
+    expect(command).not.toMatch(/^agy/);
+    const parsed = execFileSync("/bin/sh", [
+      "-c",
+      `printf '%s\\0' ${command.replace(/ <&3.*$/, "")}`,
+    ]).toString();
+    expect(parsed.split("\0").slice(0, -1)).toEqual([...program, "agy"]);
+  });
+
   test("新标签：登录 shell 包住命令，labels 带 Space 和任务名，标签名和窗格标题是任务名", async () => {
     const { launcher, runs, kills } = fakeLauncher();
     const { documents, document } = setup();

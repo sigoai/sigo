@@ -393,12 +393,11 @@ export interface TerminalLauncher {
     request: NewWorktree,
   ): Promise<{ cwd: string } | { rejected: WorktreeRejection }>;
   /**
-   * Extra arguments and labels for an agent the create menu launches, such as the hook that gives Codex a Chat
-   * (ADR-0012); undefined launches the agent plain.
+   * How to launch an agent from the create menu with a Chat source (ADR-0012): extra arguments, such as the hook that
+   * gives Codex a Chat, or a program to run instead of the agent's own, such as the Chat bridge; plus labels.
+   * Undefined launches the agent plain.
    */
-  agentLaunch?(
-    preset: AgentPreset,
-  ): Promise<{ args: readonly string[]; labels: Record<string, string> } | undefined>;
+  agentLaunch?(preset: AgentPreset): Promise<AgentLaunch | undefined>;
   /**
    * Start the terminal and return its address and actual launch cwd (written to Space `folder`). When `cwd` is null,
    * the target core decides (used by `hc machine` targets to land in that machine's own home directory, SIGO-200).
@@ -413,18 +412,26 @@ export interface TerminalLauncher {
   kill(address: string): Promise<void>;
 }
 
+export interface AgentLaunch {
+  /** Runs instead of the agent's own program (an argv, quoted like `args`). */
+  readonly program?: readonly string[];
+  readonly args: readonly string[];
+  readonly labels: Record<string, string>;
+}
+
 /**
  * Build argv for a new terminal: always wrap in the user's login shell to match their PATH; omit `-c` when opening a plain shell.
- * An agent stays one command with `agentArgs` quoted onto it, so core's `foreground.pid` is the agent itself.
+ * An agent stays one command with the launch's args quoted onto it, so core's `foreground.pid` is the agent itself.
  */
 export function terminalArgv(
   shell: string,
   run: CreateTerminal["run"],
-  agentArgs: readonly string[] = [],
+  launch?: Pick<AgentLaunch, "program" | "args">,
 ): string[] {
   if (run.kind === "shell") return [shell, "-l"];
   if (run.kind === "agent-preset") {
-    const command = [AGENT_PROGRAMS[run.preset], ...agentArgs.map(shellQuote)].join(" ");
+    const program = launch?.program?.map(shellQuote) ?? [AGENT_PROGRAMS[run.preset]];
+    const command = [...program, ...(launch?.args ?? []).map(shellQuote)].join(" ");
     return targetLoginArgv(`${command} <&3 >&4 2>&5 3<&- 4>&- 5>&-`);
   }
   return [shell, "-l", "-c", run.command];
@@ -582,7 +589,7 @@ export async function createTerminal(
       ? await launcher.agentLaunch?.(intent.run.preset)
       : undefined;
   const started = await launcher.run({
-    argv: terminalArgv(shell, intent.run, agent?.args),
+    argv: terminalArgv(shell, intent.run, agent),
     cwd,
     ...(intent.run.kind !== "agent-preset" &&
       homeFallback !== undefined &&

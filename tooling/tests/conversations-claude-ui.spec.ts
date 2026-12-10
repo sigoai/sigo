@@ -406,12 +406,13 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     );
     await page.keyboard.press("Escape");
 
-    // Another agent: Chat stays disabled once its status arrives, with a reason that names the agent case.
+    // A Codex typed into the terminal, without Sigo's Chat hook: Chat stays disabled once its status arrives, with a
+    // reason saying where Chat works.
     const codexPane = page.locator('[data-layout-pane="pane-codex"]');
     await expect(async () => {
       await codexPane.getByRole("button", { name: "Pane menu" }).click();
       await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toContainText(
-        "Chat is not available for this agent yet",
+        "Chat works for Codex and Antigravity started from the Create menu",
         { timeout: 1000 },
       );
     }).toPass({ timeout: 20_000 });

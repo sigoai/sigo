@@ -31,16 +31,20 @@ const KEY_TIMEOUT_MS = 25_000;
 const INBOX_RETRY_MS = 3_000;
 
 /**
- * Whether a terminal's agent has a Chat source (ADR-0012): Claude Code always, Codex only when Sigo launched it with
- * the Chat hook (`chatHook`). The program table resolves the reported app (`claude-code`, `codex`) to its key; `agent`
- * says the agent reported it, as Web's `status.app` check does.
+ * Whether a terminal's agent has a Chat source (ADR-0012): Claude Code always; Codex and Antigravity only when Sigo
+ * launched them with the Chat hook or the Chat bridge (`chatHook`). The program table resolves the reported app
+ * (`claude-code`, `codex`, the bridge's `agy`) to its key; `agent` says the agent reported it, as Web's `status.app`
+ * check does.
  */
 export function hasChatSource(
   program: ProjectedTerminalProgram | undefined,
   chatHook: boolean,
 ): boolean {
   if (program?.agent !== true) return false;
-  return program.key === "claude" || (program.key === "codex" && chatHook);
+  return (
+    program.key === "claude" ||
+    ((program.key === "codex" || program.key === "antigravity") && chatHook)
+  );
 }
 
 /** This terminal's Inbox entry and how many others wait, followed while `enabled`. */

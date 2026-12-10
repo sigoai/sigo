@@ -1,9 +1,10 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { startCompanion } from "@sigo/companion/daemon";
 
-import { hostMessageSchema } from "./companion-messages.ts";
+import { ELECTRON_EXEC_ENV, hostMessageSchema } from "./companion-messages.ts";
 import { serveRecordPort } from "./record-port.ts";
 
 // Desktop-managed Companion: runs inside an Electron utility process, stays online after the
@@ -21,6 +22,16 @@ function post(message: unknown) {
 const started = await startCompanion({
   host: "desktop",
   stateDirectory: process.env.SIGO_STATE_DIR || join(homedir(), ".sigo"),
+  // The create menu's Antigravity runs chat-bridge.js with the app's own binary acting as Node; `env` sets that on any
+  // login shell. The main process passes its binary, as this utility process runs a helper.
+  ...(process.env[ELECTRON_EXEC_ENV] && {
+    chatBridgeCommand: [
+      "env",
+      "ELECTRON_RUN_AS_NODE=1",
+      process.env[ELECTRON_EXEC_ENV],
+      fileURLToPath(new URL("./chat-bridge.js", import.meta.url)),
+    ],
+  }),
   // Local listener serves the desktop window (main process forwards over loopback as Local owner,
   // ADR-0014) and incoming Relay tunnels; the port is OS-assigned and the main process reads the
   // address from local credentials in the state directory.

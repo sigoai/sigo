@@ -1,10 +1,13 @@
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { decodeConversationsResponse, type ConversationsResponse } from "./contract.ts";
+import { runChatBridge } from "./server/chat-bridge.ts";
 import { CLAUDE_BUILT_IN_COMMANDS } from "./server/claude-commands.ts";
 import {
   createConversationChannelSession,
@@ -43,16 +46,21 @@ beforeEach(async () => {
 });
 afterEach(() => rm(home, { recursive: true, force: true }));
 
+type SessionOptions = Parameters<typeof createConversationChannelSession>[0];
+
 function harness(
   facts: ConversationTerminalFacts | undefined,
-  send?: Parameters<typeof createConversationChannelSession>[0]["send"],
-  saveImage?: Parameters<typeof createConversationChannelSession>[0]["saveImage"],
+  send?: SessionOptions["send"],
+  saveImage?: SessionOptions["saveImage"],
+  more?: Pick<SessionOptions, "mayControl">,
 ) {
   const sent: ConversationsResponse[] = [];
   const closed: string[] = [];
   const session = createConversationChannelSession({
+    ...more,
     claudeHome: home,
     codexReports: join(home, "codex-reports"),
+    bridges: join(home, "bridges"),
     latestCount: 2,
     notStartedPollMs: 20,
     resolveTerminal: async () => facts,
@@ -419,6 +427,80 @@ describe("conversation channel", () => {
         entries: [{ id: "u1", kind: "user", text: "hello", at: "2026-12-10T09:00:00.000Z" }],
       });
       h.session.close();
+    });
+  });
+
+  describe("Chat bridge", () => {
+    const FAKE_AGENT = fileURLToPath(
+      new URL("../test/fixtures/fake-acp-agent.mjs", import.meta.url),
+    );
+    const bridgeTerminal: ConversationTerminalFacts = { app: "agy", pid: 77 };
+
+    it("waits for the bridge to listen, opens its conversation, and hands messages to it", async () => {
+      const typed = vi.fn(async () => "sent" as const);
+      const h = harness(bridgeTerminal, typed, undefined, { mayControl: () => true });
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toEqual([{ id: 1, op: "not_started" }]));
+      const input = new PassThrough();
+      const exited = runChatBridge({
+        agent: { app: "agy", name: "Antigravity", command: [process.execPath, FAKE_AGENT] },
+        socketPath: join(home, "bridges", "77.sock"),
+        cwd: home,
+        input,
+        output: new PassThrough(),
+      });
+      await vi.waitFor(() => expect(h.sent).toHaveLength(2), { timeout: 4000 });
+      expect(h.sent[1]).toMatchObject({ id: 1, op: "opened", entries: [] });
+
+      h.session.receive(JSON.stringify({ id: 1, op: "send", seq: 1, text: "hi" }));
+      await vi.waitFor(() => expect(h.sent).toContainEqual({ id: 1, op: "sent", seq: 1 }));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual(
+          expect.objectContaining({
+            op: "entries",
+            entries: [expect.objectContaining({ kind: "user", text: "hi" })],
+          }),
+        ),
+      );
+      // Nothing was typed into the terminal: the bridge took the message.
+      expect(typed).not.toHaveBeenCalled();
+      h.session.close();
+      input.end();
+      expect(await exited).toBe(0);
+    });
+
+    it("refuses a message from a device that may only watch", async () => {
+      const input = new PassThrough();
+      const exited = runChatBridge({
+        agent: { app: "agy", name: "Antigravity", command: [process.execPath, FAKE_AGENT] },
+        socketPath: join(home, "bridges", "77.sock"),
+        cwd: home,
+        input,
+        output: new PassThrough(),
+      });
+      const h = harness(bridgeTerminal, async () => "sent", undefined, { mayControl: () => false });
+      h.open();
+      // The bridge may not listen yet, so the subscription can start as not started.
+      await vi.waitFor(
+        () => expect(h.sent).toContainEqual(expect.objectContaining({ op: "opened" })),
+        {
+          timeout: 4000,
+        },
+      );
+      h.session.receive(JSON.stringify({ id: 1, op: "send", seq: 2, text: "hi" }));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 1, op: "send_failed", seq: 2, reason: "forbidden" }),
+      );
+      h.session.close();
+      input.end();
+      await exited;
+    });
+
+    it("has no Chat for Antigravity's own TUI, which runs without the bridge", async () => {
+      const h = harness({ app: "antigravity", pid: 78 });
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      expect(h.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "not_launched_by_sigo" });
     });
   });
 

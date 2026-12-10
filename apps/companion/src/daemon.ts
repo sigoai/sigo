@@ -184,6 +184,11 @@ export interface CompanionOptions {
   lazyBotRuntime?: boolean;
   stateDirectory: string;
   /**
+   * Runs the Chat bridge entry (`sigo chat`, ADR-0012); Companion appends the agent and the folder bridges listen in.
+   * Omitted, the create menu launches Antigravity plain, without Chat.
+   */
+  chatBridgeCommand?: readonly string[];
+  /**
    * Fixed core socket list (for CLI `SIGO_CORE_SOCKETS` multi-core mode). When unset, resolves before each
    * connection in order: HC_SOCKET -> saved selection in state directory -> local scan, matching the desktop workbench.
    */
@@ -802,6 +807,8 @@ async function runCompanion(
   const { stateDirectory } = options;
   // Where the hook Sigo adds to Codex says which conversation it is in (ADR-0012); private to this user.
   const codexReports = join(stateDirectory, "codex-chat");
+  // Where Chat bridges listen, one socket per bridge process (ADR-0012); private to this user.
+  const chatBridges = join(stateDirectory, "chat-bridges");
   const fixedSockets = options.coreSockets && [...options.coreSockets];
   const coreSource = (): Promise<CoreSource> =>
     fixedSockets
@@ -929,6 +936,7 @@ async function runCompanion(
     coreSessions,
     environmentId,
     codexReports,
+    chatBridges,
     terminalControl,
     shuttingDown: () => shutdown.signal.aborted,
   });
@@ -1189,6 +1197,9 @@ async function runCompanion(
         environmentId,
         repositories,
         codexReports,
+        ...(options.chatBridgeCommand && {
+          chatBridge: { command: options.chatBridgeCommand, folder: chatBridges },
+        }),
         origin,
         watchCore,
         handoff: handoffReports,

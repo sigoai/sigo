@@ -26,6 +26,12 @@ const usageSchema: z.ZodOptional<z.ZodObject<{ message: z.ZodString; output: z.Z
   .optional();
 
 /**
+ * A chunk of a message or thinking the agent streams (a Chat bridge): its text continues the entry of the same kind
+ * just before it, with no break between them.
+ */
+const continuesSchema: z.ZodOptional<z.ZodLiteral<true>> = z.literal(true).optional();
+
+/**
  * Messages: user turns, assistant text, the agent's compaction summary, and `new_conversation` where the agent moved to
  * another conversation (`/clear`, resume) while Chat was open; its `text` is empty and `at` is when Chat saw it.
  */
@@ -40,6 +46,7 @@ const messageEntrySchema: z.ZodObject<{
   text: z.ZodString;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
+  continues: typeof continuesSchema;
 }> = z.object({
   /** Stable source ID (transcript record uuid) used for incremental deduplication. */
   id: idSchema,
@@ -47,6 +54,7 @@ const messageEntrySchema: z.ZodObject<{
   text: z.string(),
   at: atSchema,
   usage: usageSchema,
+  continues: continuesSchema,
 });
 
 const thinkingEntrySchema: z.ZodObject<{
@@ -55,6 +63,7 @@ const thinkingEntrySchema: z.ZodObject<{
   text: z.ZodString;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
+  continues: typeof continuesSchema;
 }> = z.object({
   id: idSchema,
   kind: z.literal("thinking"),
@@ -62,6 +71,7 @@ const thinkingEntrySchema: z.ZodObject<{
   text: z.string(),
   at: atSchema,
   usage: usageSchema,
+  continues: continuesSchema,
 });
 
 /**

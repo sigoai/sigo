@@ -100,6 +100,12 @@ test("agent-reported Claude Code has a Chat source, Codex only with Sigo's Chat 
   expect(hasChatSource(undefined, true)).toBe(false);
 });
 
+test("Antigravity has a Chat source only as the Chat bridge Sigo launched", () => {
+  const antigravity = { key: "antigravity", name: "Antigravity", agent: true };
+  expect(hasChatSource(antigravity, true)).toBe(true);
+  expect(hasChatSource(antigravity, false)).toBe(false);
+});
+
 test("draws the conversation, its request card from the Inbox, and answers through Quick reply", async () => {
   fake.inbox = {
     entries: [entry(reference, {}), entry(other, {})],

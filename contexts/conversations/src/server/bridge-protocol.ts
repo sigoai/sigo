@@ -1,0 +1,82 @@
+import { z } from "zod";
+
+import { AGY_BRIDGE_APP } from "../contract/agents.ts";
+import { conversationEntrySchema, type ConversationEntry } from "../contract/entry.ts";
+import { MAX_CONVERSATION_MESSAGE_CHARS } from "../contract/protocol.ts";
+
+// The Chat bridge (ADR-0012): `sigo chat <agent>` runs as a terminal's program, drives the agent over ACP, and serves
+// the conversation on a local socket named by its process ID, where Companion finds it from the terminal's
+// `foreground.pid`. One JSON message per line each way.
+
+/** An ACP agent the bridge can drive: one entry per agent, after a check of that vendor's terms. */
+export interface BridgeAgent {
+  /** `status.app` the bridge reports for it over OSC 7501. */
+  readonly app: string;
+  /** Shown in the bridge's terminal view. */
+  readonly name: string;
+  /** Starts the agent speaking ACP on stdio. */
+  readonly command: readonly string[];
+}
+
+export const BRIDGE_AGENTS: Readonly<Record<string, BridgeAgent>> = {
+  agy: { app: AGY_BRIDGE_APP, name: "Antigravity", command: ["agy", "acp"] },
+};
+
+/** The bridge agent reporting `app`, if any. */
+export function bridgeAgentFor(app: string | undefined): BridgeAgent | undefined {
+  return Object.values(BRIDGE_AGENTS).find((agent) => agent.app === app);
+}
+
+/** The bridge to Companion: the conversation so far on connect, then what it adds; a prompt's receipt. */
+export type BridgeMessage =
+  | {
+      readonly op: "hello";
+      readonly conversationId: string;
+      readonly entries: readonly ConversationEntry[];
+    }
+  | { readonly op: "entries"; readonly entries: readonly ConversationEntry[] }
+  | { readonly op: "prompted"; readonly seq: number };
+
+/** Companion to the bridge: a message from Chat for the agent. */
+export interface BridgeRequest {
+  readonly op: "prompt";
+  readonly seq: number;
+  readonly text: string;
+}
+
+const bridgeMessageSchema = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("hello"),
+    conversationId: z.string().min(1).max(256),
+    entries: z.array(conversationEntrySchema),
+  }),
+  z.object({ op: z.literal("entries"), entries: z.array(conversationEntrySchema) }),
+  z.object({ op: z.literal("prompted"), seq: z.number().int().nonnegative() }),
+]);
+
+const bridgeRequestSchema = z.object({
+  op: z.literal("prompt"),
+  seq: z.number().int().nonnegative(),
+  text: z.string().min(1).max(MAX_CONVERSATION_MESSAGE_CHARS),
+});
+
+/** Longest line either side reads; a conversation's whole history arrives in one `hello`. */
+const MAX_BRIDGE_LINE_CHARS = 16 * 1024 * 1024;
+
+function parseLine<T>(schema: z.ZodType<T>, line: string): T | undefined {
+  if (line.length > MAX_BRIDGE_LINE_CHARS) return undefined;
+  try {
+    const parsed = schema.safeParse(JSON.parse(line));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function parseBridgeMessage(line: string): BridgeMessage | undefined {
+  return parseLine(bridgeMessageSchema, line);
+}
+
+export function parseBridgeRequest(line: string): BridgeRequest | undefined {
+  return parseLine(bridgeRequestSchema, line);
+}

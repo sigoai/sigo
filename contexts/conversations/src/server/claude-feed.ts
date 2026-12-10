@@ -2,7 +2,7 @@ import { watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { ConversationEntry } from "../contract.ts";
+import type { ConversationEntry, ConversationSendFailure } from "../contract.ts";
 import { findClaudeTranscript, readClaudeSessionFile } from "./claude-session.ts";
 import { startConversationTail } from "./claude-subagents.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
@@ -22,6 +22,8 @@ export interface ConversationFeed {
   };
   /** The entries just before the earliest sent, newest that fit first; `more` while earlier ones remain. */
   older(count: number): { readonly entries: readonly ConversationEntry[]; readonly more: boolean };
+  /** Hands a composer message to the agent directly (a Chat bridge); without it, messages are typed into the terminal. */
+  send?(text: string): Promise<"sent" | ConversationSendFailure>;
   stop(): void;
 }
 

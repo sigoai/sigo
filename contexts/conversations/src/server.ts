@@ -16,5 +16,7 @@ export {
   type ConversationChannelTransport,
   type ConversationTerminalFacts,
 } from "./server/conversation-channel-session.ts";
+export { BRIDGE_AGENTS } from "./server/bridge-protocol.ts";
+export { chatBridgeMain } from "./server/chat-bridge.ts";
 export { codexChatHookArgs } from "./server/codex-hook.ts";
 export { startTranscriptTail, type TranscriptTail } from "./server/transcript-tail.ts";

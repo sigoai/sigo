@@ -51,6 +51,7 @@ import {
 } from "@sigo/layout/server";
 import type { InboxSource } from "@sigo/notifications/server";
 import {
+  CHAT_BRIDGE_LABEL,
   CODEX_CHAT_LABEL,
   diffInbox,
   FINISHED_TERMINAL_SCREEN_PATH,
@@ -192,23 +193,30 @@ export interface WorkbenchOptions {
   onDirectoryRead?: (result: { live: number } | { error: unknown }) => void;
   /** Folder the Codex Chat hook reports into (ADR-0012); omitted, Codex launches without Chat. */
   codexReports?: string;
+  /** Runs the Chat bridge (`sigo chat`) and the folder it listens in (ADR-0012); omitted, Antigravity launches without Chat. */
+  chatBridge?: { readonly command: readonly string[]; readonly folder: string };
 }
 
 /**
- * Launches Codex from the create menu with the hook that names its conversation (ADR-0012), on this computer only:
- * Chat reads the report and rollout from local files. The terminal is labelled with the token the hook reports under.
- * shortcut: report files stay after Codex exits (a few hundred bytes each); sweep old ones if the folder grows.
+ * Launches agents from the create menu with a Chat source (ADR-0012), on this computer only, since Chat reads local
+ * files and sockets: Codex with the hook that names its conversation, labelled with the token the hook reports under;
+ * Antigravity as the Chat bridge (`sigo chat agy`), which drives `agy acp` and serves the conversation itself.
+ * shortcut: Codex report files stay after Codex exits (a few hundred bytes each); sweep old ones if the folder grows.
  */
-function withCodexChat(
+function withAgentChat(
   launcher: TerminalLauncher,
-  reports: string | undefined,
+  { codexReports: reports, chatBridge }: Pick<WorkbenchOptions, "codexReports" | "chatBridge">,
   machine: unknown,
 ): TerminalLauncher {
-  if (!reports || machine) return launcher;
+  if (machine) return launcher;
   return {
     ...launcher,
     async agentLaunch(preset) {
-      if (preset !== "codex") return undefined;
+      if (preset === "antigravity" && chatBridge) {
+        const program = [...chatBridge.command, "agy", "--bridges", chatBridge.folder];
+        return { program, args: [], labels: { [CHAT_BRIDGE_LABEL]: "agy" } };
+      }
+      if (preset !== "codex" || !reports) return undefined;
       const token = randomUUID();
       const args = codexChatHookArgs(join(reports, `${token}.json`));
       if (!args) return undefined;
@@ -645,9 +653,9 @@ async function layout(
       intent.kind === "create-terminal"
         ? await createTerminal(
             documents,
-            withCodexChat(
+            withAgentChat(
               coreTerminalLauncher(core, options.repositories, core.coreId, controller.signal),
-              options.codexReports,
+              options,
               core.machine,
             ),
             loginShell(),

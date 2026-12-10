@@ -1,4 +1,8 @@
-import type { DirectoryFreshness, LocalCoreStatus } from "@sigo/environment/contract";
+import {
+  launchedWithChat,
+  type DirectoryFreshness,
+  type LocalCoreStatus,
+} from "@sigo/environment/contract";
 import {
   environmentName,
   type CoreGrid,
@@ -9,7 +13,6 @@ import {
 import { z } from "zod";
 
 import {
-  CODEX_CHAT_LABEL,
   coreDirectorySchema,
   shownTitle,
   type TerminalDirectory,
@@ -68,7 +71,7 @@ function projectCoreDirectory(
             terminal.title !== undefined ? { title: shownTitle(terminal.title) } : {},
             cwd ? { cwd } : {},
             programOf ? { program: programOf(status?.app, running) } : {},
-            labels?.[CODEX_CHAT_LABEL] ? { chatHook: true } : {},
+            launchedWithChat(labels) ? { chatHook: true } : {},
             terminal.state === "finished" ? { exitCode: exit_code ?? null } : {},
             terminal.state === "finished" && finished_ms != null ? { finishedAt: finished_ms } : {},
           );

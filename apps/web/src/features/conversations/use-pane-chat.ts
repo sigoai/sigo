@@ -1,5 +1,7 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import {
+  AGY_BRIDGE_APP,
+  ANTIGRAVITY_APP,
   CLAUDE_CODE_APP,
   CODEX_APP,
   type ConversationCommand,
@@ -16,7 +18,6 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import {
   readViewportPreference,
-  removeViewportPreference,
   saveViewportPreference,
 } from "../settings/viewport-preferences.ts";
 import { getConversationsClient } from "./conversations-channel-registry.ts";
@@ -48,45 +49,63 @@ export type ChatImageUpload = (
 ) => Promise<{ readonly path: string } | ConversationImageFailure>;
 
 /**
- * Why a terminal has no Chat source, or undefined when it has one (ADR-0012): Claude Code always, Codex only when Sigo
- * launched it with the Chat hook. Compares the raw `status.app`, not the display label.
+ * Why a terminal has no Chat source, or undefined when it has one (ADR-0012): Claude Code always; Codex and
+ * Antigravity only when Sigo launched them with the Chat hook or the Chat bridge. Compares the raw `status.app`, not
+ * the display label.
  */
 export function missingChatSource(
   app: string | null | undefined,
   chatHook: boolean,
 ): ConversationUnavailableReason | undefined {
   if (app === CLAUDE_CODE_APP) return undefined;
-  if (app === CODEX_APP) return chatHook ? undefined : "not_launched_by_sigo";
+  if (app === CODEX_APP || app === AGY_BRIDGE_APP)
+    return chatHook ? undefined : "not_launched_by_sigo";
+  if (app === ANTIGRAVITY_APP) return "not_launched_by_sigo";
   return app ? "unsupported_agent" : "not_agent_terminal";
+}
+
+/** The pane's `:view` preference: the view chosen in it; absent, the agent's default. */
+export const PANE_VIEW_STORED: Readonly<Record<PaneCardView, number>> = { chat: 1, terminal: 2 };
+
+/**
+ * The view a pane shows: the one chosen in it, else Chat for a Chat bridge, whose terminal is only a plain text view,
+ * and Terminal for every other agent. Chat needs a Chat source.
+ */
+export function shownView(
+  stored: number,
+  app: string | null | undefined,
+  available: boolean,
+): PaneCardView {
+  if (!available) return "terminal";
+  if (stored === PANE_VIEW_STORED.chat) return "chat";
+  if (stored === PANE_VIEW_STORED.terminal) return "terminal";
+  return app === AGY_BRIDGE_APP ? "chat" : "terminal";
 }
 
 /**
  * A pane's Chat view (ADR-0012): which view shows, whether Chat can be chosen, and the conversation. The
  * conversation is subscribed only while Chat is showing, so Companion tails transcripts for visible panes only.
- * Choosing Chat is remembered on this device under `viewKey` (stored as `1`; Terminal, the default, removes it), so
- * the pane opens on Chat again after a reload or reconnect, once its agent reports in.
+ * The view chosen is remembered on this device under `viewKey` (see `PANE_VIEW_STORED`), so the pane opens on it again
+ * after a reload or reconnect, once its agent reports in.
  */
 export function usePaneChat(
   client: EnvironmentClient,
   reference: TerminalReference,
   live: boolean,
   app: string | null | undefined,
-  /** Sigo launched this Codex with the Chat hook (the directory's `chatHook`). */
+  /** Sigo launched this agent with the Chat hook or the Chat bridge (the directory's `chatHook`). */
   chatHook: boolean,
   viewKey?: string,
 ): PaneChat {
-  const [chosen, setChosen] = useState<PaneCardView>(() =>
-    readViewportPreference(viewKey, 0) === 1 ? "chat" : "terminal",
-  );
+  const [stored, setStored] = useState(() => readViewportPreference(viewKey, 0));
   const setView = (view: PaneCardView) => {
-    setChosen(view);
-    if (view === "chat") saveViewportPreference(viewKey, 1);
-    else removeViewportPreference(viewKey);
+    setStored(PANE_VIEW_STORED[view]);
+    saveViewportPreference(viewKey, PANE_VIEW_STORED[view]);
   };
   const desktop = useDesktopBridge();
   const missing = missingChatSource(app, chatHook);
   const available = live && missing === undefined;
-  const shown = chosen === "chat" && available;
+  const shown = shownView(stored, app, available) === "chat";
   // The registry caches one client per Environment, so this lookup is idempotent.
   const conversations = shown ? getConversationsClient(client, desktop) : undefined;
   const conversation = useConversation(conversations, reference);

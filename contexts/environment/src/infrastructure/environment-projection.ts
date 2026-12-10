@@ -14,7 +14,7 @@ import {
 import { z } from "zod";
 
 import {
-  CODEX_CHAT_LABEL,
+  launchedWithChat,
   coreDisplayName,
   coreMachineSchema,
   normalizeMachineTargetState,
@@ -329,7 +329,7 @@ function projectTerminal(
     state: raw.state,
     ...(cwd !== undefined && { cwd }),
     ...(program !== undefined && { program }),
-    ...(raw.labels?.[CODEX_CHAT_LABEL] && { chatHook: true as const }),
+    ...(launchedWithChat(raw.labels) && { chatHook: true as const }),
     ...(raw.state === "finished" && { exitCode: raw.exit_code ?? null }),
     ...(raw.state === "finished" &&
       raw.finished_ms !== null &&

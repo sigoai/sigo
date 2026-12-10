@@ -16,10 +16,11 @@ const shared = {
 } as const;
 
 export default defineConfig([
-  // The managed Companion runs in a utility process and loads companion-process.js separately.
+  // The managed Companion runs in a utility process and loads companion-process.js separately; terminals the create
+  // menu starts as the Chat bridge run chat-bridge.js.
   {
     ...shared,
-    entry: ["src/main.ts", "src/companion-process.ts"],
+    entry: ["src/main.ts", "src/companion-process.ts", "src/chat-bridge.ts"],
     format: "esm",
     clean: true,
   },

@@ -16,6 +16,36 @@ describe("toChatEntries", () => {
     ]);
   });
 
+  test("joins streamed chunks to the message or thinking they continue", () => {
+    expect(
+      toChatEntries([
+        { id: "u1", kind: "user", text: "write a haiku" },
+        { id: "t1", kind: "thinking", text: "Counting " },
+        { id: "t2", kind: "thinking", text: "syllables.", continues: true },
+        { id: "m1", kind: "assistant", text: "Old pond, " },
+        { id: "m2", kind: "assistant", text: "a frog jumps", continues: true },
+        { id: "m3", kind: "assistant", text: " in.", continues: true },
+      ]),
+    ).toEqual([
+      { kind: "user", id: "u1", text: "write a haiku" },
+      {
+        kind: "work",
+        id: "work-t1",
+        label: "Worked",
+        entries: [
+          {
+            kind: "tools",
+            id: "t1",
+            tools: [
+              { id: "t1", kind: "thinking", label: "Thinking", thoughts: ["Counting syllables."] },
+            ],
+          },
+        ],
+      },
+      { kind: "markdown", id: "m1", text: "Old pond, a frog jumps in.", answer: true },
+    ]);
+  });
+
   test("maps a compaction to a boundary stamped with its local clock time", () => {
     const at = new Date(2026, 11, 9, 12, 40).toISOString();
     expect(toChatEntries([{ id: "c1", kind: "compaction", text: "kept", at }])).toEqual([

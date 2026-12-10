@@ -1,4 +1,4 @@
-export { CLAUDE_CODE_APP, CODEX_APP } from "./contract/agents.ts";
+export { AGY_BRIDGE_APP, ANTIGRAVITY_APP, CLAUDE_CODE_APP, CODEX_APP } from "./contract/agents.ts";
 export {
   conversationEntrySchema,
   conversationToolKindSchema,

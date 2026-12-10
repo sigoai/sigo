@@ -60,6 +60,8 @@ export interface ConversationsChannelsOptions {
   readonly claudeHome?: string | undefined;
   /** Folder the Codex Chat hook reports into; omitted, Codex has no Chat. */
   readonly codexReports?: string | undefined;
+  /** Folder Chat bridges listen in (ADR-0012); omitted, bridge terminals have no Chat. */
+  readonly chatBridges?: string | undefined;
 }
 
 export class ConversationsChannels {
@@ -107,6 +109,8 @@ export class ConversationsChannels {
       transport,
       claudeHome: this.#options.claudeHome ?? join(homedir(), ".claude"),
       codexReports: this.#options.codexReports,
+      bridges: this.#options.chatBridges,
+      mayControl: () => this.#options.terminalControl !== undefined && access.mayControl(),
       resolveTerminal: (reference, signal) => this.#resolveTerminal(reference, signal),
       send: async (reference, text, signal) => {
         const control = this.#options.terminalControl;
