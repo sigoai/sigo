@@ -21,7 +21,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=blank / suggested / keyTaken / keyInvalid / submitting, platform=desktop | desktop | implemented | 1 |
 | state=blank / suggested / keyTaken / keyInvalid / submitting, platform=web | web | implemented | 1 |

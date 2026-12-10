@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { afterEach, describe, expect, test } from "vitest";
 
 import type { Board } from "./boards.ts";
+import { recordReport } from "./conformance-status.ts";
 import {
   DEFAULT_CONFORMANCE_THRESHOLD,
   runConformance,
@@ -66,7 +67,6 @@ const entry = (kind: string, extra: Partial<BoardEntry> = {}): BoardEntry => ({
   target: { component: "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow" },
   fixture: "gallery:chat-tool-row",
   status: "implemented",
-  deviations: [],
   ...extra,
 });
 
@@ -157,12 +157,22 @@ describe("design conformance", () => {
     expect(report.results[0]).toMatchObject({ status: "pass", diff: { pixels: 0 } });
   });
 
-  test("states without an implementation screenshot are missing, not failures; exceptions are not compared", async () => {
+  test("states without an implementation screenshot are missing, not failures; states covered by an exception are not compared", async () => {
     const { report } = await run([
       entry("lost"),
       entry("e2e", { fixture: "e2e:tooling/tests/chat.spec.ts#Chat" }),
-      entry("skip", { conformance: { exception: "Live timer cannot be pinned in the Gallery" } }),
+      entry("same|skip", {
+        exceptions: [
+          {
+            state: { kind: "skip" },
+            what: "Elapsed time is static",
+            reason: "Live timer cannot be pinned in the Gallery",
+            ticket: "SIGO-1",
+          },
+        ],
+      }),
     ]);
+    expect(byKind(report, "same")).toMatchObject({ status: "pass" });
     expect(byKind(report, "lost")).toMatchObject({
       status: "missing-implementation",
       reason: "Gallery page chat-tool-row has no block for this state",
@@ -312,7 +322,9 @@ describe("design conformance", () => {
       entry("same"),
       entry("large"),
       entry("lost"),
-      entry("skip", { conformance: { exception: "Not comparable" } }),
+      entry("skip", {
+        exceptions: [{ state: { kind: "skip" }, what: "Animated", reason: "Not comparable" }],
+      }),
       entry("slight", { fixture: undefined }),
       entry("slight", { target: {} }),
     ]);
@@ -416,5 +428,48 @@ describe("design conformance", () => {
         implementationSize: { width: WIDTH * 2, height: HEIGHT },
       },
     });
+  });
+
+  test("recording a report keeps compared outcomes only and replaces just the boards it covered", async () => {
+    const { root, report } = await run([entry("same"), entry("large"), entry("lost")]);
+    mkdirSync(join(root, "docs/design"), { recursive: true });
+    const other = {
+      board: "OtherBoard",
+      file: "default.fixed.png",
+      fixture: "gallery:other",
+      status: "pass",
+    };
+    const stale = {
+      board: "ChatToolRow",
+      file: "kind-gone.fixed.png",
+      fixture: "gallery:chat-tool-row",
+      status: "pass",
+    };
+    writeFileSync(
+      join(root, "docs/design/conformance-results.json"),
+      JSON.stringify({ version: 1, results: [stale, other] }),
+    );
+
+    recordReport(root, report, ["ChatToolRow"]);
+
+    const record = JSON.parse(
+      readFileSync(join(root, "docs/design/conformance-results.json"), "utf8"),
+    );
+    expect(record.version).toBe(1);
+    expect(record.results).toEqual([
+      {
+        board: "ChatToolRow",
+        file: "kind-large.fixed.png",
+        fixture: "gallery:chat-tool-row",
+        status: "over-threshold",
+      },
+      {
+        board: "ChatToolRow",
+        file: "kind-same.fixed.png",
+        fixture: "gallery:chat-tool-row",
+        status: "pass",
+      },
+      other,
+    ]);
   });
 });
