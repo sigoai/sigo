@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { isAccountProxyPath } from "../src/account-proxy.ts";
+import { isAccountProxyPath, isPublicAccountProxyPath } from "../src/account-proxy.ts";
 
 // Paths the renderer may send through the main-process Account proxy (ADR-0014): the Account bearer never reaches the
 // renderer, so the proxy only forwards the routes the workbench needs.
@@ -30,5 +30,20 @@ describe("isAccountProxyPath", () => {
     expect(isAccountProxyPath("/api/auth/personal-access-token")).toBe(false);
     expect(isAccountProxyPath("/v1/spacesx")).toBe(false);
     expect(isAccountProxyPath("/v1/account/environments")).toBe(false);
+  });
+});
+
+describe("isPublicAccountProxyPath", () => {
+  test("allows only public Space preview endpoints while signed out", () => {
+    expect(isPublicAccountProxyPath("/v1/spaces/invitations/preview")).toBe(true);
+    expect(isPublicAccountProxyPath("/v1/spaces/invite-link/preview")).toBe(true);
+  });
+
+  test("refuses authenticated Space mutations and non-preview paths", () => {
+    expect(isPublicAccountProxyPath("/v1/spaces")).toBe(false);
+    expect(isPublicAccountProxyPath("/v1/spaces/invitations/accept")).toBe(false);
+    expect(isPublicAccountProxyPath("/v1/spaces/invite-link/join")).toBe(false);
+    expect(isPublicAccountProxyPath("/v1/spaces/invite-link/preview/extra")).toBe(false);
+    expect(isPublicAccountProxyPath("/v1/spaces/invite-link/preview?token=x")).toBe(false);
   });
 });

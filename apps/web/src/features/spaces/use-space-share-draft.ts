@@ -174,11 +174,13 @@ export function useSpaceShareDraft({
             prev.filter((item) => !normalizedSet.has(item.email.toLocaleLowerCase())),
           );
           const sentInvitations: SpaceInvitation[] = [];
+          let sentCount = 0;
           const newFailed: FailedShareInvite[] = [];
           let rateLimited = false;
 
           for (const item of results) {
             if (item.status === "sent") {
+              sentCount += 1;
               if (item.invitation) sentInvitations.push(item.invitation);
             } else if (item.status === "failed") {
               newFailed.push({
@@ -207,11 +209,10 @@ export function useSpaceShareDraft({
               for (const inv of sentInvitations) next.add(inv.email.toLocaleLowerCase());
               return next;
             });
-            toast.success(
-              sentInvitations.length === 1
-                ? "Invited 1 person"
-                : `Invited ${sentInvitations.length} people`,
-            );
+          }
+
+          if (sentCount > 0) {
+            toast.success(sentCount === 1 ? "Invited 1 person" : `Invited ${sentCount} people`);
           }
 
           if (newFailed.length > 0) {

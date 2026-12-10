@@ -2,6 +2,7 @@ import type { AccountProvider } from "@sigo/accounts/contract";
 import { clearServiceAccountQueries } from "@sigo/accounts/headless";
 import { isInviteLinkToken, SPACE_ERROR_CODES, type SpaceColor } from "@sigo/spaces/contract";
 import {
+  clearSessionInviteLinkSecrets,
   createSpacesApi,
   spaceErrorCode,
   spacesQueryKeys,
@@ -751,7 +752,7 @@ function SpaceJoinWithService({
     await navigate({ to: "/", search: { settings: "plan" } });
   }
 
-  async function leaveWithoutDeclining() {
+  async function leaveJoinPage() {
     if (localEnvironmentId) {
       await navigate({
         to: "/computers/$environmentId",
@@ -880,19 +881,6 @@ function SpaceJoinWithService({
     : metadata.data?.ok
       ? metadata.data.metadata.providers
       : [];
-
-  async function leaveJoinPage() {
-    if (localEnvironmentId) {
-      await navigate({
-        to: "/computers/$environmentId",
-        params: { environmentId: localEnvironmentId },
-        search: {},
-        replace: true,
-      });
-    } else {
-      await navigate({ to: "/", search: {}, replace: true });
-    }
-  }
 
   function handleJoinSuccess({
     space,
@@ -1028,6 +1016,7 @@ function SpaceJoinWithService({
         setActionError(undefined);
         setJoinLimitHit(false);
         if (isDesktop) {
+          clearSessionInviteLinkSecrets(queryClient, service.origin);
           void bridge?.signOut().then(() => refetchPreview());
           return;
         }
@@ -1036,12 +1025,13 @@ function SpaceJoinWithService({
             // Local token is cleared even when the remote sign-out request fails.
           })
           .then(async () => {
+            clearSessionInviteLinkSecrets(queryClient, service.origin);
             await clearServiceAccountQueries(queryClient, service.origin);
             await refetchPreview();
           });
       }}
       onUpgrade={() => void openPlanUpgrade()}
-      onNotNow={() => void leaveWithoutDeclining()}
+      onNotNow={() => void leaveJoinPage()}
     />
   );
 }

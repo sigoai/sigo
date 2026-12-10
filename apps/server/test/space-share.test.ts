@@ -152,11 +152,12 @@ describe("Space API: collaborators suggestion endpoint", () => {
     service = undefined;
   });
 
-  test("returns only accounts sharing a live Space with the caller, with no extra fields", async () => {
+  test("returns only collaborators from live Spaces the caller owns and never leaks emails to Members or Guests", async () => {
     service = await startService();
     const d1 = await service.d1();
     const leen = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
     const joy = await createTestAccount(d1, { name: "Joy Chen", email: "joy.chen@example.com" });
+    const sam = await createTestAccount(d1, { name: "Sam Park", email: "sam@studio.dev" });
     const jordan = await createTestAccount(d1, {
       name: "Jordan Lee",
       email: "jordan@example.com",
@@ -178,16 +179,20 @@ describe("Space API: collaborators suggestion endpoint", () => {
     const anon = await service.fetch("/v1/spaces/collaborators", { headers: headers(undefined) });
     assert.equal(anon.status, 401);
 
-    // Leen owns Space A (with Joy and Former) and is a Member of Space B (owned by Jordan, also with Joy).
+    // Leen owns Space A (with Joy and Former) and Space D (with Joy and Sam), and is a Member of Space B (owned by Jordan).
     const spaceA = await createSpace(service, leen, "Payments", "PAY");
     await addSpaceMember(d1, String(spaceA.id), joy, { role: "member" });
     await addSpaceMember(d1, String(spaceA.id), former, { role: "member" });
+
+    const spaceD = await createSpace(service, leen, "Billing", "BIL");
+    await addSpaceMember(d1, String(spaceD.id), joy, { role: "guest" });
+    await addSpaceMember(d1, String(spaceD.id), sam, { role: "guest" });
 
     const spaceB = await createSpace(service, jordan, "Platform", "PLT");
     await addSpaceMember(d1, String(spaceB.id), leen, { role: "member" });
     await addSpaceMember(d1, String(spaceB.id), joy, { role: "guest" });
 
-    // Deleted Space C shared with deletedPeer must not contribute collaborators.
+    // Deleted Space C owned by Leen and shared with deletedPeer must not contribute collaborators.
     const spaceC = await createSpace(service, leen, "Archived", "ARC");
     await addSpaceMember(d1, String(spaceC.id), deletedPeer, { role: "member" });
     const deleted = await service.fetch(`/v1/spaces/${String(spaceC.id)}`, {
@@ -200,24 +205,45 @@ describe("Space API: collaborators suggestion endpoint", () => {
     // Stranger owns an unrelated Space.
     await createSpace(service, stranger, "Secret", "SEC");
 
-    // Remove Former from Space A so Former no longer shares a live Space with Leen.
+    // Remove Former from Space A so Former no longer shares a live owned Space with Leen.
     const removed = await service.fetch(
       `/v1/spaces/${String(spaceA.id)}/members/${former.accountId}`,
       { method: "DELETE", headers: headers(leen.sessionToken), body: JSON.stringify({}) },
     );
     assert.equal(removed.status, 200);
 
+    // Leen sees deduplicated co-members ONLY from Spaces Leen owns (Joy, Sam), never Jordan from Space B where Leen is only a Member.
     const collaborators = await array(
       await service.fetch("/v1/spaces/collaborators", { headers: headers(leen.sessionToken) }),
     );
     assert.deepEqual(collaborators, [
-      { accountId: jordan.accountId, name: "Jordan Lee", email: "jordan@example.com" },
       { accountId: joy.accountId, name: "Joy Chen", email: "joy.chen@example.com" },
+      { accountId: sam.accountId, name: "Sam Park", email: "sam@studio.dev" },
     ]);
     // Verify no extra metadata (like Space ids/names/roles) is exposed.
     for (const item of collaborators) {
       assert.deepEqual(Object.keys(item).toSorted(), ["accountId", "email", "name"]);
     }
+
+    // Jordan owns Space B and sees Leen and Joy (from Space B), never Sam from Space D.
+    const jordanCollaborators = await array(
+      await service.fetch("/v1/spaces/collaborators", { headers: headers(jordan.sessionToken) }),
+    );
+    assert.deepEqual(jordanCollaborators, [
+      { accountId: joy.accountId, name: "Joy Chen", email: "joy.chen@example.com" },
+      { accountId: leen.accountId, name: "Leen", email: "leen@example.com" },
+    ]);
+
+    // Member (with members_can_invite = 1) and Guest who own no Spaces cannot scrape any co-member emails.
+    const memberCollaborators = await array(
+      await service.fetch("/v1/spaces/collaborators", { headers: headers(joy.sessionToken) }),
+    );
+    assert.deepEqual(memberCollaborators, []);
+
+    const guestCollaborators = await array(
+      await service.fetch("/v1/spaces/collaborators", { headers: headers(sam.sessionToken) }),
+    );
+    assert.deepEqual(guestCollaborators, []);
 
     // Stranger has no shared Spaces and gets an empty list.
     const strangerList = await array(

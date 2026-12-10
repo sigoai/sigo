@@ -6,6 +6,7 @@ import {
   deviceReviewQueryOptions,
   resetServiceAccountQueries,
 } from "@sigo/accounts/headless";
+import { clearSessionInviteLinkSecrets } from "@sigo/spaces/headless";
 import { isCancelledError, useQuery, type QueryClient } from "@tanstack/react-query";
 import { redirect, type ParsedLocation } from "@tanstack/react-router";
 import { z } from "zod";
@@ -157,6 +158,7 @@ export async function requireAccount({
         state: { accountNotice: "sign-in-failed" },
         replace: true,
       });
+    clearSessionInviteLinkSecrets(queryClient, service.origin);
     await resetServiceAccountQueries(queryClient, service.origin);
     throw back
       ? redirect({ href: back, replace: true })
@@ -191,6 +193,7 @@ export async function withAccountSession<T>(
     return await load();
   } catch (error) {
     if (!(error instanceof AccountSessionExpired)) throw error;
+    clearSessionInviteLinkSecrets(queryClient, service.origin);
     await clearServiceAccountQueries(queryClient, service.origin);
     throw toSignIn(location);
   }

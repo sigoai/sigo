@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNull, lte, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
@@ -90,6 +90,7 @@ export type InvitationStoreRefusal = {
     | "invitation_revoked"
     | "invitation_already_accepted"
     | "invitation_rate_limited"
+    | "invitation_delivery_failed"
     | "account_deleting";
 };
 
@@ -375,7 +376,14 @@ export async function createInvitations(
     const eventId = uuidv7(write.now);
 
     const [existingPending] = await db
-      .select({ id: spaceInvitations.id })
+      .select({
+        id: spaceInvitations.id,
+        role: spaceInvitations.role,
+        invitedBy: spaceInvitations.invitedBy,
+        tokenHash: spaceInvitations.tokenHash,
+        expiresAt: spaceInvitations.expiresAt,
+        createdAt: spaceInvitations.createdAt,
+      })
       .from(spaceInvitations)
       .where(
         and(
@@ -385,11 +393,40 @@ export async function createInvitations(
         ),
       );
 
-    let invitationId: string;
-    const resent = existingPending !== undefined;
+    const needsUpgrade = upgradeEmails.has(normalized);
+    const ownedByOther =
+      existingPending !== undefined &&
+      checked.access.role !== "owner" &&
+      existingPending.invitedBy !== write.accountId;
 
-    if (existingPending) {
+    // A Member cannot hijack, overwrite, or learn about an active pending invitation issued by someone else.
+    if (ownedByOther && existingPending.expiresAt > write.now) {
+      results.push({ email: normalized, status: "sent", needsUpgrade });
+      continue;
+    }
+
+    let invitationId: string;
+    let resent = false;
+    let previousSnapshot:
+      | {
+          readonly role: string;
+          readonly invitedBy: string;
+          readonly tokenHash: string;
+          readonly expiresAt: number;
+          readonly createdAt: number;
+        }
+      | undefined;
+
+    if (existingPending && !ownedByOther) {
+      resent = true;
       invitationId = existingPending.id;
+      previousSnapshot = {
+        role: existingPending.role,
+        invitedBy: existingPending.invitedBy,
+        tokenHash: existingPending.tokenHash,
+        expiresAt: existingPending.expiresAt,
+        createdAt: existingPending.createdAt,
+      };
       const [updated] = await db.batch([
         db
           .update(spaceInvitations)
@@ -404,6 +441,10 @@ export async function createInvitations(
             and(
               eq(spaceInvitations.id, existingPending.id),
               eq(spaceInvitations.status, "pending"),
+              eq(spaceInvitations.tokenHash, existingPending.tokenHash),
+              checked.access.role === "owner"
+                ? undefined
+                : eq(spaceInvitations.invitedBy, write.accountId),
               write.accountNotDeleting,
             ),
           )
@@ -422,52 +463,92 @@ export async function createInvitations(
               createdAt: sql`${write.now}`.as("created_at"),
             })
             .from(sql`(select 1)`)
-            .where(write.accountNotDeleting),
+            .where(
+              and(
+                sql`exists (select 1 from ${spaceInvitations} where ${spaceInvitations.id} = ${existingPending.id} and ${spaceInvitations.tokenHash} = ${tokenHash})`,
+                write.accountNotDeleting,
+              ),
+            ),
         ),
       ]);
-      if (updated.length === 0) return { ok: false, reason: "account_deleting" };
+      if (updated.length === 0) {
+        const [stillAllowed] = await db
+          .select({ allowed: sql<number>`${write.accountNotDeleting}` })
+          .from(sql`(select 1)`);
+        if (!stillAllowed?.allowed) return { ok: false, reason: "account_deleting" };
+        results.push({ email: normalized, status: "sent", needsUpgrade });
+        continue;
+      }
     } else {
       invitationId = uuidv7(write.now);
-      const [inserted] = await db.batch([
-        db
-          .insert(spaceInvitations)
-          .select(
-            db
-              .select({
-                id: sql`${invitationId}`.as("id"),
-                spaceId: sql`${input.id}`.as("space_id"),
-                email: sql`${normalized}`.as("email"),
-                role: sql`${input.role}`.as("role"),
-                invitedBy: sql`${write.accountId}`.as("invited_by"),
-                tokenHash: sql`${tokenHash}`.as("token_hash"),
-                status: sql`'pending'`.as("status"),
-                expiresAt: sql`${expiresAt}`.as("expires_at"),
-                createdAt: sql`${write.now}`.as("created_at"),
-                respondedAt: sql`null`.as("responded_at"),
-                acceptedBy: sql`null`.as("accepted_by"),
-              })
-              .from(sql`(select 1)`)
-              .where(write.accountNotDeleting),
-          )
-          .returning({ id: spaceInvitations.id }),
-        db.insert(spaceMemberEvents).select(
+      const retireExpired =
+        ownedByOther && existingPending
+          ? db
+              .update(spaceInvitations)
+              .set({ status: "revoked", respondedAt: write.now })
+              .where(
+                and(
+                  eq(spaceInvitations.id, existingPending.id),
+                  eq(spaceInvitations.status, "pending"),
+                  lte(spaceInvitations.expiresAt, write.now),
+                  write.accountNotDeleting,
+                ),
+              )
+          : undefined;
+      const noOtherPending = sql<boolean>`not exists (select 1 from ${spaceInvitations} where ${spaceInvitations.spaceId} = ${input.id} and ${spaceInvitations.email} = ${normalized} and ${spaceInvitations.status} = 'pending')`;
+      const insertInvitation = db
+        .insert(spaceInvitations)
+        .select(
           db
             .select({
-              id: sql`${eventId}`.as("id"),
+              id: sql`${invitationId}`.as("id"),
               spaceId: sql`${input.id}`.as("space_id"),
-              kind: sql`'invited'`.as("kind"),
-              actorAccountId: sql`${write.accountId}`.as("actor_account_id"),
-              subjectAccountId: sql`null`.as("subject_account_id"),
-              subjectEmail: sql`${normalized}`.as("subject_email"),
+              email: sql`${normalized}`.as("email"),
               role: sql`${input.role}`.as("role"),
-              via: sql`'invitation'`.as("via"),
+              invitedBy: sql`${write.accountId}`.as("invited_by"),
+              tokenHash: sql`${tokenHash}`.as("token_hash"),
+              status: sql`'pending'`.as("status"),
+              expiresAt: sql`${expiresAt}`.as("expires_at"),
               createdAt: sql`${write.now}`.as("created_at"),
+              respondedAt: sql`null`.as("responded_at"),
+              acceptedBy: sql`null`.as("accepted_by"),
             })
             .from(sql`(select 1)`)
-            .where(write.accountNotDeleting),
-        ),
-      ]);
-      if (inserted.length === 0) return { ok: false, reason: "account_deleting" };
+            .where(and(noOtherPending, write.accountNotDeleting)),
+        )
+        .returning({ id: spaceInvitations.id });
+      const insertEvent = db.insert(spaceMemberEvents).select(
+        db
+          .select({
+            id: sql`${eventId}`.as("id"),
+            spaceId: sql`${input.id}`.as("space_id"),
+            kind: sql`'invited'`.as("kind"),
+            actorAccountId: sql`${write.accountId}`.as("actor_account_id"),
+            subjectAccountId: sql`null`.as("subject_account_id"),
+            subjectEmail: sql`${normalized}`.as("subject_email"),
+            role: sql`${input.role}`.as("role"),
+            via: sql`'invitation'`.as("via"),
+            createdAt: sql`${write.now}`.as("created_at"),
+          })
+          .from(sql`(select 1)`)
+          .where(
+            and(
+              sql`exists (select 1 from ${spaceInvitations} where ${spaceInvitations.id} = ${invitationId} and ${spaceInvitations.tokenHash} = ${tokenHash})`,
+              write.accountNotDeleting,
+            ),
+          ),
+      );
+      const inserted = retireExpired
+        ? (await db.batch([retireExpired, insertInvitation, insertEvent]))[1]
+        : (await db.batch([insertInvitation, insertEvent]))[0];
+      if (inserted.length === 0) {
+        const [stillAllowed] = await db
+          .select({ allowed: sql<number>`${write.accountNotDeleting}` })
+          .from(sql`(select 1)`);
+        if (!stillAllowed?.allowed) return { ok: false, reason: "account_deleting" };
+        results.push({ email: normalized, status: "sent", needsUpgrade });
+        continue;
+      }
     }
 
     sentToday += 1;
@@ -482,17 +563,85 @@ export async function createInvitations(
     });
 
     if (delivery === "rate_limited") {
-      if (!resent) {
+      if (previousSnapshot) {
         await db.batch([
-          db.delete(spaceInvitations).where(eq(spaceInvitations.id, invitationId)),
+          db
+            .update(spaceInvitations)
+            .set({
+              role: previousSnapshot.role,
+              invitedBy: previousSnapshot.invitedBy,
+              tokenHash: previousSnapshot.tokenHash,
+              expiresAt: previousSnapshot.expiresAt,
+              createdAt: previousSnapshot.createdAt,
+            })
+            .where(
+              and(
+                eq(spaceInvitations.id, invitationId),
+                eq(spaceInvitations.status, "pending"),
+                eq(spaceInvitations.tokenHash, tokenHash),
+              ),
+            ),
+          db.delete(spaceMemberEvents).where(eq(spaceMemberEvents.id, eventId)),
+        ]);
+      } else {
+        await db.batch([
+          db
+            .delete(spaceInvitations)
+            .where(
+              and(
+                eq(spaceInvitations.id, invitationId),
+                eq(spaceInvitations.status, "pending"),
+                eq(spaceInvitations.tokenHash, tokenHash),
+              ),
+            ),
           db.delete(spaceMemberEvents).where(eq(spaceMemberEvents.id, eventId)),
         ]);
       }
+      sentToday -= 1;
       results.push({ email: normalized, status: "rateLimited" });
       continue;
     }
 
-    const needsUpgrade = upgradeEmails.has(normalized);
+    if (delivery === "failed") {
+      if (previousSnapshot) {
+        await db.batch([
+          db
+            .update(spaceInvitations)
+            .set({
+              role: previousSnapshot.role,
+              invitedBy: previousSnapshot.invitedBy,
+              tokenHash: previousSnapshot.tokenHash,
+              expiresAt: previousSnapshot.expiresAt,
+              createdAt: previousSnapshot.createdAt,
+            })
+            .where(
+              and(
+                eq(spaceInvitations.id, invitationId),
+                eq(spaceInvitations.status, "pending"),
+                eq(spaceInvitations.tokenHash, tokenHash),
+              ),
+            ),
+          db.delete(spaceMemberEvents).where(eq(spaceMemberEvents.id, eventId)),
+        ]);
+        sentToday -= 1;
+        results.push({ email: normalized, status: "failed", needsUpgrade });
+        continue;
+      }
+      const invitation: SpaceInvitation = {
+        id: invitationId,
+        spaceId: input.id,
+        email: normalized,
+        role: input.role,
+        invitedBy: { accountId: write.accountId, name: inviterName },
+        createdAt: write.now,
+        expiresAt,
+        canRevoke: true,
+        ...(needsUpgrade && { needsUpgrade: true }),
+      };
+      results.push({ email: normalized, status: "failed", invitation, needsUpgrade });
+      continue;
+    }
+
     const invitation: SpaceInvitation = {
       id: invitationId,
       spaceId: input.id,
@@ -504,11 +653,6 @@ export async function createInvitations(
       canRevoke: true,
       ...(needsUpgrade && { needsUpgrade: true }),
     };
-
-    if (delivery === "failed") {
-      results.push({ email: normalized, status: "failed", invitation, needsUpgrade });
-      continue;
-    }
 
     const recipientAccountId = verifiedRecipientByEmail.get(normalized);
     if (recipientAccountId && deps.notifyInvitationPush) {
@@ -689,6 +833,9 @@ export async function resendInvitation(
       role: spaceInvitations.role,
       invitedBy: spaceInvitations.invitedBy,
       status: spaceInvitations.status,
+      tokenHash: spaceInvitations.tokenHash,
+      expiresAt: spaceInvitations.expiresAt,
+      createdAt: spaceInvitations.createdAt,
     })
     .from(spaceInvitations)
     .where(
@@ -726,6 +873,7 @@ export async function resendInvitation(
           eq(spaceInvitations.id, row.id),
           eq(spaceInvitations.spaceId, input.id),
           eq(spaceInvitations.status, "pending"),
+          eq(spaceInvitations.tokenHash, row.tokenHash),
           write.accountNotDeleting,
         ),
       )
@@ -744,7 +892,12 @@ export async function resendInvitation(
           createdAt: sql`${write.now}`.as("created_at"),
         })
         .from(sql`(select 1)`)
-        .where(write.accountNotDeleting),
+        .where(
+          and(
+            sql`exists (select 1 from ${spaceInvitations} where ${spaceInvitations.id} = ${row.id} and ${spaceInvitations.tokenHash} = ${tokenHash})`,
+            write.accountNotDeleting,
+          ),
+        ),
     ),
   ]);
 
@@ -773,9 +926,33 @@ export async function resendInvitation(
     token,
     initiatorAccountId: write.accountId,
   });
-  if (delivery === "rate_limited") return { ok: false, reason: "invitation_rate_limited" };
+  if (delivery === "rate_limited" || delivery === "failed") {
+    await db.batch([
+      db
+        .update(spaceInvitations)
+        .set({
+          tokenHash: row.tokenHash,
+          expiresAt: row.expiresAt,
+          createdAt: row.createdAt,
+        })
+        .where(
+          and(
+            eq(spaceInvitations.id, row.id),
+            eq(spaceInvitations.spaceId, input.id),
+            eq(spaceInvitations.status, "pending"),
+            eq(spaceInvitations.tokenHash, tokenHash),
+          ),
+        ),
+      db.delete(spaceMemberEvents).where(eq(spaceMemberEvents.id, eventId)),
+    ]);
+    return {
+      ok: false,
+      reason:
+        delivery === "rate_limited" ? "invitation_rate_limited" : "invitation_delivery_failed",
+    };
+  }
 
-  if (delivery !== "failed" && deps.notifyInvitationPush && deps.memberProfilesByEmails) {
+  if (deps.notifyInvitationPush && deps.memberProfilesByEmails) {
     const matched = await deps.memberProfilesByEmails([row.email]);
     const recipient = matched.find(
       (profile) => profile.emailVerified && normalizeInvitationEmail(profile.email) === row.email,

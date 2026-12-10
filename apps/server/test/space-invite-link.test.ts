@@ -514,4 +514,76 @@ describe("Space Invite link API", () => {
     assert.equal(deletedJoin.status, 410);
     assert.equal((await json(deletedJoin)).code, "INVITE_LINK_INVALID");
   });
+
+  test("guards invite link writes against account deletion and soft-deleted Spaces", async () => {
+    const { svc, d1, owner, space } = await setup();
+    const spaceId = String(space.id);
+
+    const enabledRes = await svc.fetch(`/v1/spaces/${spaceId}/invite-link`, {
+      method: "PUT",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ enabled: true, role: "member", expires: "7d" }),
+    });
+    assert.equal(enabledRes.status, 200);
+    const beforeRow = await d1
+      .prepare("SELECT token_hash, enabled, role FROM space_invite_links WHERE space_id = ?")
+      .bind(spaceId)
+      .first<{ token_hash: string; enabled: number; role: string }>();
+    assert.ok(beforeRow);
+
+    // Marking the Owner account as deleting blocks set (disable/update) and reset with 401 without mutating D1.
+    await d1.prepare("UPDATE accounts SET deleting = 1 WHERE id = ?").bind(owner.accountId).run();
+
+    const deletingDisable = await svc.fetch(`/v1/spaces/${spaceId}/invite-link`, {
+      method: "PUT",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(deletingDisable.status, 401);
+
+    const deletingUpdate = await svc.fetch(`/v1/spaces/${spaceId}/invite-link`, {
+      method: "PUT",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ enabled: true, role: "guest" }),
+    });
+    assert.equal(deletingUpdate.status, 401);
+
+    const deletingReset = await svc.fetch(`/v1/spaces/${spaceId}/invite-link/reset`, {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({}),
+    });
+    assert.equal(deletingReset.status, 401);
+
+    assert.deepEqual(
+      await d1
+        .prepare("SELECT token_hash, enabled, role FROM space_invite_links WHERE space_id = ?")
+        .bind(spaceId)
+        .first(),
+      beforeRow,
+    );
+
+    // Restoring deleting = 0 and soft-deleting the Space blocks both set and reset with 404.
+    await d1.prepare("UPDATE accounts SET deleting = 0 WHERE id = ?").bind(owner.accountId).run();
+    const delSpace = await svc.fetch(`/v1/spaces/${spaceId}`, {
+      method: "DELETE",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ version: space.version }),
+    });
+    assert.equal(delSpace.status, 200);
+
+    const deletedSet = await svc.fetch(`/v1/spaces/${spaceId}/invite-link`, {
+      method: "PUT",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(deletedSet.status, 404);
+
+    const deletedReset = await svc.fetch(`/v1/spaces/${spaceId}/invite-link/reset`, {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({}),
+    });
+    assert.equal(deletedReset.status, 404);
+  });
 });

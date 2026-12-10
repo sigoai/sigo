@@ -84,11 +84,13 @@ export function SpacePendingInvitations({
           toast.success(`Resent invitation to ${invitation.email}`);
         },
         onError: (error) => {
-          const message =
-            spaceErrorCode(error) === SPACE_ERROR_CODES.invitationRateLimited
-              ? "You've reached the daily invitation limit (50 per day)."
-              : `Could not resend invitation to ${invitation.email}.`;
-          toast.error(message);
+          if (spaceErrorCode(error) === SPACE_ERROR_CODES.invitationRateLimited) {
+            toast.error("You've reached the daily invitation limit (50 per day).");
+            return;
+          }
+          toast.error(`Could not resend invitation to ${invitation.email}.`, {
+            action: { label: "Retry", onClick: () => handleResend(invitation) },
+          });
         },
       },
     );

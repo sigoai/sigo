@@ -113,6 +113,8 @@ export interface TestService {
   reconfigure(faults: ServiceFaults): Promise<void>;
   /** Emails the recording build sent so far, oldest first; needs `email: "recording"` or `spaceEntitlement: "plan"`. */
   sentEmails(): Promise<RecordedEmail[]>;
+  /** Switches the recording email sender delivery outcome; needs `email: "recording"`. */
+  setEmailDelivery(mode: "sent" | "failed" | "rate_limited"): Promise<void>;
   /** Sets an account's plan tier (or the default tier when `accountId` is omitted); needs `spaceEntitlement: "plan"`. */
   setAccountPlan(plan: "free" | "pro" | "max", accountId?: string): Promise<void>;
   dispose(): Promise<void>;
@@ -157,6 +159,7 @@ function builtWorkerOptions(app: "server" | "relay", name: string, bundle = "ind
 
 /** Mirrors the routes in `test/workers/recording-email.ts` and `test/workers/plan-entitlement.ts`. */
 const SENT_EMAILS_PATH = "/__test/sent-emails";
+const EMAIL_MODE_PATH = "/__test/email-mode";
 const SET_PLAN_PATH = "/__test/plan";
 
 const recordedEmailsSchema = z.array(
@@ -340,6 +343,17 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
         throw new Error('sentEmails() needs email: "recording" or spaceEntitlement: "plan".');
       const response = await send(new URL(SENT_EMAILS_PATH, origin), {});
       return recordedEmailsSchema.parse(await response.json());
+    },
+    async setEmailDelivery(mode) {
+      if (options.email !== "recording")
+        throw new Error('setEmailDelivery() needs email: "recording".');
+      const response = await send(new URL(EMAIL_MODE_PATH, origin), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      if (response.status !== 200)
+        throw new Error(`Failed to set test email mode: ${String(response.status)}`);
     },
     async setAccountPlan(plan, accountId) {
       if (options.spaceEntitlement !== "plan")

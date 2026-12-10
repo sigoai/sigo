@@ -33,29 +33,15 @@ import {
   appendEmailChips,
   applyQuotaToEmailChips,
   classifyEmailChip,
+  emailChipAriaLabel,
+  emailChipLabel,
+  isInviteRole,
   isSendableEmailChip,
   type EmailChip,
 } from "./space-invitations.ts";
 
 // `Invite people` dialog opened from Space settings > Members (decision 0105, DeskSpaceShare invite row, SIGO-583).
 // Email chip input (paste splits commas/spaces/newlines), role select (Member / Guest), and disclosure line.
-
-function isInviteRole(value: string): value is SpaceInviteRole {
-  return value === "member" || value === "guest";
-}
-
-function chipLabel(chip: EmailChip, spaceName: string): string {
-  if (chip.kind === "alreadyMember") {
-    return `${chip.memberName ?? chip.raw} · Already in ${spaceName}`;
-  }
-  return chip.raw;
-}
-
-function chipAriaLabel(chip: EmailChip, spaceName: string): string {
-  if (chip.kind === "malformed") return `${chip.raw}, not a valid email`;
-  if (chip.kind === "quota") return `${chip.raw}, needs to upgrade to join as a Member`;
-  return chipLabel(chip, spaceName);
-}
 
 function inviteRequestErrorMessage(error: unknown): string {
   switch (spaceErrorCode(error)) {
@@ -227,36 +213,39 @@ export function SpaceInviteDialog({
             aria-label="Emails to invite"
             className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-inner bg-surface-card px-1.5 py-1 ring-1 ring-line-input ring-inset focus-within:ring-line-focus"
           >
-            {displayChips.map((chip) => (
-              <span
-                key={chip.normalized}
-                aria-label={chipAriaLabel(chip, space.name)}
-                className={cn(
-                  "inline-flex h-5.5 items-center gap-1.25 rounded-capsule pr-1 pl-2 text-label",
-                  (chip.kind === "valid" || chip.kind === "quota") &&
-                    "bg-fill-chip text-fg-on-popover",
-                  chip.kind === "malformed" &&
-                    "bg-transparent text-fg-on-popover ring-1 ring-danger ring-inset",
-                  chip.kind === "alreadyMember" && "bg-fill-faint text-fg-subtle",
-                )}
-              >
-                {chip.kind === "quota" && (
-                  <span
-                    aria-hidden="true"
-                    className="size-1.5 flex-none rounded-capsule bg-status-attention"
-                  />
-                )}
-                <span>{chipLabel(chip, space.name)}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${chipLabel(chip, space.name)}`}
-                  onClick={() => removeChip(chip.normalized)}
-                  className="grid size-3.5 cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-subtle hover:text-fg"
+            {displayChips.map((chip) => {
+              const label = emailChipLabel(chip, space.name);
+              return (
+                <span
+                  key={chip.normalized}
+                  aria-label={emailChipAriaLabel(chip, space.name)}
+                  className={cn(
+                    "inline-flex h-5.5 items-center gap-1.25 rounded-capsule pr-1 pl-2 text-label",
+                    (chip.kind === "valid" || chip.kind === "quota") &&
+                      "bg-fill-chip text-fg-on-popover",
+                    chip.kind === "malformed" &&
+                      "bg-transparent text-fg-on-popover ring-1 ring-danger ring-inset",
+                    chip.kind === "alreadyMember" && "bg-fill-faint text-fg-subtle",
+                  )}
                 >
-                  <X className="size-2.5" strokeWidth={2.2} aria-hidden="true" />
-                </button>
-              </span>
-            ))}
+                  {chip.kind === "quota" && (
+                    <span
+                      aria-hidden="true"
+                      className="size-1.5 flex-none rounded-capsule bg-status-attention"
+                    />
+                  )}
+                  <span>{label}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${label}`}
+                    onClick={() => removeChip(chip.normalized)}
+                    className="grid size-3.5 cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-subtle hover:text-fg"
+                  >
+                    <X className="size-2.5" strokeWidth={2.2} aria-hidden="true" />
+                  </button>
+                </span>
+              );
+            })}
             <input
               type="text"
               aria-label="Add emails"

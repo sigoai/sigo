@@ -596,6 +596,19 @@ export function readLiveActivityInstallationPath(pathname: string): string | und
   return z.uuid().safeParse(installation).success ? installation : undefined;
 }
 
+/** Account-level mobile push token registration route (ADR-0052): lets mobile-only accounts without linked computers receive Space pushes. */
+export const ACCOUNT_PUSH_DEVICES_PREFIX = "/v1/push/account-devices/";
+
+export function accountPushDevicePath(device: string): string {
+  return ACCOUNT_PUSH_DEVICES_PREFIX + encodeURIComponent(device);
+}
+
+export function readAccountPushDevicePath(pathname: string): string | undefined {
+  if (!pathname.startsWith(ACCOUNT_PUSH_DEVICES_PREFIX)) return;
+  const device = pathname.slice(ACCOUNT_PUSH_DEVICES_PREFIX.length);
+  return z.uuid().safeParse(device).success ? device : undefined;
+}
+
 // ---- Self-hosted services via the official gateway (ADR-0007, SIGO-83) ----
 // The official app registers an installation with the official gateway (installation ID + installation secret known only to the phone)
 // and issues one push credential per computer (per push registration). The credential is sent to the computer end-to-end encrypted inside the push registration;

@@ -3,7 +3,7 @@ import type { ContractRouterClient } from "@orpc/contract";
 import { ResponseValidationPlugin } from "@orpc/contract/plugins";
 import { OpenAPILink } from "@orpc/openapi-client/fetch";
 import { createTanstackQueryUtils, type RouterUtils } from "@orpc/tanstack-query";
-import { queryKeys } from "@sigo/state/react";
+import { queryKeys, type ScopeCleanupParticipant } from "@sigo/state/react";
 import {
   useMutation,
   useQuery,
@@ -153,36 +153,95 @@ export const SPACE_INBOX_POLL_INTERVAL_MS = 60_000;
 const DISABLED_INBOX_QUERY_KEY = ["service", "", "spaces", "inbox"] as const;
 const EMPTY_SPACE_INBOX: SpaceInboxOutput = { items: [], notifications: [] };
 
-// In-memory session cache of freshly minted/rotated Invite link secrets (never persisted to storage, since D1 stores
-// only SHA-256 `token_hash`). Keyed by `${origin}\0${spaceId}` so Share popover and Members settings share the copyable
-// URL within a session while remaining cleared when the link is disabled or rotated.
-const sessionInviteLinkSecrets = new Map<
-  string,
-  { readonly token: string; readonly url?: string }
->();
+// Per-QueryClient in-memory session cache of freshly minted/rotated Invite link secrets (never persisted to storage,
+// since D1 stores only SHA-256 `token_hash`). Keyed per `QueryClient` and by `${origin}\0${spaceId}` so Share popover
+// and Members settings share the copyable URL within one active session while automatically clearing on query removal,
+// Space departure, sign-out, or account switch.
+interface SessionInviteLinkSecret {
+  readonly token: string;
+  readonly url?: string;
+}
+
+const secretsByClient = new WeakMap<QueryClient, Map<string, SessionInviteLinkSecret>>();
+const observedClients = new WeakSet<QueryClient>();
 
 function inviteLinkSecretKey(origin: string, spaceId: string): string {
   return `${origin}\0${spaceId}`;
 }
 
-function syncInviteLinkSecret(
+function getSessionSecrets(queryClient: QueryClient): Map<string, SessionInviteLinkSecret> {
+  let secrets = secretsByClient.get(queryClient);
+  if (!secrets) {
+    secrets = new Map();
+    secretsByClient.set(queryClient, secrets);
+  }
+  if (!observedClients.has(queryClient)) {
+    observedClients.add(queryClient);
+    queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "removed") return;
+      const key = event.query.queryKey;
+      if (
+        key[0] === "service" &&
+        typeof key[1] === "string" &&
+        key[2] === "spaces" &&
+        key[3] === "inviteLink" &&
+        typeof key[4] === "string"
+      ) {
+        secretsByClient.get(queryClient)?.delete(inviteLinkSecretKey(key[1], key[4]));
+      }
+    });
+  }
+  return secrets;
+}
+
+/**
+ * Clears cached in-memory Invite link secrets for `queryClient` (all origins, or only `origin` when provided).
+ * Invoke on sign-out or account switch so raw tokens from a previous session never leak into the next.
+ */
+export function clearSessionInviteLinkSecrets(queryClient: QueryClient, origin?: string): void {
+  const secrets = secretsByClient.get(queryClient);
+  if (!secrets) return;
+  if (origin === undefined) {
+    secrets.clear();
+    return;
+  }
+  const prefix = `${origin}\0`;
+  for (const key of secrets.keys()) {
+    if (key.startsWith(prefix)) secrets.delete(key);
+  }
+}
+
+/** Access cleanup participant clearing in-memory raw Invite link secrets whenever a Service scope closes or rotates. */
+export const spacesCleanup: ScopeCleanupParticipant = {
+  onKept: (client, scope) => {
+    if (scope.kind === "service") clearSessionInviteLinkSecrets(client, scope.origin);
+  },
+};
+
+/**
+ * Synchronizes an Invite link response with the per-`QueryClient` in-memory secret cache: stores freshly minted or
+ * rotated raw tokens, drops the secret when disabled, and merges a cached secret back onto metadata-only GET replies.
+ */
+export function syncInviteLinkSecret(
+  queryClient: QueryClient,
   origin: string,
   spaceId: string,
   link: SpaceInviteLink,
 ): SpaceInviteLink {
+  const secrets = getSessionSecrets(queryClient);
   const key = inviteLinkSecretKey(origin, spaceId);
   if (!link.enabled) {
-    sessionInviteLinkSecrets.delete(key);
+    secrets.delete(key);
     return link;
   }
   if (link.token) {
-    sessionInviteLinkSecrets.set(key, {
+    secrets.set(key, {
       token: link.token,
       ...(link.url !== undefined && { url: link.url }),
     });
     return link;
   }
-  const cached = sessionInviteLinkSecrets.get(key);
+  const cached = secrets.get(key);
   if (!cached) return link;
   return {
     ...link,
@@ -394,6 +453,8 @@ export function useLeaveSpace(
         );
         queryClient.removeQueries({ queryKey: spacesQueryKeys.detail(api.origin, input.id) });
         queryClient.removeQueries({ queryKey: spacesQueryKeys.members(api.origin, input.id) });
+        queryClient.removeQueries({ queryKey: spacesQueryKeys.inviteLink(api.origin, input.id) });
+        secretsByClient.get(queryClient)?.delete(inviteLinkSecretKey(api.origin, input.id));
         // Not awaited: the caller navigates away from the Space as soon as the mutation resolves.
         void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.scope(api.origin) });
       },
@@ -536,12 +597,13 @@ export function useSpaceInviteLink(
   id: string,
   options?: { readonly enabled?: boolean },
 ): UseQueryResult<SpaceInviteLink> {
+  const queryClient = useQueryClient();
   return useQuery({
     ...api.utils.inviteLink.get.queryOptions({
       input: { id },
       queryKey: spacesQueryKeys.inviteLink(api.origin, id),
     }),
-    select: (data) => syncInviteLinkSecret(api.origin, id, data),
+    select: (data) => syncInviteLinkSecret(queryClient, api.origin, id, data),
     refetchOnWindowFocus: "always",
     ...(options?.enabled !== undefined && { enabled: options.enabled }),
   });
@@ -555,7 +617,7 @@ export function useSetSpaceInviteLink(
   return useMutation(
     api.utils.inviteLink.set.mutationOptions({
       onSuccess: (link, variables) => {
-        const merged = syncInviteLinkSecret(api.origin, variables.id, link);
+        const merged = syncInviteLinkSecret(queryClient, api.origin, variables.id, link);
         queryClient.setQueryData(spacesQueryKeys.inviteLink(api.origin, variables.id), merged);
       },
     }),
@@ -570,7 +632,7 @@ export function useResetSpaceInviteLink(
   return useMutation(
     api.utils.inviteLink.reset.mutationOptions({
       onSuccess: (link, variables) => {
-        const merged = syncInviteLinkSecret(api.origin, variables.id, link);
+        const merged = syncInviteLinkSecret(queryClient, api.origin, variables.id, link);
         queryClient.setQueryData(spacesQueryKeys.inviteLink(api.origin, variables.id), merged);
       },
     }),

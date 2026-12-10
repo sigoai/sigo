@@ -1,4 +1,5 @@
 import { and, asc, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 
 import type { SpaceEntitlement } from "../application/space-entitlement.ts";
 import {
@@ -225,7 +226,7 @@ export async function admitMember(
   const capacityOrMember = sql<boolean>`(${currentMembers} < ${MAX_MEMBERS_PER_SPACE} or ${isMember})`;
 
   const eventId = uuidv7(now);
-  const notificationStatement =
+  const invitationNotification =
     via === "invitation" && invitedBy !== null && invitedBy !== accountId
       ? db.insert(accountNotifications).select(
           db
@@ -274,84 +275,22 @@ export async function admitMember(
 
     const claimed = sql<boolean>`exists (select 1 from ${spaceInvitations} where ${spaceInvitations.id} = ${claimInvitationId} and ${spaceInvitations.status} = 'accepted' and ${spaceInvitations.acceptedBy} = ${accountId} and ${spaceInvitations.respondedAt} = ${now})`;
 
-    const insertMembership = db
-      .insert(spaceMemberships)
-      .select(
-        db
-          .select({
-            spaceId: sql`${spaceId}`.as("space_id"),
-            accountId: sql`${accountId}`.as("account_id"),
-            role: sql`${role}`.as("role"),
-            joinedAt: sql`${now}`.as("joined_at"),
-            invitedBy: sql`${invitedBy}`.as("invited_by"),
-            via: sql`${via}`.as("via"),
-          })
-          .from(sql`(select 1)`)
-          .where(
-            and(
-              claimed,
-              sql`not ${isMember}`,
-              sql`${currentMembers} < ${MAX_MEMBERS_PER_SPACE}`,
-              accountNotDeleting,
-            ),
-          ),
-      )
-      .returning({ accountId: spaceMemberships.accountId });
-
-    const insertJoinedEvent = db.insert(spaceMemberEvents).select(
-      db
-        .select({
-          id: sql`${eventId}`.as("id"),
-          spaceId: spaceMemberships.spaceId,
-          kind: sql`'joined'`.as("kind"),
-          actorAccountId: sql`${invitedBy}`.as("actor_account_id"),
-          subjectAccountId: spaceMemberships.accountId,
-          subjectEmail: sql`null`.as("subject_email"),
-          role: spaceMemberships.role,
-          via: spaceMemberships.via,
-          createdAt: spaceMemberships.joinedAt,
-        })
-        .from(spaceMemberships)
-        .where(
-          and(
-            eq(spaceMemberships.spaceId, spaceId),
-            eq(spaceMemberships.accountId, accountId),
-            eq(spaceMemberships.joinedAt, now),
-            eq(spaceMemberships.via, via),
-          ),
-        ),
-    );
-
-    const diagnose = db
-      .select({
-        members: currentMembers,
-        allowed: sql<number>`${accountNotDeleting}`,
-        live: sql<number>`${spaceLive}`,
-      })
-      .from(sql`(select 1)`);
-
-    const [claimedRows, insertedRows, , diagnosticRows] = notificationStatement
-      ? await db.batch([
-          claimInvitation,
-          insertMembership,
-          insertJoinedEvent,
-          diagnose,
-          notificationStatement,
-        ])
-      : await db.batch([claimInvitation, insertMembership, insertJoinedEvent, diagnose]);
-
-    if (claimedRows.length > 0) {
-      const space = await findSpace(db, accountId, spaceId);
-      if (space) return { ok: true, space, alreadyMember: insertedRows.length === 0 };
-    }
-
-    const [state] = diagnosticRows;
-    if (!state?.live) return { ok: false, reason: "not_found" };
-    if (!state.allowed) return { ok: false, reason: "account_deleting" };
-    if ((state.members ?? 0) >= MAX_MEMBERS_PER_SPACE) {
-      return { ok: false, reason: "member_limit_reached" };
-    }
-    return { ok: false, reason: "invitation_race" };
+    return runAdmissionBatch(db, {
+      spaceId,
+      accountId,
+      role,
+      via,
+      invitedBy,
+      now,
+      eventId,
+      accountNotDeleting,
+      currentMembers,
+      isMember,
+      spaceLive,
+      membershipGuard: claimed,
+      claim: { statement: claimInvitation, raceReason: "invitation_race" },
+      ...(invitationNotification && { notification: invitationNotification }),
+    });
   }
 
   if (claimAccessRequest) {
@@ -375,59 +314,7 @@ export async function admitMember(
       .returning({ id: spaceAccessRequests.id });
 
     const claimed = sql<boolean>`exists (select 1 from ${spaceAccessRequests} where ${spaceAccessRequests.id} = ${claimAccessRequest.id} and ${spaceAccessRequests.status} = 'approved' and ${spaceAccessRequests.decidedBy} = ${claimAccessRequest.approverAccountId} and ${spaceAccessRequests.decidedAt} = ${now})`;
-
-    const insertMembership = db
-      .insert(spaceMemberships)
-      .select(
-        db
-          .select({
-            spaceId: sql`${spaceId}`.as("space_id"),
-            accountId: sql`${accountId}`.as("account_id"),
-            role: sql`${role}`.as("role"),
-            joinedAt: sql`${now}`.as("joined_at"),
-            invitedBy: sql`${invitedBy}`.as("invited_by"),
-            via: sql`${via}`.as("via"),
-          })
-          .from(sql`(select 1)`)
-          .where(
-            and(
-              claimed,
-              sql`not ${isMember}`,
-              sql`${currentMembers} < ${MAX_MEMBERS_PER_SPACE}`,
-              accountNotDeleting,
-            ),
-          ),
-      )
-      .returning({ accountId: spaceMemberships.accountId });
-
     const eventNotYetRecorded = sql<boolean>`not exists (select 1 from ${spaceMemberEvents} where ${spaceMemberEvents.spaceId} = ${spaceId} and ${spaceMemberEvents.subjectAccountId} = ${accountId} and ${spaceMemberEvents.kind} = 'joined' and ${spaceMemberEvents.via} = ${via} and ${spaceMemberEvents.createdAt} = ${now})`;
-
-    const insertJoinedEvent = db.insert(spaceMemberEvents).select(
-      db
-        .select({
-          id: sql`${eventId}`.as("id"),
-          spaceId: spaceMemberships.spaceId,
-          kind: sql`'joined'`.as("kind"),
-          actorAccountId: sql`${invitedBy}`.as("actor_account_id"),
-          subjectAccountId: spaceMemberships.accountId,
-          subjectEmail: sql`null`.as("subject_email"),
-          role: spaceMemberships.role,
-          via: spaceMemberships.via,
-          createdAt: spaceMemberships.joinedAt,
-        })
-        .from(spaceMemberships)
-        .where(
-          and(
-            claimed,
-            eventNotYetRecorded,
-            eq(spaceMemberships.spaceId, spaceId),
-            eq(spaceMemberships.accountId, accountId),
-            eq(spaceMemberships.joinedAt, now),
-            eq(spaceMemberships.via, via),
-          ),
-        ),
-    );
-
     const approvalNotification = db.insert(accountNotifications).select(
       db
         .select({
@@ -456,35 +343,84 @@ export async function admitMember(
         ),
     );
 
-    const diagnose = db
-      .select({
-        members: currentMembers,
-        allowed: sql<number>`${accountNotDeleting}`,
-        live: sql<number>`${spaceLive}`,
-      })
-      .from(sql`(select 1)`);
-
-    const [claimedRows, insertedRows, , , diagnosticRows] = await db.batch([
-      claimRequest,
-      insertMembership,
-      insertJoinedEvent,
-      approvalNotification,
-      diagnose,
-    ]);
-
-    if (claimedRows.length > 0) {
-      const space = await findSpace(db, accountId, spaceId);
-      if (space) return { ok: true, space, alreadyMember: insertedRows.length === 0 };
-    }
-
-    const [state] = diagnosticRows;
-    if (!state?.live) return { ok: false, reason: "not_found" };
-    if (!state.allowed) return { ok: false, reason: "account_deleting" };
-    if ((state.members ?? 0) >= MAX_MEMBERS_PER_SPACE) {
-      return { ok: false, reason: "member_limit_reached" };
-    }
-    return { ok: false, reason: "access_request_race" };
+    return runAdmissionBatch(db, {
+      spaceId,
+      accountId,
+      role,
+      via,
+      invitedBy,
+      now,
+      eventId,
+      accountNotDeleting,
+      currentMembers,
+      isMember,
+      spaceLive,
+      membershipGuard: claimed,
+      eventExtraWhere: and(claimed, eventNotYetRecorded),
+      claim: { statement: claimRequest, raceReason: "access_request_race" },
+      notification: approvalNotification,
+    });
   }
+
+  return runAdmissionBatch(db, {
+    spaceId,
+    accountId,
+    role,
+    via,
+    invitedBy,
+    now,
+    eventId,
+    accountNotDeleting,
+    currentMembers,
+    isMember,
+    spaceLive,
+    membershipGuard: spaceLive,
+    ...(invitationNotification && { notification: invitationNotification }),
+  });
+}
+
+interface AdmissionBatchParams {
+  readonly spaceId: string;
+  readonly accountId: string;
+  readonly role: SpaceInviteRole;
+  readonly via: Exclude<SpaceMemberVia, "created">;
+  readonly invitedBy: string | null;
+  readonly now: number;
+  readonly eventId: string;
+  readonly accountNotDeleting: SQL<boolean>;
+  readonly currentMembers: SQL<number>;
+  readonly isMember: SQL<boolean>;
+  readonly spaceLive: SQL<boolean>;
+  readonly membershipGuard: SQL<boolean>;
+  readonly eventExtraWhere?: SQL | undefined;
+  readonly claim?: {
+    readonly statement: BatchItem<"sqlite">;
+    readonly raceReason: "invitation_race" | "access_request_race";
+  };
+  readonly notification?: BatchItem<"sqlite">;
+}
+
+async function runAdmissionBatch(
+  db: SpacesDatabase,
+  params: AdmissionBatchParams,
+): Promise<AdmitMemberResult> {
+  const {
+    spaceId,
+    accountId,
+    role,
+    via,
+    invitedBy,
+    now,
+    eventId,
+    accountNotDeleting,
+    currentMembers,
+    isMember,
+    spaceLive,
+    membershipGuard,
+    eventExtraWhere,
+    claim,
+    notification,
+  } = params;
 
   const insertMembership = db
     .insert(spaceMemberships)
@@ -501,7 +437,7 @@ export async function admitMember(
         .from(sql`(select 1)`)
         .where(
           and(
-            spaceLive,
+            membershipGuard,
             sql`not ${isMember}`,
             sql`${currentMembers} < ${MAX_MEMBERS_PER_SPACE}`,
             accountNotDeleting,
@@ -526,6 +462,7 @@ export async function admitMember(
       .from(spaceMemberships)
       .where(
         and(
+          eventExtraWhere,
           eq(spaceMemberships.spaceId, spaceId),
           eq(spaceMemberships.accountId, accountId),
           eq(spaceMemberships.joinedAt, now),
@@ -542,9 +479,35 @@ export async function admitMember(
     })
     .from(sql`(select 1)`);
 
-  const [insertedRows, , diagnosticRows] = notificationStatement
-    ? await db.batch([insertMembership, insertJoinedEvent, diagnose, notificationStatement])
+  if (claim) {
+    const [claimedRows, insertedRows, , diagnosticRows] = notification
+      ? await db.batch([
+          claim.statement,
+          insertMembership,
+          insertJoinedEvent,
+          diagnose,
+          notification,
+        ])
+      : await db.batch([claim.statement, insertMembership, insertJoinedEvent, diagnose]);
+
+    if (Array.isArray(claimedRows) && claimedRows.length > 0) {
+      const space = await findSpace(db, accountId, spaceId);
+      if (space) return { ok: true, space, alreadyMember: insertedRows.length === 0 };
+    }
+
+    const [state] = diagnosticRows;
+    if (!state?.live) return { ok: false, reason: "not_found" };
+    if (!state.allowed) return { ok: false, reason: "account_deleting" };
+    if ((state.members ?? 0) >= MAX_MEMBERS_PER_SPACE) {
+      return { ok: false, reason: "member_limit_reached" };
+    }
+    return { ok: false, reason: claim.raceReason };
+  }
+
+  const [insertedRows, , diagnosticRows] = notification
+    ? await db.batch([insertMembership, insertJoinedEvent, diagnose, notification])
     : await db.batch([insertMembership, insertJoinedEvent, diagnose]);
+
   const space = await findSpace(db, accountId, spaceId);
   if (space) return { ok: true, space, alreadyMember: insertedRows.length === 0 };
 

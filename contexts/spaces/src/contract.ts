@@ -1265,6 +1265,7 @@ export const SPACE_ERROR_CODES = {
   invitationRevoked: "INVITATION_REVOKED",
   invitationAlreadyAccepted: "INVITATION_ALREADY_ACCEPTED",
   invitationRateLimited: "INVITATION_RATE_LIMITED",
+  invitationDeliveryFailed: "INVITATION_DELIVERY_FAILED",
   inviteLinkInvalid: "INVITE_LINK_INVALID",
   ownerCannotLeave: "OWNER_CANNOT_LEAVE",
   ownerRoleImmutable: "OWNER_ROLE_IMMUTABLE",
@@ -1293,6 +1294,7 @@ export type SpaceErrorMap = {
   INVITATION_REVOKED: ErrorMapItem<Schema<unknown, unknown>>;
   INVITATION_ALREADY_ACCEPTED: ErrorMapItem<Schema<unknown, unknown>>;
   INVITATION_RATE_LIMITED: ErrorMapItem<Schema<unknown, unknown>>;
+  INVITATION_DELIVERY_FAILED: ErrorMapItem<Schema<unknown, unknown>>;
   INVITE_LINK_INVALID: ErrorMapItem<Schema<unknown, unknown>>;
   OWNER_CANNOT_LEAVE: ErrorMapItem<Schema<unknown, unknown>>;
   OWNER_ROLE_IMMUTABLE: ErrorMapItem<Schema<unknown, unknown>>;
@@ -1333,6 +1335,10 @@ const spaceErrors: SpaceErrorMap = {
   INVITATION_RATE_LIMITED: {
     status: 429,
     message: "You have reached the daily invitation limit",
+  },
+  INVITATION_DELIVERY_FAILED: {
+    status: 502,
+    message: "Could not deliver the invitation email",
   },
   INVITE_LINK_INVALID: {
     status: 410,

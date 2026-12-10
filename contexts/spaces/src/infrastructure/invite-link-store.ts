@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
 
 import type { SpaceEntitlement } from "../application/space-entitlement.ts";
 import {
@@ -53,6 +53,37 @@ async function isAccountEligible(db: SpacesDatabase, write: WriteContext): Promi
   return Boolean(row?.allowed);
 }
 
+function liveOwnedSpaceExists(
+  db: SpacesDatabase,
+  spaceId: string,
+  ownerAccountId: string,
+): SQL<boolean> {
+  const query = db
+    .select({ id: spaces.id })
+    .from(spaces)
+    .where(
+      and(
+        eq(spaces.id, spaceId),
+        eq(spaces.ownerAccountId, ownerAccountId),
+        isNull(spaces.deletedAt),
+      ),
+    );
+  return sql<boolean>`exists ${query}`;
+}
+
+async function diagnoseOwnerWriteRefusal(
+  db: SpacesDatabase,
+  write: WriteContext,
+  spaceId: string,
+): Promise<InviteLinkStoreRefusal> {
+  if (!(await isAccountEligible(db, write))) return { ok: false, reason: "account_deleting" };
+  const viewer = await viewerRole(db, write.accountId, spaceId);
+  if (!viewer) return { ok: false, reason: "not_found" };
+  const denied = roleRefusal(viewer, "owner");
+  if (denied) return { ok: false, reason: denied };
+  return { ok: false, reason: "invite_link_invalid" };
+}
+
 /** Reads the Space's Invite link settings (Owner only). An expired row is reported as disabled. */
 export async function getSpaceInviteLink(
   db: SpacesDatabase,
@@ -95,8 +126,9 @@ export async function getSpaceInviteLink(
 
 /**
  * Turns a Space's Invite link on or off, or updates its role and expiry while active (Owner only).
- * Turning off deletes the row so the old token stops working immediately. Updating role or expiry while already
- * active keeps the existing `token_hash`; turning on from off/expired mints a fresh 32-byte random token.
+ * Turning off sets `enabled = false` so preview and join stop working immediately while still letting Request access
+ * resolve the Space. Updating role or expiry while already active keeps the existing `token_hash`; turning on from
+ * off/expired mints a fresh 32-byte random token.
  */
 export async function setSpaceInviteLink(
   db: SpacesDatabase,
@@ -110,11 +142,26 @@ export async function setSpaceInviteLink(
   if (denied) return { ok: false, reason: denied };
   if (!(await isAccountEligible(db, write))) return { ok: false, reason: "account_deleting" };
 
+  const spaceLiveOwned = liveOwnedSpaceExists(db, input.id, write.accountId);
+
   if (!input.enabled) {
-    await db
-      .update(spaceInviteLinks)
-      .set({ enabled: false, updatedAt: write.now })
-      .where(eq(spaceInviteLinks.spaceId, input.id));
+    const [, diagnosticRows] = await db.batch([
+      db
+        .update(spaceInviteLinks)
+        .set({ enabled: false, updatedAt: write.now })
+        .where(
+          and(eq(spaceInviteLinks.spaceId, input.id), spaceLiveOwned, write.accountNotDeleting),
+        ),
+      db
+        .select({
+          liveOwned: sql<number>`${spaceLiveOwned}`,
+          allowed: sql<number>`${write.accountNotDeleting}`,
+        })
+        .from(sql`(select 1)`),
+    ]);
+    const [state] = diagnosticRows;
+    if (!state?.allowed) return { ok: false, reason: "account_deleting" };
+    if (!state.liveOwned) return diagnoseOwnerWriteRefusal(db, write, input.id);
     return { ok: true, link: { enabled: false } };
   }
 
@@ -137,7 +184,7 @@ export async function setSpaceInviteLink(
         ? inviteLinkExpiresAt(nextExpires, write.now)
         : existing.expiresAt;
 
-    await db
+    const updated = await db
       .update(spaceInviteLinks)
       .set({
         role: nextRole,
@@ -145,7 +192,16 @@ export async function setSpaceInviteLink(
         expiresAt: nextExpiresAt,
         updatedAt: write.now,
       })
-      .where(eq(spaceInviteLinks.spaceId, input.id));
+      .where(
+        and(
+          eq(spaceInviteLinks.spaceId, input.id),
+          eq(spaceInviteLinks.enabled, true),
+          spaceLiveOwned,
+          write.accountNotDeleting,
+        ),
+      )
+      .returning({ spaceId: spaceInviteLinks.spaceId });
+    if (updated.length === 0) return diagnoseOwnerWriteRefusal(db, write, input.id);
 
     return {
       ok: true,
@@ -166,22 +222,10 @@ export async function setSpaceInviteLink(
   const token = generateInviteLinkToken();
   const tokenHash = await hashInvitationToken(token);
 
-  await db
-    .insert(spaceInviteLinks)
-    .values({
-      spaceId: input.id,
-      tokenHash,
-      enabled: true,
-      role: nextRole,
-      expires: nextExpires,
-      expiresAt: nextExpiresAt,
-      createdBy: write.accountId,
-      createdAt: write.now,
-      updatedAt: write.now,
-    })
-    .onConflictDoUpdate({
-      target: spaceInviteLinks.spaceId,
-      set: {
+  const activateExisting = () =>
+    db
+      .update(spaceInviteLinks)
+      .set({
         tokenHash,
         enabled: true,
         role: nextRole,
@@ -190,8 +234,39 @@ export async function setSpaceInviteLink(
         createdBy: write.accountId,
         createdAt: write.now,
         updatedAt: write.now,
-      },
-    });
+      })
+      .where(and(eq(spaceInviteLinks.spaceId, input.id), spaceLiveOwned, write.accountNotDeleting))
+      .returning({ spaceId: spaceInviteLinks.spaceId });
+
+  if (existing) {
+    const updated = await activateExisting();
+    if (updated.length === 0) return diagnoseOwnerWriteRefusal(db, write, input.id);
+  } else {
+    const inserted = await db
+      .insert(spaceInviteLinks)
+      .select(
+        db
+          .select({
+            spaceId: sql`${input.id}`.as("space_id"),
+            tokenHash: sql`${tokenHash}`.as("token_hash"),
+            enabled: sql`1`.as("enabled"),
+            role: sql`${nextRole}`.as("role"),
+            expires: sql`${nextExpires}`.as("expires"),
+            expiresAt: sql`${nextExpiresAt}`.as("expires_at"),
+            createdBy: sql`${write.accountId}`.as("created_by"),
+            createdAt: sql`${write.now}`.as("created_at"),
+            updatedAt: sql`${write.now}`.as("updated_at"),
+          })
+          .from(sql`(select 1)`)
+          .where(and(spaceLiveOwned, write.accountNotDeleting)),
+      )
+      .onConflictDoNothing({ target: spaceInviteLinks.spaceId })
+      .returning({ spaceId: spaceInviteLinks.spaceId });
+    if (inserted.length === 0) {
+      const updated = await activateExisting();
+      if (updated.length === 0) return diagnoseOwnerWriteRefusal(db, write, input.id);
+    }
+  }
 
   return {
     ok: true,
@@ -244,15 +319,25 @@ export async function resetSpaceInviteLink(
   const nextExpiresAt = inviteLinkExpiresAt(expires, write.now);
   const token = generateInviteLinkToken();
   const tokenHash = await hashInvitationToken(token);
+  const spaceLiveOwned = liveOwnedSpaceExists(db, spaceId, write.accountId);
 
-  await db
+  const updated = await db
     .update(spaceInviteLinks)
     .set({
       tokenHash,
       expiresAt: nextExpiresAt,
       updatedAt: write.now,
     })
-    .where(eq(spaceInviteLinks.spaceId, spaceId));
+    .where(
+      and(
+        eq(spaceInviteLinks.spaceId, spaceId),
+        eq(spaceInviteLinks.enabled, true),
+        spaceLiveOwned,
+        write.accountNotDeleting,
+      ),
+    )
+    .returning({ spaceId: spaceInviteLinks.spaceId });
+  if (updated.length === 0) return diagnoseOwnerWriteRefusal(db, write, spaceId);
 
   return {
     ok: true,

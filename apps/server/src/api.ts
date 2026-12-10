@@ -30,6 +30,7 @@ import {
 } from "@sigo/cloud-environments/contract";
 import {
   EMAIL_TEST_PATH,
+  readAccountPushDevicePath,
   readLiveActivityInstallationPath,
   readPushCredentialPath,
   readPushGatewayPath,
@@ -77,6 +78,7 @@ import {
   type ApnsBindings,
 } from "./live-activity.ts";
 import {
+  handleAccountPushDeviceRequest,
   handlePushCredentialRequest,
   handlePushGatewayRequest,
   handlePushInstallationRequest,
@@ -211,6 +213,14 @@ async function routeAccount(
         db,
         apns: readApns(env),
       })
+    );
+  }
+  const accountPushDevice = readAccountPushDevicePath(url.pathname);
+  if (accountPushDevice) {
+    const cors = new WebCors(config.webOrigin);
+    return (
+      (await rateLimited(request, accounts, cors, ENVIRONMENTS_RATE_LIMIT)) ??
+      handleAccountPushDeviceRequest(request, accountPushDevice, accounts, db)
     );
   }
 

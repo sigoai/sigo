@@ -182,6 +182,8 @@ function refusalError(
       return errors.INVITATION_ALREADY_ACCEPTED();
     case "invitation_rate_limited":
       return errors.INVITATION_RATE_LIMITED();
+    case "invitation_delivery_failed":
+      return errors.INVITATION_DELIVERY_FAILED();
     case "invite_link_invalid":
       return errors.INVITE_LINK_INVALID();
     case "owner_cannot_leave":

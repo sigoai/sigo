@@ -17,6 +17,26 @@ export interface EmailChip {
   readonly memberName?: string;
 }
 
+/** Type guard narrowing string values from Select/Radio controls to an assignable invite role. */
+export function isInviteRole(value: string): value is SpaceInviteRole {
+  return value === "member" || value === "guest";
+}
+
+/** Visible label inside an email chip (`name · Already in <Space>` for existing members, raw email otherwise). */
+export function emailChipLabel(chip: EmailChip, spaceName: string): string {
+  if (chip.kind === "alreadyMember") {
+    return `${chip.memberName ?? chip.raw} · Already in ${spaceName}`;
+  }
+  return chip.raw;
+}
+
+/** Accessible label describing an email chip's validation or quota state. */
+export function emailChipAriaLabel(chip: EmailChip, spaceName: string): string {
+  if (chip.kind === "malformed") return `${chip.raw}, not a valid email`;
+  if (chip.kind === "quota") return `${chip.raw}, needs to upgrade to join as a Member`;
+  return emailChipLabel(chip, spaceName);
+}
+
 /** True when clicking Invite sends an invitation for this chip (over-quota chips still send, decision 0105). */
 export function isSendableEmailChip(chip: EmailChip): boolean {
   return chip.kind === "valid" || chip.kind === "quota";

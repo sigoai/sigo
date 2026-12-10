@@ -42,6 +42,7 @@ import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 import { useAccountInbox } from "./inbox/use-account-inbox.ts";
 import { useLiveActivitySync } from "./live-activity.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
+import { useAccountPushSync } from "./push-notifications.ts";
 import { SettingsScreen } from "./settings/settings-screen.tsx";
 import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
 import type { MobileSpaceJoinTarget } from "./spaces/space-join-state.ts";
@@ -141,6 +142,7 @@ export function HomeTabs({
 }) {
   const { computers, readAt, retry: refreshComputers } = useComputers(service, onExpired);
   useLiveActivitySync(service);
+  useAccountPushSync(service);
   const { feed, inboxes, retry } = useAccountInbox(service, computers?.environments, active);
   const accountBots = useAccountBots(service, computers?.environments, active);
   const spacesApi = mobileSpacesApi(service);

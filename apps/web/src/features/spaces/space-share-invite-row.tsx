@@ -11,28 +11,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../ui/index.ts";
-import { isSendableEmailChip, type EmailChip } from "./space-invitations.ts";
+import {
+  emailChipAriaLabel,
+  emailChipLabel,
+  isInviteRole,
+  isSendableEmailChip,
+  type EmailChip,
+} from "./space-invitations.ts";
 
 // Invite row for the Space Share popover (board DeskSpaceShare, decision 0105, SIGO-587):
 // email chip field (valid, malformed, over-quota, alreadyMember), collaborator suggestions dropdown while typing,
 // role select (Member / Guest), primary Invite button, over-quota note with Guest alternative, and disclosure line.
-
-function isInviteRole(value: string): value is SpaceInviteRole {
-  return value === "member" || value === "guest";
-}
-
-function chipText(chip: EmailChip, spaceName: string): string {
-  if (chip.kind === "alreadyMember") {
-    return `${chip.memberName ?? chip.raw} · Already in ${spaceName}`;
-  }
-  return chip.raw;
-}
-
-function chipAriaLabel(chip: EmailChip, spaceName: string): string {
-  if (chip.kind === "malformed") return `${chip.raw}, not a valid email`;
-  if (chip.kind === "quota") return `${chip.raw}, needs to upgrade to join as a Member`;
-  return chipText(chip, spaceName);
-}
 
 export interface SpaceShareInviteRowProps {
   readonly spaceName: string;
@@ -96,11 +85,11 @@ export function SpaceShareInviteRow({
           )}
         >
           {chips.map((chip) => {
-            const text = chipText(chip, spaceName);
+            const text = emailChipLabel(chip, spaceName);
             return (
               <span
                 key={chip.normalized}
-                aria-label={chipAriaLabel(chip, spaceName)}
+                aria-label={emailChipAriaLabel(chip, spaceName)}
                 className={cn(
                   "inline-flex h-5.5 items-center gap-1.25 rounded-capsule pr-1 pl-2 text-label",
                   (chip.kind === "valid" || chip.kind === "quota") &&

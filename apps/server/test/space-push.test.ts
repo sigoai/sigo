@@ -306,4 +306,102 @@ describe("Space push delivery and invitation preview by ID", () => {
     assert.equal(expired.status, "expired");
     assert.equal(expired.inviterName, "Leen");
   });
+
+  test("delivers Space pushes to mobile-only accounts without linked computers via account_push_tokens", async () => {
+    const expo = fakeExpoPush();
+    service = await startService({ email: "recording", outbound: expo.outbound });
+    const d1 = await service.d1();
+    const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+    const mobileOnly = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+    const switchedAccount = await createTestAccount(d1, { name: "Sam", email: "sam@example.com" });
+    const space = await createSpace(service, owner);
+
+    const deviceId = randomUUID();
+    const token = "ExpoPushToken[mei-mobile-only-iphone]";
+
+    // Unauthenticated registration is refused with 401.
+    const unauthed = await service.fetch(`/v1/push/account-devices/${deviceId}`, {
+      method: "PUT",
+      headers: headers(),
+      body: JSON.stringify({ token, platform: "ios" }),
+    });
+    assert.equal(unauthed.status, 401);
+
+    // Mobile-only account (zero rows in environment_links) registers its push token directly.
+    const reg = await service.fetch(`/v1/push/account-devices/${deviceId}`, {
+      method: "PUT",
+      headers: headers(mobileOnly.sessionToken),
+      body: JSON.stringify({ token, platform: "ios" }),
+    });
+    assert.equal(reg.status, 200);
+
+    // Invitation push reaches mobileOnly despite having no linked computers.
+    const inviteRes = await service.fetch(`/v1/spaces/${space.id}/invitations`, {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ emails: [mobileOnly.email], role: "member" }),
+    });
+    assert.equal(inviteRes.status, 200);
+    assert.equal(expo.messages.length, 1);
+    assert.equal(expo.messages[0]?.to, token);
+    assert.equal(spacePushPayloadSchema.parse(expo.messages[0]?.data).kind, "space_invitation");
+
+    // Ownership transfer push also reaches mobileOnly without linked computers, and deduplicates if a computer later registers the same token.
+    await addSpaceMember(d1, space.id, mobileOnly, { role: "member", invitedBy: owner });
+    await registerPushToken(service, mobileOnly, "dev-computer", token, "ios");
+    const transferRes = await service.fetch(`/v1/spaces/${space.id}/transfer`, {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ toAccountId: mobileOnly.accountId }),
+    });
+    assert.equal(transferRes.status, 201);
+    assert.equal(expo.messages.length, 2);
+    assert.equal(spacePushPayloadSchema.parse(expo.messages[1]?.data).kind, "space_transfer");
+
+    // Re-registering the same phone token under a different account transfers ownership of the token atomically.
+    const deviceId2 = randomUUID();
+    const regOther = await service.fetch(`/v1/push/account-devices/${deviceId2}`, {
+      method: "PUT",
+      headers: headers(switchedAccount.sessionToken),
+      body: JSON.stringify({ token, platform: "ios" }),
+    });
+    assert.equal(regOther.status, 200);
+    const oldRows = await d1
+      .prepare("SELECT COUNT(*) AS count FROM account_push_tokens WHERE account_id = ?")
+      .bind(mobileOnly.accountId)
+      .first<{ count: number }>();
+    assert.equal(oldRows?.count, 0);
+
+    // DeviceNotRegistered prunes the token from account_push_tokens.
+    expo.state.unregisteredTokens.add(token);
+    const staleInvite = await service.fetch(`/v1/spaces/${space.id}/invitations`, {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ emails: [switchedAccount.email], role: "guest" }),
+    });
+    assert.equal(staleInvite.status, 200);
+    const remaining = await d1
+      .prepare("SELECT COUNT(*) AS count FROM account_push_tokens WHERE token = ?")
+      .bind(token)
+      .first<{ count: number }>();
+    assert.equal(remaining?.count, 0);
+
+    // Re-register and delete explicitly via DELETE /v1/push/account-devices/{device}.
+    const rereg = await service.fetch(`/v1/push/account-devices/${deviceId2}`, {
+      method: "PUT",
+      headers: headers(switchedAccount.sessionToken),
+      body: JSON.stringify({ token: "ExpoPushToken[sam-fresh]", platform: "ios" }),
+    });
+    assert.equal(rereg.status, 200);
+    const del = await service.fetch(`/v1/push/account-devices/${deviceId2}`, {
+      method: "DELETE",
+      headers: headers(switchedAccount.sessionToken),
+    });
+    assert.equal(del.status, 200);
+    const afterDel = await d1
+      .prepare("SELECT COUNT(*) AS count FROM account_push_tokens WHERE account_id = ?")
+      .bind(switchedAccount.accountId)
+      .first<{ count: number }>();
+    assert.equal(afterDel?.count, 0);
+  });
 });

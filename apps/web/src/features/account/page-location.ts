@@ -10,6 +10,11 @@ export function pageOrigin(): string {
   return window.location.origin;
 }
 
+/** Origin of this site when running in a browser, or `fallback` in non-browser environments. */
+export function pageOriginOr(fallback: string): string {
+  return typeof window !== "undefined" ? window.location.origin : fallback;
+}
+
 /** Leave the SPA via full-page navigation (third-party sign-in, reload after switching service); use router for in-app navigation. */
 export function leaveApp(href: string): void {
   window.location.assign(href);

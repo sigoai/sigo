@@ -35,6 +35,8 @@ import {
   Switch,
   toast,
 } from "../../ui/index.ts";
+import { pageOriginOr } from "../account/page-location.ts";
+import { isInviteRole } from "./space-invitations.ts";
 import { ROLE_LABEL } from "./space-members.ts";
 
 // Reusable Space Invite link controls shared by the topbar Share popover (board DeskSpaceShare states `owner`/`linkOn`)
@@ -55,10 +57,6 @@ const EXPIRY_LABEL: Record<InviteLinkExpiry, string> = {
   "7d": "7 days",
   "30d": "30 days",
 };
-
-function isInviteRole(value: string): value is SpaceInviteRole {
-  return value === "member" || value === "guest";
-}
 
 function isInviteExpiry(value: string): value is InviteLinkExpiry {
   return value === "never" || value === "1d" || value === "7d" || value === "30d";
@@ -100,7 +98,7 @@ function buildShareableInviteUrl(
 ): string | undefined {
   if (link.url) return link.url;
   if (!link.token) return undefined;
-  const base = typeof window !== "undefined" ? window.location.origin : apiOrigin;
+  const base = pageOriginOr(apiOrigin);
   const url = new URL(`/join/${encodeURIComponent(link.token)}`, base);
   url.searchParams.set("service", apiOrigin);
   return url.href;

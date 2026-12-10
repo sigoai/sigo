@@ -310,26 +310,28 @@ export async function resolveSpaceAuthors(
 }
 
 /**
- * Distinct Accounts sharing at least one live Space with `accountId` (excluding `accountId`), sorted by name then
- * email. Returns only `{ accountId, name, email }` so no Space names, ids, or roles are disclosed (SIGO-587).
+ * Distinct Accounts sharing at least one live Space owned by `accountId` (excluding `accountId`), sorted by name then
+ * email. Restricting to owned live Spaces preserves Owner-only email visibility (`members.list` hides emails from
+ * Members and Guests) while returning only `{ accountId, name, email }` so no Space names, ids, or roles are
+ * disclosed (SIGO-587, ADR-0052).
  */
 export async function listSpaceCollaborators(
   db: SpacesDatabase,
   profiles: MemberProfiles,
   accountId: string,
 ): Promise<SpaceCollaborator[]> {
-  const myLiveSpaces = db
+  const myOwnedLiveSpaces = db
     .select({ spaceId: spaceMemberships.spaceId })
     .from(spaceMemberships)
     .innerJoin(spaces, and(eq(spaces.id, spaceMemberships.spaceId), isNull(spaces.deletedAt)))
-    .where(eq(spaceMemberships.accountId, accountId));
+    .where(and(eq(spaceMemberships.accountId, accountId), eq(spaceMemberships.role, "owner")));
 
   const rows = await db
     .selectDistinct({ accountId: spaceMemberships.accountId })
     .from(spaceMemberships)
     .where(
       and(
-        inArray(spaceMemberships.spaceId, myLiveSpaces),
+        inArray(spaceMemberships.spaceId, myOwnedLiveSpaces),
         ne(spaceMemberships.accountId, accountId),
       ),
     );

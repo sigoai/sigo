@@ -1,12 +1,17 @@
+import { clearAccessQueries } from "@sigo/state/react";
+import { createTestQueryClient } from "@sigo/state/testing";
 import { describe, expect, it } from "vitest";
 
 import {
+  clearSessionInviteLinkSecrets,
   createSpacesApi,
   SPACE_INBOX_POLL_INTERVAL_MS,
   spaceConflict,
   spaceErrorCode,
+  spacesCleanup,
   spacesLoadProblem,
   spacesQueryKeys,
+  syncInviteLinkSecret,
 } from "./index.ts";
 
 const ORIGIN = "https://service.test";
@@ -472,5 +477,57 @@ describe("spacesLoadProblem", () => {
     });
     const error: unknown = await api.client.list().catch((caught: unknown) => caught);
     expect(spacesLoadProblem(error)).toBe("unreachable");
+  });
+});
+
+describe("session Invite link secret isolation and cleanup", () => {
+  const OTHER_ORIGIN = "https://other.test";
+  const ENABLED_META = {
+    enabled: true as const,
+    role: "member" as const,
+    expires: "7d" as const,
+    expiresAt: 1_000_000,
+    createdAt: 100,
+    updatedAt: 100,
+  };
+  const ENABLED_WITH_SECRET = {
+    ...ENABLED_META,
+    token: "lnk_secret-raw-token",
+    url: "https://web.test/join/lnk_secret-raw-token?service=https%3A%2F%2Fservice.test",
+  };
+
+  it("isolates cached raw tokens per QueryClient and clears them on sign-out, scope cleanup, and query removal", () => {
+    const clientA = createTestQueryClient();
+    const clientB = createTestQueryClient();
+
+    // Minting a link in clientA caches its raw token only for clientA.
+    syncInviteLinkSecret(clientA, ORIGIN, SPACE.id, ENABLED_WITH_SECRET);
+    syncInviteLinkSecret(clientA, OTHER_ORIGIN, SPACE.id, {
+      ...ENABLED_META,
+      token: "lnk_other-origin-token",
+    });
+    expect(syncInviteLinkSecret(clientA, ORIGIN, SPACE.id, ENABLED_META)).toEqual(
+      ENABLED_WITH_SECRET,
+    );
+    expect(syncInviteLinkSecret(clientB, ORIGIN, SPACE.id, ENABLED_META)).toEqual(ENABLED_META);
+
+    // Explicit sign-out cleanup clears only the signed-out origin.
+    clearSessionInviteLinkSecrets(clientA, ORIGIN);
+    expect(syncInviteLinkSecret(clientA, ORIGIN, SPACE.id, ENABLED_META)).toEqual(ENABLED_META);
+    expect(syncInviteLinkSecret(clientA, OTHER_ORIGIN, SPACE.id, ENABLED_META)).toEqual({
+      ...ENABLED_META,
+      token: "lnk_other-origin-token",
+    });
+
+    // Access scope cleanup (`spacesCleanup`) clears raw tokens for the closed Service origin.
+    syncInviteLinkSecret(clientA, ORIGIN, SPACE.id, ENABLED_WITH_SECRET);
+    clearAccessQueries(clientA, { kind: "service", origin: ORIGIN }, [], [spacesCleanup]);
+    expect(syncInviteLinkSecret(clientA, ORIGIN, SPACE.id, ENABLED_META)).toEqual(ENABLED_META);
+
+    // Removing the inviteLink query from the QueryClient (as `clearServiceAccountQueries` does) also wipes the secret.
+    syncInviteLinkSecret(clientA, ORIGIN, SPACE.id, ENABLED_WITH_SECRET);
+    clientA.setQueryData(spacesQueryKeys.inviteLink(ORIGIN, SPACE.id), ENABLED_WITH_SECRET);
+    clientA.removeQueries({ queryKey: spacesQueryKeys.inviteLink(ORIGIN, SPACE.id) });
+    expect(syncInviteLinkSecret(clientA, ORIGIN, SPACE.id, ENABLED_META)).toEqual(ENABLED_META);
   });
 });

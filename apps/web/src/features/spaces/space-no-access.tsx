@@ -5,6 +5,7 @@ import {
   type AccessRequestTarget,
 } from "@sigo/spaces/contract";
 import {
+  clearSessionInviteLinkSecrets,
   spaceErrorCode,
   useAccessRequestStatus,
   useCreateAccessRequest,
@@ -320,6 +321,7 @@ export function SpaceNoAccessRequest({
 
   function handleSwitchAccount() {
     if (host) {
+      if (service) clearSessionInviteLinkSecrets(queryClient, service.origin);
       void bridge?.signOut();
       return;
     }
@@ -331,6 +333,7 @@ export function SpaceNoAccessRequest({
         // Local token is cleared even when the remote sign-out call fails.
       })
       .then(async () => {
+        clearSessionInviteLinkSecrets(queryClient, service.origin);
         await clearServiceAccountQueries(queryClient, service.origin);
         await navigate({ to: "/login", search: { redirect: returnPath }, replace: true });
       });

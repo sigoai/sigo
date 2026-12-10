@@ -1,9 +1,9 @@
 import { forgetCloudAccount } from "@sigo/cloud-environments/server";
-import { forgetLiveActivityAccount } from "@sigo/notifications/gateway";
+import { forgetAccountPushTokens, forgetLiveActivityAccount } from "@sigo/notifications/gateway";
 
 import type { Database } from "./database.ts";
 
-/** Delete the Account's Cloud rows, R2 objects (backups, snapshots, staged migrations), and Live Activities. */
+/** Delete the Account's Cloud rows, R2 objects (backups, snapshots, staged migrations), Live Activities, and account push tokens. */
 export async function forgetAccountServiceState(
   db: Database,
   storage: R2Bucket,
@@ -22,5 +22,8 @@ export async function forgetAccountServiceState(
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
   });
-  await forgetLiveActivityAccount(db, accountId);
+  await Promise.all([
+    forgetLiveActivityAccount(db, accountId),
+    forgetAccountPushTokens(db, accountId),
+  ]);
 }

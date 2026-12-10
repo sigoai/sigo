@@ -3,6 +3,7 @@ import { accountSessionCleanup } from "@sigo/accounts/headless";
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
 import { readRelayOrigin } from "@sigo/relay/contract";
+import { spacesCleanup } from "@sigo/spaces/headless";
 import {
   createAccessLifecycle,
   createAccessScopeCoordinator,
@@ -187,7 +188,12 @@ export function clearMobileEnvironment(lease: MobileAccessLease, reason?: unknow
   return mobileLifecycle.closeEnvironment(lease, reason);
 }
 
-const accessCleanupParticipants = [accountSessionCleanup, cloudStatusCleanup, botCleanup];
+const accessCleanupParticipants = [
+  accountSessionCleanup,
+  cloudStatusCleanup,
+  botCleanup,
+  spacesCleanup,
+];
 
 export function bindMobileAccessQueries(client: QueryClient): () => void {
   return mobileLifecycle.bindQueries(client, accessCleanupParticipants);
