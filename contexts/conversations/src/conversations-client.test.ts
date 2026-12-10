@@ -231,6 +231,7 @@ describe("conversations client", () => {
       client.uploadImage(REF, { type: "image/png", bytes: new Uint8Array([1]) }),
     ).resolves.toBe("unavailable");
     await expect(client.stop(REF)).resolves.toBe("unavailable");
+    await expect(client.setConfig(REF, "mode", "plan")).resolves.toBe("unavailable");
     events.current!.message(JSON.stringify({ id: 1, op: "from_the_future", anything: [1] }));
     expect(client.getState(REF).status).toBe("open");
     stop();
@@ -263,6 +264,59 @@ describe("conversations client", () => {
     await vi.waitFor(() => expect(client.getState(REF)).not.toHaveProperty("older"));
     expect(client.getState(REF)).toMatchObject({ status: "open", images: false });
     stop();
+  });
+
+  it("shows the agent's settings, keeps them through pages, and switches one (SIGO-512)", async () => {
+    const option = (value: string) => ({
+      id: "mode",
+      name: "Mode",
+      value,
+      choices: [
+        { value: "default", name: "Default" },
+        { value: "plan", name: "Plan" },
+      ],
+    });
+    const client = createConversationsClient({
+      connect: (next) => {
+        queueMicrotask(() => next.open());
+        return {
+          send: (bytes) => {
+            const frame = JSON.parse(new TextDecoder().decode(bytes)) as {
+              id: number;
+              op: string;
+              seq?: number;
+              value?: string;
+            };
+            const reply = (message: object) =>
+              next.message(JSON.stringify({ id: frame.id, ...message }));
+            if (frame.op === "open") {
+              reply({ op: "opened", conversationId: "c1", entries: [], more: true });
+              reply({ op: "config", options: [option("default")] });
+            } else if (frame.op === "older") {
+              reply({ op: "older", seq: frame.seq, entries: [] });
+            } else if (frame.value === "plan") {
+              reply({ op: "config", options: [option("plan")] });
+              reply({ op: "config_set", seq: frame.seq });
+            } else {
+              reply({ op: "config_failed", seq: frame.seq, reason: "failed" });
+            }
+          },
+          close: () => undefined,
+        };
+      },
+    });
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() =>
+      expect(client.getState(REF)).toMatchObject({ config: [option("default")] }),
+    );
+    client.loadOlder(REF);
+    await vi.waitFor(() => expect(client.getState(REF)).not.toHaveProperty("older"));
+    expect(client.getState(REF)).toMatchObject({ config: [option("default")] });
+    await expect(client.setConfig(REF, "mode", "plan")).resolves.toBe("set");
+    expect(client.getState(REF)).toMatchObject({ config: [option("plan")] });
+    await expect(client.setConfig(REF, "mode", "auto")).resolves.toBe("failed");
+    stop();
+    await expect(client.setConfig(REF, "mode", "plan")).resolves.toBe("not_open");
   });
 
   it("reloads and reopens every watched conversation after the channel drops", async () => {

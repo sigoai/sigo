@@ -17,6 +17,11 @@ import {
   type SearchChatFiles,
 } from "./chat-composer-pickers.tsx";
 import {
+  ChatSettingMenus,
+  type ChatSetting,
+  type SetChatSetting,
+} from "./chat-composer-settings.tsx";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -56,6 +61,9 @@ interface ChatComposerOptions {
   listCommands?: ListChatCommands | undefined;
   /** Stops the agent's turn; given while it works, an empty draft shows Stop in the Send slot (decision 0106). */
   onStop?: (() => Promise<void>) | undefined;
+  /** The agent's settings, one selector each in the toolbar (decision 0107); with `onSetting` to switch them. */
+  settings?: readonly ChatSetting[] | undefined;
+  onSetting?: SetChatSetting | undefined;
 }
 
 /**
@@ -73,6 +81,8 @@ function ChatComposer({
   imagesRefused,
   listCommands,
   onStop,
+  settings,
+  onSetting,
 }: ChatComposerOptions & {
   onSend: (text: string) => void | Promise<boolean>;
   onTerminal?: (() => void) | undefined;
@@ -189,7 +199,9 @@ function ChatComposer({
 
   function pick(row: number, how: "run" | "complete") {
     const command = menu === "commands" ? commands[row] : undefined;
-    if (command && how === "run") return runCommand(command.name, command.terminal === true);
+    // A command that takes input completes on Enter too, so the input can follow.
+    if (command && how === "run" && !command.hint)
+      return runCommand(command.name, command.terminal === true);
     if (command) return completeCommand(command.name);
     const file = files[row];
     if (file) insert(file);
@@ -357,6 +369,16 @@ function ChatComposer({
             onChange={(event) => {
               images.add([...(event.target.files ?? [])]);
               event.target.value = "";
+            }}
+          />
+        )}
+        {settings && onSetting && (
+          <ChatSettingMenus
+            settings={settings}
+            onSetting={onSetting}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              input.current?.focus();
             }}
           />
         )}

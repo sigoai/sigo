@@ -450,8 +450,17 @@ describe("conversation channel", () => {
         input,
         output: new PassThrough(),
       });
-      await vi.waitFor(() => expect(h.sent).toHaveLength(2), { timeout: 4000 });
+      await vi.waitFor(() => expect(h.sent).toHaveLength(3), { timeout: 4000 });
       expect(h.sent[1]).toMatchObject({ id: 1, op: "opened", entries: [] });
+      // The agent's settings follow the opening (SIGO-512).
+      expect(h.sent[2]).toMatchObject({
+        id: 1,
+        op: "config",
+        options: [
+          { id: "model", value: "gemini-4-neon" },
+          { id: "mode", value: "default" },
+        ],
+      });
 
       h.session.receive(JSON.stringify({ id: 1, op: "send", seq: 1, text: "hi" }));
       await vi.waitFor(() => expect(h.sent).toContainEqual({ id: 1, op: "sent", seq: 1 }));
@@ -465,18 +474,37 @@ describe("conversation channel", () => {
       );
       // Nothing was typed into the terminal: the bridge took the message.
       expect(typed).not.toHaveBeenCalled();
-      // shortcut: core's stop key for a bridge is Ctrl+C, which would end it; Stop waits for ACP cancel (SIGO-512).
+      // The bridge stops its turn itself, through ACP (SIGO-512); core's stop key is not pressed.
       h.session.receive(JSON.stringify({ id: 1, op: "stop", seq: 2 }));
-      await vi.waitFor(() =>
-        expect(h.sent).toContainEqual({ id: 1, op: "stop_failed", seq: 2, reason: "unavailable" }),
-      );
+      await vi.waitFor(() => expect(h.sent).toContainEqual({ id: 1, op: "stopped", seq: 2 }));
       expect(stop).not.toHaveBeenCalled();
+      // A setting switched from Chat: the new settings arrive first, then the answer.
+      h.session.receive(
+        JSON.stringify({ id: 1, op: "set_config", seq: 4, configId: "mode", value: "plan" }),
+      );
+      await vi.waitFor(() => expect(h.sent).toContainEqual({ id: 1, op: "config_set", seq: 4 }));
+      const updated = h.sent.findLastIndex((frame) => frame.op === "config");
+      expect(h.sent[updated]).toMatchObject({ options: [{}, { id: "mode", value: "plan" }] });
+      expect(updated).toBeLessThan(h.sent.findIndex((frame) => frame.op === "config_set"));
+      // The `/` menu lists the bridge agent's own commands.
+      h.session.receive(JSON.stringify({ id: 1, op: "commands", seq: 3 }));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({
+          id: 1,
+          op: "commands",
+          seq: 3,
+          commands: [
+            { name: "compact", description: "Compact the conversation" },
+            { name: "review", description: "Review the changes", hint: "what to review" },
+          ],
+        }),
+      );
       h.session.close();
       input.end();
       expect(await exited).toBe(0);
     });
 
-    it("refuses a message from a device that may only watch", async () => {
+    it("refuses a message, Stop or a setting from a device that may only watch", async () => {
       const input = new PassThrough();
       const exited = runChatBridge({
         agent: { app: "agy", name: "Antigravity", command: [process.execPath, FAKE_AGENT] },
@@ -497,6 +525,16 @@ describe("conversation channel", () => {
       h.session.receive(JSON.stringify({ id: 1, op: "send", seq: 2, text: "hi" }));
       await vi.waitFor(() =>
         expect(h.sent).toContainEqual({ id: 1, op: "send_failed", seq: 2, reason: "forbidden" }),
+      );
+      h.session.receive(JSON.stringify({ id: 1, op: "stop", seq: 3 }));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 1, op: "stop_failed", seq: 3, reason: "forbidden" }),
+      );
+      h.session.receive(
+        JSON.stringify({ id: 1, op: "set_config", seq: 4, configId: "mode", value: "plan" }),
+      );
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 1, op: "config_failed", seq: 4, reason: "forbidden" }),
       );
       h.session.close();
       input.end();

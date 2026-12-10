@@ -4,7 +4,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { TerminalImageType } from "@sigo/terminals/contract";
 
-import type { ConversationEntry, ConversationSendFailure } from "../contract.ts";
+import type {
+  ConversationCommand,
+  ConversationConfigFailure,
+  ConversationConfigOption,
+  ConversationEntry,
+  ConversationSendFailure,
+  ConversationStopFailure,
+} from "../contract.ts";
 import { findClaudeTranscript, readClaudeSessionFile } from "./claude-session.ts";
 import { startConversationTail } from "./claude-subagents.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
@@ -27,6 +34,13 @@ export interface ConversationFeed {
   older(count: number): { readonly entries: readonly ConversationEntry[]; readonly more: boolean };
   /** Hands a composer message to the agent directly (a Chat bridge); without it, messages are typed into the terminal. */
   send?(text: string): Promise<"sent" | ConversationSendFailure>;
+  /** The agent's slash commands as it reported them (a Chat bridge); without it, Claude Code's are listed. */
+  commands?(): readonly ConversationCommand[];
+  /** The agent's settings (a Chat bridge whose agent reports ACP config options); without it, Chat shows none. */
+  config?(): readonly ConversationConfigOption[];
+  setConfig?(configId: string, value: string): Promise<"set" | ConversationConfigFailure>;
+  /** Stops the agent's turn itself (a Chat bridge cancels it through ACP); without it, core presses the stop key. */
+  stopTurn?(): Promise<"stopped" | ConversationStopFailure>;
   /**
    * Hands a pasted image to the agent directly (a Chat bridge whose agent takes images), answering with what stands for
    * it in a message; without it, images are saved next to the terminal (ADR-0027).

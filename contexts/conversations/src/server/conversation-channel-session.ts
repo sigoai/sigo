@@ -12,6 +12,7 @@ import {
   CONVERSATIONS_OPEN_LATEST_COUNT,
   decodeConversationsRequest,
   decodeUnknownConversationsRequest,
+  type ConversationConfigOption,
   type ConversationEntry,
   type ConversationSendFailure,
   type ConversationStopFailure,
@@ -51,6 +52,8 @@ interface FeedCallbacks {
   readonly pollMs: number;
   readonly onEntries: (entries: readonly ConversationEntry[]) => void;
   readonly onUnreadable: () => void;
+  /** A Chat bridge's agent changed its settings. */
+  readonly onConfig: (options: readonly ConversationConfigOption[]) => void;
 }
 
 export interface ConversationChannelTransport {
@@ -263,6 +266,9 @@ export function createConversationChannelSession(
       onEntries: (entries) => {
         for (const chunk of chunkWithinBudget(entries)) send({ id, op: "entries", entries: chunk });
       },
+      onConfig: (options) => {
+        if (feeds.has(id)) send({ id, op: "config", options: [...options] });
+      },
       onUnreadable: () => {
         unreadable = true;
         if (!feeds.has(id)) return;
@@ -285,6 +291,8 @@ export function createConversationChannelSession(
       ...(more && { more }),
       ...(feed.refusesImages && { images: false as const }),
     });
+    const config = feed.config?.() ?? [];
+    if (config.length > 0) send({ id, op: "config", options: [...config] });
   }
 
   /** The page before the earliest entry sent; nothing for a subscription that is not open. */
@@ -316,10 +324,13 @@ export function createConversationChannelSession(
   async function stopTurn(id: number, seq: number): Promise<void> {
     const reference = references.get(id);
     if (!reference) return send({ id, op: "stop_failed", seq, reason: "not_open" });
-    // shortcut: core's stop key for a Chat bridge is Ctrl+C, which would end the bridge; until it cancels through
-    // ACP (SIGO-512), its Stop is refused.
-    if (feeds.get(id)?.send) return send({ id, op: "stop_failed", seq, reason: "unavailable" });
-    const stopping = options.stop?.(reference, lifetime.signal);
+    const feed = feeds.get(id);
+    // A Chat bridge stops its turn itself, through ACP; for any other agent core presses its stop key.
+    const stopping = feed?.stopTurn
+      ? options.mayControl?.()
+        ? feed.stopTurn()
+        : undefined
+      : options.stop?.(reference, lifetime.signal);
     if (!stopping) return send({ id, op: "stop_failed", seq, reason: "forbidden" });
     const outcome = await stopping.catch(() => "unknown" as const);
     send(
@@ -329,8 +340,25 @@ export function createConversationChannelSession(
     );
   }
 
-  /** The `/` menu's commands for the subscription's agent; none unless it is Claude Code on this computer. */
+  /** Switches a Chat bridge agent's setting; its new settings reach the subscription before the answer. */
+  async function setConfig(id: number, seq: number, configId: string, value: string) {
+    const feed = feeds.get(id);
+    if (!references.has(id) || !feed)
+      return send({ id, op: "config_failed", seq, reason: "not_open" });
+    if (!feed.setConfig) return send({ id, op: "config_failed", seq, reason: "unavailable" });
+    if (!options.mayControl?.()) return send({ id, op: "config_failed", seq, reason: "forbidden" });
+    const outcome = await feed.setConfig(configId, value).catch(() => "unknown" as const);
+    send(
+      outcome === "set"
+        ? { id, op: "config_set", seq }
+        : { id, op: "config_failed", seq, reason: outcome },
+    );
+  }
+
+  /** The `/` menu's commands for the subscription's agent: a Chat bridge's, or Claude Code's on this computer. */
   async function listCommands(id: number, seq: number): Promise<void> {
+    const bridged = feeds.get(id)?.commands?.();
+    if (bridged) return send({ id, op: "commands", seq, commands: [...bridged] });
     const reference = references.get(id);
     const facts = reference && (await options.resolveTerminal(reference, lifetime.signal));
     const claude = facts?.app === CLAUDE_CODE_APP && !facts.remoteMachine;
@@ -374,6 +402,8 @@ export function createConversationChannelSession(
       if (request.op === "image") return images.receive(request, references.get(request.id));
       if (request.op === "image_cancel") return images.cancel(request.id, request.seq);
       if (request.op === "older") return sendOlder(request.id, request.seq);
+      if (request.op === "set_config")
+        return void setConfig(request.id, request.seq, request.configId, request.value);
       if (request.op === "commands") {
         return void listCommands(request.id, request.seq).catch(() =>
           send({ id: request.id, op: "commands", seq: request.seq, commands: [] }),

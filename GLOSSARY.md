@@ -126,8 +126,12 @@ A Sigo program that runs inside a **Terminal** and drives an agent through the p
 _Avoid_: Shim, wrapper, native session, protocol session, headless agent
 
 **Stop**:
-Ending the agent's current turn without ending its **Terminal**, by the agent's own stop key (Esc for Claude Code and Codex). Sigo asks core to press it, from Chat or anywhere else, and a turn stopped from Chat or from the terminal ends with a `Stopped` notice in the **Chat view**. The agent keeps its **Conversation** and takes the next message.
+Ending the agent's current turn without ending its **Terminal**, by the agent's own stop key (Esc for Claude Code and Codex). Sigo asks core to press it, from Chat or anywhere else; a **Chat bridge** stops its agent's turn through the agent's protocol instead. A turn stopped from Chat or from the terminal ends with a `Stopped` notice in the **Chat view**. The agent keeps its **Conversation** and takes the next message.
 _Avoid_: Interrupt, interrupted (a terminal lost to a restart, see **Interrupted**), cancel, abort, kill
+
+**Agent setting**:
+A choice an agent offers for its **Conversation**, such as its model, thinking level or mode, named and listed by the agent itself. A **Chat bridge** reports its agent's settings, and the **Chat view** shows one selector per setting; a choice made there sticks to that conversation ([decision 0107](./docs/design/decisions/0107-chat-agent-settings-and-commands.md)).
+_Avoid_: Config option (in UI copy), preference, mode (unless the agent names it so)
 
 ### Files
 

@@ -18,6 +18,8 @@ const fake = vi.hoisted(() => ({
   preview: vi.fn(async () => ({ status: "current" })),
   reply: vi.fn(async () => ({ status: "sent" })),
   stop: vi.fn(async (): Promise<string> => "not_stopped"),
+  setConfig: vi.fn(async (): Promise<string> => "failed"),
+  commands: vi.fn(async () => [{ name: "compact", description: "Compact the conversation" }]),
   upload: vi.fn(async (): Promise<{ path: string } | string> => ({ path: "'/tmp/sigo-chat.png'" })),
 }));
 
@@ -34,6 +36,8 @@ vi.mock("./conversations-channel.ts", () => {
     send: fake.send,
     uploadImage: fake.upload,
     stop: fake.stop,
+    setConfig: fake.setConfig,
+    commands: fake.commands,
     loadOlder: vi.fn(),
     retry: vi.fn(),
   } as unknown as ConversationsClient;
@@ -300,4 +304,37 @@ test("offers Stop only while the agent works; when core saw no stop it says so a
   act(() => callout?.props.action.onPress());
   expect(onTerminal).toHaveBeenCalled();
   fake.inbox = undefined;
+});
+
+test("shows a bridge agent's settings and commands, and says why a setting did not change (SIGO-512)", async () => {
+  const config = [
+    {
+      id: "mode",
+      name: "Mode",
+      value: "default",
+      choices: [
+        { value: "default", name: "Default" },
+        { value: "plan", name: "Plan" },
+      ],
+    },
+  ];
+  fake.state = { status: "open", conversationId: "c1", entries: [], config };
+  const renderer = await render(
+    <TerminalChat
+      environment={{} as EnvironmentConnection}
+      reference={reference}
+      active
+      header={null}
+      onTerminal={vi.fn()}
+      onInbox={vi.fn()}
+    />,
+  );
+  await vi.waitFor(() => expect(thread(renderer).props.settings).toEqual(config));
+  await expect(thread(renderer).props.listCommands()).resolves.toEqual([
+    { name: "compact", description: "Compact the conversation" },
+  ]);
+  await act(async () => thread(renderer).props.onSetting("mode", "plan"));
+  expect(fake.setConfig).toHaveBeenCalledWith(reference, "mode", "plan");
+  const callout = renderer.container.queryAll((node) => node.type === "Callout")[0];
+  expect(callout?.props.children).toBe("The agent didn't take that setting.");
 });

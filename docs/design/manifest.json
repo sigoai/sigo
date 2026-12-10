@@ -1156,6 +1156,11 @@
           "what": "While the agent works and the draft is empty, the Send slot shows Stop (filled square in the same 32px fill-primary capsule, a spinner while stopping); typing brings Send back. No board draws Stop",
           "why": "Chat had no way to stop a turn; the free Send slot is where agent apps put it, so no new control is needed (decision 0106)",
           "ticket": "SIGO-511"
+        },
+        {
+          "what": "The toolbar shows the agent's settings after +, one selector each (current choice and a chevron, a radio menu with each choice's description), when a Chat bridge's agent reports any; the / menu shows a command's input hint after its name, and Enter completes such a command instead of running it. No board draws either",
+          "why": "ACP agents report their settings and commands, and Sigo names none itself; the toolbar already holds the composer's secondary controls (decision 0107)",
+          "ticket": "SIGO-512"
         }
       ]
     },
@@ -1237,6 +1242,11 @@
           "what": "While the agent works and the draft is empty, the Send slot shows Stop (filled square in the same 32px fill-primary capsule, a spinner while stopping); typing brings Send back. No board draws Stop",
           "why": "Chat had no way to stop a turn; the free Send slot is where agent apps put it, so no new control is needed (decision 0106)",
           "ticket": "SIGO-511"
+        },
+        {
+          "what": "The toolbar shows the agent's settings after +, one selector each (current choice and a chevron, a radio menu with each choice's description), when a Chat bridge's agent reports any; the / menu shows a command's input hint after its name, and Enter completes such a command instead of running it. No board draws either",
+          "why": "ACP agents report their settings and commands, and Sigo names none itself; the toolbar already holds the composer's secondary controls (decision 0107)",
+          "ticket": "SIGO-512"
         }
       ]
     },
@@ -2337,6 +2347,11 @@
           "what": "While the agent works and the draft is empty, the composer's existing Stop (the 48px circle beside the pill, as in Bot chat) takes Send's place; typing brings Send back. No board draws Stop",
           "why": "Reuses the composer's Stop from Bot chat instead of a new control (decision 0106)",
           "ticket": "SIGO-511"
+        },
+        {
+          "what": "A / at the start of the draft opens the agent's commands above the composer, in the @ picker's shell (tap puts the command in the draft; one that opens a dialog runs and switches to the terminal), and a Chat bridge's agent settings show as a row of pull-down menus above the composer. The board has neither",
+          "why": "The phone gets the same commands and settings as web; the pickers and system menus are the existing patterns (decision 0107)",
+          "ticket": "SIGO-512"
         }
       ]
     },

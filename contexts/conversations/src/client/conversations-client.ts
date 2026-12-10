@@ -9,6 +9,8 @@ import {
   decodeConversationsResponse,
   isUnknownConversationsResponse,
   type ConversationCommand,
+  type ConversationConfigFailure,
+  type ConversationConfigOption,
   type ConversationEntry,
   type ConversationImageFailure,
   type ConversationSendFailure,
@@ -34,6 +36,8 @@ export type ConversationState =
       readonly older?: "available" | "loading" | undefined;
       /** The agent takes no images, so the composer attaches none (a Chat bridge whose agent declares no image input). */
       readonly images?: false | undefined;
+      /** The agent's settings, one selector each (a Chat bridge whose agent reports some, SIGO-512). */
+      readonly config?: readonly ConversationConfigOption[] | undefined;
     }
   | { readonly status: "unavailable"; readonly reason: ConversationUnavailableReason }
   | { readonly status: "error"; readonly code: ConversationsErrorCode }
@@ -86,6 +90,15 @@ export interface ConversationsClient {
     image: { readonly type: TerminalImageType; readonly bytes: Uint8Array },
     signal?: AbortSignal,
   ): Promise<{ readonly path: string } | ConversationImageFailure>;
+  /**
+   * Switches one of the agent's settings (a Chat bridge, SIGO-512) while its Chat is open; on success the new settings
+   * are already in the state. A dropped channel answers `unknown`.
+   */
+  setConfig(
+    reference: TerminalReference,
+    configId: string,
+    value: string,
+  ): Promise<"set" | ConversationConfigFailure>;
   /** Asks for the page before the earliest entry shown, while the open conversation has `older: "available"`. */
   loadOlder(reference: TerminalReference): void;
   /** The slash commands the watched terminal's agent takes, for the composer's `/` menu; empty when Chat is not open. */
@@ -133,6 +146,7 @@ export function createConversationsClient(
   let nextSeq = 1;
   const sends = new Map<number, (outcome: "sent" | ConversationSendFailure) => void>();
   const stops = new Map<number, (outcome: "stopped" | ConversationStopFailure) => void>();
+  const configs = new Map<number, (outcome: "set" | ConversationConfigFailure) => void>();
   const images = new Map<number, (outcome: { path: string } | ConversationImageFailure) => void>();
   const commandLists = new Map<number, (commands: readonly ConversationCommand[]) => void>();
 
@@ -169,6 +183,8 @@ export function createConversationsClient(
     sends.clear();
     for (const settle of stops.values()) settle("unknown");
     stops.clear();
+    for (const settle of configs.values()) settle("unknown");
+    configs.clear();
     for (const settle of images.values()) settle("failed");
     images.clear();
     for (const settle of commandLists.values()) settle([]);
@@ -247,9 +263,11 @@ export function createConversationsClient(
       if (frame.seq === undefined) return;
       sends.get(frame.seq)?.("unavailable");
       stops.get(frame.seq)?.("unavailable");
+      configs.get(frame.seq)?.("unavailable");
       images.get(frame.seq)?.("unavailable");
       commandLists.get(frame.seq)?.([]);
-      for (const pending of [sends, stops, images, commandLists]) pending.delete(frame.seq);
+      for (const pending of [sends, stops, configs, images, commandLists])
+        pending.delete(frame.seq);
       return;
     }
     if (frame.op === "end") {
@@ -264,6 +282,11 @@ export function createConversationsClient(
     if (frame.op === "stopped" || frame.op === "stop_failed") {
       stops.get(frame.seq)?.(frame.op === "stopped" ? "stopped" : frame.reason);
       stops.delete(frame.seq);
+      return;
+    }
+    if (frame.op === "config_set" || frame.op === "config_failed") {
+      configs.get(frame.seq)?.(frame.op === "config_set" ? "set" : frame.reason);
+      configs.delete(frame.seq);
       return;
     }
     if (frame.op === "commands") {
@@ -296,7 +319,11 @@ export function createConversationsClient(
         entries: [...frame.entries.filter(({ id }) => !seen.has(id)), ...state.entries],
         ...(frame.more && { older: "available" as const }),
         ...(state.images === false && { images: false as const }),
+        ...(state.config && { config: state.config }),
       });
+    } else if (frame.op === "config") {
+      if (subscription.state.status !== "open") return;
+      setState(subscription, { ...subscription.state, config: frame.options });
     } else if (frame.op === "entries") {
       if (subscription.state.status !== "open") return;
       const seen = new Set(subscription.state.entries.map(({ id }) => id));
@@ -377,6 +404,16 @@ export function createConversationsClient(
         stops.set(seq, resolve),
       );
       sendFrame({ id: subscription.id, op: "stop", seq });
+      return outcome;
+    },
+    setConfig(reference, configId, value) {
+      const subscription = subscriptions.get(conversationKey(reference));
+      if (subscription?.state.status !== "open") return Promise.resolve("not_open");
+      const seq = nextSeq++;
+      const outcome = new Promise<"set" | ConversationConfigFailure>((resolve) =>
+        configs.set(seq, resolve),
+      );
+      sendFrame({ id: subscription.id, op: "set_config", seq, configId, value });
       return outcome;
     },
     loadOlder(reference) {

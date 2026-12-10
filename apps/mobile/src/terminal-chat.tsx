@@ -2,6 +2,7 @@ import {
   CHAT_IMAGE_FAILURE_COPY,
   CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
+  CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   chatPermission,
   chatViewStatus,
@@ -143,6 +144,14 @@ export function TerminalChat({
     return false;
   }
 
+  /** Switches an agent setting (a Chat bridge, decision 0107); the new settings come back in the conversation. */
+  async function changeSetting(configId: string, value: string): Promise<void> {
+    if (!client) return;
+    setNotice("");
+    const outcome = await client.setConfig(reference, configId, value);
+    if (outcome !== "set") setNotice(CHAT_CONFIG_FAILURE_COPY[outcome]);
+  }
+
   /** Stops the agent's turn; when core saw no stop, says why and offers the terminal (SIGO-511). */
   async function stop(): Promise<void> {
     setNotice("");
@@ -256,6 +265,11 @@ export function TerminalChat({
         onKey={onKey}
         onTerminal={onTerminal}
         onInbox={onInbox}
+        settings={state.status === "open" ? state.config : undefined}
+        onSetting={(configId, value) => void changeSetting(configId, value)}
+        listCommands={
+          client && state.status === "open" ? () => client.commands(reference) : undefined
+        }
         searchFiles={
           client && state.status === "open"
             ? chatFileSearch(filesClientFor(environment), reference, cwd ?? undefined)

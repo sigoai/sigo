@@ -20,7 +20,7 @@ Facts verified locally and against vendor docs (2026-11-27, see [agent chat sour
 - **Vendor rules decide each agent's path.** If a vendor supports a path for third-party products, Sigo may use it; if a vendor forbids it, or its docs do not cover Sigo's case, Sigo does not.
 - **A Chat view has one of two sources:**
   - **Transcript**: Sigo reads the agent's own transcript read-only, and the composer sends input through the same terminal (`terminal.send`, paste + Enter). It never scrapes screen text. Stop asks core to press the agent's own stop key (`terminal.interrupt`), and the stopped turn shows from the transcript ([decision 0106](../design/decisions/0106-chat-stop.md)).
-  - **Chat bridge**: Sigo's own program `sigo chat <agent>` runs as the terminal's program and drives the agent through the vendor's protocol (ACP). It shows a minimal text interface in the terminal view, reports status via OSC 7501, and serves live content to Companion, which finds it by `foreground.pid`. The composer talks to the bridge.
+  - **Chat bridge**: Sigo's own program `sigo chat <agent>` runs as the terminal's program and drives the agent through the vendor's protocol (ACP). It shows a minimal text interface in the terminal view, reports status via OSC 7501, and serves live content to Companion, which finds it by `foreground.pid`. The composer talks to the bridge: Stop cancels the turn through ACP, and Chat shows the agent's own settings and slash commands as it reports them ([decision 0107](../design/decisions/0107-chat-agent-settings-and-commands.md)).
 - **Agents in V1:**
 
   | Agent                               | Source                     | Which terminals get Chat                                                     |

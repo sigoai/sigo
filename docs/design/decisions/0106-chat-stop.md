@@ -18,7 +18,7 @@ Chat can type into the agent but could not stop it, so a turn going the wrong wa
 - **Did not stop**: core pressed the key but the agent kept working, or Stop could not reach it. Chat says why (`Stop didn't take effect: the agent is still working.`) and offers `Open in terminal`: a toast action on web, the Callout's action on the phone.
 - **Stopped**: the turn ends with a quiet `Stopped` notice row (the `stopped` tone of [0089](./0089-chat-message-blocks.md)), whether it was stopped from Chat or in the terminal. Claude Code's partial reply stays above it. Codex records no partial reply, so its stopped turn shows only the notice.
 - **Words**: `Stop` and `Stopped`, never `Interrupted`, which names a terminal lost to a restart (GLOSSARY).
-- A Chat bridge has no Stop yet: core's stop key for it would end the bridge, so Stop waits for the bridge to cancel through its protocol.
+- **Chat bridge**: the bridge stops its agent's turn itself, through ACP `session/cancel` (SIGO-512), since core's stop key for it would end the bridge. In the bridge's terminal view, Esc or Ctrl+C while the agent works does the same, so core's `interrupt` and Quick reply work there too.
 
 ## Rationale
 

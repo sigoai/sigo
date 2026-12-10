@@ -2,6 +2,7 @@ import type { ConversationState } from "../client.ts";
 import type {
   ConversationImageFailure,
   ConversationSendFailure,
+  ConversationConfigFailure,
   ConversationStopFailure,
   ConversationUnavailableReason,
 } from "../contract.ts";
@@ -38,6 +39,14 @@ export const CHAT_STOP_FAILURE_COPY: Record<ConversationStopFailure, string> = {
   unavailable: "This agent can't be stopped from Chat yet.",
   not_open: "Chat is not connected yet. Try again in a moment.",
   unknown: "Could not confirm the agent stopped. Check the terminal.",
+};
+
+export const CHAT_CONFIG_FAILURE_COPY: Record<ConversationConfigFailure, string> = {
+  forbidden: "This device can view this terminal but not change the agent's settings.",
+  unavailable: "This agent's settings can't be changed from Chat.",
+  not_open: "Chat is not connected yet. Try again in a moment.",
+  failed: "The agent didn't take that setting.",
+  unknown: "Could not confirm the setting changed. Check the terminal.",
 };
 
 export const CHAT_IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> = {

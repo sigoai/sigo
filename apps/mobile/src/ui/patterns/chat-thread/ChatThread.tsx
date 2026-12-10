@@ -2,6 +2,7 @@
 // latest entry while the reader is at the bottom, older pages on scroll to the top, and the request card pinned above
 // the composer. The composer is the system text input (CJK IME works natively), with no key bar.
 // Presentation only: conversation data and sending come in through props; the view switch lives in the screen header.
+import type { ConversationCommand, ConversationConfigOption } from "@sigo/conversations/contract";
 import type { ChatFileMatch, SearchChatFiles } from "@sigo/files/client";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
@@ -24,8 +25,10 @@ import { Skeleton, SkeletonBlocks } from "../../primitives/skeleton/Skeleton.tsx
 import { ChatComposer } from "../chat-composer/ChatComposer.tsx";
 import { ChatSurface } from "../chat/ChatSurface.tsx";
 import { RequestCard, type RequestCardProps } from "../request-card/RequestCard.tsx";
+import { ChatCommandPicker } from "./ChatCommandPicker.tsx";
 import { ChatEntryView } from "./ChatEntryView.tsx";
 import { ChatFilePicker } from "./ChatFilePicker.tsx";
+import { ChatSettings } from "./ChatSettings.tsx";
 import type { ChatEntry } from "./chatThreadTypes.ts";
 
 /** Request card data; callbacks are supplied by ChatThread's `onKey` / `onTerminal` / `onInbox`. */
@@ -66,6 +69,11 @@ export interface ChatThreadProps {
   readonly onStop?: (() => Promise<void>) | undefined;
   /** Files for the `@` picker; without it, `@` is plain text. */
   readonly searchFiles?: SearchChatFiles | undefined;
+  /** The agent's commands for the `/` picker, fetched each time it opens; without it, `/` is plain text. */
+  readonly listCommands?: (() => Promise<readonly ConversationCommand[]>) | undefined;
+  /** The agent's settings, one menu each above the composer (decision 0107); with `onSetting` to switch them. */
+  readonly settings?: readonly ConversationConfigOption[] | undefined;
+  readonly onSetting?: ((id: string, value: string) => void) | undefined;
   /** An earlier page is loading: shows the "Loading earlier messages" pill. */
   readonly loadingOlder?: boolean | undefined;
   /** Earlier messages exist: called when the reader scrolls near the top. */
@@ -98,6 +106,10 @@ const NOTICES: Record<
 /** `@` and what follows it right before the caret, as in Claude Code's own input. */
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
 const SEARCH_DELAY_MS = 120;
+/** `/` and a word up to the caret at the very start: an agent reads a command only there. */
+const COMMAND_TYPED = /^\/(\S*)$/;
+/** Commands the picker shows at once; typing narrows them. */
+const COMMAND_ROWS = 6;
 
 /** Distance from an edge that still counts as being at it. */
 const EDGE = 48;
@@ -127,6 +139,9 @@ export function ChatThread({
   onAttachRefused,
   onStop,
   searchFiles,
+  listCommands,
+  settings,
+  onSetting,
   loadingOlder = false,
   onLoadOlder,
   agentName = "claude",
@@ -161,6 +176,48 @@ export function ChatThread({
     };
   }, [typed]);
   const suggestions = typed !== undefined && found?.query === typed ? found.files : [];
+
+  const command = listCommands
+    ? COMMAND_TYPED.exec(draft.slice(0, caret))?.[1]?.toLowerCase()
+    : undefined;
+  const [commands, setCommands] = useState<readonly ConversationCommand[]>([]);
+  const listing = command !== undefined;
+  const loadCommands = useEffectEvent(() => listCommands?.());
+  useEffect(() => {
+    if (!listing) return;
+    let live = true;
+    // A list that fails to load just offers nothing; typing goes on.
+    void loadCommands()?.then(
+      (listed) => live && setCommands(listed),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [listing]);
+  const named = (match: (name: string) => boolean) =>
+    commands.filter(({ name }) => match(name.toLowerCase()));
+  const commandMatches =
+    command === undefined
+      ? []
+      : [
+          ...named((name) => name.startsWith(command)),
+          ...named((name) => !name.startsWith(command) && name.includes(command)),
+        ].slice(0, COMMAND_ROWS);
+
+  /** A command goes in the draft so input can follow; one that opens a dialog runs at once, in the terminal. */
+  function pickCommand({ name, terminal }: ConversationCommand) {
+    if (terminal) {
+      setDraft("");
+      void onSend(`/${name}`);
+      onTerminal();
+      return;
+    }
+    const inserted = `/${name} `;
+    setDraft(inserted + draft.slice(caret));
+    setCaret(inserted.length);
+    setSelection({ start: inserted.length, end: inserted.length });
+  }
 
   function pick(file: ChatFileMatch) {
     const start = draft.slice(0, caret).lastIndexOf("@") + 1;
@@ -215,6 +272,12 @@ export function ChatThread({
               </View>
             )}
             {suggestions.length > 0 && <ChatFilePicker files={suggestions} onPick={pick} />}
+            {commandMatches.length > 0 && (
+              <ChatCommandPicker commands={commandMatches} onPick={pickCommand} />
+            )}
+            {settings && settings.length > 0 && onSetting && (
+              <ChatSettings settings={settings} onSetting={onSetting} />
+            )}
             <ChatComposer
               value={draft}
               onChangeText={setDraft}

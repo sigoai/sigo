@@ -8,6 +8,7 @@ import {
   CHAT_IMAGE_FAILURE_COPY,
   CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
+  CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
   chatViewStatus,
@@ -74,6 +75,16 @@ async function stopTurn(
   });
 }
 
+/** Switches an agent setting; when it did not change, says why. */
+async function changeSetting(
+  setConfig: PaneChatAgent["setConfig"],
+  configId: string,
+  value: string,
+): Promise<void> {
+  const outcome = await setConfig(configId, value);
+  if (outcome !== "set") toast.error(CHAT_CONFIG_FAILURE_COPY[outcome]);
+}
+
 /** The thread's status and its message for a conversation state (decision 0091). */
 function threadStatus(
   state: ConversationState,
@@ -89,10 +100,13 @@ export interface PaneChatFiles {
   readonly search: SearchChatFiles;
 }
 
-/** What Chat does through the agent: send a message, stop its turn, save an image, list `/` commands, page back. */
+/**
+ * What Chat does through the agent: send a message, stop its turn, save an image, list `/` commands, switch a setting,
+ * page back.
+ */
 export type PaneChatAgent = Pick<
   PaneChat,
-  "send" | "stop" | "uploadImage" | "commands" | "loadOlder"
+  "send" | "stop" | "uploadImage" | "commands" | "setConfig" | "loadOlder"
 >;
 
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
@@ -147,6 +161,9 @@ export function PaneChatBody({
         listCommands: agent.commands,
         // Stop shows while core reports the agent working, the same signal as the running strip (SIGO-511).
         onStop: activity ? () => stopTurn(agent.stop, onTerminal) : undefined,
+        // A Chat bridge's agent settings, as it reports them (decision 0107).
+        settings: state.status === "open" ? state.config : undefined,
+        onSetting: (configId, value) => changeSetting(agent.setConfig, configId, value),
       }}
       loadingOlder={state.status === "open" && state.older === "loading"}
       onLoadOlder={

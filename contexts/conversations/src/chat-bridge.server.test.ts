@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ConversationEntry } from "./contract.ts";
+import type { ConversationConfigOption, ConversationEntry } from "./contract.ts";
 import { connectBridge } from "./server/bridge-feed.ts";
 import type { BridgeAgent } from "./server/bridge-protocol.ts";
 import { runChatBridge } from "./server/chat-bridge.ts";
@@ -60,12 +60,41 @@ const opening = (socketPath: string) =>
 
 async function feedOf(socketPath: string) {
   const received: ConversationEntry[] = [];
+  const configs: (readonly ConversationConfigOption[])[] = [];
   const opened = await opening(socketPath);
   if (!opened.ok) throw new Error(`bridge unavailable: ${opened.reason}`);
-  const feed = await opened.start({ latestCount: 50, onEntries: (e) => received.push(...e) });
+  const feed = await opened.start({
+    latestCount: 50,
+    onEntries: (e) => received.push(...e),
+    onConfig: (options) => configs.push(options),
+  });
   cleanups.push(() => feed.stop());
-  return { feed, received };
+  return { feed, received, configs };
 }
+
+/** The fake agent's settings, as Chat shows them, with these current values. */
+const settings = (model: string, mode = "default"): ConversationConfigOption[] => [
+  {
+    id: "model",
+    name: "Model",
+    category: "model",
+    value: model,
+    choices: [
+      { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+      { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", description: "Faster" },
+    ],
+  },
+  {
+    id: "mode",
+    name: "Mode",
+    category: "mode",
+    value: mode,
+    choices: [
+      { value: "default", name: "Default" },
+      { value: "plan", name: "Plan" },
+    ],
+  },
+];
 
 const shape = (entries: readonly ConversationEntry[]) =>
   entries.map((entry) => ({
@@ -260,6 +289,116 @@ describe("Chat bridge (S1, fake ACP agent)", () => {
       expect(b.screen()).toContain("Antigravity 0.9.0");
       b.input.write("typed here\n");
       await vi.waitFor(() => expect(b.screen()).toContain("You said: typed here."));
+    });
+  });
+
+  describe("Stop (SIGO-512)", () => {
+    it("stops a turn from Chat: the agent ends it as cancelled, the partial reply stays, and Stopped ends it", async () => {
+      const b = await bridge();
+      const { feed, received } = await feedOf(b.socketPath);
+      await feed.send?.("answer slowly");
+      await vi.waitFor(() => expect(received.at(-1)).toMatchObject({ text: "Working on it" }));
+      expect(await feed.stopTurn?.()).toBe("stopped");
+      expect(shape(received)).toEqual([
+        { kind: "user", text: "answer slowly" },
+        { kind: "thinking", text: "Thinking it over." },
+        { kind: "assistant", text: "Working on it" },
+        { kind: "notice", text: "Stopped" },
+      ]);
+      expect(received.at(-1)).toMatchObject({ tone: "stopped" });
+      await vi.waitFor(() => expect(b.screen()).toMatch(/Working on it\nStopped\n[^]*state=idle/));
+      // Nothing runs now, so Stop has nothing to do; the conversation goes on.
+      expect(await feed.stopTurn?.()).toBe("stopped");
+      await feed.send?.("go on");
+      await vi.waitFor(() => expect(received.at(-1)).toMatchObject({ text: "." }));
+    });
+
+    it("stops a turn from the terminal with Esc, and with Ctrl+C while a permission request waits", async () => {
+      const b = await bridge();
+      const { received } = await feedOf(b.socketPath);
+      b.input.write("answer slowly\n");
+      await vi.waitFor(() => expect(received.at(-1)).toMatchObject({ text: "Working on it" }));
+      b.input.write("\x1b");
+      await vi.waitFor(() => expect(received.at(-1)).toMatchObject({ text: "Stopped" }));
+
+      b.input.write("please edit a file\n");
+      await vi.waitFor(() => expect(received.at(-1)).toMatchObject({ kind: "permission" }));
+      b.input.write("\x03");
+      await vi.waitFor(() => expect(received.at(-1)).toMatchObject({ text: "Stopped" }));
+      // The agent was told the request was cancelled, so it ran nothing.
+      expect(existsSync(join(b.dir, "hello.txt"))).toBe(false);
+      expect(received.find((entry) => entry.kind === "tool_result")).toMatchObject({
+        status: "failed",
+      });
+    });
+  });
+
+  describe("/ commands (SIGO-512)", () => {
+    it("offers the agent's commands once per name, and sends one as message text shown as a command", async () => {
+      const b = await bridge();
+      const { feed, received } = await feedOf(b.socketPath);
+      await vi.waitFor(() =>
+        expect(feed.commands?.()).toEqual([
+          { name: "compact", description: "Compact the conversation" },
+          { name: "review", description: "Review the changes", hint: "what to review" },
+        ]),
+      );
+      // A command's turn may end without a reply; the next message still goes through.
+      await feed.send?.("/compact");
+      await feed.send?.("hi");
+      await vi.waitFor(() => expect(received.at(-1)).toMatchObject({ text: "." }));
+      expect(shape(received.slice(0, 2))).toEqual([
+        { kind: "command", text: "/compact" },
+        { kind: "user", text: "hi" },
+      ]);
+      // A slash that names no command is an ordinary message.
+      await feed.send?.("/etc is a folder");
+      await vi.waitFor(() =>
+        expect(received).toContainEqual(
+          expect.objectContaining({ kind: "user", text: "/etc is a folder" }),
+        ),
+      );
+    });
+  });
+
+  describe("settings (SIGO-512)", () => {
+    it("shows the agent's settings and switches one, taking the full list the agent answers with", async () => {
+      const b = await bridge();
+      const { feed, configs } = await feedOf(b.socketPath);
+      expect(feed.config?.()).toEqual(settings("gemini-4-neon"));
+      expect(await feed.setConfig?.("model", "gemini-4-hydrogen")).toBe("set");
+      expect(feed.config?.()).toEqual(settings("gemini-4-hydrogen"));
+      expect(configs.at(-1)).toEqual(settings("gemini-4-hydrogen"));
+      // A value the agent refuses changes nothing.
+      expect(await feed.setConfig?.("model", "gemini-0")).toBe("failed");
+      expect(feed.config?.()).toEqual(settings("gemini-4-hydrogen"));
+      // Another terminal's conversation keeps its own settings.
+      const other = await feedOf((await bridge()).socketPath);
+      expect(other.feed.config?.()).toEqual(settings("gemini-4-neon"));
+    });
+
+    it("applies a conversation's settings again when a rerun reopens it with session/load", async () => {
+      const dir = await folder();
+      const conversationFile = join(dir, "conversations", "c1.json");
+      const first = await bridge({ dir, conversationFile });
+      const before = await feedOf(first.socketPath);
+      expect(await before.feed.setConfig?.("mode", "plan")).toBe("set");
+      first.input.end();
+      await first.exited;
+
+      // The agent starts over with its defaults; the bridge sets what was chosen in this conversation again.
+      const again = await feedOf((await bridge({ dir, conversationFile })).socketPath);
+      expect(again.feed.config?.()).toEqual(settings("gemini-4-neon", "plan"));
+    });
+
+    it("has no settings or commands when the agent reports none", async () => {
+      const bare = { ...agent, command: [process.execPath, FAKE_AGENT, "--no-controls"] };
+      const b = await bridge({ agent: bare });
+      const { feed } = await feedOf(b.socketPath);
+      await feed.send?.("hi");
+      await vi.waitFor(() => expect(b.screen()).toContain("You said: hi."));
+      expect(feed.config?.()).toEqual([]);
+      expect(feed.commands?.()).toEqual([]);
     });
   });
 

@@ -28,6 +28,7 @@ function renderBody(
         stop: vi.fn(),
         uploadImage: vi.fn(),
         commands: vi.fn(async () => []),
+        setConfig: vi.fn(),
         loadOlder: vi.fn(),
       }}
       onTerminal={onTerminal}
@@ -80,6 +81,7 @@ describe("PaneChatBody", () => {
           stop: vi.fn(),
           uploadImage,
           commands: vi.fn(async () => []),
+          setConfig: vi.fn(),
           loadOlder: vi.fn(),
         }}
         onTerminal={vi.fn()}
@@ -108,6 +110,7 @@ describe("PaneChatBody", () => {
         stop,
         uploadImage: vi.fn(),
         commands: vi.fn(async () => []),
+        setConfig: vi.fn(),
         loadOlder: vi.fn(),
       },
       onTerminal,
@@ -134,6 +137,49 @@ describe("PaneChatBody", () => {
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Open in terminal" }));
     expect(onTerminal).toHaveBeenCalled();
+  });
+
+  test("shows a bridge agent's settings in the composer and says why one did not change (decision 0107)", async () => {
+    const setConfig = vi.fn(async () => "failed" as const);
+    render(
+      <>
+        <PaneChatBody
+          state={{
+            status: "open",
+            conversationId: "c1",
+            entries: [],
+            config: [
+              {
+                id: "mode",
+                name: "Mode",
+                value: "default",
+                choices: [
+                  { value: "default", name: "Default" },
+                  { value: "plan", name: "Plan" },
+                ],
+              },
+            ],
+          }}
+          request={{ request: undefined, onKey: vi.fn() }}
+          agent={{
+            send: vi.fn(),
+            stop: vi.fn(),
+            uploadImage: vi.fn(),
+            commands: vi.fn(async () => []),
+            setConfig,
+            loadOlder: vi.fn(),
+          }}
+          onTerminal={vi.fn()}
+          onRetry={vi.fn()}
+        />
+        <Toaster containerAriaLabel="Notifications" />
+      </>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Mode: Default" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Plan" }));
+    expect(setConfig).toHaveBeenCalledExactlyOnceWith("mode", "plan");
+    expect(await screen.findByText("The agent didn't take that setting.")).toBeVisible();
   });
 
   test("explains why Chat is unavailable and offers the terminal", () => {
@@ -237,6 +283,7 @@ describe("PaneChatBody", () => {
           stop: vi.fn(),
           uploadImage: vi.fn(),
           commands: vi.fn(async () => []),
+          setConfig: vi.fn(),
           loadOlder: vi.fn(),
         }}
         onTerminal={vi.fn()}

@@ -10,7 +10,9 @@ import { parseArgs, promisify } from "node:util";
 import { z } from "zod";
 
 import { PERMISSION_KEYS, type ConversationEntry } from "../contract/entry.ts";
+import type { ConversationCommand, ConversationConfigOption } from "../contract/protocol.ts";
 import { AcpError, startAcpAgent } from "./acp-connection.ts";
+import { parseAcpCommands, parseAcpConfigOptions } from "./acp-controls.ts";
 import {
   mergeToolCall,
   parseToolCall,
@@ -34,12 +36,17 @@ import { versionWithin } from "./claude-session.ts";
 // and serves the conversation to Companion on `socketPath`. Messages come from Chat on any device or from the keyboard,
 // and run one at a time. A permission request waits for one key in the terminal, typed there or sent by Quick reply
 // from any device (decision 0104); while it waits the terminal reports `blocked`, so Inbox shows Needs you and settles
-// the request everywhere.
+// the request everywhere. Stop from Chat, or Esc or Ctrl+C in the terminal while the agent works, cancels the turn
+// through ACP `session/cancel` (SIGO-512); the agent keeps what it said, and the turn ends with a Stopped notice.
+// Chat also gets the agent's settings and slash commands. A setting switched from Chat is recorded with the
+// conversation and set again after `session/load`, since the agent starts a reopened conversation from its defaults.
 
 const notificationSchema = z.looseObject({
   update: z.looseObject({
     sessionUpdate: z.string(),
     content: z.unknown().optional(),
+    availableCommands: z.unknown().optional(),
+    configOptions: z.unknown().optional(),
   }),
 });
 const textSchema = z.looseObject({ type: z.literal("text"), text: z.string().min(1) });
@@ -56,7 +63,15 @@ const permissionSchema = z.looseObject({
     .min(1),
 });
 const sessionSchema = z.looseObject({ sessionId: z.string().min(1).max(256) });
-const recordSchema = z.object({ sessionId: z.string().min(1).max(256) });
+const promptResultSchema = z.looseObject({ stopReason: z.string() });
+/** `session/new`, `session/load` and `session/set_config_option` all answer with the settings. */
+const configResultSchema = z.looseObject({ configOptions: z.unknown().optional() });
+/** Settings chosen from Chat in a conversation, by setting id. */
+type Choices = Readonly<Record<string, string>>;
+const recordSchema = z.object({
+  sessionId: z.string().min(1).max(256),
+  config: z.record(z.string().min(1).max(128), z.string().min(1).max(256)).optional(),
+});
 const initializeSchema = z.looseObject({
   agentCapabilities: z
     .looseObject({
@@ -72,10 +87,16 @@ const initializeSchema = z.looseObject({
  */
 const KEPT_IMAGES = 16;
 const IMAGE_NAME = /\[Image (\d+)\]/g;
+/** A message starting with `/name`: a command when the agent reported that name. */
+const COMMAND = /^\/([^\s/]+)(?:\s|$)/;
 
 /** ACP's `auth_required` error: the agent is not signed in. */
 const AUTH_REQUIRED = -32000;
 const VERSION_TIMEOUT_MS = 5_000;
+/** How long Stop waits for the agent to end its turn once told to cancel; it took 13 ms with agy 1.5.27. */
+const STOP_WAIT_MS = 5_000;
+const ESC = "\x1b";
+const CTRL_C = "\x03";
 
 const signedOut = (error: unknown) => error instanceof AcpError && error.code === AUTH_REQUIRED;
 
@@ -90,21 +111,23 @@ async function unsupportedVersion(agent: BridgeAgent): Promise<string | undefine
   return versionWithin(printed, agent.versions) ? undefined : printed;
 }
 
-/** The conversation this terminal's bridge created before, from its record. */
-async function recordedSession(file: string | undefined): Promise<string | undefined> {
+/** The conversation this terminal's bridge created before, and the settings chosen in it, from its record. */
+async function recordedSession(
+  file: string | undefined,
+): Promise<{ readonly sessionId: string; readonly config?: Choices | undefined } | undefined> {
   const text = file && (await readFile(file, "utf8").catch(() => undefined));
   if (!text) return undefined;
   try {
-    return recordSchema.safeParse(JSON.parse(text)).data?.sessionId;
+    return recordSchema.safeParse(JSON.parse(text)).data;
   } catch {
     // A damaged record names no conversation; the bridge starts a new one and records that.
     return undefined;
   }
 }
 
-async function recordSession(file: string, sessionId: string): Promise<void> {
+async function recordSession(file: string, sessionId: string, config?: Choices): Promise<void> {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-  await writeFile(file, JSON.stringify({ sessionId }), { mode: 0o600 });
+  await writeFile(file, JSON.stringify({ sessionId, config }), { mode: 0o600 });
 }
 
 /** The entry kind an ACP update streams text into, if any. */
@@ -159,9 +182,20 @@ export async function runChatBridge(options: {
     entries.push(entry);
     for (const socket of subscribers) send(socket, { op: "entries", entries: [entry] });
   };
+  let commands: readonly ConversationCommand[] = [];
+  let config: readonly ConversationConfigOption[] = [];
+  let chosen: Choices = {};
+  /** Takes the settings the agent reported, when it reported any, and shows them in every open Chat. */
+  const applyConfig = (reported: unknown) => {
+    if (reported === undefined) return;
+    config = parseAcpConfigOptions(reported);
+    for (const socket of subscribers) send(socket, { op: "config", options: config });
+  };
 
   /** The next key typed answers a pending permission request instead of becoming part of a message. */
   let answerKey: ((key: string) => void) | undefined;
+  /** Answers the pending permission request as cancelled, which ACP asks of a client that cancels the turn. */
+  let cancelPermission: (() => void) | undefined;
 
   // Each call's fields as they arrive; its row is added once, and its result once it ends.
   const calls = new Map<string, AcpToolCall>();
@@ -221,6 +255,11 @@ export async function runChatBridge(options: {
       ) {
         const call = parseToolCall(update);
         if (call) noteCall(call);
+      } else if (update.sessionUpdate === "config_option_update") {
+        applyConfig(update.configOptions);
+      } else if (update.sessionUpdate === "available_commands_update") {
+        commands = parseAcpCommands(update.availableCommands);
+        for (const socket of subscribers) send(socket, { op: "commands", commands });
       }
     },
     async onRequest(method, params) {
@@ -247,14 +286,18 @@ export async function runChatBridge(options: {
       });
       write(`\n${question}\n${keyed.map(({ key, text }) => `  ${key}. ${text}`).join("\n")}\n`);
       status("blocked", question);
-      tty?.setRawMode(true);
+      // -1 when the turn is stopped instead.
       const chosen = await new Promise<number>((resolve) => {
-        answerKey = (key) => {
-          const index = keyed.findIndex((option) => option.key === key);
-          if (index < 0) return;
+        const settle = (index: number) => {
           answerKey = undefined;
+          cancelPermission = undefined;
           resolve(index);
         };
+        answerKey = (key) => {
+          const index = keyed.findIndex((option) => option.key === key);
+          if (index >= 0) settle(index);
+        };
+        cancelPermission = () => settle(-1);
       });
       write(`${keyed[chosen]?.text ?? ""}\n`);
       status("working");
@@ -267,14 +310,45 @@ export async function runChatBridge(options: {
     },
   });
 
+  /** Switches a setting; false when the agent refused it, which leaves its settings as they were. */
+  const setOption = async (id: string, configId: string, value: string): Promise<boolean> => {
+    try {
+      const result = await acp.request("session/set_config_option", {
+        sessionId: id,
+        configId,
+        value,
+      });
+      applyConfig(configResultSchema.safeParse(result).data?.configOptions);
+      return true;
+    } catch {
+      // Refused (or the agent exited): nothing changed.
+      return false;
+    }
+  };
+  /** Sets again what was chosen in a reopened conversation, where the agent still offers it. */
+  const reapply = async (id: string, choices: Choices) => {
+    chosen = choices;
+    for (const [configId, value] of Object.entries(choices)) {
+      const option = config.find((candidate) => candidate.id === configId);
+      if (option?.value !== value && option?.choices.some((choice) => choice.value === value))
+        await setOption(id, configId, value);
+    }
+  };
+
   /** Opens the conversation this terminal created before, else a new one it records; undefined while signed out. */
   const openSession = async (): Promise<string | undefined> => {
     const recorded = await recordedSession(conversationFile);
     if (recorded) {
+      let loaded: { readonly result: unknown } | undefined;
       loading = true;
       try {
-        await acp.request("session/load", { sessionId: recorded, cwd, mcpServers: [] });
-        return recorded;
+        loaded = {
+          result: await acp.request("session/load", {
+            sessionId: recorded.sessionId,
+            cwd,
+            mcpServers: [],
+          }),
+        };
       } catch (error) {
         if (signedOut(error)) return undefined;
         // The agent no longer has it: start over in a new conversation.
@@ -284,11 +358,17 @@ export async function runChatBridge(options: {
         streaming = undefined;
         write("\n");
       }
+      if (loaded) {
+        applyConfig(configResultSchema.safeParse(loaded.result).data?.configOptions);
+        await reapply(recorded.sessionId, recorded.config ?? {});
+        return recorded.sessionId;
+      }
     }
     try {
-      const created = sessionSchema.parse(
-        await acp.request("session/new", { cwd, mcpServers: [] }),
-      ).sessionId;
+      const result = await acp.request("session/new", { cwd, mcpServers: [] });
+      const created = sessionSchema.parse(result).sessionId;
+      applyConfig(configResultSchema.safeParse(result).data?.configOptions);
+      chosen = {};
       if (conversationFile)
         await recordSession(conversationFile, created).catch(() =>
           write(
@@ -340,6 +420,15 @@ export async function runChatBridge(options: {
     return 1;
   }
   if (sessionId === undefined) signIn();
+  /** A setting switched from Chat, recorded with the conversation so a rerun sets it again. */
+  const setConfig = async (configId: string, value: string): Promise<boolean> => {
+    const id = sessionId;
+    if (id === undefined || !(await setOption(id, configId, value))) return false;
+    chosen = { ...chosen, [configId]: value };
+    // Not recorded, the setting still holds until this bridge ends.
+    if (conversationFile) await recordSession(conversationFile, id, chosen).catch(() => undefined);
+    return true;
+  };
   let retrying = false;
   const retrySignIn = async () => {
     if (retrying) return;
@@ -356,10 +445,31 @@ export async function runChatBridge(options: {
   };
 
   let queue = Promise.resolve();
+  /** The turn the agent is working on; `ended` settles once it has ended and the terminal reports idle. */
+  let turn: { readonly sessionId: string; readonly ended: Promise<void> } | undefined;
+  const cancel = () => {
+    if (!turn) return;
+    acp.notify("session/cancel", { sessionId: turn.sessionId });
+    cancelPermission?.();
+  };
+  /** Stop from Chat: cancels the turn and waits for the agent to end it; with no turn running there is nothing to do. */
+  const stopTurn = async (): Promise<"stopped" | "not_stopped"> => {
+    const running = turn;
+    if (!running) return "stopped";
+    cancel();
+    const ended = await Promise.race([
+      running.ended.then(() => true),
+      new Promise<false>((resolve) => setTimeout(resolve, STOP_WAIT_MS, false)),
+    ]);
+    return ended ? "stopped" : "not_stopped";
+  };
   const prompt = (text: string, fromChat: boolean) => {
     const id = sessionId;
     if (id === undefined) return;
-    add({ id: `user-${++counter}`, kind: "user", text, ...stamp() });
+    // ACP sends a command as an ordinary message, which the agent recognizes.
+    const command = COMMAND.exec(text)?.[1];
+    const kind = commands.some(({ name }) => name === command) ? "command" : "user";
+    add({ id: `${kind}-${++counter}`, kind, text, ...stamp() });
     // The keyboard already echoed what was typed here.
     if (fromChat) write(`\n› ${text}\n`);
     // Each image the message names goes with it, ahead of the text that says which is which.
@@ -368,14 +478,27 @@ export async function runChatBridge(options: {
       images.delete(name);
       return image ? [{ type: "image", ...image }] : [];
     });
-    queue = queue.then(async () => {
+    const ran: Promise<void> = queue.then(async () => {
+      turn = { sessionId: id, ended: ran };
       streaming = undefined;
       status("working");
+      // A real terminal hands over each key while the agent works, so Esc or Ctrl+C can stop the turn.
+      tty?.setRawMode(true);
       try {
-        await acp.request("session/prompt", {
+        const result = await acp.request("session/prompt", {
           sessionId: id,
           prompt: [...named, { type: "text", text }],
         });
+        if (promptResultSchema.safeParse(result).data?.stopReason === "cancelled") {
+          add({
+            id: `stopped-${++counter}`,
+            kind: "notice",
+            text: "Stopped",
+            tone: "stopped",
+            ...stamp(),
+          });
+          write("\nStopped");
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : "The agent did not answer";
         add({ id: `assistant-${++counter}`, kind: "assistant", text: message, ...stamp() });
@@ -383,8 +506,11 @@ export async function runChatBridge(options: {
       }
       streaming = undefined;
       write("\n");
+      tty?.setRawMode(false);
       status("idle");
+      turn = undefined;
     });
+    queue = ran;
   };
 
   await mkdir(dirname(socketPath), { recursive: true, mode: 0o700 });
@@ -399,6 +525,8 @@ export async function runChatBridge(options: {
     }
     subscribers.add(socket);
     send(socket, { op: "hello", conversationId: sessionId, entries, images: takesImages });
+    if (config.length > 0) send(socket, { op: "config", options: config });
+    if (commands.length > 0) send(socket, { op: "commands", commands });
     const lines = createInterface({ input: socket });
     // readline re-emits the socket's errors; the socket's own handler closes it.
     lines.on("error", () => undefined);
@@ -407,6 +535,12 @@ export async function runChatBridge(options: {
       if (request?.op === "prompt") {
         prompt(request.text, true);
         send(socket, { op: "prompted", seq: request.seq });
+      } else if (request?.op === "set_config") {
+        const { seq, configId, value } = request;
+        void setConfig(configId, value).then((ok) => send(socket, { op: "config_set", seq, ok }));
+      } else if (request?.op === "stop") {
+        const { seq } = request;
+        void stopTurn().then((outcome) => send(socket, { op: "stopped", seq, outcome }));
       } else if (request?.op === "attach" && takesImages) {
         send(socket, {
           op: "attached",
@@ -422,16 +556,34 @@ export async function runChatBridge(options: {
   status("idle");
 
   // Lines from the terminal are messages; while a permission request waits, a single key answers it.
+  // shortcut: a line typed ahead while the agent works keeps what was typed then, which Backspace cannot reach once the
+  // terminal edits lines again; give the bridge a line editor if that bothers anyone.
   let typed = "";
+  /** Raw mode neither echoes nor edits lines, so while the agent works the bridge does both for a message typed ahead. */
+  const editLine = (text: string) => {
+    // Arrow keys and other sequences: lines typed ahead are edited with Backspace only.
+    if (text.startsWith(ESC)) return;
+    for (const char of text) {
+      if (char === "\r" || char === "\n") {
+        write("\n");
+        if (typed.trim() !== "") prompt(typed, false);
+        typed = "";
+      } else if (char === "\x7f" || char === "\b") {
+        if (typed === "") continue;
+        typed = typed.replace(/[\s\S]$/u, "");
+        write("\b \b");
+      } else if (char >= " ") {
+        typed += char;
+        write(char);
+      }
+    }
+  };
   const onData = (data: Buffer | string) => {
     const text = data.toString();
-    if (answerKey) {
-      // Raw mode turns Ctrl+C into a byte; it still ends the bridge.
-      if (text.includes("\x03")) process.kill(process.pid, "SIGINT");
-      answerKey(text.trim().charAt(0));
-      if (!answerKey) tty?.setRawMode(false);
-      return;
-    }
+    // Esc or Ctrl+C while the agent works stops its turn, so core's stop key does too. Otherwise Ctrl+C ends the bridge.
+    if (turn && (text === ESC || text.includes(CTRL_C))) return cancel();
+    if (answerKey) return answerKey(text.trim().charAt(0));
+    if (tty?.isRaw) return editLine(text);
     const lines = (typed + text).split(/\r\n|\r|\n/);
     typed = lines.pop() ?? "";
     for (const line of lines) {

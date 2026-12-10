@@ -4,8 +4,14 @@
 // - each prompt streams two thought chunks, then its reply in three message chunks;
 // - a prompt containing "edit" first asks permission to write hello.txt in its folder, and writes it only when allowed;
 // - "verify" answers with an account error as plain message text, and "crash" fails the request;
+// - "slowly" streams a thought and the start of a reply, then waits for `session/cancel`; a cancelled turn (or a
+//   cancelled permission request) ends with `stopReason: "cancelled"`, keeping what it said;
 // - conversations are kept in its folder, so `session/load` in a later process replays them, one user and one agent
 //   chunk per turn;
+// - once a conversation opens it reports its commands, one name twice as agy does; "/compact" ends without a reply;
+// - a conversation has two settings (model, mode) in `configOptions`, kept in memory only, so a later process starts
+//   from the defaults; `session/set_config_option` answers with the full list, and refuses a value it does not offer;
+// - `--no-controls` reports neither settings nor commands;
 // - `--signed-out` refuses to start a conversation until a `signed-in` file exists in its folder;
 // - `--images` declares image input, and a reply starts by naming the images the prompt carried;
 // - `--version [v]` prints its version (default 1.5.27) and exits.
@@ -31,8 +37,49 @@ const saveTurns = (sessionId, turns) => {
   mkdirSync(store, { recursive: true });
   writeFileSync(join(store, `${sessionId}.json`), JSON.stringify(turns));
 };
+const COMMANDS = [
+  { name: "compact", description: "Compact the conversation" },
+  { name: "review", description: "Review the changes", input: { hint: "what to review" } },
+  { name: "compact", description: "Compact the conversation (again)" },
+];
+const controls = !process.argv.includes("--no-controls");
+const reportCommands = (sessionId) =>
+  controls &&
+  update(sessionId, { sessionUpdate: "available_commands_update", availableCommands: COMMANDS });
+
+const CHOICES = {
+  model: [
+    { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+    { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", description: "Faster" },
+  ],
+  mode: [
+    { value: "default", name: "Default" },
+    { value: "plan", name: "Plan" },
+  ],
+};
+const settings = new Map();
+const settingsOf = (sessionId) =>
+  settings.get(sessionId) ?? { model: "gemini-4-neon", mode: "default" };
+const configOptions = (sessionId) =>
+  controls
+    ? {
+        configOptions: Object.entries(CHOICES).map(([id, options]) => ({
+          id,
+          name: id === "model" ? "Model" : "Mode",
+          category: id,
+          type: "select",
+          currentValue: settingsOf(sessionId)[id],
+          options,
+        })),
+      }
+    : {};
+
 const signedOut = () =>
   process.argv.includes("--signed-out") && !existsSync(join(process.cwd(), "signed-in"));
+
+/** Sessions told to cancel their turn, and what ends a turn waiting for that. */
+const cancelled = new Set();
+const waitingTurns = new Map();
 
 let nextRequest = 1000;
 const waiting = new Map();
@@ -65,6 +112,7 @@ async function edit(sessionId) {
     ],
   });
   const allowed = answer?.outcome?.outcome === "selected" && answer.outcome.optionId === "allow";
+  if (answer?.outcome?.outcome === "cancelled") cancelled.add(sessionId);
   if (allowed) {
     update(sessionId, {
       sessionUpdate: "tool_call_update",
@@ -81,6 +129,7 @@ async function edit(sessionId) {
       content: [{ type: "content", content: { type: "text", text: "Permission denied" } }],
     }),
   });
+  if (cancelled.has(sessionId)) return "";
   const reply = allowed ? "Wrote it." : "Not allowed.";
   update(sessionId, text("agent_message_chunk", reply));
   return reply;
@@ -93,6 +142,11 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     return;
   }
   const { id, method, params } = message;
+  if (method === "session/cancel") {
+    cancelled.add(params.sessionId);
+    waitingTurns.get(params.sessionId)?.();
+    return;
+  }
   if (method === "initialize") {
     const promptCapabilities = { image: process.argv.includes("--images") };
     send({
@@ -104,7 +158,8 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   } else if (method === "session/new") {
     const sessionId = randomUUID();
     saveTurns(sessionId, []);
-    send({ id, result: { sessionId } });
+    send({ id, result: { sessionId, ...configOptions(sessionId) } });
+    reportCommands(sessionId);
   } else if (method === "session/load") {
     const { sessionId } = params;
     if (!existsSync(join(store, `${sessionId}.json`))) {
@@ -115,7 +170,16 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       update(sessionId, text("user_message_chunk", turn.user));
       update(sessionId, text("agent_message_chunk", turn.agent));
     }
-    send({ id, result: {} });
+    send({ id, result: configOptions(sessionId) });
+    reportCommands(sessionId);
+  } else if (method === "session/set_config_option") {
+    const { sessionId, configId, value } = params;
+    if (!CHOICES[configId]?.some((choice) => choice.value === value)) {
+      send({ id, error: { code: -32602, message: "Invalid params" } });
+      return;
+    }
+    settings.set(sessionId, { ...settingsOf(sessionId), [configId]: value });
+    send({ id, result: configOptions(sessionId) });
   } else if (method === "session/prompt") {
     const { sessionId } = params;
     const said = params.prompt.map((part) => part.text ?? "").join("");
@@ -124,8 +188,15 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       return;
     }
     let reply;
-    if (said.includes("edit")) reply = await edit(sessionId);
-    else if (said.includes("verify")) {
+    if (said.startsWith("/compact")) reply = "";
+    else if (said.includes("edit")) reply = await edit(sessionId);
+    else if (said.includes("slowly")) {
+      update(sessionId, text("agent_thought_chunk", "Thinking it over."));
+      reply = "Working on it";
+      update(sessionId, text("agent_message_chunk", reply));
+      await new Promise((resolve) => waitingTurns.set(sessionId, resolve));
+      waitingTurns.delete(sessionId);
+    } else if (said.includes("verify")) {
       reply = "Verification Required";
       update(sessionId, text("agent_message_chunk", reply));
     } else {
@@ -140,7 +211,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       reply = `${saw}You said: ${said}.`;
     }
     saveTurns(sessionId, [...turnsOf(sessionId), { user: said, agent: reply }]);
-    send({ id, result: { stopReason: "end_turn" } });
+    send({ id, result: { stopReason: cancelled.delete(sessionId) ? "cancelled" : "end_turn" } });
   } else {
     send({ id, error: { code: -32601, message: `unknown method ${method}` } });
   }

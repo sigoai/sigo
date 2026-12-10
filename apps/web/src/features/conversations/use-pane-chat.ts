@@ -7,6 +7,7 @@ import {
   type ConversationCommand,
   type ConversationImageFailure,
   type ConversationSendFailure,
+  type ConversationConfigFailure,
   type ConversationStopFailure,
   type ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
@@ -42,6 +43,11 @@ export interface PaneChat {
   readonly uploadImage: ChatImageUpload;
   /** The agent's slash commands for the composer's `/` menu. */
   readonly commands: () => Promise<readonly ConversationCommand[]>;
+  /** Switches one of the agent's settings (a Chat bridge, decision 0107). */
+  readonly setConfig: (
+    configId: string,
+    value: string,
+  ) => Promise<"set" | ConversationConfigFailure>;
   /** Asks for the page of messages before the earliest one shown. */
   readonly loadOlder: () => void;
 }
@@ -124,6 +130,8 @@ export function usePaneChat(
     uploadImage: (image, signal) =>
       conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
     commands: () => conversations?.commands(reference) ?? Promise.resolve([]),
+    setConfig: (configId, value) =>
+      conversations?.setConfig(reference, configId, value) ?? Promise.resolve("not_open"),
     loadOlder: () => conversations?.loadOlder(reference),
   };
 }

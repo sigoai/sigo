@@ -24,6 +24,8 @@ export class AcpError extends Error {
 
 export interface AcpConnection {
   request(method: string, params: unknown): Promise<unknown>;
+  /** Sends a notification, which the agent does not answer (`session/cancel`). */
+  notify(method: string, params: unknown): void;
   /** Settles once the agent process is gone. */
   readonly exited: Promise<void>;
   close(): void;
@@ -105,6 +107,7 @@ export function startAcpAgent(
         send({ id, method, params });
       });
     },
+    notify: (method, params) => send({ method, params }),
     exited,
     close: () => child.kill(),
   };

@@ -2,6 +2,7 @@ import { connect } from "node:net";
 import { createInterface } from "node:readline";
 
 import type { ConversationEntry } from "../contract/entry.ts";
+import type { ConversationCommand, ConversationConfigOption } from "../contract/protocol.ts";
 import {
   parseBridgeMessage,
   type BridgeRequest,
@@ -15,6 +16,8 @@ import { latestWithinBudget } from "./frame-budget.ts";
 
 const HELLO_TIMEOUT_MS = 5_000;
 const PROMPT_TIMEOUT_MS = 10_000;
+/** Longer than the bridge waits for the agent to end a stopped turn. */
+const STOP_TIMEOUT_MS = 8_000;
 
 /** The bridge's conversation, ready to follow from what it has sent so far; or why it serves none. */
 export type BridgeOpening =
@@ -23,6 +26,8 @@ export type BridgeOpening =
       readonly start: (callbacks: {
         readonly latestCount: number;
         readonly onEntries: (entries: readonly ConversationEntry[]) => void;
+        /** The agent's settings changed. */
+        readonly onConfig?: ((options: readonly ConversationConfigOption[]) => void) | undefined;
       }) => Promise<ConversationFeed>;
     }
   | { readonly ok: false; readonly reason: BridgeUnavailable };
@@ -30,12 +35,15 @@ export type BridgeOpening =
 /** Connects to the bridge at `socketPath`; rejects when nothing listens there or it never answers. */
 export async function connectBridge(socketPath: string): Promise<BridgeOpening> {
   const socket = connect(socketPath);
-  // A prompt's receipt, or an attached image's name.
-  const receipts = new Map<number, (name?: string) => void>();
+  // A prompt's receipt, an attached image's name, or Stop's outcome.
+  const receipts = new Map<number, (answer: string | true) => void>();
   const history: ConversationEntry[] = [];
   let onEntries: ((entries: readonly ConversationEntry[]) => void) | undefined;
   let seq = 0;
   let images = false;
+  let commands: readonly ConversationCommand[] = [];
+  let config: readonly ConversationConfigOption[] = [];
+  let onConfig: ((options: readonly ConversationConfigOption[]) => void) | undefined;
   const first = new Promise<string | { readonly reason: BridgeUnavailable }>((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new Error("The Chat bridge did not answer")),
@@ -58,12 +66,28 @@ export async function connectBridge(socketPath: string): Promise<BridgeOpening> 
       } else if (message?.op === "unavailable") {
         clearTimeout(timer);
         resolve({ reason: message.reason });
+      } else if (message?.op === "commands") {
+        commands = message.commands;
+      } else if (message?.op === "config") {
+        config = message.options;
+        onConfig?.(config);
       } else if (message?.op === "entries") {
         // Entries that arrive before `start` join the history the opening pages from.
         history.push(...message.entries);
         onEntries?.(message.entries);
-      } else if (message?.op === "prompted" || message?.op === "attached") {
-        receipts.get(message.seq)?.(message.op === "attached" ? message.name : undefined);
+      } else if (
+        message?.op === "prompted" ||
+        message?.op === "attached" ||
+        message?.op === "stopped" ||
+        message?.op === "config_set"
+      ) {
+        const answer =
+          message.op === "attached"
+            ? message.name
+            : message.op === "stopped"
+              ? message.outcome
+              : message.op === "prompted" || message.ok || "failed";
+        receipts.get(message.seq)?.(answer);
         receipts.delete(message.seq);
       }
     });
@@ -79,16 +103,19 @@ export async function connectBridge(socketPath: string): Promise<BridgeOpening> 
     return { ok: false, reason: answer.reason };
   }
   const conversationId = answer;
-  /** Sends `message`; resolves with its answer (`true` for a prompt, an image's name), or nothing if none came. */
-  const request = (message: BridgeRequest) =>
+  /**
+   * Sends `message`; resolves with its answer (`true` for a prompt or a setting taken, an image's name, Stop's outcome,
+   * `failed` for a setting refused), or nothing if none came in time.
+   */
+  const request = (message: BridgeRequest, timeoutMs = PROMPT_TIMEOUT_MS) =>
     new Promise<string | true | undefined>((resolve) => {
       const timer = setTimeout(() => {
         receipts.delete(message.seq);
         resolve(undefined);
-      }, PROMPT_TIMEOUT_MS);
-      receipts.set(message.seq, (name) => {
+      }, timeoutMs);
+      receipts.set(message.seq, (answer) => {
         clearTimeout(timer);
-        resolve(name ?? true);
+        resolve(answer);
       });
       socket.write(`${JSON.stringify(message)}\n`);
     });
@@ -96,6 +123,7 @@ export async function connectBridge(socketPath: string): Promise<BridgeOpening> 
     ok: true,
     async start(callbacks) {
       onEntries = callbacks.onEntries;
+      onConfig = callbacks.onConfig;
       const latest = latestWithinBudget(history, callbacks.latestCount);
       let from = history.length - latest.length;
       return {
@@ -109,6 +137,18 @@ export async function connectBridge(socketPath: string): Promise<BridgeOpening> 
         async send(text) {
           if (socket.destroyed) return "unavailable";
           return (await request({ op: "prompt", seq: ++seq, text })) ? "sent" : "unknown";
+        },
+        commands: () => commands,
+        config: () => config,
+        async setConfig(configId, value) {
+          if (socket.destroyed) return "unavailable";
+          const answer = await request({ op: "set_config", seq: ++seq, configId, value });
+          return answer === true ? "set" : answer === "failed" ? "failed" : "unknown";
+        },
+        async stopTurn() {
+          if (socket.destroyed) return "unavailable";
+          const outcome = await request({ op: "stop", seq: ++seq }, STOP_TIMEOUT_MS);
+          return outcome === "stopped" || outcome === "not_stopped" ? outcome : "unknown";
         },
         ...(images
           ? {

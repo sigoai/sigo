@@ -1,4 +1,4 @@
-import { act, type ReactElement } from "react";
+import { act, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
@@ -24,6 +24,14 @@ vi.mock("react-native-reanimated", async () =>
   (await import("../../test/reanimated.ts")).createReanimatedMock(),
 );
 vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
+// The system pull-down menu: its choices and selection are what is under test, not the native sheet.
+vi.mock("./menu/Menu.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    Menu: ({ children, ...props }: { children: ReactNode } & Record<string, unknown>) =>
+      createElement("Menu", props, children),
+  };
+});
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 20, left: 0 }),
 }));
@@ -316,6 +324,90 @@ describe("ChatThread (IOSChat)", () => {
     expect(input().props.selection).toEqual({ start: 20, end: 20 });
     expect(all(renderer, (props) => props.testID === "chat-file-picker")).toHaveLength(0);
     vi.useRealTimers();
+  });
+
+  it("lists the agent's commands for / at the start, and a tap puts one in the draft (SIGO-512)", async () => {
+    const onTerminal = vi.fn();
+    const listCommands = vi.fn(async () => [
+      { name: "compact", description: "Compact the conversation" },
+      { name: "review", description: "Review the changes", hint: "what to review" },
+      { name: "model", description: "Pick a model", terminal: true as const },
+    ]);
+    const { renderer, onSend } = renderThread({ listCommands, onTerminal });
+    const input = () => byTestID(renderer, "chat-thread-composer-input");
+    const typeAtEnd = (text: string) => {
+      act(() => input().props.onChangeText(text));
+      act(() =>
+        input().props.onSelectionChange({
+          nativeEvent: { selection: { start: text.length, end: text.length } },
+        }),
+      );
+    };
+    typeAtEnd("/re");
+    await act(async () => undefined);
+    expect(listCommands).toHaveBeenCalledOnce();
+    expect(textOf(byTestID(renderer, "chat-command-picker"))).toBe(
+      "/review what to reviewReview the changes",
+    );
+    act(() => all(renderer, (props) => props.accessibilityLabel === "/review")[0]?.props.onPress());
+    expect(input().props.value).toBe("/review ");
+    expect(input().props.selection).toEqual({ start: 8, end: 8 });
+    expect(all(renderer, (props) => props.testID === "chat-command-picker")).toHaveLength(0);
+
+    // One that opens a dialog runs at once and brings up the terminal, where the dialog shows.
+    typeAtEnd("/mo");
+    await act(async () => undefined);
+    await act(async () =>
+      all(
+        renderer,
+        (props) => props.accessibilityLabel === "/model, opens in Terminal",
+      )[0]?.props.onPress(),
+    );
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("/model");
+    expect(onTerminal).toHaveBeenCalledOnce();
+    // A slash later in a message is plain text.
+    typeAtEnd("see a/b");
+    expect(all(renderer, (props) => props.testID === "chat-command-picker")).toHaveLength(0);
+  });
+
+  it("shows one menu per agent setting above the composer, and switches it (decision 0107)", () => {
+    const onSetting = vi.fn(async () => undefined);
+    const settings = [
+      {
+        id: "model",
+        name: "Model",
+        value: "gemini-4-neon",
+        choices: [
+          { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+          { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", description: "Faster" },
+        ],
+      },
+      {
+        id: "mode",
+        name: "Mode",
+        value: "default",
+        choices: [
+          { value: "default", name: "Default" },
+          { value: "plan", name: "Plan" },
+        ],
+      },
+    ];
+    const { renderer } = renderThread({ settings, onSetting });
+    const menus = renderer.container.queryAll((node) => node.type === "Menu");
+    expect(menus.map((menu) => menu.props.accessibilityLabel)).toEqual([
+      "Model: Gemini 4 Neon",
+      "Mode: Default",
+    ]);
+    expect(textOf(menus[0] as never)).toBe("Gemini 4 Neon");
+    expect(menus[0]?.props.options).toEqual([
+      { value: "gemini-4-neon", label: "Gemini 4 Neon" },
+      { value: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
+    ]);
+    act(() => menus[1]?.props.onSelect("plan"));
+    expect(onSetting).toHaveBeenCalledExactlyOnceWith("mode", "plan");
+
+    const bare = renderThread({ settings: [], onSetting }).renderer;
+    expect(bare.container.queryAll((node) => node.type === "Menu")).toHaveLength(0);
   });
 
   it("keeps Send waiting while a pasted image uploads, then puts its path before the draft", async () => {
