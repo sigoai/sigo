@@ -22,11 +22,12 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MAX_BUFFER = 64 * 1024 * 1024;
 
 export function resolveToolBin(cwd, name) {
-  const localBin = join(cwd, "node_modules", ".bin", name);
+  const bin = process.platform === "win32" && !name.endsWith(".cmd") ? `${name}.cmd` : name;
+  const localBin = join(cwd, "node_modules", ".bin", bin);
   if (existsSync(localBin)) return localBin;
-  const repoBin = join(REPO_ROOT, "node_modules", ".bin", name);
+  const repoBin = join(REPO_ROOT, "node_modules", ".bin", bin);
   if (existsSync(repoBin)) return repoBin;
-  return name;
+  return bin;
 }
 
 function logDirectory(cwd) {

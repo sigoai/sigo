@@ -1,10 +1,12 @@
 // Builds Cloudflare Worker bundles (and their upstream workspace dependencies) via Turbo
 // before Miniflare-based Vitest suites execute, so tests never read missing or stale dist files.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
+import { acquirePidLock } from "./pid-lock.mjs";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -46,50 +48,9 @@ function resolveTurboBin(cwd) {
   return bin;
 }
 
-function readLockPid(lockFile) {
-  try {
-    const pid = Number.parseInt(readFileSync(lockFile, "utf8"), 10);
-    return Number.isInteger(pid) && pid > 0 ? pid : null;
-  } catch {
-    return null;
-  }
-}
-
-function isProcessAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return Boolean(error && typeof error === "object" && "code" in error && error.code === "EPERM");
-  }
-}
-
-function sleep(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
 /** Serialize concurrent Worker builds in the same workspace so parallel suites do not race on dist/. */
 function acquireBuildLock(cwd) {
-  const lockFile = join(cwd, ".turbo", "sigo-worker-build.lock");
-  mkdirSync(dirname(lockFile), { recursive: true });
-  for (;;) {
-    try {
-      writeFileSync(lockFile, `${process.pid}\n`, { flag: "wx" });
-      return () => {
-        if (readLockPid(lockFile) === process.pid) rmSync(lockFile, { force: true });
-      };
-    } catch (error) {
-      if (!(error && typeof error === "object" && "code" in error && error.code === "EEXIST")) {
-        throw error;
-      }
-    }
-    const holder = readLockPid(lockFile);
-    if (holder === null || !isProcessAlive(holder)) {
-      rmSync(lockFile, { force: true });
-      continue;
-    }
-    sleep(LOCK_POLL_MS);
-  }
+  return acquirePidLock(join(cwd, ".turbo", "sigo-worker-build.lock"), { pollMs: LOCK_POLL_MS });
 }
 
 /**

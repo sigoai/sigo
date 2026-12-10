@@ -194,3 +194,78 @@ test("check prints diagnostics, summary line, and existing log path on failure",
   assert.equal(existsSync(logPath), true, `Log path should exist: ${logPath}`);
   assert.match(readFileSync(logPath, "utf8"), /TS2345/);
 });
+
+test("check fallback surfaces late unstructured failure lines instead of earlier passing output", () => {
+  const stepScript = [
+    "console.log('Checking formatting...');",
+    "console.log('All matched files use Prettier code style!');",
+    "console.log('Finished in 0.4s on 120 files using 4 threads.');",
+    "console.log('Found 0 warnings and 0 errors.');",
+    "console.log('Tasks:    12 successful, 12 total');",
+    "console.log('Turbo test coverage: 12/12 packages covered');",
+    "for (let i = 1; i <= 12; i += 1) console.log(`early passing informational step ${i}`);",
+    "console.error('db:check failed: migration 0042_missing.sql is out of sync');",
+    "console.error('Run pnpm --filter @sigo/server db:generate to update schema');",
+    "process.exit(1);",
+  ].join(" ");
+  const repo = createTempRepo({
+    "package.json": JSON.stringify({
+      name: "tmp-check-fallback",
+      type: "module",
+      scripts: {
+        "check:run": `node -e ${JSON.stringify(stepScript)}`,
+      },
+    }),
+  });
+
+  const result = spawnSync(process.execPath, [QUICK_CHECK_CLI], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.equal(result.stdout, "");
+  assert.match(
+    result.stderr,
+    /db:check failed: migration 0042_missing\.sql is out of sync/,
+    `Expected late failure line in stderr:\n${result.stderr}`,
+  );
+  assert.match(
+    result.stderr,
+    /Run pnpm --filter @sigo\/server db:generate to update schema/,
+    `Expected second late failure line in stderr:\n${result.stderr}`,
+  );
+  assert.doesNotMatch(result.stderr, /All matched files use/);
+  assert.doesNotMatch(result.stderr, /Turbo test coverage:/);
+  assert.doesNotMatch(result.stderr, /early passing informational step 1\b/);
+  assert.match(result.stderr, /^check:\s+failed\b/m);
+});
+
+test("check failing on an oxlint violation under SIGO_CHECK_RAW=1 extracts file:line rule message", () => {
+  const repo = createTempRepo({
+    "package.json": JSON.stringify({
+      name: "tmp-check-oxlint",
+      type: "module",
+      scripts: {
+        "check:run": `node ${JSON.stringify(RUN_CHECK_CLI)} lint`,
+      },
+    }),
+    ".oxlintrc.json": JSON.stringify({ categories: { correctness: "error" } }),
+    "src/lint-fail.ts": "const unusedCheckVar = 1;\nexport const ok = 2;\n",
+  });
+
+  const result = spawnSync(process.execPath, [QUICK_CHECK_CLI], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.equal(result.stdout, "");
+  const lines = nonEmptyLines(result.stderr);
+  assert.ok(lines.length >= 3, `Expected diagnostics + summary + log, got:\n${result.stderr}`);
+  assert.match(lines[0], /^src\/lint-fail\.ts:1\s+\S+\s+.+/);
+  assert.match(lines.at(-2), /^check:\s+failed\b/);
+  const logPath = extractLogPath(result.stderr);
+  assert.ok(logPath, `Missing log path in:\n${result.stderr}`);
+  assert.equal(existsSync(logPath), true);
+});

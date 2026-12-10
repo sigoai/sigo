@@ -6,11 +6,10 @@
 
 import { z } from "zod";
 
+import { CAPABILITY_NAMES } from "../harness/probes.mjs";
 import { duplicateCriteria } from "./issue.mjs";
 
 const KEY = /\bSIGO-\d+\b/g;
-
-const CAPABILITY_ORDER = ["gui", "hc", "devCore", "multica", "playwright"];
 
 const CAPABILITY_LABELS = {
   gui: "Desktop GUI (gui)",
@@ -41,8 +40,8 @@ function summarizeHarnessStatus(harnessStatus) {
   if (!parsed) return null;
   const entries = parsed.capabilities;
   const names = [
-    ...CAPABILITY_ORDER.filter((name) => Object.hasOwn(entries, name)),
-    ...Object.keys(entries).filter((name) => !CAPABILITY_ORDER.includes(name)),
+    ...CAPABILITY_NAMES.filter((name) => Object.hasOwn(entries, name)),
+    ...Object.keys(entries).filter((name) => !CAPABILITY_NAMES.includes(name)),
   ];
   const available = [];
   const unavailable = [];

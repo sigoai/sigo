@@ -166,11 +166,52 @@ test(
 );
 
 test(
-  "CI trace default remains retain-on-failure and CLI --reporter=json override outputs clean JSON",
+  "CI=1 preserves pre-SIGO-558 behavior while local defaults enable failure evidence",
   {
-    timeout: 30_000,
+    timeout: 60_000,
   },
   () => {
+    const inspectConfig = (envOverrides = {}) => {
+      const env = { ...process.env };
+      delete env.CI;
+      delete env.SIGO_TEST_TRACE;
+      delete env.SIGO_CHECK_PLAYWRIGHT_REPORT;
+      delete env.PLAYWRIGHT_JSON_OUTPUT_FILE;
+      Object.assign(env, envOverrides);
+      const result = spawnSync(
+        process.execPath,
+        [
+          "-e",
+          `import(${JSON.stringify(PLAYWRIGHT_CONFIG)}).then((mod) => console.log(JSON.stringify({ reporter: mod.default.reporter, screenshot: mod.default.use?.screenshot, trace: mod.default.use?.trace })));`,
+        ],
+        { cwd: REPO_ROOT, env, encoding: "utf8" },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+
+    const localConfig = inspectConfig();
+    assert.equal(localConfig.trace, "retain-on-failure");
+    assert.equal(localConfig.screenshot, "only-on-failure");
+    assert.ok(
+      Array.isArray(localConfig.reporter) &&
+        localConfig.reporter.some(
+          (entry) =>
+            Array.isArray(entry) && String(entry[0]).endsWith("failure-evidence-reporter.ts"),
+        ),
+      `expected local reporter to include failure-evidence-reporter.ts: ${JSON.stringify(localConfig.reporter)}`,
+    );
+
+    const ciConfig = inspectConfig({ CI: "1" });
+    assert.equal(ciConfig.trace, "retain-on-failure");
+    assert.equal(ciConfig.screenshot, undefined);
+    assert.equal(ciConfig.reporter, undefined);
+
+    const ciCheckConfig = inspectConfig({ CI: "1", SIGO_CHECK_PLAYWRIGHT_REPORT: "1" });
+    assert.equal(ciCheckConfig.trace, "retain-on-failure");
+    assert.equal(ciCheckConfig.screenshot, undefined);
+    assert.deepEqual(ciCheckConfig.reporter, [["list"], ["json"]]);
+
     const { dir, configPath } = createTempSuite(
       ['import { test } from "@playwright/test";', 'test("discovery probe", () => {});', ""].join(
         "\n",
@@ -187,7 +228,7 @@ test(
       assert.deepEqual(parsed.config.reporter, [["json"]]);
       const webProject = parsed.config.filteredProjects.find((project) => project.name === "web");
       assert.equal(webProject?.use?.trace, "retain-on-failure");
-      assert.equal(webProject?.use?.screenshot, "only-on-failure");
+      assert.equal(webProject?.use?.screenshot, undefined);
 
       const passRun = runPlaywright(["--config", configPath, "--project=web"]);
       assert.equal(passRun.status, 0);

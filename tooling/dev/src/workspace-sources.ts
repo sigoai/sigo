@@ -1,11 +1,26 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { z } from "zod";
+
 // Dev entrypoint runs workspace sources directly: `@sigo/<pkg>/<entry>` exports declare a `@sigo/source`
 // condition pointing to `./src/<x>.ts` alongside `import` pointing to `./dist/<x>.js`.
 // Editing contexts / packages needs no build step: Companion uses new code on restart and Vite HMR picks it up.
 
 const TIERS = ["apps", "contexts", "packages"] as const;
+
+const exportTargetObjectSchema = z.object({
+  "@sigo/source": z.unknown().optional(),
+  source: z.unknown().optional(),
+  import: z.unknown().optional(),
+});
+
+const packageManifestSchema = z.object({
+  name: z.string(),
+  exports: z.unknown().optional(),
+});
+
+const exportsRecordSchema = z.record(z.string(), z.unknown());
 
 /** Repository root: this file lives under `tooling/dev/src/`. */
 export const repositoryRoot: string = resolve(import.meta.dirname, "../../..");
@@ -21,8 +36,9 @@ export type WorkspacePackages = ReadonlyMap<
 
 function parseExportTarget(value: unknown): WorkspaceExportTarget | undefined {
   if (typeof value === "string") return value;
-  if (typeof value !== "object" || value === null) return undefined;
-  const record = value as { "@sigo/source"?: unknown; source?: unknown; import?: unknown };
+  const parsed = exportTargetObjectSchema.safeParse(value);
+  if (!parsed.success) return undefined;
+  const record = parsed.data;
   const target: { source?: string; import?: string } = {};
   const sourcePath =
     typeof record["@sigo/source"] === "string"
@@ -53,17 +69,19 @@ export function readWorkspacePackages(root: string = repositoryRoot): WorkspaceP
       const directory = join(root, tier, name);
       const manifestPath = join(directory, "package.json");
       if (!existsSync(manifestPath)) continue;
-      const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
-      if (typeof manifest !== "object" || manifest === null) continue;
-      const { name: packageName, exports } = manifest as { name?: unknown; exports?: unknown };
-      if (typeof packageName !== "string" || !packageName.startsWith("@sigo/")) continue;
+      const manifest = packageManifestSchema.safeParse(
+        JSON.parse(readFileSync(manifestPath, "utf8")),
+      );
+      if (!manifest.success || !manifest.data.name.startsWith("@sigo/")) continue;
       const entries: Record<string, WorkspaceExportTarget> = {};
-      if (typeof exports === "object" && exports !== null)
-        for (const [key, value] of Object.entries(exports)) {
+      const parsedExports = exportsRecordSchema.safeParse(manifest.data.exports);
+      if (parsedExports.success) {
+        for (const [key, value] of Object.entries(parsedExports.data)) {
           const parsed = parseExportTarget(value);
           if (parsed !== undefined) entries[key] = parsed;
         }
-      packages.set(packageName, { directory, exports: entries });
+      }
+      packages.set(manifest.data.name, { directory, exports: entries });
     }
   }
   return packages;

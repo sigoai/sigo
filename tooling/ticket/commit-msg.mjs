@@ -7,11 +7,14 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { z } from "zod";
+
 export const DEFAULT_TIMEOUT_MS = 2000;
 
 const TICKET_ID = /\bSIGO-\d+\b/g;
 const REMIND_STATUSES = new Set(["backlog", "todo"]);
 const CLI_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "cli.mjs");
+const ticketStatusSchema = z.object({ status: z.string() });
 
 function readSubject(filePath) {
   if (!filePath) return "";
@@ -46,7 +49,8 @@ function showTicketViaCli(id, timeoutMs) {
           return;
         }
         try {
-          resolve(JSON.parse(stdout));
+          const parsed = ticketStatusSchema.safeParse(JSON.parse(stdout));
+          resolve(parsed.success ? parsed.data : null);
         } catch {
           // Malformed CLI output is treated as unavailable so commits stay unblocked.
           resolve(null);
@@ -129,9 +133,9 @@ export async function main(
     }
 
     if (result.timedOut) break;
-    const status = result.value && typeof result.value === "object" ? result.value.status : null;
-    if (typeof status === "string" && REMIND_STATUSES.has(status)) {
-      stale.push({ id, status });
+    const parsed = ticketStatusSchema.safeParse(result.value);
+    if (parsed.success && REMIND_STATUSES.has(parsed.data.status)) {
+      stale.push({ id, status: parsed.data.status });
     }
   }
 

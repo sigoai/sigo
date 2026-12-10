@@ -65,32 +65,223 @@ function parseDesignDiagnostic(checkName, message, cwd) {
   return `${file}:${lineNum} design:${checkName} ${message}`;
 }
 
+function createOxfmtParser(cwd) {
+  let active = false;
+  return {
+    feed(trimmed, packageDir, push) {
+      if (trimmed === "Checking formatting...") {
+        active = true;
+        return true;
+      }
+      if (
+        /^Format issues found in above \d+ files/.test(trimmed) ||
+        trimmed.startsWith("All matched files use")
+      ) {
+        active = false;
+        return true;
+      }
+      if (!active) return false;
+      const match = /^(\S.+?)\s+\(\d+(?:\.\d+)?m?s\)$/.exec(trimmed);
+      if (!match) return false;
+      push(`${normalizeFilePath(match[1], cwd, packageDir)}:1 oxfmt File is not formatted`);
+      return true;
+    },
+  };
+}
+
+function createDesignCheckParser(cwd) {
+  let inErrors = false;
+  return {
+    feed(trimmed, _packageDir, push) {
+      if (/^design:check found \d+ problem/.test(trimmed)) {
+        inErrors = true;
+        return true;
+      }
+      if (/^design:check has \d+ notice/.test(trimmed)) {
+        inErrors = false;
+        return true;
+      }
+      if (!inErrors) return false;
+      const match = /^\[([a-z0-9-]+)\]\s+(.+)$/.exec(trimmed);
+      if (!match) return false;
+      push(parseDesignDiagnostic(match[1], match[2], cwd));
+      return true;
+    },
+  };
+}
+
+function parseOxlintUnix(trimmed, packageDir, cwd, push) {
+  const match = /^(.+?):(\d+):(\d+):\s+(.+?)\s+\[(?:Error|Warning)\/([^\]]+)\]$/.exec(trimmed);
+  if (!match) return false;
+  const file = normalizeFilePath(match[1], cwd, packageDir);
+  push(`${file}:${match[2]} ${match[5]} ${match[4]}`);
+  return true;
+}
+
+function createOxlintDefaultParser(cwd) {
+  let pending = null;
+  return {
+    feed(trimmed, packageDir, push) {
+      const header = /^[x×!]\s+([^:\s]+):\s+(.+)$/.exec(trimmed);
+      if (header) {
+        pending = { rule: header[1], message: header[2], packageDir };
+        return true;
+      }
+      if (!pending) return false;
+      const loc = /(?:,-|╭─)\[(.+?):(\d+):(\d+)\]/.exec(trimmed);
+      if (!loc) return false;
+      const file = normalizeFilePath(loc[1], cwd, pending.packageDir);
+      push(`${file}:${loc[2]} ${pending.rule} ${pending.message}`);
+      pending = null;
+      return true;
+    },
+  };
+}
+
+function parseTypeScriptDiagnostic(trimmed, packageDir, cwd, push) {
+  const paren = /^(.+?)\((\d+),(\d+)\):\s+(?:error|warning)\s+(TS\d+):\s+(.+)$/.exec(trimmed);
+  if (paren) {
+    push(`${normalizeFilePath(paren[1], cwd, packageDir)}:${paren[2]} ${paren[4]} ${paren[5]}`);
+    return true;
+  }
+  const colon = /^(.+?):(\d+):(\d+)\s+-\s+(?:error|warning)\s+(TS\d+):\s+(.+)$/.exec(trimmed);
+  if (colon) {
+    push(`${normalizeFilePath(colon[1], cwd, packageDir)}:${colon[2]} ${colon[4]} ${colon[5]}`);
+    return true;
+  }
+  return false;
+}
+
+function createRustDiagnosticParser(cwd) {
+  let pending = null;
+  return {
+    feed(trimmed, packageDir, push) {
+      const header = /^(?:error|warning)(?:\[([^\]]+)\])?:\s+(.+)$/.exec(trimmed);
+      if (header) {
+        pending = { rule: header[1] || "clippy", message: header[2], packageDir };
+        return true;
+      }
+      if (!pending) return false;
+      const loc = /^-->\s+(.+?):(\d+):(\d+)$/.exec(trimmed);
+      if (!loc) return false;
+      const file = normalizeFilePath(loc[1], cwd, pending.packageDir);
+      push(`${file}:${loc[2]} ${pending.rule} ${pending.message}`);
+      pending = null;
+      return true;
+    },
+  };
+}
+
+function parseRustfmtDiff(trimmed, packageDir, cwd, push) {
+  const match = /^Diff in (.+?):(\d+):$/.exec(trimmed);
+  if (!match) return false;
+  push(`${normalizeFilePath(match[1], cwd, packageDir)}:${match[2]} rustfmt File is not formatted`);
+  return true;
+}
+
+function createVitestParser(cwd) {
+  let pending = null;
+  const flush = (push) => {
+    if (!pending) return;
+    const file = normalizeFilePath(pending.file, cwd, pending.packageDir);
+    const detail = pending.error ? `${pending.testName}: ${pending.error}` : pending.testName;
+    push(`${file}:${pending.line} vitest ${detail}`);
+    pending = null;
+  };
+  return {
+    feed(trimmed, packageDir, push) {
+      const fail = /^FAIL\s+(?:\|[^|]+\|\s+)?([^\s>]+)\s*>\s*(.+)$/.exec(trimmed);
+      if (fail) {
+        flush(push);
+        pending = { file: fail[1], line: "1", testName: fail[2].trim(), error: "", packageDir };
+        return true;
+      }
+      if (!pending) return false;
+      if (
+        !pending.error &&
+        /^(?:AssertionError|Error|TypeError|RangeError|ReferenceError):/.test(trimmed)
+      ) {
+        pending.error = trimmed;
+        return true;
+      }
+      const loc = /^❯\s+(.+?):(\d+):(\d+)$/.exec(trimmed);
+      if (loc) {
+        pending.file = loc[1];
+        pending.line = loc[2];
+        flush(push);
+        return true;
+      }
+      if (/^⎯+/.test(trimmed)) {
+        flush(push);
+      }
+      return false;
+    },
+    flush,
+  };
+}
+
+const BOILERPLATE_PATTERNS = [
+  /^>\s/,
+  /^•\s/,
+  /^(?:Tasks|Cached|Time|Summary|Failed):/,
+  /^ERROR\s+run failed/,
+  /^ELIFECYCLE\b/,
+  /^Command failed with exit code\b/,
+  /^Found \d+ warnings? and \d+ errors?/,
+  /^Finished\s+/,
+  /^\d+ problems?$/,
+  /^All matched files use\b/,
+  /^Format issues found in above \d+ files/,
+  /^cache (?:hit|miss),/,
+  /^design:check (?:found \d+ problem|has \d+ notice|passed\b)/,
+  /^Turbo test coverage:/,
+  /^test result:\s*ok\./,
+  /^running \d+ tests?$/,
+  /^test\s+\S+\s+\.\.\.\s+ok$/,
+  /^Test Files\s+\d+\s+passed\b/,
+  /^Tests\s+\d+\s+passed\b/,
+  /^[✓✔]\s/,
+  /^…\s+\d+\s+more,\s+add --verbose/,
+  /^Scope:\s+\d+\s+of\s+\d+\s+workspace projects/,
+  /^Packages in scope:/,
+];
+
 function isBoilerplateLine(line) {
   const trimmed = line.trim();
   if (!trimmed) return true;
-  if (/^>\s/.test(trimmed)) return true;
-  if (/^•\s/.test(trimmed)) return true;
-  if (/^(?:Tasks|Cached|Time|Summary|Failed):/.test(trimmed)) return true;
-  if (/^ERROR\s+run failed/.test(trimmed)) return true;
-  if (trimmed.startsWith("...Finishing writing to cache")) return true;
-  if (/^ELIFECYCLE\b/.test(trimmed)) return true;
-  if (/^Command failed with exit code\b/.test(trimmed)) return true;
-  if (/^Found \d+ warnings? and \d+ errors?/.test(trimmed)) return true;
-  if (trimmed.startsWith("Finished in ")) return true;
-  if (/^\d+ problems?$/.test(trimmed)) return true;
-  if (trimmed === "Checking formatting...") return true;
-  if (/^Format issues found in above \d+ files/.test(trimmed)) return true;
-  if (/^cache (?:hit|miss),/.test(trimmed)) return true;
-  if (/^design:check found \d+ problem/.test(trimmed)) return true;
-  if (/^design:check has \d+ notice/.test(trimmed)) return true;
-  return false;
+  if (trimmed === "Checking formatting..." || trimmed.startsWith("...Finishing writing to cache")) {
+    return true;
+  }
+  return BOILERPLATE_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+function extractFallbackDiagnostics(unwrapped, { cwd, step }) {
+  // Scan from the tail so late-step unstructured failures surface instead of earlier passing output.
+  const tail = [];
+  const seen = new Set();
+  for (let i = unwrapped.length - 1; i >= 0 && tail.length < MAX_FALLBACK_LINES; i -= 1) {
+    const { trimmed, packageDir } = unwrapped[i];
+    if (isBoilerplateLine(trimmed)) continue;
+    const genericLoc = /^([^\s:()]+):(\d+)(?::\d+)?(?::|\s+-)\s+(.+)$/.exec(trimmed);
+    const entry = genericLoc
+      ? `${normalizeFilePath(genericLoc[1], cwd, packageDir)}:${genericLoc[2]} ${step} ${genericLoc[3]}`
+      : `${step}:1 ${step} ${trimmed}`;
+    if (seen.has(entry)) continue;
+    seen.add(entry);
+    tail.push(entry);
+  }
+  return tail.toReversed();
 }
 
 export function extractDiagnostics(
   rawOutput,
   { cwd = process.cwd(), step = "check", packageDirs } = {},
 ) {
-  const lines = normalizeTextLines(rawOutput);
+  const unwrapped = normalizeTextLines(rawOutput).map((rawLine) => {
+    const { line, packageDir } = unwrapTurboPrefix(rawLine, packageDirs);
+    return { trimmed: line.trim(), packageDir };
+  });
+
   const diagnostics = [];
   const seen = new Set();
   const push = (entry) => {
@@ -100,181 +291,28 @@ export function extractDiagnostics(
     }
   };
 
-  let inOxfmt = false;
-  let inDesignErrors = false;
-  let pendingOxlint = null;
-  let pendingRust = null;
-  let pendingVitest = null;
+  const parsers = [
+    createOxfmtParser(cwd),
+    createDesignCheckParser(cwd),
+    { feed: (trimmed, pkgDir, add) => parseOxlintUnix(trimmed, pkgDir, cwd, add) },
+    createOxlintDefaultParser(cwd),
+    { feed: (trimmed, pkgDir, add) => parseTypeScriptDiagnostic(trimmed, pkgDir, cwd, add) },
+    createRustDiagnosticParser(cwd),
+    { feed: (trimmed, pkgDir, add) => parseRustfmtDiff(trimmed, pkgDir, cwd, add) },
+    createVitestParser(cwd),
+  ];
 
-  const flushVitest = () => {
-    if (!pendingVitest) return;
-    const file = normalizeFilePath(pendingVitest.file, cwd, pendingVitest.packageDir);
-    const detail = pendingVitest.error
-      ? `${pendingVitest.testName}: ${pendingVitest.error}`
-      : pendingVitest.testName;
-    push(`${file}:${pendingVitest.line} vitest ${detail}`);
-    pendingVitest = null;
-  };
-
-  for (const rawLine of lines) {
-    const { line, packageDir } = unwrapTurboPrefix(rawLine, packageDirs);
-    const trimmed = line.trim();
-
-    if (trimmed === "Checking formatting...") {
-      inOxfmt = true;
-      continue;
-    }
-    if (
-      /^Format issues found in above \d+ files/.test(trimmed) ||
-      trimmed.startsWith("All matched files use")
-    ) {
-      inOxfmt = false;
-      continue;
-    }
-    if (inOxfmt) {
-      const fmtMatch = /^(\S.+?)\s+\(\d+(?:\.\d+)?m?s\)$/.exec(trimmed);
-      if (fmtMatch) {
-        const file = normalizeFilePath(fmtMatch[1], cwd, packageDir);
-        push(`${file}:1 oxfmt File is not formatted`);
-        continue;
-      }
-    }
-
-    if (/^design:check found \d+ problem/.test(trimmed)) {
-      inDesignErrors = true;
-      continue;
-    }
-    if (/^design:check has \d+ notice/.test(trimmed)) {
-      inDesignErrors = false;
-      continue;
-    }
-    if (inDesignErrors) {
-      const designMatch = /^\[([a-z0-9-]+)\]\s+(.+)$/.exec(trimmed);
-      if (designMatch) {
-        push(parseDesignDiagnostic(designMatch[1], designMatch[2], cwd));
-        continue;
-      }
-    }
-
-    // Oxlint --format unix: file:line:col: message [Error/rule]
-    const oxlintUnix = /^(.+?):(\d+):(\d+):\s+(.+?)\s+\[(?:Error|Warning)\/([^\]]+)\]$/.exec(
-      trimmed,
-    );
-    if (oxlintUnix) {
-      const file = normalizeFilePath(oxlintUnix[1], cwd, packageDir);
-      push(`${file}:${oxlintUnix[2]} ${oxlintUnix[5]} ${oxlintUnix[4]}`);
-      continue;
-    }
-
-    // Oxlint default format: header line followed by ,-[file:line:col]
-    const oxlintDefault = /^[x×!]\s+([^:\s]+):\s+(.+)$/.exec(trimmed);
-    if (oxlintDefault) {
-      pendingOxlint = { rule: oxlintDefault[1], message: oxlintDefault[2], packageDir };
-      continue;
-    }
-    if (pendingOxlint) {
-      const locMatch = /,-\[(.+?):(\d+):(\d+)\]/.exec(trimmed);
-      if (locMatch) {
-        const file = normalizeFilePath(locMatch[1], cwd, pendingOxlint.packageDir);
-        push(`${file}:${locMatch[2]} ${pendingOxlint.rule} ${pendingOxlint.message}`);
-        pendingOxlint = null;
-        continue;
-      }
-    }
-
-    // TypeScript tsc / tsgo: file(line,col): error TSxxxx: message
-    const tscParen = /^(.+?)\((\d+),(\d+)\):\s+(?:error|warning)\s+(TS\d+):\s+(.+)$/.exec(trimmed);
-    if (tscParen) {
-      const file = normalizeFilePath(tscParen[1], cwd, packageDir);
-      push(`${file}:${tscParen[2]} ${tscParen[4]} ${tscParen[5]}`);
-      continue;
-    }
-
-    // TypeScript pretty format: file:line:col - error TSxxxx: message
-    const tscColon = /^(.+?):(\d+):(\d+)\s+-\s+(?:error|warning)\s+(TS\d+):\s+(.+)$/.exec(trimmed);
-    if (tscColon) {
-      const file = normalizeFilePath(tscColon[1], cwd, packageDir);
-      push(`${file}:${tscColon[2]} ${tscColon[4]} ${tscColon[5]}`);
-      continue;
-    }
-
-    // Rust clippy / rustc: error[E...]: message + --> file:line:col
-    const rustHeader = /^(?:error|warning)(?:\[([^\]]+)\])?:\s+(.+)$/.exec(trimmed);
-    if (rustHeader) {
-      pendingRust = { rule: rustHeader[1] || "clippy", message: rustHeader[2], packageDir };
-      continue;
-    }
-    if (pendingRust) {
-      const rustLoc = /^-->\s+(.+?):(\d+):(\d+)$/.exec(trimmed);
-      if (rustLoc) {
-        const file = normalizeFilePath(rustLoc[1], cwd, pendingRust.packageDir);
-        push(`${file}:${rustLoc[2]} ${pendingRust.rule} ${pendingRust.message}`);
-        pendingRust = null;
-        continue;
-      }
-    }
-
-    const rustfmtDiff = /^Diff in (.+?):(\d+):$/.exec(trimmed);
-    if (rustfmtDiff) {
-      const file = normalizeFilePath(rustfmtDiff[1], cwd, packageDir);
-      push(`${file}:${rustfmtDiff[2]} rustfmt File is not formatted`);
-      continue;
-    }
-
-    // Vitest failure blocks
-    const vitestFail = /^FAIL\s+(?:\|[^|]+\|\s+)?([^\s>]+)\s*>\s*(.+)$/.exec(trimmed);
-    if (vitestFail) {
-      flushVitest();
-      pendingVitest = {
-        file: vitestFail[1],
-        line: "1",
-        testName: vitestFail[2].trim(),
-        error: "",
-        packageDir,
-      };
-      continue;
-    }
-    if (pendingVitest) {
-      if (
-        !pendingVitest.error &&
-        /^(?:AssertionError|Error|TypeError|RangeError|ReferenceError):/.test(trimmed)
-      ) {
-        pendingVitest.error = trimmed;
-        continue;
-      }
-      const vitestLoc = /^❯\s+(.+?):(\d+):(\d+)$/.exec(trimmed);
-      if (vitestLoc) {
-        pendingVitest.file = vitestLoc[1];
-        pendingVitest.line = vitestLoc[2];
-        flushVitest();
-        continue;
-      }
-      if (/^⎯+/.test(trimmed)) {
-        flushVitest();
-      }
+  for (const { trimmed, packageDir } of unwrapped) {
+    for (const parser of parsers) {
+      if (parser.feed(trimmed, packageDir, push)) break;
     }
   }
-
-  flushVitest();
+  for (const parser of parsers) {
+    parser.flush?.(push);
+  }
 
   if (diagnostics.length > 0) return diagnostics;
-
-  // Fallback: extract up to MAX_FALLBACK_LINES meaningful lines when no structured parser matched.
-  const fallback = [];
-  for (const rawLine of lines) {
-    const { line, packageDir } = unwrapTurboPrefix(rawLine, packageDirs);
-    const trimmed = line.trim();
-    if (isBoilerplateLine(trimmed)) continue;
-    const genericLoc = /^([^\s:()]+):(\d+)(?::\d+)?(?::|\s+-)\s+(.+)$/.exec(trimmed);
-    if (genericLoc) {
-      const file = normalizeFilePath(genericLoc[1], cwd, packageDir);
-      fallback.push(`${file}:${genericLoc[2]} ${step} ${genericLoc[3]}`);
-    } else {
-      fallback.push(`${step}:1 ${step} ${trimmed}`);
-    }
-    if (fallback.length >= MAX_FALLBACK_LINES) break;
-  }
-  return fallback;
+  return extractFallbackDiagnostics(unwrapped, { cwd, step });
 }
 
 export function formatSuccessSummary(name, durationMs, detail) {

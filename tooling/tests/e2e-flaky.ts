@@ -323,9 +323,22 @@ function main(argv: readonly string[]): number {
         continue;
       }
 
-      const rawJson: unknown = JSON.parse(readFileSync(reportPath, "utf8"));
-      const report = playwrightReportSchema.parse(rawJson);
-      if (recordReport(report, statsByTest, runErrors)) {
+      let rawJson: unknown;
+      try {
+        rawJson = JSON.parse(readFileSync(reportPath, "utf8"));
+      } catch (error) {
+        anyFailed = true;
+        const message = error instanceof Error ? error.message : String(error);
+        incrementCount(runErrors, `Playwright wrote invalid JSON report: ${message}`);
+        continue;
+      }
+      const parsedReport = playwrightReportSchema.safeParse(rawJson);
+      if (!parsedReport.success) {
+        anyFailed = true;
+        incrementCount(runErrors, "Playwright JSON report did not match expected schema");
+        continue;
+      }
+      if (recordReport(parsedReport.data, statsByTest, runErrors)) {
         anyFailed = true;
       }
     }

@@ -40,8 +40,8 @@ if (command === "generate") {
   let checkRoot = root;
   const boardNames: string[] = [];
   for (let index = 0; index < args.length; index++) {
-    const arg = args[index]!;
-    if (arg === "--") continue;
+    const arg = args[index];
+    if (arg === undefined || arg === "--") continue;
     if (arg === "--strict") strict = true;
     else if (arg === "--verbose") verbose = true;
     else if (arg === "--root") {
@@ -95,7 +95,8 @@ if (command === "generate") {
   let theme: string | undefined;
   let out: string | undefined;
   for (let index = 0; index < args.length; index++) {
-    const arg = args[index]!;
+    const arg = args[index];
+    if (arg === undefined) continue;
     if (!arg.startsWith("--")) {
       positional.push(arg);
       continue;
@@ -127,8 +128,9 @@ if (command === "generate") {
         fail(
           `${board.name} has no state axis ${axis}: ${board.axes.map((item) => item.name).join(", ")}`,
         );
-      if (!known.options.includes(state[axis]!))
-        fail(`${board.name} ${axis} has no value ${state[axis]}: ${known.options.join(", ")}`);
+      const axisValue = state[axis];
+      if (axisValue === undefined || !known.options.includes(axisValue))
+        fail(`${board.name} ${axis} has no value ${axisValue}: ${known.options.join(", ")}`);
     }
     const themes = theme ? [theme] : board.themes.length > 0 ? board.themes : [FIXED_THEME];
     const shots = custom
@@ -155,8 +157,8 @@ if (command === "generate") {
   const positional: string[] = [];
   const options = new Map<string, string>();
   for (let index = 0; index < args.length; index++) {
-    const arg = args[index]!;
-    if (arg === "--dry-run") continue;
+    const arg = args[index];
+    if (arg === undefined || arg === "--dry-run") continue;
     if (arg.startsWith("--")) {
       const name = arg.slice(2);
       if (!["out", "gallery-origin"].includes(name))
@@ -221,16 +223,19 @@ if (command === "generate") {
         auto.push(`- [ ] ${label}: pending automatic comparison (${row.url} → ${relativeOutput})`);
         continue;
       }
+      if (row.url === undefined || row.selector === undefined) {
+        fail(`Automatic comparison row is missing url or selector: ${label}`);
+      }
       const command = [
         sideBySide,
         "--impl",
-        row.url!,
+        row.url,
         "--board",
         join(root, row.boardShot),
         "--out",
         output,
         "--selector",
-        row.selector!,
+        row.selector,
         "--theme",
         row.theme === "fixed" ? "dark" : row.theme,
         "--title",

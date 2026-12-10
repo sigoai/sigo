@@ -2,6 +2,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { z } from "zod";
+
 import { git } from "./git.mjs";
 
 const DEFAULT_WORKSPACE_PATTERNS = ["apps/*", "contexts/*", "packages/*", "tooling/*"];
@@ -12,8 +14,22 @@ const DEPENDENCY_FIELDS = [
   "optionalDependencies",
 ];
 
-function readJson(filePath) {
-  return JSON.parse(readFileSync(filePath, "utf8"));
+const dependencyTableSchema = z.record(z.string(), z.string());
+const packageManifestSchema = z.object({
+  name: z.string().optional(),
+  scripts: z.record(z.string(), z.string()).optional(),
+  dependencies: dependencyTableSchema.optional(),
+  devDependencies: dependencyTableSchema.optional(),
+  peerDependencies: dependencyTableSchema.optional(),
+  optionalDependencies: dependencyTableSchema.optional(),
+});
+
+function readManifest(filePath) {
+  const parsed = packageManifestSchema.safeParse(JSON.parse(readFileSync(filePath, "utf8")));
+  if (!parsed.success) {
+    throw new Error(`Invalid package manifest at ${filePath}: ${parsed.error.message}`);
+  }
+  return parsed.data;
 }
 
 export function readWorkspacePatterns(cwd) {
@@ -93,10 +109,12 @@ function loadCommitEdges(cwd, commit, patterns) {
   }
   for (const file of files) {
     try {
-      const manifest = JSON.parse(git(cwd, ["show", `${commit}:${file}`]));
-      if (typeof manifest.name !== "string") continue;
-      dirs.set(dirname(file), manifest.name);
-      depsByName.set(manifest.name, manifestDependencies(manifest));
+      const parsed = packageManifestSchema.safeParse(
+        JSON.parse(git(cwd, ["show", `${commit}:${file}`])),
+      );
+      if (!parsed.success || !parsed.data.name) continue;
+      dirs.set(dirname(file), parsed.data.name);
+      depsByName.set(parsed.data.name, manifestDependencies(parsed.data));
     } catch {
       // Ignore unreadable historical manifests.
     }
@@ -112,8 +130,8 @@ export function loadWorkspaceGraph(cwd, baseCommit = null) {
   const rawDepsByName = new Map();
 
   for (const relDir of listWorkspaceDirs(cwd, patterns)) {
-    const manifest = readJson(join(cwd, relDir, "package.json"));
-    if (typeof manifest.name !== "string" || !manifest.name) continue;
+    const manifest = readManifest(join(cwd, relDir, "package.json"));
+    if (!manifest.name) continue;
     dirByName.set(manifest.name, relDir);
     nameByDir.set(relDir, manifest.name);
     scriptsByName.set(manifest.name, manifest.scripts ?? {});
@@ -144,9 +162,10 @@ export function loadWorkspaceGraph(cwd, baseCommit = null) {
 
   const rootWorkspaceDeps = new Set();
   const rootPkgPath = join(cwd, "package.json");
-  const rootScripts = existsSync(rootPkgPath) ? (readJson(rootPkgPath).scripts ?? {}) : {};
-  if (existsSync(rootPkgPath)) {
-    for (const { name: depName, version } of manifestDependencies(readJson(rootPkgPath))) {
+  const rootManifest = existsSync(rootPkgPath) ? readManifest(rootPkgPath) : null;
+  const rootScripts = rootManifest?.scripts ?? {};
+  if (rootManifest) {
+    for (const { name: depName, version } of manifestDependencies(rootManifest)) {
       if (version.startsWith("workspace:") || dirByName.has(depName)) {
         rootWorkspaceDeps.add(depName);
       }

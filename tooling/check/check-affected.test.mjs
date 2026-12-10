@@ -329,3 +329,71 @@ test("check:affected prints one summary line when there are no changed files", (
   assert.equal(lines.length, 1);
   assert.match(lines[0], /^check:affected:\s+ok\b.*no changed files/);
 });
+
+test("check:affected treats top-level tooling/*.mjs lint rule edits as shared config affecting all packages and tooling", () => {
+  const repo = createWorkspaceRepo();
+  writeFiles(repo, {
+    "package.json": JSON.stringify(
+      {
+        name: "tmp-monorepo",
+        type: "module",
+        private: true,
+        scripts: {
+          "test:tooling": "echo ok",
+        },
+      },
+      null,
+      2,
+    ),
+    "tooling/derive-from-schema-rule.mjs": "export const ruleVersion = 1;\n",
+  });
+  git(repo, ["add", "-A"]);
+  git(repo, ["commit", "-q", "-m", "add top-level lint rule"]);
+
+  git(repo, ["checkout", "-q", "-b", "feat/lint-rule-change"]);
+  writeFiles(repo, {
+    "tooling/derive-from-schema-rule.mjs": "export const ruleVersion = 2;\n",
+  });
+
+  const dryRun = spawnSync(process.execPath, [CHECK_AFFECTED_CLI, "--dry-run", "--json"], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(dryRun.status, 0, dryRun.stderr);
+  const plan = JSON.parse(dryRun.stdout);
+  assert.equal(plan.allPackages, true);
+  assert.equal(plan.rootTooling, true);
+  assert.deepEqual(plan.packages, [
+    "@sigo/alpha",
+    "@sigo/beta",
+    "@sigo/desktop",
+    "@sigo/mobile",
+    "@sigo/web",
+  ]);
+
+  // Verify repo-wide lint actually runs on untouched packages when a top-level lint rule changes.
+  git(repo, ["checkout", "-q", "main"]);
+  writeFiles(repo, {
+    "contexts/alpha/src/index.ts": "const unusedInUntouchedPackage = 1;\nexport const alpha = 1;\n",
+  });
+  const oxfmtBin = join(
+    REPO_ROOT,
+    "node_modules",
+    ".bin",
+    process.platform === "win32" ? "oxfmt.cmd" : "oxfmt",
+  );
+  execFileSync(oxfmtBin, [], { cwd: repo, stdio: "ignore" });
+  git(repo, ["add", "-A"]);
+  git(repo, ["commit", "-q", "-m", "format repo and add pre-existing lint issue on main"]);
+  git(repo, ["checkout", "-q", "-b", "feat/lint-rule-triggers-repo-lint"]);
+  writeFiles(repo, {
+    "tooling/motion-rule.mjs": "export const ruleVersion = 2;\n",
+  });
+
+  const lintRun = spawnSync(process.execPath, [CHECK_AFFECTED_CLI], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.notEqual(lintRun.status, 0);
+  assert.match(lintRun.stderr, /^contexts\/alpha\/src\/index\.ts:1\s+\S+\s+.+/m);
+});

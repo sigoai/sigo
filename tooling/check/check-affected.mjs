@@ -23,9 +23,9 @@ const SIGO_DESIGN_CLI = join(REPO_ROOT, "tooling/design/src/cli.ts");
 const LINTABLE_FILE = /\.[cm]?[jt]sx?$/;
 
 const SHARED_CONFIG_INPUT =
-  /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json|patches\/|tooling\/typescript-config\/|tooling\/(?:oxlint-plugin-sigo|boundaries|design-decision-rules|state-test-setup)\.)/;
+  /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json|patches\/|tooling\/typescript-config\/|tooling\/[^/]+\.mjs$|tooling\/state-test-setup\.ts$)/;
 
-const ROOT_TOOLING_INPUT = /^tooling\/(?:check|ticket|harness|tests)\//;
+const ROOT_TOOLING_INPUT = /^tooling\/(?:(?:check|ticket|harness|tests)\/|[^/]+\.mjs$)/;
 
 const DESIGN_BOARD_FILE = /^docs\/design\/([^/]+)\.dc\.html$/;
 const DESIGN_SPEC_FILE = /^docs\/design\/export\/([^/]+)\.spec\.md$/;

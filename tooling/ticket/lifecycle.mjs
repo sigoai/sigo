@@ -6,6 +6,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { z } from "zod";
+
 import { checkProof, quickCheckProof } from "../check/check.mjs";
 import { auditTicket, formatAudit } from "./audit.mjs";
 import {
@@ -42,6 +44,7 @@ export class Blocked extends Error {}
 const WORKTREE_MANAGER = ".agents/skills/worktree/worktree-manager.sh";
 const HARNESS_CLI = "tooling/harness/cli.mjs";
 const HARNESS_TIMEOUT_MS = 10_000;
+const onMainMetaSchema = z.object({ base: z.string().min(1) });
 
 function defaultHarnessStatus(dir) {
   const script = join(dir, HARNESS_CLI);
@@ -57,7 +60,13 @@ function defaultHarnessStatus(dir) {
     const detail = result.stderr?.trim() || `exit code ${result.status}`;
     throw new Error(`harness status --json failed (${detail})`);
   }
-  const parsed = parseHarnessStatus(JSON.parse(result.stdout));
+  let raw;
+  try {
+    raw = JSON.parse(result.stdout);
+  } catch {
+    throw new Error("harness status --json returned invalid JSON");
+  }
+  const parsed = parseHarnessStatus(raw);
   if (!parsed) throw new Error("harness status --json returned invalid payload");
   return parsed;
 }
@@ -92,20 +101,21 @@ function onMainMetaPath(dir, id) {
 function readOnMainBase(dir, id) {
   const file = onMainMetaPath(dir, id);
   if (!existsSync(file)) return null;
-  let parsed;
+  let raw;
   try {
-    parsed = JSON.parse(readFileSync(file, "utf8"));
+    raw = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     throw new Blocked(
       `Invalid on-main metadata at ${file}; remove it and re-run start ${id} --on-main`,
     );
   }
-  if (typeof parsed?.base !== "string" || parsed.base.length === 0) {
+  const parsed = onMainMetaSchema.safeParse(raw);
+  if (!parsed.success) {
     throw new Blocked(
       `Invalid on-main metadata at ${file}; remove it and re-run start ${id} --on-main`,
     );
   }
-  return parsed.base;
+  return parsed.data.base;
 }
 
 /** Validates evidence format only; does not check quality gates or modify the tracker. */

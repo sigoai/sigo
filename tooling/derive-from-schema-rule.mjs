@@ -417,6 +417,7 @@ function readPackageName(contextDir, fallbackName) {
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     return typeof manifest?.name === "string" ? manifest.name : `@sigo/${fallbackName}`;
   } catch {
+    // Ignore malformed or unreadable manifests and fall back to the directory name.
     return `@sigo/${fallbackName}`;
   }
 }
