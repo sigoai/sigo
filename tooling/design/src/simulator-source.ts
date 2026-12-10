@@ -284,6 +284,8 @@ export function simulatorSource(options: SimulatorSourceOptions = {}): Implement
 
   return {
     kind: "mobile-gallery",
+    // The board frame pads the component and the capture frame carries the screen background: compare content boxes.
+    crop: true,
     capture: async (requests) => {
       const needed = requests.some(onIos);
       const device = needed ? await pickDevice(driver, options.device) : undefined;

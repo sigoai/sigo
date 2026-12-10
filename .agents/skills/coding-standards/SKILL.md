@@ -83,7 +83,7 @@ For any UI change (including pure styling), follow three steps:
    - **PNG for visual feel**: run `pnpm design:render <Board>` and inspect `docs/design/export/<Board>/<state>.<theme>.png` (untracked build output).
    - **`spec.md` for completeness**: check `docs/design/export/<Board>.spec.md` for state axes, copy, shared components, and tokens.
    - **`.dc.html` source for exact values**: inspect `docs/design/<Board>.dc.html` and imported shared boards for exact spacing, typography, radii, token names, and state branches. If PNG and source disagree, trust the source and report the renderer discrepancy.
-3. **Route through tokens and UI components**: Implement visual values via `packages/design-tokens` and `apps/{web,mobile}/src/ui`. Fix token/component mismatches at the source via `design-system` instead of overriding locally in shell code. Record intentional board deviations in `docs/design/manifest.json`.
+3. **Route through tokens and UI components**: Implement visual values via `packages/design-tokens` and `apps/{web,mobile}/src/ui`. Fix token/component mismatches at the source via `design-system` instead of overriding locally in shell code. Register intentional board differences as explicit exceptions in `docs/design/manifest.json`.
 
 Four machine-checked design decisions are enforced by `oxlint` (`tooling/design-decision-rules.mjs`): blue `status-active*` only through status mapping helpers (0008), unread uses bold weight only without unread dots/badges (0009), SVG icons only with no UI emoji or `✓`/`✕` glyphs (0019), and no opacity dimming on unfocused panes (0023).
 

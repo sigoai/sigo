@@ -2,16 +2,17 @@ import { resolve } from "node:path";
 import process from "node:process";
 
 import { readBoards } from "./boards.ts";
+import { implementationSources } from "./conformance-sources.ts";
+import { CONFORMANCE_RECORD_PATH, recordReport } from "./conformance-status.ts";
 import { runConformance, type ConformanceReport, type ConformanceResult } from "./conformance.ts";
-import { gallerySource } from "./gallery-source.ts";
-import { readManifest } from "./manifest.ts";
+import { DEFAULT_DESIGN_SHOTS, DESIGN_SHOTS_ENV } from "./design-shots.ts";
+import { PLATFORMS, readManifest, type Platform } from "./manifest.ts";
 import { HostFontError } from "./render-shots.ts";
-import { simulatorSource } from "./simulator-source.ts";
 
 export const CONFORMANCE_USAGE =
-  "conformance [board…] [--json] [--out dir] [--gallery-origin URL] [--simulator UDID|name] [--metro-port port] [--root dir]";
+  "conformance [board…] [--json] [--record] [--platform p[,p…]] [--out dir] [--shots dir] [--gallery-origin URL] [--simulator UDID|name] [--metro-port port] [--root dir]";
 
-const USAGE = `Usage: ${CONFORMANCE_USAGE}. Compares each manifest state with an implementation target and a fixture against its board render; without boards, every board. Reports only: exit 0 whatever the outcomes.`;
+const USAGE = `Usage: ${CONFORMANCE_USAGE}. Compares each manifest state with an implementation target and a fixture against its board render; without boards, every board. Implementation screenshots come from the Gallery (gallery: fixtures), a booted iOS simulator (mobile-gallery: fixtures; --simulator, --metro-port) or the design shot store (e2e: and manual:verify-web|verify-desktop fixtures; --shots, default $${DESIGN_SHOTS_ENV} or ${DEFAULT_DESIGN_SHOTS}). Reports only: exit 0 whatever the outcomes. --record also writes the compared outcomes into ${CONFORMANCE_RECORD_PATH}; run pnpm design:generate afterwards to compute manifest statuses.`;
 
 /** Default output directory, relative to the root. */
 export const DEFAULT_CONFORMANCE_OUT = ".scratch/design-conformance";
@@ -19,7 +20,10 @@ export const DEFAULT_CONFORMANCE_OUT = ".scratch/design-conformance";
 type Args = {
   boards: string[];
   json: boolean;
+  record: boolean;
   out: string | undefined;
+  shots: string | undefined;
+  platforms: Platform[] | undefined;
   galleryOrigin: string | undefined;
   simulator: string | undefined;
   metroPort: number | undefined;
@@ -32,7 +36,10 @@ function parseArgs(args: string[]): Args {
   const parsed: Args = {
     boards: [],
     json: false,
+    record: false,
     out: undefined,
+    shots: undefined,
+    platforms: undefined,
     galleryOrigin: undefined,
     simulator: undefined,
     metroPort: undefined,
@@ -45,6 +52,10 @@ function parseArgs(args: string[]): Args {
       parsed.json = true;
       continue;
     }
+    if (arg === "--record") {
+      parsed.record = true;
+      continue;
+    }
     if (!arg.startsWith("--")) {
       parsed.boards.push(arg);
       continue;
@@ -54,6 +65,8 @@ function parseArgs(args: string[]): Args {
       throw new UsageError(`${arg} is missing a value. ${USAGE}`);
     index += 1;
     if (arg === "--out") parsed.out = value;
+    else if (arg === "--shots") parsed.shots = value;
+    else if (arg === "--platform") parsed.platforms = parsePlatforms(value);
     else if (arg === "--gallery-origin") parsed.galleryOrigin = value;
     else if (arg === "--simulator") parsed.simulator = value;
     else if (arg === "--metro-port") {
@@ -65,6 +78,16 @@ function parseArgs(args: string[]): Args {
     else throw new UsageError(`Unknown argument ${arg}. ${USAGE}`);
   }
   return parsed;
+}
+
+function parsePlatforms(value: string): Platform[] {
+  const names = value.split(",").map((name) => name.trim());
+  const unknown = names.filter((name) => !(PLATFORMS as readonly string[]).includes(name));
+  if (unknown.length > 0)
+    throw new UsageError(
+      `Unknown platform ${unknown.join(", ")} (available: ${PLATFORMS.join(", ")}). ${USAGE}`,
+    );
+  return names as Platform[];
 }
 
 const percent = (ratio: number) => `${(ratio * 100).toFixed(2)}%`;
@@ -95,6 +118,9 @@ function printSummary(report: ConformanceReport) {
 export async function runConformanceCommand(repoRoot: string, args: string[]): Promise<void> {
   try {
     const options = parseArgs(args);
+    // The record is replaced board by board, so a platform-filtered run would drop the other platforms' outcomes.
+    if (options.record && options.platforms !== undefined)
+      throw new UsageError(`--record cannot be combined with --platform. ${USAGE}`);
     const root = options.root === undefined ? repoRoot : resolve(options.root);
     const read = readManifest(root);
     if (!read.ok) throw new UsageError(read.problems.join("\n"));
@@ -106,21 +132,30 @@ export async function runConformanceCommand(repoRoot: string, args: string[]): P
       boards,
       entries: read.manifest.entries,
       boardNames: options.boards,
-      sources: [
-        gallerySource(
+      ...(options.platforms === undefined ? {} : { platforms: options.platforms }),
+      sources: implementationSources(root, {
+        ...(options.galleryOrigin === undefined ? {} : { galleryOrigin: options.galleryOrigin }),
+        shots: resolve(
           root,
-          options.galleryOrigin === undefined ? {} : { origin: options.galleryOrigin },
+          options.shots ?? process.env[DESIGN_SHOTS_ENV] ?? DEFAULT_DESIGN_SHOTS,
         ),
-        simulatorSource({
-          ...(options.simulator === undefined ? {} : { device: options.simulator }),
-          ...(options.metroPort === undefined ? {} : { metroPort: options.metroPort }),
-        }),
-      ],
+        ...(options.simulator === undefined ? {} : { simulator: options.simulator }),
+        ...(options.metroPort === undefined ? {} : { metroPort: options.metroPort }),
+      }),
       out: resolve(root, options.out ?? DEFAULT_CONFORMANCE_OUT),
       ...(threshold === undefined ? {} : { defaultThreshold: threshold }),
     });
-    if (options.json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    else printSummary(report);
+    if (options.record) recordReport(root, report, options.boards);
+    if (options.json) {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+      return;
+    }
+    printSummary(report);
+    if (options.record) {
+      console.log(
+        `Recorded compared outcomes in ${CONFORMANCE_RECORD_PATH}; run pnpm design:generate to compute manifest statuses.`,
+      );
+    }
   } catch (error) {
     if (error instanceof UsageError || error instanceof HostFontError) {
       console.error(error.message);

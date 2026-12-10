@@ -304,11 +304,19 @@ jobs:
       - name: Run fixture Web shard
         env:
           SHARD: ${{ matrix.shard }}
+          # Specs that call recordDesignShot() keep their board-state screenshots for design-conformance.
+          SIGO_DESIGN_SHOTS: ${{ github.workspace }}/.scratch/design-shots
         run: node tooling/check/run-ci-test-suite.mjs e2e "$SHARD"
       - uses: ./.github/actions/record-ci-shard
         with:
           job: e2e
           shard: ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: design-shots-${{ matrix.shard }}
+          path: .scratch/design-shots/
+          if-no-files-found: ignore
       # Failed tests keep a trace under test-results/ (playwright.config.ts); upload it for diagnosis.
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -346,6 +354,47 @@ jobs:
           name: gallery-linux-diffs
           path: test-results/
           if-no-files-found: ignore
+  design-conformance:
+    # Report-only design conformance (SIGO-577): every web/desktop board state with an implementation target and a
+    # fixture is compared with its board render. Gallery states are captured here; e2e states use the screenshots the
+    # fixture E2E shards recorded when the full tier ran them, and are reported missing otherwise. Not part of ci-ok,
+    # and continue-on-error keeps a broken run from failing the workflow while thresholds are tuned.
+    needs: [plan, e2e]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.docs-only != 'true' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    # Same pinned image as gallery-linux, so Gallery captures use the same fonts as its baselines.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+          playwright-image: "true"
+      - uses: ./.github/actions/setup-playwright-image
+      - run: pnpm turbo run build --filter=@sigo/web^... --filter=@sigo/bots...
+      - uses: actions/download-artifact@v4
+        if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e')
+        with:
+          pattern: design-shots-*
+          path: .scratch/design-shots
+          merge-multiple: true
+      - name: Compare web/desktop board states with the implementation
+        run: |
+          pnpm -s design:conformance --platform web,desktop --out .scratch/design-conformance --shots .scratch/design-shots | tee conformance.txt
+          head -n 1 conformance.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: design-conformance
+          path: .scratch/design-conformance/
+          if-no-files-found: warn
   renderer-gpu:
     # Renderer per-frame work gate (SIGO-307) on a real GPU. On GPU-less Ubuntu runners Chromium composites
     # WebGL2 through SwiftShader, blocking the main thread for seconds per 240x70 frame (SIGO-358). macOS runners give

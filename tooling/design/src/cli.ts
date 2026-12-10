@@ -67,7 +67,7 @@ async function renderOrFail<T>(run: () => Promise<T>): Promise<T> {
 if (command === "generate") {
   generateDesign(root, { format: join(root, "node_modules/.bin/oxfmt") });
   console.log(
-    "Rewrote the generated sections of docs/design/README.md from docs/design/manifest.json, and re-exported docs/design/export/*.spec.md from the board sources.",
+    "Computed manifest statuses from docs/design/conformance-results.json, rewrote the generated sections of docs/design/README.md from docs/design/manifest.json, and re-exported docs/design/export/*.spec.md from the board sources.",
   );
 } else if (command === "check") {
   let strict = false;

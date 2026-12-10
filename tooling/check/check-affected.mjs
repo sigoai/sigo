@@ -30,7 +30,7 @@ const ROOT_TOOLING_INPUT = /^tooling\/(?:(?:check|ticket|harness|tests)\/|[^/]+\
 const DESIGN_BOARD_FILE = /^docs\/design\/([^/]+)\.dc\.html$/;
 const DESIGN_SPEC_FILE = /^docs\/design\/export\/([^/]+)\.spec\.md$/;
 const DESIGN_GLOBAL_INPUT =
-  /^(?:docs\/design\/(?:manifest\.json|canvas\.json|README\.md|sigo-[^/]+\.css|[^/]+\.baseline\.json|canvas-[^/]+\.json)|docs\/design-system\/components\/|packages\/design-tokens\/|tooling\/design\/)|^apps\/[^/]+\/src\/.*\.spec\.md$/;
+  /^(?:docs\/design\/(?:manifest\.json|conformance-results\.json|canvas\.json|README\.md|sigo-[^/]+\.css|[^/]+\.baseline\.json|canvas-[^/]+\.json)|docs\/design-system\/components\/|packages\/design-tokens\/|tooling\/design\/)|^apps\/[^/]+\/src\/.*\.spec\.md$/;
 
 function tryGit(cwd, args) {
   try {
@@ -144,6 +144,8 @@ export function detectDesignImpact(cwd, files) {
 const MANIFEST_FILE = "docs/design/manifest.json";
 const BOARD_LEAD_RULE = "design/board-lead";
 
+const pairKey = (file, board) => `${file}\0${board}`;
+
 function readManifestTargets(cwd) {
   const manifestPath = join(cwd, MANIFEST_FILE);
   if (!existsSync(manifestPath)) return [];
@@ -160,24 +162,31 @@ function readManifestTargets(cwd) {
     const component = entry?.target?.component;
     if (typeof entry?.board !== "string" || typeof component !== "string") continue;
     const file = component.split("#", 1)[0];
-    if (file) targets.push({ file, board: entry.board });
+    const excepted = Array.isArray(entry.exceptions) && entry.exceptions.length > 0;
+    if (file) targets.push({ file, board: entry.board, excepted });
   }
   return targets;
 }
 
 /**
  * Lists UI code files that are manifest implementation targets and changed without their
- * design board (`docs/design/<Board>.dc.html`) in the same change set. Non-blocking hint only.
+ * design board (`docs/design/<Board>.dc.html`) in the same change set. A file whose record for
+ * that board registers an explicit exception is known to differ from the board and stays silent.
+ * Non-blocking hint only.
  */
 export function detectBoardLead(cwd, files) {
   const changed = new Set(files);
+  const targets = readManifestTargets(cwd);
+  const excepted = new Set(
+    targets.filter((target) => target.excepted).map(({ file, board }) => pairKey(file, board)),
+  );
   const seen = new Set();
   const hints = [];
-  for (const { file, board } of readManifestTargets(cwd)) {
+  for (const { file, board } of targets) {
     const boardFile = `docs/design/${board}.dc.html`;
     if (!changed.has(file) || changed.has(boardFile)) continue;
-    const key = `${file}\0${boardFile}`;
-    if (seen.has(key)) continue;
+    const key = pairKey(file, board);
+    if (seen.has(key) || excepted.has(key)) continue;
     seen.add(key);
     hints.push({ file, board: boardFile });
   }
@@ -188,7 +197,7 @@ function formatBoardLeadHints(hints) {
   return hints
     .map(
       ({ file, board }) =>
-        `${file}:1 ${BOARD_LEAD_RULE} UI code changed without its design board ${board}; update the board first or record a deviation in ${MANIFEST_FILE} (hint, non-blocking)\n`,
+        `${file}:1 ${BOARD_LEAD_RULE} UI code changed without its design board ${board}; update the board first or register an explicit exception in ${MANIFEST_FILE} (hint, non-blocking)\n`,
     )
     .join("");
 }

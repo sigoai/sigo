@@ -21,7 +21,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | handoff=true / false, pins=none | ios | partial | 4 |
 | handoff=true / false, pins=pinned / menu | ios | not-started | 0 |

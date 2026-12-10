@@ -21,7 +21,6 @@ const entry = (fixture: string): BoardEntry => ({
   target: { component: "apps/web/src/ui/chat-thread.tsx#ChatThread" },
   fixture,
   status: "implemented",
-  deviations: [],
 });
 
 describe("fixture comparison checklist", () => {

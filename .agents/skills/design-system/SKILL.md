@@ -59,6 +59,6 @@ Gallery renders fixed fixtures with no core or network dependencies.
 
 ## Wrap-Up
 
-- Update `status` and `deviations` in `docs/design/manifest.json` if shared components or board-referenced tokens changed, then run `pnpm design:generate`.
+- Update `exceptions` (and `status` for records without conformance results) in `docs/design/manifest.json` if shared components or board-referenced tokens changed, then run `pnpm design:generate`.
 - Run `design-review` before delivering user-visible UI changes.
 - Confirm `pnpm check` passes.

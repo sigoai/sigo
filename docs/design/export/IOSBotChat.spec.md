@@ -22,7 +22,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | page=chat, sheet=none / half / full, voice=idle | ios | implemented | 0 |
 | page=chat, sheet=none, voice=recording / transcribed | ios | partial | 1 |

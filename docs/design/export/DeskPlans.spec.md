@@ -23,7 +23,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, billing=monthly / yearly, current=free / pro / max, currentBilling=monthly / yearly | desktop | not-started | 0 |
 | platform=web, billing=monthly / yearly, current=free / pro / max, currentBilling=monthly / yearly | web | not-started | 0 |

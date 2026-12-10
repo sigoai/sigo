@@ -20,7 +20,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | kind=all / members / spaces / bots / needsMax / guests / storage / history / tasksMember | desktop | not-started | 0 |
 | kind=all / members / spaces / bots / needsMax / guests / storage / history / tasksMember | web | not-started | 0 |
