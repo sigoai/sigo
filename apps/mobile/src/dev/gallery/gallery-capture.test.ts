@@ -23,6 +23,13 @@ describe("Gallery capture link", () => {
     expect(parseCaptureLink(null)).toBeUndefined();
   });
 
+  it("a malformed percent escape is not a capture link instead of throwing", () => {
+    expect(
+      parseCaptureLink("sigo://dev/gallery/capture?component=%E0%A4%A&state="),
+    ).toBeUndefined();
+    expect(parseCaptureLink("sigo://dev/gallery/capture?component=Badge&state=%")).toBeUndefined();
+  });
+
   it("defaults to the dark scheme and the screen width", () => {
     expect(parseCaptureLink("sigo://dev/gallery/capture?component=Badge&state=")).toEqual({
       kind: "state",

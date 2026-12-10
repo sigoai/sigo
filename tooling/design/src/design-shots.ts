@@ -53,7 +53,21 @@ export function writeDesignShot(dir: string, shot: DesignShotRecord, png: Buffer
 
 type Stored = z.infer<typeof recordSchema> & { png: string };
 
-/** Every well-formed recording in the store; unreadable records are skipped. */
+/** One record file; undefined when it is not a well-formed record (bad JSON or wrong shape). Read errors propagate. */
+function readRecord(file: string): z.infer<typeof recordSchema> | undefined {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    // A half-written or hand-edited record is skipped; failing to read the file at all is a real problem.
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
+  const parsed = recordSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** Every well-formed recording that has its screenshot; malformed records are skipped. */
 function readStore(dir: string): Stored[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true })
@@ -64,20 +78,14 @@ function readStore(dir: string): Stored[] {
         .filter((file) => file.endsWith(".json"))
         .flatMap((file) => {
           const png = join(boardDir, file.replace(/\.json$/, ".png"));
-          try {
-            const record = recordSchema.parse(
-              JSON.parse(readFileSync(join(boardDir, file), "utf8")),
-            );
-            return existsSync(png) ? [{ ...record, png }] : [];
-          } catch {
-            return [];
-          }
+          const record = readRecord(join(boardDir, file));
+          return record !== undefined && existsSync(png) ? [{ ...record, png }] : [];
         });
     });
 }
 
 /** A recording shows the requested state when board and theme agree and every axis the state names has the same value. */
-function find(store: Stored[], request: ConformanceRequest): Stored | undefined {
+function recordingFor(store: Stored[], request: ConformanceRequest): Stored | undefined {
   return store.find(
     (record) =>
       record.board === request.board.name &&
@@ -97,7 +105,7 @@ function storeSource(
     capture: async (requests) => {
       const store = readStore(dir);
       return requests.map((request): ImplementationCapture => {
-        const record = find(store, request);
+        const record = recordingFor(store, request);
         return record === undefined
           ? { status: "missing", reason: missingReason(request) }
           : { status: "captured", png: readFileSync(record.png) };

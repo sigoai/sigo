@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { personalAccessTokenListSchema } from "../../contexts/accounts/src/contract.ts";
@@ -25,12 +25,12 @@ function evidence(testInfo: TestInfo, filename: string) {
 }
 
 /** Records the page as a DeskAccessTokens web state for `pnpm design:conformance` (no-op without SIGO_DESIGN_SHOTS). */
-const designShot = (page: Page, view: string) =>
-  recordDesignShot(page, {
-    board: "DeskAccessTokens",
-    state: { platform: "web", view },
-    theme: "dark",
-  });
+const designShot = (page: Page, view: string, mask: Locator[] = []) =>
+  recordDesignShot(
+    page,
+    { board: "DeskAccessTokens", state: { platform: "web", view }, theme: "dark" },
+    { mask },
+  );
 
 function settings(page: Page) {
   return page.getByRole("dialog", { name: "Settings", exact: true });
@@ -105,7 +105,8 @@ test("create a Personal access token, see it once, then revoke it", async ({
     await created.getByRole("button", { name: "Copy", exact: true }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(token);
     await page.screenshot({ path: evidence(testInfo, "DeskAccessTokens--web-created.png") });
-    await designShot(page, "created");
+    // The new token is a live secret: mask every place it is shown before it lands in the shot store.
+    await designShot(page, "created", [created.getByText(token)]);
 
     // The Service stored it, 90 days out.
     const [stored] = await listTokens();

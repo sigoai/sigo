@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -108,5 +108,22 @@ describe("recorded design shots", () => {
       request({ state: "empty" }, "dark", E2E),
     ]);
     expect(captures).toMatchObject([{ status: "missing" }]);
+  });
+
+  test("malformed records are skipped, but a record the store cannot read is an error", async () => {
+    const dir = tempDir();
+    const shot = { board: "TerminalSearch", state: { state: "empty" }, theme: "dark" };
+    writeDesignShot(dir, shot, PNG);
+    writeFileSync(join(dir, "TerminalSearch", "broken.json"), "{ not json");
+    writeFileSync(join(dir, "TerminalSearch", "other.json"), JSON.stringify({ board: 1 }));
+    const [capture] = await e2eSource(dir).capture([request({ state: "empty" }, "dark", E2E)]);
+    expect(capture).toEqual({ status: "captured", png: PNG });
+
+    const locked = join(dir, "TerminalSearch", "locked.json");
+    writeFileSync(locked, JSON.stringify(shot));
+    chmodSync(locked, 0o000);
+    await expect(
+      e2eSource(dir).capture([request({ state: "empty" }, "dark", E2E)]),
+    ).rejects.toThrow(/EACCES/);
   });
 });
