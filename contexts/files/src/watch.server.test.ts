@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, test } from "vitest";
+import parcelWatcher from "@parcel/watcher";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { decodeFilesFrame, encodeFilesFrame, type FilesResponseHeader } from "./contract.ts";
 import {
@@ -136,12 +137,11 @@ describe("LocalFilesWatcher", () => {
   });
 
   test("coalesces create, update, and delete events into per-directory notices with strictly monotonic seq", async () => {
-    const repo = makeTempDir("sigo-watch-ops-");
-    initRepo(repo);
+    const root = makeTempDir("sigo-watch-ops-");
 
     const reader = createFilesReader({
       source: createLocalWorktreeSource(),
-      resolveTerminal: async () => ({ cwd: repo, isRemoteMachine: false }),
+      resolveTerminal: async () => ({ cwd: root, isRemoteMachine: false }),
     });
     const info = await reader.openRoot(
       { environmentId: "env-1", coreId: "core-1", address: "t1" },
@@ -152,54 +152,44 @@ describe("LocalFilesWatcher", () => {
 
     const watcher = trackWatcher(createLocalFilesWatcher({ coalesceMs: 50 }));
     const notices: FilesWatchNotification[] = [];
-    const sub = await watcher.watch(
-      managed,
-      (notice) => notices.push(notice),
-      new AbortController().signal,
-    );
+    const subscribe = vi.spyOn(parcelWatcher, "subscribe").mockResolvedValue({
+      unsubscribe: async () => undefined,
+    });
     try {
-      await sleep(150);
-      notices.length = 0;
+      await watcher.watch(managed, (notice) => notices.push(notice), new AbortController().signal);
+      const onEvents = subscribe.mock.calls[0]?.[1];
+      if (!onEvents) throw new Error("Expected a filesystem subscription.");
+      vi.useFakeTimers();
 
-      // Burst: create in root + update in src within same coalescing window.
-      writeFileSync(join(repo, "created.txt"), "hello\n");
-      writeFileSync(join(repo, "src", "index.ts"), "export const v = 2;\n");
+      // Two OS callbacks within the same window produce one notice.
+      const created = join(root, "created.txt");
+      onEvents(null, [{ path: created, type: "create" }]);
+      await vi.advanceTimersByTimeAsync(25);
+      onEvents(null, [{ path: join(root, "src", "index.ts"), type: "update" }]);
+      expect(notices).toEqual([]);
+      await vi.advanceTimersByTimeAsync(25);
 
-      await expect
-        .poll(
-          () =>
-            notices.some((n) => n.files.some((f) => f.path === "created.txt")) &&
-            notices.some((n) => n.files.some((f) => f.path === "src/index.ts")),
-          { timeout: 5_000 },
-        )
-        .toBe(true);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toMatchObject({
+        seq: 1,
+        dirs: ["", "src"],
+        files: [
+          { path: "created.txt", kind: "create" },
+          { path: "src/index.ts", kind: "update" },
+        ],
+      });
 
-      const allDirs = new Set(notices.flatMap((n) => n.dirs));
-      expect(allDirs.has("")).toBe(true);
-      expect(allDirs.has("src")).toBe(true);
-
-      // Delete the created file -> distinct later seq.
-      const prevMaxSeq = notices[notices.length - 1]?.seq ?? 0;
-      rmSync(join(repo, "created.txt"));
-
-      await expect
-        .poll(
-          () =>
-            notices.some(
-              (n) =>
-                n.seq > prevMaxSeq &&
-                n.files.some((f) => f.path === "created.txt" && f.kind === "delete"),
-            ),
-          { timeout: 5_000 },
-        )
-        .toBe(true);
-
-      // Sequence numbers must be strictly increasing.
-      const seqs = notices.map((n) => n.seq);
-      expect(seqs.length).toBeGreaterThanOrEqual(2);
-      expect(seqs.every((seq, idx) => idx === 0 || seq > (seqs[idx - 1] ?? 0))).toBe(true);
+      onEvents(null, [{ path: created, type: "delete" }]);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(notices).toHaveLength(2);
+      expect(notices[1]).toMatchObject({
+        seq: 2,
+        dirs: [""],
+        files: [{ path: "created.txt", kind: "delete" }],
+      });
     } finally {
-      sub.unsubscribe();
+      vi.useRealTimers();
+      subscribe.mockRestore();
     }
   });
 
