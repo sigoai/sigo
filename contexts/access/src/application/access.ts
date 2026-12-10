@@ -25,7 +25,10 @@ import { matchDevicePrefix } from "./device-prefix.ts";
 export { MIN_DEVICE_PREFIX } from "./device-prefix.ts";
 
 type SessionPurpose = Exclude<ProofPurpose, "grant" | "connect" | "ticket">;
-type DeviceAdminPurpose = "devices" | "confirm" | "revoke" | "policy" | "approve" | "deny";
+type DeviceAdminPurpose = Extract<
+  ProofPurpose,
+  "devices" | "confirm" | "revoke" | "policy" | "approve" | "deny"
+>;
 
 export function isSessionPurpose(purpose: ProofPurpose): purpose is SessionPurpose {
   return purpose !== "grant" && purpose !== "connect" && purpose !== "ticket";

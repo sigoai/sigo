@@ -8,6 +8,7 @@ import { EmptyState, GlassIconButton, IconButton, supportsLiquidGlass } from "..
 // More menu, and "another device recently typed" notice. Pane indicators and view switching depend on SIGO-201 / ADR-0012 and are omitted here.
 // Phone header is centered; iPad right pane is left-aligned with no back button (left sidebar remains visible).
 
+// oxlint-disable-next-line sigo/derive-from-schema -- Viewport layout mode is a split-breakpoint concept, unrelated to Access DeviceKind.
 export type TerminalDetailLayout = "phone" | "tablet";
 
 export interface TerminalDetailHeaderProps {
