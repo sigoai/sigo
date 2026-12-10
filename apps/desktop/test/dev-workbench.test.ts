@@ -42,7 +42,7 @@ test("开发变量不合格时直接报错，不悄悄退回生产模式", () =>
 test("生产 CSP 不含 Vite 来源，也不放开内联脚本与 WebSocket", () => {
   const production = WORKBENCH_HEADERS["Content-Security-Policy"];
   expect(production).toBe(
-    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'",
+    "default-src 'self'; img-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'",
   );
   for (const relaxed of ["127.0.0.1", "localhost", "ws:", "unsafe-inline", "connect-src"])
     expect(production).not.toContain(relaxed);
