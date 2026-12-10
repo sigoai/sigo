@@ -150,6 +150,13 @@ for (const entry of GALLERY_ENTRIES) {
     }) => {
       await openEntry(page, entry.id, open, theme);
 
+      // These entries start with plain code while the syntax highlighting worker loads.
+      if (entry.id === "chat-blocks" || entry.id === "chat-tool-row") {
+        await expect(page.locator('[data-syntax="keyword"]').first()).toBeVisible({
+          timeout: 15_000,
+        });
+      }
+
       // Screenshot first: toHaveScreenshot waits for two consecutive identical frames so the page settles before running axe,
       // preventing axe from sampling misaligned background colors while carousels, split panes, or overlays are still settling.
       if (process.platform === SCREENSHOT_PLATFORM) {
