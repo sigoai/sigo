@@ -161,6 +161,10 @@ _Avoid_: Live edit, agent edit lock
 The work status explicitly reported by an agent running inside a terminal: **`Needs you`**, **`In progress`**, **`Done`**, **`Idle`**, and **`Error`**. Sigo only relays what the program reports and never infers agent state from screen text; terminals that never report a status are ordinary terminals.
 _Avoid_: Waiting for you, Waiting on you, Working, Completed (as canonical agent state labels)
 
+**Agent limit**:
+One rolling allowance window of an agent's vendor subscription on an environment, such as the 5-hour session window or the weekly window: how much is used, when it resets, and when the agent last reported it. Sigo shows only what the agent itself reports on that environment, per environment and agent, and never merges environments that may share a vendor account. A **Bot** that relies on an agent whose limit is used up waits until that limit resets ([ADR-0052](./docs/adr/0052-agent-limits-from-agent-reported-local-channels.md)).
+_Avoid_: Usage, quota, rate limit, credits, AI usage
+
 **Inbox**:
 The cross-computer list of agents grouped in priority order: `Needs you` (including `Error`), `Done`, `In progress`, and `Idle`. Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Projects`. Tasks from every Space I belong to also appear as rows, placed per person and labeled with their Space key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
