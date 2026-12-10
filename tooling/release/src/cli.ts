@@ -509,10 +509,9 @@ async function main() {
   const path = z.string().min(1);
   switch (command) {
     case "authorize": {
-      // Inputs come from the release workflow's plan, build, and native job results.
+      // Inputs come from the release workflow's plan and build jobs.
       const plan: unknown = JSON.parse(process.env["RELEASE_PLAN"] ?? "null");
-      const jobs: unknown = JSON.parse(process.env["RELEASE_CHECK_RESULTS"] ?? "null");
-      const authorization = authorize(plan, jobs, {
+      const authorization = authorize(plan, {
         id: githubIdSchema.parse(values["artifact-id"]),
         digest: digestSchema.parse(values.digest),
         attempt: githubIdSchema.parse(values["build-attempt"]),
