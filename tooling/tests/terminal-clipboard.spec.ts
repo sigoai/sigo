@@ -364,7 +364,13 @@ async function withNativeClipboardProbe(
     await verify(app, page, core.probe, core, root);
   } finally {
     await cleanUp(
-      () => app?.close(),
+      async () => {
+        const desktop = app;
+        if (!desktop) return;
+        await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+        await expect.poll(() => desktop.windows().length).toBe(0);
+        await desktop.close();
+      },
       () => core?.stop(),
       () => rmSync(root, { recursive: true, force: true }),
     );

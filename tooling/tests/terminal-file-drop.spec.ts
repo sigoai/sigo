@@ -267,7 +267,13 @@ test("stages a dropped macOS temporary screenshot in the terminal's core files @
     expect(readFileSync(path)).toEqual(samplePng);
   } finally {
     await cleanUp(
-      () => app?.close(),
+      async () => {
+        const desktop = app;
+        if (!desktop) return;
+        await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+        await expect.poll(() => desktop.windows().length).toBe(0);
+        await desktop.close();
+      },
       () => core?.stop(),
       () => rmSync(root, { recursive: true, force: true }),
     );
