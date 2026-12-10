@@ -3,7 +3,7 @@
 # Desktop · Plan (DeskPlanUsage)
 
 - Source: [DeskPlanUsage.dc.html](../DeskPlanUsage.dc.html)
-- Source hash: `sha256:0c259863657df7c4`
+- Source hash: `sha256:0640d2c35a06dfa7`
 - Page title: Desktop · Plan
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -102,7 +102,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section
       - h2 “Good to know”
       - svg
-      - “People you invite never pay. Spaces you own run on your plan; Spaces others own run on theirs.”
+      - “Spaces you own and join count against your own plan. Inviting people is free; guests never count.”
       - svg
       - “AI models aren’t part of a plan. You’re on {{modelSource}}.”
       - button type=“button” “Models”
@@ -118,16 +118,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Compare plans”
 - “What you’re using”
 - “Good to know”
-- “People you invite never pay. Spaces you own run on your plan; Spaces others own run on theirs.”
+- “Spaces you own and join count against your own plan. Inviting people is free; guests never count.”
 - “AI models aren’t part of a plan. You’re on {{modelSource}}.”
 - “Models”
 
 ### Script (default data and state-switched copy)
 
 - “Spaces you own”
-- “Ops, Payments, Side project”
-- “Members per Space”
-- “Largest: Payments”
+- “Payments”
+- “Spaces you joined”
+- “Platform · as a Member”
 - “Active Tasks”
 - “Across Spaces you own”
 - “Bots”
@@ -142,15 +142,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Cloud computer”
 - “Run Bots while this Mac sleeps”
 - “Ops, Payments, Side project and 4 more”
+- “Platform, Design guild and Infra”
 - “Iris, PR acceptance, Sentry on-call”
 - “Running on your Anthropic key”
 - “Linear, Postgres (staging)”
 - “Cloud computer today”
 - “Resets at 8:00 · fair use, not sold separately”
 - “Ops, Payments, Platform and 9 more”
-- “Largest: Platform”
-- “Guests”
-- “In Payments and Platform”
+- “Design guild, Infra and 3 more”
 - “Iris, PR acceptance and 5 more”
 - “Linear, Postgres and 4 more”
 - “en-US”
@@ -158,7 +157,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “· Unlimited”
 - “Visa ending 4242”
 - “Free”
-- “For one person getting started. Spaces fit up to 3 people.”
+- “For one person getting started. Own one Space and join one more.”
 - “Upgrade to Pro”
 - “Pro”
 - “$10 per month · renews Jan 9, 2027 ·”

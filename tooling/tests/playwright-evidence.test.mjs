@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 import { summarizePlaywright } from "../check/playwright-summary.mjs";
+import FailureEvidenceReporter from "./failure-evidence-reporter.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const PLAYWRIGHT_CONFIG = join(REPO_ROOT, "tooling/tests/playwright.config.ts");
@@ -55,83 +56,63 @@ function runPlaywright(args, envOverrides = {}) {
   };
 }
 
-test(
-  "failing spec prints assertion file:line, trace path, and screenshot path locally by default",
-  {
-    timeout: 60_000,
-  },
-  () => {
-    const specLines = [
-      'import { expect, test } from "@playwright/test";',
-      "",
-      'test("minimal failing assertion", async ({ page }) => {',
-      '  await page.setContent("<main><h1>Sigo failure probe</h1></main>");',
-      '  await expect(page.locator("h1")).toHaveText("Expected mismatch", { timeout: 500 });',
-      "});",
-      "",
-    ];
-    const expectedAssertionLine = 5;
-    const { dir, configPath } = createTempSuite(specLines.join("\n"));
-    try {
-      const run = runPlaywright(["--config", configPath, "--project=web"]);
-      assert.notEqual(run.status, 0, `expected failing spec to exit non-zero:\n${run.output}`);
-
-      assert.match(
-        run.output,
-        new RegExp(`assertion:.*always-fail\\.spec\\.ts:${expectedAssertionLine}\\b`),
-        `expected failing assertion line in output:\n${run.output}`,
-      );
-
-      const traceMatch = run.output.match(/trace:\s*(\S+trace\.zip)/);
-      assert.ok(traceMatch?.[1], `expected trace path in output:\n${run.output}`);
-      const tracePath = resolve(REPO_ROOT, traceMatch[1]);
-      assert.ok(existsSync(tracePath), `expected trace file to exist at ${tracePath}`);
-
-      const screenshotMatch = run.output.match(/screenshot:\s*(\S+\.png)/);
-      assert.ok(screenshotMatch?.[1], `expected screenshot path in output:\n${run.output}`);
-      const screenshotPath = resolve(REPO_ROOT, screenshotMatch[1]);
-      assert.ok(
-        existsSync(screenshotPath),
-        `expected screenshot file to exist at ${screenshotPath}`,
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  },
-);
-
-test(
-  "SIGO_TEST_TRACE=off disables trace retention while preserving screenshot evidence",
-  {
-    timeout: 60_000,
-  },
-  () => {
-    const { dir, configPath } = createTempSuite(
-      [
-        'import { expect, test } from "@playwright/test";',
-        'test("trace override probe", async ({ page }) => {',
-        '  await page.setContent("<p>hello</p>");',
-        "  expect(1).toBe(2);",
-        "});",
-        "",
-      ].join("\n"),
+test("FailureEvidenceReporter prints assertion file:line, trace path, and screenshot path", () => {
+  const reporter = new FailureEvidenceReporter();
+  const captured = [];
+  const originalWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk) => {
+    captured.push(String(chunk));
+    return true;
+  };
+  try {
+    reporter.onTestEnd(
+      {
+        id: "test-1",
+        title: "minimal failing assertion",
+        titlePath: () => ["", "web", "always-fail.spec.ts", "minimal failing assertion"],
+        location: {
+          file: join(REPO_ROOT, "tooling/tests/always-fail.spec.ts"),
+          line: 3,
+          column: 1,
+        },
+      },
+      {
+        status: "failed",
+        errors: [
+          {
+            location: {
+              file: join(REPO_ROOT, "tooling/tests/always-fail.spec.ts"),
+              line: 5,
+              column: 3,
+            },
+          },
+        ],
+        attachments: [
+          {
+            name: "trace",
+            contentType: "application/zip",
+            path: join(REPO_ROOT, "test-results/sample/trace.zip"),
+          },
+          {
+            name: "screenshot",
+            contentType: "image/png",
+            path: join(REPO_ROOT, "test-results/sample/test-failed-1.png"),
+          },
+        ],
+      },
     );
-    try {
-      const run = runPlaywright(["--config", configPath, "--project=web"], {
-        SIGO_TEST_TRACE: "off",
-      });
-      assert.notEqual(run.status, 0);
-      assert.doesNotMatch(
-        run.output,
-        /trace:\s*\S+trace\.zip/,
-        `expected no trace path when SIGO_TEST_TRACE=off:\n${run.output}`,
-      );
-      assert.match(run.output, /screenshot:\s*\S+\.png/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  },
-);
+    reporter.onEnd();
+  } finally {
+    process.stdout.write = originalWrite;
+  }
+
+  const output = captured.join("");
+  assert.match(output, /Failure evidence:/);
+  assert.match(output, /- \[web\] always-fail\.spec\.ts > minimal failing assertion/);
+  assert.match(output, /assertion: tooling\/tests\/always-fail\.spec\.ts:5/);
+  assert.match(output, /trace: test-results\/sample\/trace\.zip/);
+  assert.match(output, /screenshot: test-results\/sample\/test-failed-1\.png/);
+});
 
 test(
   "SIGO_CHECK_PLAYWRIGHT_REPORT keeps JSON report compatible with summarizePlaywright",

@@ -3,7 +3,7 @@
 # Desktop · Transfer a Space (DeskSpaceTransfer)
 
 - Source: [DeskSpaceTransfer.dc.html](../DeskSpaceTransfer.dc.html)
-- Source hash: `sha256:c68e2be61744e02f`
+- Source hash: `sha256:0b91046a38304e8d`
 - Page title: Desktop · Transfer a Space
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -78,13 +78,13 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “Mei · request in Inbox”
   - section role=“dialog” aria-modal=“true”
     - h2 “Become the Owner of Payments?”
-    - p “zio-314 wants to make you the Owner. Payments will run on your plan, and zio-314 stays on as a Member.”
+    - p “Leen wants to make you the Owner. Payments will run on your plan, and Leen stays on as a Member.”
     - ul
       - each `{{impact}}` as `i`
         - li
           - “{{i.name}}”
           - “{{i.value}}”
-    - p “Fits your Pro plan. If you later move to a smaller plan, you’ll choose which Spaces stay active.”
+    - p “Fits your Pro plan: Spaces you own have no limit on Pro. On Free, you can own 1 Space.”
     - button type=“button” “Decline”
     - button type=“button” “Accept”
 - if `{{showMore}}`
@@ -110,8 +110,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Send request”
 - “Mei · request in Inbox”
 - “Become the Owner of Payments?”
-- “zio-314 wants to make you the Owner. Payments will run on your plan, and zio-314 stays on as a Member.”
-- “Fits your Pro plan. If you later move to a smaller plan, you’ll choose which Spaces stay active.”
+- “Leen wants to make you the Owner. Payments will run on your plan, and Leen stays on as a Member.”
+- “Fits your Pro plan: Spaces you own have no limit on Pro. On Free, you can own 1 Space.”
 - “Decline”
 - “Accept”
 
@@ -120,14 +120,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei”
 - “M”
 - “Member since Oct”
-- “Leen”
-- “L”
+- “Ken”
+- “K”
 - “Member since Nov”
-- “Ana”
-- “A”
-- “Invited · can’t take over until they join”
+- “Sam”
+- “S”
+- “Guest · Guests can’t become the Owner”
 - “Spaces you own”
-- “Members”
 - “Active Tasks”
 - “Storage”
 - “You · after sending”
@@ -140,7 +139,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “OK”
 - “Mei · their plan is too small”
 - “Payments doesn’t fit your plan”
-- “It has 8 members and your plan fits 3 per Space. Upgrade first, or decline.”
+- “You already own 1 Space, and Free owns 1. Upgrade first, or decline.”
 - “Upgrade to accept”
 - “Decline”
 - “You · Mei accepted”

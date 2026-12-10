@@ -3,7 +3,7 @@
 # Desktop · Space settings · General (DeskBoardGeneral)
 
 - Source: [DeskBoardGeneral.dc.html](../DeskBoardGeneral.dc.html)
-- Source hash: `sha256:f359b28eb2b8ea73`
+- Source hash: `sha256:112014be5c29e8af`
 - Page title: Desktop · Space settings · General
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -101,13 +101,9 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button” “{{membersLink}}”
     - section aria-label=“Membership”
       - h2 “Membership”
-      - “Leave Space”
+      - “{{leaveTitle}}”
       - “{{leaveHint}}”
-      - button type=“button” “Leave Space…”
-      - if `{{canEdit}}`
-        - p role=“note”
-          - svg
-          - “To stop using this Space, delete it below. Transferring ownership isn’t available yet.”
+      - button type=“button” “{{leaveLabel}}”
     - if `{{canEdit}}`
       - section aria-label=“Danger zone”
         - h2 “Danger zone”
@@ -145,9 +141,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Shared with 3 members”
 - “Every member sees every Task and its published evidence. A Space whose only member is you is private.”
 - “Membership”
-- “Leave Space”
-- “Leave Space…”
-- “To stop using this Space, delete it below. Transferring ownership isn’t available yet.”
 - “Danger zone”
 - “Delete Space”
 - “Hides Payments from every member at once. You can restore it for 7 days.”
@@ -171,5 +164,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “View members”
 - “PLT”
 - “PAY”
-- “You’re the Owner of this Space. The Owner can’t leave.”
+- “Transfer ownership”
+- “Leave Space”
+- “To leave, make someone else the Owner first.”
 - “You lose access to its Tasks. Your Bots leave with you, and their in-progress work on this Space stops.”
+- “Transfer ownership…”
+- “Leave Space…”

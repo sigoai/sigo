@@ -16,8 +16,8 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- A Space has exactly one Owner and runs on the Owner's plan (ADR-0036). Transfer is a request the chosen member accepts; ownership and the plan
-       that runs the Space change together, and the old Owner stays as a Member. The sender never sees the receiver's tier.
+  <!-- A Space has exactly one Owner and runs on the Owner's plan for Tasks, storage, and history (ADR-0036, ADR-0046); member count is never limited (ADR-0052).
+       Transfer is a request the chosen Member accepts (Guests can't receive it); the fit check is the recipient's Spaces-owned quota (Free owns 1) plus Active Tasks and storage, and the old Owner stays as a Member. The sender never sees the receiver's tier.
        From Space settings › General. state="all" shows the sender's dialog, the receiver's request, and the follow-up states. -->
   <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" boards="shared" boards-active="true" hint-size="100%,900px"></dc-import>
@@ -61,7 +61,7 @@ body{margin:0}
         <section role="dialog" aria-modal="true" aria-labelledby="ph-req" style="{{dialog}}">
           <span style="display: flex; flex-direction: column; gap: 6px">
             <h2 id="ph-req" style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 700">Become the Owner of Payments?</h2>
-            <p style="margin: 0; color: var(--fg-muted); line-height: 19px">zio-314 wants to make you the Owner. Payments will run on your plan, and zio-314 stays on as a Member.</p>
+            <p style="margin: 0; color: var(--fg-muted); line-height: 19px">Leen wants to make you the Owner. Payments will run on your plan, and Leen stays on as a Member.</p>
           </span>
           <ul style="margin: 0; padding: 0; list-style: none; background: var(--fill-regular); border-radius: var(--radius-card); overflow: hidden">
             <sc-for list="{{impact}}" as="i" hint-placeholder-count="3">
@@ -71,7 +71,7 @@ body{margin:0}
               </li>
             </sc-for>
           </ul>
-          <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Fits your Pro plan. If you later move to a smaller plan, you’ll choose which Spaces stay active.</p>
+          <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Fits your Pro plan: Spaces you own have no limit on Pro. On Free, you can own 1 Space.</p>
           <span style="display: flex; justify-content: flex-end; gap: 8px">
             <button type="button" style="{{secondaryBtn}}">Decline</button>
             <button type="button" style="{{primaryBtn}}">Accept</button>
@@ -114,8 +114,9 @@ class Component extends DCLogic {
 
     const people = [
       { name: 'Mei', letter: 'M', sub: 'Member since Oct', on: true, disabled: false },
-      { name: 'Leen', letter: 'L', sub: 'Member since Nov', on: false, disabled: false },
-      { name: 'Ana', letter: 'A', sub: 'Invited · can’t take over until they join', on: false, disabled: true }
+      { name: 'Ken', letter: 'K', sub: 'Member since Nov', on: false, disabled: false },
+      // Guests are listed but can't receive ownership (ADR-0052)
+      { name: 'Sam', letter: 'S', sub: 'Guest · Guests can’t become the Owner', on: false, disabled: true }
     ].map((p, i) => ({
       name: p.name, letter: p.letter, sub: p.sub,
       checked: String(p.on), disabled: String(p.disabled), tab: p.on ? '0' : '-1',
@@ -124,7 +125,7 @@ class Component extends DCLogic {
       radioDot: p.on ? 'width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--fg-on-accent);' : 'display: none;'
     }));
 
-    const impact = [['Spaces you own', '4 → 5'], ['Members', '8'], ['Active Tasks', '312'], ['Storage', '2.1 GB']].map(([name, value], i) => ({
+    const impact = [['Spaces you own', '4 → 5'], ['Active Tasks', '312'], ['Storage', '2.1 GB']].map(([name, value], i) => ({
       name, value, rowStyle: 'min-height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 14px;' + (i ? sep : '') }));
 
     return {
@@ -134,7 +135,7 @@ class Component extends DCLogic {
       more: [
         { caption: 'You · after sending', title: 'Waiting for Mei', body: 'You asked Mei to take over Payments. Nothing changes until they accept.', primary: 'Cancel request', primaryKind: 'secondary', role: 'status' },
         { caption: 'You · Mei declined', title: 'Mei declined', body: 'You’re still the Owner of Payments. You can ask another member any time.', primary: 'OK', primaryKind: 'secondary', role: 'status' },
-        { caption: 'Mei · their plan is too small', title: 'Payments doesn’t fit your plan', body: 'It has 8 members and your plan fits 3 per Space. Upgrade first, or decline.', primary: 'Upgrade to accept', secondary: 'Decline', primaryKind: 'primary', role: 'dialog' },
+        { caption: 'Mei · their plan is too small', title: 'Payments doesn’t fit your plan', body: 'You already own 1 Space, and Free owns 1. Upgrade first, or decline.', primary: 'Upgrade to accept', secondary: 'Decline', primaryKind: 'primary', role: 'dialog' },
         { caption: 'You · Mei accepted', title: 'Mei is now the Owner of Payments', body: 'Payments runs on Mei’s plan. You’re a Member and keep your access.', primary: 'OK', primaryKind: 'secondary', role: 'status' }
       ].map((m) => Object.assign({}, m, { hasSecondary: !!m.secondary,
         primaryStyle: (m.primaryKind === 'primary' ? 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 600; background: var(--accent); color: var(--fg-on-accent);' : 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; background: var(--fill-strong); color: var(--fg);') })),

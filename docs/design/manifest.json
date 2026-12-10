@@ -2107,7 +2107,8 @@
       "board": "IOSInbox",
       "state": {
         "handoff": "true|false",
-        "pins": "none"
+        "pins": "none",
+        "spaceItems": "false"
       },
       "platform": "ios",
       "target": {
@@ -3353,7 +3354,8 @@
       "board": "IOSInbox",
       "state": {
         "handoff": "true|false",
-        "pins": "pinned|menu"
+        "pins": "pinned|menu",
+        "spaceItems": "false"
       },
       "platform": "ios",
       "target": {},
@@ -4085,6 +4087,11 @@
           "ticket": "SIGO-477"
         },
         {
+          "what": "The Owner's Membership row still shows a disabled `Leave Space…` with the note `Transferring ownership isn’t available yet.` instead of the `Transfer ownership…` button and the hint `To leave, make someone else the Owner first.`",
+          "reason": "Ownership transfer (ADR-0052, decision 0105) has no API or dialog yet; SIGO-477 shipped the interim note, and the membership ticket is not filed yet.",
+          "ticket": "SIGO-477"
+        },
+        {
           "what": "Name and Space key save in place on Enter or blur and color on click; a version conflict shows an inline alert above the Space group and reloads the latest values.",
           "reason": "The board has no save affordance or conflict state; this follows the account Settings rule that changes apply immediately (ADR-0045 version CAS).",
           "ticket": "SIGO-477"
@@ -4125,6 +4132,11 @@
           "ticket": "SIGO-477"
         },
         {
+          "what": "The Owner's Membership row still shows a disabled `Leave Space…` with the note `Transferring ownership isn’t available yet.` instead of the `Transfer ownership…` button and the hint `To leave, make someone else the Owner first.`",
+          "reason": "Ownership transfer (ADR-0052, decision 0105) has no API or dialog yet; SIGO-477 shipped the interim note, and the membership ticket is not filed yet.",
+          "ticket": "SIGO-477"
+        },
+        {
           "what": "Name and Space key save in place on Enter or blur and color on click; a version conflict shows an inline alert above the Space group and reloads the latest values.",
           "reason": "The board has no save affordance or conflict state; this follows the account Settings rule that changes apply immediately (ADR-0045 version CAS).",
           "ticket": "SIGO-477"
@@ -4145,7 +4157,7 @@
     {
       "board": "DeskBoardMembers",
       "state": {
-        "state": "owner|member|invite|remove|bots",
+        "state": "owner|member|pending|remove|roleChange|bots|history",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -4155,7 +4167,7 @@
     {
       "board": "DeskBoardMembers",
       "state": {
-        "state": "owner|member|invite|remove|bots",
+        "state": "owner|member|pending|remove|roleChange|bots|history",
         "platform": "web"
       },
       "platform": "web",
@@ -5010,6 +5022,46 @@
       "status": "not-started"
     },
     {
+      "board": "DeskSpaceShare",
+      "state": {
+        "platform": "desktop",
+        "state": "owner|typing|chips|requests|linkOn|member|sent"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskSpaceShare",
+      "state": {
+        "platform": "web",
+        "state": "owner|typing|chips|requests|linkOn|member|sent"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskSpaceNoAccess",
+      "state": {
+        "platform": "desktop",
+        "state": "request|pending|removed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskSpaceNoAccess",
+      "state": {
+        "platform": "web",
+        "state": "request|pending|removed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskSpaceTransfer",
       "state": {
         "platform": "desktop",
@@ -5032,7 +5084,7 @@
     {
       "board": "LimitNotice",
       "state": {
-        "kind": "all|members|spaces|bots|needsMax|guests|storage|history|tasksMember"
+        "kind": "all|spaces|join|bots|needsMax|guests|storage|history|tasksMember"
       },
       "platform": "desktop",
       "target": {},
@@ -5041,7 +5093,7 @@
     {
       "board": "LimitNotice",
       "state": {
-        "kind": "all|members|spaces|bots|needsMax|guests|storage|history|tasksMember"
+        "kind": "all|spaces|join|bots|needsMax|guests|storage|history|tasksMember"
       },
       "platform": "web",
       "target": {},
@@ -5068,7 +5120,7 @@
     {
       "board": "PlanBanner",
       "state": {
-        "kind": "all|pastDue|pastDueApple|ending|frozenHolder|frozenMember"
+        "kind": "all|pastDue|pastDueApple|ending|frozenHolder|frozenMember|frozenJoin"
       },
       "platform": "desktop",
       "target": {},
@@ -5077,7 +5129,7 @@
     {
       "board": "PlanBanner",
       "state": {
-        "kind": "all|pastDue|pastDueApple|ending|frozenHolder|frozenMember"
+        "kind": "all|pastDue|pastDueApple|ending|frozenHolder|frozenMember|frozenJoin"
       },
       "platform": "web",
       "target": {},
@@ -5183,6 +5235,64 @@
       },
       "fixture": "e2e:tooling/tests/desktop-sign-in-web.spec.ts#Desktop sign-in lands on Connected to Sigo with account name and avatar, strips URL credentials, stays signed in on reload, and yields independent Desktop and Web sessions",
       "status": "implemented"
+    },
+    {
+      "board": "WebSpaceJoin",
+      "state": {
+        "state": "signedOut|ready|otherAccount|upgrade|expired|revoked|linkOff|alreadyMember|joined",
+        "source": "invitation|link"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebSpaceJoin",
+      "state": {
+        "state": "signedOut|ready|otherAccount|upgrade|expired|revoked|linkOff|alreadyMember|joined",
+        "source": "invitation|link"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskInboxSpaceItems",
+      "state": {
+        "state": "needsYou|overQuota|done"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskInboxSpaceItems",
+      "state": {
+        "state": "needsYou|overQuota|done"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSpaceJoin",
+      "state": {
+        "state": "ready|otherAccount|upgrade|expired|removed"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSInbox",
+      "state": {
+        "handoff": "true|false",
+        "pins": "none",
+        "spaceItems": "true"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

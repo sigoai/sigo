@@ -3,7 +3,7 @@
 # Desktop · Choose what stays active (DeskDowngrade)
 
 - Source: [DeskDowngrade.dc.html](../DeskDowngrade.dc.html)
-- Source hash: `sha256:e6ebb23d9bc37cdf`
+- Source hash: `sha256:64579a73fa812194`
 - Page title: Desktop · Choose what stays active
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -112,28 +112,24 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Paused”
 - “Spaces you own”
 - “Payments”
-- “Ops”
-- “Side project”
 - “Q1 launch”
 - “Ana”
-- “Hiring”
+- “Side project”
 - “Design review”
-- “just you”
-- “Archive 2026”
 - “Read-only”
+- “Spaces you joined”
+- “Platform”
+- “Design guild”
+- “Infra”
+- “Read-only for you”
 - “Custom MCP servers”
 - “Linear”
 - “Postgres (staging)”
 - “Off”
-- “Members”
-- “Platform has 23 members. Everyone stays; new invites wait until it has fewer than 10 members.”
-- “Guests”
-- “The 4 guests lose access until you upgrade. What they wrote stays where it is.”
 - “Routines”
 - “The 50 you use most stay on. The other 114 pause and pick up again when you upgrade.”
 - “Version history”
 - “Pro shows the last 90 days. Older versions are kept and come back when you upgrade.”
-- “Payments has 8 members. Everyone stays; new invites wait until it has fewer than 3 members.”
 - “The 5 you use most stay on. The other 13 pause and pick up again when you upgrade.”
 - “Active Tasks”
 - “Payments has 312. Nothing is closed; new Tasks wait until it’s under 250.”
@@ -141,4 +137,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Free shows the last 7 days. Older versions are kept and come back when you upgrade.”
 - “Choose what stays active on”
 - “Your”
-- “plan ended on Jan 9. Nothing is deleted: anything you don’t pick turns read-only for everyone in it, and comes back the moment you upgrade again.”
+- “plan ended on Jan 9. Nothing is deleted and nobody is removed. Spaces you own but don’t keep turn read-only for everyone in them; Spaces you joined but don’t keep turn read-only for you only. Everything comes back the moment you upgrade again.”

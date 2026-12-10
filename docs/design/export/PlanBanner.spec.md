@@ -3,10 +3,10 @@
 # Component · PlanBanner plan status banner (PlanBanner)
 
 - Source: [PlanBanner.dc.html](../PlanBanner.dc.html)
-- Source hash: `sha256:b53b9d418792fb33`
+- Source hash: `sha256:2bd62437acdc14ac`
 - Page title: Component · PlanBanner
 - Group: Shared components
-- Preview size: 960 × 480
+- Preview size: 960 × 560
 - Theme: dark / light
 
 ## State table
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | all / pastDue / pastDueApple / ending / frozenHolder / frozenMember | "all" |
+| `kind` | enum | all / pastDue / pastDueApple / ending / frozenHolder / frozenMember / frozenJoin | "all" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| kind=all / pastDue / pastDueApple / ending / frozenHolder / frozenMember | desktop | not-started | 0 |
-| kind=all / pastDue / pastDueApple / ending / frozenHolder / frozenMember | web | not-started | 0 |
+| kind=all / pastDue / pastDueApple / ending / frozenHolder / frozenMember / frozenJoin | desktop | not-started | 0 |
+| kind=all / pastDue / pastDueApple / ending / frozenHolder / frozenMember / frozenJoin | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render PlanBanner` into `docs/design/export/PlanBanner/`, 2×, not committed):
 
@@ -41,6 +41,8 @@ State screenshots (run `pnpm design:render PlanBanner` into `docs/design/export/
 | kind=frozenHolder | light | `PlanBanner/kind-frozenHolder.light.png` |
 | kind=frozenMember | dark | `PlanBanner/kind-frozenMember.dark.png` |
 | kind=frozenMember | light | `PlanBanner/kind-frozenMember.light.png` |
+| kind=frozenJoin | dark | `PlanBanner/kind-frozenJoin.dark.png` |
+| kind=frozenJoin | light | `PlanBanner/kind-frozenJoin.light.png` |
 
 ## Shared components
 
@@ -92,5 +94,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Upgrade”
 - “Choose what stays active”
 - “Read-only Space · seen by members”
-- “It’s over the limits of its Owner’s plan. Everything is still here.”
+- “Ask Mei, who owns it. Everything is still here.”
 - “Ask Mei”
+- “Read-only for you · a Space you joined beyond your Free quota”
+- “Platform is read-only for you.”
+- “You didn’t keep it active on Free. Swap it, or upgrade.”
