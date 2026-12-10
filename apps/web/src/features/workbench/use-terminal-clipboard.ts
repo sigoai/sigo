@@ -3,6 +3,8 @@ import { ImagePasteFailure, terminalImageNotice } from "@sigo/terminals/client";
 import { useRef, useState, type RefObject } from "react";
 
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { sendTextToTerminalTarget } from "../files/files-send-to-terminal.ts";
+import { formatLocalFileDrop } from "../files/local-file-drop.ts";
 import { readTerminalAutoCopy } from "../settings/terminal-keyboard-preferences.ts";
 import { canRunShortcut, consumeNativePaste, isShortcutTarget, useShortcut } from "./shortcuts.ts";
 import type { ViewerConnection } from "./terminal-session-types.ts";
@@ -10,6 +12,7 @@ import {
   clipboardEventImage,
   clipboardFailure,
   userTerminalClipboard,
+  type TerminalClipboardContent,
 } from "./user-terminal-clipboard.ts";
 
 const pasteReason: Record<Exclude<TerminalPasteFailure, "empty">, string> = {
@@ -26,17 +29,20 @@ export function useTerminalClipboard(
     target,
     active,
     inputEnabled,
+    localFiles = false,
     report,
     reportImage,
   }: {
     target: string;
     active: boolean;
     inputEnabled: boolean;
+    localFiles?: boolean;
     report: (message: string) => void;
     reportImage: (message: string) => void;
   },
 ) {
   const desktop = useDesktopBridge();
+  const readLocalFiles = !!desktop && localFiles;
   const [hasSelection, setHasSelection] = useState(false);
   const clipboard = userTerminalClipboard(desktop);
   const latestPaste = useRef<AbortController | undefined>(undefined);
@@ -71,7 +77,7 @@ export function useTerminalClipboard(
 
   async function paste(
     viewer: ViewerConnection & { terminal: TerminalView },
-    read: () => Promise<string | Blob>,
+    read: () => Promise<TerminalClipboardContent>,
     forwardIfText?: KeyboardEvent,
   ) {
     viewer.cancelClipboard?.();
@@ -81,7 +87,8 @@ export function useTerminalClipboard(
     const { signal } = operation;
     const cancel = () => operation.abort();
     viewer.cancelClipboard = cancel;
-    const { terminal, visibilityRevision, inputRevision } = viewer;
+    const { terminal, localVt: local, visibilityRevision, inputRevision } = viewer;
+    const expectedControl = readLocalFiles ? local?.controlSnapshot() : undefined;
     const originFocus = document.activeElement;
     const originViewport = viewport.current;
     const listen = { signal };
@@ -146,8 +153,34 @@ export function useTerminalClipboard(
         else terminal.tapKey(forwardIfText);
         return;
       }
+      if (!(content instanceof Blob)) {
+        const paths = readLocalFiles && formatLocalFileDrop(content);
+        if (!paths || !local || viewer.localVt !== local || !expectedControl) {
+          reportImage("Could not insert paths into the terminal.");
+          return;
+        }
+        if (terminal.pasteBlocked || expectedControl.owner === "other") return;
+        release();
+        const result = await sendTextToTerminalTarget(
+          {
+            getControlSnapshot: () => local.controlSnapshot(),
+            guardedPaste: (text, options) => local.guardedPaste(text, options),
+          },
+          paths,
+          { expectedControl },
+        );
+        if (!ownsFeedback()) return;
+        if (result.status === "unknown")
+          reportImage("Insert outcome unknown. Check the terminal before retrying.");
+        else if (result.status === "aborted")
+          reportImage(
+            result.reason === "taken_over"
+              ? `${result.holderName ?? "Another device"} just took control. Nothing was sent.`
+              : "Could not insert paths into the terminal.",
+          );
+        return;
+      }
       image = true;
-      const local = viewer.localVt;
       if (!local) {
         reportImage(terminalImageNotice.unavailable);
         return;
@@ -198,7 +231,7 @@ export function useTerminalClipboard(
         report(clipboardFailure("paste", !!desktop, "unavailable"));
         return;
       }
-      void paste(viewer, () => clipboard.read());
+      void paste(viewer, () => clipboard.read(readLocalFiles));
     },
     {
       registered: active,
@@ -256,7 +289,7 @@ export function useTerminalClipboard(
           event.stopPropagation();
           if (event.repeat) return;
           if (!clipboard) return report(clipboardFailure("paste", true, "unavailable"));
-          void paste(viewer, () => clipboard.read(), windows ? undefined : event);
+          void paste(viewer, () => clipboard.read(readLocalFiles), windows ? undefined : event);
         },
         listen,
       );
@@ -281,14 +314,17 @@ export function useTerminalClipboard(
         const text = event.clipboardData?.getData("text/plain") ?? "";
         const image = clipboardEventImage(event.clipboardData);
         // Desktop native events may only include text; copied file references are read from Electron's system clipboard.
-        const readNative = !!desktop && !!clipboard && event.isTrusted && !image;
+        const readNative =
+          !!desktop && !!clipboard && event.isTrusted && (!image || readLocalFiles);
         if (!image && !readNative) return;
         event.preventDefault();
         event.stopPropagation();
         if (view.pasteBlocked) return report(pasteReason[view.pasteBlocked]);
-        void paste(viewer, () =>
-          image ? Promise.resolve(image) : (clipboard?.read() ?? Promise.resolve(text)),
-        );
+        void paste(viewer, async () => {
+          if (!readNative) return image ?? text;
+          const content = await clipboard.read(readLocalFiles);
+          return typeof content === "string" && image ? image : content;
+        });
       },
       listen,
     );

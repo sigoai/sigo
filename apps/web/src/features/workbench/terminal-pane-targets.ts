@@ -5,6 +5,7 @@ import type {
   GuardedPasteOptions,
   GuardedPasteResult,
   TerminalControlSnapshot,
+  ViewerConnection,
 } from "./terminal-session-types.ts";
 import { useWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
 
@@ -19,8 +20,24 @@ export interface TerminalPaneTargetHandle {
   readonly paneId?: string | undefined;
   readonly title: string;
   getControlSnapshot(): TerminalControlSnapshot;
+  /** Check that an async drop still targets the same visible terminal session. */
+  captureAttachment?(): () => boolean;
   guardedPaste(text: string, options?: GuardedPasteOptions): Promise<GuardedPasteResult>;
   focus(): void;
+}
+
+export function captureTerminalAttachment(connection: { current: ViewerConnection | null }) {
+  const viewer = connection.current;
+  if (!viewer) return () => false;
+  const { terminal, visibilityRevision, inputRevision } = viewer;
+  return () =>
+    connection.current === viewer &&
+    !!terminal &&
+    viewer.terminal === terminal &&
+    viewer.visible &&
+    !viewer.signal.aborted &&
+    viewer.visibilityRevision === visibilityRevision &&
+    viewer.inputRevision === inputRevision;
 }
 
 export interface ActiveFilesDrag {

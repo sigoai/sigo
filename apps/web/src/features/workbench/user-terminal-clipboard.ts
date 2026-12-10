@@ -13,6 +13,7 @@ const clipboardText = z.string();
 const nativePaste = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("text"), text: clipboardText }),
   z.object({ kind: z.literal("too-large") }),
+  z.object({ kind: z.literal("files"), paths: z.array(z.string()).min(1) }),
   z.object({
     kind: z.literal("image"),
     type: terminalImageTypeSchema,
@@ -20,14 +21,17 @@ const nativePaste = z.discriminatedUnion("kind", [
   }),
 ]);
 
+export type TerminalClipboardContent = string | Blob | readonly string[];
+
 export function userTerminalClipboard(desktop: DesktopWorkbench | undefined) {
   if (desktop) {
     const native = desktop.clipboard;
     if (!native) return;
     return {
-      async read(): Promise<string | Blob> {
-        const result = nativePaste.parse(await native.read());
+      async read(includeFiles: boolean): Promise<TerminalClipboardContent> {
+        const result = nativePaste.parse(await native.read(includeFiles));
         if (result.kind === "text") return result.text;
+        if (result.kind === "files") return result.paths;
         if (result.kind === "too-large")
           throw new ImagePasteFailure("Could not upload image. Images must be 8 MiB or smaller.");
         return new Blob([new Uint8Array(result.bytes)], { type: result.type });

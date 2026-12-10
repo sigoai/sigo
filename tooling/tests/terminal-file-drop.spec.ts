@@ -1,9 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { samplePng } from "./clipboard-image-fixture.ts";
 import { cleanUp, evidenceDir, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { launchDesktop } from "./desktop-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 const terminalScreen = (pane: Locator) => pane.getByRole("region", { name: "Terminal screen" });
@@ -19,6 +21,7 @@ async function withDropProbe(
     local: LocalEnvironment,
   ) => Promise<void>,
   mode?: "bracketed-paste",
+  clipboardPaths?: readonly string[],
 ) {
   const root = mkdtempSync("/tmp/sigo-drop-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
@@ -27,7 +30,7 @@ async function withDropProbe(
     core = await startCore(join(root, "core"), "drop-probe", undefined, mode ? { mode } : {});
     await seedSinglePaneSpace(core.socketPath);
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
-    await page.addInitScript(() => {
+    await page.addInitScript((paths) => {
       Reflect.set(window, "desktopWorkbench", {
         service: null,
         titleBar: "native",
@@ -37,8 +40,9 @@ async function withDropProbe(
         onCompanionChange: () => () => {},
         onAccountChange: () => () => {},
         getPathForFile: (file: File) => file.name,
+        ...(paths && { clipboard: { read: async () => ({ kind: "files", paths }) } }),
       });
-    });
+    }, clipboardPaths);
     await local.signIn(page);
     await page.goto(local.href);
     await page.getByRole("link", { name: "drop-probe", exact: true }).click();
@@ -134,6 +138,27 @@ test("drops multiple Desktop paths with shell quoting and bracketed paste", asyn
   );
 });
 
+test("pastes Finder files as the same guarded paths as Desktop drops", async ({ page }) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core and PTY probe");
+  const paths = ["/Users/example/report.txt", "/Users/example/终 端's.txt"];
+  await withDropProbe(
+    page,
+    async (pane, probe) => {
+      await dispatchDrop(terminalScreen(pane), "drop", paths);
+      const expected = Buffer.from(
+        "\x1b[200~/Users/example/report.txt '/Users/example/终 端'\\''s.txt' \x1b[201~",
+      ).toString("hex");
+      await expect.poll(async () => (await probe()).keys).toBe(expected);
+      const input = pane.getByRole("textbox", { name: "Terminal input" });
+      await expect(input).toBeFocused();
+      await input.press("Meta+v");
+      await expect.poll(async () => (await probe()).keys).toBe(expected.repeat(2));
+    },
+    "bracketed-paste",
+    paths,
+  );
+});
+
 test("rejects the whole Desktop drop when any path contains a control character", async ({
   page,
 }) => {
@@ -180,4 +205,71 @@ test("blocks Desktop file drops while Observing and after a takeover during the 
       await other.close();
     }
   });
+});
+
+test("stages a dropped macOS temporary screenshot in the terminal's core files @desktop", async () => {
+  test.skip(
+    process.platform !== "darwin" ||
+      process.env.SIGO_TEST_DESKTOP !== "1" ||
+      !process.env.SIGO_TEST_HC,
+    "Requires an Electron window on macOS and an isolated real core",
+  );
+  test.setTimeout(45_000);
+  const root = realpathSync(mkdtempSync("/tmp/sigo-shot-"));
+  const source = join(root, "TemporaryItems", "NSIRD_sigo_test", "Screenshot.png");
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
+  try {
+    mkdirSync(dirname(source), { recursive: true });
+    writeFileSync(source, samplePng);
+    core = await startCore(join(root, "core"), "screenshot-drop-probe", undefined, {
+      mode: "bracketed-paste",
+    });
+    await seedSinglePaneSpace(core.socketPath);
+    app = await launchDesktop(root, undefined, {
+      env: { HC_SOCKET: core.socketPath, TMPDIR: root },
+    });
+    const page = await app.firstWindow();
+    const terminal = terminalScreen(page.locator('[data-layout-pane="probe-pane"]'));
+    await page.getByRole("link", { name: "screenshot-drop-probe", exact: true }).click();
+    await expect(terminal.getByRole("listitem").first()).toContainText("KEYS[");
+    const box = await terminal.boundingBox();
+    if (!box) throw new Error("Terminal has no viewport.");
+    await app.evaluate(
+      async ({ BrowserWindow }, params) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        if (!window) throw new Error("No Desktop window.");
+        const protocol = window.webContents.debugger;
+        if (!protocol.isAttached()) protocol.attach();
+        try {
+          for (const type of ["dragEnter", "dragOver", "drop"]) {
+            await protocol.sendCommand("Input.dispatchDragEvent", { type, ...params });
+          }
+        } finally {
+          protocol.detach();
+        }
+      },
+      {
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        data: { files: [source], items: [], dragOperationsMask: 1 },
+      },
+    );
+    const paste = async () => Buffer.from((await core?.probe())?.keys ?? "", "hex").toString();
+    const opening = "\x1b[200~";
+    const closing = " \x1b[201~";
+    await expect.poll(async () => (await paste()).endsWith(closing)).toBe(true);
+    const text = await paste();
+    expect(text.startsWith(opening)).toBe(true);
+    const path = text.slice(opening.length, -closing.length);
+    expect(path).toMatch(/\/files\/[^ ]*Screenshot\.png$/u);
+    expect(path).toContain(join(root, "core"));
+    expect(readFileSync(path)).toEqual(samplePng);
+  } finally {
+    await cleanUp(
+      () => app?.close(),
+      () => core?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
 });

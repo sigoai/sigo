@@ -770,7 +770,7 @@ for (const action of ["后续输入", "切换窗格", "终端实例替换"]) {
   });
 }
 
-test("Desktop native menu and system shortcut read bitmap and copied image file @desktop @image-paste-desktop", async () => {
+test("Desktop native paste uploads bitmap content and inserts the original path of a copied image file @desktop @image-paste-desktop", async () => {
   test.skip(!hc || process.env.SIGO_TEST_DESKTOP !== "1", "需要 Electron 图形会话和隔离 hc");
   await withNativeClipboardProbe(async (app, page, probe, core, root) => {
     const src = join(root, "复制的 图片.png");
@@ -832,9 +832,8 @@ test("Desktop native menu and system shortcut read bitmap and copied image file 
       await nativeKey(app, "V", ["meta"]);
     } else await chooseNativePaste(app);
     const file = await waitForPaste(bitmap);
-    const second = pastedPath(bitmap.keys, file.keys);
-    expect(second).not.toBe(first);
-    expect(readFileSync(second)).toEqual(samplePng);
+    const second = Buffer.from(file.keys.slice(bitmap.keys.length), "hex").toString();
+    expect(second).toBe(`\x1b[200~'${src}' \x1b[201~`);
     await focusNativeClipboardWindow(app);
     await nativeKey(app, "X");
     await expect
@@ -856,6 +855,7 @@ test("Desktop native menu and system shortcut read bitmap and copied image file 
           file,
           calls,
           landedBytes: samplePng.length,
+          originalFilePath: src,
         },
         null,
         2,

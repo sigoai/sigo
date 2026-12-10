@@ -11,7 +11,7 @@ import {
   DESKTOP_WORKBENCH_SCHEME,
 } from "@sigo/accounts/contract";
 import { CORE_POWER_PATH, type CorePowerEventKind } from "@sigo/environment/contract";
-import type { HandoffPresence } from "@sigo/terminals/contract";
+import { terminalReferenceSchema, type HandoffPresence } from "@sigo/terminals/contract";
 import {
   app,
   BrowserWindow,
@@ -51,6 +51,7 @@ import { officialService } from "./official-service.ts";
 import { DesktopProcessLog } from "./process-log.ts";
 import { QuitGuard } from "./quit-guard.ts";
 import { forgetLegacyDeviceKeys, issueRelayGrant, readRelayCredential } from "./relay-account.ts";
+import { stageScreenshotDrop } from "./screenshot-drop.ts";
 import { createDesktopShortcutMenu, shortcutChannels } from "./shortcuts.ts";
 import {
   conversationsChannels,
@@ -454,10 +455,10 @@ async function start() {
     )
       throw new Error("Invalid local workbench sender.");
   }
-  ipcMain.handle("workbench-clipboard-read", (event) => {
+  ipcMain.handle("workbench-clipboard-read", (event, includeFiles: unknown) => {
     assertWorkbench(event);
     if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
-    return readTerminalClipboard();
+    return readTerminalClipboard(z.boolean().default(false).parse(includeFiles));
   });
   ipcMain.handle("workbench-clipboard-read-text", (event) => {
     assertWorkbench(event);
@@ -468,6 +469,16 @@ async function start() {
     assertWorkbench(event);
     if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
     return clipboard.writeText(z.string().parse(value));
+  });
+  ipcMain.handle("workbench-stage-screenshot", (event, target: unknown, path: unknown) => {
+    assertWorkbench(event);
+    if (!window || window.lifetime.signal.aborted) throw new Error("Workbench window is closed.");
+    return stageScreenshotDrop(
+      environment,
+      terminalReferenceSchema.parse(target),
+      z.string().min(1).max(4096).parse(path),
+      AbortSignal.any([window.lifetime.signal, AbortSignal.timeout(15000)]),
+    );
   });
   ipcMain.on(terminalRecordsChannels.connect, (event) => {
     try {

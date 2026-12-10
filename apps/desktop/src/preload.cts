@@ -50,7 +50,8 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     },
   },
   clipboard: {
-    read: (): Promise<unknown> => electron.ipcRenderer.invoke("workbench-clipboard-read"),
+    read: (includeFiles?: boolean): Promise<unknown> =>
+      electron.ipcRenderer.invoke("workbench-clipboard-read", includeFiles),
     readText: (): Promise<unknown> => electron.ipcRenderer.invoke("workbench-clipboard-read-text"),
     writeText: (text: string): Promise<void> =>
       electron.ipcRenderer.invoke("workbench-clipboard-write-text", text),
@@ -72,6 +73,15 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     electron.webUtils.getPathForFile(file),
   // Local-only OS file actions for this computer (ADR-0038, Decision 0081, SIGO-431).
   files: {
+    stageScreenshot: (
+      file: Parameters<Electron.WebUtils["getPathForFile"]>[0],
+      target: unknown,
+    ): Promise<unknown> | undefined => {
+      if (process.platform !== "darwin") return;
+      const path = electron.webUtils.getPathForFile(file);
+      if (/\/TemporaryItems\/NSIRD_[^/]+\/[^/]+$/u.test(path))
+        return electron.ipcRenderer.invoke("workbench-stage-screenshot", target, path);
+    },
     openPath: (path: string): Promise<unknown> =>
       electron.ipcRenderer.invoke("desktop-file-open", path),
     revealInFolder: (path: string): Promise<unknown> =>

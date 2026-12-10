@@ -13,6 +13,7 @@ import type {
   DesktopShortcutSnapshot,
 } from "@sigo/keymap/desktop-contract";
 import type { DeviceKey } from "@sigo/relay/contract";
+import type { TerminalReference } from "@sigo/terminals/contract";
 import { z } from "zod";
 
 /**
@@ -47,6 +48,8 @@ export interface DesktopWorkbench {
   getPathForFile?: (file: File) => string;
   /** Local-only OS file actions for this computer (ADR-0038, Decision 0081, SIGO-431). */
   files?: {
+    /** Stage a native macOS screenshot thumbnail, or return undefined for other dropped files. */
+    stageScreenshot?(file: File, target: TerminalReference): Promise<unknown> | undefined;
     openPath(path: string): Promise<unknown>;
     revealInFolder(path: string): Promise<unknown>;
   };
@@ -57,7 +60,7 @@ export interface DesktopWorkbench {
     onCommand(listener: (command: unknown) => void): () => void;
   };
   clipboard: {
-    read(): Promise<unknown>;
+    read(includeFiles?: boolean): Promise<unknown>;
     readText(): Promise<unknown>;
     writeText(text: string): Promise<void>;
   };

@@ -7,6 +7,11 @@ import {
   type AccountLinkStatus,
   type LocalEnvironment,
 } from "@sigo/environment/contract";
+import {
+  TERMINAL_SCREENSHOT_STAGE_PATH,
+  terminalScreenshotStageReplySchema,
+  type TerminalReference,
+} from "@sigo/terminals/contract";
 import type { z } from "zod";
 
 import type { OwnerSession } from "./companion-client.ts";
@@ -70,6 +75,22 @@ export class CompanionEnvironment {
       throw error;
     });
     return this.#local;
+  }
+
+  async stageScreenshot(
+    target: TerminalReference,
+    name: string,
+    bytes: Uint8Array,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const { path } = await post(
+      this.#session,
+      TERMINAL_SCREENSHOT_STAGE_PATH,
+      { target, name, base64: Buffer.from(bytes).toString("base64") },
+      terminalScreenshotStageReplySchema,
+      signal,
+    );
+    return path;
   }
 
   /** The Account currently linked to this Computer (`linked`) and the result of the latest link attempt. */

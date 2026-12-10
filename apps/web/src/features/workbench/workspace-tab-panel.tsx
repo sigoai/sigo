@@ -18,6 +18,7 @@ import {
   type DragEvent,
   type ReactNode,
 } from "react";
+import { z } from "zod";
 
 import { PaneCard, toast, type ChatToolOpen } from "../../ui/index.ts";
 import { useChatActivity } from "../conversations/chat-activity.ts";
@@ -406,6 +407,7 @@ const WorkspacePane = memo(function WorkspacePane({
   const sendTargetHighlighted = useIsSendTargetHighlighted(paneId, live ? reference : undefined);
   const [fileDropOver, setFileDropOver] = useState<"rail" | "local" | "observing" | null>(null);
   const dragDepthRef = useRef(0);
+  const localDropRevision = useRef(0);
   const localDragControl = useRef<TerminalControlSnapshot | undefined>(undefined);
   const font = usePaneFontSize(`${viewportKey}:font`, live && visible && focused);
   // Process has exited (DeskStatePanes): keep the screen and show exit code, Rerun, and Close pane in the footer.
@@ -568,6 +570,7 @@ const WorkspacePane = memo(function WorkspacePane({
   }
 
   function handleFileDrop(event: DragEvent<HTMLElement>): void {
+    const revision = ++localDropRevision.current;
     const expectedLocalControl = localDragControl.current;
     resetFileDrag();
     if (!live) return;
@@ -587,20 +590,49 @@ const WorkspacePane = memo(function WorkspacePane({
     event.preventDefault();
     const expectedControl = expectedLocalControl ?? handle?.getControlSnapshot();
     if (expectedControl?.owner === "other") return;
-    let text: string | undefined;
+    const card = event.currentTarget;
+    const viewport = card.querySelector(".terminal-viewport");
     try {
-      text = formatLocalFileDrop(Array.from(event.dataTransfer.files, getPathForFile));
+      const files = Array.from(event.dataTransfer.files);
+      const paths = files.map(getPathForFile);
+      const text = formatLocalFileDrop(paths);
+      if (!text || !handle) {
+        toast.error("File drop unavailable");
+        return;
+      }
+      const send = (value: string) =>
+        sendDroppedPath(handle, value, expectedControl, () => {
+          onFocus();
+          handle.focus();
+        });
+      const staged = files.map((file) => desktopBridge?.files?.stageScreenshot?.(file, reference));
+      if (!staged.some((path) => path !== undefined)) {
+        send(text);
+        return;
+      }
+      const attached = handle.captureAttachment?.();
+      const current = () =>
+        localDropRevision.current === revision &&
+        (!attached || attached()) &&
+        !!viewport?.isConnected &&
+        !viewport.closest("[inert], [hidden]") &&
+        getTerminalPaneTarget(stores, reference) === handle;
+      void Promise.all(staged.map(async (path, index) => path ?? paths[index])).then(
+        (values) => {
+          if (!current()) return;
+          const ready = z.array(z.string()).safeParse(values);
+          const formatted = ready.success && formatLocalFileDrop(ready.data);
+          if (formatted) send(formatted);
+          else toast.error("File drop unavailable");
+        },
+        () => {
+          if (current()) toast.error("File drop unavailable");
+        },
+      );
     } catch {
       // The native bridge can reject a File without a supported backing object.
-    }
-    if (!text || !handle) {
       toast.error("File drop unavailable");
-      return;
     }
-    sendDroppedPath(handle, text, expectedControl, () => {
-      onFocus();
-      handle.focus();
-    });
   }
 
   function sendDroppedPath(

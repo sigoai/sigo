@@ -114,6 +114,7 @@ export function TerminalObserver({
     target: actionTarget,
     active: activeTerminal,
     inputEnabled: keyboard.enabled,
+    localFiles: client.target.via === "local" && !address.includes("/"),
     report: setOperationError,
     reportImage: setImageError,
   });

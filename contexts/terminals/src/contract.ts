@@ -7,6 +7,7 @@ import {
 import { z } from "zod";
 
 import { controlHolderSchema } from "./control-holder.ts";
+import { MAX_TERMINAL_IMAGE_BYTES } from "./image-paste-contract.ts";
 import { terminalProgramSchema } from "./programs.ts";
 import { referencePart, terminalReferenceSchema, type TerminalReference } from "./reference.ts";
 
@@ -26,6 +27,27 @@ export * from "./records/format.ts";
 export * from "./records/reader.ts";
 export * from "./records/writer.ts";
 export * from "./record-port.ts";
+
+/** Local-owner staging for a native Desktop screenshot. The path only ever goes to the pending terminal action. */
+export const TERMINAL_SCREENSHOT_STAGE_PATH = "/api/terminal/stage-screenshot";
+const MAX_SCREENSHOT_BASE64_BYTES = 4 * Math.ceil(MAX_TERMINAL_IMAGE_BYTES / 3);
+export const MAX_SCREENSHOT_STAGE_BODY_BYTES: number = MAX_SCREENSHOT_BASE64_BYTES + 4096;
+export const terminalScreenshotStageSchema: z.ZodObject<{
+  target: typeof terminalReferenceSchema;
+  name: z.ZodString;
+  base64: z.ZodBase64;
+}> = z.object({
+  target: terminalReferenceSchema.refine(({ address }) => !address.includes("/")),
+  name: z
+    .string()
+    .min(1)
+    .max(255)
+    .refine((name) => name !== "." && name !== ".." && !/[\\/\p{Cc}]/u.test(name)),
+  base64: z.base64().max(MAX_SCREENSHOT_BASE64_BYTES),
+});
+export const terminalScreenshotStageReplySchema: z.ZodObject<{ path: z.ZodString }> = z.object({
+  path: z.string().min(1),
+});
 
 export const MAX_TERMINAL_INPUT_BYTES = 2304;
 

@@ -104,7 +104,7 @@ export function joinRootAndRelativePath(
  * if another device took control before or during send.
  */
 export async function sendTextToTerminalTarget(
-  target: TerminalSendTarget | undefined,
+  target: Pick<TerminalSendTarget, "getControlSnapshot" | "guardedPaste"> | undefined,
   rawText: string,
   options?: GuardedPasteOptions & { readonly beforeSend?: () => void },
 ): Promise<SendToTerminalOutcome> {
