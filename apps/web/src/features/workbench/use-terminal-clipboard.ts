@@ -12,10 +12,9 @@ import {
   userTerminalClipboard,
 } from "./user-terminal-clipboard.ts";
 
-const pasteReason: Record<TerminalPasteFailure, string> = {
+const pasteReason: Record<Exclude<TerminalPasteFailure, "empty">, string> = {
   inactive: "Enter terminal input first.",
   composing: "Finish IME composition first.",
-  empty: "Clipboard has no plain text to paste.",
   "unsafe-paste":
     "Could not paste. Content contains terminal sequences that cannot be safely sanitized; remove them and try again.",
 };
@@ -211,7 +210,9 @@ export function useTerminalClipboard(
 
   function attach(view: TerminalView) {
     setHasSelection(!!view.getSelection());
-    const stopPaste = view.on("pasteRejected", (reason) => report(pasteReason[reason]));
+    const stopPaste = view.on("pasteRejected", (reason) => {
+      if (reason !== "empty") report(pasteReason[reason]);
+    });
     const stopSelection = view.on("selection", (text) => {
       setHasSelection(!!text);
       const viewer = connection.current;

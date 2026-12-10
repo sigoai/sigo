@@ -509,7 +509,9 @@ test("Desktop clipboard stub delivers once via native menu and returns rejection
       let reads = 0;
       Object.defineProperty(clipboard, "readText", {
         value: async () => {
-          if (++reads === 1) return "桌面测试";
+          reads += 1;
+          if (reads === 1) return "";
+          if (reads === 2) return "桌面测试";
           throw new Error("剪贴板读取拒绝测试");
         },
       });
@@ -520,7 +522,13 @@ test("Desktop clipboard stub delivers once via native menu and returns rejection
 
     const before = await probe();
     await chooseNativePaste(app);
-    const pasted = before.keys + Buffer.from("\x1b[200~桌面测试\x1b[201~").toString("hex");
+    await nativeKey(app, "X");
+    const typed = before.keys + "78";
+    await expect.poll(probe).toMatchObject({ pid: before.pid, keys: typed });
+    await expect(page.getByText("Clipboard has no plain text to paste.")).toHaveCount(0);
+
+    await chooseNativePaste(app);
+    const pasted = typed + Buffer.from("\x1b[200~桌面测试\x1b[201~").toString("hex");
     await expect.poll(probe).toMatchObject({ pid: before.pid, keys: pasted });
     await nativeKey(app, "X");
     const expected = pasted + "78";
