@@ -21,6 +21,12 @@ export interface TranscriptTail {
  */
 export const UNREADABLE_LINE_RUN = 5;
 
+/**
+ * How often the tail also reads on its own: a file watch can miss a change (seen on macOS, SIGO-497's flaky feed
+ * test), which would otherwise hide the line until the agent writes again.
+ */
+const TAIL_POLL_MS = 1000;
+
 async function readFrom(path: string, offset: number): Promise<Buffer> {
   const handle = await open(path, "r");
   try {
@@ -106,12 +112,14 @@ export async function startTranscriptTail(
     }
   };
   const watcher: FSWatcher = watch(path, () => void pump());
+  const polling = setInterval(() => void pump(), TAIL_POLL_MS);
   return {
     initial,
     unreadable: unreadableAtStart,
     stop: () => {
       stopped = true;
       watcher.close();
+      clearInterval(polling);
     },
   };
 }
