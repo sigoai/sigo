@@ -3374,7 +3374,7 @@
     {
       "board": "MainInsertFile",
       "state": {
-        "step": "menu|drop|uploading|done|failed|unknown"
+        "step": "menu"
       },
       "platform": "desktop",
       "target": {},
@@ -3421,11 +3421,106 @@
     {
       "board": "MainInsertFile",
       "state": {
-        "step": "menu|drop|uploading|done|failed|unknown"
+        "step": "menu"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "MainInsertFile",
+      "state": {
+        "step": "drop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/workspace-tab-panel.tsx#WorkspaceTabPanel"
+      },
+      "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#uploads a Web file to a Remote machine and inserts the landed path without Enter",
+      "status": "implemented",
+      "deviations": [
+        {
+          "ticket": "SIGO-602",
+          "what": "The overlay uses the existing Files rail drop surface, tokens, inset, and upload icon.",
+          "why": "Decision 0106 uses the Files rail overlay for OS file drops."
+        }
+      ]
+    },
+    {
+      "board": "MainInsertFile",
+      "state": {
+        "step": "uploading|done|batch|failed|unknown"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/files/terminal-file-upload-feedback.tsx#TerminalFileUploadFeedback"
+      },
+      "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#rejects unsupported items and inserts the landed paths together in drop order",
+      "status": "implemented",
+      "deviations": [
+        {
+          "ticket": "SIGO-602",
+          "what": "The action buttons use shared Button capsules. A full progress bar stays visible until terminal insertion is acknowledged.",
+          "why": "The shared controls preserve keyboard interaction, and upload completion precedes terminal confirmation."
+        }
+      ]
+    },
+    {
+      "board": "MainInsertFile",
+      "state": {
+        "step": "drop"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/workspace-tab-panel.tsx#WorkspaceTabPanel"
+      },
+      "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#uploads a Web file to a Remote machine and inserts the landed path without Enter",
+      "status": "implemented",
+      "deviations": [
+        {
+          "ticket": "SIGO-602",
+          "what": "The overlay uses the existing Files rail drop surface, tokens, inset, and upload icon.",
+          "why": "Decision 0106 uses the Files rail overlay for OS file drops."
+        }
+      ]
+    },
+    {
+      "board": "MainInsertFile",
+      "state": {
+        "step": "uploading|done|batch|failed|unknown"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/terminal-file-upload-feedback.tsx#TerminalFileUploadFeedback"
+      },
+      "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#rejects unsupported items and inserts the landed paths together in drop order",
+      "status": "implemented",
+      "deviations": [
+        {
+          "ticket": "SIGO-602",
+          "what": "The action buttons use shared Button capsules. A full progress bar stays visible until terminal insertion is acknowledged.",
+          "why": "The shared controls preserve keyboard interaction, and upload completion precedes terminal confirmation."
+        }
+      ]
+    },
+    {
+      "board": "MainInsertFile",
+      "state": {
+        "step": "observingDrop"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/workspace-tab-panel.tsx#WorkspaceTabPanel"
+      },
+      "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#refuses an upload after control changes during the drag",
+      "status": "implemented",
+      "deviations": [
+        {
+          "ticket": "SIGO-602",
+          "what": "The overlay uses the existing Files rail drop surface, tokens, inset, and upload icon.",
+          "why": "Decision 0106 uses the Files rail overlay for OS file drops."
+        }
+      ]
     },
     {
       "board": "MainPromptJump",

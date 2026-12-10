@@ -4,7 +4,9 @@ import {
   type CoreObservationRoute,
 } from "@sigo/environment/server";
 import {
+  MAX_TERMINAL_UPLOAD_PATH_BYTES,
   TERMINAL_IMAGE_MACHINE_PUT_TIMEOUT_MS,
+  type FileUploadStatus,
   type PasteResult,
   type TerminalImageType,
   type UpstreamRecord,
@@ -27,7 +29,13 @@ import { terminalImagePathArgument } from "./terminal-image-path.ts";
 // unmount, or channel close, any uncommitted paste is cancelled, in-flight core transfers are aborted (`put_abort`),
 // and the path is never written.
 
-type ImageRecord = Extract<UpstreamRecord, { kind: "image" }>;
+type LandingRecord = Extract<UpstreamRecord, { kind: "image" | "file_upload" }>;
+
+function fileName(record: LandingRecord): string {
+  return record.kind === "file_upload"
+    ? record.name
+    : `sigo-clipboard.${terminalImageExtensions[record.imageType]}`;
+}
 
 /** Single landing transfer: streams chunks as they arrive; `finish` returns the saved path (and foreground process name for Windows quoting). */
 export interface ImageLanding {
@@ -99,13 +107,17 @@ export interface MountImagePorts {
   /** Write path bytes under `epoch`: returns false if `epoch` is no longer the current lease or write fails. */
   write(epoch: number, bytes: Uint8Array): boolean;
   reply(pasteId: number, result: PasteResult): void;
+  fileStatus(pasteId: number, status: FileUploadStatus): void;
+  holds(epoch: number): boolean;
 }
 
 interface Paste {
   readonly id: number;
-  readonly type: TerminalImageType;
+  readonly epoch: number;
+  readonly source:
+    | { kind: "image"; bytes: Buffer; type: TerminalImageType }
+    | { kind: "file_upload"; name: string };
   readonly total: number;
-  readonly bytes: Buffer;
   readonly controller: AbortController;
   readonly landing: Promise<ImageLanding>;
   received: number;
@@ -114,7 +126,7 @@ interface Paste {
   settled: boolean;
 }
 
-/** Image pastes on a single mount. */
+/** Image pastes and file landings on a single mount. */
 export class MountImages {
   readonly #ports: MountImagePorts;
   readonly #pastes = new Map<number, Paste>();
@@ -123,25 +135,33 @@ export class MountImages {
     this.#ports = ports;
   }
 
-  receive(record: ImageRecord): void {
+  receive(record: LandingRecord): void {
     const current = this.#pastes.get(record.pasteId);
     if (record.offset === 0) {
       if (current) return this.#settle(current, "rejected");
       const route = this.#ports.route();
-      if (!route) return this.#ports.reply(record.pasteId, "rejected");
-      if (this.#pastes.size >= MAX_PASTES_PER_MOUNT)
-        return this.#ports.reply(record.pasteId, "rejected");
+      if (!route || this.#pastes.size >= MAX_PASTES_PER_MOUNT) return this.#replyRejected(record);
+
       this.#start(record, route);
       return;
     }
-    if (!current) return;
+    if (!current) return this.#replyRejected(record);
     if (
       record.offset !== current.received ||
       record.total !== current.total ||
-      record.imageType !== current.type
+      record.epoch !== current.epoch ||
+      (record.kind === "image"
+        ? current.source.kind !== "image" || current.source.type !== record.imageType
+        : current.source.kind !== "file_upload" || current.source.name !== record.name)
     )
       return this.#settle(current, "failed");
     this.#append(current, record);
+  }
+
+  #replyRejected(record: LandingRecord) {
+    if (record.kind === "file_upload")
+      this.#ports.fileStatus(record.pasteId, { result: "rejected" });
+    else if (record.offset === 0) this.#ports.reply(record.pasteId, "rejected");
   }
 
   /** Client cancelled this paste. */
@@ -158,6 +178,13 @@ export class MountImages {
     this.#abort(paste);
   }
 
+  /** File insertions use one control epoch throughout. Image retry keeps its existing receipt behavior. */
+  cancelFiles(): void {
+    for (const paste of this.#pastes.values()) {
+      if (paste.source.kind === "file_upload") this.#settle(paste, "rejected");
+    }
+  }
+
   /** Subsequent input arrived on this mount: cancel all uncommitted pastes (newer user input takes precedence). */
   supersede(): void {
     for (const paste of this.#pastes.values()) this.#settle(paste, "rejected");
@@ -171,21 +198,19 @@ export class MountImages {
     }
   }
 
-  #start(record: ImageRecord, route: CoreObservationRoute) {
+  #start(record: LandingRecord, route: CoreObservationRoute) {
     const controller = new AbortController();
-    const landing = this.#ports.open(
-      route,
-      `sigo-clipboard.${terminalImageExtensions[record.imageType]}`,
-      record.total,
-      controller.signal,
-    );
+    const landing = this.#ports.open(route, fileName(record), record.total, controller.signal);
     // If opening the landing transfer fails, the serialized chain reports and settles it; suppress unhandled rejection here.
     landing.catch(() => undefined);
     const paste: Paste = {
       id: record.pasteId,
-      type: record.imageType,
+      epoch: record.epoch,
+      source:
+        record.kind === "image"
+          ? { kind: "image", bytes: Buffer.alloc(record.total), type: record.imageType }
+          : { kind: "file_upload", name: record.name },
       total: record.total,
-      bytes: Buffer.alloc(record.total),
       controller,
       landing,
       received: 0,
@@ -196,43 +221,60 @@ export class MountImages {
     this.#append(paste, record);
   }
 
-  #append(paste: Paste, record: ImageRecord) {
+  #append(paste: Paste, record: LandingRecord) {
     const data = Buffer.from(record.data);
     const { offset } = record;
-    data.copy(paste.bytes, offset);
-    paste.received += data.length;
+    if (paste.source.kind === "image") data.copy(paste.source.bytes, offset);
+    const received = offset + data.length;
+    paste.received = received;
     paste.chain = paste.chain.then(async () => {
       if (paste.settled) return;
-      await (await paste.landing).chunk(offset, data);
+      if (data.length) await (await paste.landing).chunk(offset, data);
+      if (record.kind === "file_upload" && received > 0 && !paste.settled)
+        this.#ports.fileStatus(paste.id, { result: "progress", received });
     });
-    if (record.last) {
-      const { epoch, bracketed } = record;
-      paste.chain = paste.chain.then(() => this.#finish(paste, epoch, bracketed));
-    }
+    if (received === record.total)
+      paste.chain = paste.chain.then(() =>
+        this.#finish(paste, record.kind === "image" && record.bracketed),
+      );
     paste.chain = paste.chain.catch(() => {
       if (!paste.settled) this.#settle(paste, "failed");
     });
   }
 
-  async #finish(paste: Paste, epoch: number, bracketed: boolean) {
+  async #finish(paste: Paste, bracketed: boolean) {
     if (paste.settled) return;
-    if (!validTerminalImage(paste.bytes, paste.type)) return this.#settle(paste, "invalid");
+    if (paste.source.kind === "image" && !validTerminalImage(paste.source.bytes, paste.source.type))
+      return this.#settle(paste, "invalid");
     const file = await (await paste.landing).finish();
     if (paste.settled) return;
     if (!file) return this.#settle(paste, "failed");
+    if (paste.source.kind === "file_upload") {
+      if (!this.#ports.holds(paste.epoch)) return this.#settle(paste, "rejected");
+      if (new TextEncoder().encode(file.path).length > MAX_TERMINAL_UPLOAD_PATH_BYTES)
+        return this.#settle(paste, "failed");
+      return this.#settle(paste, "done", file.path);
+    }
     const argument = terminalImagePathArgument(file.path, file.foreground);
     if (!argument) return this.#settle(paste, "path_invalid");
     const text = bracketed ? `\x1b[200~${argument}\x1b[201~` : argument;
     // Final check before committing the path: write only if the lease epoch still matches the one when paste started (ADR-0027).
-    this.#settle(paste, this.#ports.write(epoch, Buffer.from(text)) ? "done" : "rejected");
+    this.#settle(paste, this.#ports.write(paste.epoch, Buffer.from(text)) ? "done" : "rejected");
   }
 
-  #settle(paste: Paste, result: PasteResult) {
+  #settle(paste: Paste, result: PasteResult, path?: string) {
     if (paste.settled) return;
     paste.settled = true;
     // After writing, the landing connection is no longer needed; if unwritten, let core discard the incomplete transfer.
     this.#abort(paste);
-    this.#ports.reply(paste.id, result);
+    if (paste.source.kind === "image") this.#ports.reply(paste.id, result);
+    else
+      this.#ports.fileStatus(
+        paste.id,
+        result === "done" && path !== undefined
+          ? { result, path }
+          : { result: result === "rejected" ? result : "failed" },
+      );
   }
 
   #abort(paste: Paste) {

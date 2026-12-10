@@ -28,6 +28,7 @@ import type { TerminalReference } from "../reference.ts";
 //                    to a program query (kitty graphics `ESC _ G ... ESC \` only), written to core as automatic input; receipted like input,
 //                    never replayed (SIGO-353)
 //   0x0c traced input: same fields as 0x06, requests a timestamped receipt (revision 3, local Dev HUD).
+//   0x0d file_upload mountId u32, pasteId u32, epoch u32, total u32, offset u32, name str16, bytes (0..32 KiB)
 // Downstream:
 //   0x41 hello       version u16, maxRecordBytes u32 -- first record after the channel opens
 //   0x42 mounted     mountId u32
@@ -45,6 +46,8 @@ import type { TerminalReference } from "../reference.ts";
 //                    per input and per image chunk (SIGO-300, SIGO-260)
 //   0x4a timestamped receipt: same fields as accepted 0x49, followed by core socket write time in epoch ms (f64).
 
+//   0x4b file_uploaded mountId u32, pasteId u32, result u8, [received u32 when progress or path str16 when done].
+
 /**
  * Record-set revision Companion announces in `hello` (SIGO-353). Revisions only add record types; framing never changes within a subprotocol.
  * A client sends records introduced by revision N only after `hello.version >= N`, and Companion accepts every revision up to its own,
@@ -52,8 +55,10 @@ import type { TerminalReference } from "../reference.ts";
  * - 1: initial set (0x01-0x09 up, 0x41-0x49 down).
  * - 2: upstream `cell` (0x0a) and `reply` (0x0b).
  * - 3: opt-in local input timing (0x0c upstream, 0x4a downstream).
+ * - 4: file landing without PTY input (0x0d upstream, 0x4b downstream).
  */
-export const TERMINAL_RECORDS_VERSION = 3;
+export const TERMINAL_RECORDS_VERSION = 4;
+export const TERMINAL_RECORDS_FILE_VERSION = 4;
 export const TERMINAL_RECORDS_TRACE_VERSION = 3;
 /** First revision that accepts upstream `cell` and `reply` records (SIGO-353). */
 export const TERMINAL_RECORDS_REPLY_VERSION = 2;
@@ -186,6 +191,16 @@ export type UpstreamRecord =
       bracketed: boolean;
       data: Uint8Array;
     }
+  | {
+      kind: "file_upload";
+      mountId: number;
+      pasteId: number;
+      epoch: number;
+      name: string;
+      total: number;
+      offset: number;
+      data: Uint8Array;
+    }
   | { kind: "paste_cancel"; mountId: number; pasteId: number }
   | { kind: "budget"; bytesPerSecond: number }
   /** Revision 2: cell size in device pixels for core's pixel-size answers (FACTS); sent only after `hello.version >= 2`. */
@@ -205,6 +220,18 @@ export type ControlRecord = {
   viewers: ControlHolder[];
 } & ({ owner: "none" | "self" } | { owner: "other"; holder: ControlHolder });
 
+export const FILE_UPLOAD_STATUSES = [
+  "progress",
+  "done",
+  "rejected",
+  "failed",
+  "unsupported",
+] as const;
+export type FileUploadStatus =
+  | { result: "progress"; received: number }
+  | { result: "done"; path: string }
+  | { result: "rejected" | "failed" | "unsupported" };
+
 export type DownstreamRecord =
   | { kind: "hello"; version: number; maxRecordBytes: number }
   | { kind: "mounted"; mountId: number }
@@ -213,6 +240,7 @@ export type DownstreamRecord =
   | { kind: "size"; mountId: number; cols: number; rows: number }
   | ControlRecord
   | { kind: "paste"; mountId: number; pasteId: number; result: PasteResult }
+  | ({ kind: "file_uploaded"; mountId: number; pasteId: number } & FileUploadStatus)
   | { kind: "end"; reason: ChannelEndReason }
   | InputReceipt;
 

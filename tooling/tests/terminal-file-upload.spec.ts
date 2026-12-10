@@ -1,0 +1,346 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+import {
+  holdCorePut,
+  machineProbeName,
+  withClipboardMachine,
+} from "./clipboard-machine-fixture.ts";
+import { cleanUp, evidenceDir, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { launchDesktop } from "./desktop-fixture.ts";
+import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+
+const hc = process.env.SIGO_TEST_HC;
+
+test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark" });
+
+const uploadStrip = (page: Page) => page.locator('[data-slot="terminal-file-upload"]');
+
+function pastedPaths(...paths: string[]) {
+  const quoted = paths.map((path) => `'${path.replaceAll("'", "'\\''")}'`).join(" ");
+  return Buffer.from(`\x1b[200~${quoted} \x1b[201~`).toString("hex");
+}
+
+async function openTerminal(
+  page: Page,
+  terminal = machineProbeName,
+  confirm?: () => Promise<void>,
+) {
+  await page.getByRole("link", { name: terminal, exact: true }).click();
+  await confirm?.();
+  const screen = page
+    .locator('[data-layout-pane="probe-pane"]')
+    .getByRole("region", { name: "Terminal screen" });
+  await screen.press("Enter");
+  const input = page.getByRole("textbox", { name: "Terminal input" });
+  await expect(input).toBeFocused();
+  return screen;
+}
+
+type DropItem = { name: string; text?: string; size?: number; folder?: boolean };
+
+async function dispatchFiles(screen: Locator, step: "hover" | "drop", items: DropItem[]) {
+  await screen.evaluate(
+    (target, { step, items }) => {
+      const dataTransfer = new DataTransfer();
+      for (const { name, text, size } of items)
+        dataTransfer.items.add(new File([size ? new Uint8Array(size) : (text ?? "")], name));
+      // A synthetic DataTransfer can only hold File objects. Mark the directory at the platform entry API boundary.
+      const folders = new Set(items.filter(({ folder }) => folder).map(({ name }) => name));
+      const nativeEntry = DataTransferItem.prototype.webkitGetAsEntry;
+      try {
+        if (folders.size) {
+          Object.defineProperty(DataTransferItem.prototype, "webkitGetAsEntry", {
+            value(this: DataTransferItem) {
+              const name = this.getAsFile()?.name;
+              if (name && folders.has(name)) return { isDirectory: true, name };
+              return nativeEntry.call(this);
+            },
+          });
+        }
+        for (const type of step === "hover" ? ["dragenter", "dragover"] : ["drop"])
+          target.dispatchEvent(
+            new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
+          );
+      } finally {
+        if (folders.size) DataTransferItem.prototype.webkitGetAsEntry = nativeEntry;
+      }
+    },
+    { step, items },
+  );
+}
+
+test("uploads a Web file to a Remote machine and inserts the landed path without Enter", async ({
+  page,
+}) => {
+  test.skip(!hc, "Requires two isolated real cores and PTY probes");
+  await withClipboardMachine(hc!, async ({ root, source, destination, targetFiles, hostFiles }) => {
+    await seedSinglePaneSpace(destination.socketPath);
+    const local = await startLocalEnvironment({ root, coreSocket: source.socketPath });
+    try {
+      await local.signIn(page);
+      await page.goto(local.href);
+      const screen = await openTerminal(page);
+      const before = await destination.probe();
+      const host = await source.probe();
+      const files = [{ name: "report.log", text: "terminal file bytes" }];
+      await dispatchFiles(screen, "hover", files);
+      const overlay = page.getByRole("region", { name: "Release to send file" });
+      await expect(overlay).toContainText("Upload to target and insert path");
+      await expect(overlay).toContainText("Won't press Enter");
+      await page.screenshot({ path: join(evidenceDir("SIGO-602"), "remote-drop.dark.png") });
+      await dispatchFiles(screen, "drop", files);
+      await expect(page.getByText("Path inserted", { exact: true })).toBeVisible();
+      await page.screenshot({ path: join(evidenceDir("SIGO-602"), "done.dark.png") });
+      const path = join(targetFiles, "report.log");
+      const input = pastedPaths(path);
+      await expect.poll(destination.probe).toMatchObject({ keys: before.keys + input });
+      expect(readFileSync(path, "utf8")).toBe("terminal file bytes");
+      expect(await source.probe()).toMatchObject({ keys: host.keys });
+      expect(existsSync(hostFiles) ? readdirSync(hostFiles) : []).toEqual([]);
+      writeFileSync(
+        join(evidenceDir("SIGO-602"), "machine-file-upload.json"),
+        JSON.stringify(
+          {
+            before,
+            after: await destination.probe(),
+            host,
+            path,
+            input,
+          },
+          null,
+          2,
+        ),
+      );
+    } finally {
+      await local.dispose();
+    }
+  });
+});
+
+test("rejects unsupported items and inserts the landed paths together in drop order", async ({
+  page,
+}) => {
+  test.skip(!hc, "Requires two isolated real cores and PTY probes");
+  await withClipboardMachine(hc!, async ({ root, source, destination, targetFiles }) => {
+    await seedSinglePaneSpace(destination.socketPath);
+    const local = await startLocalEnvironment({ root, coreSocket: source.socketPath });
+    try {
+      await local.signIn(page);
+      await page.goto(local.href);
+      const screen = await openTerminal(page);
+      const before = await destination.probe();
+      await dispatchFiles(screen, "drop", [
+        { name: "second.log", text: "this goes first" },
+        { name: "logs", folder: true },
+        { name: "first.log", text: "this goes second" },
+      ]);
+      await expect(uploadStrip(page)).toContainText("2 paths inserted");
+      await expect(uploadStrip(page)).toContainText(
+        "Folders can only be inserted into terminals on this computer",
+      );
+      const paths = [join(targetFiles, "second.log"), join(targetFiles, "first.log")];
+      expect(readFileSync(paths[0]!, "utf8")).toBe("this goes first");
+      expect(readFileSync(paths[1]!, "utf8")).toBe("this goes second");
+      await expect
+        .poll(destination.probe)
+        .toMatchObject({ keys: before.keys + pastedPaths(...paths) });
+      expect(readdirSync(targetFiles).toSorted()).toEqual(["first.log", "second.log"]);
+      await page.screenshot({ path: join(evidenceDir("SIGO-602"), "batch.dark.png") });
+    } finally {
+      await local.dispose();
+    }
+  });
+});
+
+test("cancels a pending Remote machine upload without delivering PTY input", async ({ page }) => {
+  test.skip(!hc, "Requires two isolated real cores and PTY probes");
+  await withClipboardMachine(hc!, async ({ root, source, destination, targetFiles }) => {
+    await seedSinglePaneSpace(destination.socketPath);
+    const proxy = await holdCorePut(join(root, "file-upload.sock"), source.socketPath);
+    let local: LocalEnvironment | undefined;
+    try {
+      local = await startLocalEnvironment({ root, coreSocket: proxy.socket });
+      await page.addInitScript({
+        path: createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
+      });
+      await local.signIn(page);
+      await page.goto(local.href);
+      const screen = await openTerminal(page);
+      const before = await destination.probe();
+      await dispatchFiles(screen, "drop", [{ name: "will-cancel.log", size: 100_000 }]);
+      await expect.poll(proxy.release).toBeTruthy();
+      const strip = uploadStrip(page);
+      await expect(strip.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+      await page.screenshot({ path: join(evidenceDir("SIGO-602"), "uploading.dark.png") });
+      expect(
+        await strip.evaluate(async (element) => {
+          const axe = Reflect.get(window, "axe") as typeof import("axe-core");
+          return (await axe.run(element, { runOnly: ["wcag2a", "wcag2aa"] })).violations;
+        }),
+      ).toEqual([]);
+      await strip.getByRole("button", { name: "Cancel" }).click();
+      await expect(strip).toContainText("Upload canceled. No paths were inserted.");
+      await expect.poll(proxy.heldConnectionClosed).toBe(true);
+      proxy.release()?.();
+      expect(await destination.probe()).toMatchObject({ keys: before.keys });
+      expect(existsSync(targetFiles) ? readdirSync(targetFiles) : []).toEqual([]);
+      await page.getByRole("textbox", { name: "Terminal input" }).press("x");
+      await expect.poll(destination.probe).toMatchObject({ keys: before.keys + "78" });
+    } finally {
+      await cleanUp(
+        () => local?.dispose(),
+        () => proxy.stop(),
+      );
+    }
+  });
+});
+
+test("drops into a Web terminal on this computer through the upload flow", async ({ page }) => {
+  test.skip(!hc, "Requires an isolated real core and PTY probe");
+  const root = mkdtempSync("/tmp/sigo-file-upload-");
+  const coreRoot = join(root, "core files");
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let local: LocalEnvironment | undefined;
+  try {
+    const started = await startCore(coreRoot, "file-upload-probe", undefined, {
+      mode: "bracketed-paste",
+    });
+    core = started;
+    await seedSinglePaneSpace(core.socketPath);
+    local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+    await local.signIn(page);
+    await page.goto(local.href);
+    const screen = await openTerminal(page, "file-upload-probe");
+    const before = await core.probe();
+    const size = 8 * 1024 * 1024;
+    await dispatchFiles(screen, "drop", [{ name: "large.log", size: size + 1 }]);
+    const status = uploadStrip(page);
+    await expect(status).toContainText("large.log exceeds the 8 MiB limit.");
+    await expect(status.getByRole("button", { name: "Choose again…" })).toBeVisible();
+    expect(await core.probe()).toMatchObject({ keys: before.keys });
+    await page.screenshot({ path: join(evidenceDir("SIGO-602"), "failed.dark.png") });
+    const chooser = page.waitForEvent("filechooser");
+    await status.getByRole("button", { name: "Choose again…" }).click();
+    await (
+      await chooser
+    ).setFiles([
+      {
+        name: "at-limit.log",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.alloc(size, 0x61),
+      },
+      { name: "empty.log", mimeType: "application/octet-stream", buffer: Buffer.alloc(0) },
+    ]);
+    const filesDir = join(coreRoot, "herdr-core", "core files", "files", "t7");
+    const paths = [join(filesDir, "at-limit.log"), join(filesDir, "empty.log")];
+    await expect(status).toContainText("2 paths inserted");
+    await expect.poll(started.probe).toMatchObject({ keys: before.keys + pastedPaths(...paths) });
+    expect(readFileSync(paths[0]!).equals(Buffer.alloc(size, 0x61))).toBe(true);
+    expect(readFileSync(paths[1]!)).toEqual(Buffer.alloc(0));
+  } finally {
+    await cleanUp(
+      () => local?.dispose(),
+      () => core?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("refuses an upload after control changes during the drag", async ({ page, browser }) => {
+  test.skip(!hc, "Requires two isolated real cores and PTY probes");
+  await withClipboardMachine(hc!, async ({ root, source, destination, targetFiles }) => {
+    await seedSinglePaneSpace(destination.socketPath);
+    const local = await startLocalEnvironment({ root, coreSocket: source.socketPath });
+    const other = await browser.newPage({ viewport: { width: 640, height: 720 } });
+    try {
+      await local.signIn(page);
+      await page.goto(local.href);
+      const screen = await openTerminal(page);
+      const before = await destination.probe();
+      const items = [{ name: "displaced.log", text: "do not upload" }];
+      const overlay = page.getByRole("region", { name: "Release to send file" });
+      await dispatchFiles(screen, "hover", items);
+      await expect(overlay).toContainText("Upload to target and insert path");
+      await local.signIn(other);
+      await other.goto(local.href);
+      await openTerminal(other);
+      const otherInput = page.locator('[data-slot="pane-other-input"]');
+      await expect(otherInput).toContainText("just typed");
+      await dispatchFiles(screen, "hover", items);
+      await expect(overlay).toContainText("Take control to insert");
+      await page.screenshot({ path: join(evidenceDir("SIGO-602"), "observing-drop.dark.png") });
+      await dispatchFiles(screen, "drop", items);
+      await expect(uploadStrip(page)).toContainText(/.+ just took control of this terminal/);
+      expect(await destination.probe()).toMatchObject({ keys: before.keys });
+      expect(existsSync(targetFiles) ? readdirSync(targetFiles) : []).toEqual([]);
+    } finally {
+      await cleanUp(
+        () => other.close(),
+        () => local.dispose(),
+      );
+    }
+  });
+});
+
+test("uploads a Web drop through Relay to another Computer", async ({ page, browser }) => {
+  test.skip(!hc, "Requires a trusted browser and an isolated real core");
+  test.setTimeout(60_000);
+  const root = mkdtempSync("/tmp/sigo-relay-file-");
+  const coreRoot = join(root, "relayed core");
+  const name = "relay-file-probe";
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let linked: LinkedEnvironment | undefined;
+  try {
+    const started = await startCore(coreRoot, name, undefined, { mode: "bracketed-paste" });
+    core = started;
+    await seedSinglePaneSpace(core.socketPath);
+    const account = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
+    linked = account;
+    await account.signIn(page);
+    await page.goto(account.remoteHref);
+    const screen = await openTerminal(page, name, () => account.confirmDevices(page));
+    const input = page.getByRole("textbox", { name: "Terminal input" });
+    await input.press("x");
+    await expect.poll(started.probe).toMatchObject({ keys: expect.stringMatching(/78$/u) });
+    const before = await started.probe();
+    await dispatchFiles(screen, "drop", [{ name: "relay.log", text: "through the relay" }]);
+    await expect(uploadStrip(page)).toContainText("Path inserted");
+    const path = join(coreRoot, "herdr-core", "relayed core", "files", "t7", "relay.log");
+    expect(readFileSync(path, "utf8")).toBe("through the relay");
+    await expect.poll(started.probe).toMatchObject({ keys: before.keys + pastedPaths(path) });
+  } finally {
+    await cleanUp(
+      () => linked?.dispose(),
+      () => core?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("uploads a Desktop drop to a Remote machine and inserts a POSIX path @desktop", async () => {
+  test.skip(
+    !hc || process.env.SIGO_TEST_DESKTOP !== "1",
+    "Requires Electron and two isolated real cores",
+  );
+  await withClipboardMachine(hc!, async ({ root, source, destination, targetFiles }) => {
+    await seedSinglePaneSpace(destination.socketPath);
+    const app = await launchDesktop(root, undefined, { env: { HC_SOCKET: source.socketPath } });
+    try {
+      const page = await app.firstWindow();
+      const screen = await openTerminal(page);
+      const before = await destination.probe();
+      await dispatchFiles(screen, "drop", [{ name: "desktop.log", text: "desktop data" }]);
+      await expect(uploadStrip(page)).toContainText("Path inserted");
+      const path = join(targetFiles, "desktop.log");
+      expect(readFileSync(path, "utf8")).toBe("desktop data");
+      await expect.poll(destination.probe).toMatchObject({ keys: before.keys + pastedPaths(path) });
+    } finally {
+      await app.close();
+    }
+  });
+});

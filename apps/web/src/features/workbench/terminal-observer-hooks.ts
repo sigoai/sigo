@@ -85,6 +85,8 @@ export function useStandaloneTerminalTarget({
         if (!localVt) return Promise.resolve({ status: "aborted", reason: "unavailable" });
         return localVt.guardedPaste(text, options);
       },
+      bindFileUpload: (expected, signal) =>
+        connection.current?.localVt?.bindFileUpload(expected, signal),
       focus: () => focusNow(),
     });
     accessSignal?.addEventListener("abort", unregister, { once: true });

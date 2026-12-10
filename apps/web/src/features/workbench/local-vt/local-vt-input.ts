@@ -10,7 +10,12 @@ import {
   terminalImageNotice,
   terminalImagePasteResult,
 } from "@sigo/terminals/client";
-import { terminalImageTypeSchema, type PasteResult } from "@sigo/terminals/contract";
+import {
+  MAX_TERMINAL_INPUT_CHUNK_BYTES,
+  terminalImageTypeSchema,
+  type FileUploadStatus,
+  type PasteResult,
+} from "@sigo/terminals/contract";
 import type { Dispatch, SetStateAction } from "react";
 
 import { isDevHudEnabled, latencyTracer } from "../../dev-hud/dev-hud-runtime.ts";
@@ -19,8 +24,11 @@ import {
   hasControlChangedToOther,
 } from "../../files/files-send-to-terminal.ts";
 import type {
+  FileLandingResult,
   GuardedPasteOptions,
   GuardedPasteResult,
+  TerminalControlSnapshot,
+  TerminalFileUploadBinding,
   ViewerConnection,
 } from "../terminal-session-types.ts";
 import type { LocalChannel, LocalMount } from "./local-channel.ts";
@@ -57,8 +65,15 @@ export class LocalVtInput {
   readonly #ports: InputPorts;
   /** Pending image pastes awaiting result from Companion. */
   readonly #pastes = new Map<number, (result: PasteResult | "unknown") => void>();
+  readonly #files = new Map<number, (status: FileUploadStatus) => void>();
   /** Pending guarded text pastes awaiting receipt from Companion (SIGO-431). */
-  readonly #guarded = new Map<number, (result: "accepted" | "aborted" | "unknown") => void>();
+  readonly #guarded = new Map<
+    number,
+    {
+      resolve: (result: "accepted" | "aborted" | "unknown") => void;
+      unknownIfDisconnected: boolean;
+    }
+  >();
 
   constructor(ports: InputPorts) {
     this.#ports = ports;
@@ -189,6 +204,113 @@ export class LocalVtInput {
     return terminalImagePasteResult(result);
   };
 
+  /** Bind upload and final insertion to one foreground mount and one control epoch. */
+  readonly bindFileUpload = (
+    expected: TerminalControlSnapshot,
+    outer: AbortSignal,
+  ): TerminalFileUploadBinding | undefined => {
+    const { viewer, attention, mount, paused, element } = this.#ports;
+    const target = mount();
+    const pane = element.closest('[data-slot="pane-card"]') ?? element;
+    const valid = () =>
+      target === mount() &&
+      pane.contains(element) &&
+      viewer.visible &&
+      !paused() &&
+      attention.ownsInput() &&
+      attention.controlSnapshot().epoch === expected.epoch &&
+      !element.closest("[inert], [hidden]");
+    if (!target || !valid() || expected.owner !== "self" || outer.aborted || viewer.signal.aborted)
+      return undefined;
+
+    viewer.cancelClipboard?.();
+    const lifetime = new AbortController();
+    const signal = AbortSignal.any([outer, lifetime.signal, viewer.signal]);
+    const cancel = () => lifetime.abort();
+    const detach = () => {
+      if (viewer.cancelClipboard === cancel) delete viewer.cancelClipboard;
+    };
+    viewer.cancelClipboard = cancel;
+    signal.addEventListener("abort", detach, { once: true });
+    window.addEventListener("blur", cancel, { signal });
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden) cancel();
+      },
+      { signal },
+    );
+    document.addEventListener(
+      "focusin",
+      (event) => {
+        if (
+          event.target instanceof Node &&
+          event.target !== document.body &&
+          !pane.contains(event.target)
+        )
+          cancel();
+      },
+      { signal },
+    );
+    return {
+      signal,
+      getControlSnapshot: () => attention.controlSnapshot(),
+      upload: async (file, onProgress) => {
+        try {
+          const data = new Uint8Array(await file.arrayBuffer());
+          if (signal.aborted || !valid()) return { result: "rejected" };
+          return await this.#uploadFile(
+            target,
+            file.name,
+            expected.epoch,
+            data,
+            onProgress,
+            signal,
+          );
+        } catch {
+          return { result: signal.aborted ? "rejected" : "failed" };
+        }
+      },
+      insert: async (text) => {
+        if (signal.aborted || !valid()) return { status: "aborted", reason: "taken_over" };
+        detach();
+        return this.guardedPaste(text, { expectedControl: expected, heldEpoch: expected.epoch });
+      },
+      dispose: cancel,
+    };
+  };
+
+  #uploadFile(
+    target: LocalMount,
+    name: string,
+    epoch: number,
+    data: Uint8Array<ArrayBuffer>,
+    onProgress: (received: number) => void,
+    signal: AbortSignal,
+  ): Promise<FileLandingResult> {
+    const pasteId = target.uploadFile(name, epoch, data);
+    return new Promise((resolve) => {
+      const finish = (result: FileLandingResult) => {
+        this.#files.delete(pasteId);
+        signal.removeEventListener("abort", cancel);
+        resolve(result);
+      };
+      const cancel = () => {
+        target.cancelPaste(pasteId);
+        finish({ result: "rejected" });
+      };
+      this.#files.set(pasteId, (status) => {
+        if (status.result === "progress") onProgress(status.received);
+        else finish(status);
+      });
+      signal.addEventListener("abort", cancel, { once: true });
+    });
+  }
+
+  fileUploaded(pasteId: number, status: FileUploadStatus): void {
+    this.#files.get(pasteId)?.(status);
+  }
+
   /**
    * Guarded single-line paste over the terminal data channel (ADR-0028, Decision 0012, SIGO-431):
    * - Encodes sanitized single-line UTF-8 bytes (never Enter, bracketed when DEC 2004 is enabled).
@@ -205,7 +327,12 @@ export class LocalVtInput {
       return { status: "aborted", reason: "unavailable" };
     }
     const current = this.#ports.attention.controlSnapshot();
-    if (hasControlChangedToOther(options?.expectedControl, current)) {
+    const heldEpoch = options?.heldEpoch;
+    if (
+      (heldEpoch !== undefined &&
+        (!this.#ports.attention.ownsInput() || current.epoch !== heldEpoch)) ||
+      hasControlChangedToOther(options?.expectedControl, current)
+    ) {
       return {
         status: "aborted",
         reason: "taken_over",
@@ -213,14 +340,17 @@ export class LocalVtInput {
       };
     }
     const bytes = encodeGuardedPasteBytes(text, model.getMode(2004));
-    if (bytes.byteLength === 0) {
+    if (
+      bytes.byteLength === 0 ||
+      (heldEpoch !== undefined && bytes.byteLength > MAX_TERMINAL_INPUT_CHUNK_BYTES)
+    ) {
       return { status: "aborted", reason: "unavailable" };
     }
     this.#ports.viewer.cancelClipboard?.();
-    this.#ports.attention.takeForInput();
-    const guardedId = target.guardedInput(bytes);
+    if (heldEpoch === undefined) this.#ports.attention.takeForInput();
+    const guardedId = target.guardedInput(bytes, heldEpoch);
     const outcome = await new Promise<"accepted" | "aborted" | "unknown">((resolve) => {
-      this.#guarded.set(guardedId, resolve);
+      this.#guarded.set(guardedId, { resolve, unknownIfDisconnected: heldEpoch !== undefined });
     });
     if (outcome === "accepted") return { status: "sent" };
     if (outcome === "unknown") return { status: "unknown" };
@@ -234,7 +364,7 @@ export class LocalVtInput {
 
   /** Companion/worker settled a guarded paste input. */
   guardedSettled(guardedId: number, result: "accepted" | "aborted" | "unknown"): void {
-    this.#guarded.get(guardedId)?.(result);
+    this.#guarded.get(guardedId)?.resolve(result);
     this.#guarded.delete(guardedId);
   }
 
@@ -248,7 +378,10 @@ export class LocalVtInput {
   settlePastes(): void {
     for (const settle of this.#pastes.values()) settle("rejected");
     this.#pastes.clear();
-    for (const settle of this.#guarded.values()) settle("aborted");
+    for (const settle of this.#files.values()) settle({ result: "rejected" });
+    this.#files.clear();
+    for (const pending of this.#guarded.values())
+      pending.resolve(pending.unknownIfDisconnected ? "unknown" : "aborted");
     this.#guarded.clear();
   }
 }

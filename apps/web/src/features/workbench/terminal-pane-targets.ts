@@ -5,6 +5,7 @@ import type {
   GuardedPasteOptions,
   GuardedPasteResult,
   TerminalControlSnapshot,
+  TerminalFileUploadBinding,
 } from "./terminal-session-types.ts";
 import { useWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
 
@@ -20,6 +21,10 @@ export interface TerminalPaneTargetHandle {
   readonly title: string;
   getControlSnapshot(): TerminalControlSnapshot;
   guardedPaste(text: string, options?: GuardedPasteOptions): Promise<GuardedPasteResult>;
+  bindFileUpload?(
+    expected: TerminalControlSnapshot,
+    signal: AbortSignal,
+  ): TerminalFileUploadBinding | undefined;
   focus(): void;
 }
 

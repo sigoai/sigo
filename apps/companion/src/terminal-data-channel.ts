@@ -323,6 +323,17 @@ class DataChannel implements OpenChannel {
         if (result !== "accepted" && mount.last) this.#send(mount.last);
         return;
       }
+      case "file_upload":
+        if (this.#holdRejection(mount, record.epoch)) {
+          mount.images?.drop(record.pasteId);
+          this.#send({
+            kind: "file_uploaded",
+            mountId: mount.id,
+            pasteId: record.pasteId,
+            result: "rejected",
+          });
+        } else this.#images(mount).receive(record);
+        return;
       case "image":
         this.#image(mount, record);
         return;
@@ -465,6 +476,11 @@ class DataChannel implements OpenChannel {
     mount.images ??= new MountImages({
       open: this.#options.openImageLanding ?? openImageLanding,
       route: () => mount.route,
+      holds: (epoch) => this.#mounts.get(mount.id) === mount && !this.#holdRejection(mount, epoch),
+      fileStatus: (pasteId, status) => {
+        if (this.#mounts.get(mount.id) === mount)
+          this.#send({ kind: "file_uploaded", mountId: mount.id, pasteId, ...status });
+      },
       write: (epoch, bytes) => {
         const { lease, streamId } = mount;
         if (
@@ -612,19 +628,24 @@ class DataChannel implements OpenChannel {
   /** Control event from TerminalControl -> control record; increments `epoch` on generation change (monotonically assigned by server). */
   #control(mount: Mount, event: TerminalControlEvent) {
     mount.streamId = event.streamId;
-    if (event.generation !== mount.generation) {
+    const changed = event.generation !== mount.generation;
+    if (changed) {
       mount.generation = event.generation;
       mount.epoch++;
     }
     mount.last = controlRecord(mount, event, 0, "none");
     this.#send(mount.last);
+    if (changed) mount.images?.cancelFiles();
     mount.settleWatching();
   }
 
   #setVisible(mount: Mount, visible: boolean) {
     if (mount.visible === visible) return;
     mount.visible = visible;
-    if (!visible) this.#outputScheduler.clearFocus(mount.id);
+    if (!visible) {
+      mount.images?.cancelFiles();
+      this.#outputScheduler.clearFocus(mount.id);
+    }
     this.#outputScheduler.setHidden(mount.id, !visible);
     if (mount.streamId)
       this.#options.terminalControl.setVisibility(

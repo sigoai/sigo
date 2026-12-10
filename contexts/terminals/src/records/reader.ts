@@ -1,11 +1,13 @@
 // Record decoding: whole-buffer decoding and incremental stream decoding (see format.ts for wire format). All failures throw `TerminalRecordError`.
 import { controlHolderSchema, type ControlHolder } from "../control-holder.ts";
+import { MAX_TERMINAL_UPLOAD_PATH_BYTES } from "../file-upload-contract.ts";
 import { TERMINAL_IMAGE_CHUNK_BYTES, terminalImageTypes } from "../image-paste-contract.ts";
 import { terminalReferenceSchema } from "../reference.ts";
 import {
   checkBytes,
   checkCell,
   checkGrid,
+  checkFileUpload,
   checkImage,
   MAX_RECORD_VIEWERS,
   MAX_STRING_BYTES,
@@ -17,6 +19,7 @@ import {
   CHANNEL_END_REASONS,
   CONTROL_OWNERS,
   INPUT_REJECTIONS,
+  FILE_UPLOAD_STATUSES,
   MAX_TERMINAL_INPUT_CHUNK_BYTES,
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
   MAX_TERMINAL_RECORD_BYTES,
@@ -89,8 +92,8 @@ class Reader {
     if (value === undefined) outOfRange(name);
     return value;
   }
-  str(length = this.u16()): string {
-    if (length > MAX_STRING_BYTES) outOfRange("string");
+  str(length = this.u16(), maxBytes = MAX_STRING_BYTES): string {
+    if (length > maxBytes) outOfRange("string");
     const raw = this.#take(length);
     try {
       return utf8.decode(raw);
@@ -185,6 +188,26 @@ function readUpstream(code: number, reader: Reader): UpstreamRecord {
       checkCell(width, height);
       return { kind: "cell", mountId, width, height };
     }
+    case 0x0d: {
+      const pasteId = reader.id("pasteId");
+      const epoch = reader.id("epoch");
+      const total = reader.u32();
+      const offset = reader.u32();
+      const name = reader.str();
+      const record = {
+        kind: "file_upload",
+        mountId,
+        pasteId,
+        epoch,
+        total,
+        offset,
+        name,
+        data:
+          total === 0 ? new Uint8Array() : reader.rest(TERMINAL_IMAGE_CHUNK_BYTES, "upload chunk"),
+      } as const;
+      checkFileUpload(record);
+      return record;
+    }
     case 0x0b: {
       const epoch = reader.id("epoch");
       const seq = reader.id("seq");
@@ -245,6 +268,15 @@ function readDownstream(code: number, reader: Reader): DownstreamRecord {
       return { kind: "size", mountId, ...reader.grid() };
     case 0x46:
       return readControl(mountId, reader);
+    case 0x4b: {
+      const pasteId = reader.id("pasteId");
+      const result = reader.code(FILE_UPLOAD_STATUSES, "file upload result");
+      const base = { kind: "file_uploaded", mountId, pasteId } as const;
+      if (result === "done")
+        return { ...base, result, path: reader.str(undefined, MAX_TERMINAL_UPLOAD_PATH_BYTES) };
+      if (result === "progress") return { ...base, result, received: reader.id("uploaded bytes") };
+      return { ...base, result };
+    }
     case 0x49:
     case 0x4a:
       return readInputReceipt(mountId, reader, code === 0x4a);
@@ -294,7 +326,7 @@ function readControl(mountId: number, reader: Reader): ControlRecord {
 }
 
 const DOWNSTREAM_CODES: ReadonlySet<number> = new Set([
-  0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a,
+  0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b,
 ]);
 
 /** Decode the body of a single upstream record (type + fields, without length prefix). */

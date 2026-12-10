@@ -65,12 +65,13 @@ export interface LocalMount {
   /** Pre-encoded input bytes; queued behind the takeover ack in the worker when lacking input ownership. */
   input(data: Uint8Array, trace?: { id: number; local: boolean }): void;
   /** Guarded paste input bytes (SIGO-431): receipted, never retried on stale_epoch/not_held; returns guardedId. */
-  guardedInput(data: Uint8Array): number;
+  guardedInput(data: Uint8Array, heldEpoch?: number): number;
   /** Reply to `retake`: unable to take control right now, drop rejected input (worker responds with `unsent`). */
   dropUnsent(): void;
   /** Hand a whole image to the channel (on the same queue as input); returns pasteId, with result arriving as a `paste` event. */
   pasteImage(type: TerminalImageType, bracketed: boolean, data: Uint8Array<ArrayBuffer>): number;
-  /** Cancel an unsubmitted image paste. */
+  uploadFile(name: string, epoch: number, data: Uint8Array<ArrayBuffer>): number;
+  /** Cancel an unsubmitted transfer. */
   cancelPaste(pasteId: number): void;
   /** Up to `count` lines of local scrollback starting at `start` (0 = oldest), tagged with the SAB generation at read time (SIGO-287). */
   history(start: number, count: number): Promise<LocalHistory>;
@@ -266,16 +267,30 @@ async function createLocalChannel(): Promise<LocalChannel> {
             [copy.buffer],
           );
         },
-        guardedInput(data) {
+        guardedInput(data, heldEpoch) {
           const guardedId = nextGuarded++;
           const copy = data.slice();
-          post({ t: "input", mountId: id, data: copy, guardedId }, [copy.buffer]);
+          post(
+            {
+              t: "input",
+              mountId: id,
+              data: copy,
+              guardedId,
+              ...(heldEpoch !== undefined && { heldEpoch }),
+            },
+            [copy.buffer],
+          );
           return guardedId;
         },
         dropUnsent: () => post({ t: "dropUnsent", mountId: id }),
         pasteImage(type, bracketed, data) {
           const pasteId = nextPaste++;
           post({ t: "image", mountId: id, pasteId, type, bracketed, data }, [data.buffer]);
+          return pasteId;
+        },
+        uploadFile(name, epoch, data) {
+          const pasteId = nextPaste++;
+          post({ t: "fileUpload", mountId: id, pasteId, epoch, name, data }, [data.buffer]);
           return pasteId;
         },
         cancelPaste: (pasteId) => post({ t: "pasteCancel", mountId: id, pasteId }),
