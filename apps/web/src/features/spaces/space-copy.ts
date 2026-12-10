@@ -81,6 +81,10 @@ const ERROR_COPY: Partial<Record<string, (action: SpaceAction) => string>> = {
     action === "restore"
       ? `You already have ${MAX_SPACES_PER_OWNER} Spaces. Delete one before restoring another.`
       : `You have reached the limit of ${MAX_SPACES_PER_OWNER} Spaces. Delete one to create another.`,
+  [SPACE_ERROR_CODES.joinLimitReached]: (action) =>
+    action === "role"
+      ? "This person needs to upgrade to become a Member."
+      : "You have reached your plan limit for joining Spaces as a Member.",
   [SPACE_ERROR_CODES.entitlementRequired]: (action) =>
     `${GERUND[action]} Spaces needs a subscription on this Service.`,
   [SPACE_ERROR_CODES.ownerOnly]: (action) =>

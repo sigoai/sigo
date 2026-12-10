@@ -333,6 +333,7 @@ describe("Space API: OpenAPI document", () => {
       "POST /spaces/{id}/access-requests/{requestId}/approve",
       "POST /spaces/{id}/access-requests/{requestId}/decline",
       "POST /spaces/{id}/invitations",
+      "POST /spaces/{id}/invitations/check",
       "POST /spaces/{id}/invitations/{invitationId}/resend",
       "POST /spaces/{id}/invitations/{invitationId}/revoke",
       "POST /spaces/{id}/invite-link/reset",

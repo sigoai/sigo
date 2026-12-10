@@ -115,6 +115,9 @@ describe("space-share helpers", () => {
       },
     ];
     expect(shareInvitationSubLabel(NOW + 6 * DAY + HOUR, NOW)).toBe("Invited · expires in 6 days");
+    expect(shareInvitationSubLabel(NOW + 6 * DAY + HOUR, NOW, true)).toBe(
+      "Invited · needs to upgrade to join",
+    );
 
     const rows = buildSharePeopleRows({
       members: MEMBERS,

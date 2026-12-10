@@ -29,6 +29,7 @@ import {
 } from "../infrastructure/inbox-store.ts";
 import {
   acceptInvitation,
+  checkInvitations,
   createInvitationMembershipEffects,
   createInvitations,
   declineInvitation,
@@ -54,6 +55,7 @@ import {
   listSpaceMembers,
   readSpaceMemberImpact,
   type MemberProfiles,
+  type MemberProfilesByEmails,
 } from "../infrastructure/member-store.ts";
 import {
   leaveSpace,
@@ -94,6 +96,8 @@ export interface SpacesContext {
   entitlement: SpaceEntitlement;
   /** Names and emails of Accounts for member lists, served by the Accounts context. */
   memberProfiles: MemberProfiles;
+  /** Account lookup by email for join-quota pre-check and `needsUpgrade` annotation on invitations. */
+  memberProfilesByEmails?: MemberProfilesByEmails | undefined;
   /** Sends a Space invitation email through the Notifications context; injected by the API Worker. */
   sendInvitationEmail?: SendInvitationEmail | undefined;
   /** Builds a shareable `/join/<token>` URL for newly created or rotated Invite links; injected by the API Worker. */
@@ -215,7 +219,7 @@ function effectsOf(context: SpacesContext): SpaceMembershipEffects {
 
 export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
   create: writer.create.handler(async ({ input, context, errors }) =>
-    settle(await createSpace(context.db, context.write, input), errors),
+    settle(await createSpace(context.db, context.write, input, context.entitlement), errors),
   ),
   list: authed.list.handler(({ context }) => listSpaces(context.db, context.accountId)),
   get: authed.get.handler(async ({ input, context, errors }) => {
@@ -236,7 +240,7 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
     listSpaceCollaborators(context.db, context.memberProfiles, context.accountId),
   ),
   restore: writer.restore.handler(async ({ input, context, errors }) =>
-    settle(await restoreSpace(context.db, context.write, input.id), errors),
+    settle(await restoreSpace(context.db, context.write, input.id, context.entitlement), errors),
   ),
   // Leaving frees a join quota slot and is available to both Members and Guests regardless of write entitlement.
   leave: authed.leave.handler(async ({ input, context, errors }) => {
@@ -260,6 +264,7 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
         context.memberProfiles,
         context.accountId,
         input.id,
+        context.entitlement,
       );
       if (!members) throw errors.NOT_FOUND();
       return members;
@@ -292,6 +297,7 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
         effectsOf(context),
         context.write,
         input,
+        context.entitlement,
       );
       if (result.ok) return result.member;
       throw refusalError(result, errors);
@@ -308,6 +314,7 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
         context.db,
         {
           memberProfiles: context.memberProfiles,
+          memberProfilesByEmails: context.memberProfilesByEmails,
           sendInvitationEmail: context.sendInvitationEmail ?? skipInvitationEmail,
           entitlement: context.entitlement,
         },
@@ -317,10 +324,27 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
       if (!result.ok) throw refusalError(result, errors);
       return result.output;
     }),
+    check: authed.invitations.check.handler(async ({ input, context, errors }) => {
+      const result = await checkInvitations(
+        context.db,
+        {
+          memberProfilesByEmails: context.memberProfilesByEmails,
+          entitlement: context.entitlement,
+        },
+        context.accountId,
+        input,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.output;
+    }),
     list: authed.invitations.list.handler(async ({ input, context, errors }) => {
       const result = await listPendingInvitations(
         context.db,
-        context.memberProfiles,
+        {
+          memberProfiles: context.memberProfiles,
+          memberProfilesByEmails: context.memberProfilesByEmails,
+          entitlement: context.entitlement,
+        },
         context.accountId,
         input.id,
         context.now(),

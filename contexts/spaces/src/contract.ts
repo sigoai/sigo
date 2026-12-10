@@ -216,6 +216,7 @@ export const spaceMemberSchema: z.ZodObject<{
   via: typeof spaceMemberViaSchema;
   joinedAt: z.ZodNumber;
   you: z.ZodBoolean;
+  needsUpgradeForMember: z.ZodOptional<z.ZodBoolean>;
 }> = z.object({
   accountId: z.string(),
   name: z.string(),
@@ -224,6 +225,7 @@ export const spaceMemberSchema: z.ZodObject<{
   via: spaceMemberViaSchema,
   joinedAt: z.number().int(),
   you: z.boolean(),
+  needsUpgradeForMember: z.boolean().optional(),
 });
 export type SpaceMember = z.infer<typeof spaceMemberSchema>;
 
@@ -256,6 +258,7 @@ export const spaceInvitationSchema: z.ZodObject<{
   createdAt: z.ZodNumber;
   expiresAt: z.ZodNumber;
   canRevoke: z.ZodBoolean;
+  needsUpgrade: z.ZodOptional<z.ZodBoolean>;
 }> = z.object({
   id: spaceIdSchema,
   spaceId: spaceIdSchema,
@@ -265,6 +268,7 @@ export const spaceInvitationSchema: z.ZodObject<{
   createdAt: z.number().int(),
   expiresAt: z.number().int(),
   canRevoke: z.boolean(),
+  needsUpgrade: z.boolean().optional(),
 });
 export type SpaceInvitation = z.infer<typeof spaceInvitationSchema>;
 
@@ -296,11 +300,13 @@ export const invitationCreateItemSchema: z.ZodObject<{
   status: typeof invitationCreateStatusSchema;
   invitation: z.ZodOptional<typeof spaceInvitationSchema>;
   resent: z.ZodOptional<z.ZodBoolean>;
+  needsUpgrade: z.ZodOptional<z.ZodBoolean>;
 }> = z.object({
   email: z.string(),
   status: invitationCreateStatusSchema,
   invitation: spaceInvitationSchema.optional(),
   resent: z.boolean().optional(),
+  needsUpgrade: z.boolean().optional(),
 });
 export type InvitationCreateItem = z.infer<typeof invitationCreateItemSchema>;
 
@@ -310,6 +316,33 @@ export const createInvitationsOutputSchema: z.ZodObject<{
   results: z.array(invitationCreateItemSchema),
 });
 export type CreateInvitationsOutput = z.infer<typeof createInvitationsOutputSchema>;
+
+export const checkInvitationsInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  emails: z.ZodArray<z.ZodString>;
+  role: typeof spaceInviteRoleSchema;
+}> = z.object({
+  id: spaceIdSchema,
+  emails: z.array(z.string().trim().min(1).max(320)).min(1).max(50),
+  role: spaceInviteRoleSchema,
+});
+export type CheckInvitationsInput = z.infer<typeof checkInvitationsInputSchema>;
+
+export const checkInvitationsItemSchema: z.ZodObject<{
+  email: z.ZodString;
+  needsUpgrade: z.ZodBoolean;
+}> = z.object({
+  email: z.string(),
+  needsUpgrade: z.boolean(),
+});
+export type CheckInvitationsItem = z.infer<typeof checkInvitationsItemSchema>;
+
+export const checkInvitationsOutputSchema: z.ZodObject<{
+  results: z.ZodArray<typeof checkInvitationsItemSchema>;
+}> = z.object({
+  results: z.array(checkInvitationsItemSchema),
+});
+export type CheckInvitationsOutput = z.infer<typeof checkInvitationsOutputSchema>;
 
 export const listInvitationsInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
   id: spaceIdSchema,
@@ -360,12 +393,14 @@ export const invitationPreviewViewerSchema: z.ZodObject<{
   alreadyMember: z.ZodBoolean;
   emailMatches: z.ZodBoolean;
   canJoin: z.ZodBoolean;
+  joinedSpaceName: z.ZodOptional<z.ZodString>;
 }> = z.object({
   email: z.string(),
   name: z.string(),
   alreadyMember: z.boolean(),
   emailMatches: z.boolean(),
   canJoin: z.boolean(),
+  joinedSpaceName: z.string().optional(),
 });
 
 /**
@@ -547,11 +582,13 @@ export const inviteLinkPreviewViewerSchema: z.ZodObject<{
   name: z.ZodString;
   alreadyMember: z.ZodBoolean;
   canJoin: z.ZodBoolean;
+  joinedSpaceName: z.ZodOptional<z.ZodString>;
 }> = z.object({
   email: z.string(),
   name: z.string(),
   alreadyMember: z.boolean(),
   canJoin: z.boolean(),
+  joinedSpaceName: z.string().optional(),
 });
 
 /**
@@ -1410,6 +1447,12 @@ export type SpacesContract = {
       SpaceErrorMap,
       Meta
     >;
+    check: ContractProcedure<
+      typeof checkInvitationsInputSchema,
+      typeof checkInvitationsOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
     list: ContractProcedure<
       typeof listInvitationsInputSchema,
       typeof spaceInvitationListSchema,
@@ -1630,6 +1673,10 @@ export const spacesContract: SpacesContract = {
       .route({ method: "POST", path: "/spaces/{id}/invitations" })
       .input(createInvitationsInputSchema)
       .output(createInvitationsOutputSchema),
+    check: base
+      .route({ method: "POST", path: "/spaces/{id}/invitations/check" })
+      .input(checkInvitationsInputSchema)
+      .output(checkInvitationsOutputSchema),
     list: base
       .route({ method: "GET", path: "/spaces/{id}/invitations" })
       .input(listInvitationsInputSchema)

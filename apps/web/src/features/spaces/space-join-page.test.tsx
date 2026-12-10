@@ -1,0 +1,67 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { describe, expect, test, vi } from "vitest";
+
+import { SpaceJoinView } from "./space-join-page.tsx";
+
+vi.mock("@tanstack/react-router", async () => {
+  const actual =
+    await vi.importActual<typeof import("@tanstack/react-router")>("@tanstack/react-router");
+  return {
+    ...actual,
+    Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
+      <a href={to} {...props}>
+        {children}
+      </a>
+    ),
+  };
+});
+
+describe("SpaceJoinView upgrade state", () => {
+  test("renders WebSpaceJoin upgrade copy, Upgrade to join, and Not now", async () => {
+    const user = userEvent.setup();
+    const onUpgrade = vi.fn();
+    const onNotNow = vi.fn();
+
+    render(
+      <SpaceJoinView
+        state={{
+          kind: "upgrade",
+          space: { id: "s1", name: "Payments", color: "tile-1", memberCount: 5 },
+          role: "member",
+          inviterName: "Leen",
+          invitedEmail: "mei@example.com",
+          members: [{ name: "Leen" }, { name: "Ken" }, { name: "Ana" }, { name: "Sam" }],
+          viewer: { email: "mei@example.com", name: "Mei" },
+          joinedSpaceName: "Design Crit",
+        }}
+        service={new URL("https://api.sigo.sh")}
+        providers={[]}
+        providersPending={false}
+        actionPending={false}
+        actionError={undefined}
+        onJoin={vi.fn()}
+        onDecline={vi.fn()}
+        onOpenSpace={vi.fn()}
+        onSignIn={vi.fn()}
+        onUseAnotherAccount={vi.fn()}
+        onUpgrade={onUpgrade}
+        onNotNow={onNotNow}
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Leen invited you to join Payments as a Member" }),
+    ).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You're already a member of Design Crit. On Free, you can join one other Space as a Member.",
+    );
+    expect(screen.queryByRole("button", { name: /Join Payments/ })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Upgrade to join" }));
+    await user.click(screen.getByRole("button", { name: "Not now" }));
+    expect(onUpgrade).toHaveBeenCalledTimes(1);
+    expect(onNotNow).toHaveBeenCalledTimes(1);
+  });
+});

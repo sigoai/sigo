@@ -1,12 +1,17 @@
 import { and, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 
 import {
+  alwaysAllowSpaceEntitlement,
+  type SpaceEntitlement,
+} from "../application/space-entitlement.ts";
+import {
   MAX_SPACES_PER_OWNER,
   type CreateSpaceInput,
   type Space,
   type UpdateSpaceInput,
 } from "../contract.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
+import { checkCanOwnSpace } from "./member-admission.ts";
 import { spaceKeyAliases, spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
 import {
   findSpace,
@@ -52,17 +57,27 @@ export function createSpace(
   db: SpacesDatabase,
   write: WriteContext,
   space: CreateSpaceInput,
+  entitlement: SpaceEntitlement = alwaysAllowSpaceEntitlement,
 ): Promise<CreateSpaceResult> {
-  return createSpaceOnce(db, write, space, false);
+  return createSpaceOnce(db, write, space, entitlement, false);
 }
 
 async function createSpaceOnce(
   db: SpacesDatabase,
   context: WriteContext,
   space: CreateSpaceInput,
+  entitlement: SpaceEntitlement,
   retried: boolean,
 ): Promise<CreateSpaceResult> {
   const { accountId, now, accountNotDeleting } = context;
+  if (!(await checkCanOwnSpace(db, entitlement, accountId))) {
+    const [eligibility] = await db
+      .select({ allowed: sql<number>`${accountNotDeleting}` })
+      .from(sql`(select 1)`);
+    return eligibility?.allowed
+      ? { ok: false, reason: "limit_reached" }
+      : { ok: false, reason: "account_deleting" };
+  }
   const id = uuidv7(now);
   const taken = ownerKeyTaken(db, accountId, space.key);
   const live = liveOwnedCount(db, accountId);
@@ -127,7 +142,7 @@ async function createSpaceOnce(
     const [state] = await diagnose;
     if (state?.taken) return { ok: false, reason: "key_taken" };
     if (retried) throw error;
-    return createSpaceOnce(db, context, space, true);
+    return createSpaceOnce(db, context, space, entitlement, true);
   }
   const row = await findSpace(db, accountId, id);
   if (row) return { ok: true, space: row };

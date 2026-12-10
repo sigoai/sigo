@@ -69,8 +69,11 @@ export interface ServiceOptions extends ServiceFaults {
   bindings?: Record<string, string>;
   /** Persist D1, R2, and DO state here; required to support `restart()` with data preserved. */
   persistRoot?: string;
-  /** `deny` runs the test-only API build (`test/workers/space-entitlement-denied.ts`) that refuses every Space write. */
-  spaceEntitlement?: "deny";
+  /**
+   * `deny` runs `test/workers/space-entitlement-denied.ts` (refuses every write);
+   * `plan` runs `test/workers/plan-entitlement.ts` (Free/Pro/Max quota rules + recording email sender).
+   */
+  spaceEntitlement?: "deny" | "plan";
   /** `recording` runs the test-only API build (`test/workers/recording-email.ts`) whose emails `sentEmails()` reads. */
   email?: "recording";
 }
@@ -108,8 +111,10 @@ export interface TestService {
   restart(whileDown?: () => Promise<void>): Promise<void>;
   /** Switch outage faults on or off. Persisted services cold-start the replacement after the old one stops. */
   reconfigure(faults: ServiceFaults): Promise<void>;
-  /** Emails the recording build sent so far, oldest first; needs `email: "recording"`. */
+  /** Emails the recording build sent so far, oldest first; needs `email: "recording"` or `spaceEntitlement: "plan"`. */
   sentEmails(): Promise<RecordedEmail[]>;
+  /** Sets an account's plan tier (or the default tier when `accountId` is omitted); needs `spaceEntitlement: "plan"`. */
+  setAccountPlan(plan: "free" | "pro" | "max", accountId?: string): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -150,8 +155,9 @@ function builtWorkerOptions(app: "server" | "relay", name: string, bundle = "ind
   };
 }
 
-/** Mirrors the route in `test/workers/recording-email.ts`. */
+/** Mirrors the routes in `test/workers/recording-email.ts` and `test/workers/plan-entitlement.ts`. */
 const SENT_EMAILS_PATH = "/__test/sent-emails";
+const SET_PLAN_PATH = "/__test/plan";
 
 const recordedEmailsSchema = z.array(
   z.object({
@@ -170,6 +176,7 @@ function serverBundle(options: ServiceOptions) {
   if (options.spaceEntitlement === "deny" && options.email === "recording")
     throw new Error("Pick one test-only API build: spaceEntitlement or email.");
   if (options.spaceEntitlement === "deny") return "test/space-entitlement-denied.js";
+  if (options.spaceEntitlement === "plan") return "test-plan/plan-entitlement.js";
   if (options.email === "recording") return "test-email/recording-email.js";
   return undefined;
 }
@@ -329,9 +336,21 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       return currentWorker().dispatchFetch(new URL(path, relayOrigin).href, init);
     },
     async sentEmails() {
-      if (options.email !== "recording") throw new Error('sentEmails() needs email: "recording".');
+      if (options.email !== "recording" && options.spaceEntitlement !== "plan")
+        throw new Error('sentEmails() needs email: "recording" or spaceEntitlement: "plan".');
       const response = await send(new URL(SENT_EMAILS_PATH, origin), {});
       return recordedEmailsSchema.parse(await response.json());
+    },
+    async setAccountPlan(plan, accountId) {
+      if (options.spaceEntitlement !== "plan")
+        throw new Error('setAccountPlan() needs spaceEntitlement: "plan".');
+      const response = await send(new URL(SET_PLAN_PATH, origin), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan, ...(accountId ? { accountId } : {}) }),
+      });
+      if (response.status !== 200)
+        throw new Error(`Failed to set test plan: ${String(response.status)}`);
     },
     d1: () => currentWorker().getD1Database("DB", SERVER),
     r2: () => currentWorker().getR2Bucket("CLOUD_STORAGE", SERVER),

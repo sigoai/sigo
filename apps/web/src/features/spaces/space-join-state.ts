@@ -66,6 +66,26 @@ export type SpaceJoinState =
       readonly viewer: JoinViewerSummary;
     }
   | {
+      readonly kind: "upgrade";
+      readonly source?: "invitation";
+      readonly space: JoinSpaceSummary;
+      readonly role: SpaceInviteRole;
+      readonly inviterName: string;
+      readonly invitedEmail: string;
+      readonly members: readonly { readonly name: string }[];
+      readonly viewer: JoinViewerSummary;
+      readonly joinedSpaceName?: string;
+    }
+  | {
+      readonly kind: "upgrade";
+      readonly source: "link";
+      readonly space: JoinSpaceSummary;
+      readonly role: SpaceInviteRole;
+      readonly members: readonly { readonly name: string }[];
+      readonly viewer: JoinViewerSummary;
+      readonly joinedSpaceName?: string;
+    }
+  | {
       readonly kind: "expired";
       readonly inviterName: string;
       readonly viewer?: JoinViewerSummary;
@@ -92,6 +112,7 @@ export type SpaceJoinState =
 export function deriveSpaceJoinState(
   preview: PreviewInvitationOutput,
   joinedSpace?: JoinSpaceSummary,
+  forceUpgrade = false,
 ): SpaceJoinState {
   if (joinedSpace && preview.viewer) {
     return {
@@ -137,6 +158,20 @@ export function deriveSpaceJoinState(
           viewer: { email: preview.viewer.email, name: preview.viewer.name },
         };
       }
+      if (forceUpgrade) {
+        return {
+          kind: "upgrade",
+          space: preview.space,
+          role: preview.role,
+          inviterName: preview.inviterName,
+          invitedEmail: preview.invitedEmail,
+          members: preview.members,
+          viewer: { email: preview.viewer.email, name: preview.viewer.name },
+          ...(preview.viewer.joinedSpaceName !== undefined && {
+            joinedSpaceName: preview.viewer.joinedSpaceName,
+          }),
+        };
+      }
       if (!preview.viewer.emailMatches) {
         return {
           kind: "otherAccount",
@@ -146,6 +181,20 @@ export function deriveSpaceJoinState(
           invitedEmail: preview.invitedEmail,
           members: preview.members,
           viewer: { email: preview.viewer.email, name: preview.viewer.name },
+        };
+      }
+      if (!preview.viewer.canJoin) {
+        return {
+          kind: "upgrade",
+          space: preview.space,
+          role: preview.role,
+          inviterName: preview.inviterName,
+          invitedEmail: preview.invitedEmail,
+          members: preview.members,
+          viewer: { email: preview.viewer.email, name: preview.viewer.name },
+          ...(preview.viewer.joinedSpaceName !== undefined && {
+            joinedSpaceName: preview.viewer.joinedSpaceName,
+          }),
         };
       }
       return {
@@ -165,6 +214,7 @@ export function deriveSpaceJoinState(
 export function deriveInviteLinkJoinState(
   preview: PreviewInviteLinkOutput,
   joinedSpace?: JoinSpaceSummary,
+  forceUpgrade = false,
 ): SpaceJoinState {
   if (joinedSpace && preview.viewer) {
     return {
@@ -200,6 +250,19 @@ export function deriveInviteLinkJoinState(
           kind: "alreadyMember",
           space: preview.space,
           viewer: { email: preview.viewer.email, name: preview.viewer.name },
+        };
+      }
+      if (forceUpgrade || !preview.viewer.canJoin) {
+        return {
+          kind: "upgrade",
+          source: "link",
+          space: preview.space,
+          role: preview.role,
+          members: preview.members,
+          viewer: { email: preview.viewer.email, name: preview.viewer.name },
+          ...(preview.viewer.joinedSpaceName !== undefined && {
+            joinedSpaceName: preview.viewer.joinedSpaceName,
+          }),
         };
       }
       return {

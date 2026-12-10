@@ -51,4 +51,4 @@ The account-level or Space-level banner at the top of the main area, shown only 
 ## Do not
 
 - Do not show the Owner's plan to members.
-- Do not show a banner for normal usage or for approaching a limit. Limits surface where the action is blocked ([LimitNotice](./LimitNotice.spec.md)).
+- Do not show a banner for normal usage or for approaching a limit. Limits surface where the action is blocked ([LimitNotice](../../../apps/web/src/ui/limit-notice.spec.md)).

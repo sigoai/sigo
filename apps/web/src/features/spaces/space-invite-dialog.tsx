@@ -5,7 +5,12 @@ import {
   type SpaceInviteRole,
   type SpaceMember,
 } from "@sigo/spaces/contract";
-import { spaceErrorCode, useCreateInvitations, type SpacesApi } from "@sigo/spaces/headless";
+import {
+  spaceErrorCode,
+  useCheckInvitations,
+  useCreateInvitations,
+  type SpacesApi,
+} from "@sigo/spaces/headless";
 import { X } from "lucide-react";
 import { useState, type ClipboardEvent, type KeyboardEvent } from "react";
 
@@ -24,7 +29,13 @@ import {
   SelectValue,
   toast,
 } from "../../ui/index.ts";
-import { appendEmailChips, classifyEmailChip, type EmailChip } from "./space-invitations.ts";
+import {
+  appendEmailChips,
+  applyQuotaToEmailChips,
+  classifyEmailChip,
+  isSendableEmailChip,
+  type EmailChip,
+} from "./space-invitations.ts";
 
 // `Invite people` dialog opened from Space settings > Members (decision 0105, DeskSpaceShare invite row, SIGO-583).
 // Email chip input (paste splits commas/spaces/newlines), role select (Member / Guest), and disclosure line.
@@ -42,6 +53,7 @@ function chipLabel(chip: EmailChip, spaceName: string): string {
 
 function chipAriaLabel(chip: EmailChip, spaceName: string): string {
   if (chip.kind === "malformed") return `${chip.raw}, not a valid email`;
+  if (chip.kind === "quota") return `${chip.raw}, needs to upgrade to join as a Member`;
   return chipLabel(chip, spaceName);
 }
 
@@ -72,14 +84,39 @@ export function SpaceInviteDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const createInvitations = useCreateInvitations(api);
+  const checkInvitations = useCheckInvitations(api);
   const [chips, setChips] = useState<EmailChip[]>([]);
+  const [quotaEmails, setQuotaEmails] = useState<Set<string>>(() => new Set());
   const [draft, setDraft] = useState("");
   const [role, setRole] = useState<SpaceInviteRole>("member");
   const [issues, setIssues] = useState<readonly InvitationCreateItem[]>([]);
   const [submitError, setSubmitError] = useState<string | undefined>(undefined);
 
+  function checkQuotaForChips(chipsToCheck: readonly EmailChip[], inviteRole: SpaceInviteRole) {
+    if (inviteRole !== "member") return;
+    const emails = chipsToCheck.filter(isSendableEmailChip).map((chip) => chip.normalized);
+    if (emails.length === 0) return;
+    checkInvitations.mutate(
+      { id: space.id, emails, role: "member" },
+      {
+        onSuccess: ({ results }) => {
+          setQuotaEmails((prev) => {
+            const next = new Set(prev);
+            for (const item of results) {
+              const key = item.email.toLocaleLowerCase();
+              if (item.needsUpgrade) next.add(key);
+              else next.delete(key);
+            }
+            return next;
+          });
+        },
+      },
+    );
+  }
+
   function reset() {
     setChips([]);
+    setQuotaEmails(new Set());
     setDraft("");
     setRole("member");
     setIssues([]);
@@ -97,6 +134,7 @@ export function SpaceInviteDialog({
     setDraft("");
     setIssues([]);
     setSubmitError(undefined);
+    checkQuotaForChips(next, role);
     return next;
   }
 
@@ -127,19 +165,17 @@ export function SpaceInviteDialog({
     setChips((prev) => prev.filter((chip) => chip.normalized !== normalized));
   }
 
+  const displayChips = applyQuotaToEmailChips(chips, quotaEmails, role);
+  const quotaChips = role === "member" ? displayChips.filter((chip) => chip.kind === "quota") : [];
   const draftChip = draft.trim().length > 0 ? classifyEmailChip(draft, members) : undefined;
   const candidateChips =
-    draftChip && !chips.some((chip) => chip.normalized === draftChip.normalized)
-      ? [...chips, draftChip]
-      : chips;
-  const validEmails = candidateChips
-    .filter((chip) => chip.kind === "valid")
-    .map((chip) => chip.normalized);
+    draftChip && !displayChips.some((chip) => chip.normalized === draftChip.normalized)
+      ? [...displayChips, draftChip]
+      : displayChips;
+  const validEmails = candidateChips.filter(isSendableEmailChip).map((chip) => chip.normalized);
 
   function submit(chipsToSend: readonly EmailChip[]) {
-    const emails = chipsToSend
-      .filter((chip) => chip.kind === "valid")
-      .map((chip) => chip.normalized);
+    const emails = chipsToSend.filter(isSendableEmailChip).map((chip) => chip.normalized);
     if (emails.length === 0) return;
 
     setSubmitError(undefined);
@@ -191,18 +227,25 @@ export function SpaceInviteDialog({
             aria-label="Emails to invite"
             className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-inner bg-surface-card px-1.5 py-1 ring-1 ring-line-input ring-inset focus-within:ring-line-focus"
           >
-            {chips.map((chip) => (
+            {displayChips.map((chip) => (
               <span
                 key={chip.normalized}
                 aria-label={chipAriaLabel(chip, space.name)}
                 className={cn(
-                  "inline-flex h-5.5 items-center gap-1 rounded-capsule pr-1 pl-2 text-label",
-                  chip.kind === "valid" && "bg-fill-regular text-fg-on-popover",
+                  "inline-flex h-5.5 items-center gap-1.25 rounded-capsule pr-1 pl-2 text-label",
+                  (chip.kind === "valid" || chip.kind === "quota") &&
+                    "bg-fill-chip text-fg-on-popover",
                   chip.kind === "malformed" &&
                     "bg-transparent text-fg-on-popover ring-1 ring-danger ring-inset",
                   chip.kind === "alreadyMember" && "bg-fill-faint text-fg-subtle",
                 )}
               >
+                {chip.kind === "quota" && (
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 flex-none rounded-capsule bg-status-attention"
+                  />
+                )}
                 <span>{chipLabel(chip, space.name)}</span>
                 <button
                   type="button"
@@ -235,7 +278,10 @@ export function SpaceInviteDialog({
           <Select
             value={role}
             onValueChange={(next) => {
-              if (isInviteRole(next)) setRole(next);
+              if (isInviteRole(next)) {
+                setRole(next);
+                checkQuotaForChips(chips, next);
+              }
             }}
           >
             <SelectTrigger
@@ -266,6 +312,29 @@ export function SpaceInviteDialog({
             Invite
           </Button>
         </div>
+
+        {quotaChips.length > 0 && (
+          <div className="flex flex-col gap-1 text-label">
+            {quotaChips.map((chip) => (
+              <p key={chip.normalized} className="m-0 flex items-center gap-1.5 text-fg-muted">
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 flex-none rounded-capsule bg-status-attention"
+                />
+                <span className="min-w-0 flex-1">
+                  {chip.raw} needs to upgrade to join as a Member
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRole("guest")}
+                  className="flex-none cursor-pointer border-0 bg-transparent p-0 text-label font-medium text-accent hover:underline"
+                >
+                  Invite as Guest instead
+                </button>
+              </p>
+            ))}
+          </div>
+        )}
 
         <p className="m-0 text-label text-fg-subtle">
           People you invite can see every Task, Page, Design, and published evidence here, including

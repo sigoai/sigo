@@ -13,7 +13,7 @@ import {
 } from "../contract.ts";
 import { generateInviteLinkToken, hashInvitationToken } from "../domain/invitation-token.ts";
 import { roleRefusal } from "../domain/space-roles.ts";
-import { admitMember, checkCanJoinSpace } from "./member-admission.ts";
+import { admitMember, checkCanJoinSpace, findJoinedMemberSpaceName } from "./member-admission.ts";
 import { viewerRole, type MemberProfiles } from "./member-store.ts";
 import { spaceInviteLinks, spaceMemberships, spaces } from "./schema.ts";
 import { memberCount, type SpacesDatabase, type WriteContext } from "./space-queries.ts";
@@ -354,15 +354,20 @@ export async function previewInviteLink(
   });
 
   const role = spaceInviteRoleSchema.parse(row.role);
-  const viewer =
-    viewerAccountId && viewerProfile
-      ? {
-          email: viewerProfile.email,
-          name: viewerProfile.name,
-          alreadyMember: false,
-          canJoin: await checkCanJoinSpace(db, deps.entitlement, viewerAccountId, role),
-        }
-      : undefined;
+  const viewer = await (async () => {
+    if (!viewerAccountId || !viewerProfile) return undefined;
+    const canJoin = await checkCanJoinSpace(db, deps.entitlement, viewerAccountId, role);
+    const joinedSpaceName = canJoin
+      ? undefined
+      : await findJoinedMemberSpaceName(db, viewerAccountId);
+    return {
+      email: viewerProfile.email,
+      name: viewerProfile.name,
+      alreadyMember: false,
+      canJoin,
+      ...(joinedSpaceName !== undefined && { joinedSpaceName }),
+    };
+  })();
 
   return {
     status: "active",

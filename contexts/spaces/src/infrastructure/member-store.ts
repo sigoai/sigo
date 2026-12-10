@@ -1,5 +1,9 @@
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 
+import {
+  alwaysAllowSpaceEntitlement,
+  type SpaceEntitlement,
+} from "../application/space-entitlement.ts";
 import type { SpaceMembershipEffects } from "../application/space-membership-effects.ts";
 import {
   FORMER_MEMBER_LABEL,
@@ -16,6 +20,7 @@ import {
   type SpaceMemberImpact,
   type SpaceRole,
 } from "../contract.ts";
+import { checkCanJoinSpace } from "./member-admission.ts";
 import { spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
 import type { SpacesDatabase } from "./space-queries.ts";
 
@@ -28,6 +33,16 @@ export const MEMBER_HISTORY_LIMIT = 20;
 
 /** Name, email, and verification flag of Accounts, looked up by id; ids with no Account are left out. */
 export type MemberProfiles = (accountIds: readonly string[]) => Promise<
+  readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly email: string;
+    readonly emailVerified: boolean;
+  }[]
+>;
+
+/** Name, email, and verification flag of Accounts, looked up by email (case-insensitive); unknown emails are left out. */
+export type MemberProfilesByEmails = (emails: readonly string[]) => Promise<
   readonly {
     readonly id: string;
     readonly name: string;
@@ -65,6 +80,7 @@ export async function listSpaceMembers(
   profiles: MemberProfiles,
   accountId: string,
   spaceId: string,
+  entitlement: SpaceEntitlement = alwaysAllowSpaceEntitlement,
 ): Promise<SpaceMember[] | undefined> {
   const viewer = await viewerRole(db, accountId, spaceId);
   if (!viewer) return undefined;
@@ -85,19 +101,37 @@ export async function listSpaceMembers(
   const byId = new Map(
     (await profiles(rows.map((row) => row.accountId))).map((profile) => [profile.id, profile]),
   );
+  const guestBlockedIds = new Set<string>();
+  if (viewer === "owner" && entitlement.canJoin) {
+    const guestIds = rows
+      .filter((row) => row.role === "guest" && byId.has(row.accountId))
+      .map((row) => row.accountId);
+    const checks = await Promise.all(
+      guestIds.map(async (guestId) => ({
+        guestId,
+        canJoin: await checkCanJoinSpace(db, entitlement, guestId, "member"),
+      })),
+    );
+    for (const check of checks) {
+      if (!check.canJoin) guestBlockedIds.add(check.guestId);
+    }
+  }
   return rows.flatMap((row) => {
     const profile = byId.get(row.accountId);
     // A membership whose Account is gone is mid-purge (Account deletion removes both); leave it out.
     if (!profile) return [];
+    const role = spaceRoleSchema.parse(row.role);
     return [
       {
         accountId: row.accountId,
         name: profile.name,
         ...(viewer === "owner" && { email: profile.email }),
-        role: spaceRoleSchema.parse(row.role),
+        role,
         via: spaceMemberViaSchema.parse(row.via),
         joinedAt: row.joinedAt,
         you: row.accountId === accountId,
+        ...(role === "guest" &&
+          guestBlockedIds.has(row.accountId) && { needsUpgradeForMember: true }),
       },
     ];
   });

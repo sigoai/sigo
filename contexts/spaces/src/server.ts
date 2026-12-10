@@ -1,6 +1,13 @@
 export {
   alwaysAllowSpaceEntitlement,
+  createPlanSpaceEntitlement,
+  FREE_PLAN_MAX_JOINED_MEMBER_SPACES,
+  FREE_PLAN_MAX_OWNED_SPACES,
+  freePlanSpaceEntitlement,
+  maxPlanSpaceEntitlement,
+  proPlanSpaceEntitlement,
   type SpaceEntitlement,
+  type SpacePlanTier,
 } from "./application/space-entitlement.ts";
 export {
   noOpSpaceMembershipEffects,
@@ -34,10 +41,15 @@ export {
   checkCanOwnSpace,
   countJoinedMemberSpaces,
   countOwnedSpaces,
+  findJoinedMemberSpaceName,
   type AdmitMemberInput,
   type AdmitMemberResult,
 } from "./infrastructure/member-admission.ts";
-export { resolveSpaceAuthors, type MemberProfiles } from "./infrastructure/member-store.ts";
+export {
+  resolveSpaceAuthors,
+  type MemberProfiles,
+  type MemberProfilesByEmails,
+} from "./infrastructure/member-store.ts";
 export { purgeAccountSpaces, purgeExpiredSpaces } from "./infrastructure/space-deletion-store.ts";
 export {
   findSpace,

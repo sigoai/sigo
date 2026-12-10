@@ -23,14 +23,14 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| state=signedOut / ready / otherAccount / expired / revoked / alreadyMember / joined, source=invitation | web | implemented | 0 |
-| state=upgrade / linkOff, source=invitation | web | not-started | 0 |
-| state=signedOut / ready / linkOff / alreadyMember / joined, source=link | web | implemented | 0 |
-| state=otherAccount / upgrade / expired / revoked, source=link | web | not-started | 0 |
-| state=signedOut / ready / otherAccount / expired / revoked / alreadyMember / joined, source=invitation | desktop | implemented | 0 |
-| state=upgrade / linkOff, source=invitation | desktop | not-started | 0 |
-| state=signedOut / ready / linkOff / alreadyMember / joined, source=link | desktop | implemented | 0 |
-| state=otherAccount / upgrade / expired / revoked, source=link | desktop | not-started | 0 |
+| state=signedOut / ready / otherAccount / upgrade / expired / revoked / alreadyMember / joined, source=invitation | web | implemented | 0 |
+| state=linkOff, source=invitation | web | not-started | 0 |
+| state=signedOut / ready / upgrade / linkOff / alreadyMember / joined, source=link | web | implemented | 0 |
+| state=otherAccount / expired / revoked, source=link | web | not-started | 0 |
+| state=signedOut / ready / otherAccount / upgrade / expired / revoked / alreadyMember / joined, source=invitation | desktop | implemented | 0 |
+| state=linkOff, source=invitation | desktop | not-started | 0 |
+| state=signedOut / ready / upgrade / linkOff / alreadyMember / joined, source=link | desktop | implemented | 0 |
+| state=otherAccount / expired / revoked, source=link | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render WebSpaceJoin` into `docs/design/export/WebSpaceJoin/`, 2×, not committed):
 
@@ -42,6 +42,8 @@ State screenshots (run `pnpm design:render WebSpaceJoin` into `docs/design/expor
 | state=ready, source=invitation | light | `WebSpaceJoin/state-ready__source-invitation.light.png` |
 | state=otherAccount, source=invitation | dark | `WebSpaceJoin/state-otherAccount__source-invitation.dark.png` |
 | state=otherAccount, source=invitation | light | `WebSpaceJoin/state-otherAccount__source-invitation.light.png` |
+| state=upgrade, source=invitation | dark | `WebSpaceJoin/state-upgrade__source-invitation.dark.png` |
+| state=upgrade, source=invitation | light | `WebSpaceJoin/state-upgrade__source-invitation.light.png` |
 | state=expired, source=invitation | dark | `WebSpaceJoin/state-expired__source-invitation.dark.png` |
 | state=expired, source=invitation | light | `WebSpaceJoin/state-expired__source-invitation.light.png` |
 | state=revoked, source=invitation | dark | `WebSpaceJoin/state-revoked__source-invitation.dark.png` |
@@ -50,14 +52,14 @@ State screenshots (run `pnpm design:render WebSpaceJoin` into `docs/design/expor
 | state=alreadyMember, source=invitation | light | `WebSpaceJoin/state-alreadyMember__source-invitation.light.png` |
 | state=joined, source=invitation | dark | `WebSpaceJoin/state-joined__source-invitation.dark.png` |
 | state=joined, source=invitation | light | `WebSpaceJoin/state-joined__source-invitation.light.png` |
-| state=upgrade, source=invitation | dark | `WebSpaceJoin/state-upgrade__source-invitation.dark.png` |
-| state=upgrade, source=invitation | light | `WebSpaceJoin/state-upgrade__source-invitation.light.png` |
 | state=linkOff, source=invitation | dark | `WebSpaceJoin/state-linkOff__source-invitation.dark.png` |
 | state=linkOff, source=invitation | light | `WebSpaceJoin/state-linkOff__source-invitation.light.png` |
 | state=signedOut, source=link | dark | `WebSpaceJoin/state-signedOut__source-link.dark.png` |
 | state=signedOut, source=link | light | `WebSpaceJoin/state-signedOut__source-link.light.png` |
 | state=ready, source=link | dark | `WebSpaceJoin/state-ready__source-link.dark.png` |
 | state=ready, source=link | light | `WebSpaceJoin/state-ready__source-link.light.png` |
+| state=upgrade, source=link | dark | `WebSpaceJoin/state-upgrade__source-link.dark.png` |
+| state=upgrade, source=link | light | `WebSpaceJoin/state-upgrade__source-link.light.png` |
 | state=linkOff, source=link | dark | `WebSpaceJoin/state-linkOff__source-link.dark.png` |
 | state=linkOff, source=link | light | `WebSpaceJoin/state-linkOff__source-link.light.png` |
 | state=alreadyMember, source=link | dark | `WebSpaceJoin/state-alreadyMember__source-link.dark.png` |
@@ -66,8 +68,6 @@ State screenshots (run `pnpm design:render WebSpaceJoin` into `docs/design/expor
 | state=joined, source=link | light | `WebSpaceJoin/state-joined__source-link.light.png` |
 | state=otherAccount, source=link | dark | `WebSpaceJoin/state-otherAccount__source-link.dark.png` |
 | state=otherAccount, source=link | light | `WebSpaceJoin/state-otherAccount__source-link.light.png` |
-| state=upgrade, source=link | dark | `WebSpaceJoin/state-upgrade__source-link.dark.png` |
-| state=upgrade, source=link | light | `WebSpaceJoin/state-upgrade__source-link.light.png` |
 | state=expired, source=link | dark | `WebSpaceJoin/state-expired__source-link.dark.png` |
 | state=expired, source=link | light | `WebSpaceJoin/state-expired__source-link.light.png` |
 | state=revoked, source=link | dark | `WebSpaceJoin/state-revoked__source-link.dark.png` |

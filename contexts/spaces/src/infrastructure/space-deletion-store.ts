@@ -1,6 +1,10 @@
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 
 import {
+  alwaysAllowSpaceEntitlement,
+  type SpaceEntitlement,
+} from "../application/space-entitlement.ts";
+import {
   deletedSpaceSchema,
   MAX_SPACES_PER_OWNER,
   spaceRestoreUntil,
@@ -10,6 +14,7 @@ import {
   type Space,
 } from "../contract.ts";
 import { roleRefusal } from "../domain/space-roles.ts";
+import { checkCanOwnSpace } from "./member-admission.ts";
 import {
   accountNotifications,
   spaceAccessRequests,
@@ -161,9 +166,18 @@ export async function restoreSpace(
   db: SpacesDatabase,
   { accountId, now, accountNotDeleting }: WriteContext,
   spaceId: string,
+  entitlement: SpaceEntitlement = alwaysAllowSpaceEntitlement,
 ): Promise<RestoreSpaceResult> {
   const before = await restoreRefusal(db, accountId, spaceId, now);
   if (before) return before;
+  if (!(await checkCanOwnSpace(db, entitlement, accountId))) {
+    const [eligibility] = await db
+      .select({ allowed: sql<number>`${accountNotDeleting}` })
+      .from(sql`(select 1)`);
+    return eligibility?.allowed
+      ? { ok: false, reason: "limit_reached" }
+      : { ok: false, reason: "account_deleting" };
+  }
   const live = liveOwnedCount(db, accountId);
   const [written] = await db
     .update(spaces)

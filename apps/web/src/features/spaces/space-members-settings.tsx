@@ -376,6 +376,7 @@ function MemberRow({
   // Guests never have Bots here; Members' Bot counts wait for Space Bots in the Cloud.
   const sub = member.email ?? (member.role === "guest" ? role : undefined);
   const editable = owner && member.role !== "owner";
+  const memberQuotaBlocked = member.role === "guest" && member.needsUpgradeForMember === true;
 
   return (
     <li
@@ -442,12 +443,25 @@ function MemberRow({
                     if (next === "guest") {
                       openingDemote.current = true;
                       setConfirmDemote(true);
-                    } else if (next === "member") {
+                    } else if (next === "member" && !memberQuotaBlocked) {
                       onPromoteToMember();
                     }
                   }}
                 >
-                  <DropdownMenuRadioItem value="member">Member</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem
+                    value="member"
+                    disabled={memberQuotaBlocked}
+                    className={memberQuotaBlocked ? "h-auto items-start py-1.5" : undefined}
+                  >
+                    <span className="flex flex-col gap-0.5">
+                      <span>Member</span>
+                      {memberQuotaBlocked && (
+                        <span className="text-caption font-normal text-fg-subtle">
+                          {member.name} needs to upgrade to become a Member
+                        </span>
+                      )}
+                    </span>
+                  </DropdownMenuRadioItem>
                   <DropdownMenuRadioItem value="guest">Guest</DropdownMenuRadioItem>
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>

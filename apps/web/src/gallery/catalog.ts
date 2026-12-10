@@ -61,6 +61,7 @@ export const GALLERY_ENTRIES = [
   { id: "item", title: "Item" },
   { id: "kbd", title: "Kbd" },
   { id: "label", title: "Label" },
+  { id: "limit-notice", title: "LimitNotice" },
   { id: "menubar", title: "Menubar" },
   { id: "message-composer", title: "MessageComposer" },
   { id: "native-select", title: "NativeSelect" },

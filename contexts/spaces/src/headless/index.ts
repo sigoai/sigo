@@ -26,6 +26,8 @@ import {
   type ApproveAccessRequestOutput,
   type CancelSpaceTransferInput,
   type CancelSpaceTransferOutput,
+  type CheckInvitationsInput,
+  type CheckInvitationsOutput,
   type CreateAccessRequestInput,
   type CreateAccessRequestOutput,
   type CreateInvitationsInput,
@@ -422,6 +424,13 @@ export function useSpaceInvitations(
     refetchOnWindowFocus: "always",
     enabled: options?.enabled ?? true,
   });
+}
+
+/** Pre-checks whether invitee emails need to upgrade to join as `role` without sending invitations (ADR-0052). */
+export function useCheckInvitations(
+  api: SpacesApi,
+): UseMutationResult<CheckInvitationsOutput, Error, CheckInvitationsInput> {
+  return useMutation(api.utils.invitations.check.mutationOptions());
 }
 
 /** Sends email invitations for a Space and refreshes its Pending invitations list. */

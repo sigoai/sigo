@@ -144,7 +144,11 @@ function LinkOffIcon() {
   );
 }
 
-function NoticeIcon() {
+const UPGRADE_NOTICE_CLASS =
+  "flex items-start gap-2.5 self-stretch rounded-card bg-accent-dim px-3.5 py-3 text-left";
+const UPGRADE_ICON_CLASS = "mt-px flex-none text-accent";
+
+function NoticeIcon({ tone = "active" }: { readonly tone?: "active" | "accent" }) {
   return (
     <svg
       width="16"
@@ -154,7 +158,7 @@ function NoticeIcon() {
       stroke="currentColor"
       strokeWidth="1.5"
       strokeLinecap="round"
-      className={OTHER_ACCOUNT_ICON_CLASS}
+      className={tone === "accent" ? UPGRADE_ICON_CLASS : OTHER_ACCOUNT_ICON_CLASS}
       aria-hidden="true"
     >
       <circle cx="8" cy="8" r="6.25" />
@@ -196,6 +200,7 @@ function joinHeading(state: SpaceJoinState): string {
   switch (state.kind) {
     case "signedOut":
     case "ready":
+    case "upgrade":
       return state.source === "link"
         ? inviteLinkHeading(state.space.name)
         : invitationHeading(state.inviterName, state.space.name, state.role);
@@ -229,9 +234,11 @@ export interface SpaceJoinViewProps {
   readonly onOpenSpace: (spaceId: string) => void;
   readonly onSignIn: (provider: AccountProvider) => void;
   readonly onUseAnotherAccount: () => void;
+  readonly onUpgrade?: () => void;
+  readonly onNotNow?: () => void;
 }
 
-/** Pure presentational view matching `WebSpaceJoin` (decision 0105) for email invitations and Invite links. */
+/** Pure presentational view matching `WebSpaceJoin` (decision 0105) for email invitations and Invite links, including `upgrade`. */
 export function SpaceJoinView({
   state,
   service,
@@ -247,6 +254,8 @@ export function SpaceJoinView({
   onOpenSpace,
   onSignIn,
   onUseAnotherAccount,
+  onUpgrade,
+  onNotNow,
 }: SpaceJoinViewProps) {
   const heading = joinHeading(state);
   const viewer = state.kind === "signedOut" ? undefined : state.viewer;
@@ -254,10 +263,14 @@ export function SpaceJoinView({
     state.kind === "signedOut" ||
     state.kind === "ready" ||
     state.kind === "otherAccount" ||
+    state.kind === "upgrade" ||
     state.kind === "alreadyMember" ||
     state.kind === "joined";
   const showPeople =
-    state.kind === "signedOut" || state.kind === "ready" || state.kind === "otherAccount";
+    state.kind === "signedOut" ||
+    state.kind === "ready" ||
+    state.kind === "otherAccount" ||
+    state.kind === "upgrade";
   const showDisclosure = showPeople;
 
   return (
@@ -358,10 +371,21 @@ export function SpaceJoinView({
 
           {state.kind === "otherAccount" && (
             <div role="status" className={OTHER_ACCOUNT_NOTICE_CLASS}>
-              <NoticeIcon />
+              <NoticeIcon tone="active" />
               <p className="m-0 text-body-sm text-fg">
                 This invitation was sent to {state.invitedEmail}. You&apos;re signed in as{" "}
                 {state.viewer.email}.
+              </p>
+            </div>
+          )}
+
+          {state.kind === "upgrade" && (
+            <div role="status" className={UPGRADE_NOTICE_CLASS}>
+              <NoticeIcon tone="accent" />
+              <p className="m-0 text-body-sm text-fg">
+                {state.joinedSpaceName
+                  ? `You're already a member of ${state.joinedSpaceName}. On Free, you can join one other Space as a Member.`
+                  : "On Free, you can join one other Space as a Member."}
               </p>
             </div>
           )}
@@ -452,6 +476,29 @@ export function SpaceJoinView({
                 onClick={onUseAnotherAccount}
               >
                 Use another account
+              </Button>
+            </div>
+          )}
+
+          {state.kind === "upgrade" && (
+            <div className="flex flex-col gap-1 self-stretch">
+              <Button
+                type="button"
+                variant="accent"
+                size="large"
+                className="text-body-lg font-semibold"
+                onClick={onUpgrade}
+              >
+                Upgrade to join
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="regular"
+                className="text-fg-muted"
+                onClick={onNotNow}
+              >
+                Not now
               </Button>
             </div>
           )}
@@ -575,6 +622,7 @@ function SpaceJoinWithService({
     | undefined
   >(undefined);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
+  const [joinLimitHit, setJoinLimitHit] = useState(false);
 
   const authRevision = isDesktop
     ? desktopAccount.data?.kind === "signed_in"
@@ -597,6 +645,7 @@ function SpaceJoinWithService({
       queryKey: [...spacesQueryKeys.invitationPreview(api.origin, token), authRevision],
     }),
     enabled: !isLink && token.length > 0,
+    refetchOnWindowFocus: "always",
     retry: false,
   });
   const linkPreview = useQuery({
@@ -605,6 +654,7 @@ function SpaceJoinWithService({
       queryKey: [...spacesQueryKeys.inviteLinkPreview(api.origin, token), authRevision],
     }),
     enabled: isLink && token.length > 0,
+    refetchOnWindowFocus: "always",
     retry: false,
   });
   const accept = useAcceptInvitation(api);
@@ -669,6 +719,47 @@ function SpaceJoinWithService({
       }
     } catch {
       // Fall back to My computers when environments cannot be read.
+    }
+    await navigate({ to: "/", search: {}, replace: true });
+  }
+
+  async function openPlanUpgrade() {
+    // Save this `/join/<token>` path and push history so returning after upgrading brings the person back for one-click Join.
+    saveReturnPath(service, `${location.pathname}${location.searchStr}`);
+    if (localEnvironmentId) {
+      await navigate({
+        to: "/computers/$environmentId",
+        params: { environmentId: localEnvironmentId },
+        search: { settings: "plan" },
+      });
+      return;
+    }
+    try {
+      const envs = await queryClient.ensureQueryData(accountEnvironmentsQuery(service));
+      const first = envs.environments[0];
+      if (first) {
+        await navigate({
+          to: "/computers/$environmentId",
+          params: { environmentId: first.id },
+          search: { settings: "plan" },
+        });
+        return;
+      }
+    } catch {
+      // Fall back to home with Plan settings when environments cannot be read.
+    }
+    await navigate({ to: "/", search: { settings: "plan" } });
+  }
+
+  async function leaveWithoutDeclining() {
+    if (localEnvironmentId) {
+      await navigate({
+        to: "/computers/$environmentId",
+        params: { environmentId: localEnvironmentId },
+        search: {},
+        replace: true,
+      });
+      return;
     }
     await navigate({ to: "/", search: {}, replace: true });
   }
@@ -748,10 +839,10 @@ function SpaceJoinWithService({
 
   const state = isLink
     ? linkPreview.data
-      ? deriveInviteLinkJoinState(linkPreview.data, joinedSpace)
+      ? deriveInviteLinkJoinState(linkPreview.data, joinedSpace, joinLimitHit)
       : undefined
     : invitationPreview.data
-      ? deriveSpaceJoinState(invitationPreview.data, joinedSpace)
+      ? deriveSpaceJoinState(invitationPreview.data, joinedSpace, joinLimitHit)
       : undefined;
 
   if (previewError || !state) {
@@ -893,6 +984,11 @@ function SpaceJoinWithService({
       onJoin={() => {
         setActionError(undefined);
         const onError = (error: unknown) => {
+          if (spaceErrorCode(error) === SPACE_ERROR_CODES.joinLimitReached) {
+            setJoinLimitHit(true);
+            void refetchPreview();
+            return;
+          }
           setActionError(acceptFailureMessage(error));
           void refetchPreview();
         };
@@ -930,6 +1026,7 @@ function SpaceJoinWithService({
       }}
       onUseAnotherAccount={() => {
         setActionError(undefined);
+        setJoinLimitHit(false);
         if (isDesktop) {
           void bridge?.signOut().then(() => refetchPreview());
           return;
@@ -943,6 +1040,8 @@ function SpaceJoinWithService({
             await refetchPreview();
           });
       }}
+      onUpgrade={() => void openPlanUpgrade()}
+      onNotNow={() => void leaveWithoutDeclining()}
     />
   );
 }

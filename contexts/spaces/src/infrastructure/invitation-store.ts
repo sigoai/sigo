@@ -16,6 +16,8 @@ import {
   spaceInviteRoleSchema,
   spaceRoleSchema,
   type AcceptInvitationOutput,
+  type CheckInvitationsInput,
+  type CheckInvitationsOutput,
   type CreateInvitationsInput,
   type CreateInvitationsOutput,
   type InvitationActionInput,
@@ -34,8 +36,8 @@ import {
 } from "../domain/invitation-token.ts";
 import { roleCanInvite } from "../domain/space-roles.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
-import { admitMember, checkCanJoinSpace } from "./member-admission.ts";
-import type { MemberProfiles } from "./member-store.ts";
+import { admitMember, checkCanJoinSpace, findJoinedMemberSpaceName } from "./member-admission.ts";
+import type { MemberProfiles, MemberProfilesByEmails } from "./member-store.ts";
 import { spaceInvitations, spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
 import { findSpace, memberCount, type SpacesDatabase, type WriteContext } from "./space-queries.ts";
 
@@ -59,6 +61,7 @@ export type SendInvitationEmail = (
 
 export interface InvitationStoreDeps {
   readonly memberProfiles: MemberProfiles;
+  readonly memberProfilesByEmails?: MemberProfilesByEmails | undefined;
   readonly sendInvitationEmail: SendInvitationEmail;
   readonly entitlement: SpaceEntitlement;
 }
@@ -202,6 +205,76 @@ export function createInvitationMembershipEffects(
 }
 
 /**
+ * Returns the subset of normalized emails whose existing Sigo Account is currently blocked by `entitlement.canJoin`
+ * for `role`. Guests are never limited, and emails without an existing Account return false (new signups have 0
+ * joined Spaces).
+ */
+async function findNeedsUpgradeEmails(
+  db: SpacesDatabase,
+  deps: Pick<InvitationStoreDeps, "memberProfilesByEmails" | "entitlement">,
+  normalizedEmails: readonly string[],
+  role: SpaceInviteRole,
+): Promise<Set<string>> {
+  const blocked = new Set<string>();
+  if (
+    role === "guest" ||
+    normalizedEmails.length === 0 ||
+    !deps.memberProfilesByEmails ||
+    !deps.entitlement.canJoin
+  ) {
+    return blocked;
+  }
+  const matched = await deps.memberProfilesByEmails(normalizedEmails);
+  if (matched.length === 0) return blocked;
+  const checks = await Promise.all(
+    matched.map(async (profile) => ({
+      email: normalizeInvitationEmail(profile.email),
+      canJoin: await checkCanJoinSpace(db, deps.entitlement, profile.id, role),
+    })),
+  );
+  for (const check of checks) {
+    if (!check.canJoin) blocked.add(check.email);
+  }
+  return blocked;
+}
+
+/**
+ * Pre-checks whether invitee emails will need to upgrade to join as `role` (ADR-0052, decision 0105).
+ * Available only to members who may invite on a live Space; never blocks sending an invitation.
+ */
+export async function checkInvitations(
+  db: SpacesDatabase,
+  deps: Pick<InvitationStoreDeps, "memberProfilesByEmails" | "entitlement">,
+  accountId: string,
+  input: CheckInvitationsInput,
+): Promise<
+  { readonly ok: true; readonly output: CheckInvitationsOutput } | InvitationStoreRefusal
+> {
+  const checked = await checkInviteAccess(db, accountId, input.id);
+  if (!checked.ok) return checked;
+
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of input.emails) {
+    const normalized = normalizeInvitationEmail(raw.trim());
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    unique.push(normalized);
+  }
+  const validEmails = unique.filter((email) => emailSchema.safeParse(email).success);
+  const needsUpgrade = await findNeedsUpgradeEmails(db, deps, validEmails, input.role);
+  return {
+    ok: true,
+    output: {
+      results: unique.map((email) => ({
+        email,
+        needsUpgrade: needsUpgrade.has(email),
+      })),
+    },
+  };
+}
+
+/**
  * Invites one or more email addresses into a Space with `role`, returning one status per unique email.
  * At most one pending invitation exists per `(space_id, email)`; re-inviting rotates the token and extends expiry.
  */
@@ -240,6 +313,15 @@ export async function createInvitations(
       memberEmails.add(normalizeInvitationEmail(profile.email));
     }
   }
+
+  const candidateEmails = [
+    ...new Set(
+      input.emails
+        .map((raw) => normalizeInvitationEmail(raw.trim()))
+        .filter((email) => emailSchema.safeParse(email).success && !memberEmails.has(email)),
+    ),
+  ];
+  const upgradeEmails = await findNeedsUpgradeEmails(db, deps, candidateEmails, input.role);
 
   let sentToday = await countDailyInvitations(db, write.accountId, write.now);
   const seen = new Set<string>();
@@ -387,6 +469,7 @@ export async function createInvitations(
       continue;
     }
 
+    const needsUpgrade = upgradeEmails.has(normalized);
     const invitation: SpaceInvitation = {
       id: invitationId,
       spaceId: input.id,
@@ -396,10 +479,11 @@ export async function createInvitations(
       createdAt: write.now,
       expiresAt,
       canRevoke: true,
+      ...(needsUpgrade && { needsUpgrade: true }),
     };
 
     if (delivery === "failed") {
-      results.push({ email: normalized, status: "failed", invitation });
+      results.push({ email: normalized, status: "failed", invitation, needsUpgrade });
       continue;
     }
 
@@ -407,6 +491,7 @@ export async function createInvitations(
       email: normalized,
       status: "sent",
       invitation,
+      needsUpgrade,
       ...(resent && { resent: true }),
     });
   }
@@ -420,7 +505,7 @@ export async function createInvitations(
  */
 export async function listPendingInvitations(
   db: SpacesDatabase,
-  profiles: MemberProfiles,
+  deps: Pick<InvitationStoreDeps, "memberProfiles" | "memberProfilesByEmails" | "entitlement">,
   accountId: string,
   spaceId: string,
   now: number,
@@ -452,22 +537,35 @@ export async function listPendingInvitations(
     )
     .orderBy(desc(spaceInvitations.createdAt), desc(spaceInvitations.id));
 
-  const inviterProfiles = await profiles(rows.map((row) => row.invitedBy));
+  const memberInviteEmails = rows
+    .filter((row) => row.role === "member")
+    .map((row) => normalizeInvitationEmail(row.email));
+  const [inviterProfiles, upgradeEmails] = await Promise.all([
+    deps.memberProfiles(rows.map((row) => row.invitedBy)),
+    findNeedsUpgradeEmails(db, deps, memberInviteEmails, "member"),
+  ]);
   const namesById = new Map(inviterProfiles.map((profile) => [profile.id, profile.name]));
 
-  const invitations: SpaceInvitation[] = rows.map((row) => ({
-    id: row.id,
-    spaceId: row.spaceId,
-    email: row.email,
-    role: spaceInviteRoleSchema.parse(row.role),
-    invitedBy: {
-      accountId: row.invitedBy,
-      name: namesById.get(row.invitedBy) ?? "Former member",
-    },
-    createdAt: row.createdAt,
-    expiresAt: row.expiresAt,
-    canRevoke: isOwner || row.invitedBy === accountId,
-  }));
+  const invitations: SpaceInvitation[] = [];
+  for (const row of rows) {
+    const role = spaceInviteRoleSchema.parse(row.role);
+    const needsUpgrade =
+      role === "member" && upgradeEmails.has(normalizeInvitationEmail(row.email));
+    invitations.push({
+      id: row.id,
+      spaceId: row.spaceId,
+      email: row.email,
+      role,
+      invitedBy: {
+        accountId: row.invitedBy,
+        name: namesById.get(row.invitedBy) ?? "Former member",
+      },
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      canRevoke: isOwner || row.invitedBy === accountId,
+      ...(needsUpgrade && { needsUpgrade: true }),
+    });
+  }
 
   return { ok: true, invitations };
 }
@@ -765,16 +863,21 @@ export async function previewInvitation(
   });
 
   const role = spaceInviteRoleSchema.parse(row.role);
-  const viewer =
-    viewerAccountId && viewerProfile
-      ? {
-          email: viewerProfile.email,
-          name: viewerProfile.name,
-          alreadyMember: false,
-          emailMatches: normalizeInvitationEmail(viewerProfile.email) === row.email,
-          canJoin: await checkCanJoinSpace(db, deps.entitlement, viewerAccountId, role),
-        }
-      : undefined;
+  const viewer = await (async () => {
+    if (!viewerAccountId || !viewerProfile) return undefined;
+    const canJoin = await checkCanJoinSpace(db, deps.entitlement, viewerAccountId, role);
+    const joinedSpaceName = canJoin
+      ? undefined
+      : await findJoinedMemberSpaceName(db, viewerAccountId);
+    return {
+      email: viewerProfile.email,
+      name: viewerProfile.name,
+      alreadyMember: false,
+      emailMatches: normalizeInvitationEmail(viewerProfile.email) === row.email,
+      canJoin,
+      ...(joinedSpaceName !== undefined && { joinedSpaceName }),
+    };
+  })();
 
   return {
     status: "pending",

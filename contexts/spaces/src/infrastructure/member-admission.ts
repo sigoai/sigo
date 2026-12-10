@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 
 import type { SpaceEntitlement } from "../application/space-entitlement.ts";
 import {
@@ -108,6 +108,31 @@ export async function countJoinedMemberSpaces(
       ),
     );
   return row?.value ?? 0;
+}
+
+/**
+ * Name of the oldest live Space `accountId` has joined as a non-owned `member`, for `/join` upgrade copy
+ * (`You're already a member of <Space>. On Free, you can join one other Space as a Member.`).
+ */
+export async function findJoinedMemberSpaceName(
+  db: SpacesDatabase,
+  accountId: string,
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ name: spaces.name })
+    .from(spaceMemberships)
+    .innerJoin(spaces, eq(spaces.id, spaceMemberships.spaceId))
+    .where(
+      and(
+        eq(spaceMemberships.accountId, accountId),
+        eq(spaceMemberships.role, "member"),
+        ne(spaces.ownerAccountId, accountId),
+        isNull(spaces.deletedAt),
+      ),
+    )
+    .orderBy(asc(spaceMemberships.joinedAt), asc(spaces.id))
+    .limit(1);
+  return row?.name;
 }
 
 /** Checks whether `entitlement` allows `accountId` to join a Space as `role`. Guests are always allowed. */
