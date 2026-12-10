@@ -4,25 +4,27 @@ board: LimitNotice
 
 # LimitNotice (Pending Implementation)
 
-The inline notice that appears where a plan limit blocks an action: inviting people, creating a Space, Bot, Routine, MCP server or Task, inviting a guest, uploading, or opening older version history. Board [LimitNotice](../../design/LimitNotice.dc.html), [ADR-0046](../../adr/0046-feature-plans-own-models-and-one-billing-channel.md). Move next to the component and add `component:` once implemented.
+The inline notice that appears where a plan limit blocks an action: creating a Space, joining another Space as a Member, creating a Bot, Routine, MCP server or Task, uploading, or opening older version history. Sigo charges people, never Spaces: a Space has no member limit and guests are free on every plan. Board [LimitNotice](../../design/LimitNotice.dc.html), [ADR-0046](../../adr/0046-feature-plans-own-models-and-one-billing-channel.md), [ADR-0052](../../adr/0052-space-membership-invitations-and-join-quota.md). Move next to the component and add `component:` once implemented.
 
 ## Structure
 
-- Root: one row with `role="status"`, `fill-regular` background, `radius-card`, and a 0.5px `line-hair` inset ring. A gauge icon in `status-attention` sits on the left. Next to it are a title (what is full, with counts such as `Payments has 3 of 3 members`) and one line of body copy.
+- Root: one row with `role="status"`, `fill-regular` background, `radius-card`, and a 0.5px `line-hair` inset ring. A gauge icon in `status-attention` sits on the left; the informational `guests` note uses a neutral info icon in `fg-muted` instead. Next to it are a title (what is full, with counts such as `You own 1 of 1 Spaces`) and one line of body copy.
 - Actions on the right depend on who is looking:
-  - The account or Space Owner gets a quiet `Compare plans` text link (`fg-muted`) and an `Upgrade to Pro|Max` accent capsule. Both open Compare plans.
+  - A limit on the viewer's own account (owning, joining, Bots, storage) or a Space they own gets a quiet `Compare plans` text link (`fg-muted`) and an `Upgrade to Pro|Max` accent capsule. Both open Compare plans.
   - A member of someone else's Space gets only an `Ask <Owner>` secondary capsule.
+  - An informational note (`guests`) has no action.
 
 ## Variants
 
-- `members`, `spaces`, `bots`, `storage`, `history`: Free limits; the CTA is `Upgrade to Pro`.
+- `spaces`, `bots`, `storage`, `history`: Free limits; the CTA is `Upgrade to Pro`. Free owns 1 Space.
+- `join`: Free joins at most 1 other Space as a Member, whatever the Owner's plan. The CTA is `Upgrade to Pro`; the body points to joining as a Guest, which is always free. It never mentions the Owner's plan.
 - `needsMax`: a Pro limit; the CTA is `Upgrade to Max`. Routines and custom MCP servers use the same copy pattern.
-- `guests`: guests are Max only.
+- `guests`: an informational note that guests can view, comment, and review but can't edit, and are free on every plan. No upgrade.
 - `tasksMember`: the active Task limit, seen by a member of someone else's Space.
 
 ## States
 
-- `kind`: all / members / spaces / bots / needsMax / guests / storage / history / tasksMember
+- `kind`: all / spaces / join / bots / needsMax / guests / storage / history / tasksMember
 
 `all` is a board-only gallery that shows every variant with captions.
 
@@ -30,7 +32,7 @@ The inline notice that appears where a plan limit blocks an action: inviting peo
 
 | Board  | Code | Notes                                                                  |
 | ------ | ---- | ---------------------------------------------------------------------- |
-| `kind` | —    | Pending: limit key plus viewer role (Owner or member), from the server |
+| `kind` | —    | Pending: limit key plus viewer role (Owner or member), from the server; `join` maps to `JOIN_LIMIT_REACHED` |
 
 ## Tokens
 

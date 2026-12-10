@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0074 Space settings is a dialog with General, Members, Statuses, and Labels pages
 
+> 2026-12-10: the Members page bullets are superseded by [ADR-0052](../../adr/0052-space-membership-invitations-and-join-quota.md) (Guest role, email invitations, Invite link, Access requests, `Members can invite`, Task reassignment on removal, top-bar share popover) and will be redrawn.
+
 > [ADR-0036](../../adr/0036-personal-space-entitlement-and-service-split.md) and [ADR-0045](../../adr/0045-space-identity-key-aliases-and-membership.md) establish exactly one Space Owner. 2026-12-09 (SIGO-475): the General page bullets below are revised for that rule; the Members page bullets that mention promoting members to Owner or a last Owner are superseded the same way and are not yet redrawn. The ownership transfer flow requires a separate design.
 
 > 2026-12-06: layout for the `Space settings` entry in the Space switcher and the members menu ([0069](./0069-boards-entry-in-sidebar-footer.md)), needed by [0071](./0071-board-statuses-linear-categories.md) and [0072](./0072-task-properties-relations-subtasks.md).

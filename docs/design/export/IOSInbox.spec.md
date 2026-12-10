@@ -3,7 +3,7 @@
 # iOS · Inbox (IOSInbox)
 
 - Source: [IOSInbox.dc.html](../IOSInbox.dc.html)
-- Source hash: `sha256:8435934b3cbe05e7`
+- Source hash: `sha256:e401f8227e347778`
 - Page title: Sigo iOS Inbox
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,30 +18,36 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `handoff` | boolean | true / false | true |
 | `pins` | enum | none / pinned / menu | "none" |
+| `spaceItems` | boolean | true / false | false |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| handoff=true / false, pins=none | ios | partial | 4 |
-| handoff=true / false, pins=pinned / menu | ios | not-started | 0 |
+| handoff=true / false, pins=none, spaceItems=false | ios | partial | 4 |
+| handoff=true / false, pins=pinned / menu, spaceItems=false | ios | not-started | 0 |
+| handoff=true / false, pins=none, spaceItems=true | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IOSInbox/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| handoff=true, pins=none | dark | `IOSInbox/handoff-true__pins-none.dark.png` |
-| handoff=true, pins=none | light | `IOSInbox/handoff-true__pins-none.light.png` |
-| handoff=false, pins=none | dark | `IOSInbox/handoff-false__pins-none.dark.png` |
-| handoff=false, pins=none | light | `IOSInbox/handoff-false__pins-none.light.png` |
-| handoff=true, pins=pinned | dark | `IOSInbox/handoff-true__pins-pinned.dark.png` |
-| handoff=true, pins=pinned | light | `IOSInbox/handoff-true__pins-pinned.light.png` |
-| handoff=true, pins=menu | dark | `IOSInbox/handoff-true__pins-menu.dark.png` |
-| handoff=true, pins=menu | light | `IOSInbox/handoff-true__pins-menu.light.png` |
-| handoff=false, pins=pinned | dark | `IOSInbox/handoff-false__pins-pinned.dark.png` |
-| handoff=false, pins=pinned | light | `IOSInbox/handoff-false__pins-pinned.light.png` |
-| handoff=false, pins=menu | dark | `IOSInbox/handoff-false__pins-menu.dark.png` |
-| handoff=false, pins=menu | light | `IOSInbox/handoff-false__pins-menu.light.png` |
+| handoff=true, pins=none, spaceItems=false | dark | `IOSInbox/handoff-true__pins-none__spaceItems-false.dark.png` |
+| handoff=true, pins=none, spaceItems=false | light | `IOSInbox/handoff-true__pins-none__spaceItems-false.light.png` |
+| handoff=false, pins=none, spaceItems=false | dark | `IOSInbox/handoff-false__pins-none__spaceItems-false.dark.png` |
+| handoff=false, pins=none, spaceItems=false | light | `IOSInbox/handoff-false__pins-none__spaceItems-false.light.png` |
+| handoff=true, pins=pinned, spaceItems=false | dark | `IOSInbox/handoff-true__pins-pinned__spaceItems-false.dark.png` |
+| handoff=true, pins=pinned, spaceItems=false | light | `IOSInbox/handoff-true__pins-pinned__spaceItems-false.light.png` |
+| handoff=true, pins=menu, spaceItems=false | dark | `IOSInbox/handoff-true__pins-menu__spaceItems-false.dark.png` |
+| handoff=true, pins=menu, spaceItems=false | light | `IOSInbox/handoff-true__pins-menu__spaceItems-false.light.png` |
+| handoff=false, pins=pinned, spaceItems=false | dark | `IOSInbox/handoff-false__pins-pinned__spaceItems-false.dark.png` |
+| handoff=false, pins=pinned, spaceItems=false | light | `IOSInbox/handoff-false__pins-pinned__spaceItems-false.light.png` |
+| handoff=false, pins=menu, spaceItems=false | dark | `IOSInbox/handoff-false__pins-menu__spaceItems-false.dark.png` |
+| handoff=false, pins=menu, spaceItems=false | light | `IOSInbox/handoff-false__pins-menu__spaceItems-false.light.png` |
+| handoff=true, pins=none, spaceItems=true | dark | `IOSInbox/handoff-true__pins-none__spaceItems-true.dark.png` |
+| handoff=true, pins=none, spaceItems=true | light | `IOSInbox/handoff-true__pins-none__spaceItems-true.light.png` |
+| handoff=false, pins=none, spaceItems=true | dark | `IOSInbox/handoff-false__pins-none__spaceItems-true.dark.png` |
+| handoff=false, pins=none, spaceItems=true | light | `IOSInbox/handoff-false__pins-none__spaceItems-true.light.png` |
 
 ## Shared components
 
@@ -49,7 +55,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-tile-`, `--fg-subtle`, `--fill-badge`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--tile-`
+`--accent`, `--accent-dim`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-tile-`, `--fg-subtle`, `--fill-badge`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--tile-`
 
 ## Structure
 
@@ -76,6 +82,19 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{g.count}}”
       - svg
     - if `{{g.full}}`
+      - each `{{g.spaceItems}}` as `s`
+        - article aria-label=“{{s.title}}”
+          - “{{s.letter}}”
+          - “{{s.title}}”
+          - “{{s.meta}}”
+          - “{{s.elapsed}}”
+          - div role=“group” aria-label=“{{s.actionsLabel}}”
+            - if `{{s.hasRole}}`
+              - button aria-label=“Role: Member” type=“button”
+                - “Member”
+                - svg
+            - each `{{s.actions}}` as `b`
+              - button type=“button” “{{b.label}}”
       - each `{{g.items}}` as `a`
         - article aria-label=“{{a.label}}”
           - a → IOSChat
@@ -143,6 +162,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Just left MacBook Pro”
 - “Pick up SIGO-13 wrap-up”
 - “Open”
+- “Role: Member”
+- “Member”
 - “Unread”
 - “Pinned”
 - “?”
@@ -175,6 +196,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Publish Relay Worker”
 - “claude · sigo · MacBook Pro”
 - “Worker published, health check passed.”
+- “Actions for”
+- “P”
+- “Leen invited you to Payments”
+- “Space invitation · Member”
+- “Join”
+- “Decline”
+- “D”
+- “Ken asked to join Design Crit”
+- “Access request”
+- “Approve”
 - “Computer slowdown triage”
 - “Reading powermetrics needs sudo. Continue?”
 - “Pinned”
