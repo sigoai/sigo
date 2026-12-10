@@ -56,6 +56,14 @@ export const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
       "Expires in N days uses status-attention text on fill-regular (4.27, board DeskAccessTokens; same token pair as number-field)",
   },
   {
+    entry: "chat-tool-row",
+    rule: "color-contrast",
+    themes: light,
+    nodes: 1,
+    reason:
+      "Edit row's removed count uses danger text on the expanded row's fill-hover (4.46; token, as alert)",
+  },
+  {
     entry: "number-field",
     rule: "color-contrast",
     themes: light,

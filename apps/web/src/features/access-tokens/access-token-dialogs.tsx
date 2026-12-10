@@ -25,7 +25,7 @@ import {
 } from "../../ui/index.ts";
 import { createdExpiryLabel, expiresOnLabel } from "./access-token-display.ts";
 
-// Dialogs stacked over Settings for Personal access tokens (board DeskAccessTokens, decision 0096): create, show once,
+// Dialogs stacked over Settings for Personal access tokens (board DeskAccessTokens, decision 0100): create, show once,
 // and revoke. Presentational: the section owns the requests, and the full token is passed in only for show once.
 
 const EXPIRATIONS = [

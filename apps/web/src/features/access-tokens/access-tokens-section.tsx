@@ -22,7 +22,7 @@ import {
   useRevokeAccessToken,
 } from "./use-access-tokens.ts";
 
-// Settings -> Personal access tokens (board DeskAccessTokens, decision 0096), shared by Web and Desktop. The full token
+// Settings -> Personal access tokens (board DeskAccessTokens, decision 0100), shared by Web and Desktop. The full token
 // from `create` lives only in this component's dialog state: `Done` drops it, and nothing else ever shows it again.
 
 type DialogState =
@@ -58,7 +58,7 @@ function TokensBody({ tokens }: { tokens: AccessTokensClient }) {
     setDialog(undefined);
   }
   function requestRevoke(token: PersonalAccessTokenSummary) {
-    // An expired token already stopped working, so Delete needs no confirmation (decision 0096).
+    // An expired token already stopped working, so Delete needs no confirmation (decision 0100).
     if (token.expiresAt !== null && token.expiresAt <= now) revoke.mutate(token.id);
     else setDialog({ kind: "revoke", token });
   }

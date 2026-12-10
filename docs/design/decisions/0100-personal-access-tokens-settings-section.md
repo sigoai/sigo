@@ -1,11 +1,11 @@
 ---
-id: 0096
+id: 0100
 title: "Personal access tokens: its own Settings section on Desktop and Web, small dialogs for create, show-once and revoke, none on mobile"
 group: Settings (decided 2026-12-09)
 date: 2026-12-09
 ---
 
-# 0096 Personal access tokens: its own Settings section on Desktop and Web, small dialogs for create, show-once and revoke, none on mobile
+# 0100 Personal access tokens: its own Settings section on Desktop and Web, small dialogs for create, show-once and revoke, none on mobile
 
 > 2026-12-09 (SIGO-534): UI for [ADR-0050](../../adr/0050-personal-access-tokens-for-cli-and-automation.md). Board: `DeskAccessTokens` (`view` axis: empty, list, create, noExpiry, created, revoke, limit; `platform` desktop / web).
 

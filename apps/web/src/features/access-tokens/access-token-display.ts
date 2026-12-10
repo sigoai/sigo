@@ -1,12 +1,12 @@
 import type { PersonalAccessTokenSummary } from "@sigo/accounts/contract";
 
-// Display labels for the Personal access tokens section (board DeskAccessTokens, decision 0096). Pure functions of the
+// Display labels for the Personal access tokens section (board DeskAccessTokens, decision 0100). Pure functions of the
 // token metadata and the current time so the list, Gallery fixtures, and tests read the same copy.
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
-/** A token expiring within this window says `Expires in N days` in status-attention (decision 0096). */
+/** A token expiring within this window says `Expires in N days` in status-attention (decision 0100). */
 const EXPIRES_SOON_MS = 7 * DAY_MS;
 
 export type TokenExpiry =

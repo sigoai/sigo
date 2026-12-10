@@ -6,7 +6,7 @@ import { z } from "zod";
 
 /**
  * Settings section: `general` appears only with a local environment connection (desktop, local browser); `tokens`
- * (Personal access tokens, decision 0096) only while signed in to an account; all other sections are universal.
+ * (Personal access tokens, decision 0100) only while signed in to an account; all other sections are universal.
  */
 export const settingsSectionSchema = z.enum([
   "general",

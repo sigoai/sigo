@@ -6,7 +6,7 @@ import {
 import { Button, cn, SettingsGroup, SettingsSection } from "../../ui/index.ts";
 import { activeTokenCount, isTokenExpired, tokenRowDisplay } from "./access-token-display.ts";
 
-// Personal access tokens page body (board DeskAccessTokens, decision 0096): intro, empty state with usage snippets, or
+// Personal access tokens page body (board DeskAccessTokens, decision 0100): intro, empty state with usage snippets, or
 // the token list with the active count. Presentational only; the section wires data and dialogs.
 
 const ROW =

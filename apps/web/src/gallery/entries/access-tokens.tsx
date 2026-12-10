@@ -18,7 +18,7 @@ import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// Settings -> Personal access tokens (board DeskAccessTokens, decision 0096): the list with every expiry treatment, the
+// Settings -> Personal access tokens (board DeskAccessTokens, decision 0100): the list with every expiry treatment, the
 // empty state, and each stacked dialog. These are feature views, not UI library exports, so `covers` stays empty.
 
 const NOW = GALLERY_NOW.getTime();

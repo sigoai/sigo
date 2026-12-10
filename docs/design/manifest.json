@@ -5092,7 +5092,7 @@
         },
         {
           "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
-          "why": "Decision 0096 orders it after Models; it stays last among the sections the code has",
+          "why": "Decision 0100 orders it after Models; it stays last among the sections the code has",
           "ticket": "SIGO-536"
         }
       ]
@@ -5117,7 +5117,7 @@
         },
         {
           "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
-          "why": "Decision 0096 orders it after Models; it stays last among the sections the code has",
+          "why": "Decision 0100 orders it after Models; it stays last among the sections the code has",
           "ticket": "SIGO-536"
         }
       ]
