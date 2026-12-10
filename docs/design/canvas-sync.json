@@ -1,15 +1,17 @@
 {
   "$comment": "Written by `pnpm design:sync:record <version>` after publishing to the canvas artifact. Hashes of the files published, not of the artifact's live content.",
-  "version": "1796803318-7aa8",
+  "version": "1796887294-72b0",
   "files": {
     "AndroidInbox.dc.html": "sha256:c7eb85c690ef7738",
     "BotDecisionCard.dc.html": "sha256:25528f92492aec63",
     "BrandColor.dc.html": "sha256:452403240ea7afe6",
     "BrandHalftone.dc.html": "sha256:0c2b3df5ba5bf4f3",
-    "ChatBlocks.dc.html": "sha256:e1b9e36aea9bafc2",
-    "ChatComposer.dc.html": "sha256:cc3fbc7fe7b40f04",
-    "ChatThread.dc.html": "sha256:cbb64dab9359338f",
-    "ChatToolRow.dc.html": "sha256:f56b1fb4da08f504",
+    "ChatBlocks.dc.html": "sha256:34c80d1d0df40d59",
+    "ChatComposer.dc.html": "sha256:6d485ff483d04334",
+    "ChatThread.dc.html": "sha256:ebd4897ac8ca9d60",
+    "ChatToolGroup.dc.html": "sha256:f8dc30f5af800aee",
+    "ChatToolRow.dc.html": "sha256:972b8d9f35ac3a6c",
+    "DeskAccessTokens.dc.html": "sha256:4d389e70211849bf",
     "DeskAddMachine.dc.html": "sha256:dce4107a5cdb1df9",
     "DeskAddPhone.dc.html": "sha256:5128990f426ed554",
     "DeskAppearance.dc.html": "sha256:761f7c2a91d963d4",
@@ -20,7 +22,7 @@
     "DeskBotChat.dc.html": "sha256:5442fb68d2622817",
     "DeskBotNew.dc.html": "sha256:037b935ea9aa3074",
     "DeskCheckout.dc.html": "sha256:432b9bc8121c01b2",
-    "DeskDevices.dc.html": "sha256:a034ba6f4b383f98",
+    "DeskDevices.dc.html": "sha256:f02b974e0d6a5ba6",
     "DeskDowngrade.dc.html": "sha256:e6ebb23d9bc37cdf",
     "DeskFiles.dc.html": "sha256:4d6053b26095320c",
     "DeskKeyboardSettings.dc.html": "sha256:635270e24affd8a9",
@@ -32,7 +34,7 @@
     "DeskPlanUsage.dc.html": "sha256:0c259863657df7c4",
     "DeskPlans.dc.html": "sha256:0e8fd9eb2e926d87",
     "DeskQueue.dc.html": "sha256:98397c1e2b05838e",
-    "DeskSettingsNav.dc.html": "sha256:44ea01e0cfd3dbd8",
+    "DeskSettingsNav.dc.html": "sha256:c44542e08dae4380",
     "DeskShell.dc.html": "sha256:667b134e4b655a9b",
     "DeskSpaceBar.dc.html": "sha256:2266dfdaacc9b904",
     "DeskSpaceDesigns.dc.html": "sha256:aee63e5f61a6d478",
@@ -92,8 +94,9 @@
     "TerminalPeek.dc.html": "sha256:d7cb8d38de0e59d4",
     "TerminalSearch.dc.html": "sha256:9931c9832f2c91f8",
     "TerminalViewport.dc.html": "sha256:4d419b6b75e8b4fb",
-    "WebEnvironments.dc.html": "sha256:6d94dd6f29b4a915",
-    "WebPair.dc.html": "sha256:c3a90131202259a3",
-    "canvas.json": "sha256:9b1d8904376ecc9c"
+    "WebDesktopConnected.dc.html": "sha256:6c7b38518dc2556f",
+    "WebEnvironments.dc.html": "sha256:9321a1c7d88ace10",
+    "WebPair.dc.html": "sha256:5ce644c9f093ce50",
+    "canvas.json": "sha256:6ce14d9ac54774d7"
   }
 }
