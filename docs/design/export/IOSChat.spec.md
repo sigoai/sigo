@@ -27,7 +27,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | partial | 3 |
 | status=loading / notStarted / unavailable / error | ios | not-started | 0 |

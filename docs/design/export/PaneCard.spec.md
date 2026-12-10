@@ -50,7 +50,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell, head=true | desktop | partial | 6 |
 | view=chat, chatAvailable=true, requestMode=options / terminal | desktop | implemented | 0 |

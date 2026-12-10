@@ -398,7 +398,7 @@ test("check:affected treats top-level tooling/*.mjs lint rule edits as shared co
   assert.match(lintRun.stderr, /^contexts\/alpha\/src\/index\.ts:1\s+\S+\s+.+/m);
 });
 
-function addManifestTarget(repo) {
+function addManifestTarget(repo, { exceptions = [] } = {}) {
   writeFiles(repo, {
     "docs/design/manifest.json": JSON.stringify(
       {
@@ -409,7 +409,7 @@ function addManifestTarget(repo) {
             platform: "web",
             target: { component: "apps/web/src/ui/desk-thing.tsx#DeskThing" },
             status: "implemented",
-            deviations: [],
+            exceptions,
           },
           {
             board: "DeskThing",
@@ -417,7 +417,6 @@ function addManifestTarget(repo) {
             platform: "desktop",
             target: { component: "apps/web/src/ui/desk-thing.tsx#DeskThing" },
             status: "implemented",
-            deviations: [],
           },
         ],
       },
@@ -472,6 +471,23 @@ test("check:affected does not hint when the design board changes with its UI cod
   assert.doesNotMatch(result.stdout + result.stderr, /design\/board-lead/);
 });
 
+test("check:affected does not hint for UI code whose manifest record registers an explicit exception", () => {
+  const repo = createWorkspaceRepo();
+  addManifestTarget(repo, {
+    exceptions: [{ state: {}, what: "No hover glow", reason: "Glow token not shipped yet" }],
+  });
+  git(repo, ["checkout", "-q", "-b", "feat/code-with-exception"]);
+  writeFiles(repo, { "apps/web/src/ui/desk-thing.tsx": "export const DeskThing = 2;\n" });
+
+  const result = spawnSync(process.execPath, [CHECK_AFFECTED_CLI], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout + result.stderr, /design\/board-lead/);
+});
+
 test("check:affected keeps the failing exit code and lists board-lead hints with failure diagnostics", () => {
   const repo = createWorkspaceRepo();
   addManifestTarget(repo);
@@ -513,7 +529,6 @@ function addConformanceTarget(repo) {
         target: { component: "apps/web/src/ui/desk-thing.tsx#DeskThing" },
         fixture: "gallery:desk-thing",
         status: "implemented",
-        deviations: [],
       },
     ],
   };
@@ -652,20 +667,20 @@ test("check:affected drops the board-lead hint when conformance of that board pa
   git(repo, ["checkout", "-q", "-b", "feat/refactor-only"]);
   writeFiles(repo, { "apps/web/src/ui/desk-thing.tsx": "export const DeskThing = 2;\n" });
 
+  // `default.fixed.png` is the render of the fixture board's only state.
   const passing = runAffected(repo, {
     SIGO_CONFORMANCE_REPORT: writeConformanceReport(repo, [
-      conformanceResult("desk-dark.png", "pass", 0.001),
+      conformanceResult("default.fixed.png", "pass", 0.001),
     ]),
   });
   assert.equal(passing.status, 0, passing.stderr);
   assert.ok(passing.ran.includes("design:conformance:--json,DeskThing"), passing.ran.join("\n"));
   assert.doesNotMatch(passing.stdout, /design\/board-lead/);
-  assert.match(passing.stdout, /design\/conformance\s+desk-dark\.png .*pass/);
+  assert.match(passing.stdout, /design\/conformance\s+default\.fixed\.png .*pass/);
 
   const drifting = runAffected(repo, {
     SIGO_CONFORMANCE_REPORT: writeConformanceReport(repo, [
-      conformanceResult("desk-dark.png", "pass", 0.001),
-      conformanceResult("desk-light.png", "over-threshold", 0.2),
+      conformanceResult("default.fixed.png", "over-threshold", 0.2),
     ]),
   });
   assert.equal(drifting.status, 0, drifting.stderr);

@@ -26,7 +26,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desk, kind=question / guardrail / delivery / failed / setting, state=open | desktop | partial | 1 |
 | platform=desk, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale, viewer=owner | desktop | partial | 1 |

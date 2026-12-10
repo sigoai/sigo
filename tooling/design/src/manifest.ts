@@ -12,16 +12,31 @@ export const STATUSES = ["implemented", "partial", "not-started"] as const;
 export const STATE_ALTERNATIVE = "|";
 
 const ticketSchema = z
-  .string({ error: "every deviation must carry a ticket" })
+  .string()
   .regex(/^SIGO-\d+$/, { error: "the ticket must be written as SIGO-<n>" });
 
-const deviationSchema = z.strictObject({
-  what: z
-    .string()
+/**
+ * Explicit exception: a board state the implementation deliberately does not match. `state` names the board state it
+ * covers (attributes and values of the board, inside the record's own state; `a|b` lists several values); `design:check`
+ * rejects exceptions without a reason or with a state that does not exist. Covered states are reported as exceptions by
+ * `pnpm design:conformance` instead of being compared. `ticket` points at the follow-up, when there is one.
+ */
+const exceptionSchema = z.strictObject({
+  state: z.record(z.string(), z.string().min(1), {
+    error: "an exception must name the board state it covers",
+  }),
+  what: z.string().trim().min(1, {
+    error: "an exception must have what (how the implementation differs from the board)",
+  }),
+  reason: z
+    .string({
+      error: "an exception must give its reason (why the implementation cannot match the board)",
+    })
     .trim()
-    .min(1, { error: "a deviation must have what (how it differs from the board)" }),
-  why: z.string().trim().min(1, { error: "a deviation must have why (why it was done this way)" }),
-  ticket: ticketSchema,
+    .min(1, {
+      error: "an exception must give its reason (why the implementation cannot match the board)",
+    }),
+  ticket: ticketSchema.optional(),
 });
 
 const targetSchema = z.strictObject({
@@ -37,17 +52,9 @@ const targetSchema = z.strictObject({
 /** Share of differing pixels (0-1) above which a conformance comparison is over threshold. */
 const thresholdSchema = z.number().min(0).max(1);
 
-/**
- * Per-record conformance settings (`pnpm design:conformance`): `threshold` overrides the global default for the record's
- * states; `exception` is the reason its states are not compared, reported as exceptions instead.
- */
+/** Per-record conformance settings (`pnpm design:conformance`): `threshold` overrides the global default for the record's states. */
 const entryConformanceSchema = z.strictObject({
   threshold: thresholdSchema.optional(),
-  exception: z
-    .string()
-    .trim()
-    .min(1, { error: "a conformance exception must give its reason" })
-    .optional(),
 });
 
 export const boardEntrySchema = z.strictObject({
@@ -56,8 +63,12 @@ export const boardEntrySchema = z.strictObject({
   platform: z.enum(PLATFORMS),
   target: targetSchema,
   fixture: z.string().min(1).optional(),
+  /**
+   * Implementation status. Computed from the recorded conformance results once the record has any (`pnpm design:generate`
+   * writes it); until then the hand-maintained value stays as the initial value.
+   */
   status: z.enum(STATUSES),
-  deviations: z.array(deviationSchema),
+  exceptions: z.array(exceptionSchema).optional(),
   conformance: entryConformanceSchema.optional(),
 });
 
@@ -72,6 +83,7 @@ export type BoardEntry = z.infer<typeof boardEntrySchema>;
 export type Manifest = z.infer<typeof manifestSchema>;
 export type Platform = BoardEntry["platform"];
 export type Status = BoardEntry["status"];
+export type BoardException = NonNullable<BoardEntry["exceptions"]>[number];
 
 export type ManifestRead = { ok: true; manifest: Manifest } | { ok: false; problems: string[] };
 

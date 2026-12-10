@@ -32,7 +32,7 @@ const ROOT_TOOLING_INPUT = /^tooling\/(?:(?:check|ticket|harness|tests)\/|[^/]+\
 const DESIGN_BOARD_FILE = /^docs\/design\/([^/]+)\.dc\.html$/;
 const DESIGN_SPEC_FILE = /^docs\/design\/export\/([^/]+)\.spec\.md$/;
 const DESIGN_GLOBAL_INPUT =
-  /^(?:docs\/design\/(?:manifest\.json|canvas\.json|README\.md|sigo-[^/]+\.css|[^/]+\.baseline\.json|canvas-[^/]+\.json)|docs\/design-system\/components\/|packages\/design-tokens\/|tooling\/design\/)|^apps\/[^/]+\/src\/.*\.spec\.md$/;
+  /^(?:docs\/design\/(?:manifest\.json|conformance-results\.json|canvas\.json|README\.md|sigo-[^/]+\.css|[^/]+\.baseline\.json|canvas-[^/]+\.json)|docs\/design-system\/components\/|packages\/design-tokens\/|tooling\/design\/)|^apps\/[^/]+\/src\/.*\.spec\.md$/;
 
 function tryGit(cwd, args) {
   try {
@@ -146,6 +146,8 @@ export function detectDesignImpact(cwd, files) {
 const MANIFEST_FILE = "docs/design/manifest.json";
 const BOARD_LEAD_RULE = "design/board-lead";
 
+const pairKey = (file, board) => `${file}\0${board}`;
+
 function readManifestEntries(cwd) {
   const manifestPath = join(cwd, MANIFEST_FILE);
   if (!existsSync(manifestPath)) return [];
@@ -165,24 +167,31 @@ function readManifestTargets(cwd) {
     const component = entry?.target?.component;
     if (typeof entry?.board !== "string" || typeof component !== "string") continue;
     const file = component.split("#", 1)[0];
-    if (file) targets.push({ file, board: entry.board });
+    const excepted = Array.isArray(entry.exceptions) && entry.exceptions.length > 0;
+    if (file) targets.push({ file, board: entry.board, excepted });
   }
   return targets;
 }
 
 /**
  * Lists UI code files that are manifest implementation targets and changed without their
- * design board (`docs/design/<Board>.dc.html`) in the same change set. Non-blocking hint only.
+ * design board (`docs/design/<Board>.dc.html`) in the same change set. A file whose record for
+ * that board registers an explicit exception is known to differ from the board and stays silent.
+ * Non-blocking hint only.
  */
 export function detectBoardLead(cwd, files) {
   const changed = new Set(files);
+  const targets = readManifestTargets(cwd);
+  const excepted = new Set(
+    targets.filter((target) => target.excepted).map(({ file, board }) => pairKey(file, board)),
+  );
   const seen = new Set();
   const hints = [];
-  for (const { file, board } of readManifestTargets(cwd)) {
+  for (const { file, board } of targets) {
     const boardFile = `docs/design/${board}.dc.html`;
     if (!changed.has(file) || changed.has(boardFile)) continue;
-    const key = `${file}\0${boardFile}`;
-    if (seen.has(key)) continue;
+    const key = pairKey(file, board);
+    if (seen.has(key) || excepted.has(key)) continue;
     seen.add(key);
     hints.push({ file, board: boardFile });
   }
@@ -220,7 +229,7 @@ function formatBoardLeadHints(hints) {
   return hints
     .map(
       ({ file, board }) =>
-        `${file}:1 ${BOARD_LEAD_RULE} UI code changed without its design board ${board}; update the board first or record a deviation in ${MANIFEST_FILE} (hint, non-blocking)\n`,
+        `${file}:1 ${BOARD_LEAD_RULE} UI code changed without its design board ${board}; update the board first or register an explicit exception in ${MANIFEST_FILE} (hint, non-blocking)\n`,
     )
     .join("");
 }
@@ -412,25 +421,42 @@ function formatConformance(boards, outcome) {
   return `${report.results.map(formatConformanceResult).join("")}${CONFORMANCE_RULE}: ${summary.total} state(s): ${summary.pass} pass, ${summary["over-threshold"]} over threshold, ${summary["missing-implementation"]} missing implementation screenshot, ${summary.exception} exception(s); report ${report.out}/report.json (report-only)\n`;
 }
 
-/** Boards whose conformance passed: every compared state passed and nothing is missing. */
-function passingBoards(outcome) {
-  if (!("report" in outcome)) return new Set();
-  const byBoard = new Map();
-  for (const result of outcome.report.results) {
-    const list = byBoard.get(result.board) ?? [];
-    list.push(result.status);
-    byBoard.set(result.board, list);
-  }
-  const passing = new Set();
-  for (const [board, statuses] of byBoard) {
+/**
+ * Board-lead hints whose implementation is shown to match its board by this run: every manifest record of the hint's
+ * (file, board) pair is `implemented` under the SIGO-575 status rule (`computeStatuses`) applied to the run's compared
+ * outcomes. The committed record (`conformance-results.json`) is not used: it predates the change being checked.
+ */
+async function hintsSilencedByConformance(cwd, hints, outcome) {
+  if (hints.length === 0 || !("report" in outcome)) return new Set();
+  const [{ computeStatuses }, { readBoards }, { readManifest }] = await Promise.all([
+    import("../design/src/conformance-status.ts"),
+    import("../design/src/boards.ts"),
+    import("../design/src/manifest.ts"),
+  ]);
+  const read = readManifest(cwd);
+  if (!read.ok) return new Set();
+  const results = outcome.report.results.flatMap((result) =>
+    result.status === "pass" || result.status === "over-threshold"
+      ? [{ board: result.board, file: result.file, fixture: result.fixture, status: result.status }]
+      : [],
+  );
+  const statuses = computeStatuses(readBoards(cwd).boards, read.manifest, { version: 1, results });
+  const silenced = new Set();
+  for (const hint of hints) {
+    const board = DESIGN_BOARD_FILE.exec(hint.board)?.[1];
+    const indexes = read.manifest.entries.flatMap((entry, index) =>
+      entry.board === board && entry.target.component?.split("#", 1)[0] === hint.file
+        ? [index]
+        : [],
+    );
     if (
-      statuses.includes("pass") &&
-      statuses.every((status) => status === "pass" || status === "exception")
+      indexes.length > 0 &&
+      indexes.every((index) => statuses.get(index)?.status === "implemented")
     ) {
-      passing.add(board);
+      silenced.add(pairKey(hint.file, hint.board));
     }
   }
-  return passing;
+  return silenced;
 }
 
 export function buildAffectedSteps(cwd, plan) {
@@ -548,7 +574,7 @@ function summarizeScope(plan) {
   return parts.length > 0 ? parts.join(", ") : `${plan.changedFiles.length} changed file(s)`;
 }
 
-export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = {}) {
+export async function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = {}) {
   const writeOut = out ?? ((text) => process.stdout.write(text));
   const writeErr = err ?? ((text) => process.stderr.write(text));
   const parsed = parseArgs(argv);
@@ -611,9 +637,9 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
       ? runConformanceStep(cwd, conformanceStep)
       : { skipped: "check:affected failed before the conformance check" };
     conformanceText = formatConformance(plan.conformance.boards, outcome);
-    const passing = passingBoards(outcome);
+    const silenced = await hintsSilencedByConformance(cwd, plan.boardLead, outcome);
     hintText = formatBoardLeadHints(
-      plan.boardLead.filter(({ board }) => !passing.has(DESIGN_BOARD_FILE.exec(board)?.[1] ?? "")),
+      plan.boardLead.filter(({ file, board }) => !silenced.has(pairKey(file, board))),
     );
   }
   const report = `${hintText}${conformanceText}`;
@@ -627,5 +653,5 @@ export function runCheckAffected(argv = [], { cwd = process.cwd(), out, err } = 
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  process.exitCode = runCheckAffected(process.argv.slice(2));
+  process.exitCode = await runCheckAffected(process.argv.slice(2));
 }

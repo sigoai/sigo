@@ -41,10 +41,10 @@ const README = `# Design
 <!-- design:boards:start -->
 <!-- design:boards:end -->
 
-## Deviations from the boards
+## Exceptions to the boards
 
-<!-- design:deviations:start -->
-<!-- design:deviations:end -->
+<!-- design:exceptions:start -->
+<!-- design:exceptions:end -->
 `;
 
 /** Writes the boards, canvas.json, manifest, and generated README/spec so design:check passes. */
@@ -70,7 +70,6 @@ function writeBoards(root: string, boards: Record<string, string>) {
         platform: "ios",
         target: {},
         status: "not-started",
-        deviations: [],
       })),
     }),
   );

@@ -55,18 +55,19 @@ The output has three columns—implementation, board, and pixel diff (highlighti
 
 ### Conformance report
 
-`pnpm design:conformance [Board...] [--json] [--out dir] [--gallery-origin URL]` runs the same comparison headlessly for every manifest state that has an implementation `target` and a `fixture`, and writes `report.json` plus `<Board>/<state>.<theme>.{board,implementation,diff,compare}.png` under `--out` (default `.scratch/design-conformance`). `compare.png` is board, implementation, diff left to right. Each state ends as `pass`, `over-threshold`, `missing-implementation` (no screenshot source for the fixture kind yet, or the Gallery has no matching block; not a failure), or `exception`. It reports only and always exits 0.
+`pnpm design:conformance [Board...] [--json] [--record] [--out dir] [--gallery-origin URL]` runs the same comparison headlessly for every manifest state that has an implementation `target` and a `fixture`, and writes `report.json` plus `<Board>/<state>.<theme>.{board,implementation,diff,compare}.png` under `--out` (default `.scratch/design-conformance`). `compare.png` is board, implementation, diff left to right. Each state ends as `pass`, `over-threshold`, `missing-implementation` (no screenshot source for the fixture kind yet, or the Gallery has no matching block; not a failure), or `exception`. It reports only and always exits 0.
 
 - **Screenshot sources**: only `gallery:` fixtures are captured today. The Gallery is built (needs `pnpm turbo run build --filter=@sigo/web^...` once) and each board state is matched to the `data-gallery-state` block whose `axis=value` code agrees with it; the union of the block's demo children is captured at 2x.
 - **Thresholds**: a state is over threshold when more than the threshold share of pixels differ (per-channel tolerance 24/255; area only one image covers counts as different). Default 2%; replace it globally with `"conformance": { "threshold": 0.05 }` at the top of `docs/design/manifest.json`, or per record with `"conformance": { "threshold": 0.1 }`.
-- **Exceptions**: `"conformance": { "exception": "<reason>" }` on a record skips its states and reports them as exceptions with the reason.
+- **Exceptions**: an entry in a record's `exceptions` (`{ "state": {...}, "what": "...", "reason": "...", "ticket"?: "SIGO-<n>" }`) skips the board states it covers and reports them as exceptions with the reason. `design:check` rejects exceptions without a reason or naming a state the board (or the record) does not have.
+- **Status**: `--record` writes the compared outcomes (pass / over threshold) of the boards it ran into `docs/design/conformance-results.json`; `pnpm design:generate` then computes each record's `status` (implemented when every state outside its exceptions passes, partial otherwise). Records without any compared state keep their hand-maintained status.
 
 Interpret the diff column: large red blocks indicate layout or structural mismatches to explain or fix; thin outlines along text edges are typically font rasterization or sample-data differences. Record the diff percentage so iterations can track convergence.
 
 Inspect every comparison image and assign a verdict:
 
 - **Match**: structure, hierarchy, copy, state presentation, and color semantics match the board.
-- **Deviation**: document what differs and why, record it under `deviations` in `docs/design/manifest.json`, and run `pnpm design:generate`.
+- **Exception**: the implementation deliberately differs: register it under the record's `exceptions` in `docs/design/manifest.json` (what differs, the reason, the board state it covers, a ticket when there is follow-up), and run `pnpm design:generate`.
 - **Fix**: implementation defect—fix and re-run from Step 2.
 
 ## 5. Evidence

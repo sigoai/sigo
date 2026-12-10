@@ -22,7 +22,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, step=dialog, env=local / cloudTrial / cloudExhausted | desktop | partial | 1 |
 | platform=desktop, step=firstMessage, env=local / cloudTrial | desktop | partial | 1 |
