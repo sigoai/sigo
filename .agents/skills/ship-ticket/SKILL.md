@@ -1,6 +1,6 @@
 ---
 name: ship-ticket
-description: Maintainer-only skill. Single entrypoint to ship a Multica SIGO ticket end-to-end (`start`, TDD implementation, diff-selected verification, standards and spec review, `commit`, evidence, `close --in-review`). Defaults to `--on-main` on `main`, and also serves as the child-session prompt for `ticket-pipeline`. External open-source contributors use GitHub Issues / PRs instead.
+description: Maintainer-only skill. Single entrypoint to ship a Multica SIGO ticket end-to-end (`harness status --json`, `start`, TDD implementation with `check:affected`, diff-selected verification, standards and spec review, `pnpm check`, `commit`, evidence, `close --in-review`). Defaults to `--on-main` on `main`, and also serves as the child-session prompt for `ticket-pipeline`. External open-source contributors use GitHub Issues / PRs instead.
 disable-model-invocation: true
 ---
 
@@ -24,17 +24,19 @@ Run in the background and wait for exit or an explicit release message from the 
 
 ## 1. Start
 
-Choose the start mode from the current branch and maintainer instructions:
+Inspect local verification capabilities first, then choose the start mode from the current branch and maintainer instructions:
 
 ```sh
+pnpm harness status --json
 $T start <ID> --on-main  # default on main: transitions to in_progress and creates evidence without a worktree
 $T start <ID>            # isolated worktree: creates/reuses .worktrees/feat-sigo-<n> and prints path
 $T start <ID> --here     # existing ticket branch or pipeline child ticket: works in current checkout
 multica issue comment list <ID> --output json --compact
 ```
 
+- Run `pnpm harness status --json` to check local verification capabilities (`gui`, `hc`, `devCore`, `multica`, `playwright`) and remedies for any unavailable items before writing code.
 - On `main`, default to `$T start <ID> --on-main` unless the maintainer asks for an isolated worktree (`$T start <ID>`). On any non-`main` branch, `--on-main` exits 1; use `--here` or omit both flags to use a dedicated worktree.
-- `start` verifies preconditions (`backlog`/`todo`/`in_progress`, `ready-for-agent` label, `- [ ]` acceptance criteria, satisfied blockers), transitions the ticket to `in_progress`, and creates `.scratch/ticket/<ID>/evidence.md`. If blocked, stop without writing code and report back.
+- `start` verifies preconditions (`backlog`/`todo`/`in_progress`, `ready-for-agent` label, `- [ ]` acceptance criteria, satisfied blockers), transitions the ticket to `in_progress`, queries `harness status --json`, and creates `.scratch/ticket/<ID>/evidence.md` with a `Verification Plan` listing available vs unavailable platforms and pre-populated `Unverified` items carrying each unavailable item's `remedy` command. If blocked, stop without writing code and report back.
 - For UI or native app comparisons, locate affected boards in the design index and pass `start --board <Board>` (repeatable) to run preflight checks; record verification ownership and constraints in the starting evidence template. Read any upstream handoff comments posted by the orchestrator and handle items assigned to this ticket.
 
 ## 2. Implement (TDD)
@@ -42,16 +44,19 @@ multica issue comment list <ID> --output json --compact
 Follow [AGENTS.md](../../../AGENTS.md), [GLOSSARY.md](../../../GLOSSARY.md), and [docs/domain-model.md](../../../docs/domain-model.md) strictly within the ticket's scope:
 
 - **Test-driven slices**: work in red -> green vertical slices through public seams (CLI entrypoints, HTTP/protocol boundaries, public exports) rather than testing internal helpers.
+- **Iterative checks**: run `pnpm check:affected` between slices for fast feedback on affected packages (format, lint, types, unit tests, and affected design checks).
 - **Single-session implementation**: do not spawn subagents or `hc` child terminals to write code.
 - **Device lock**: before using a shared simulator or Electron display, acquire `until mkdir "$(git rev-parse --git-common-dir)/ticket-pipeline/device.lock" 2>/dev/null; do sleep 20; done` and `rmdir` it on completion.
 - **Transitional artifacts**: temporary workarounds bridging sibling tickets must name the downstream sibling ticket (`removed by SIGO-x`). If no parent/sibling exists, remove them immediately.
 
 ## 3. Verify (Select by Diff)
 
-Select verification scope from the actual diff and acceptance criteria:
+Select verification scope from the actual diff, acceptance criteria, and the available platforms reported by `pnpm harness status --json`:
 
-- Start with fast targeted checks (affected Vitest project/files, single-package `types:check`, `oxlint <files>`), then run `pnpm check`.
-- For UI, protocol, or native changes, run the matching verification skill (`verify`, `verify-web`, `verify-mobile`, `verify-desktop`, `design-review`) and affected Playwright specs.
+- Iterate with `pnpm check:affected` (and targeted Vitest files if narrower feedback is needed) while implementing.
+- Before closing, run the full local gate `pnpm check` (required for `close --in-review`). Run `pnpm check:full` when closing directly as `done`.
+- For UI, protocol, or native changes, run the matching verification skill (`verify`, `verify-web`, `verify-mobile`, `verify-desktop`, `design-review`) and affected Playwright specs for every available platform.
+- If a platform required by the diff or acceptance criteria is unavailable in `harness status --json`, mark it explicitly as Unverified in `.scratch/ticket/<ID>/evidence.md` and include the exact `remedy` command from `harness status --json` (and leave any affected acceptance criterion unchecked `[ ]`).
 - For live or terminal-protocol verification, use an isolated `herdr-core` (temporary `HOME`/XDG and explicit `HC_SOCKET`) per [docs/agents/acceptance.md](../../../docs/agents/acceptance.md), and clean up only resources started by this session. Never interact with the developer's daily `HC_SOCKET`.
 
 ## 4. Review (Standards & Spec)
@@ -74,11 +79,12 @@ Commit via the [commit](../commit/SKILL.md) skill: explicit file paths only, `sc
 
 Fill `.scratch/ticket/<ID>/evidence.md` (place screenshots/logs under the same directory with relative paths so `cleanup` archives them). `close` fills commits, branch, and quality-gate facts automatically. Validate format before closing with `$T evidence <ID>` (or `--blocked`):
 
-- **Commands & Results**: actual commands run and observed output summaries.
+- **Verification Plan**: pre-filled by `start` from `pnpm harness status --json`, listing available platforms and unavailable platforms (marked unverified with each item's exact `remedy` command). Keep it accurate if environment capabilities change.
+- **Commands & Results**: actual commands run (including `pnpm check:affected` and `pnpm check`) and observed output summaries.
 - **Acceptance Criteria**: keep verbatim ticket wording; mark `[x]` verified, `[~]` partial with `(deviation N)` after the arrow, or `[ ]` unverified, followed by result and evidence paths.
 - **Deviations**: numbered items explaining partial or missed behaviors (or `None`).
 - **Transitional Artifacts**: each item naming `removed by SIGO-x` (or `None`).
-- **Unverified**: missing devices, credentials, external services, or unrun real-core checks (or `None`).
+- **Unverified**: unavailable platforms from `harness status --json` with their exact `remedy` command, plus missing devices, credentials, external services, or unrun real-core checks (or `None`).
 
 Stop all background shells, Metro, Companion, Electron, and isolated cores started by this session first (leftover processes fail closing audit and stall `hc wait`).
 

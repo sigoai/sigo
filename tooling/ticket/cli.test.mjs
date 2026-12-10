@@ -12,14 +12,18 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { runCheck } from "../check/check.mjs";
 import { runQuickCheck } from "../check/quick-check.mjs";
+import { main as harnessMain } from "../harness/cli.mjs";
 import { main, parseArgs } from "./cli.mjs";
 import { evidenceTemplate } from "./evidence.mjs";
 import { criteriaOf } from "./issue.mjs";
 import { stateFile } from "./pipeline/state.mjs";
+
+// Git subprocess tests (on-main start, commit, close, audit) can exceed 5s under parallel load.
+vi.setConfig({ testTimeout: 30_000 });
 
 test("parseArgs parses subcommands, flags, valued options, and ticket IDs", () => {
   const close = parseArgs(["close", "SIGO-1", "--blocked", "no device", "--dry-run"]);
@@ -449,6 +453,228 @@ test("tickets started with --on-main can close --in-review, close, and audit on 
     );
     assert.equal(tracker.issues.get("SIGO-1").status, "done");
     assert.match(doneOut.join(""), /Closing audit passed/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("start populates Verification Plan and Unverified entries from injected harness status and degrades gracefully on errors", () => {
+  const { root } = initTempRepo();
+  try {
+    const tracker = createFakeTracker([VALID_ISSUE]);
+    const harnessStatus = {
+      capabilities: {
+        gui: {
+          available: false,
+          detail: "No DISPLAY set",
+          remedy: "xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop",
+        },
+        hc: { available: true, detail: "hc 0.1.23", remedy: null },
+        devCore: { available: false, detail: "not running", remedy: "pnpm dev --dev-core" },
+        multica: { available: true, detail: "Authenticated", remedy: null },
+        playwright: { available: true, detail: "Chromium installed", remedy: null },
+      },
+    };
+    const err = [];
+    const code = main(["start", "SIGO-1", "--on-main"], {
+      cwd: root,
+      tracker,
+      harnessStatus,
+      out: () => {},
+      err: (text) => err.push(text),
+    });
+    assert.equal(code, 0, err.join(""));
+    const evidence = readFileSync(
+      join(root, ".scratch", "ticket", "SIGO-1", "evidence.md"),
+      "utf8",
+    );
+    assert.match(evidence, /- Verification Plan:/);
+    assert.match(
+      evidence,
+      /Available: Real-core \(hc\), Multica tracker \(multica\), Web \/ Browser E2E \(playwright\)/,
+    );
+    assert.match(
+      evidence,
+      /Desktop GUI \(gui\): remedy: `xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop`/,
+    );
+    assert.match(
+      evidence,
+      /- Unverified:\n {2}- Desktop GUI \(gui\): unavailable at start \(remedy: `xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop`\)/,
+    );
+
+    // Graceful degradation when harness status probe throws.
+    const tracker2 = createFakeTracker([
+      { ...VALID_ISSUE, id: "uuid-2", identifier: "SIGO-2", number: 2 },
+    ]);
+    const err2 = [];
+    const code2 = main(["start", "SIGO-2", "--on-main"], {
+      cwd: root,
+      tracker: tracker2,
+      harnessStatus: () => {
+        throw new Error("harness probe crashed");
+      },
+      out: () => {},
+      err: (text) => err2.push(text),
+    });
+    assert.equal(code2, 0, err2.join(""));
+    assert.match(err2.join(""), /Harness status unavailable/);
+    const evidence2 = readFileSync(
+      join(root, ".scratch", "ticket", "SIGO-2", "evidence.md"),
+      "utf8",
+    );
+    assert.doesNotMatch(evidence2, /- Verification Plan:/);
+    assert.match(evidence2, /- Unverified:\n {2}None/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("start queries tooling/harness/cli.mjs status --json automatically when present in checkout", () => {
+  const { root, runGit } = initTempRepo();
+  try {
+    mkdirSync(join(root, "tooling", "harness"), { recursive: true });
+    writeFileSync(
+      join(root, "tooling", "harness", "cli.mjs"),
+      `process.stdout.write(JSON.stringify({ capabilities: { gui: { available: false, detail: "headless", remedy: "xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop" }, playwright: { available: true, detail: "ok", remedy: null } } }));\n`,
+    );
+    runGit(["add", "tooling/harness/cli.mjs"]);
+    runGit(["commit", "-q", "-m", "chore: add harness stub"]);
+
+    const tracker = createFakeTracker([VALID_ISSUE]);
+    const err = [];
+    const code = main(["start", "SIGO-1", "--on-main"], {
+      cwd: root,
+      tracker,
+      out: () => {},
+      err: (text) => err.push(text),
+    });
+    assert.equal(code, 0, err.join(""));
+    const evidence = readFileSync(
+      join(root, ".scratch", "ticket", "SIGO-1", "evidence.md"),
+      "utf8",
+    );
+    assert.match(evidence, /- Verification Plan:/);
+    assert.match(evidence, /Available: Web \/ Browser E2E \(playwright\)/);
+    assert.match(
+      evidence,
+      /Desktop GUI \(gui\): remedy: `xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop`/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("end-to-end ship-ticket lifecycle wires harness status --json through start --on-main to close --in-review", async () => {
+  const { root, runGit } = initTempRepo();
+  try {
+    // 1. Run real harness status --json entrypoint with deterministic injected probes.
+    const harnessChunks = [];
+    const harnessCode = await harnessMain(["status", "--json"], {
+      probes: {
+        gui: () => ({
+          available: false,
+          detail: "No DISPLAY or WAYLAND_DISPLAY set",
+          remedy: "xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop",
+        }),
+        hc: () => ({ available: true, detail: "hc 0.1.23", remedy: null }),
+        devCore: () => ({
+          available: false,
+          detail: "Shared dev core is not running",
+          remedy: "pnpm dev --dev-core",
+        }),
+        multica: () => ({
+          available: true,
+          detail: "Authenticated (workspace sigo)",
+          remedy: null,
+        }),
+        playwright: () => ({ available: true, detail: "Chromium installed", remedy: null }),
+      },
+      out: (text) => harnessChunks.push(text),
+      err: () => {},
+    });
+    assert.equal(harnessCode, 0);
+    const harnessStatus = JSON.parse(harnessChunks.join(""));
+
+    // 2. Start ticket on main with harness status -> moves to in_progress and writes Verification Plan.
+    const issue = {
+      ...VALID_ISSUE,
+      description:
+        "## Acceptance Criteria\n\n- [ ] Core flow passes automated tests\n- [ ] Desktop GUI verified\n\n## Blocked by\n\nNone\n",
+    };
+    const tracker = createFakeTracker([issue]);
+    const startErr = [];
+    assert.equal(
+      main(["start", "SIGO-1", "--on-main"], {
+        cwd: root,
+        tracker,
+        harnessStatus,
+        out: () => {},
+        err: (text) => startErr.push(text),
+      }),
+      0,
+      startErr.join(""),
+    );
+    assert.equal(tracker.issues.get("SIGO-1").status, "in_progress");
+
+    // 3. Implement change and commit with (SIGO-1).
+    writeFileSync(join(root, "feature.txt"), "ship-ticket flow\n");
+    runGit(["add", "feature.txt"]);
+    runGit(["commit", "-q", "-m", "feat(tooling): complete ship-ticket flow (SIGO-1)"]);
+
+    // 4. Fill evidence keeping the pre-populated Verification Plan and Unverified items + remedies.
+    const evidenceFile = join(root, ".scratch", "ticket", "SIGO-1", "evidence.md");
+    const filled = readFileSync(evidenceFile, "utf8")
+      .replace(
+        "`<command>` → <actual output summary>",
+        "`pnpm check:affected` → passed\n  - `pnpm check` → passed",
+      )
+      .replace(
+        "[ ] Core flow passes automated tests →",
+        "[x] Core flow passes automated tests → vitest passed",
+      )
+      .replace(
+        "[ ] Desktop GUI verified →",
+        "[ ] Desktop GUI verified → GUI unavailable (remedy: `xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop`)",
+      );
+    writeFileSync(evidenceFile, filled);
+
+    // 5. Validate evidence format via CLI.
+    assert.equal(
+      main(["evidence", "SIGO-1"], { cwd: root, tracker, out: () => {}, err: () => {} }),
+      0,
+    );
+
+    // 6. Record quick check proof and close --in-review.
+    assert.equal(runQuickCheck(root, { held: false, run: () => 0 }), 0);
+    const closeOut = [];
+    const closeErr = [];
+    assert.equal(
+      main(["close", "SIGO-1", "--in-review"], {
+        cwd: root,
+        tracker,
+        out: (text) => closeOut.push(text),
+        err: (text) => closeErr.push(text),
+      }),
+      0,
+      closeErr.join("") + closeOut.join(""),
+    );
+
+    assert.equal(tracker.issues.get("SIGO-1").status, "in_review");
+    assert.match(
+      tracker.issues.get("SIGO-1").description,
+      /- \[x\] Core flow passes automated tests\n- \[ \] Desktop GUI verified/,
+    );
+    const postedComment = tracker.comments("SIGO-1")[0].content;
+    assert.match(postedComment, /- Verification Plan:/);
+    assert.match(
+      postedComment,
+      /Available: Real-core \(hc\), Multica tracker \(multica\), Web \/ Browser E2E \(playwright\)/,
+    );
+    assert.match(
+      postedComment,
+      /- Unverified:\n {2}- Desktop GUI \(gui\): unavailable at start \(remedy: `xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop`\)\n {2}- Shared dev core \(devCore\): unavailable at start \(remedy: `pnpm dev --dev-core`\)/,
+    );
+    assert.match(closeOut.join(""), /Closing audit passed/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

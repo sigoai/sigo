@@ -13,6 +13,7 @@ import {
   evidenceTemplate,
   formatPlaywrightSummary,
   headingOf,
+  parseHarnessStatus,
   renderEvidence,
   unverified,
 } from "./evidence.mjs";
@@ -39,6 +40,45 @@ import { childrenOf, parentOf } from "./tracker.mjs";
 export class Blocked extends Error {}
 
 const WORKTREE_MANAGER = ".agents/skills/worktree/worktree-manager.sh";
+const HARNESS_CLI = "tooling/harness/cli.mjs";
+const HARNESS_TIMEOUT_MS = 10_000;
+
+function defaultHarnessStatus(dir) {
+  const script = join(dir, HARNESS_CLI);
+  if (!existsSync(script)) return null;
+  const result = spawnSync(process.execPath, [script, "status", "--json"], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HARNESS_TIMEOUT_MS,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const detail = result.stderr?.trim() || `exit code ${result.status}`;
+    throw new Error(`harness status --json failed (${detail})`);
+  }
+  const parsed = parseHarnessStatus(JSON.parse(result.stdout));
+  if (!parsed) throw new Error("harness status --json returned invalid payload");
+  return parsed;
+}
+
+function resolveHarnessStatus(dir, harnessStatus, log) {
+  if (harnessStatus === null) return null;
+  try {
+    const raw = typeof harnessStatus === "function" ? harnessStatus(dir) : harnessStatus;
+    if (raw == null) return null;
+    const parsed = parseHarnessStatus(raw);
+    if (!parsed) {
+      log("Harness status unavailable; skipping verification plan pre-fill (invalid payload)");
+      return null;
+    }
+    return parsed;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log(`Harness status unavailable; skipping verification plan pre-fill (${message})`);
+    return null;
+  }
+}
 
 /** Evidence file path: `<checkout root>/.scratch/ticket/<ID>/evidence.md` (`.scratch` is gitignored). */
 export function evidencePath(dir, id) {
@@ -142,6 +182,7 @@ export function start(
     boards = [],
     createWorktree = defaultCreateWorktree,
     install = defaultInstall,
+    harnessStatus = defaultHarnessStatus,
     log = () => {},
   },
 ) {
@@ -218,8 +259,15 @@ export function start(
 
   const file = evidencePath(dir, id);
   if (!existsSync(file)) {
+    const resolvedHarness = resolveHarnessStatus(dir, harnessStatus, log);
     mkdirSync(join(file, ".."), { recursive: true });
-    writeFileSync(file, evidenceTemplate(id, criteriaOf(issue.description), { plan }));
+    writeFileSync(
+      file,
+      evidenceTemplate(id, criteriaOf(issue.description), {
+        plan,
+        harnessStatus: resolvedHarness,
+      }),
+    );
     log(`Evidence template created at ${file}`);
   }
   if (onMain) {

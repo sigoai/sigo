@@ -176,7 +176,7 @@ function runPipeline([sub, parent, ...rest], { cwd, tracker, out }) {
 class UsageError extends Error {}
 
 /** @returns {number} exit code */
-export function main(argv, { cwd = process.cwd(), tracker, out, err } = {}) {
+export function main(argv, { cwd = process.cwd(), tracker, harnessStatus, out, err } = {}) {
   const write = out ?? ((text) => process.stdout.write(text));
   const warn = err ?? ((text) => process.stderr.write(text));
   const args = parseArgs(argv);
@@ -206,11 +206,12 @@ export function main(argv, { cwd = process.cwd(), tracker, out, err } = {}) {
             here: args.flags.has("--here"),
             onMain: args.flags.has("--on-main"),
             boards: args.boards,
+            ...(harnessStatus !== undefined ? { harnessStatus } : {}),
             log: (line) => warn(`${line}\n`),
           })}\n`,
         );
         warn(
-          "Next: implement, run pnpm check and targeted verification, commit, and fill .scratch/ticket/<ID>/evidence.md; use `close --in-review` for intermediate release, then `pnpm check:full` and `close` when complete.\n",
+          "Next: implement (iterate with pnpm check:affected), run pnpm check and targeted verification, commit, and fill .scratch/ticket/<ID>/evidence.md; use `close --in-review` for intermediate release, then `pnpm check:full` and `close` when complete.\n",
         );
         return 0;
       case "close": {
