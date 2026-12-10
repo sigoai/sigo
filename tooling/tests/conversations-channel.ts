@@ -15,12 +15,13 @@ import { proveDevice } from "./environment-client.ts";
 export const FAKE_CLAUDE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 
 /**
- * Stand-in for Claude Code: writes the PID file and transcript like the real program, appends a record on `a`.
+ * Stand-in for Claude Code: writes the PID file and transcript like the real program, appends a record on `a`, 250
+ * on `p`, and on `/clear` moves to a new conversation whose transcript starts with the next message.
  * Arguments: home, fixture, session id, then optionally the reported `status.app` (default `claude-code`, what the
  * real program reports) and `no-pid-file` to skip the PID file, like an agent that has not started a session.
  */
 export const FAKE_CLAUDE = String.raw`
-import base64, json, os, shutil, sys
+import base64, json, os, shutil, sys, uuid
 home, fixture, session = sys.argv[1], sys.argv[2], sys.argv[3]
 app = sys.argv[4] if len(sys.argv) > 4 else 'claude-code'
 os.makedirs(home + '/.claude/sessions', exist_ok=True)
@@ -46,6 +47,17 @@ for line in sys.stdin:
                               'usage': {'output_tokens': 3200}}}
         with open(transcript, 'a') as f:
             f.write(json.dumps(record) + '\n')
+    elif line.strip() == 'p':
+        with open(transcript, 'a') as f:
+            for n in range(1, 251):
+                record = {'type': 'assistant', 'uuid': 'note-' + str(n), 'isSidechain': False,
+                          'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'Earlier note ' + str(n)}]}}
+                f.write(json.dumps(record) + '\n')
+    elif line.strip() == '/clear':
+        session = str(uuid.uuid4())
+        transcript = home + '/.claude/projects/-work-app/' + session + '.jsonl'
+        with open(home + '/.claude/sessions/' + str(os.getpid()) + '.json', 'w') as f:
+            json.dump({'pid': os.getpid(), 'sessionId': session, 'cwd': '/work/app'}, f)
     elif line.strip() not in ('a', 'x'):
         # Any other line answers the request, and like Claude it lands in the transcript as the user's message.
         report('idle')

@@ -307,6 +307,14 @@
       "title": "Component · ChatToolRow chat tool row",
       "is_interactive": true
     },
+    "ChatToolGroup.dc.html": {
+      "x": 5280,
+      "y": -2900,
+      "w": 640,
+      "h": 360,
+      "title": "Component · ChatToolGroup chat tool group",
+      "is_interactive": true
+    },
     "ChatBlocks.dc.html": {
       "x": 3840,
       "y": -2900,
@@ -885,6 +893,7 @@
     "ChatThread.dc.html",
     "RequestCard.dc.html",
     "ChatToolRow.dc.html",
+    "ChatToolGroup.dc.html",
     "ChatBlocks.dc.html",
     "ChatComposer.dc.html",
     "DeskSettingsNav.dc.html",

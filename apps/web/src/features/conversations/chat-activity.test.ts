@@ -25,6 +25,14 @@ describe("turnTokens", () => {
       { id: "a2", kind: "assistant", text: "Done.", usage: usage("m2", 108) },
     ];
     expect(turnTokens(entries)).toBe(997);
+    // A command the user runs starts a turn too, such as a skill the agent then works on.
+    expect(
+      turnTokens([
+        ...entries,
+        { id: "m1", kind: "command", text: "/review" },
+        { id: "a3", kind: "assistant", text: "Reviewing.", usage: usage("m3", 40) },
+      ]),
+    ).toBe(40);
   });
 
   test("is null until the agent reports any usage", () => {

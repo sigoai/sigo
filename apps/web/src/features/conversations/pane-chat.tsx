@@ -112,8 +112,8 @@ export interface PaneChatFiles {
   readonly search: SearchChatFiles;
 }
 
-/** What the composer does through the agent's terminal: send a message, save an image, list the `/` commands. */
-export type PaneChatAgent = Pick<PaneChat, "send" | "uploadImage" | "commands">;
+/** What Chat does through the agent: send a message, save an image, list the `/` commands, page earlier messages. */
+export type PaneChatAgent = Pick<PaneChat, "send" | "uploadImage" | "commands" | "loadOlder">;
 
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
@@ -137,7 +137,12 @@ export function PaneChatBody({
   return (
     <ChatThread
       bare
-      entries={state.status === "open" ? toChatEntries(state.entries) : []}
+      // While the agent works or waits on the user, the current turn keeps its steps in view (decision 0102).
+      entries={
+        state.status === "open"
+          ? toChatEntries(state.entries, activity != null || request.request != null)
+          : []
+      }
       {...threadStatus(state, onRetry)}
       renderMarkdown={(text) => (
         <MarkdownContent
@@ -150,11 +155,16 @@ export function PaneChatBody({
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
       onOpenFile={files?.open}
+      onCopy={(text) => void copyFileText(text, "Copied message", desktopBridge)}
       composer={{
         searchFiles: files?.search,
         attachImage: (image, signal) => attachImage(agent.uploadImage, image, signal),
         listCommands: agent.commands,
       }}
+      loadingOlder={state.status === "open" && state.older === "loading"}
+      onLoadOlder={
+        state.status === "open" && state.older === "available" ? agent.loadOlder : undefined
+      }
       request={request.request}
       activity={activity}
       onSend={(text) => sendMessage(agent.send, text)}

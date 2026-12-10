@@ -129,6 +129,70 @@ export const GALLERY_CHAT_BLOCKS_NOTICES = [
   },
   { kind: "user", id: "u", text: "Keep going with the tool rows" },
   { kind: "markdown", id: "a2", text: "Adding the failed state to `ToolRow`, starting with" },
+  { kind: "notice", id: "n", text: "Interrupted", tone: "stopped", time: "12:44" },
+  { kind: "user", id: "u2", text: "Use danger for the dot, not the attention colour" },
+  { kind: "command", id: "m", command: "/model", output: "Set model to Opus 5.5", time: "12:46" },
+] as const;
+
+/** ChatBlocks `block=turn` (decision 0102): a finished turn, its work folded above the answer. */
+export const GALLERY_CHAT_BLOCKS_TURN = [
+  {
+    kind: "user",
+    id: "u",
+    text: "Find why tool rows lose their status after a reload, and fix it.",
+    time: "09:42",
+  },
+  {
+    kind: "work",
+    id: "w",
+    label: "Worked for 4m 12s",
+    entries: [
+      {
+        kind: "tools",
+        id: "t",
+        tools: [
+          {
+            id: "r",
+            kind: "file",
+            label: "Read",
+            summary: "chat-tools.ts · 212 lines",
+            status: "done",
+          },
+          {
+            id: "c",
+            kind: "command",
+            label: "pnpm vitest run chat-tools",
+            summary: "3 failed",
+            status: "done",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    kind: "markdown",
+    id: "a",
+    text: "Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as `interrupted`, and the three failing tests pass.",
+    time: "09:46",
+    answer: true,
+  },
+] as const;
+
+/** ChatBlocks `block=background`, the part Chat draws so far: a background command's finish notice. */
+export const GALLERY_CHAT_BLOCKS_BACKGROUND = [
+  {
+    kind: "markdown",
+    id: "a1",
+    text: "The full suite runs in the background; moving on to the tool rows.",
+  },
+  {
+    kind: "notice",
+    id: "n",
+    text: 'Background command "Run full test suite" completed (exit code 0)',
+    tone: "done",
+    time: "12:48",
+  },
+  { kind: "markdown", id: "a2", text: "The suite passed. Interrupted comes next." },
 ] as const;
 
 const TOOL_AT = "2026-12-09T03:00:00.000Z";

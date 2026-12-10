@@ -35,6 +35,8 @@ Same column as ChatThread: body 13 / 20, 14px between stream entries, user bubbl
   - `<agent> replied`: hourglass icon, wait time, `status-done` dot. Expanding shows the reply as 12 / 18 `fg-muted` prose behind a `line-hair` rule.
   - `Waiting for <agent>`: elapsed time, `status-active` dot.
   - `Stopped waiting for <agent>`: wait timed out, hollow `status-idle` ring.
+- **Finished turn** ([0102](../../design/decisions/0102-chat-finished-turns-fold-their-work.md)): once the agent finishes, the turn's steps before its answer fold into one left-aligned 24px line, `Worked for 4m 12s` in 12px `fg-subtle` with a chevron and a `line-hair` rule to its right. Open, the steps show below behind a `line-hair` rule on the left. While the agent works, nothing folds.
+- **Message actions** ([0102](../../design/decisions/0102-chat-finished-turns-fold-their-work.md)): a 24px row under the user's bubble and under a finished turn's answer, shown on hover or focus: the time (`HH:MM`, 11px `fg-subtle`) and a 24px `Copy message` button. Right-aligned with the time first under the bubble; left-aligned with Copy first under the agent's message. The row keeps its height while hidden. The steps of a turn, live or folded, have none.
 
 ## Variants
 
@@ -42,7 +44,7 @@ None.
 
 ## States
 
-- `block`: markdown / attachments / notices / subagent / background / messages
+- `block`: markdown / attachments / notices / subagent / background / messages / turn
 
 The board shows one block family per state. Subagent dots follow [ChatToolRow](./ChatToolRow.spec.md) (`status-active` running, `status-done` done, `danger` failed).
 

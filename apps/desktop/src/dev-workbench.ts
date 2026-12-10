@@ -5,6 +5,7 @@ import { isLoopbackOrigin } from "@sigo/accounts/contract";
 import { loopbackFetch } from "./companion-client.ts";
 import {
   CROSS_ORIGIN_ISOLATION_HEADERS,
+  IMAGE_SOURCE,
   RECORDS_CONNECT_SOURCE,
   relayConnectSource,
   WORKBENCH_HEADERS,
@@ -62,6 +63,7 @@ export function devContentSecurityPolicy(webOrigin: string, relay?: URL): string
   const source = relay ? ` ${relayConnectSource(relay)}` : "";
   return [
     "default-src 'self'",
+    IMAGE_SOURCE,
     "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
     `connect-src 'self' ${RECORDS_CONNECT_SOURCE} ${hmr.origin}${source}`,

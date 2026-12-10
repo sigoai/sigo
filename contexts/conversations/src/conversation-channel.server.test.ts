@@ -86,6 +86,73 @@ describe("conversation channel", () => {
         { id: "a1", kind: "assistant", text: "two" },
         { id: "u2", kind: "user", text: "three" },
       ],
+      more: true,
+    });
+    h.session.close();
+  });
+
+  it("pages earlier entries on request until none are left", async () => {
+    await writeFile(
+      transcript,
+      user("u1", "one") + assistant("a1", "two") + user("u2", "three") + assistant("a2", "four"),
+    );
+    const h = harness(claude);
+    h.open();
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    h.session.receive(JSON.stringify({ id: 1, op: "older", seq: 7 }));
+    await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+    // One page holds up to 100 entries; the two left fit in it, so nothing earlier remains.
+    expect(h.sent[1]).toEqual({
+      id: 1,
+      op: "older",
+      seq: 7,
+      entries: [
+        { id: "u1", kind: "user", text: "one" },
+        { id: "a1", kind: "assistant", text: "two" },
+      ],
+    });
+    h.session.receive(JSON.stringify({ id: 1, op: "older", seq: 8 }));
+    await vi.waitFor(() => expect(h.sent).toHaveLength(3));
+    expect(h.sent[2]).toEqual({ id: 1, op: "older", seq: 8, entries: [] });
+    // A subscription that is not open gets an empty page, not an error.
+    h.session.receive(JSON.stringify({ id: 9, op: "older", seq: 1 }));
+    await vi.waitFor(() => expect(h.sent).toHaveLength(4));
+    expect(h.sent[3]).toEqual({ id: 9, op: "older", seq: 1, entries: [] });
+    h.session.close();
+  });
+
+  it("follows /clear to the new conversation with a divider, once Claude writes its transcript", async () => {
+    await writeFile(transcript, user("u1", "old"));
+    const h = harness(claude);
+    h.open();
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    const next = "99999999-2222-3333-4444-555555555555";
+    await writeFile(
+      join(home, "sessions", "100.json"),
+      JSON.stringify({ pid: 100, sessionId: next }),
+    );
+    await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+    expect(h.sent[1]).toMatchObject({
+      id: 1,
+      op: "entries",
+      entries: [{ id: "new-conversation-1", kind: "new_conversation", text: "" }],
+    });
+    // The old transcript is no longer followed.
+    await appendFile(transcript, user("u2", "late write to the old conversation"));
+    const nextTranscript = join(home, "projects", "-work", `${next}.jsonl`);
+    await writeFile(nextTranscript, user("n1", "fresh"));
+    await vi.waitFor(() => expect(h.sent).toHaveLength(3));
+    expect(h.sent[2]).toEqual({
+      id: 1,
+      op: "entries",
+      entries: [{ id: "n1", kind: "user", text: "fresh" }],
+    });
+    await appendFile(nextTranscript, assistant("n2", "reply"));
+    await vi.waitFor(() => expect(h.sent).toHaveLength(4));
+    expect(h.sent[3]).toEqual({
+      id: 1,
+      op: "entries",
+      entries: [{ id: "n2", kind: "assistant", text: "reply" }],
     });
     h.session.close();
   });

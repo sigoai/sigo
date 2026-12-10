@@ -12,6 +12,11 @@ import { useState } from "react";
 import type { PaneCardView } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
+import {
+  readViewportPreference,
+  removeViewportPreference,
+  saveViewportPreference,
+} from "../settings/viewport-preferences.ts";
 import { getConversationsClient } from "./conversations-channel-registry.ts";
 import { chatUnavailableCopy } from "./pane-chat.tsx";
 
@@ -31,6 +36,8 @@ export interface PaneChat {
   readonly uploadImage: ChatImageUpload;
   /** The agent's slash commands for the composer's `/` menu. */
   readonly commands: () => Promise<readonly ConversationCommand[]>;
+  /** Asks for the page of messages before the earliest one shown. */
+  readonly loadOlder: () => void;
 }
 
 export type ChatImageUpload = (
@@ -46,14 +53,24 @@ export function hasChatSource(app: string | null | undefined): boolean {
 /**
  * A pane's Chat view (ADR-0012): which view shows, whether Chat can be chosen, and the conversation. The
  * conversation is subscribed only while Chat is showing, so Companion tails transcripts for visible panes only.
+ * Choosing Chat is remembered on this device under `viewKey` (stored as `1`; Terminal, the default, removes it), so
+ * the pane opens on Chat again after a reload or reconnect, once its agent reports in.
  */
 export function usePaneChat(
   client: EnvironmentClient,
   reference: TerminalReference,
   live: boolean,
   app: string | null | undefined,
+  viewKey?: string,
 ): PaneChat {
-  const [chosen, setView] = useState<PaneCardView>("terminal");
+  const [chosen, setChosen] = useState<PaneCardView>(() =>
+    readViewportPreference(viewKey, 0) === 1 ? "chat" : "terminal",
+  );
+  const setView = (view: PaneCardView) => {
+    setChosen(view);
+    if (view === "chat") saveViewportPreference(viewKey, 1);
+    else removeViewportPreference(viewKey);
+  };
   const desktop = useDesktopBridge();
   const available = live && hasChatSource(app);
   const shown = chosen === "chat" && available;
@@ -71,5 +88,6 @@ export function usePaneChat(
     uploadImage: (image, signal) =>
       conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
     commands: () => conversations?.commands(reference) ?? Promise.resolve([]),
+    loadOlder: () => conversations?.loadOlder(reference),
   };
 }

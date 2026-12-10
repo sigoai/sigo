@@ -12,7 +12,7 @@ import { launchDesktop } from "./desktop-fixture.ts";
 
 const workbench = "sigo-local://workbench/";
 const apiCsp =
-  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'";
+  "default-src 'self'; img-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'";
 // SIGO-289: page and static assets also allow loopback WebSocket for the data channel (worker connects directly when Companion is not hosted by desktop) and are cross-origin isolated;
 // `/api/` replies keep the original security headers.
 const csp = `${apiCsp}; connect-src 'self' ws://127.0.0.1:*;`;

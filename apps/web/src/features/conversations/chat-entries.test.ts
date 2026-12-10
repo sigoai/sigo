@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { toChatEntries } from "./chat-entries.ts";
+import { toChatEntries, workedFor } from "./chat-entries.ts";
 
 describe("toChatEntries", () => {
   test("maps user and assistant entries to the chat view, keeping source ids", () => {
@@ -11,7 +11,8 @@ describe("toChatEntries", () => {
       ]),
     ).toEqual([
       { kind: "user", id: "u1", text: "hi" },
-      { kind: "markdown", id: "a1", text: "hello **there**" },
+      // The turn has finished, so its only message is its answer.
+      { kind: "markdown", id: "a1", text: "hello **there**", answer: true },
     ]);
   });
 
@@ -20,6 +21,235 @@ describe("toChatEntries", () => {
     expect(toChatEntries([{ id: "c1", kind: "compaction", text: "kept", at }])).toEqual([
       { kind: "compaction", id: "c1", text: "kept", time: "12:40" },
     ]);
+  });
+
+  test("marks a conversation switch with a New conversation divider that ends the turn before it", () => {
+    const at = new Date(2026, 11, 10, 9, 5).toISOString();
+    const chat = toChatEntries([
+      {
+        id: "c1",
+        kind: "tool_call",
+        toolUseId: "t1",
+        tool: "command",
+        name: "Bash",
+        text: "sleep 9",
+      },
+      { id: "new-conversation-1", kind: "new_conversation", text: "", at },
+    ]);
+    expect(chat[1]).toEqual({
+      kind: "separator",
+      id: "new-conversation-1",
+      label: "New conversation",
+      time: "09:05",
+    });
+    // The call never got its result before the switch, so it no longer shows as running; the turn ended on it, so
+    // all of it folds.
+    expect(chat[0]).toMatchObject({
+      kind: "work",
+      entries: [{ kind: "tools", tools: [{ status: "interrupted" }] }],
+    });
+  });
+
+  test("gives thinking with no text no row, so it neither shows nor joins a group", () => {
+    expect(
+      toChatEntries([
+        { id: "a1", kind: "assistant", text: "Looking" },
+        { id: "k1", kind: "thinking", text: "  " },
+        { id: "a2", kind: "assistant", text: "Done" },
+      ]).map(({ id }) => id),
+    ).toEqual(["a1", "a2"]);
+  });
+
+  describe("finished turns (decision 0102)", () => {
+    const at = (minute: number, second: number) =>
+      new Date(2026, 11, 10, 9, minute, second).toISOString();
+    const call = (id: string, minute: number, second: number) => ({
+      id,
+      kind: "tool_call" as const,
+      toolUseId: `t-${id}`,
+      tool: "command" as const,
+      name: "Bash",
+      text: "ls",
+      at: at(minute, second),
+    });
+    const turn = [
+      { id: "u1", kind: "user" as const, text: "Fix it", at: at(42, 0) },
+      { id: "k1", kind: "thinking" as const, text: "Look first.", at: at(42, 3) },
+      call("c1", 42, 5),
+      { id: "a1", kind: "assistant" as const, text: "Found it.", at: at(43, 0) },
+      call("c2", 44, 0),
+      { id: "a2", kind: "assistant" as const, text: "Fixed.", at: at(46, 10) },
+      { id: "a3", kind: "assistant" as const, text: "Tests pass.", at: at(46, 12) },
+    ];
+
+    test("fold everything before the answer into one line timed from the user's message", () => {
+      const chat = toChatEntries(turn);
+      expect(chat.map(({ kind, id }) => [kind, id])).toEqual([
+        ["user", "u1"],
+        ["work", "work-k1"],
+        ["markdown", "a2"],
+        ["markdown", "a3"],
+      ]);
+      expect(chat[1]).toMatchObject({
+        label: "Worked for 4m 12s",
+        entries: [
+          { kind: "tools", id: "k1" },
+          { kind: "markdown", id: "a1" },
+          { kind: "tools", id: "c2" },
+        ],
+      });
+      expect(chat[0]).toMatchObject({ time: "09:42" });
+      expect(chat[2]).toMatchObject({ answer: true });
+      expect(chat[3]).toMatchObject({ time: "09:46", answer: true });
+    });
+
+    test("keep every step of the turn in view while the agent is still working, with no answer yet", () => {
+      const chat = toChatEntries(turn, true);
+      expect(chat.map(({ id }) => id)).toEqual(["u1", "k1", "a1", "c2", "a2", "a3"]);
+      expect(chat.some((entry) => "answer" in entry)).toBe(false);
+    });
+
+    test("keep a compaction during the turn among its steps, so the turn still folds into one line", () => {
+      const compaction = { id: "x1", kind: "compaction" as const, text: "kept", at: at(43, 30) };
+      const chat = toChatEntries([...turn.slice(0, 3), compaction, ...turn.slice(3)]);
+      expect(chat.map(({ kind }) => kind)).toEqual(["user", "work", "markdown", "markdown"]);
+      expect(chat[1]).toMatchObject({
+        label: "Worked for 4m 12s",
+        entries: [{ id: "k1" }, { id: "x1" }, { id: "a1" }, { id: "c2" }],
+      });
+      // After the answer, a compaction falls between turns and leaves the answer in view.
+      expect(toChatEntries([...turn, compaction]).map(({ kind }) => kind)).toEqual([
+        "user",
+        "work",
+        "markdown",
+        "markdown",
+        "compaction",
+      ]);
+      // A compaction with nothing else before the answer is not folded away.
+      expect(
+        toChatEntries([compaction, { id: "a9", kind: "assistant", text: "Go on." }]).map(
+          ({ kind }) => kind,
+        ),
+      ).toEqual(["compaction", "markdown"]);
+    });
+
+    test("start a turn at a background task's notice, but keep one that arrived mid-turn among the steps", () => {
+      const notice = (id: string, midTurn: boolean) => ({
+        id,
+        kind: "notice" as const,
+        text: "Background command completed",
+        tone: "done" as const,
+        midTurn,
+        at: at(43, 10),
+      });
+      const midTurn = toChatEntries([...turn.slice(0, 4), notice("n1", true), ...turn.slice(4)]);
+      expect(midTurn.map(({ kind }) => kind)).toEqual(["user", "work", "markdown", "markdown"]);
+      const between = toChatEntries([
+        ...turn,
+        notice("n2", false),
+        call("c9", 50, 0),
+        { id: "a9", kind: "assistant", text: "Suite passed.", at: at(50, 30) },
+      ]);
+      expect(between.map(({ kind, id }) => [kind, id])).toEqual([
+        ["user", "u1"],
+        ["work", "work-k1"],
+        ["markdown", "a2"],
+        ["markdown", "a3"],
+        ["notice", "n2"],
+        ["work", "work-c9"],
+        ["markdown", "a9"],
+      ]);
+      expect(between[4]).toMatchObject({ text: "Background command completed", time: "09:43" });
+    });
+
+    test("fold earlier turns while the current one is live, and leave a turn with only an answer alone", () => {
+      const chat = toChatEntries(
+        [
+          ...turn,
+          { id: "u2", kind: "user", text: "Thanks", at: at(47, 0) },
+          { id: "a4", kind: "assistant", text: "You're welcome.", at: at(47, 2) },
+          { id: "u3", kind: "user", text: "Run it again", at: at(48, 0) },
+          call("c3", 48, 1),
+        ],
+        true,
+      );
+      expect(chat.map(({ kind, id }) => [kind, id])).toEqual([
+        ["user", "u1"],
+        ["work", "work-k1"],
+        ["markdown", "a2"],
+        ["markdown", "a3"],
+        ["user", "u2"],
+        ["markdown", "a4"],
+        ["user", "u3"],
+        ["tools", "c3"],
+      ]);
+    });
+  });
+
+  test("shows a command as its own row with the first line it printed, starting a turn", () => {
+    const at = new Date(2026, 11, 10, 12, 46).toISOString();
+    const chat = toChatEntries([
+      { id: "a0", kind: "assistant", text: "Done." },
+      { id: "m1", kind: "command", text: "/model opus", at },
+      { id: "o1", kind: "command_output", text: "\nSet model to Opus 5.5\nmore" },
+      { id: "m2", kind: "command", text: "/review" },
+      {
+        id: "c1",
+        kind: "tool_call",
+        toolUseId: "t1",
+        tool: "command",
+        name: "Bash",
+        text: "git diff",
+      },
+      // Output whose command is not right before it is left out.
+      { id: "o2", kind: "command_output", text: "stray" },
+      { id: "a1", kind: "assistant", text: "Looks good." },
+    ]);
+    expect(chat).toEqual([
+      { kind: "markdown", id: "a0", text: "Done.", answer: true },
+      {
+        kind: "command",
+        id: "m1",
+        command: "/model opus",
+        output: "Set model to Opus 5.5",
+        time: "12:46",
+      },
+      { kind: "command", id: "m2", command: "/review", time: undefined },
+      expect.objectContaining({ kind: "work" }),
+      expect.objectContaining({ kind: "markdown", id: "a1", answer: true }),
+    ]);
+  });
+
+  test("ends the turn at an interruption, so a call cut off by it reads as interrupted", () => {
+    const chat = toChatEntries(
+      [
+        { id: "u1", kind: "user", text: "Run it" },
+        {
+          id: "c1",
+          kind: "tool_call",
+          toolUseId: "t1",
+          tool: "command",
+          name: "Bash",
+          text: "sleep 9",
+        },
+        { id: "n1", kind: "notice", text: "Interrupted", tone: "stopped" },
+      ],
+      true,
+    );
+    expect(chat.map(({ kind }) => kind)).toEqual(["user", "work", "notice"]);
+    expect(chat[1]).toMatchObject({
+      entries: [{ kind: "tools", tools: [{ status: "interrupted" }] }],
+    });
+  });
+
+  test("words the work time in the two largest units, and says only Worked without both times", () => {
+    const from = "2026-12-10T09:00:00.000Z";
+    expect(workedFor(from, "2026-12-10T09:00:00.400Z")).toBe("Worked for 1s");
+    expect(workedFor(from, "2026-12-10T09:00:42.000Z")).toBe("Worked for 42s");
+    expect(workedFor(from, "2026-12-10T09:04:12.000Z")).toBe("Worked for 4m 12s");
+    expect(workedFor(from, "2026-12-10T12:05:09.000Z")).toBe("Worked for 3h 5m");
+    expect(workedFor(undefined, from)).toBe("Worked");
+    expect(workedFor(from, "later")).toBe("Worked");
   });
 
   test("leaves the time off a compaction without a usable timestamp", () => {

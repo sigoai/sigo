@@ -84,6 +84,38 @@ describe("conversations client", () => {
     client.dispose();
   });
 
+  it("pages earlier entries in front, one page at a time, until none are left", async () => {
+    // Chat opens with the latest 200; five more are earlier.
+    await writeFile(
+      transcript,
+      Array.from({ length: 205 }, (_, index) => user(`u${index}`, `message ${index}`)).join(""),
+    );
+    const { client, received } = connected();
+    client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF)).toMatchObject({ older: "available" }));
+    const opened = client.getState(REF);
+    expect(opened.status === "open" && opened.entries[0]?.id).toBe("u5");
+    client.loadOlder(REF);
+    // Nothing earlier is left once the page is in, so a second call sends nothing.
+    client.loadOlder(REF);
+    await vi.waitFor(() => {
+      const state = client.getState(REF);
+      expect(state.status === "open" && state.entries.length).toBe(205);
+    });
+    const paged = client.getState(REF);
+    expect(paged.status === "open" && paged.entries.slice(0, 6).map(({ id }) => id)).toEqual([
+      "u0",
+      "u1",
+      "u2",
+      "u3",
+      "u4",
+      "u5",
+    ]);
+    expect(paged).not.toHaveProperty("older");
+    expect(received.filter((frame) => (frame as { op: string }).op === "older")).toHaveLength(1);
+    client.dispose();
+  });
+
   it("surfaces why a terminal has no Chat", async () => {
     const { client } = connected({ app: undefined, pid: 5 });
     client.watch(REF, () => undefined);

@@ -20,6 +20,8 @@ export const MAX_CONVERSATIONS_MESSAGE_BYTES: number = 1024 * 1024;
 /** Entries returned when a conversation is opened. */
 // Tool calls, their results and thinking are entries too, so a page holds fewer turns than its count suggests.
 export const CONVERSATIONS_OPEN_LATEST_COUNT: number = 200;
+/** Entries one `older` page holds at most (still within one frame). */
+export const CONVERSATIONS_OLDER_PAGE_COUNT: number = 100;
 /** Max simultaneously open conversations per channel. */
 export const CONVERSATIONS_MAX_SUBSCRIPTIONS: number = 8;
 
@@ -116,6 +118,7 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
     typeof conversationImageSliceSchema,
     typeof conversationImageCancelSchema,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"commands">; seq: z.ZodNumber }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"older">; seq: z.ZodNumber }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({ id: requestIdSchema, op: z.literal("open"), reference: terminalReferenceSchema }),
@@ -132,6 +135,8 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   conversationImageCancelSchema,
   /** The slash commands the agent of the subscription `id` takes, for the composer's `/` menu. */
   z.object({ id: requestIdSchema, op: z.literal("commands"), seq: requestIdSchema }),
+  /** The page of entries before the earliest one sent for the subscription `id` (scrolling up, ADR-0012). */
+  z.object({ id: requestIdSchema, op: z.literal("older"), seq: requestIdSchema }),
 ]);
 export type ConversationsRequest = z.infer<typeof conversationsRequestSchema>;
 
@@ -185,6 +190,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       op: z.ZodLiteral<"opened">;
       conversationId: z.ZodString;
       entries: z.ZodArray<typeof conversationEntrySchema>;
+      more: z.ZodOptional<z.ZodLiteral<true>>;
     }>,
     z.ZodObject<{
       id: z.ZodNumber;
@@ -237,6 +243,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       seq: z.ZodNumber;
       commands: z.ZodArray<typeof conversationCommandSchema>;
     }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"older">;
+      seq: z.ZodNumber;
+      entries: z.ZodArray<typeof conversationEntrySchema>;
+      more: z.ZodOptional<z.ZodLiteral<true>>;
+    }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({
@@ -244,6 +257,8 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("opened"),
     conversationId: z.string().min(1).max(256),
     entries: z.array(conversationEntrySchema),
+    /** Earlier entries exist; `older` pages them in. */
+    more: z.literal(true).optional(),
   }),
   z.object({
     id: requestIdSchema,
@@ -287,6 +302,14 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("commands"),
     seq: requestIdSchema,
     commands: z.array(conversationCommandSchema).max(CONVERSATIONS_MAX_COMMANDS),
+  }),
+  /** Entries just before the earliest sent, in transcript order; `more` while still earlier ones exist. */
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("older"),
+    seq: requestIdSchema,
+    entries: z.array(conversationEntrySchema),
+    more: z.literal(true).optional(),
   }),
 ]);
 export type ConversationsResponse = z.infer<typeof conversationsResponseSchema>;

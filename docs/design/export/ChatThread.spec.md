@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:7ebd874cf1cbd891`
+- Source hash: `sha256:ebd4897ac8ca9d60`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620
@@ -32,10 +32,10 @@ Manifest records (`docs/design/manifest.json`):
 | requestMode=options / terminal, status=open, activity=none | web | implemented | 1 |
 | status=loading / notStarted / unavailable / error | desktop | implemented | 1 |
 | jumpToLatest=true / false | desktop | implemented | 0 |
-| loadingOlder=true / false | desktop | not-started | 0 |
+| loadingOlder=true / false | desktop | implemented | 0 |
 | status=loading / notStarted / unavailable / error | web | implemented | 1 |
 | jumpToLatest=true / false | web | implemented | 0 |
-| loadingOlder=true / false | web | not-started | 0 |
+| loadingOlder=true / false | web | implemented | 0 |
 | activity=agents | desktop | partial | 1 |
 | activity=collapsed | desktop | not-started | 0 |
 | activity=agents | web | partial | 1 |
@@ -93,17 +93,10 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “SIGO-22 merged into the integration branch”
     - code “5a993123”
     - “. Standards and Spec reviews are running in parallel.”
-  - each `{{tools}}` as `t`
-    - button aria-expanded=“false” type=“button”
-      - svg
-      - if `{{t.isCmd}}`
-        - svg
-      - if `{{t.isFile}}`
-        - svg
-      - if `{{t.isThink}}`
-        - svg
-      - “{{t.label}}”
-      - “{{t.summary}}”
+  - button aria-expanded=“false” type=“button”
+    - svg
+    - svg
+    - “Ran 1 command, read 1 file”
   - p “All four sub-tickets are done:”
   - ul
     - each `{{tickets}}` as `k`
@@ -167,6 +160,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “SIGO-22 merged into the integration branch”
 - “5a993123”
 - “. Standards and Spec reviews are running in parallel.”
+- “Ran 1 command, read 1 file”
 - “All four sub-tickets are done:”
 - “Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.”
 - “3 new messages”
@@ -196,11 +190,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Review”
 - “Check ChatThread against its board”
 - “Review, running 48 seconds, 6.1k tokens, 4 tools”
-- “pnpm check”
-- “lint ✓ · types ✓ · boundaries ✓ · 412 passed”
-- “Read”
-- “docs/agents/acceptance.md · 128 lines”
-- “Thinking · 12 s”
 - “SIGO-19”
 - “mobile forms”
 - “SIGO-20”

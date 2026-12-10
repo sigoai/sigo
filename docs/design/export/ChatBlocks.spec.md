@@ -3,7 +3,7 @@
 # Component · ChatBlocks chat message blocks (ChatBlocks)
 
 - Source: [ChatBlocks.dc.html](../ChatBlocks.dc.html)
-- Source hash: `sha256:e1b9e36aea9bafc2`
+- Source hash: `sha256:34c80d1d0df40d59`
 - Page title: Component · Chat message blocks
 - Group: Shared components
 - Preview size: 640 × 580
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `block` | enum | markdown / attachments / notices / subagent / background / messages | "markdown" |
+| `block` | enum | markdown / attachments / notices / subagent / background / messages / turn | "markdown" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -24,10 +24,14 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | block=markdown | desktop | implemented | 1 |
 | block=notices | desktop | partial | 1 |
-| block=attachments / subagent / background / messages | desktop | not-started | 0 |
+| block=turn | desktop | implemented | 0 |
+| block=background | desktop | partial | 1 |
+| block=attachments / subagent / messages | desktop | not-started | 0 |
 | block=markdown | web | implemented | 1 |
 | block=notices | web | partial | 1 |
-| block=attachments / subagent / background / messages | web | not-started | 0 |
+| block=turn | web | implemented | 0 |
+| block=background | web | partial | 1 |
+| block=attachments / subagent / messages | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/ChatBlocks/`, 2×, not committed):
 
@@ -37,12 +41,14 @@ State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/
 | block=markdown | light | `ChatBlocks/block-markdown.light.png` |
 | block=notices | dark | `ChatBlocks/block-notices.dark.png` |
 | block=notices | light | `ChatBlocks/block-notices.light.png` |
+| block=turn | dark | `ChatBlocks/block-turn.dark.png` |
+| block=turn | light | `ChatBlocks/block-turn.light.png` |
+| block=background | dark | `ChatBlocks/block-background.dark.png` |
+| block=background | light | `ChatBlocks/block-background.light.png` |
 | block=attachments | dark | `ChatBlocks/block-attachments.dark.png` |
 | block=attachments | light | `ChatBlocks/block-attachments.light.png` |
 | block=subagent | dark | `ChatBlocks/block-subagent.dark.png` |
 | block=subagent | light | `ChatBlocks/block-subagent.light.png` |
-| block=background | dark | `ChatBlocks/block-background.dark.png` |
-| block=background | light | `ChatBlocks/block-background.light.png` |
 | block=messages | dark | `ChatBlocks/block-messages.dark.png` |
 | block=messages | light | `ChatBlocks/block-messages.light.png` |
 
@@ -213,6 +219,21 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “12:48”
     - p “Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.”
   - p “Review confirms the gap I'm fixing. Interrupted comes next.”
+- if `{{isTurn}}`
+  - “Find why tool rows lose their status after a reload, and fix it.”
+  - “09:42”
+  - button aria-label=“Copy message” type=“button”
+    - svg
+  - button aria-expanded=“false” type=“button”
+    - “Worked for 4m 12s”
+    - svg
+  - p
+    - “Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as”
+    - code “interrupted”
+    - “, and the three failing tests pass.”
+  - button aria-label=“Copy message” type=“button”
+    - svg
+  - “09:46”
 - if `{{isMessages}}`
   - p “Splitting this: an explorer maps the rollout format while a worker drafts the adapter.”
   - section aria-label=“Subagent explorer, done”
@@ -348,6 +369,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “· in the background, 1 m 12 s”
 - “12:48”
 - “Review confirms the gap I'm fixing. Interrupted comes next.”
+- “Find why tool rows lose their status after a reload, and fix it.”
+- “09:42”
+- “Copy message”
+- “Worked for 4m 12s”
+- “Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as”
+- “, and the three failing tests pass.”
+- “09:46”
 - “Splitting this: an explorer maps the rollout format while a worker drafts the adapter.”
 - “Subagent explorer, done”
 - “explorer”

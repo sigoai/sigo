@@ -26,6 +26,7 @@ describe("Claude conversation mapping", () => {
     await writeFile(transcript, "");
     expect(await resolveClaudeConversation({ claudeHome: home, pid: 4242 })).toEqual({
       ok: true,
+      pid: 4242,
       sessionId: SESSION,
       transcriptPath: transcript,
     });

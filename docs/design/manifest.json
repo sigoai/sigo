@@ -125,8 +125,11 @@
         "loadingOlder": "true|false"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread-states",
+      "status": "implemented",
       "deviations": []
     },
     {
@@ -167,8 +170,11 @@
         "loadingOlder": "true|false"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread-states",
+      "status": "implemented",
       "deviations": []
     },
     {
@@ -923,6 +929,34 @@
       ]
     },
     {
+      "board": "ChatToolGroup",
+      "state": {
+        "state": "done|running|failed",
+        "expanded": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-group.tsx#ChatToolGroup"
+      },
+      "fixture": "gallery:chat-tool-group",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolGroup",
+      "state": {
+        "state": "done|running|failed",
+        "expanded": "true|false"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-group.tsx#ChatToolGroup"
+      },
+      "fixture": "gallery:chat-tool-group",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
       "board": "ChatBlocks",
       "state": {
         "block": "markdown"
@@ -954,8 +988,8 @@
       "status": "partial",
       "deviations": [
         {
-          "what": "Only the compaction boundary is drawn; interrupted, API error, and slash-command notice rows are not implemented yet",
-          "why": "The transcript reader surfaces compaction summaries first; the other notices need new entry kinds in a later Chat step",
+          "what": "The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are",
+          "why": "Claude Code writes API errors as system records with retry state that the transcript reader does not read yet",
           "ticket": "SIGO-492"
         }
       ]
@@ -963,7 +997,39 @@
     {
       "board": "ChatBlocks",
       "state": {
-        "block": "attachments|subagent|background|messages"
+        "block": "turn"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "background"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "Only the finish notice is drawn, for background commands, with Claude's one-line summary as its text; background subagent groups and the result preview are not implemented yet",
+          "why": "Claude Code writes a task notification for every background task; subagent groups need subagent transcripts, a later Chat step",
+          "ticket": "SIGO-492"
+        }
+      ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "attachments|subagent|messages"
       },
       "platform": "desktop",
       "target": {},
@@ -1002,8 +1068,8 @@
       "status": "partial",
       "deviations": [
         {
-          "what": "Only the compaction boundary is drawn; interrupted, API error, and slash-command notice rows are not implemented yet",
-          "why": "The transcript reader surfaces compaction summaries first; the other notices need new entry kinds in a later Chat step",
+          "what": "The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are",
+          "why": "Claude Code writes API errors as system records with retry state that the transcript reader does not read yet",
           "ticket": "SIGO-492"
         }
       ]
@@ -1011,7 +1077,39 @@
     {
       "board": "ChatBlocks",
       "state": {
-        "block": "attachments|subagent|background|messages"
+        "block": "turn"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "background"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "Only the finish notice is drawn, for background commands, with Claude's one-line summary as its text; background subagent groups and the result preview are not implemented yet",
+          "why": "Claude Code writes a task notification for every background task; subagent groups need subagent transcripts, a later Chat step",
+          "ticket": "SIGO-492"
+        }
+      ]
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "attachments|subagent|messages"
       },
       "platform": "web",
       "target": {},

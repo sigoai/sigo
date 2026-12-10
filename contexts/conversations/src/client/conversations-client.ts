@@ -29,6 +29,8 @@ export type ConversationState =
       readonly status: "open";
       readonly conversationId: string;
       readonly entries: readonly ConversationEntry[];
+      /** Earlier entries exist (`available`) or are on their way (`loading`); absent once everything is shown. */
+      readonly older?: "available" | "loading" | undefined;
     }
   | { readonly status: "unavailable"; readonly reason: ConversationUnavailableReason }
   | { readonly status: "error"; readonly code: ConversationsErrorCode }
@@ -76,6 +78,8 @@ export interface ConversationsClient {
     image: { readonly type: TerminalImageType; readonly bytes: Uint8Array },
     signal?: AbortSignal,
   ): Promise<{ readonly path: string } | ConversationImageFailure>;
+  /** Asks for the page before the earliest entry shown, while the open conversation has `older: "available"`. */
+  loadOlder(reference: TerminalReference): void;
   /** The slash commands the watched terminal's agent takes, for the composer's `/` menu; empty when Chat is not open. */
   commands(reference: TerminalReference): Promise<readonly ConversationCommand[]>;
   dispose(): void;
@@ -262,6 +266,17 @@ export function createConversationsClient(
         status: "open",
         conversationId: frame.conversationId,
         entries: frame.entries,
+        ...(frame.more && { older: "available" as const }),
+      });
+    } else if (frame.op === "older") {
+      const state = subscription.state;
+      if (state.status !== "open") return;
+      const seen = new Set(state.entries.map(({ id }) => id));
+      setState(subscription, {
+        status: "open",
+        conversationId: state.conversationId,
+        entries: [...frame.entries.filter(({ id }) => !seen.has(id)), ...state.entries],
+        ...(frame.more && { older: "available" as const }),
       });
     } else if (frame.op === "entries") {
       if (subscription.state.status !== "open") return;
@@ -332,6 +347,14 @@ export function createConversationsClient(
       );
       sendFrame({ id: subscription.id, op: "send", seq, text });
       return outcome;
+    },
+    loadOlder(reference) {
+      const subscription = subscriptions.get(conversationKey(reference));
+      const state = subscription?.state;
+      if (!subscription || state?.status !== "open" || state.older !== "available") return;
+      // One page at a time: the next waits until this one is in.
+      setState(subscription, { ...state, older: "loading" });
+      sendFrame({ id: subscription.id, op: "older", seq: nextSeq++ });
     },
     commands(reference) {
       const subscription = subscriptions.get(conversationKey(reference));

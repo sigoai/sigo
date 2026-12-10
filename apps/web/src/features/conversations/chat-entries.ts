@@ -4,24 +4,60 @@ import type { ChatEntry, ChatTool } from "../../ui/index.ts";
 import { thinkingRow, toolRow, type ToolResult } from "./chat-tools.ts";
 
 /**
- * Maps conversation entries to the Chat view's presentation shape, keeping the source id as the key. Consecutive
- * tool calls and thinking share one block of rows; each call takes its result from wherever it arrived.
+ * Whether an entry ends the turn before it: the user's message or command, a notice that starts the agent on its own
+ * (a background task finished) or marks the user stopping it, or a switch to another conversation.
  */
-export function toChatEntries(entries: readonly ConversationEntry[]): ChatEntry[] {
+export function startsTurn(entry: ConversationEntry): boolean {
+  return (
+    entry.kind === "user" ||
+    entry.kind === "command" ||
+    (entry.kind === "notice" && !entry.midTurn) ||
+    entry.kind === "new_conversation"
+  );
+}
+
+/** A turn being mapped: its entries so far and the span of its records' timestamps. */
+interface Turn {
+  chat: ChatEntry[];
+  start?: string | undefined;
+  end?: string | undefined;
+}
+
+/**
+ * Maps conversation entries to the Chat view's presentation shape, keeping the source id as the key. Consecutive
+ * tool calls and thinking share one block of rows; each call takes its result from wherever it arrived. Once a turn
+ * has finished, everything before its answer folds into one "Worked for" entry (decision 0102); pass `live` while the
+ * agent works or waits on a request, so the current turn keeps every step in view.
+ */
+export function toChatEntries(entries: readonly ConversationEntry[], live = false): ChatEntry[] {
   const results = new Map<string, ToolResult>();
   for (const entry of entries)
     if (entry.kind === "tool_result") results.set(entry.toolUseId, entry);
-  // A call with no result is still running, unless the user has spoken since: then the turn ended without it.
-  const lastUser = entries.findLastIndex((entry) => entry.kind === "user");
+  // A call with no result is still running, unless a later turn has started: then its turn ended without it.
+  const lastUser = entries.findLastIndex(startsTurn);
 
   const chat: ChatEntry[] = [];
+  let turn: Turn = { chat: [] };
   let tools: ChatTool[] | undefined;
+  const endTurn = (finished: boolean) => {
+    chat.push(...foldTurn(turn, finished));
+    turn = { chat: [] };
+    tools = undefined;
+  };
+  const stamp = (at: string | undefined) => {
+    if (!at) return;
+    turn.start ??= at;
+    turn.end = at;
+  };
   entries.forEach((entry, index) => {
-    if (entry.kind === "tool_result") return;
-    if (entry.kind === "tool_call" || entry.kind === "thinking") {
+    if (entry.kind === "tool_call" || entry.kind === "tool_result" || entry.kind === "thinking") {
+      stamp(entry.at);
+      // Claude writes thinking blocks whose text is omitted; with nothing to open they get no row (decision 0101).
+      if (entry.kind === "tool_result" || (entry.kind === "thinking" && entry.text.trim() === ""))
+        return;
       if (!tools) {
         tools = [];
-        chat.push({ kind: "tools", id: entry.id, tools });
+        turn.chat.push({ kind: "tools", id: entry.id, tools });
       }
       tools.push(
         entry.kind === "tool_call"
@@ -30,22 +66,101 @@ export function toChatEntries(entries: readonly ConversationEntry[]): ChatEntry[
       );
       return;
     }
+    // What a command printed follows it directly and joins its row; output whose command is not right before it (on
+    // an earlier page) is left out.
+    if (entry.kind === "command_output") {
+      const command = chat.at(-1);
+      const output = entry.text
+        .split("\n")
+        .find((line) => line.trim() !== "")
+        ?.trim();
+      if (turn.chat.length === 0 && command?.kind === "command" && !command.output && output)
+        command.output = output;
+      return;
+    }
+    // The next turn's work is timed from what started it.
+    if (startsTurn(entry)) {
+      endTurn(true);
+      chat.push(messageEntry(entry));
+      turn.start = entry.at;
+      return;
+    }
+    // A compaction after the agent answered falls between turns, like a divider; one during the work is a step. Claude
+    // compacts before a model call, so mid-work the turn's last entry is a step, never prose.
+    if (entry.kind === "compaction" && turn.chat.at(-1)?.kind === "markdown") {
+      endTurn(true);
+      chat.push(messageEntry(entry));
+      return;
+    }
+    stamp(entry.at);
     tools = undefined;
-    chat.push(messageEntry(entry));
+    turn.chat.push(messageEntry(entry));
   });
+  endTurn(!live);
   return chat;
 }
 
+/**
+ * A finished turn keeps its answer, the messages after its last step, and folds the steps before it (decision 0102).
+ * A compaction during the turn is one of its steps; a turn whose only step is a compaction folds nothing.
+ */
+function foldTurn({ chat, start, end }: Turn, finished: boolean): ChatEntry[] {
+  if (!finished) return chat;
+  const answerFrom = chat.findLastIndex((entry) => entry.kind !== "markdown") + 1;
+  // The turn's entries were made here, so marking the answer in place touches nothing shared.
+  const answer = chat.slice(answerFrom);
+  for (const entry of answer) if (entry.kind === "markdown") entry.answer = true;
+  const work = chat.slice(0, answerFrom);
+  const first = work[0];
+  if (!first || work.every((entry) => entry.kind === "compaction")) return [...work, ...answer];
+  return [
+    { kind: "work", id: `work-${first.id}`, label: workedFor(start, end), entries: work },
+    ...answer,
+  ];
+}
+
+/** "Worked for 4m 12s", from the user's message to the turn's last record; "Worked" when either time is missing. */
+export function workedFor(start: string | undefined, end: string | undefined): string {
+  const ms = start && end ? Date.parse(end) - Date.parse(start) : Number.NaN;
+  if (!Number.isFinite(ms) || ms < 0) return "Worked";
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  const parts = h > 0 ? [`${h}h`, `${m}m`] : m > 0 ? [`${m}m`, `${s}s`] : [`${s}s`];
+  return `Worked for ${parts.join(" ")}`;
+}
+
 function messageEntry(
-  entry: Extract<ConversationEntry, { kind: "user" | "assistant" | "compaction" }>,
+  entry: Exclude<
+    ConversationEntry,
+    { kind: "thinking" | "tool_call" | "tool_result" | "command_output" }
+  >,
 ): ChatEntry {
   switch (entry.kind) {
+    case "command":
+      return { kind: "command", id: entry.id, command: entry.text, time: clockTime(entry.at) };
+    case "notice":
+      return {
+        kind: "notice",
+        id: entry.id,
+        text: entry.text,
+        tone: entry.tone,
+        time: clockTime(entry.at),
+      };
     case "user":
-      return { kind: "user", id: entry.id, text: entry.text };
+      return { kind: "user", id: entry.id, text: entry.text, time: clockTime(entry.at) };
     case "assistant":
-      return { kind: "markdown", id: entry.id, text: entry.text };
+      return { kind: "markdown", id: entry.id, text: entry.text, time: clockTime(entry.at) };
     case "compaction":
       return { kind: "compaction", id: entry.id, text: entry.text, time: clockTime(entry.at) };
+    case "new_conversation":
+      return {
+        kind: "separator",
+        id: entry.id,
+        label: "New conversation",
+        time: clockTime(entry.at),
+      };
   }
 }
 

@@ -83,13 +83,30 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("button", { name: /speak|mic|voice/i })).toBeNull();
   });
 
+  test("asks for earlier messages near the top, and says when they are on their way", () => {
+    const onLoadOlder = vi.fn();
+    renderThread({ onLoadOlder });
+    expect(screen.queryByText("Loading earlier messages")).toBeNull();
+    // jsdom lays nothing out, so the list sits at the top already.
+    fireEvent.scroll(screen.getByRole("region", { name: "Conversation" }));
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    renderThread({ loadingOlder: true });
+    expect(screen.getByText("Loading earlier messages")).toHaveAttribute("role", "status");
+  });
+
   test("omits surface-card when bare", () => {
     renderThread({ bare: true });
     expect(document.querySelector('[data-slot="chat-thread"]')).not.toHaveClass("bg-surface-card");
   });
 
-  test("tool row starts collapsed and reveals details when clicked", () => {
+  test("folds tool calls in a row into one line; open, each row starts collapsed and reveals details when clicked", () => {
     renderThread();
+    // A command and a thinking block: thinking is not counted (decision 0101).
+    const group = screen.getByRole("button", { name: "Ran 1 command" });
+    expect(group).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /pnpm check/ })).toBeNull();
+    fireEvent.click(group);
+    expect(screen.getByRole("group", { name: "Ran 1 command" })).toBeInTheDocument();
     const row = screen.getByRole("button", { name: /pnpm check/ });
     expect(row).toHaveAttribute("aria-expanded", "false");
     expect(row).toHaveAccessibleName(/done/i);
@@ -172,6 +189,90 @@ describe("ChatThread", () => {
     );
   });
 
+  test("folds a finished turn's work into a Worked for line that opens to its steps, which have no message actions", () => {
+    const onCopy = vi.fn();
+    render(
+      <ChatThread
+        entries={[
+          {
+            kind: "work",
+            id: "w",
+            label: "Worked for 4m 12s",
+            entries: [{ kind: "markdown", id: "m1", text: "Looking at the adapter." }],
+          },
+          { kind: "markdown", id: "m2", text: "Fixed.", time: "09:46", answer: true },
+        ]}
+        onCopy={onCopy}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    const fold = screen.getByRole("button", { name: "Worked for 4m 12s" });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Looking at the adapter.")).toBeNull();
+    fireEvent.click(fold);
+    expect(screen.getByRole("group", { name: "Worked for 4m 12s" }).textContent).toBe(
+      "Looking at the adapter.",
+    );
+    // Only the answer offers Copy; the step inside the fold does not.
+    expect(screen.getAllByRole("button", { name: "Copy message" })).toHaveLength(1);
+  });
+
+  test("offers a message's time and Copy, copying its text; without onCopy only the time remains", () => {
+    const onCopy = vi.fn();
+    const entries: readonly ChatEntry[] = [
+      { kind: "user", id: "u", text: "Fix it", time: "09:42" },
+      { kind: "markdown", id: "m", text: "Fixed **now**.", time: "09:46", answer: true },
+      // A step of a running turn has no actions.
+      { kind: "markdown", id: "s", text: "Checking the tests.", time: "09:47" },
+    ];
+    const { unmount } = render(
+      <ChatThread entries={entries} onCopy={onCopy} onKey={vi.fn()} onTerminal={vi.fn()} />,
+    );
+    expect(screen.getByText("09:42")).toBeTruthy();
+    const [userCopy, agentCopy] = screen.getAllByRole("button", { name: "Copy message" });
+    fireEvent.click(userCopy!);
+    fireEvent.click(agentCopy!);
+    expect(onCopy.mock.calls).toEqual([["Fix it"], ["Fixed **now**."]]);
+    unmount();
+    render(<ChatThread entries={entries} onKey={vi.fn()} onTerminal={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Copy message" })).toBeNull();
+    expect(screen.getByText("09:46")).toBeTruthy();
+  });
+
+  test("draws a notice as a quiet note with its time", () => {
+    render(
+      <ChatThread
+        entries={[
+          {
+            kind: "notice",
+            id: "n",
+            text: "Background command finished",
+            tone: "failed",
+            time: "09:09",
+          },
+        ]}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("note").textContent).toBe("Background command finished09:09");
+  });
+
+  test("draws a command in monospace with what it printed", () => {
+    render(
+      <ChatThread
+        entries={[
+          { kind: "command", id: "m", command: "/model opus", output: "Set model", time: "12:46" },
+        ]}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("note").textContent).toBe("/model opus · Set model12:46");
+    expect(screen.getByText("/model opus")).toHaveClass("font-mono");
+  });
+
   test("follows new entries at the bottom; scrolled up, it stays put and counts them in a capsule", () => {
     const first: ChatEntry[] = [{ kind: "user", id: "u1", text: "one" }];
     const { rerender } = render(
@@ -190,8 +291,16 @@ describe("ChatThread", () => {
     ];
     rerender(<ChatThread entries={more} onKey={vi.fn()} onTerminal={vi.fn()} />);
     expect(list.scrollTop).toBe(200);
+    // Scrolled back, the scrollbar stays in view, as the terminal's does.
+    expect(list).toHaveAttribute("data-scrolled-back");
     fireEvent.click(screen.getByRole("button", { name: "2 new messages" }));
     expect(list.scrollTop).toBe(1000);
+    expect(list).not.toHaveAttribute("data-scrolled-back");
+    // The pointer over the list shows the scrollbar too.
+    fireEvent.pointerEnter(list);
+    expect(list).toHaveAttribute("data-pointer-inside");
+    fireEvent.pointerLeave(list);
+    expect(list).not.toHaveAttribute("data-pointer-inside");
     expect(screen.queryByRole("button", { name: /new message/ })).toBeNull();
     // Back at the bottom, the next entry follows without a capsule.
     rerender(

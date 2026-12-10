@@ -15,17 +15,25 @@ const usageSchema: z.ZodOptional<z.ZodObject<{ message: z.ZodString; output: z.Z
   .object({ message: idSchema, output: z.number().int().nonnegative().max(1_000_000_000) })
   .optional();
 
-/** Messages: user turns, assistant text, and the agent's compaction summary. */
+/**
+ * Messages: user turns, assistant text, the agent's compaction summary, and `new_conversation` where the agent moved to
+ * another conversation (`/clear`, resume) while Chat was open; its `text` is empty and `at` is when Chat saw it.
+ */
 const messageEntrySchema: z.ZodObject<{
   id: z.ZodString;
-  kind: z.ZodEnum<{ user: "user"; assistant: "assistant"; compaction: "compaction" }>;
+  kind: z.ZodEnum<{
+    user: "user";
+    assistant: "assistant";
+    compaction: "compaction";
+    new_conversation: "new_conversation";
+  }>;
   text: z.ZodString;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
 }> = z.object({
   /** Stable source ID (transcript record uuid) used for incremental deduplication. */
   id: idSchema,
-  kind: z.enum(["user", "assistant", "compaction"]),
+  kind: z.enum(["user", "assistant", "compaction", "new_conversation"]),
   text: z.string(),
   at: atSchema,
   usage: usageSchema,
@@ -135,17 +143,60 @@ const toolResultEntrySchema: z.ZodObject<{
   at: atSchema,
 });
 
+/** A slash or `!` command the user ran, as typed: `/model opus`, `!ls` (decision 0089). */
+const commandEntrySchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"command">;
+  text: z.ZodString;
+  at: z.ZodOptional<z.ZodString>;
+}> = z.object({ id: idSchema, kind: z.literal("command"), text: z.string(), at: atSchema });
+
+/** What a command printed, written right after it. */
+const commandOutputEntrySchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"command_output">;
+  text: z.ZodString;
+  at: z.ZodOptional<z.ZodString>;
+}> = z.object({ id: idSchema, kind: z.literal("command_output"), text: z.string(), at: atSchema });
+
+/**
+ * Something the agent was told rather than the user wrote, drawn as a quiet row: a background task it started has
+ * finished (decision 0089). `text` is the agent's one-line summary; `tone` is how the task ended. `midTurn`: it arrived
+ * while the agent was working, so it belongs to that turn instead of starting one.
+ */
+const noticeEntrySchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"notice">;
+  text: z.ZodString;
+  tone: z.ZodEnum<{ done: "done"; failed: "failed"; stopped: "stopped" }>;
+  midTurn: z.ZodOptional<z.ZodBoolean>;
+  at: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  id: idSchema,
+  kind: z.literal("notice"),
+  text: z.string(),
+  tone: z.enum(["done", "failed", "stopped"]),
+  midTurn: z.boolean().optional(),
+  at: atSchema,
+});
+
 export const conversationEntrySchema: z.ZodDiscriminatedUnion<
   [
     typeof messageEntrySchema,
     typeof thinkingEntrySchema,
     typeof toolCallEntrySchema,
     typeof toolResultEntrySchema,
+    typeof noticeEntrySchema,
+    typeof commandEntrySchema,
+    typeof commandOutputEntrySchema,
   ]
 > = z.discriminatedUnion("kind", [
   messageEntrySchema,
   thinkingEntrySchema,
   toolCallEntrySchema,
   toolResultEntrySchema,
+  noticeEntrySchema,
+  commandEntrySchema,
+  commandOutputEntrySchema,
 ]);
 export type ConversationEntry = z.infer<typeof conversationEntrySchema>;

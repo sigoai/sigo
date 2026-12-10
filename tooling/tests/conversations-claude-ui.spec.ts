@@ -113,6 +113,19 @@ const MARKDOWN_RECORDS = [
       },
     },
   },
+  // A message the user sent while the agent worked: Claude delivers it as a queued-command attachment.
+  {
+    type: "attachment",
+    uuid: "queued-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:50.000Z",
+    attachment: {
+      type: "queued_command",
+      prompt: "Also check the logs",
+      origin: { kind: "human" },
+      commandMode: "prompt",
+    },
+  },
   {
     type: "assistant",
     uuid: "long-1",
@@ -130,6 +143,41 @@ const MARKDOWN_RECORDS = [
           ).join("\n"),
         },
       ],
+    },
+  },
+  // A background task finishing: Claude writes it as a user-role task notification, which is not the user's message.
+  {
+    type: "user",
+    uuid: "task-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:43:00.000Z",
+    origin: { kind: "task-notification" },
+    message: {
+      role: "user",
+      content:
+        '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command "Run the suite" completed (exit code 0)</summary>\n</task-notification>',
+    },
+  },
+  // A slash command and what it printed, both user-role records in Claude's own markup.
+  {
+    type: "user",
+    uuid: "command-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:43:10.000Z",
+    message: {
+      role: "user",
+      content:
+        "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>",
+    },
+  },
+  {
+    type: "user",
+    uuid: "command-output-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:43:11.000Z",
+    message: {
+      role: "user",
+      content: "<local-command-stdout>Set model to Opus</local-command-stdout>",
     },
   },
 ];
@@ -294,18 +342,38 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       timeout: 15_000,
     });
     const chatLayer = claudePane.locator('[data-slot="pane-card-chat"]');
-    await expect(chatLayer.getByRole("heading", { name: "Result" })).toBeVisible();
-    await expect(chatLayer.locator("strong", { hasText: "done" })).toBeVisible();
-    await expect(
-      chatLayer.getByRole("figure").getByRole("button", { name: "Copy code" }),
-    ).toBeVisible();
     const boundary = chatLayer.getByRole("button", { name: /^Context compacted · \d\d:\d\d$/ });
     await expect(boundary).toHaveAttribute("aria-expanded", "false");
     await boundary.click();
     await expect(
       chatLayer.getByRole("region", { name: "Summary kept after compaction" }).locator("strong"),
     ).toHaveText("earlier work");
-    // Tool calls show as rows with their result; each opens in place to its output.
+    // The turn after the compaction has finished: its answer shows, and the work before it folds into one line timed
+    // from its first record to its last (decision 0102). The message sent mid-turn reads as the user's, and the
+    // background task's notification as a notice, never as raw markup.
+    await expect(chatLayer.getByText("Checked step 60", { exact: true })).toBeAttached();
+    await expect(chatLayer.getByText("Also check the logs", { exact: true })).toBeAttached();
+    await expect(chatLayer.getByRole("note")).toHaveText([
+      /^Background command "Run the suite" completed \(exit code 0\)\d\d:\d\d$/,
+      /^\/model opus · Set model to Opus\d\d:\d\d$/,
+    ]);
+    await expect(chatLayer.getByText(/<(task-notification|command-name)>/)).toHaveCount(0);
+    await expect(chatLayer.getByRole("heading", { name: "Result" })).toHaveCount(0);
+    const work = chatLayer.getByRole("button", { name: /^Worked for \d/ }).last();
+    await expect(work).toHaveAttribute("aria-expanded", "false");
+    await work.click();
+    await expect(chatLayer.getByRole("heading", { name: "Result" })).toBeVisible();
+    await expect(chatLayer.locator("strong", { hasText: "done" })).toBeVisible();
+    await expect(
+      chatLayer.getByRole("figure").getByRole("button", { name: "Copy code" }),
+    ).toBeVisible();
+    // Tool calls in a row fold into one line that says what ran and keeps the failure visible (decision 0101);
+    // opened, each call is a row with its result that opens in place to its output.
+    const group = chatLayer
+      .getByRole("button", { name: /^Ran 1 command, read 1 file\s*· 1 failed$/ })
+      .last();
+    await expect(group).toHaveAttribute("aria-expanded", "false");
+    await group.click();
     const failed = chatLayer.getByRole("button", {
       name: /^pnpm test\s*Exit 1 · 3 tests failed\s*, failed$/,
     });
@@ -369,9 +437,12 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await chatLayer
       .locator('[data-slot="chat-composer"] input[type="file"]')
       .setInputFiles({ name: "shot.png", mimeType: "image/png", buffer: png });
-    await expect(chatLayer.getByRole("img", { name: "Pasted image 1" })).toBeVisible({
-      timeout: 10_000,
-    });
+    const preview = chatLayer.getByRole("img", { name: "Pasted image 1" });
+    await expect(preview).toBeVisible({ timeout: 10_000 });
+    // A broken image still shows its alt text; the preview must decode (a page policy can block object URLs).
+    await expect
+      .poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBeGreaterThan(0);
     await composer.fill("see this");
     await composer.press("Enter");
     const sentImage = chatLayer.getByText(/sigo-chat\.png' see this$/);
@@ -395,7 +466,8 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(claudePane.locator('[data-slot="pane-card-chat"]')).toHaveCount(0);
     await claudePane.getByRole("button", { name: "Pane menu" }).click();
     await page.getByRole("menuitemradio", { name: /Chat/ }).click();
-    await expect(composer).toBeVisible();
+    // The typed command lands in the transcript too; wait for it, so the capsule below counts only the next entry.
+    await expect(chatLayer.getByText("/model", { exact: true })).toBeVisible({ timeout: 10_000 });
 
     // Scrolled up, an appended entry does not pull the list down; a capsule counts it (decision 0091).
     const list = chatLayer.locator('[data-slot="chat-thread-list"]');
@@ -478,6 +550,45 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     expect(await (await reply).json()).toMatchObject({ status: "sent" });
     // A Quick reply takes control as the replier (ADR-0007), so the PTY size after it is not Chat's to keep.
     await expect(answered).toHaveCount(0, { timeout: 10_000 });
+
+    // A long conversation opens on its latest page; scrolling up pages in earlier messages above, and what the user
+    // was reading stays in view (ADR-0012).
+    await claudePane.getByRole("button", { name: "Pane menu" }).click();
+    await page.getByRole("menuitemradio", { name: /Terminal/ }).click();
+    core("keys", claude, "p", "enter");
+    await page.waitForTimeout(500);
+    await claudePane.getByRole("button", { name: "Pane menu" }).click();
+    await page.getByRole("menuitemradio", { name: /Chat/ }).click();
+    const note = (n: number) => chatLayer.getByText(`Earlier note ${n}`, { exact: true });
+    await expect(note(250)).toBeVisible({ timeout: 15_000 });
+    await expect(note(50)).toHaveCount(0);
+    await list.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await expect(note(50)).toHaveCount(1, { timeout: 10_000 });
+    await expect(note(51)).toBeInViewport();
+    expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+    // /clear moves Claude to a new conversation: Chat follows it under a divider, keeping the old one above.
+    await composer.fill("/clear");
+    await composer.press("Enter");
+    const divider = chatLayer.getByRole("separator", { name: "New conversation" });
+    await expect(divider).toBeVisible({ timeout: 10_000 });
+    await composer.fill("after clear");
+    await composer.press("Enter");
+    const fresh = chatLayer.getByText("after clear", { exact: true });
+    await expect(fresh).toBeVisible({ timeout: 10_000 });
+    expect((await fresh.boundingBox())!.y).toBeGreaterThan((await divider.boundingBox())!.y);
+    await expect(note(250)).toHaveCount(1);
+
+    // The pane remembers Chat on this device: after a reload it opens on Chat again, on the conversation Claude is in.
+    await page.reload();
+    await expect(chatLayer.getByText("after clear", { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(note(250)).toHaveCount(0);
+    // Plain terminals keep the default Terminal view.
+    await expect(plainPane.locator('[data-slot="pane-card-chat"]')).toHaveCount(0);
   } finally {
     await local?.dispose();
     if (coreStarted) {
