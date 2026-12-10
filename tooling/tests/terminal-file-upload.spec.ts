@@ -327,6 +327,7 @@ test("uploads a Desktop drop to a Remote machine and inserts a POSIX path @deskt
     !hc || process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires Electron and two isolated real cores",
   );
+  test.setTimeout(75_000);
   await withClipboardMachine(hc!, async ({ root, source, destination, targetFiles }) => {
     await seedSinglePaneSpace(destination.socketPath);
     const app = await launchDesktop(root, undefined, { env: { HC_SOCKET: source.socketPath } });
@@ -339,7 +340,13 @@ test("uploads a Desktop drop to a Remote machine and inserts a POSIX path @deskt
       const path = join(targetFiles, "desktop.log");
       expect(readFileSync(path, "utf8")).toBe("desktop data");
       await expect.poll(destination.probe).toMatchObject({ keys: before.keys + pastedPaths(path) });
+      writeFileSync(
+        join(evidenceDir("SIGO-602"), "desktop-file-upload.json"),
+        JSON.stringify({ before, after: await destination.probe(), path }, null, 2),
+      );
     } finally {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+      await expect.poll(() => app.windows().length).toBe(0);
       await app.close();
     }
   });
