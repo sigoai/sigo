@@ -200,7 +200,7 @@ describe("ChatThread", () => {
             label: "Worked for 4m 12s",
             entries: [{ kind: "markdown", id: "m1", text: "Looking at the adapter." }],
           },
-          { kind: "markdown", id: "m2", text: "Fixed.", time: "09:46" },
+          { kind: "markdown", id: "m2", text: "Fixed.", time: "09:46", answer: true },
         ]}
         onCopy={onCopy}
         onKey={vi.fn()}
@@ -222,7 +222,9 @@ describe("ChatThread", () => {
     const onCopy = vi.fn();
     const entries: readonly ChatEntry[] = [
       { kind: "user", id: "u", text: "Fix it", time: "09:42" },
-      { kind: "markdown", id: "m", text: "Fixed **now**.", time: "09:46" },
+      { kind: "markdown", id: "m", text: "Fixed **now**.", time: "09:46", answer: true },
+      // A step of a running turn has no actions.
+      { kind: "markdown", id: "s", text: "Checking the tests.", time: "09:47" },
     ];
     const { unmount } = render(
       <ChatThread entries={entries} onCopy={onCopy} onKey={vi.fn()} onTerminal={vi.fn()} />,
@@ -236,6 +238,25 @@ describe("ChatThread", () => {
     render(<ChatThread entries={entries} onKey={vi.fn()} onTerminal={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Copy message" })).toBeNull();
     expect(screen.getByText("09:46")).toBeTruthy();
+  });
+
+  test("draws a notice as a quiet note with its time", () => {
+    render(
+      <ChatThread
+        entries={[
+          {
+            kind: "notice",
+            id: "n",
+            text: "Background command finished",
+            tone: "failed",
+            time: "09:09",
+          },
+        ]}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("note").textContent).toBe("Background command finished09:09");
   });
 
   test("follows new entries at the bottom; scrolled up, it stays put and counts them in a capsule", () => {

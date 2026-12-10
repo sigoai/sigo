@@ -143,17 +143,40 @@ const toolResultEntrySchema: z.ZodObject<{
   at: atSchema,
 });
 
+/**
+ * Something the agent was told rather than the user wrote, drawn as a quiet row: a background task it started has
+ * finished (decision 0089). `text` is the agent's one-line summary; `tone` is how the task ended. `midTurn`: it arrived
+ * while the agent was working, so it belongs to that turn instead of starting one.
+ */
+const noticeEntrySchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"notice">;
+  text: z.ZodString;
+  tone: z.ZodEnum<{ done: "done"; failed: "failed"; stopped: "stopped" }>;
+  midTurn: z.ZodOptional<z.ZodBoolean>;
+  at: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  id: idSchema,
+  kind: z.literal("notice"),
+  text: z.string(),
+  tone: z.enum(["done", "failed", "stopped"]),
+  midTurn: z.boolean().optional(),
+  at: atSchema,
+});
+
 export const conversationEntrySchema: z.ZodDiscriminatedUnion<
   [
     typeof messageEntrySchema,
     typeof thinkingEntrySchema,
     typeof toolCallEntrySchema,
     typeof toolResultEntrySchema,
+    typeof noticeEntrySchema,
   ]
 > = z.discriminatedUnion("kind", [
   messageEntrySchema,
   thinkingEntrySchema,
   toolCallEntrySchema,
   toolResultEntrySchema,
+  noticeEntrySchema,
 ]);
 export type ConversationEntry = z.infer<typeof conversationEntrySchema>;

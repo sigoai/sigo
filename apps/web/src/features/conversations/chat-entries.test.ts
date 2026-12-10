@@ -11,7 +11,8 @@ describe("toChatEntries", () => {
       ]),
     ).toEqual([
       { kind: "user", id: "u1", text: "hi" },
-      { kind: "markdown", id: "a1", text: "hello **there**" },
+      // The turn has finished, so its only message is its answer.
+      { kind: "markdown", id: "a1", text: "hello **there**", answer: true },
     ]);
   });
 
@@ -98,18 +99,67 @@ describe("toChatEntries", () => {
         ],
       });
       expect(chat[0]).toMatchObject({ time: "09:42" });
-      expect(chat[3]).toMatchObject({ time: "09:46" });
+      expect(chat[2]).toMatchObject({ answer: true });
+      expect(chat[3]).toMatchObject({ time: "09:46", answer: true });
     });
 
-    test("keep every step of the turn in view while the agent is still working", () => {
-      expect(toChatEntries(turn, true).map(({ id }) => id)).toEqual([
-        "u1",
-        "k1",
-        "a1",
-        "c2",
-        "a2",
-        "a3",
+    test("keep every step of the turn in view while the agent is still working, with no answer yet", () => {
+      const chat = toChatEntries(turn, true);
+      expect(chat.map(({ id }) => id)).toEqual(["u1", "k1", "a1", "c2", "a2", "a3"]);
+      expect(chat.some((entry) => "answer" in entry)).toBe(false);
+    });
+
+    test("keep a compaction during the turn among its steps, so the turn still folds into one line", () => {
+      const compaction = { id: "x1", kind: "compaction" as const, text: "kept", at: at(43, 30) };
+      const chat = toChatEntries([...turn.slice(0, 3), compaction, ...turn.slice(3)]);
+      expect(chat.map(({ kind }) => kind)).toEqual(["user", "work", "markdown", "markdown"]);
+      expect(chat[1]).toMatchObject({
+        label: "Worked for 4m 12s",
+        entries: [{ id: "k1" }, { id: "x1" }, { id: "a1" }, { id: "c2" }],
+      });
+      // After the answer, a compaction falls between turns and leaves the answer in view.
+      expect(toChatEntries([...turn, compaction]).map(({ kind }) => kind)).toEqual([
+        "user",
+        "work",
+        "markdown",
+        "markdown",
+        "compaction",
       ]);
+      // A compaction with nothing else before the answer is not folded away.
+      expect(
+        toChatEntries([compaction, { id: "a9", kind: "assistant", text: "Go on." }]).map(
+          ({ kind }) => kind,
+        ),
+      ).toEqual(["compaction", "markdown"]);
+    });
+
+    test("start a turn at a background task's notice, but keep one that arrived mid-turn among the steps", () => {
+      const notice = (id: string, midTurn: boolean) => ({
+        id,
+        kind: "notice" as const,
+        text: "Background command completed",
+        tone: "done" as const,
+        midTurn,
+        at: at(43, 10),
+      });
+      const midTurn = toChatEntries([...turn.slice(0, 4), notice("n1", true), ...turn.slice(4)]);
+      expect(midTurn.map(({ kind }) => kind)).toEqual(["user", "work", "markdown", "markdown"]);
+      const between = toChatEntries([
+        ...turn,
+        notice("n2", false),
+        call("c9", 50, 0),
+        { id: "a9", kind: "assistant", text: "Suite passed.", at: at(50, 30) },
+      ]);
+      expect(between.map(({ kind, id }) => [kind, id])).toEqual([
+        ["user", "u1"],
+        ["work", "work-k1"],
+        ["markdown", "a2"],
+        ["markdown", "a3"],
+        ["notice", "n2"],
+        ["work", "work-c9"],
+        ["markdown", "a9"],
+      ]);
+      expect(between[4]).toMatchObject({ text: "Background command completed", time: "09:43" });
     });
 
     test("fold earlier turns while the current one is live, and leave a turn with only an answer alone", () => {

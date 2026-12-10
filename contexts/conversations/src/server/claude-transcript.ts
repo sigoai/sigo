@@ -21,9 +21,9 @@ export type ClaudeLineResult =
   | { readonly kind: "unknown" }
   | { readonly kind: "malformed" };
 
-// Record types Claude writes that carry no user-visible message; ignoring them is not a drop.
+// Record types Claude writes that carry no user-visible message; ignoring them is not a drop. Attachments are read
+// for the few that do (see `queuedEntry`).
 const IGNORED_TYPES: ReadonlySet<string> = new Set([
-  "attachment",
   "mode",
   "permission-mode",
   "last-prompt",
@@ -73,6 +73,13 @@ const recordSchema = z.looseObject({
     })
     .optional(),
   toolUseResult: z.unknown().optional(),
+  attachment: z.unknown().optional(),
+});
+/** What Claude Code delivers to the agent while it works: a message the user sent mid-turn, or a task notification. */
+const queuedCommandSchema = z.looseObject({
+  type: z.literal("queued_command"),
+  prompt: z.union([z.string(), z.array(textBlockSchema)]),
+  origin: z.looseObject({ kind: z.string() }).optional(),
 });
 
 function textOf(content: string | readonly z.infer<typeof textBlockSchema>[] | undefined): string {
@@ -103,7 +110,9 @@ export function parseClaudeLine(line: string): ClaudeLineResult {
     cwd,
     message,
     toolUseResult,
+    attachment,
   } = record.data;
+  if (type === "attachment") return queuedEntry(attachment, { uuid, isSidechain, at: timestamp });
   if (IGNORED_TYPES.has(type)) return { kind: "ignored" };
   if (type !== "user" && type !== "assistant") return { kind: "unknown" };
   // Subagent chatter and injected meta prompts are not part of the visible conversation.
@@ -121,7 +130,10 @@ export function parseClaudeLine(line: string): ClaudeLineResult {
   let textIndex = 0;
   const flushText = () => {
     const joined = text.join("\n\n");
-    if (joined !== "") {
+    const notice = textKind === "user" ? taskNotice(joined) : undefined;
+    if (notice)
+      entries.push({ id: nextId(textIndex), kind: "notice", ...notice, ...(at && { at }) });
+    else if (joined !== "") {
       entries.push({ id: nextId(textIndex), kind: textKind, text: joined, ...(at && { at }) });
     }
     text = [];
@@ -148,6 +160,49 @@ export function parseClaudeLine(line: string): ClaudeLineResult {
     }
   }
   return entries.length > 0 ? { kind: "entries", entries } : { kind: "ignored" };
+}
+
+/**
+ * A message the user sent while the agent worked reads as theirs; a task notification delivered mid-turn reads as a
+ * notice in that turn. Other attachments (hooks, context, messages from other agents) are not shown.
+ */
+function queuedEntry(
+  attachment: unknown,
+  {
+    uuid,
+    isSidechain,
+    at,
+  }: { uuid: string | undefined; isSidechain: boolean | undefined; at: string | undefined },
+): ClaudeLineResult {
+  const queued = queuedCommandSchema.safeParse(attachment);
+  if (!queued.success || isSidechain || !uuid) return { kind: "ignored" };
+  const text = textOf(queued.data.prompt);
+  const notice = taskNotice(text);
+  if (notice) {
+    return {
+      kind: "entries",
+      entries: [{ id: uuid, kind: "notice", ...notice, midTurn: true, ...(at && { at }) }],
+    };
+  }
+  if (queued.data.origin?.kind !== "human" || text === "") return { kind: "ignored" };
+  return { kind: "entries", entries: [{ id: uuid, kind: "user", text, ...(at && { at }) }] };
+}
+
+/**
+ * Claude Code tells the agent a background task finished by writing a user-role `<task-notification>` record; it is
+ * not something the user said, so it reads as a notice with the task's summary.
+ */
+function taskNotice(
+  text: string,
+): { text: string; tone: "done" | "failed" | "stopped" } | undefined {
+  if (!/^\s*<task-notification>/.test(text)) return undefined;
+  const tag = (name: string) =>
+    new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1]?.trim();
+  const status = tag("status");
+  return {
+    text: tag("summary") || "Background task finished",
+    tone: status === "completed" ? "done" : status === "failed" ? "failed" : "stopped",
+  };
 }
 
 function blockEntry(

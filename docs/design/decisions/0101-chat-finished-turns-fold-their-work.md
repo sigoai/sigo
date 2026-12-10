@@ -13,10 +13,10 @@ date: 2026-12-10
 
 ## Decision
 
-- **A turn** is the user's message and everything the agent writes until the next one. A compaction boundary or a New conversation divider also ends it.
+- **A turn** is the user's message and everything the agent writes until the next one. A message the user sends while the agent works counts as theirs and starts a new turn. A New conversation divider also ends a turn, and so does a background task's finish notice that starts the agent again. A compaction during the work, or a finish notice that arrives while the agent works, is one of the turn's steps and folds with them; a compaction after the agent answered falls between turns. A turn whose only step is a compaction folds nothing.
 - **Live, nothing changes**: while the agent works or waits on a request, the current turn shows every step as it arrives ([0100](./0100-chat-tool-calls-fold-into-groups.md) still folds tool runs).
 - **Finished, the work folds**: the answer is the agent's last messages after its last tool call or thinking. Everything before it in the turn folds into one left-aligned line, "Worked for 4m 12s", in `fg-subtle` 12px with a chevron and a hairline to the right. The time runs from the user's message to the turn's last record. Opening the line shows the steps in place, on a hairline rule to their left; it stays open as new turns arrive. A turn with nothing before its answer folds nothing; a turn that ended on a tool call folds everything.
-- **Message actions**: hovering or focusing a message (the user's bubble, or the agent's message) shows a row under it: the time (`HH:MM`) and Copy. Under the user's bubble the row is right-aligned, time first; under the agent's message it is left-aligned, Copy first. Steps inside an open fold have no actions.
+- **Message actions**: hovering or focusing the user's bubble, or a finished turn's answer, shows a row under it: the time (`HH:MM`) and Copy. Under the user's bubble the row is right-aligned, time first; under the answer it is left-aligned, Copy first. The row keeps its height while hidden. The steps of a turn, live or inside an open fold, have no actions and no row, so a running turn stays compact.
 - **Not included**: rating, read aloud and editing a sent message. Claude Code takes no rating from Chat, and a message already typed into the terminal cannot be edited; rewinding is a terminal command.
 
 ## Rationale

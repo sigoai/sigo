@@ -1,4 +1,11 @@
-import { ArrowDown, ChevronRight, Copy } from "lucide-react";
+import {
+  ArrowDown,
+  ChevronRight,
+  CircleCheck,
+  CircleStop,
+  Copy,
+  TriangleAlert,
+} from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
@@ -29,7 +36,16 @@ type ChatEntry =
   | { kind: "user"; id: string; text: string; time?: string | undefined }
   | { kind: "agent"; id: string; spans: readonly ChatSpan[] }
   /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
-  | { kind: "markdown"; id: string; text: string; time?: string | undefined }
+  /** `answer`: a finished turn's answer, which shows its time and Copy on hover; the steps of a turn do not (decision 0101). */
+  | { kind: "markdown"; id: string; text: string; time?: string | undefined; answer?: boolean }
+  /** A quiet row for something the agent was told, such as a background task finishing (decision 0089). */
+  | {
+      kind: "notice";
+      id: string;
+      text: string;
+      tone: "done" | "failed" | "stopped";
+      time?: string | undefined;
+    }
   /** A finished turn's work before its answer, folded into one line such as "Worked for 4m 12s" (decision 0101). */
   | { kind: "work"; id: string; label: string; entries: readonly ChatEntry[] }
   /** Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary. */
@@ -302,12 +318,7 @@ function ChatEntryView({
   renderToolLines,
   onOpenFile,
   onCopy,
-  step = false,
-}: {
-  entry: ChatEntry;
-  /** Inside an open "Worked for" fold: a step of the work, so no message actions. */
-  step?: boolean;
-} & EntryRenderers) {
+}: { entry: ChatEntry } & EntryRenderers) {
   switch (entry.kind) {
     case "separator":
       return (
@@ -348,7 +359,7 @@ function ChatEntryView({
         </p>
       );
     case "markdown":
-      return step ? (
+      return !entry.answer ? (
         <MarkdownBlock text={entry.text} renderMarkdown={renderMarkdown} />
       ) : (
         <div className="group flex flex-col gap-1">
@@ -367,6 +378,8 @@ function ChatEntryView({
       );
     case "compaction":
       return <CompactionBoundary entry={entry} renderMarkdown={renderMarkdown} />;
+    case "notice":
+      return <NoticeRow entry={entry} />;
     case "tools":
       // Two or more calls in a row fold into one line (decision 0100); a lone call keeps its own row.
       return entry.tools.length > 1 ? (
@@ -442,6 +455,26 @@ function MessageActions({
   );
 }
 
+/** ChatBlocks notice row (decision 0089): what happened, how it ended on the icon, and when. */
+function NoticeRow({ entry }: { entry: Extract<ChatEntry, { kind: "notice" }> }) {
+  const Icon = { done: CircleCheck, failed: TriangleAlert, stopped: CircleStop }[entry.tone];
+  return (
+    <div role="note" className="flex min-h-7 items-center gap-2 px-2 text-label text-fg-subtle">
+      <Icon
+        aria-hidden="true"
+        strokeWidth={1.6}
+        className={cn(
+          "size-3.25 flex-none",
+          entry.tone === "done" && statusTone("done"),
+          entry.tone === "failed" && "text-danger",
+        )}
+      />
+      <span className="min-w-0 flex-1 text-fg">{entry.text}</span>
+      {entry.time && <span className="flex-none">{entry.time}</span>}
+    </div>
+  );
+}
+
 /** "Worked for 4m 12s" (decision 0101): a finished turn's steps, folded above its answer, opening in place. */
 function WorkFold({
   entry,
@@ -473,7 +506,7 @@ function WorkFold({
           className="flex flex-col gap-3.5 border-0 border-l border-solid border-line-hair pl-3"
         >
           {entry.entries.map((step) => (
-            <ChatEntryView key={step.id} entry={step} step {...renderers} />
+            <ChatEntryView key={step.id} entry={step} {...renderers} />
           ))}
         </div>
       )}

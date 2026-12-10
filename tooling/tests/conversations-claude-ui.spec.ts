@@ -113,6 +113,19 @@ const MARKDOWN_RECORDS = [
       },
     },
   },
+  // A message the user sent while the agent worked: Claude delivers it as a queued-command attachment.
+  {
+    type: "attachment",
+    uuid: "queued-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:50.000Z",
+    attachment: {
+      type: "queued_command",
+      prompt: "Also check the logs",
+      origin: { kind: "human" },
+      commandMode: "prompt",
+    },
+  },
   {
     type: "assistant",
     uuid: "long-1",
@@ -130,6 +143,19 @@ const MARKDOWN_RECORDS = [
           ).join("\n"),
         },
       ],
+    },
+  },
+  // A background task finishing: Claude writes it as a user-role task notification, which is not the user's message.
+  {
+    type: "user",
+    uuid: "task-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:43:00.000Z",
+    origin: { kind: "task-notification" },
+    message: {
+      role: "user",
+      content:
+        '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command "Run the suite" completed (exit code 0)</summary>\n</task-notification>',
     },
   },
 ];
@@ -301,8 +327,14 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       chatLayer.getByRole("region", { name: "Summary kept after compaction" }).locator("strong"),
     ).toHaveText("earlier work");
     // The turn after the compaction has finished: its answer shows, and the work before it folds into one line timed
-    // from its first record to its last (decision 0101).
+    // from its first record to its last (decision 0101). The message sent mid-turn reads as the user's, and the
+    // background task's notification as a notice, never as raw markup.
     await expect(chatLayer.getByText("Checked step 60", { exact: true })).toBeAttached();
+    await expect(chatLayer.getByText("Also check the logs", { exact: true })).toBeAttached();
+    await expect(chatLayer.getByRole("note")).toHaveText(
+      /^Background command "Run the suite" completed \(exit code 0\)\d\d:\d\d$/,
+    );
+    await expect(chatLayer.getByText("<task-notification>")).toHaveCount(0);
     await expect(chatLayer.getByRole("heading", { name: "Result" })).toHaveCount(0);
     const work = chatLayer.getByRole("button", { name: /^Worked for \d/ }).last();
     await expect(work).toHaveAttribute("aria-expanded", "false");

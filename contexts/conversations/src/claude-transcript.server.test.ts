@@ -93,6 +93,77 @@ describe("parseClaudeLine compaction summary", () => {
   });
 });
 
+describe("parseClaudeLine notices and mid-turn messages", () => {
+  const notification = (status: string) =>
+    [
+      "<task-notification>",
+      "<task-id>b1</task-id>",
+      `<status>${status}</status>`,
+      '<summary>Background command "Run the suite" completed (exit code 0)</summary>',
+      "</task-notification>",
+    ].join("\n");
+  const queued = (prompt: unknown, origin: string) =>
+    JSON.stringify({
+      type: "attachment",
+      uuid: "q1",
+      isSidechain: false,
+      timestamp: "2026-12-10T09:00:00.000Z",
+      attachment: {
+        type: "queued_command",
+        prompt,
+        origin: { kind: origin },
+        commandMode: "prompt",
+      },
+    });
+
+  it("reads a task notification Claude writes as a user record as a notice with its summary", () => {
+    const line = JSON.stringify({
+      type: "user",
+      uuid: "n1",
+      origin: { kind: "task-notification" },
+      message: { role: "user", content: notification("completed") },
+    });
+    expect(parseClaudeLine(line)).toEqual({
+      kind: "entries",
+      entries: [
+        {
+          id: "n1",
+          kind: "notice",
+          text: 'Background command "Run the suite" completed (exit code 0)',
+          tone: "done",
+        },
+      ],
+    });
+  });
+
+  it("shows a message sent while the agent worked as the user's, and a notification then as part of the turn", () => {
+    expect(parseClaudeLine(queued("also check the logs", "human"))).toEqual({
+      kind: "entries",
+      entries: [
+        { id: "q1", kind: "user", text: "also check the logs", at: "2026-12-10T09:00:00.000Z" },
+      ],
+    });
+    expect(parseClaudeLine(queued(notification("failed"), "task-notification"))).toMatchObject({
+      entries: [{ id: "q1", kind: "notice", tone: "failed", midTurn: true }],
+    });
+    expect(parseClaudeLine(queued(notification("killed"), "task-notification"))).toMatchObject({
+      entries: [{ tone: "stopped" }],
+    });
+  });
+
+  it("ignores other attachments and messages from other agents", () => {
+    expect(parseClaudeLine(queued("<peer-message>hi</peer-message>", "peer"))).toEqual({
+      kind: "ignored",
+    });
+    const hook = JSON.stringify({
+      type: "attachment",
+      uuid: "h1",
+      attachment: { type: "hook_success", content: "ok" },
+    });
+    expect(parseClaudeLine(hook)).toEqual({ kind: "ignored" });
+  });
+});
+
 const call = (name: string, input: Record<string, unknown>) =>
   JSON.stringify({
     type: "assistant",

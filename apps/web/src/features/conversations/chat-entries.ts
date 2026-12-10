@@ -35,11 +35,23 @@ export function toChatEntries(entries: readonly ConversationEntry[], live = fals
     tools = undefined;
   };
   entries.forEach((entry, index) => {
-    if (entry.kind === "user" || entry.kind === "compaction" || entry.kind === "new_conversation") {
+    // The user's message, a notice that starts the agent on its own (a background task finished), or a switch to
+    // another conversation ends the turn before it; the next turn's work is timed from it.
+    if (
+      entry.kind === "user" ||
+      (entry.kind === "notice" && !entry.midTurn) ||
+      entry.kind === "new_conversation"
+    ) {
       endTurn(true);
       chat.push(messageEntry(entry));
-      // The work of the next turn is timed from the user's message.
-      if (entry.kind === "user") turn.start = entry.at;
+      turn.start = entry.at;
+      return;
+    }
+    // A compaction after the agent answered falls between turns, like a divider; one during the work is a step. Claude
+    // compacts before a model call, so mid-work the turn's last entry is a step, never prose.
+    if (entry.kind === "compaction" && turn.chat.at(-1)?.kind === "markdown") {
+      endTurn(true);
+      chat.push(messageEntry(entry));
       return;
     }
     if (entry.at) {
@@ -68,16 +80,22 @@ export function toChatEntries(entries: readonly ConversationEntry[], live = fals
   return chat;
 }
 
-/** A finished turn keeps its answer, the messages after its last step, and folds the steps before it (decision 0101). */
+/**
+ * A finished turn keeps its answer, the messages after its last step, and folds the steps before it (decision 0101).
+ * A compaction during the turn is one of its steps; a turn whose only step is a compaction folds nothing.
+ */
 function foldTurn({ chat, start, end }: Turn, finished: boolean): ChatEntry[] {
+  if (!finished) return chat;
   const answerFrom = chat.findLastIndex((entry) => entry.kind !== "markdown") + 1;
-  if (!finished || answerFrom === 0) return chat;
+  // The turn's entries were made here, so marking the answer in place touches nothing shared.
+  const answer = chat.slice(answerFrom);
+  for (const entry of answer) if (entry.kind === "markdown") entry.answer = true;
   const work = chat.slice(0, answerFrom);
   const first = work[0];
-  if (!first) return chat;
+  if (!first || work.every((entry) => entry.kind === "compaction")) return [...work, ...answer];
   return [
     { kind: "work", id: `work-${first.id}`, label: workedFor(start, end), entries: work },
-    ...chat.slice(answerFrom),
+    ...answer,
   ];
 }
 
@@ -96,10 +114,18 @@ export function workedFor(start: string | undefined, end: string | undefined): s
 function messageEntry(
   entry: Extract<
     ConversationEntry,
-    { kind: "user" | "assistant" | "compaction" | "new_conversation" }
+    { kind: "user" | "assistant" | "compaction" | "new_conversation" | "notice" }
   >,
 ): ChatEntry {
   switch (entry.kind) {
+    case "notice":
+      return {
+        kind: "notice",
+        id: entry.id,
+        text: entry.text,
+        tone: entry.tone,
+        time: clockTime(entry.at),
+      };
     case "user":
       return { kind: "user", id: entry.id, text: entry.text, time: clockTime(entry.at) };
     case "assistant":

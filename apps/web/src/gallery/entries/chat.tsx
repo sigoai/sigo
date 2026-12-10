@@ -14,6 +14,7 @@ import type { GalleryGroup } from "../entry.ts";
 import {
   GALLERY_CHAT_BLOCKS_MARKDOWN,
   GALLERY_CHAT_BLOCKS_NOTICES,
+  GALLERY_CHAT_BLOCKS_BACKGROUND,
   GALLERY_CHAT_BLOCKS_TURN,
   GALLERY_CHAT_COMPOSER,
   GALLERY_CHAT_ENTRIES,
@@ -241,6 +242,7 @@ const CHAT_STATUSES = [
 const CHAT_BLOCKS = [
   { block: "markdown", entries: GALLERY_CHAT_BLOCKS_MARKDOWN },
   { block: "notices", entries: GALLERY_CHAT_BLOCKS_NOTICES },
+  { block: "background", entries: GALLERY_CHAT_BLOCKS_BACKGROUND },
   { block: "turn", entries: GALLERY_CHAT_BLOCKS_TURN },
 ] as const;
 

@@ -171,7 +171,25 @@ export const GALLERY_CHAT_BLOCKS_TURN = [
     id: "a",
     text: "Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as `interrupted`, and the three failing tests pass.",
     time: "09:46",
+    answer: true,
   },
+] as const;
+
+/** ChatBlocks `block=background`, the part Chat draws so far: a background command's finish notice. */
+export const GALLERY_CHAT_BLOCKS_BACKGROUND = [
+  {
+    kind: "markdown",
+    id: "a1",
+    text: "The full suite runs in the background; moving on to the tool rows.",
+  },
+  {
+    kind: "notice",
+    id: "n",
+    text: 'Background command "Run full test suite" completed (exit code 0)',
+    tone: "done",
+    time: "12:48",
+  },
+  { kind: "markdown", id: "a2", text: "The suite passed. Interrupted comes next." },
 ] as const;
 
 const TOOL_AT = "2026-12-09T03:00:00.000Z";
