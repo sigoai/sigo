@@ -31,10 +31,20 @@ import { recordedHash, renderBoardSpec } from "./spec.ts";
 export type DesignContext = {
   root: string;
   boards: Board[];
+  /** When set, board-scoped checks only inspect boards in this set; global checks still see all `boards`. */
+  selectedBoards?: ReadonlySet<string>;
   manifest: Manifest | undefined;
   /** Parsed board source; within one check run each board is read and parsed only once. */
   boardSource: (board: Board) => BoardSource;
 };
+
+export type CheckDesignOptions = {
+  boardNames?: readonly string[];
+};
+
+function isSelected(boardName: string, selectedBoards?: ReadonlySet<string>): boolean {
+  return selectedBoards === undefined || selectedBoards.has(boardName);
+}
 
 /**
  * error fails design:check; warning only reports, and also fails under `--strict`.
@@ -70,12 +80,13 @@ const manifestSchema: DesignCheck = {
 /** Every board has a record; every value of every state attribute is covered by some record; records do not reference missing boards or values. */
 const boardCoverage: DesignCheck = {
   name: "coverage",
-  run: ({ boards, manifest }) => {
+  run: ({ boards, selectedBoards, manifest }) => {
     if (!manifest) return [];
     const problems: string[] = [];
     const byName = new Map(boards.map((board) => [board.name, board]));
     const seen = new Set<string>();
     manifest.entries.forEach((entry, index) => {
+      if (!isSelected(entry.board, selectedBoards)) return;
       const at = `entries[${index}] (${entry.board} · ${entry.platform})`;
       const board = byName.get(entry.board);
       if (!board) {
@@ -109,6 +120,7 @@ const boardCoverage: DesignCheck = {
       seen.add(key);
     });
     for (const board of boards) {
+      if (!isSelected(board.name, selectedBoards)) continue;
       const entries = manifest.entries.filter((entry) => entry.board === board.name);
       if (entries.length === 0) {
         problems.push(`board ${board.file} has no record in the manifest`);
@@ -136,11 +148,12 @@ const boardCoverage: DesignCheck = {
 /** Records marked implemented or partial must point to a real component export or route; not-started records may omit them. */
 const targetsExist: DesignCheck = {
   name: "targets",
-  run: ({ root, manifest }) => {
+  run: ({ root, selectedBoards, manifest }) => {
     if (!manifest) return [];
     const problems: string[] = [];
     let appSources: string[] | undefined;
     manifest.entries.forEach((entry, index) => {
+      if (!isSelected(entry.board, selectedBoards)) return;
       const at = `entries[${index}] (${entry.board} · ${entry.platform})`;
       const { component, route } = entry.target;
       if (entry.status !== "not-started" && !component && !route) {
@@ -182,11 +195,12 @@ const targetsExist: DesignCheck = {
  */
 const fixturesExist: DesignCheck = {
   name: "fixtures",
-  run: ({ root, manifest }) => {
+  run: ({ root, selectedBoards, manifest }) => {
     if (!manifest) return [];
     const problems: string[] = [];
     let sources: ReturnType<typeof readFixtureSources> | undefined;
     manifest.entries.forEach((entry, index) => {
+      if (!isSelected(entry.board, selectedBoards)) return;
       const at = `entries[${index}] (${entry.board} · ${entry.platform})`;
       if (entry.status === "not-started") {
         if (entry.fixture !== undefined) {
@@ -261,9 +275,10 @@ const GENERATE_HINT = "run pnpm design:generate to re-export";
 /** Every board has a spec.md; the recorded source hash equals the board's current hash; the content equals the result generated from the current source and manifest. */
 const specsInSync: DesignCheck = {
   name: "exports",
-  run: ({ root, boards, manifest, boardSource }) => {
+  run: ({ root, boards, selectedBoards, manifest, boardSource }) => {
     const problems: string[] = [];
     for (const board of boards) {
+      if (!isSelected(board.name, selectedBoards)) continue;
       const path = join(root, specPath(board.name));
       if (!existsSync(path)) {
         problems.push(`Missing ${specPath(board.name)}, ${GENERATE_HINT}`);
@@ -301,12 +316,13 @@ const specsInSync: DesignCheck = {
  */
 const noLiteralColors: DesignCheck = {
   name: "literal-colors",
-  run: ({ root, boards, boardSource }) => {
+  run: ({ root, boards, selectedBoards, boardSource }) => {
     const read = readLiteralBaseline(root);
     if (!read.ok) return read.problems;
     const problems: string[] = [];
     const names = new Set(boards.map((board) => board.name));
     for (const board of boards) {
+      if (!isSelected(board.name, selectedBoards)) continue;
       if (board.group === "Brand") continue;
       const colors = findLiteralColors(boardSource(board));
       const counts = countLiteralColors(colors);
@@ -341,9 +357,10 @@ const noLiteralColors: DesignCheck = {
 /** Desktop / Web board radii are always written as `var(--radius-*)`, never as literals (decision 0056). */
 const noLiteralRadii: DesignCheck = {
   name: "literal-radii",
-  run: ({ boards, boardSource }) => {
+  run: ({ boards, selectedBoards, boardSource }) => {
     const problems: string[] = [];
     for (const board of boards) {
+      if (!isSelected(board.name, selectedBoards)) continue;
       const source = boardSource(board);
       if (!checksRadii(board, source)) continue;
       for (const { value, line } of findLiteralRadii(board, source)) {
@@ -373,12 +390,19 @@ export const DESIGN_CHECKS: DesignCheck[] = [
   canvasStylesheetsCurrent,
 ];
 
-export function checkDesign(root: string, checks: DesignCheck[] = DESIGN_CHECKS): DesignProblem[] {
+export function checkDesign(
+  root: string,
+  checks: DesignCheck[] = DESIGN_CHECKS,
+  options: CheckDesignOptions = {},
+): DesignProblem[] {
   const read = readManifest(root);
   const sources = new Map<string, BoardSource>();
+  const selectedBoards =
+    options.boardNames && options.boardNames.length > 0 ? new Set(options.boardNames) : undefined;
   const context: DesignContext = {
     root,
     boards: readBoards(root).boards,
+    ...(selectedBoards ? { selectedBoards } : {}),
     manifest: read.ok ? read.manifest : undefined,
     boardSource: (board) => {
       let source = sources.get(board.file);

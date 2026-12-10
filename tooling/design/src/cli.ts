@@ -35,9 +35,37 @@ if (command === "generate") {
     "Rewrote the generated sections of docs/design/README.md from docs/design/manifest.json, and re-exported docs/design/export/*.spec.md from the board sources.",
   );
 } else if (command === "check") {
-  const strict = args.includes("--strict");
-  const verbose = strict || args.includes("--verbose");
-  const problems = checkDesign(root);
+  let strict = false;
+  let verbose = false;
+  let checkRoot = root;
+  const boardNames: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    if (arg === "--") continue;
+    if (arg === "--strict") strict = true;
+    else if (arg === "--verbose") verbose = true;
+    else if (arg === "--root") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) fail("--root is missing a value");
+      checkRoot = resolve(value);
+      index += 1;
+    } else if (arg.startsWith("--")) {
+      fail(`Unknown argument ${arg}. Usage: check [board…] [--verbose|--strict] [--root dir]`);
+    } else {
+      boardNames.push(arg);
+    }
+  }
+  verbose = verbose || strict;
+  if (boardNames.length > 0) {
+    const { boards } = readBoards(checkRoot);
+    const unknown = boardNames.filter((name) => !boards.some((board) => board.name === name));
+    if (unknown.length > 0) fail(`No such boards: ${unknown.join(", ")}`);
+  }
+  const problems = checkDesign(
+    checkRoot,
+    DESIGN_CHECKS,
+    boardNames.length > 0 ? { boardNames } : {},
+  );
   const errors = problems.filter((problem) => problem.level === "error");
   const warnings = problems.filter((problem) => problem.level === "warning");
   if (warnings.length > 0) {
@@ -55,7 +83,10 @@ if (command === "generate") {
     for (const problem of errors) console.error(`  [${problem.check}] ${problem.message}`);
   }
   if (errors.length > 0 || (strict && warnings.length > 0)) process.exit(1);
-  console.log(`design:check passed (${DESIGN_CHECKS.map((check) => check.name).join(", ")}).`);
+  const scope = boardNames.length > 0 ? ` for ${boardNames.join(", ")}` : "";
+  console.log(
+    `design:check passed${scope} (${DESIGN_CHECKS.map((check) => check.name).join(", ")}).`,
+  );
 } else if (command === "render") {
   const usage =
     "Usage: render [board…] [--state axis=value]… [--theme theme] [--out dir]. Without --state, renders all states recorded in the manifest.";
