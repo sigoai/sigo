@@ -21,9 +21,9 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, bots=empty / populated / localOffline / quotaExhausted | ios | partial | 1 |
+| platform=ios, bots=empty / populated / localOffline / quotaExhausted | ios | partial | 0 |
 | platform=android, bots=empty / populated | android | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export/IOSBotsList/`, 2×, not committed):

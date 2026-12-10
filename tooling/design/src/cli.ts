@@ -5,9 +5,10 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { readBoardSource } from "./board-source.ts";
-import { readBoards, DESIGN_DIR } from "./boards.ts";
-import { CANVAS_SYNC_PATH, planCanvasSync, recordCanvasSync } from "./canvas-sync.ts";
+import { readBoards } from "./boards.ts";
+import { CANVAS_COMMANDS, CANVAS_USAGE, runCanvasCommand } from "./canvas-cli.ts";
 import { DESIGN_CHECKS, checkDesign } from "./check.ts";
+import { CONFORMANCE_USAGE, runConformanceCommand } from "./conformance-command.ts";
 import { compareOutput, planFixtures } from "./fixture-plan.ts";
 import { generateDesign } from "./generate.ts";
 import {
@@ -17,8 +18,15 @@ import {
   shrinkLiteralBaseline,
 } from "./literal-colors.ts";
 import { readManifest } from "./manifest.ts";
-import { renderShots } from "./render-shots.ts";
-import { FIXED_THEME, customShot, renderStates } from "./shots.ts";
+import { HostFontError, renderShots } from "./render-shots.ts";
+import {
+  RenderSelectionError,
+  parseRenderArgs,
+  selectRenderTargets,
+  type RenderSelection,
+} from "./render-targets.ts";
+import { runRenderTwice } from "./render-twice-command.ts";
+import { STATUS_USAGE, runStatusCommand } from "./status-command.ts";
 
 // Entry point for pnpm design:*: the repo root is fixed three levels above this file.
 const root = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
@@ -29,10 +37,37 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+function selectionOrFail(args: string[], usage: string) {
+  try {
+    return parseRenderArgs(args, usage);
+  } catch (error) {
+    if (error instanceof RenderSelectionError) fail(error.message);
+    throw error;
+  }
+}
+
+function targetsOrFail(at: string, selection: RenderSelection) {
+  try {
+    return selectRenderTargets(at, selection);
+  } catch (error) {
+    if (error instanceof RenderSelectionError) fail(error.message);
+    throw error;
+  }
+}
+
+async function renderOrFail<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof HostFontError) fail(error.message);
+    throw error;
+  }
+}
+
 if (command === "generate") {
   generateDesign(root, { format: join(root, "node_modules/.bin/oxfmt") });
   console.log(
-    "Rewrote the generated sections of docs/design/README.md from docs/design/manifest.json, and re-exported docs/design/export/*.spec.md from the board sources.",
+    "Computed manifest statuses from docs/design/conformance-results.json, rewrote the generated sections of docs/design/README.md from docs/design/manifest.json, and re-exported docs/design/export/*.spec.md from the board sources.",
   );
 } else if (command === "check") {
   let strict = false;
@@ -90,68 +125,28 @@ if (command === "generate") {
 } else if (command === "render") {
   const usage =
     "Usage: render [board…] [--state axis=value]… [--theme theme] [--out dir]. Without --state, renders all states recorded in the manifest.";
-  const positional: string[] = [];
-  const state: Record<string, string> = {};
-  let theme: string | undefined;
-  let out: string | undefined;
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    if (arg === undefined) continue;
-    if (!arg.startsWith("--")) {
-      positional.push(arg);
-      continue;
-    }
-    const value = args[index + 1];
-    if (value === undefined || value.startsWith("--")) fail(`${arg} is missing a value. ${usage}`);
-    index += 1;
-    if (arg === "--state") {
-      const [axis, ...rest] = value.split("=");
-      if (!axis || rest.length === 0) fail(`--state must be written as axis=value: ${value}`);
-      state[axis] = rest.join("=");
-    } else if (arg === "--theme") theme = value;
-    else if (arg === "--out") out = value;
-    else fail(`Unknown argument ${arg}. ${usage}`);
-  }
-  const read = readManifest(root);
-  if (!read.ok) fail(read.problems.join("\n"));
-  const { boards } = readBoards(root);
-  const unknown = positional.filter((name) => !boards.some((board) => board.name === name));
-  if (unknown.length > 0) fail(`No such boards: ${unknown.join(", ")}`);
-  const chosen =
-    positional.length > 0 ? boards.filter((board) => positional.includes(board.name)) : boards;
-  const custom = Object.keys(state).length > 0;
-  if (custom && chosen.length !== 1) fail("--state can only be used with one board");
-  const targets = chosen.flatMap((board) => {
-    for (const axis of Object.keys(state)) {
-      const known = board.axes.find((item) => item.name === axis);
-      if (!known)
-        fail(
-          `${board.name} has no state axis ${axis}: ${board.axes.map((item) => item.name).join(", ")}`,
-        );
-      const axisValue = state[axis];
-      if (axisValue === undefined || !known.options.includes(axisValue))
-        fail(`${board.name} ${axis} has no value ${axisValue}: ${known.options.join(", ")}`);
-    }
-    const themes = theme ? [theme] : board.themes.length > 0 ? board.themes : [FIXED_THEME];
-    const shots = custom
-      ? themes.map((item) => customShot(state, item))
-      : renderStates(board, read.manifest.entries).filter((shot) => !theme || shot.theme === theme);
-    return shots.map((shot) => ({ board, shot }));
-  });
+  const { out, ...selection } = selectionOrFail(args, usage);
+  const targets = targetsOrFail(root, selection);
   // Absolute paths are used as-is; relative paths are resolved against the repo root.
   const outDir = out === undefined ? undefined : resolve(root, out);
-  const written = await renderShots(
-    root,
-    targets,
-    outDir === undefined
-      ? {}
-      : { out: (target) => join(outDir, target.board.name, target.shot.file) },
+  const written = await renderOrFail(() =>
+    renderShots(
+      root,
+      targets,
+      outDir === undefined
+        ? {}
+        : { out: (target) => join(outDir, target.board.name, target.shot.file) },
+    ),
   );
   const shown = (dir: string) => (relative(root, dir).startsWith("..") ? dir : relative(root, dir));
   const dirs = [...new Set(written.map((file) => shown(dirname(file))))];
   console.log(
     `Rendered ${written.length} image(s) (2×) to ${dirs.length === 1 ? dirs[0] : `${dirs.length} directories (${dirname(dirs[0] ?? "")}/<board>/)`}`,
   );
+} else if (command === "render-twice") {
+  await runRenderTwice(root, args);
+} else if (command === "conformance") {
+  await runConformanceCommand(root, args);
 } else if (command === "fixtures") {
   const dryRun = args.includes("--dry-run");
   const positional: string[] = [];
@@ -286,51 +281,13 @@ if (command === "generate") {
     .flatMap((counts) => Object.values(counts))
     .reduce((sum, count) => sum + count, 0);
   console.log(`Tightened ${LITERAL_BASELINE_PATH}: ${total} legacy literal color(s) remain.`);
-} else if (command === "sync") {
-  // Lists board files whose content differs from the last canvas publish. Runs design:check first so nothing broken is published.
-  const problems = checkDesign(root).filter((problem) => problem.level === "error");
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`  [${problem.check}] ${problem.message}`);
-    fail("design:sync stopped: fix the errors above first (pnpm design:check).");
-  }
-  const plan = planCanvasSync(root);
-  const dir = join(root, DESIGN_DIR);
-  if (args.includes("--json")) {
-    // Machine-readable input for publish_files (mode patch). Removed files are listed separately.
-    console.log(
-      JSON.stringify({
-        version: plan.record.version,
-        files: plan.changed.map((name) => ({ as: `project/${name}`, path: join(dir, name) })),
-        remove: plan.removed.map((name) => `project/${name}`),
-      }),
-    );
-    process.exit(0);
-  }
-  console.log(`Canvas record version: ${plan.record.version ?? "(none yet)"}`);
-  if (plan.changed.length === 0 && plan.removed.length === 0) {
-    console.log("Canvas is up to date with the repo. Nothing to publish.");
-  } else {
-    console.log("Publish these files to the canvas artifact (as project/<name>, mode patch):");
-    for (const name of plan.changed) console.log(`  ${join(dir, name)}  →  project/${name}`);
-    if (plan.removed.length > 0) {
-      console.log("Remove these from the artifact (deleted in the repo):");
-      for (const name of plan.removed) console.log(`  project/${name}`);
-    }
-    console.log("After a successful publish, run: pnpm design:sync:record <artifact-version-id>");
-  }
-  console.log(
-    "Token stylesheets are not in this list; they follow the canvas-stylesheets.json flow (design:check reports them as pending).",
-  );
-} else if (command === "sync:record") {
-  const version = args[0];
-  if (!version) fail("Usage: sync:record <artifact-version-id>");
-  const record = recordCanvasSync(root, version);
-  console.log(
-    `Recorded ${Object.keys(record.files).length} file hash(es) for canvas version ${version} in ${CANVAS_SYNC_PATH}.`,
-  );
+} else if (command === "status") {
+  await runStatusCommand(args, root, fail);
+} else if (command !== undefined && CANVAS_COMMANDS.includes(command)) {
+  runCanvasCommand(command, args, root, fail);
 } else {
   console.error(
-    "Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board…] [--state axis=value]… [--theme theme] [--out dir]|baseline|fixtures [board…] [--out dir] [--gallery-origin URL] [--dry-run]|sync|sync:record <version>",
+    `Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board...] [--state axis=value]... [--theme theme] [--out dir]|render-twice [board...] [--state axis=value]... [--theme theme] [--out dir] [--root dir]|${CONFORMANCE_USAGE}|baseline|fixtures [board...] [--out dir] [--gallery-origin URL] [--dry-run]|${STATUS_USAGE}|${CANVAS_USAGE}`,
   );
   process.exit(2);
 }

@@ -5,6 +5,15 @@ import { readBoardSource, type BoardSource } from "./board-source.ts";
 import { readBoards, type Board } from "./boards.ts";
 import { canvasStylesheetsCurrent, canvasStylesheetsRecorded } from "./canvas-stylesheets.ts";
 import { componentSpecs } from "./component-specs.ts";
+import {
+  CONFORMANCE_RECORD_PATH,
+  EMPTY_RECORD,
+  computeStatuses,
+  readConformanceRecord,
+  staleResults,
+  type ConformanceRecord,
+} from "./conformance-status.ts";
+import { exceptionProblems } from "./exceptions.ts";
 import { hasExport } from "./exports.ts";
 import { listAppFiles } from "./files.ts";
 import { parseFixture, readFixtureSources, validateFixture } from "./fixtures.ts";
@@ -34,6 +43,8 @@ export type DesignContext = {
   /** When set, board-scoped checks only inspect boards in this set; global checks still see all `boards`. */
   selectedBoards?: ReadonlySet<string>;
   manifest: Manifest | undefined;
+  /** Recorded conformance results; empty when the record is missing or unreadable (the latter is its own problem). */
+  conformance: ConformanceRecord;
   /** Parsed board source; within one check run each board is read and parsed only once. */
   boardSource: (board: Board) => BoardSource;
 };
@@ -145,6 +156,55 @@ const boardCoverage: DesignCheck = {
   },
 };
 
+/**
+ * Statuses with recorded conformance results are computed, never hand-edited; the record only holds results that still
+ * match a compared manifest state. Both are fixed offline by `pnpm design:generate`.
+ */
+const computedStatuses: DesignCheck = {
+  name: "status",
+  run: ({ root, boards, manifest, conformance }) => {
+    const read = readConformanceRecord(root);
+    if (!read.ok) return read.problems;
+    if (!manifest) return [];
+    const problems: string[] = [];
+    for (const [index, computed] of computeStatuses(boards, manifest, conformance)) {
+      const entry = manifest.entries[index]!;
+      if (entry.legacyDeviations !== undefined) {
+        problems.push(
+          `entries[${index}] (${entry.board} · ${entry.platform}): legacyDeviations are superseded by its conformance results (${computed.pass}/${computed.states} passing); run pnpm design:generate to drop them (register a gap the implementation cannot close as an exception)`,
+        );
+      }
+      if (entry.status === computed.status) continue;
+      problems.push(
+        `entries[${index}] (${entry.board} · ${entry.platform}): status is ${entry.status}, but its conformance results (${computed.pass}/${computed.states} passing) compute ${computed.status}; run pnpm design:generate (status is not hand-maintained once results exist)`,
+      );
+    }
+    for (const result of staleResults(boards, manifest, conformance)) {
+      problems.push(
+        `${CONFORMANCE_RECORD_PATH} result ${result.board}/${result.file} [${result.fixture}] matches no compared manifest state (state, fixture, or exception changed); run pnpm design:generate to drop it`,
+      );
+    }
+    return problems;
+  },
+};
+
+/** Every exception names an existing board state inside its record's own state (the reason itself is required by the schema). */
+const exceptionsValid: DesignCheck = {
+  name: "exceptions",
+  run: ({ boards, selectedBoards, manifest }) => {
+    if (!manifest) return [];
+    const byName = new Map(boards.map((board) => [board.name, board]));
+    return manifest.entries.flatMap((entry, index) => {
+      const board = byName.get(entry.board);
+      // A record on a missing board is already reported by the coverage check.
+      if (!board || !isSelected(entry.board, selectedBoards)) return [];
+      return exceptionProblems(board, entry).map(
+        (problem) => `entries[${index}] (${entry.board} · ${entry.platform}) ${problem}`,
+      );
+    });
+  },
+};
+
 /** Records marked implemented or partial must point to a real component export or route; not-started records may omit them. */
 const targetsExist: DesignCheck = {
   name: "targets",
@@ -249,12 +309,12 @@ function normalize(markdown: string): string {
 
 const readmeInSync: DesignCheck = {
   name: "readme",
-  run: ({ root, boards, manifest }) => {
+  run: ({ root, boards, manifest, conformance }) => {
     if (!manifest) return [];
     const path = join(root, README_PATH);
     if (!existsSync(path)) return [`Missing ${README_PATH}`];
     const readme = readFileSync(path, "utf8");
-    const expected = renderSections(boards, manifest);
+    const expected = renderSections(boards, manifest, conformance);
     return GENERATED_SECTIONS.flatMap((section) => {
       const actual = readSection(readme, section);
       const { start, end } = markers(section);
@@ -378,6 +438,8 @@ export const DESIGN_CHECKS: DesignCheck[] = [
   boardsReadable,
   manifestSchema,
   boardCoverage,
+  exceptionsValid,
+  computedStatuses,
   targetsExist,
   fixturesExist,
   readmeInSync,
@@ -396,6 +458,7 @@ export function checkDesign(
   options: CheckDesignOptions = {},
 ): DesignProblem[] {
   const read = readManifest(root);
+  const record = readConformanceRecord(root);
   const sources = new Map<string, BoardSource>();
   const selectedBoards =
     options.boardNames && options.boardNames.length > 0 ? new Set(options.boardNames) : undefined;
@@ -404,6 +467,7 @@ export function checkDesign(
     boards: readBoards(root).boards,
     ...(selectedBoards ? { selectedBoards } : {}),
     manifest: read.ok ? read.manifest : undefined,
+    conformance: record.ok ? record.record : EMPTY_RECORD,
     boardSource: (board) => {
       let source = sources.get(board.file);
       if (!source) {

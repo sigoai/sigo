@@ -16,6 +16,8 @@ export const CANVAS_SYNC_PATH = `${DESIGN_DIR}/canvas-sync.json`;
 
 const recordSchema = z.strictObject({
   $comment: z.string().optional(),
+  /** Address of the canvas artifact the boards are published to, kept next to the version it was published at. Omitted from the tracked record (ADR-0029: no private canvas URLs in the repo); `SIGO_DESIGN_CANVAS_URL` supplies it instead. */
+  url: z.string().url().optional(),
   /** Artifact version id returned by the last publish, or null when nothing was recorded yet. */
   version: z.string().nullable(),
   /** Repo-relative file name under docs/design → content hash at publish time. */
@@ -39,7 +41,7 @@ export function hashFiles(root: string, names: string[]): Record<string, string>
   );
 }
 
-function readRecord(root: string): CanvasSyncRecord {
+export function readCanvasSyncRecord(root: string): CanvasSyncRecord {
   const read = readJsonFile(root, CANVAS_SYNC_PATH, recordSchema);
   if (read.status === "missing") return { version: null, files: {} };
   if (read.status === "invalid") throw new Error(read.problems.join("\n"));
@@ -55,7 +57,7 @@ export type SyncPlan = {
 };
 
 export function planCanvasSync(root: string): SyncPlan {
-  const record = readRecord(root);
+  const record = readCanvasSyncRecord(root);
   const names = syncedFiles(root);
   const current = hashFiles(root, names);
   const changed = names.filter((name) => record.files[name] !== current[name]);
@@ -63,12 +65,14 @@ export function planCanvasSync(root: string): SyncPlan {
   return { record, changed, removed };
 }
 
-/** Writes the record after a successful publish: hashes of every synced file now in the repo, plus the artifact version the publish returned. */
+/** Writes the record after a successful publish: hashes of every synced file now in the repo, plus the artifact version the publish returned. The canvas address is kept. */
 export function recordCanvasSync(root: string, version: string): CanvasSyncRecord {
   const names = syncedFiles(root);
+  const { url } = readCanvasSyncRecord(root);
   const next: CanvasSyncRecord = {
     $comment:
-      "Written by `pnpm design:sync:record <version>` after publishing to the canvas artifact. Hashes of the files published, not of the artifact's live content.",
+      "Written by `pnpm design:sync:record <version>` after publishing to the canvas artifact. `url` is the canvas artifact (hand-maintained configuration); hashes are of the files published, not of the artifact's live content.",
+    ...(url === undefined ? {} : { url }),
     version,
     files: hashFiles(root, names),
   };

@@ -23,11 +23,11 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| page=general / appearance / account, platform=desktop, signedIn=true | desktop | implemented | 5 |
-| page=appearance / account, platform=web, signedIn=true | web | implemented | 5 |
-| page=plan, platform=desktop / web, signedIn=true | desktop | implemented | 1 |
+| page=general / appearance / account, platform=desktop, signedIn=true | desktop | implemented | 0 |
+| page=appearance / account, platform=web, signedIn=true | web | implemented | 0 |
+| page=plan, platform=desktop / web, signedIn=true | desktop | implemented | 0 |
 | page=account, signedIn=false, platform=desktop | desktop | implemented | 0 |
 | page=plan, platform=desktop, signedIn=true, planTag=Free / Pro / Max | desktop | not-started | 0 |
 | page=plan, platform=web, signedIn=true, planTag=Free / Pro / Max | web | not-started | 0 |

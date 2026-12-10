@@ -160,11 +160,10 @@ function buildSignedHeaders(params: {
   return outgoing;
 }
 
-function parseContentLength(headerValue: string | null, fallback = 0): number {
-  if (headerValue === null) return fallback;
+function parseContentLength(headerValue: string | null): number | undefined {
+  if (headerValue === null || !/^\d+$/.test(headerValue)) return undefined;
   const parsed = Number(headerValue);
-  if (!Number.isSafeInteger(parsed) || parsed < 0) return fallback;
-  return parsed;
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
 }
 
 export function resolveS3R2ConfigFromEnv(
@@ -260,18 +259,25 @@ export function createS3R2Transport(config: S3R2Config): R2Transport {
     },
 
     async headObject(key: string): Promise<R2ObjectMetadata | undefined> {
-      const response = await signedRequest("HEAD", key);
+      // R2 can omit Content-Length when the client advertises compression.
+      const response = await signedRequest("HEAD", key, undefined, {
+        "accept-encoding": "identity",
+      });
       if (response.status === 404) return undefined;
       if (!response.ok) {
         throw new Error(
           `R2 HEAD failed for bucket ${config.bucket} key ${key} (HTTP ${response.status}).`,
         );
       }
+      const contentLength = parseContentLength(response.headers.get("content-length"));
+      if (contentLength === undefined) {
+        throw new Error(`R2 HEAD returned missing or invalid Content-Length for ${key}.`);
+      }
       const cacheControl = response.headers.get("cache-control");
       const contentType = response.headers.get("content-type");
       const etag = response.headers.get("etag");
       return {
-        contentLength: parseContentLength(response.headers.get("content-length")),
+        contentLength,
         ...(cacheControl ? { cacheControl } : {}),
         ...(contentType ? { contentType } : {}),
         ...(etag ? { etag } : {}),
@@ -291,7 +297,8 @@ export function createS3R2Transport(config: S3R2Config): R2Transport {
       const contentType = response.headers.get("content-type");
       return {
         body,
-        contentLength: parseContentLength(response.headers.get("content-length"), body.byteLength),
+        contentLength:
+          parseContentLength(response.headers.get("content-length")) ?? body.byteLength,
         ...(cacheControl ? { cacheControl } : {}),
         ...(contentType ? { contentType } : {}),
       };

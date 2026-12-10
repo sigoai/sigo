@@ -20,11 +20,11 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| peek=diff | desktop | implemented | 1 |
+| peek=diff | desktop | implemented | 0 |
 | peek=selection | desktop | implemented | 0 |
-| peek=diff | web | implemented | 1 |
+| peek=diff | web | implemented | 0 |
 | peek=selection | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render FilePeekWide` into `docs/design/export/FilePeekWide/`, 2×, not committed):

@@ -21,10 +21,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=empty / list / create / noExpiry / created / revoke / limit | desktop | implemented | 2 |
-| platform=web, view=empty / list / create / noExpiry / created / revoke / limit | web | implemented | 2 |
+| platform=desktop, view=empty / list / create / noExpiry / created / revoke / limit | desktop | implemented | 0 |
+| platform=web, view=empty / list / create / noExpiry / created / revoke / limit | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskAccessTokens` into `docs/design/export/DeskAccessTokens/`, 2×, not committed):
 

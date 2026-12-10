@@ -26,19 +26,19 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| requestMode=options / terminal, status=open, activity=none | desktop | implemented | 1 |
-| requestMode=options / terminal, status=open, activity=none | web | implemented | 1 |
-| status=loading / notStarted / unavailable / error | desktop | implemented | 1 |
+| requestMode=options / terminal, status=open, activity=none | desktop | implemented | 0 |
+| requestMode=options / terminal, status=open, activity=none | web | implemented | 0 |
+| status=loading / notStarted / unavailable / error | desktop | implemented | 0 |
 | jumpToLatest=true / false | desktop | implemented | 0 |
 | loadingOlder=true / false | desktop | implemented | 0 |
-| status=loading / notStarted / unavailable / error | web | implemented | 1 |
+| status=loading / notStarted / unavailable / error | web | implemented | 0 |
 | jumpToLatest=true / false | web | implemented | 0 |
 | loadingOlder=true / false | web | implemented | 0 |
-| activity=agents | desktop | partial | 1 |
+| activity=agents | desktop | partial | 0 |
 | activity=collapsed | desktop | not-started | 0 |
-| activity=agents | web | partial | 1 |
+| activity=agents | web | partial | 0 |
 | activity=collapsed | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):

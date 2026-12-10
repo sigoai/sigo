@@ -27,15 +27,15 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 Manifest records (`docs/design/manifest.json`):
 
-| State | Platform | Implementation | Deviations |
+| State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | implemented | 4 |
+| requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | implemented | 0 |
 | status=loading / notStarted / unavailable / error | ios | implemented | 0 |
-| scene=tools / subagents / blocks | ios | implemented | 3 |
-| composer=typing / mention / image | ios | partial | 3 |
+| scene=tools / subagents / blocks | ios | implemented | 0 |
+| composer=typing / mention / image | ios | partial | 0 |
 | activity=agents / collapsed | ios | not-started | 0 |
-| loadingOlder=true / false, jumpToLatest=true / false | ios | partial | 1 |
-| viewMenu=true / false | ios | implemented | 1 |
+| loadingOlder=true / false, jumpToLatest=true / false | ios | partial | 0 |
+| viewMenu=true / false | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOSChat/`, 2×, not committed):
 

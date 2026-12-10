@@ -15,5 +15,7 @@ export default defineConfig({
     name: "design-harness",
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // Many tests drive the design CLI through child processes; under a parallel `pnpm check` they exceed 5s.
+    testTimeout: 30_000,
   },
 });
