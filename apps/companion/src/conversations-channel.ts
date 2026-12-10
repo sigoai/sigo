@@ -120,10 +120,12 @@ export class ConversationsChannels {
       },
       // An image pasted into the composer lands next to the terminal like terminal image paste (ADR-0027); its path
       // is only typed when the message is sent, so it needs what sending needs.
-      saveImage: async (reference, type, bytes, signal) => {
+      // A Chat bridge whose agent takes images gets it instead, after the same checks.
+      saveImage: async (reference, type, bytes, signal, agent) => {
         if (!this.#options.terminalControl || !access.mayControl()) return "forbidden";
         if (reference.environmentId !== this.#options.environmentId) return "unavailable";
         if (!validTerminalImage(bytes, type)) return "invalid";
+        if (agent) return agent(type, bytes);
         const core = await this.#options.coreSessions.find(reference.coreId, signal);
         if (!core?.putFile) return "unavailable";
         const name = `sigo-chat.${terminalImageExtensions[type]}`;

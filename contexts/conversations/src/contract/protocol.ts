@@ -191,6 +191,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       conversationId: z.ZodString;
       entries: z.ZodArray<typeof conversationEntrySchema>;
       more: z.ZodOptional<z.ZodLiteral<true>>;
+      images: z.ZodOptional<z.ZodLiteral<false>>;
     }>,
     z.ZodObject<{
       id: z.ZodNumber;
@@ -259,6 +260,8 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     entries: z.array(conversationEntrySchema),
     /** Earlier entries exist; `older` pages them in. */
     more: z.literal(true).optional(),
+    /** The agent takes no images (a Chat bridge whose agent does not declare image input), so Chat attaches none. */
+    images: z.literal(false).optional(),
   }),
   z.object({
     id: requestIdSchema,

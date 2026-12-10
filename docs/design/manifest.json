@@ -1196,6 +1196,11 @@
           "what": "An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner",
           "why": "A large image on a slow link can take a while, and the user should not have to wait for it just to drop it",
           "ticket": "SIGO-491"
+        },
+        {
+          "what": "For a Chat bridge whose agent takes no images, the + menu's Attach image is greyed out with the reason under it, and a pasted image shows the reason as a toast (decision 0105); the board does not draw it",
+          "why": "The agent declares image input in ACP initialize; without it there is nowhere to send an image",
+          "ticket": "SIGO-501"
         }
       ],
       "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
@@ -1266,6 +1271,11 @@
           "what": "An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner",
           "why": "A large image on a slow link can take a while, and the user should not have to wait for it just to drop it",
           "ticket": "SIGO-491"
+        },
+        {
+          "what": "For a Chat bridge whose agent takes no images, the + menu's Attach image is greyed out with the reason under it, and a pasted image shows the reason as a toast (decision 0105); the board does not draw it",
+          "why": "The agent declares image input in ACP initialize; without it there is nowhere to send an image",
+          "ticket": "SIGO-501"
         }
       ],
       "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"

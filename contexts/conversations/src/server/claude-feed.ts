@@ -2,10 +2,13 @@ import { watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import type { TerminalImageType } from "@sigo/terminals/contract";
+
 import type { ConversationEntry, ConversationSendFailure } from "../contract.ts";
 import { findClaudeTranscript, readClaudeSessionFile } from "./claude-session.ts";
 import { startConversationTail } from "./claude-subagents.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
+import type { ChatImageOutcome } from "./image-uploads.ts";
 import type { TranscriptTail } from "./transcript-tail.ts";
 
 // One open Chat's view of Claude Code (ADR-0012): the transcript of the conversation the agent is in, followed when
@@ -24,6 +27,13 @@ export interface ConversationFeed {
   older(count: number): { readonly entries: readonly ConversationEntry[]; readonly more: boolean };
   /** Hands a composer message to the agent directly (a Chat bridge); without it, messages are typed into the terminal. */
   send?(text: string): Promise<"sent" | ConversationSendFailure>;
+  /**
+   * Hands a pasted image to the agent directly (a Chat bridge whose agent takes images), answering with what stands for
+   * it in a message; without it, images are saved next to the terminal (ADR-0027).
+   */
+  attachImage?(type: TerminalImageType, bytes: Uint8Array): Promise<ChatImageOutcome>;
+  /** The agent takes no images (a Chat bridge whose agent does not declare image input). */
+  readonly refusesImages?: true | undefined;
   stop(): void;
 }
 

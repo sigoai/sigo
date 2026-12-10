@@ -57,6 +57,21 @@ const permissionSchema = z.looseObject({
 });
 const sessionSchema = z.looseObject({ sessionId: z.string().min(1).max(256) });
 const recordSchema = z.object({ sessionId: z.string().min(1).max(256) });
+const initializeSchema = z.looseObject({
+  agentCapabilities: z
+    .looseObject({
+      promptCapabilities: z.looseObject({ image: z.boolean().optional() }).optional(),
+    })
+    .optional(),
+});
+
+/**
+ * Images attached and not yet sent that the bridge keeps.
+ * shortcut: an image whose name is removed from the draft stays until it is one of the oldest past this many; track
+ * drafts if memory ever matters.
+ */
+const KEPT_IMAGES = 16;
+const IMAGE_NAME = /\[Image (\d+)\]/g;
 
 /** ACP's `auth_required` error: the agent is not signed in. */
 const AUTH_REQUIRED = -32000;
@@ -297,11 +312,27 @@ export async function runChatBridge(options: {
     );
 
   let sessionId: string | undefined;
+  let takesImages = false;
+  const images = new Map<string, { readonly mimeType: string; readonly data: string }>();
+  let imageCount = 0;
+  /** Keeps an image for the message that names it; the name it goes by. */
+  const attach = (mimeType: string, data: string): string => {
+    const name = `[Image ${++imageCount}]`;
+    images.set(name, { mimeType, data });
+    for (const oldest of images.keys()) {
+      if (images.size <= KEPT_IMAGES) break;
+      images.delete(oldest);
+    }
+    return name;
+  };
   try {
-    await acp.request("initialize", {
+    const initialized = await acp.request("initialize", {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     });
+    takesImages =
+      initializeSchema.safeParse(initialized).data?.agentCapabilities?.promptCapabilities?.image ===
+      true;
     sessionId = await openSession();
   } catch (error) {
     couldNotStart(error);
@@ -331,11 +362,20 @@ export async function runChatBridge(options: {
     add({ id: `user-${++counter}`, kind: "user", text, ...stamp() });
     // The keyboard already echoed what was typed here.
     if (fromChat) write(`\n› ${text}\n`);
+    // Each image the message names goes with it, ahead of the text that says which is which.
+    const named = [...text.matchAll(IMAGE_NAME)].flatMap(([name]) => {
+      const image = images.get(name);
+      images.delete(name);
+      return image ? [{ type: "image", ...image }] : [];
+    });
     queue = queue.then(async () => {
       streaming = undefined;
       status("working");
       try {
-        await acp.request("session/prompt", { sessionId: id, prompt: [{ type: "text", text }] });
+        await acp.request("session/prompt", {
+          sessionId: id,
+          prompt: [...named, { type: "text", text }],
+        });
       } catch (error) {
         const message = error instanceof Error ? error.message : "The agent did not answer";
         add({ id: `assistant-${++counter}`, kind: "assistant", text: message, ...stamp() });
@@ -358,15 +398,22 @@ export async function runChatBridge(options: {
       return;
     }
     subscribers.add(socket);
-    send(socket, { op: "hello", conversationId: sessionId, entries });
+    send(socket, { op: "hello", conversationId: sessionId, entries, images: takesImages });
     const lines = createInterface({ input: socket });
     // readline re-emits the socket's errors; the socket's own handler closes it.
     lines.on("error", () => undefined);
     lines.on("line", (line) => {
       const request = parseBridgeRequest(line);
-      if (!request) return;
-      prompt(request.text, true);
-      send(socket, { op: "prompted", seq: request.seq });
+      if (request?.op === "prompt") {
+        prompt(request.text, true);
+        send(socket, { op: "prompted", seq: request.seq });
+      } else if (request?.op === "attach" && takesImages) {
+        send(socket, {
+          op: "attached",
+          seq: request.seq,
+          name: attach(request.type, request.data),
+        });
+      }
     });
     socket.on("close", () => subscribers.delete(socket));
     socket.on("error", () => socket.destroy());

@@ -233,6 +233,35 @@ describe("conversations client", () => {
     stop();
   });
 
+  it("keeps that a conversation takes no images, through pages of earlier entries", async () => {
+    const client = createConversationsClient({
+      connect: (next) => {
+        queueMicrotask(() => next.open());
+        return {
+          send: (bytes) => {
+            const frame = JSON.parse(new TextDecoder().decode(bytes)) as {
+              id: number;
+              op: string;
+              seq?: number;
+            };
+            const reply =
+              frame.op === "open"
+                ? { op: "opened", conversationId: "c1", entries: [], more: true, images: false }
+                : { op: "older", seq: frame.seq, entries: [] };
+            next.message(JSON.stringify({ id: frame.id, ...reply }));
+          },
+          close: () => undefined,
+        };
+      },
+    });
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF)).toMatchObject({ images: false }));
+    client.loadOlder(REF);
+    await vi.waitFor(() => expect(client.getState(REF)).not.toHaveProperty("older"));
+    expect(client.getState(REF)).toMatchObject({ status: "open", images: false });
+    stop();
+  });
+
   it("reloads and reopens every watched conversation after the channel drops", async () => {
     const connections: ConversationsTransportEvents[] = [];
     const sent: { op: string; id: number }[][] = [];

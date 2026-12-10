@@ -40,6 +40,8 @@ const IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> = {
   failed: "The image did not upload. Try again.",
 };
 
+const IMAGES_REFUSED = "This agent doesn't take images in Chat.";
+
 /** Uploads a composer image; resolves with its quoted path, or explains why not and resolves with nothing. */
 async function attachImage(
   upload: ChatImageUpload,
@@ -104,6 +106,7 @@ export function PaneChatBody({
   readonly onRetry: () => void;
 }) {
   const desktopBridge = useDesktopBridge();
+  const refusesImages = state.status === "open" && state.images === false;
   return (
     <ChatThread
       bare
@@ -128,7 +131,11 @@ export function PaneChatBody({
       onCopy={(text) => void copyFileText(text, "Copied message", desktopBridge)}
       composer={{
         searchFiles: files?.search,
-        attachImage: (image, signal) => attachImage(agent.uploadImage, image, signal),
+        // An agent that takes no images explains why on paste or drop too.
+        attachImage: refusesImages
+          ? () => Promise.resolve(void toast.error(IMAGES_REFUSED))
+          : (image, signal) => attachImage(agent.uploadImage, image, signal),
+        imagesRefused: refusesImages ? IMAGES_REFUSED : undefined,
         listCommands: agent.commands,
       }}
       loadingOlder={state.status === "open" && state.older === "loading"}

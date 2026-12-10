@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { TerminalReference } from "@sigo/terminals/contract";
+import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 
 import {
   ANTIGRAVITY_APP,
@@ -114,7 +114,26 @@ export function createConversationChannelSession(
   const send = (frame: ConversationsResponse): void => {
     if (!closed) transport.send(JSON.stringify(frame));
   };
-  const images = new ChatImageUploads(options.saveImage, send);
+  /** The open conversation of `reference`'s terminal, if a subscription follows it. */
+  const feedOf = (reference: TerminalReference): ConversationFeed | undefined => {
+    for (const [id, followed] of references)
+      if (sameTerminalReference(followed, reference) && feeds.has(id)) return feeds.get(id);
+    return undefined;
+  };
+  // A Chat bridge takes a pasted image itself when its agent takes images, and refuses it when the agent does not.
+  const saveImage = options.saveImage;
+  const images = new ChatImageUploads(
+    saveImage &&
+      (async (reference, type, bytes, signal) => {
+        const feed = feedOf(reference);
+        if (feed?.refusesImages) return "unavailable";
+        const agent = feed?.attachImage?.bind(feed);
+        return agent
+          ? saveImage(reference, type, bytes, signal, agent)
+          : saveImage(reference, type, bytes, signal);
+      }),
+    send,
+  );
   const stopFeed = (id: number): void => {
     feeds.get(id)?.stop();
     feeds.delete(id);
@@ -247,7 +266,14 @@ export function createConversationChannelSession(
     }
     feeds.set(id, feed);
     const { conversationId, entries, more } = feed.opening;
-    send({ id, op: "opened", conversationId, entries: [...entries], ...(more && { more }) });
+    send({
+      id,
+      op: "opened",
+      conversationId,
+      entries: [...entries],
+      ...(more && { more }),
+      ...(feed.refusesImages && { images: false as const }),
+    });
   }
 
   /** The page before the earliest entry sent; nothing for a subscription that is not open. */

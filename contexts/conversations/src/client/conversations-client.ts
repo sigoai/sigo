@@ -31,6 +31,8 @@ export type ConversationState =
       readonly entries: readonly ConversationEntry[];
       /** Earlier entries exist (`available`) or are on their way (`loading`); absent once everything is shown. */
       readonly older?: "available" | "loading" | undefined;
+      /** The agent takes no images, so the composer attaches none (a Chat bridge whose agent declares no image input). */
+      readonly images?: false | undefined;
     }
   | { readonly status: "unavailable"; readonly reason: ConversationUnavailableReason }
   | { readonly status: "error"; readonly code: ConversationsErrorCode }
@@ -267,6 +269,7 @@ export function createConversationsClient(
         conversationId: frame.conversationId,
         entries: frame.entries,
         ...(frame.more && { older: "available" as const }),
+        ...(frame.images === false && { images: false as const }),
       });
     } else if (frame.op === "older") {
       const state = subscription.state;
@@ -277,6 +280,7 @@ export function createConversationsClient(
         conversationId: state.conversationId,
         entries: [...frame.entries.filter(({ id }) => !seen.has(id)), ...state.entries],
         ...(frame.more && { older: "available" as const }),
+        ...(state.images === false && { images: false as const }),
       });
     } else if (frame.op === "entries") {
       if (subscription.state.status !== "open") return;

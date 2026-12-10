@@ -1,6 +1,7 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type { ConversationSendFailure } from "@sigo/conversations/contract";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
 import { PaneChatBody } from "./pane-chat.tsx";
@@ -59,6 +60,28 @@ describe("PaneChatBody", () => {
     fireEvent.change(box, { target: { value: "ship it" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(box).toHaveValue("ship it"));
+  });
+
+  test("greys out Attach image with the reason for an agent that takes no images, and uploads nothing pasted", async () => {
+    const uploadImage = vi.fn();
+    render(
+      <PaneChatBody
+        state={{ status: "open", conversationId: "c1", entries: [], images: false }}
+        request={{ request: undefined, onKey: vi.fn() }}
+        agent={{ send: vi.fn(), uploadImage, commands: vi.fn(async () => []), loadOlder: vi.fn() }}
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    const box = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.paste(box, {
+      clipboardData: { files: [new File(["png"], "shot.png", { type: "image/png" })] },
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add image or file" }));
+    const item = screen.getByRole("menuitem", { name: /Attach image/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent("This agent doesn't take images in Chat.");
+    expect(uploadImage).not.toHaveBeenCalled();
   });
 
   test("explains why Chat is unavailable and offers the terminal", () => {

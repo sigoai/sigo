@@ -45,6 +45,8 @@ interface ChatComposerOptions {
   searchFiles?: SearchChatFiles | undefined;
   /** Uploads an image pasted, dropped or picked into the composer; without it, images are not taken. */
   attachImage?: AttachChatImage | undefined;
+  /** Why this agent takes no images: the `+` menu shows Attach image greyed out with it. */
+  imagesRefused?: string | undefined;
   /** The agent's commands for the `/` menu; without it, `/` is plain text. */
   listCommands?: ListChatCommands | undefined;
 }
@@ -61,6 +63,7 @@ function ChatComposer({
   onTerminal,
   searchFiles,
   attachImage,
+  imagesRefused,
   listCommands,
 }: ChatComposerOptions & {
   onSend: (text: string) => void | Promise<boolean>;
@@ -288,7 +291,7 @@ function ChatComposer({
         />
       </label>
       <div className="flex h-8 items-center gap-2">
-        {(attachImage || searchFiles) && (
+        {(attachImage || imagesRefused || searchFiles) && (
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label="Add image or file"
@@ -305,10 +308,19 @@ function ChatComposer({
                 input.current?.focus();
               }}
             >
-              {attachImage && (
+              {attachImage && !imagesRefused && (
                 <DropdownMenuItem onSelect={() => picker.current?.click()}>
                   <ImagePlus aria-hidden="true" />
                   Attach image…
+                </DropdownMenuItem>
+              )}
+              {imagesRefused && (
+                <DropdownMenuItem disabled className="items-start">
+                  <ImagePlus aria-hidden="true" />
+                  <span className="flex flex-col">
+                    Attach image…
+                    <span className="text-caption text-fg-subtle">{imagesRefused}</span>
+                  </span>
                 </DropdownMenuItem>
               )}
               {searchFiles && (

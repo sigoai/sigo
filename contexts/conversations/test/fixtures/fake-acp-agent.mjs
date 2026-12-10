@@ -7,6 +7,7 @@
 // - conversations are kept in its folder, so `session/load` in a later process replays them, one user and one agent
 //   chunk per turn;
 // - `--signed-out` refuses to start a conversation until a `signed-in` file exists in its folder;
+// - `--images` declares image input, and a reply starts by naming the images the prompt carried;
 // - `--version [v]` prints its version (default 1.5.27) and exits.
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -93,7 +94,11 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   }
   const { id, method, params } = message;
   if (method === "initialize") {
-    send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+    const promptCapabilities = { image: process.argv.includes("--images") };
+    send({
+      id,
+      result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities } },
+    });
   } else if ((method === "session/new" || method === "session/load") && signedOut()) {
     send({ id, error: { code: -32000, message: "Authentication required" } });
   } else if (method === "session/new") {
@@ -126,9 +131,13 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     } else {
       update(sessionId, text("agent_thought_chunk", "Reading "));
       update(sessionId, text("agent_thought_chunk", "the prompt."));
-      for (const part of ["You said: ", said, "."])
+      const images = params.prompt
+        .filter((part) => part.type === "image")
+        .map((part) => `${part.mimeType} of ${Buffer.from(part.data, "base64").length} bytes`);
+      const saw = images.length > 0 ? `Saw ${images.join(", ")}. ` : "";
+      for (const part of [saw, "You said: ", said, "."].filter(Boolean))
         update(sessionId, text("agent_message_chunk", part));
-      reply = `You said: ${said}.`;
+      reply = `${saw}You said: ${said}.`;
     }
     saveTurns(sessionId, [...turnsOf(sessionId), { user: said, agent: reply }]);
     send({ id, result: { stopReason: "end_turn" } });

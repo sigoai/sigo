@@ -1,3 +1,8 @@
+import {
+  MAX_TERMINAL_IMAGE_BYTES,
+  terminalImageTypeSchema,
+  type TerminalImageType,
+} from "@sigo/terminals/contract";
 import { z } from "zod";
 
 import { AGY_BRIDGE_APP } from "../contract/agents.ts";
@@ -56,23 +61,34 @@ export type BridgeMessage =
       readonly op: "hello";
       readonly conversationId: string;
       readonly entries: readonly ConversationEntry[];
+      /** The agent declared image input, so Chat can attach images. */
+      readonly images: boolean;
     }
   | { readonly op: "unavailable"; readonly reason: BridgeUnavailable }
   | { readonly op: "entries"; readonly entries: readonly ConversationEntry[] }
-  | { readonly op: "prompted"; readonly seq: number };
+  | { readonly op: "prompted"; readonly seq: number }
+  | { readonly op: "attached"; readonly seq: number; readonly name: string };
 
-/** Companion to the bridge: a message from Chat for the agent. */
-export interface BridgeRequest {
-  readonly op: "prompt";
-  readonly seq: number;
-  readonly text: string;
-}
+/**
+ * Companion to the bridge: a message from Chat for the agent, or an image pasted into Chat. The bridge keeps the image
+ * and answers with the name that stands for it in a message (`[Image 1]`); a message naming it carries the image.
+ */
+export type BridgeRequest =
+  | { readonly op: "prompt"; readonly seq: number; readonly text: string }
+  | {
+      readonly op: "attach";
+      readonly seq: number;
+      readonly type: TerminalImageType;
+      /** The image, base64. */
+      readonly data: string;
+    };
 
 const bridgeMessageSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("hello"),
     conversationId: z.string().min(1).max(256),
     entries: z.array(conversationEntrySchema),
+    images: z.boolean(),
   }),
   z.object({
     op: z.literal("unavailable"),
@@ -80,13 +96,29 @@ const bridgeMessageSchema = z.discriminatedUnion("op", [
   }),
   z.object({ op: z.literal("entries"), entries: z.array(conversationEntrySchema) }),
   z.object({ op: z.literal("prompted"), seq: z.number().int().nonnegative() }),
+  z.object({
+    op: z.literal("attached"),
+    seq: z.number().int().nonnegative(),
+    name: z.string().min(1).max(64),
+  }),
 ]);
 
-const bridgeRequestSchema = z.object({
-  op: z.literal("prompt"),
-  seq: z.number().int().nonnegative(),
-  text: z.string().min(1).max(MAX_CONVERSATION_MESSAGE_CHARS),
-});
+const bridgeRequestSchema = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("prompt"),
+    seq: z.number().int().nonnegative(),
+    text: z.string().min(1).max(MAX_CONVERSATION_MESSAGE_CHARS),
+  }),
+  z.object({
+    op: z.literal("attach"),
+    seq: z.number().int().nonnegative(),
+    type: terminalImageTypeSchema,
+    data: z
+      .base64()
+      .min(4)
+      .max(4 * Math.ceil(MAX_TERMINAL_IMAGE_BYTES / 3)),
+  }),
+]);
 
 /** Longest line either side reads; a conversation's whole history arrives in one `hello`. */
 const MAX_BRIDGE_LINE_CHARS = 16 * 1024 * 1024;

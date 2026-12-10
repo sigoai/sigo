@@ -527,6 +527,58 @@ describe("conversation channel", () => {
       await exited;
     });
 
+    it("hands a pasted image to a bridge whose agent takes images, and refuses images otherwise", async () => {
+      const upload = (id: number) =>
+        JSON.stringify({
+          id: 1,
+          op: "image",
+          seq: id,
+          type: "image/png",
+          total: 3,
+          offset: 0,
+          data: Buffer.from("png").toString("base64"),
+          last: true,
+        });
+      // Companion checks the caller and the image, then hands it to the agent when there is one.
+      const saveImage: SessionOptions["saveImage"] = async (
+        _reference,
+        type,
+        bytes,
+        _signal,
+        agent,
+      ) => (agent ? agent(type, bytes) : { path: "'/tmp/sigo-chat.png'" });
+      for (const [flags, opened, answer] of [
+        [["--images"], {}, { op: "image_saved", path: "[Image 1]" }],
+        [[], { images: false }, { op: "image_failed", reason: "unavailable" }],
+      ] as const) {
+        const input = new PassThrough();
+        const exited = runChatBridge({
+          agent: {
+            app: "agy",
+            name: "Antigravity",
+            command: [process.execPath, FAKE_AGENT, ...flags],
+          },
+          socketPath: join(home, "bridges", "77.sock"),
+          cwd: home,
+          input,
+          output: new PassThrough(),
+        });
+        const h = harness(bridgeTerminal, undefined, saveImage);
+        h.open();
+        await vi.waitFor(
+          () => expect(h.sent).toContainEqual(expect.objectContaining({ op: "opened" })),
+          { timeout: 4000 },
+        );
+        const frame = h.sent.find((sent) => sent.op === "opened");
+        expect(frame && "images" in frame ? { images: frame.images } : {}).toEqual(opened);
+        h.session.receive(upload(7));
+        await vi.waitFor(() => expect(h.sent).toContainEqual({ id: 1, seq: 7, ...answer }));
+        h.session.close();
+        input.end();
+        await exited;
+      }
+    });
+
     it("has no Chat for Antigravity's own TUI, which runs without the bridge", async () => {
       const h = harness({ app: "antigravity", pid: 78 });
       h.open();

@@ -262,4 +262,29 @@ describe("Chat bridge (S1, fake ACP agent)", () => {
       await vi.waitFor(() => expect(b.screen()).toContain("You said: typed here."));
     });
   });
+
+  describe("images (SIGO-501)", () => {
+    const image = Buffer.from("not decoded here");
+
+    it("hands images to an agent that takes them, as image content with the message", async () => {
+      const b = await bridge({
+        agent: { ...agent, command: [process.execPath, FAKE_AGENT, "--images"] },
+      });
+      const { feed, received } = await feedOf(b.socketPath);
+      expect(await feed.attachImage?.("image/png", image)).toEqual({ path: "[Image 1]" });
+      expect(await feed.attachImage?.("image/webp", image)).toEqual({ path: "[Image 2]" });
+      await feed.send?.("[Image 2] what is this?");
+      await vi.waitFor(() => expect(received.at(-1)).toMatchObject({ text: "." }));
+      // Only the image the message names goes with it.
+      expect(received.map((entry) => ("text" in entry ? entry.text : "")).join("")).toContain(
+        "Saw image/webp of 16 bytes. You said: [Image 2] what is this?.",
+      );
+    });
+
+    it("takes no images when the agent does not declare image input", async () => {
+      const { feed } = await feedOf((await bridge()).socketPath);
+      expect(feed.attachImage).toBeUndefined();
+      expect(feed.refusesImages).toBe(true);
+    });
+  });
 });
