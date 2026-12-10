@@ -1,0 +1,302 @@
+import type { Space, SpaceMember, SpaceOwnershipTransfer } from "@sigo/spaces/contract";
+import { createSpacesApi } from "@sigo/spaces/headless";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+import { DeleteAccountSection } from "./account-deletion.tsx";
+
+const navigateMock = vi.fn();
+
+vi.mock("@tanstack/react-router", async () => {
+  const actual =
+    await vi.importActual<typeof import("@tanstack/react-router")>("@tanstack/react-router");
+  return {
+    ...actual,
+    useNavigate: () => navigateMock,
+  };
+});
+
+const SERVICE = new URL("https://service.test");
+const OCT = Date.UTC(2026, 9, 3);
+const NOV = Date.UTC(2026, 10, 12);
+
+const MULTI_SPACE: Space = {
+  id: "space-pay",
+  name: "Payments",
+  key: "PAY",
+  color: "tile-1",
+  version: 1,
+  role: "owner",
+  memberCount: 3,
+  membersCanInvite: true,
+  canInvite: true,
+  createdAt: OCT,
+  updatedAt: OCT,
+};
+
+const SOLO_SPACE: Space = {
+  id: "space-solo",
+  name: "Notes",
+  key: "NOTE",
+  color: "tile-2",
+  version: 1,
+  role: "owner",
+  memberCount: 1,
+  membersCanInvite: true,
+  canInvite: true,
+  createdAt: OCT,
+  updatedAt: OCT,
+};
+
+const MEMBER_SPACE: Space = {
+  id: "space-other",
+  name: "Design",
+  key: "DES",
+  color: "tile-3",
+  version: 1,
+  role: "member",
+  memberCount: 4,
+  membersCanInvite: true,
+  canInvite: true,
+  createdAt: OCT,
+  updatedAt: OCT,
+};
+
+const PAY_MEMBERS: readonly SpaceMember[] = [
+  {
+    accountId: "leen",
+    name: "Leen",
+    email: "leen@example.com",
+    role: "owner",
+    via: "created",
+    joinedAt: OCT,
+    you: true,
+  },
+  {
+    accountId: "mei",
+    name: "Mei",
+    email: "mei@example.com",
+    role: "member",
+    via: "invitation",
+    joinedAt: OCT,
+    you: false,
+  },
+  {
+    accountId: "sam",
+    name: "Sam",
+    email: "sam@example.com",
+    role: "guest",
+    via: "invitation",
+    joinedAt: NOV,
+    you: false,
+  },
+];
+
+function renderWithQuery(ui: ReactNode) {
+  const client = createTestQueryClient();
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+afterEach(() => {
+  navigateMock.mockReset();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+describe("DeleteAccountSection", () => {
+  test("blocks deletion when owning multi-member Spaces, shows transfer/delete actions and pending transfer guidance, and unblocks after resolving", async () => {
+    const user = userEvent.setup();
+    let spaces: Space[] = [MULTI_SPACE, SOLO_SPACE, MEMBER_SPACE];
+    let pendingTransfer: SpaceOwnershipTransfer | null = null;
+    let accountDeleted = false;
+
+    localStorage.setItem(`sigo-account:${SERVICE.origin}`, "session-token");
+
+    vi.stubGlobal("fetch", (input: string | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.url;
+      const method = (typeof input === "string" ? init?.method : input.method) ?? "GET";
+      if (method === "POST" && url === `${SERVICE.origin}/api/auth/delete-user`) {
+        accountDeleted = true;
+        return Promise.resolve(Response.json({ success: true }));
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    const spacesApi = createSpacesApi({
+      origin: SERVICE.origin,
+      fetch: (request) => {
+        const path = new URL(request.url).pathname;
+        if (request.method === "GET" && path === "/v1/spaces") {
+          return Promise.resolve(Response.json(spaces));
+        }
+        if (request.method === "GET" && path === `/v1/spaces/${MULTI_SPACE.id}/transfer`) {
+          return Promise.resolve(Response.json(pendingTransfer));
+        }
+        if (request.method === "GET" && path === `/v1/spaces/${MULTI_SPACE.id}/members`) {
+          return Promise.resolve(Response.json(PAY_MEMBERS));
+        }
+        if (request.method === "POST" && path === `/v1/spaces/${MULTI_SPACE.id}/transfer`) {
+          pendingTransfer = {
+            id: "tr-1",
+            spaceId: MULTI_SPACE.id,
+            fromAccountId: "leen",
+            fromName: "Leen",
+            toAccountId: "mei",
+            toName: "Mei",
+            createdAt: NOV,
+          };
+          return Promise.resolve(Response.json(pendingTransfer, { status: 201 }));
+        }
+        if (request.method === "POST" && path === `/v1/spaces/${MULTI_SPACE.id}/transfer/cancel`) {
+          pendingTransfer = null;
+          return Promise.resolve(Response.json({ canceled: true }));
+        }
+        if (request.method === "DELETE" && path === `/v1/spaces/${MULTI_SPACE.id}`) {
+          spaces = spaces.filter((item) => item.id !== MULTI_SPACE.id);
+          return Promise.resolve(
+            Response.json({
+              id: MULTI_SPACE.id,
+              name: MULTI_SPACE.name,
+              key: MULTI_SPACE.key,
+              color: MULTI_SPACE.color,
+              memberCount: MULTI_SPACE.memberCount,
+              deletedAt: NOV,
+              restoreUntil: NOV + 7 * 24 * 60 * 60 * 1000,
+            }),
+          );
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      },
+    });
+
+    renderWithQuery(
+      <DeleteAccountSection service={SERVICE} name="Leen" environments={1} spacesApi={spacesApi} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Delete account…" }));
+
+    const dialog = screen.getByRole("alertdialog", { name: "Delete account Leen?" });
+    const list = await within(dialog).findByRole("list", { name: "Spaces to resolve" });
+    expect(within(list).getByText("Payments")).toBeVisible();
+    expect(within(list).getByText("3 members")).toBeVisible();
+    // Solo Spaces and Spaces owned by others are not listed as blockers.
+    expect(within(list).queryByText("Notes")).toBeNull();
+    expect(within(list).queryByText("Design")).toBeNull();
+
+    const deleteAccountButton = within(dialog).getByRole("button", { name: "Delete account" });
+    expect(deleteAccountButton).toBeDisabled();
+
+    // Initiate ownership transfer via SIGO-591 dialog.
+    await user.click(within(list).getByRole("button", { name: "Transfer Payments" }));
+    const transferDialog = await screen.findByRole("dialog", { name: "Transfer Payments" });
+    await user.click(within(transferDialog).getByRole("button", { name: "Send request" }));
+    await screen.findByRole("heading", { name: "Waiting for Mei" });
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    // Account deletion dialog shows pending transfer guidance and Cancel transfer action.
+    await waitFor(() => {
+      expect(within(list).getByText(/Waiting for Mei to accept/)).toBeVisible();
+    });
+    expect(
+      within(list).getByText(/Wait for Mei to accept this transfer, or cancel/i),
+    ).toBeVisible();
+    expect(deleteAccountButton).toBeDisabled();
+
+    // Cancel pending transfer restores Transfer and Delete actions.
+    await user.click(within(list).getByRole("button", { name: "Cancel transfer" }));
+    await waitFor(() => {
+      expect(within(list).getByRole("button", { name: "Delete Payments" })).toBeVisible();
+    });
+
+    // Delete the Space (7-day soft-delete), unblocking account deletion.
+    await user.click(within(list).getByRole("button", { name: "Delete Payments" }));
+    const deleteSpaceDialog = await screen.findByRole("alertdialog", { name: "Delete Payments?" });
+    await user.click(within(deleteSpaceDialog).getByRole("button", { name: "Delete Space" }));
+
+    await waitFor(() => {
+      expect(within(dialog).queryByRole("list", { name: "Spaces to resolve" })).toBeNull();
+    });
+    expect(
+      within(dialog).getByText(/Your 1 solo Space will also be permanently deleted/),
+    ).toBeVisible();
+    expect(deleteAccountButton).toBeEnabled();
+
+    await user.click(deleteAccountButton);
+    await waitFor(() => {
+      expect(accountDeleted).toBe(true);
+    });
+  });
+
+  test("shows server rejection guidance and refreshes Spaces when a multi-member Space races deletion", async () => {
+    const user = userEvent.setup();
+    let spaces: Space[] = [];
+
+    localStorage.setItem(`sigo-account:${SERVICE.origin}`, "session-token");
+
+    vi.stubGlobal("fetch", (input: string | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.url;
+      const method = (typeof input === "string" ? init?.method : input.method) ?? "GET";
+      if (method === "POST" && url === `${SERVICE.origin}/api/auth/delete-user`) {
+        spaces = [MULTI_SPACE];
+        return Promise.resolve(
+          Response.json(
+            {
+              code: "OWNED_SPACES_REQUIRE_ACTION",
+              message: "Transfer or delete multi-member Spaces first.",
+              spaces: [
+                {
+                  id: MULTI_SPACE.id,
+                  name: MULTI_SPACE.name,
+                  key: MULTI_SPACE.key,
+                  color: MULTI_SPACE.color,
+                  version: MULTI_SPACE.version,
+                  memberCount: MULTI_SPACE.memberCount,
+                  pendingTransfer: null,
+                },
+              ],
+            },
+            { status: 409 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    const spacesApi = createSpacesApi({
+      origin: SERVICE.origin,
+      fetch: (request) => {
+        const path = new URL(request.url).pathname;
+        if (request.method === "GET" && path === "/v1/spaces") {
+          return Promise.resolve(Response.json(spaces));
+        }
+        if (request.method === "GET" && path === `/v1/spaces/${MULTI_SPACE.id}/transfer`) {
+          return Promise.resolve(Response.json(null));
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      },
+    });
+
+    renderWithQuery(
+      <DeleteAccountSection service={SERVICE} name="Leen" environments={0} spacesApi={spacesApi} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Delete account…" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Delete account Leen?" });
+    const deleteAccountButton = within(dialog).getByRole("button", { name: "Delete account" });
+    await waitFor(() => {
+      expect(deleteAccountButton).toBeEnabled();
+    });
+
+    await user.click(deleteAccountButton);
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("list", { name: "Spaces to resolve" })).toBeVisible();
+    });
+    expect(within(dialog).getByText("Payments")).toBeVisible();
+    expect(deleteAccountButton).toBeDisabled();
+  });
+});

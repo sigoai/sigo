@@ -158,16 +158,15 @@ describe("Space purge: cron sweep and Account deletion", () => {
     assert.deepEqual(await storedSpaceIds(svc), []);
   });
 
-  test("deleting an Account purges every Space it owns and removes its memberships elsewhere", async () => {
+  test("deleting an Account purges solo and already-deleted owned Spaces and removes memberships elsewhere", async () => {
     service = await startService();
     const svc = service;
     const d1 = await svc.d1();
     const leaving = await createTestAccount(d1, { email: "leaving@example.com" });
     const other = await createTestAccount(d1, { email: "other@example.com" });
-    const owned = await rekey(svc, leaving, await create(svc, leaving, "PAY"), "PMT");
+    const solo = await rekey(svc, leaving, await create(svc, leaving, "PAY"), "PMT");
     const deleted = await create(svc, leaving, "OLD");
     await remove(svc, leaving, deleted);
-    await addMember(svc, owned.id, other);
     const shared = await create(svc, other, "PAY");
     await addMember(svc, shared.id, leaving);
 
@@ -177,6 +176,7 @@ describe("Space purge: cron sweep and Account deletion", () => {
       body: "{}",
     });
     assert.equal(response.status, 200);
+    assert.ok(solo.id);
 
     assert.deepEqual(await storedSpaceIds(svc), [String(shared.id)]);
     assert.deepEqual(await memberships(svc, leaving.accountId), []);
@@ -186,5 +186,162 @@ describe("Space purge: cron sweep and Account deletion", () => {
     });
     assert.equal(kept.status, 200);
     assert.equal((await json(kept)).memberCount, 1);
+  });
+
+  test("deleting an Owner Account with multi-member Spaces is rejected with blocking Spaces until each is transferred or deleted", async () => {
+    service = await startService();
+    const svc = service;
+    const d1 = await svc.d1();
+    const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+    const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+    const sam = await createTestAccount(d1, { name: "Sam", email: "sam@example.com" });
+
+    // Owned live Spaces with other members (Member and Guest) must be resolved before deletion.
+    const toTransfer = await create(svc, owner, "PAY");
+    await addMember(svc, toTransfer.id, mei);
+    const toDelete = await create(svc, owner, "OPS");
+    await addSpaceMember(d1, toDelete.id, sam, { role: "guest" });
+
+    // Solo live Space, already-deleted multi-member Space, and Spaces owned by others do not block deletion.
+    const solo = await create(svc, owner, "SOLO");
+    const alreadyDeleted = await create(svc, owner, "OLD");
+    await addMember(svc, alreadyDeleted.id, mei);
+    await remove(svc, owner, alreadyDeleted);
+    const meiOwned = await create(svc, mei, "MEI");
+    await addMember(svc, meiOwned.id, owner);
+
+    // 1. Direct deletion is rejected with 409 and lists only live multi-member Spaces owned by the account.
+    const blocked = await svc.fetch("/api/auth/delete-user", {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: "{}",
+    });
+    assert.equal(blocked.status, 409);
+    const blockedBody = await json(blocked);
+    assert.equal(blockedBody.code, "OWNED_SPACES_REQUIRE_ACTION");
+    assert.deepEqual(blockedBody.spaces, [
+      {
+        id: toTransfer.id,
+        name: toTransfer.name,
+        key: "PAY",
+        color: "tile-1",
+        version: 1,
+        memberCount: 2,
+        pendingTransfer: null,
+      },
+      {
+        id: toDelete.id,
+        name: toDelete.name,
+        key: "OPS",
+        color: "tile-1",
+        version: 1,
+        memberCount: 2,
+        pendingTransfer: null,
+      },
+    ]);
+
+    // Account is not marked deleting while blocked, so the Owner can still initiate transfers or delete Spaces.
+    const deletingRow = await d1
+      .prepare("SELECT deleting FROM accounts WHERE id = ?")
+      .bind(owner.accountId)
+      .first<{ deleting: number }>();
+    assert.equal(deletingRow?.deleting, 0);
+
+    // 2. Initiating a transfer still blocks deletion until the recipient accepts, and reports pendingTransfer details.
+    const transferRes = await svc.fetch(`/v1/spaces/${String(toTransfer.id)}/transfer`, {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ toAccountId: mei.accountId }),
+    });
+    assert.equal(transferRes.status, 201);
+    const transfer = await json(transferRes);
+
+    const stillBlocked = await svc.fetch("/api/auth/delete-user", {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: "{}",
+    });
+    assert.equal(stillBlocked.status, 409);
+    const stillBlockedBody = await json(stillBlocked);
+    assert.equal(stillBlockedBody.code, "OWNED_SPACES_REQUIRE_ACTION");
+    assert.deepEqual(stillBlockedBody.spaces, [
+      {
+        id: toTransfer.id,
+        name: toTransfer.name,
+        key: "PAY",
+        color: "tile-1",
+        version: 1,
+        memberCount: 2,
+        pendingTransfer: {
+          id: transfer.id,
+          toAccountId: mei.accountId,
+          toName: "Mei",
+          createdAt: transfer.createdAt,
+        },
+      },
+      {
+        id: toDelete.id,
+        name: toDelete.name,
+        key: "OPS",
+        color: "tile-1",
+        version: 1,
+        memberCount: 2,
+        pendingTransfer: null,
+      },
+    ]);
+
+    // 3. Once Mei accepts the transfer, only the remaining multi-member Space still blocks deletion.
+    const acceptRes = await svc.fetch(`/v1/spaces/${String(toTransfer.id)}/transfer/accept`, {
+      method: "POST",
+      headers: headers(mei.sessionToken),
+      body: JSON.stringify({ transferId: transfer.id }),
+    });
+    assert.equal(acceptRes.status, 200);
+
+    const oneLeft = await svc.fetch("/api/auth/delete-user", {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: "{}",
+    });
+    assert.equal(oneLeft.status, 409);
+    const oneLeftBody = await json(oneLeft);
+    assert.equal(oneLeftBody.code, "OWNED_SPACES_REQUIRE_ACTION");
+    assert.deepEqual(
+      (oneLeftBody.spaces as { id: string }[]).map(({ id }) => id),
+      [String(toDelete.id)],
+    );
+
+    // 4. Soft-deleting the remaining Space hides it from its Guest immediately and unblocks account deletion.
+    await remove(svc, owner, toDelete);
+    const samView = await svc.fetch(`/v1/spaces/${String(toDelete.id)}`, {
+      headers: headers(sam.sessionToken),
+    });
+    assert.equal(samView.status, 404);
+
+    const deletedAccount = await svc.fetch("/api/auth/delete-user", {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: "{}",
+    });
+    assert.equal(deletedAccount.status, 200);
+    assert.ok(solo.id);
+
+    // Transferred Space and Mei's own Space survive under Mei; solo and deleted Spaces are purged.
+    assert.deepEqual(
+      await storedSpaceIds(svc),
+      [String(toTransfer.id), String(meiOwned.id)].sort(),
+    );
+    assert.deepEqual(await memberships(svc, owner.accountId), []);
+    assert.deepEqual(
+      await memberships(svc, mei.accountId),
+      [String(toTransfer.id), String(meiOwned.id)].sort(),
+    );
+    const transferredAfter = await svc.fetch(`/v1/spaces/${String(toTransfer.id)}`, {
+      headers: headers(mei.sessionToken),
+    });
+    assert.equal(transferredAfter.status, 200);
+    const transferredSpace = await json(transferredAfter);
+    assert.equal(transferredSpace.role, "owner");
+    assert.equal(transferredSpace.memberCount, 1);
   });
 });

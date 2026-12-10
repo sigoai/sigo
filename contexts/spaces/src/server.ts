@@ -56,7 +56,13 @@ export {
   type MemberProfiles,
   type MemberProfilesByEmails,
 } from "./infrastructure/member-store.ts";
-export { purgeAccountSpaces, purgeExpiredSpaces } from "./infrastructure/space-deletion-store.ts";
+export {
+  listAccountDeletionBlockingSpaces,
+  purgeAccountSpaces,
+  purgeExpiredSpaces,
+  type AccountDeletionBlockingSpace,
+  type AccountDeletionPendingTransfer,
+} from "./infrastructure/space-deletion-store.ts";
 export {
   findSpace,
   listSpaces,
