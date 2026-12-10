@@ -5,6 +5,7 @@ import {
   AccountApi,
   AccountSessionExpired,
   GrantRefused,
+  OwnedSpacesRequireActionError,
   StaleSessionError,
 } from "@sigo/accounts/client";
 import { afterEach, describe, test, vi } from "vitest";
@@ -12,6 +13,7 @@ import { afterEach, describe, test, vi } from "vitest";
 import { createTestAccount, seedSigningKey } from "./accounts.ts";
 import { createEnvironment, link } from "./environments.ts";
 import { startService, type TestService } from "./service.ts";
+import { addSpaceMember } from "./spaces.ts";
 
 // Seam 1: shared AccountApi used by Web, mobile, and desktop issuing requests against the real Worker (Miniflare + D1).
 // Session-authenticated calls throw AccountSessionExpired when missing or expired; grant delegation throws GrantRefused only when the computer belongs to another account.
@@ -122,5 +124,41 @@ describe("AccountApi", () => {
     const api = new AccountApi(service.origin, { bearer: () => other.sessionToken });
     await assert.rejects(api.requestBootstrapGrant(environment.id, deviceKey()), GrantRefused);
     await assert.rejects(api.deleteAccount(), StaleSessionError);
+  });
+
+  test("deleteAccount rejects with OwnedSpacesRequireActionError listing unresolved multi-member Spaces", async () => {
+    service = await startService();
+    routeFetch(service);
+    const d1 = await service.d1();
+    const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+    const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+    const created = await service.fetch("/v1/spaces", {
+      method: "POST",
+      headers: {
+        Origin: "https://web.test",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${owner.sessionToken}`,
+      },
+      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+    });
+    assert.equal(created.status, 201);
+    const space = (await created.json()) as { id: string };
+    await addSpaceMember(d1, space.id, mei);
+
+    const api = new AccountApi(service.origin, { bearer: () => owner.sessionToken });
+    await assert.rejects(api.deleteAccount(), (error: unknown) => {
+      assert.ok(error instanceof OwnedSpacesRequireActionError);
+      assert.equal(error.spaces.length, 1);
+      assert.deepEqual(error.spaces[0], {
+        id: space.id,
+        name: "Payments",
+        key: "PAY",
+        color: "tile-1",
+        version: 1,
+        memberCount: 2,
+        pendingTransfer: null,
+      });
+      return true;
+    });
   });
 });

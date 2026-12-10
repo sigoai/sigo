@@ -17,6 +17,8 @@ import {
   DESKTOP_CLIENT_ID,
   DEVICE_CLIENT_ID,
   MOBILE_APP_ORIGIN,
+  OWNED_SPACES_REQUIRE_ACTION_CODE,
+  type AccountDeletionBlockingSpace,
   type AccountProvider,
 } from "../contract.ts";
 import { addDeviceLogin } from "./add-device-login.ts";
@@ -76,6 +78,11 @@ function deviceVerificationUri(webOrigin: string, serviceOrigin: string) {
 
 /** Data outside the account service that changes with account lifecycle; wired by the composition root (Worker) to other contexts. */
 export interface AccountLifecycle {
+  /**
+   * Checked before Apple revocation and before setting `accounts.deleting`: returns live multi-member Spaces owned by
+   * the account that must be transferred or deleted first (ADR-0052). Non-empty results reject deletion with HTTP 409.
+   */
+  blockingSpacesBeforeDelete?(accountId: string): Promise<readonly AccountDeletionBlockingSpace[]>;
   /**
    * Called before deleting an account: tears down cross-context data owned by the account (e.g. EnvironmentLink).
    * Throwing aborts deletion so the account and sessions remain intact for retry.
@@ -204,8 +211,21 @@ function createAuth(
       // while device_id/account_id foreign-key rows such as device codes cascade. Removes EnvironmentLinks first so the cloud stops issuing credentials for this account.
       deleteUser: {
         enabled: true,
-        // Revoke Apple tokens first (App Store Review Guideline 5.1.1(v)): if revocation fails, nothing is modified and the account stays intact for retry.
+        // Check unresolved multi-member Spaces first (ADR-0052) before revoking Apple tokens or marking the account deleting,
+        // so the Owner stays able to transfer or delete those Spaces without breaking sign-in.
         beforeDelete: async (account) => {
+          if (lifecycle.blockingSpacesBeforeDelete) {
+            const blockingSpaces = await lifecycle.blockingSpacesBeforeDelete(account.id);
+            if (blockingSpaces.length > 0) {
+              throw new APIError("CONFLICT", {
+                code: OWNED_SPACES_REQUIRE_ACTION_CODE,
+                message:
+                  "Transfer or delete multi-member Spaces you own before deleting your account.",
+                spaces: blockingSpaces,
+              });
+            }
+          }
+          // Revoke Apple tokens before cleanup (App Store Review Guideline 5.1.1(v)): if revocation fails, nothing is modified and the account stays intact for retry.
           try {
             await revokeAppleTokens(db, config.secret, apple, account.id);
           } catch (error) {

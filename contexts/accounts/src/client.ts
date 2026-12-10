@@ -22,8 +22,10 @@ import {
   desktopAuthorizeResponseSchema,
   DEVICE_USER_CODE_PARAM,
   deviceReviewSchema,
+  ownedSpacesRequireActionErrorSchema,
   SERVICE_METADATA_PATH,
   STALE_SESSION_CODE,
+  type AccountDeletionBlockingSpace,
   type AccountSession,
   type AddDeviceLogin,
   type DeviceReview,
@@ -67,10 +69,29 @@ export class AppleRevokeError extends Error {
 }
 
 /**
- * Maps an account deletion failure response to a typed error: stale session requiring re-auth, temporary Apple revocation failure, or a generic failure.
+ * Account still owns live multi-member Spaces (ADR-0052): each Space must be transferred (and accepted) or deleted
+ * before the Account can be deleted.
+ */
+export class OwnedSpacesRequireActionError extends Error {
+  override name = "OwnedSpacesRequireActionError";
+  readonly spaces: readonly AccountDeletionBlockingSpace[];
+
+  constructor(spaces: readonly AccountDeletionBlockingSpace[]) {
+    super("Transfer or delete multi-member Spaces you own before deleting your account.");
+    this.spaces = spaces;
+  }
+}
+
+/**
+ * Maps an account deletion failure response to a typed error: unresolved multi-member Spaces, stale session requiring
+ * re-auth, temporary Apple revocation failure, or a generic failure.
  * Mobile deletes accounts via the better-auth client and also uses this to interpret errors.
  */
 export function accountDeletionError(status: number, body: unknown): Error {
+  if (status === 409) {
+    const blocked = ownedSpacesRequireActionErrorSchema.safeParse(body);
+    if (blocked.success) return new OwnedSpacesRequireActionError(blocked.data.spaces);
+  }
   const error = authErrorSchema.safeParse(body);
   if (status === 400 && error.success && error.data.code === STALE_SESSION_CODE)
     return new StaleSessionError("Sign in again before deleting the account.");

@@ -250,12 +250,16 @@ export function spacesLoadProblem(error: unknown): SpacesLoadProblem {
 const LIST_RETRIES = 2;
 
 /** Live Spaces the signed-in Account belongs to, oldest first. A Service without the Space API is not retried. */
-export function useSpaces(api: SpacesApi): UseQueryResult<Space[]> {
+export function useSpaces(
+  api: SpacesApi,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<Space[]> {
   return useQuery({
     ...api.utils.list.queryOptions({ queryKey: spacesQueryKeys.list(api.origin) }),
     refetchOnWindowFocus: "always",
     retry: (failures, error) =>
       spacesLoadProblem(error) !== "unavailable" && failures < LIST_RETRIES,
+    ...(options?.enabled !== undefined && { enabled: options.enabled }),
   });
 }
 

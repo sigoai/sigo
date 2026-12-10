@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test, type WebSocket } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { addSpaceMember } from "../../apps/server/test/spaces.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { runCompanion, runDevices, runLogin, runStatus } from "./companion-fixture.ts";
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
@@ -164,4 +165,82 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
   expect(devices.code, devices.output).toBe(0);
   expect(devices.output).toContain("Devices that can access this computer (2):");
   expect(devices.output).not.toContain("Revoked or denied");
+});
+
+test("account deletion requires resolving multi-member Spaces before deleting the account", async ({
+  page,
+}) => {
+  site = await startAccountSite();
+  const d1 = await site.service.d1();
+  const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+  const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+  const spaceHeaders = {
+    Origin: site.service.webOrigin,
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${owner.sessionToken}`,
+  };
+  const payRes = await site.service.fetch("/v1/spaces", {
+    method: "POST",
+    headers: spaceHeaders,
+    body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+  });
+  expect(payRes.status).toBe(201);
+  const pay = (await payRes.json()) as { id: string };
+  await addSpaceMember(d1, pay.id, mei);
+
+  const soloRes = await site.service.fetch("/v1/spaces", {
+    method: "POST",
+    headers: spaceHeaders,
+    body: JSON.stringify({ name: "Notes", key: "NOTE", color: "tile-2" }),
+  });
+  expect(soloRes.status).toBe(201);
+
+  await signInAs(page, site.service, owner.sessionToken);
+  await page.goto(site.entry);
+  await page.getByRole("button", { name: "Delete account…" }).click();
+
+  const dialog = page.getByRole("alertdialog", { name: "Delete account Leen?" });
+  const list = dialog.getByRole("list", { name: "Spaces to resolve" });
+  await expect(list).toContainText("Payments");
+  await expect(list).toContainText("2 members");
+  await expect(list).not.toContainText("Notes");
+  const deleteAccountButton = dialog.getByRole("button", { name: "Delete account" });
+  await expect(deleteAccountButton).toBeDisabled();
+
+  // Start an ownership transfer via the SIGO-591 dialog and verify pending transfer guidance.
+  await list.getByRole("button", { name: "Transfer Payments" }).click();
+  const transferDialog = page.getByRole("dialog", { name: "Transfer Payments" });
+  await expect(transferDialog).toBeVisible();
+  await transferDialog.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByRole("heading", { name: "Waiting for Mei" })).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+
+  await expect(list).toContainText("Waiting for Mei to accept.");
+  await expect(list).toContainText("Wait for Mei to accept this transfer, or cancel");
+  await expect(deleteAccountButton).toBeDisabled();
+
+  // Cancel the transfer, then soft-delete Payments to unblock account deletion.
+  await list.getByRole("button", { name: "Cancel transfer" }).click();
+  await expect(list.getByRole("button", { name: "Delete Payments" })).toBeVisible();
+  await list.getByRole("button", { name: "Delete Payments" }).click();
+
+  const deleteSpaceDialog = page.getByRole("alertdialog", { name: "Delete Payments?" });
+  await expect(deleteSpaceDialog).toBeVisible();
+  await deleteSpaceDialog.getByRole("button", { name: "Delete Space" }).click();
+
+  await expect(list).toBeHidden();
+  await expect(dialog).toContainText("Your 1 solo Space will also be permanently deleted.");
+  await expect(deleteAccountButton).toBeEnabled();
+
+  await deleteAccountButton.click();
+  await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Account deleted");
+
+  const meiView = await site.service.fetch(`/v1/spaces/${pay.id}`, {
+    headers: {
+      Origin: site.service.webOrigin,
+      Authorization: `Bearer ${mei.sessionToken}`,
+    },
+  });
+  expect(meiView.status).toBe(404);
 });

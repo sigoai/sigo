@@ -5,6 +5,7 @@ import {
   handleBootstrapGrant,
   isAccountEnvironmentPath,
   PersonalAccessTokenRateLimited,
+  readAccountProfiles,
   readAccountServiceConfig,
   WebCors,
   type AccountService,
@@ -47,6 +48,7 @@ import { readEnvironmentQuota, unlinkAccountEnvironments } from "@sigo/relay/ser
 import { isSpacesPath } from "@sigo/spaces/contract";
 import {
   alwaysAllowSpaceEntitlement,
+  listAccountDeletionBlockingSpaces,
   purgeAccountSpaces,
   purgeExpiredSpaces,
   type SpaceEntitlement,
@@ -317,6 +319,8 @@ async function route(
         db,
         config,
         {
+          blockingSpacesBeforeDelete: (accountId) =>
+            listAccountDeletionBlockingSpaces(db, (ids) => readAccountProfiles(db, ids), accountId),
           beforeDeleteAccount: async (accountId) => {
             await forgetAccountServiceState(db, env.CLOUD_STORAGE, accountId);
             await unlinkAccountEnvironments(db, accountId, (id, generation) =>

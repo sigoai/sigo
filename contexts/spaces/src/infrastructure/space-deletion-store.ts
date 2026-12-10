@@ -1,4 +1,17 @@
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
 import {
   alwaysAllowSpaceEntitlement,
@@ -15,6 +28,7 @@ import {
 } from "../contract.ts";
 import { roleRefusal } from "../domain/space-roles.ts";
 import { checkCanOwnSpace } from "./member-admission.ts";
+import type { MemberProfiles } from "./member-store.ts";
 import {
   accountNotifications,
   spaceAccessRequests,
@@ -239,9 +253,98 @@ export async function purgeExpiredSpaces(db: SpacesDatabase, now: number): Promi
   await purgeSpaces(db, lte(spaces.deletedAt, restorableSince(now)));
 }
 
+export interface AccountDeletionPendingTransfer {
+  readonly id: string;
+  readonly toAccountId: string;
+  readonly toName: string;
+  readonly createdAt: number;
+}
+
+export interface AccountDeletionBlockingSpace {
+  readonly id: string;
+  readonly name: string;
+  readonly key: string;
+  readonly color: string;
+  readonly version: number;
+  readonly memberCount: number;
+  readonly pendingTransfer: AccountDeletionPendingTransfer | null;
+}
+
 /**
- * Account deletion: permanently deletes every Space the Account owns (live or deleted) with all their memberships and
- * former keys, and removes the Account's memberships in other Spaces.
+ * Live Spaces owned by `accountId` that have at least one other active member (Member or Guest), oldest first.
+ * Each must be transferred (with recipient acceptance) or soft-deleted before deleting the Owner's Account (ADR-0052).
+ */
+export async function listAccountDeletionBlockingSpaces(
+  db: SpacesDatabase,
+  profiles: MemberProfiles,
+  accountId: string,
+): Promise<AccountDeletionBlockingSpace[]> {
+  const rows = await db
+    .select({
+      id: spaces.id,
+      name: spaces.name,
+      key: spaces.key,
+      color: spaces.color,
+      version: spaces.version,
+      memberCount,
+    })
+    .from(spaces)
+    .where(and(eq(spaces.ownerAccountId, accountId), isNull(spaces.deletedAt), gt(memberCount, 1)))
+    .orderBy(asc(spaces.createdAt), asc(spaces.id));
+
+  if (rows.length === 0) return [];
+
+  const pendingRows = await db
+    .select({
+      id: spaceOwnershipTransfers.id,
+      spaceId: spaceOwnershipTransfers.spaceId,
+      toAccountId: spaceOwnershipTransfers.toAccountId,
+      createdAt: spaceOwnershipTransfers.createdAt,
+    })
+    .from(spaceOwnershipTransfers)
+    .where(
+      and(
+        inArray(
+          spaceOwnershipTransfers.spaceId,
+          rows.map((row) => row.id),
+        ),
+        eq(spaceOwnershipTransfers.fromAccountId, accountId),
+        eq(spaceOwnershipTransfers.status, "pending"),
+      ),
+    );
+
+  const recipientNames = new Map<string, string>();
+  if (pendingRows.length > 0) {
+    const list = await profiles([...new Set(pendingRows.map((row) => row.toAccountId))]);
+    for (const profile of list) recipientNames.set(profile.id, profile.name);
+  }
+  const transferBySpace = new Map(pendingRows.map((row) => [row.spaceId, row]));
+
+  return rows.map((row) => {
+    const pending = transferBySpace.get(row.id);
+    return {
+      id: row.id,
+      name: row.name,
+      key: row.key,
+      color: row.color,
+      version: row.version,
+      memberCount: row.memberCount,
+      pendingTransfer: pending
+        ? {
+            id: pending.id,
+            toAccountId: pending.toAccountId,
+            toName: recipientNames.get(pending.toAccountId) ?? "Someone",
+            createdAt: pending.createdAt,
+          }
+        : null,
+    };
+  });
+}
+
+/**
+ * Account deletion: permanently deletes every remaining Space the Account owns (solo live Spaces and any already
+ * soft-deleted Spaces) with all their memberships and former keys, removes the Account's memberships in other Spaces,
+ * revokes pending invitations it issued in other Spaces, and clears its access requests, transfers, and notifications.
  */
 export async function purgeAccountSpaces(db: SpacesDatabase, accountId: string): Promise<void> {
   await purgeSpaces(
@@ -249,7 +352,18 @@ export async function purgeAccountSpaces(db: SpacesDatabase, accountId: string):
     eq(spaces.ownerAccountId, accountId),
     eq(spaceMemberships.accountId, accountId),
     eq(spaceAccessRequests.accountId, accountId),
-    eq(spaceOwnershipTransfers.toAccountId, accountId),
+    or(
+      eq(spaceOwnershipTransfers.toAccountId, accountId),
+      eq(spaceOwnershipTransfers.fromAccountId, accountId),
+    ),
   );
-  await db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId));
+  await db.batch([
+    db
+      .update(spaceInvitations)
+      .set({ status: "revoked", respondedAt: Date.now() })
+      .where(
+        and(eq(spaceInvitations.invitedBy, accountId), eq(spaceInvitations.status, "pending")),
+      ),
+    db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId)),
+  ]);
 }
