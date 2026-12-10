@@ -13,8 +13,8 @@ export interface SpaceEntitlement {
   /** True when the Account may create or change Spaces. */
   allowsWrites(accountId: string): Promise<boolean>;
   /**
-   * True when the Account may own another live Space (create, restore, or ownership transfer accept) given its current
-   * count of live owned Spaces (ADR-0052). Omitting this hook defaults to allowing ownership.
+   * True when the Account may own another live Space (creating, restoring, or accepting an ownership transfer)
+   * given its current count of live owned Spaces (ADR-0052). Omitting this hook defaults to allowing ownership.
    */
   canOwnSpace?(accountId: string, currentOwnedCount: number): Promise<boolean>;
   /**

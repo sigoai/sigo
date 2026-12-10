@@ -3,6 +3,7 @@ import { and, asc, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 import type { SpaceEntitlement } from "../application/space-entitlement.ts";
 import {
   MAX_MEMBERS_PER_SPACE,
+  MAX_SPACES_PER_OWNER,
   spaceColorSchema,
   type Space,
   type SpaceInviteRole,
@@ -50,10 +51,7 @@ export type AdmitMemberResult =
         | "account_deleting";
     };
 
-/**
- * Counts live (not deleted) Spaces owned by `accountId` (ADR-0052).
- * Recently deleted Spaces do not count toward ownership quota, but restoring one checks this count.
- */
+/** Counts live (not deleted) Spaces owned by `accountId` (ADR-0052). */
 export async function countOwnedSpaces(db: SpacesDatabase, accountId: string): Promise<number> {
   const [row] = await db
     .select({ value: count() })
@@ -63,17 +61,19 @@ export async function countOwnedSpaces(db: SpacesDatabase, accountId: string): P
 }
 
 /**
- * Checks whether `entitlement` allows `accountId` to own another live Space (create, restore, or ownership transfer
- * accept, ADR-0052).
+ * Checks whether `entitlement` allows `accountId` to own another live Space (creating, restoring, or accepting an
+ * ownership transfer). Enforces the operational cap (`MAX_SPACES_PER_OWNER`) alongside `entitlement.canOwnSpace`.
  */
 export async function checkCanOwnSpace(
   db: SpacesDatabase,
   entitlement: SpaceEntitlement,
   accountId: string,
+  ownedCount?: number,
 ): Promise<boolean> {
+  const countOwned = ownedCount ?? (await countOwnedSpaces(db, accountId));
+  if (countOwned >= MAX_SPACES_PER_OWNER) return false;
   if (!entitlement.canOwnSpace) return true;
-  const ownedCount = await countOwnedSpaces(db, accountId);
-  return entitlement.canOwnSpace(accountId, ownedCount);
+  return entitlement.canOwnSpace(accountId, countOwned);
 }
 
 /**

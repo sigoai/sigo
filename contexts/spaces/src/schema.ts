@@ -4,5 +4,6 @@ export {
   spaceKeyAliases,
   spaceMemberEvents,
   spaceMemberships,
+  spaceOwnershipTransfers,
   spaces,
 } from "./infrastructure/schema.ts";

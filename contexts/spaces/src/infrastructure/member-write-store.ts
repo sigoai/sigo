@@ -19,7 +19,13 @@ import { roleRefusal } from "../domain/space-roles.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
 import { checkCanJoinSpace } from "./member-admission.ts";
 import { findSpaceMember, viewerRole, type MemberProfiles } from "./member-store.ts";
-import { accountNotifications, spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
+import {
+  accountNotifications,
+  spaceMemberEvents,
+  spaceMemberships,
+  spaceOwnershipTransfers,
+  spaces,
+} from "./schema.ts";
 import type { SpacesDatabase, WriteContext } from "./space-queries.ts";
 
 // Atomic D1 writes for Space membership changes (ADR-0052): removal, leaving, and role changes.
@@ -243,8 +249,23 @@ async function departMemberBatch(
     )
     .returning({ accountId: spaceMemberships.accountId });
 
+  const cancelPendingTransfer = db
+    .update(spaceOwnershipTransfers)
+    .set({ status: "canceled", respondedAt: now })
+    .where(
+      and(
+        eq(spaceOwnershipTransfers.spaceId, spaceId),
+        eq(spaceOwnershipTransfers.toAccountId, targetAccountId),
+        eq(spaceOwnershipTransfers.status, "pending"),
+        guard,
+      ),
+    );
   const results = await db.batch(
-    nonEmptyBatch([...effectStatements, ...notificationStatements], insertEvent, deleteMembership),
+    nonEmptyBatch(
+      [...effectStatements, ...notificationStatements, cancelPendingTransfer],
+      insertEvent,
+      deleteMembership,
+    ),
   );
   const deleted = results[results.length - 1];
   return Array.isArray(deleted) && deleted.length > 0;
@@ -411,9 +432,27 @@ export async function setSpaceMemberRole(
     }
   }
   const guard = sql<boolean>`(${liveSpaceExists(db, spaceId, actorAccountId)} and ${accountNotDeleting} and ${activeNonOwnerExists(db, spaceId, targetAccountId, currentRole)})`;
-  const effectStatements =
+  const effectStatements: readonly BatchItem<"sqlite">[] =
     currentRole === "member" && nextRole === "guest"
-      ? effects.onMemberDemotedToGuest(db, { spaceId, accountId: targetAccountId, now, guard })
+      ? [
+          ...effects.onMemberDemotedToGuest(db, {
+            spaceId,
+            accountId: targetAccountId,
+            now,
+            guard,
+          }),
+          db
+            .update(spaceOwnershipTransfers)
+            .set({ status: "canceled", respondedAt: now })
+            .where(
+              and(
+                eq(spaceOwnershipTransfers.spaceId, spaceId),
+                eq(spaceOwnershipTransfers.toAccountId, targetAccountId),
+                eq(spaceOwnershipTransfers.status, "pending"),
+                guard,
+              ),
+            ),
+        ]
       : [];
 
   const insertEvent = db.insert(spaceMemberEvents).select(
