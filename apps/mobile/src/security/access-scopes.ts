@@ -2,6 +2,7 @@ import { AccessRefused } from "@sigo/access/client";
 import { accountSessionCleanup } from "@sigo/accounts/headless";
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
+import type { InboxSnapshotCache } from "@sigo/environment/client";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
   createAccessLifecycle,
@@ -12,11 +13,18 @@ import {
   type RemoteAccessScope,
   remoteAccessStorageKey,
 } from "@sigo/state/react";
+import type { TerminalInbox } from "@sigo/terminals/contract";
 import type { QueryClient } from "@tanstack/react-query";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import SQLiteStorage from "expo-sqlite/kv-store";
 import { z } from "zod";
 
+import {
+  eraseInboxSnapshots,
+  loadInboxSnapshot,
+  removeInboxSnapshot,
+  saveInboxSnapshot,
+} from "../storage/inbox-snapshot-cache.ts";
 import { lastTerminalInScope, lastTerminalStore } from "../storage/preferences-storage.ts";
 
 const snapshotKeys = z.record(z.string(), z.string().regex(/^[A-Za-z0-9_-]{43}$/));
@@ -70,6 +78,9 @@ async function eraseKeys(scope: AccessScopeCleanup, affected: readonly RemoteAcc
       const name = legacyKey(environmentId);
       if (name && !legacyNames.has(name)) await deleteItemAsync(name);
       if (lastTerminalInScope(scope)) lastTerminalStore.clear({ failClosed: true });
+    }),
+    Promise.resolve().then(() => {
+      eraseInboxSnapshots(scope);
     }),
     serialized(scope.origin, async (name) => {
       const keys = await readKeys(name);
@@ -177,6 +188,37 @@ export function loadMobileSnapshotKey(lease: MobileAccessLease) {
         : undefined;
     }),
   );
+}
+
+/** Mobile offline Inbox metadata cache port gated by `mobileAccess` fences and write draining. */
+export function createMobileInboxSnapshotCache(origin: string): Omit<
+  InboxSnapshotCache<TerminalInbox>,
+  "load"
+> & {
+  load(environmentId: string): TerminalInbox | undefined;
+} {
+  const normalized = readRelayOrigin(origin)?.origin ?? origin;
+  return {
+    load(environmentId) {
+      const scope = { origin: normalized, environmentId };
+      if (mobileAccess.isClosed(scope)) return undefined;
+      return loadInboxSnapshot(scope);
+    },
+    save(environmentId, inbox) {
+      const scope = { origin: normalized, environmentId };
+      const lease = mobileAccess.lease(scope);
+      if (lease.signal.aborted) return;
+      return mobileAccess
+        .run(lease, async () => {
+          lease.signal.throwIfAborted();
+          saveInboxSnapshot(scope, inbox);
+        })
+        .then(() => undefined);
+    },
+    remove(environmentId) {
+      removeInboxSnapshot({ origin: normalized, environmentId });
+    },
+  };
 }
 
 export function clearMobileService(origin: string): Promise<void> {

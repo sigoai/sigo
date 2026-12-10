@@ -2743,14 +2743,7 @@
         "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Offline entries reuse the Inbox shared card and the system native bottom bar; on first open of an offline terminal there is no readable snapshot",
-          "reason": "Known states are grouped by computer, and the bottom bar follows design decision 0018. The first offline snapshot is deferred to later; this batch reuses SIGO-207's frame retention for an already-open terminal that disconnected.",
-          "ticket": "SIGO-221"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IPadSplit",

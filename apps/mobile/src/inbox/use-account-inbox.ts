@@ -7,6 +7,7 @@ import { subscribeInbox } from "../environment-api.ts";
 import { AccessRefused, ApprovalPending } from "../environment/join.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { clearStalePresented } from "../push-notifications.ts";
+import { createMobileInboxSnapshotCache } from "../security/access-scopes.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
 
 /** Inputs for notification reconciliation: which computers are connected and which Needs you requests each still holds. */
@@ -44,6 +45,8 @@ export function useAccountInbox(
         (environmentId, signal) =>
           subscribeInbox(relayConnectionFor(service, environmentId), signal),
         refusalOf,
+        undefined,
+        createMobileInboxSnapshotCache(service.origin),
       ),
   );
   useEffect(() => {

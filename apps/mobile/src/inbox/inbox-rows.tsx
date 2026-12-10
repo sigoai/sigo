@@ -163,11 +163,15 @@ function EntryRow({
   context: RowContext;
 }) {
   const computer = context.computers.get(entry.reference.environmentId);
-  const unread = !entry.mark.read;
-  const kind = kindLabel(entry);
-  const ask = entry.group === "attention" ? entry.message : null;
   const offline = computer?.offline === true;
-  const details = entryMeta(entry, helpers, computer);
+  const unread = !offline && !entry.mark.read;
+  const kind = offline ? undefined : kindLabel(entry);
+  const ask = !offline && entry.group === "attention" ? entry.message : null;
+  const details = entryMeta(
+    entry,
+    helpers,
+    computer ? { name: computer.name, offline: false } : undefined,
+  );
   const meta = offline ? `${STATUS_LABEL[entry.group]} · ${details}` : details;
   const time = offline ? "" : elapsed(entry.since, context.now);
   const selected =
@@ -189,7 +193,7 @@ function EntryRow({
       {...(context.sidebar && { surface: "sidebar" })}
     >
       <SummaryCard
-        attention={entry.group === "attention"}
+        attention={!offline && entry.group === "attention"}
         leading={
           <View style={offline && styles.dimmed}>
             <SpaceTile letter={tileLetter(entry)} tone={spaceTileTone(tileName(entry))} />
@@ -200,7 +204,9 @@ function EntryRow({
             {entry.title}
           </UnreadTitle>
         }
-        status={<StatusDot status={entry.group} pingKey={pingKey(entry.reference)} />}
+        status={
+          offline ? null : <StatusDot status={entry.group} pingKey={pingKey(entry.reference)} />
+        }
         time={time}
         request={ask}
         tag={
@@ -215,7 +221,7 @@ function EntryRow({
           entry.title,
           unreadLabel(unread),
           entry.mark.muted ? "Muted" : "",
-          offline ? "" : STATUS_LABEL[entry.group],
+          offline ? "Offline" : STATUS_LABEL[entry.group],
           kind ?? "",
           time,
           ask ?? "",
@@ -257,8 +263,8 @@ function EntryRow({
 function HelperRow({ entry, context }: { entry: InboxEntry; context: RowContext }) {
   const colors = useThemeColors();
   const insets = useListItemInsets();
-  const unread = !entry.mark.read;
   const offline = context.computers.get(entry.reference.environmentId)?.offline === true;
+  const unread = !offline && !entry.mark.read;
   return (
     <Pressable
       testID={entryTestId(entry)}
@@ -276,7 +282,7 @@ function HelperRow({ entry, context }: { entry: InboxEntry; context: RowContext 
       onPress={() => context.onOpen(entry)}
       style={[styles.helper, { marginLeft: insets.nested, borderLeftColor: colors.line }]}
     >
-      <StatusDot status={entry.group} size="sm" pingKey={pingKey(entry.reference)} />
+      {!offline && <StatusDot status={entry.group} size="sm" pingKey={pingKey(entry.reference)} />}
       <UnreadTitle unread={unread} numberOfLines={1} className="min-w-0 flex-1 text-body">
         {entry.title}
       </UnreadTitle>
