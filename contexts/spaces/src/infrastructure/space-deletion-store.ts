@@ -4,11 +4,13 @@ import {
   deletedSpaceSchema,
   MAX_SPACES_PER_OWNER,
   spaceRestoreUntil,
+  spaceRoleSchema,
   type DeletedSpace,
   type DeleteSpaceInput,
   type Space,
 } from "../contract.ts";
-import { spaceKeyAliases, spaceMemberships, spaces } from "./schema.ts";
+import { roleRefusal } from "../domain/space-roles.ts";
+import { spaceKeyAliases, spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
 import {
   findSpace,
   liveOwnedCount,
@@ -68,7 +70,10 @@ export async function listDeletedSpaces(
 
 export type DeleteSpaceResult =
   | { readonly ok: true; readonly space: DeletedSpace }
-  | { readonly ok: false; readonly reason: "not_found" | "owner_only" | "account_deleting" }
+  | {
+      readonly ok: false;
+      readonly reason: "not_found" | "owner_only" | "guest_read_only" | "account_deleting";
+    }
   | { readonly ok: false; readonly reason: "version_conflict"; readonly latest: Space };
 
 /**
@@ -110,6 +115,7 @@ export type RestoreSpaceResult =
       readonly reason:
         | "not_found"
         | "owner_only"
+        | "guest_read_only"
         | "restore_expired"
         | "limit_reached"
         | "account_deleting";
@@ -131,7 +137,8 @@ async function restoreRefusal(
     )
     .where(and(eq(spaces.id, spaceId), isNotNull(spaces.deletedAt)));
   if (!row || row.deletedAt === null) return { ok: false, reason: "not_found" };
-  if (row.role !== "owner") return { ok: false, reason: "owner_only" };
+  const denied = roleRefusal(spaceRoleSchema.parse(row.role), "owner");
+  if (denied) return { ok: false, reason: denied };
   if (row.deletedAt <= restorableSince(now)) return { ok: false, reason: "restore_expired" };
   return undefined;
 }
@@ -172,14 +179,15 @@ export async function restoreSpace(
 }
 
 /**
- * Removes every row of the Spaces `doomed` selects. Nothing cascades, so memberships and key aliases go first, all in
- * one batch so a Space never survives without its Owner membership or loses its rows halfway.
+ * Removes every row of the Spaces `doomed` selects. Nothing cascades, so memberships, key aliases, and membership events
+ * go first, all in one batch so a Space never survives without its Owner membership or loses its rows halfway.
  */
 async function purgeSpaces(db: SpacesDatabase, doomed: SQL, extra?: SQL) {
   const ids = db.select({ id: spaces.id }).from(spaces).where(doomed);
   await db.batch([
     db.delete(spaceMemberships).where(or(inArray(spaceMemberships.spaceId, ids), extra)),
     db.delete(spaceKeyAliases).where(inArray(spaceKeyAliases.spaceId, ids)),
+    db.delete(spaceMemberEvents).where(inArray(spaceMemberEvents.spaceId, ids)),
     db.delete(spaces).where(doomed),
   ]);
 }

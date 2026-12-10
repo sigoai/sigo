@@ -35,16 +35,26 @@ export const spaceColorSchema: z.ZodEnum<{
   "tile-3": "tile-3";
   "tile-4": "tile-4";
 }> = z.enum(SPACE_COLORS);
-export const spaceRoleSchema: z.ZodEnum<{ owner: "owner"; member: "member" }> = z.enum([
-  "owner",
-  "member",
-]);
+export const spaceRoleSchema: z.ZodEnum<{ owner: "owner"; member: "member"; guest: "guest" }> =
+  z.enum(["owner", "member", "guest"]);
+/** How a person joined a Space (ADR-0052): created it, or via an invitation, the Invite link, an Access request, or a transfer. */
+export const spaceMemberViaSchema: z.ZodEnum<{
+  created: "created";
+  invitation: "invitation";
+  link: "link";
+  request: "request";
+  transfer: "transfer";
+}> = z.enum(["created", "invitation", "link", "request", "transfer"]);
 export const spaceIdSchema: z.ZodString = z.string().min(1).max(64);
 
 export type SpaceColor = z.infer<typeof spaceColorSchema>;
 export type SpaceRole = z.infer<typeof spaceRoleSchema>;
+export type SpaceMemberVia = z.infer<typeof spaceMemberViaSchema>;
 
-/** Space as seen by the requesting Account; timestamps are epoch milliseconds. */
+/**
+ * Space as seen by the requesting Account; timestamps are epoch milliseconds. `canInvite` is true when this Account may
+ * invite people: always for the Owner, for Members while `Members can invite` is on, never for Guests.
+ */
 export const spaceSchema: z.ZodObject<{
   id: z.ZodString;
   name: z.ZodString;
@@ -53,6 +63,7 @@ export const spaceSchema: z.ZodObject<{
   version: z.ZodNumber;
   role: typeof spaceRoleSchema;
   memberCount: z.ZodNumber;
+  canInvite: z.ZodBoolean;
   createdAt: z.ZodNumber;
   updatedAt: z.ZodNumber;
 }> = z.object({
@@ -63,6 +74,7 @@ export const spaceSchema: z.ZodObject<{
   version: z.number().int(),
   role: spaceRoleSchema,
   memberCount: z.number().int(),
+  canInvite: z.boolean(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });
@@ -145,10 +157,42 @@ export function spaceRestoreUntil(deletedAt: number): number {
   return deletedAt + SPACE_RESTORE_WINDOW_MS;
 }
 
+export const listSpaceMembersInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+
+/**
+ * One active member of a Space as the requester sees it. `email` is present only for the Owner's view (ADR-0052,
+ * decision 0105); `you` marks the requester's own row.
+ */
+export const spaceMemberSchema: z.ZodObject<{
+  accountId: z.ZodString;
+  name: z.ZodString;
+  email: z.ZodOptional<z.ZodString>;
+  role: typeof spaceRoleSchema;
+  via: typeof spaceMemberViaSchema;
+  joinedAt: z.ZodNumber;
+  you: z.ZodBoolean;
+}> = z.object({
+  accountId: z.string(),
+  name: z.string(),
+  email: z.string().optional(),
+  role: spaceRoleSchema,
+  via: spaceMemberViaSchema,
+  joinedAt: z.number().int(),
+  you: z.boolean(),
+});
+export type SpaceMember = z.infer<typeof spaceMemberSchema>;
+
+/** Members of a Space: the Owner first, then everyone else by join time. */
+export const spaceMemberListSchema: z.ZodArray<typeof spaceMemberSchema> =
+  z.array(spaceMemberSchema);
+
 /**
  * Typed Space errors. `NOT_FOUND` covers non-members, deleted Spaces, and unknown ids alike so existence is never disclosed.
  * `VERSION_CONFLICT` carries the latest Space as `data` so the client can show it instead of overwriting it.
  * `RESTORE_EXPIRED` answers a restore after the restore window, until the purge removes the Space (then `NOT_FOUND`).
+ * `GUEST_READ_ONLY` answers any write a Guest attempts: Guests view, comment, and review, but never change a Space.
  */
 export const SPACE_ERROR_CODES = {
   notFound: "NOT_FOUND",
@@ -156,6 +200,7 @@ export const SPACE_ERROR_CODES = {
   limitReached: "SPACE_LIMIT_REACHED",
   entitlementRequired: "ENTITLEMENT_REQUIRED",
   ownerOnly: "OWNER_ONLY",
+  guestReadOnly: "GUEST_READ_ONLY",
   versionConflict: "VERSION_CONFLICT",
   restoreExpired: "RESTORE_EXPIRED",
 } as const;
@@ -166,6 +211,7 @@ export type SpaceErrorMap = {
   SPACE_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
   ENTITLEMENT_REQUIRED: ErrorMapItem<Schema<unknown, unknown>>;
   OWNER_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
+  GUEST_READ_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
   VERSION_CONFLICT: ErrorMapItem<typeof spaceSchema>;
   RESTORE_EXPIRED: ErrorMapItem<Schema<unknown, unknown>>;
 };
@@ -176,6 +222,7 @@ const spaceErrors: SpaceErrorMap = {
   SPACE_LIMIT_REACHED: { status: 409, message: "Space limit reached" },
   ENTITLEMENT_REQUIRED: { status: 402, message: "A Space entitlement is required" },
   OWNER_ONLY: { status: 403, message: "Only the Space Owner can do this" },
+  GUEST_READ_ONLY: { status: 403, message: "Guests can view, comment, and review, but can't edit" },
   VERSION_CONFLICT: {
     status: 409,
     message: "The Space changed since you last loaded it",
@@ -207,6 +254,14 @@ export type SpacesContract = {
     SpaceErrorMap,
     Meta
   >;
+  members: {
+    list: ContractProcedure<
+      typeof listSpaceMembersInputSchema,
+      typeof spaceMemberListSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+  };
 };
 
 const base = oc.errors(spaceErrors);
@@ -240,6 +295,12 @@ export const spacesContract: SpacesContract = {
     .route({ method: "POST", path: "/spaces/{id}/restore" })
     .input(restoreSpaceInputSchema)
     .output(spaceSchema),
+  members: {
+    list: base
+      .route({ method: "GET", path: "/spaces/{id}/members" })
+      .input(listSpaceMembersInputSchema)
+      .output(spaceMemberListSchema),
+  },
 };
 
 /** True when `pathname` belongs to the Space API (the API Worker mounts the oRPC handler only for these). */

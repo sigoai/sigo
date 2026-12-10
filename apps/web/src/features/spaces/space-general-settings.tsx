@@ -1,5 +1,6 @@
 import type { Space, SpaceColor } from "@sigo/spaces/contract";
 import type { SpacesApi } from "@sigo/spaces/headless";
+import { useNavigate } from "@tanstack/react-router";
 import { Info, Lock, Users } from "lucide-react";
 import { useId, type ComponentProps } from "react";
 
@@ -8,10 +9,12 @@ import { SPACE_SWATCH } from "./space-color-radios.tsx";
 import { SPACE_KEY_HELP } from "./space-copy.ts";
 import { DeleteSpaceDialog } from "./space-delete-dialog.tsx";
 import { OwnerIdentity } from "./space-owner-identity.tsx";
+import { spaceSettingsLink } from "./spaces-links.ts";
 
 // Space settings > General (board DeskBoardGeneral, decision 0074). The Owner edits the name, Space key, and color in
 // place (`space-owner-identity.tsx`). Members read the same page without edit controls. The Owner deletes the Space from
-// the Danger zone. Transitional: Members and Leave Space have no API yet, so those buttons render disabled.
+// the Danger zone. `Manage members` / `View members` open the Members page. Transitional: Leave Space has no API yet, so
+// it renders disabled until SIGO-584.
 
 function colorName(color: SpaceColor): string {
   return `Color ${color.slice("tile-".length)}`;
@@ -31,6 +34,7 @@ export function SpaceGeneralSettings({
 }) {
   const owner = space.role === "owner";
   const leaveReason = useId();
+  const navigate = useNavigate();
   return (
     <>
       {!owner && (
@@ -59,7 +63,9 @@ export function SpaceGeneralSettings({
               </span>
             }
           >
-            <CapsuleButton disabled>{owner ? "Manage members" : "View members"}</CapsuleButton>
+            <CapsuleButton onClick={() => void navigate(spaceSettingsLink("members"))}>
+              {owner ? "Manage members" : "View members"}
+            </CapsuleButton>
           </SettingsRow>
         </SettingsGroup>
       </SettingsSection>

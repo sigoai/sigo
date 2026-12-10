@@ -7,6 +7,7 @@ export {
   spacesRouter,
   type SpacesContext,
 } from "./application/spaces-router.ts";
+export { type MemberProfiles } from "./infrastructure/member-store.ts";
 export { purgeAccountSpaces, purgeExpiredSpaces } from "./infrastructure/space-deletion-store.ts";
 export {
   findSpace,

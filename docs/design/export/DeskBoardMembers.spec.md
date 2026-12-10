@@ -23,8 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| state=owner / member / pending / remove / roleChange / bots / history, platform=desktop | desktop | not-started | 0 |
-| state=owner / member / pending / remove / roleChange / bots / history, platform=web | web | not-started | 0 |
+| state=owner / member, platform=desktop | desktop | partial | 5 |
+| state=pending / remove / roleChange / bots / history, platform=desktop | desktop | not-started | 0 |
+| state=owner / member, platform=web | web | partial | 5 |
+| state=pending / remove / roleChange / bots / history, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBoardMembers` into `docs/design/export/DeskBoardMembers/`, 2×, not committed):
 

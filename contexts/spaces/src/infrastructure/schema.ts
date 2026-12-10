@@ -2,16 +2,19 @@ import {
   sql,
   type BuildColumns,
   type ColumnBuilderBase,
+  type HasDefault,
   type IsPrimaryKey,
   type NotNull,
 } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
+  type SQLiteBooleanBuilderInitial,
   type SQLiteIntegerBuilderInitial,
   type SQLiteTableWithColumns,
   type SQLiteTextBuilderInitial,
@@ -37,6 +40,7 @@ type Table<N extends string, C extends Record<string, ColumnBuilderBase>> = SQLi
  * Spaces. `owner_account_id` mirrors the single Owner membership so the per-Owner key unique index and the
  * 100-live-Space limit need no join; ownership transfer updates it with the two membership rows in one batch.
  * `deleted_at` marks a soft-deleted Space that stays restorable (and keeps its key reserved) for 7 days.
+ * `members_can_invite` lets Members invite people and approve Access requests (ADR-0052); on by default.
  */
 export const spaces: Table<
   "spaces",
@@ -50,6 +54,7 @@ export const spaces: Table<
     createdAt: NotNull<Int<"created_at">>;
     updatedAt: NotNull<Int<"updated_at">>;
     deletedAt: Int<"deleted_at">;
+    membersCanInvite: HasDefault<NotNull<SQLiteBooleanBuilderInitial<"members_can_invite">>>;
   }
 > = sqliteTable(
   "spaces",
@@ -63,6 +68,7 @@ export const spaces: Table<
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     deletedAt: integer("deleted_at"),
+    membersCanInvite: integer("members_can_invite", { mode: "boolean" }).notNull().default(true),
   },
   (table) => [
     uniqueIndex("spaces_owner_key_idx").on(table.ownerAccountId, table.key),
@@ -70,7 +76,11 @@ export const spaces: Table<
   ],
 );
 
-/** Every member of a Space, the Owner included; the partial unique index allows exactly one Owner per Space. */
+/**
+ * Active members of a Space, the Owner included (ADR-0052); leaving or removal deletes the row. The partial unique index
+ * allows exactly one Owner per Space. `via` records how the person joined and `invited_by` who let them in (null for
+ * the creator and for Invite link joins).
+ */
 export const spaceMemberships: Table<
   "space_memberships",
   {
@@ -78,6 +88,8 @@ export const spaceMemberships: Table<
     accountId: NotNull<Text<"account_id">>;
     role: NotNull<Text<"role">>;
     joinedAt: NotNull<Int<"joined_at">>;
+    invitedBy: Text<"invited_by">;
+    via: NotNull<Text<"via">>;
   }
 > = sqliteTable(
   "space_memberships",
@@ -86,6 +98,8 @@ export const spaceMemberships: Table<
     accountId: text("account_id").notNull(),
     role: text("role").notNull(),
     joinedAt: integer("joined_at").notNull(),
+    invitedBy: text("invited_by"),
+    via: text("via").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.spaceId, table.accountId] }),
@@ -93,7 +107,46 @@ export const spaceMemberships: Table<
       .on(table.spaceId)
       .where(sql`role = 'owner'`),
     index("space_memberships_account_idx").on(table.accountId),
+    check("space_memberships_role_check", sql`role in ('owner', 'member', 'guest')`),
+    check(
+      "space_memberships_via_check",
+      sql`via in ('created', 'invitation', 'link', 'request', 'transfer')`,
+    ),
   ],
+);
+
+/**
+ * Append-only membership history of a Space, shown to its Owner (ADR-0052). `kind` names what happened (`joined` so
+ * far; later tickets add more), `actor_account_id` who did it, and the subject is an Account or, before it joins, an
+ * invited email. Rows keep Account ids only, so a person who has left reads as `Former member`.
+ */
+export const spaceMemberEvents: Table<
+  "space_member_events",
+  {
+    id: IsPrimaryKey<NotNull<Text<"id">>>;
+    spaceId: NotNull<Text<"space_id">>;
+    kind: NotNull<Text<"kind">>;
+    actorAccountId: Text<"actor_account_id">;
+    subjectAccountId: Text<"subject_account_id">;
+    subjectEmail: Text<"subject_email">;
+    role: Text<"role">;
+    via: Text<"via">;
+    createdAt: NotNull<Int<"created_at">>;
+  }
+> = sqliteTable(
+  "space_member_events",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id").notNull(),
+    kind: text("kind").notNull(),
+    actorAccountId: text("actor_account_id"),
+    subjectAccountId: text("subject_account_id"),
+    subjectEmail: text("subject_email"),
+    role: text("role"),
+    via: text("via"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("space_member_events_space_idx").on(table.spaceId, table.createdAt)],
 );
 
 /** Former keys of a Space, kept reserved for its Owner so old Task numbers and links keep resolving. */

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { addSpaceMember } from "../../apps/server/test/spaces.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -383,12 +384,7 @@ test.describe("Spaces: settings General", () => {
         const space = await post({ name: "Payments", key: "PAY", color: "tile-2" });
         await post({ name: "Platform", key: "PLT", color: "tile-1" });
         const launch = await post({ name: "Launch", key: "LCH", color: "tile-3" });
-        await d1
-          .prepare(
-            "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES (?, ?, 'member', ?)",
-          )
-          .bind(space.id, member.accountId, Date.now())
-          .run();
+        await addSpaceMember(d1, space.id, member, { invitedBy: owner });
         // Launch was deleted six and a half days ago, so it is in its last restorable day.
         const removed = await api(service, owner.sessionToken, `/v1/spaces/${launch.id}`, {
           method: "DELETE",
@@ -481,13 +477,7 @@ test.describe("Spaces: settings General", () => {
           body: { name: "Payments", key: "PAY", color: "tile-1" },
         });
         const space = (await created.json()) as { id: string };
-        // No invite API yet: the membership row is written directly.
-        await d1
-          .prepare(
-            "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES (?, ?, 'member', ?)",
-          )
-          .bind(space.id, member.accountId, Date.now())
-          .run();
+        await addSpaceMember(d1, space.id, member, { invitedBy: owner });
 
         await open(member.sessionToken);
         await page.getByRole("button", { name: "Payments, switch Space" }).click();
@@ -514,6 +504,81 @@ test.describe("Spaces: settings General", () => {
         if (reviewOut) {
           mkdirSync(reviewOut, { recursive: true });
           await page.screenshot({ path: join(reviewOut, "space-general-member.png") });
+        }
+      },
+      page,
+    );
+  });
+
+  test("Members lists people for every member, with emails, filters, and search", async ({
+    page,
+  }) => {
+    await withWorkbench(
+      "space-members",
+      async ({ service, open }) => {
+        const d1 = await service.d1();
+        const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+        const member = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+        const guest = await createTestAccount(d1, { name: "Sam", email: "sam@studio.dev" });
+        const created = await api(service, owner.sessionToken, "/v1/spaces", {
+          method: "POST",
+          body: { name: "Payments", key: "PAY", color: "tile-1" },
+        });
+        const space = (await created.json()) as { id: string };
+        await addSpaceMember(d1, space.id, member, { invitedBy: owner });
+        await addSpaceMember(d1, space.id, guest, { role: "guest", via: "link" });
+
+        await open(owner.sessionToken);
+        await page.getByRole("button", { name: "Payments, switch Space" }).click();
+        await page.getByRole("menuitem", { name: "Space settings" }).click();
+        const dialog = page.getByRole("dialog", { name: "Space settings: Payments" });
+        await dialog.getByRole("button", { name: "Manage members" }).click();
+        await expect(dialog.getByRole("heading", { name: "Members", level: 3 })).toBeVisible();
+        await expect(dialog.getByRole("link", { name: "Members" })).toHaveCount(0);
+        const people = dialog.getByRole("list", { name: "Members" });
+        await expect(people.getByRole("listitem")).toHaveCount(3);
+        const leen = people.getByRole("listitem", {
+          name: /^Leen, Owner, joined .* created the space$/,
+        });
+        await expect(leen).toContainText("You");
+        await expect(leen).toContainText("leen@example.com");
+        await expect(
+          people.getByRole("listitem", { name: /^Mei, Member, joined .* via invitation$/ }),
+        ).toContainText("mei@example.com");
+        await expect(
+          people.getByRole("listitem", { name: /^Sam, Guest, joined .* via invite link$/ }),
+        ).toContainText("sam@studio.dev");
+        await expect(dialog.getByRole("radio", { name: "Members, 2" })).toBeVisible();
+        if (reviewOut) {
+          mkdirSync(reviewOut, { recursive: true });
+          await page.screenshot({ path: join(reviewOut, "space-members-owner.png") });
+        }
+
+        await dialog.getByRole("radio", { name: "Guests, 1" }).click();
+        await expect(people.getByRole("listitem")).toHaveCount(1);
+        await expect(people.getByRole("listitem").first()).toHaveAccessibleName(/^Sam, Guest/);
+        await dialog.getByRole("radio", { name: "All, 3" }).click();
+        await dialog.getByRole("searchbox", { name: "Filter by name or email" }).fill("MEI@");
+        await expect(people.getByRole("listitem")).toHaveCount(1);
+        await expect(people.getByRole("listitem").first()).toHaveAccessibleName(/^Mei, Member/);
+        await dialog.getByRole("searchbox", { name: "Filter by name or email" }).fill("nobody");
+        await expect(dialog.getByText("No one matches this filter.")).toBeVisible();
+
+        await open(guest.sessionToken);
+        await page.getByRole("button", { name: "Payments, switch Space" }).click();
+        await page.getByRole("menuitem", { name: "Space settings" }).click();
+        await dialog.getByRole("link", { name: "Members" }).click();
+        await expect(people.getByRole("listitem")).toHaveCount(3);
+        await expect(dialog.getByText(/@/)).toHaveCount(0);
+        await expect(people.getByRole("listitem", { name: /^Sam, Guest/ })).toContainText("You");
+        await expect(
+          dialog.getByText("Only Leen, the Owner, can change roles or remove people."),
+        ).toBeVisible();
+        await dialog.getByRole("searchbox", { name: "Filter by name" }).fill("le");
+        await expect(people.getByRole("listitem")).toHaveCount(1);
+        if (reviewOut) {
+          await dialog.getByRole("searchbox", { name: "Filter by name" }).fill("");
+          await page.screenshot({ path: join(reviewOut, "space-members-guest.png") });
         }
       },
       page,

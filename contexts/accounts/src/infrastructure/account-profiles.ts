@@ -1,0 +1,35 @@
+import { inArray } from "drizzle-orm";
+
+import type { AccountsDatabase } from "./auth.ts";
+import { accounts } from "./schema.ts";
+
+// Public profile of Accounts for other contexts that show people (Space member lists): name and email only.
+
+export interface AccountProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly email: string;
+}
+
+/** D1 binds at most 100 parameters per statement; stay well under it. */
+const CHUNK = 90;
+
+/** Profiles of the given Accounts that exist; unknown ids are left out. */
+export async function readAccountProfiles(
+  db: AccountsDatabase,
+  accountIds: readonly string[],
+): Promise<AccountProfile[]> {
+  const unique = [...new Set(accountIds)];
+  const chunks = Array.from({ length: Math.ceil(unique.length / CHUNK) }, (_, index) =>
+    unique.slice(index * CHUNK, (index + 1) * CHUNK),
+  );
+  const rows = await Promise.all(
+    chunks.map((ids) =>
+      db
+        .select({ id: accounts.id, name: accounts.name, email: accounts.email })
+        .from(accounts)
+        .where(inArray(accounts.id, ids)),
+    ),
+  );
+  return rows.flat();
+}

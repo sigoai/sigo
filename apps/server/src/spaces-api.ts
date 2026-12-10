@@ -1,5 +1,6 @@
 import {
   accountAcceptsRegistration,
+  readAccountProfiles,
   WebCors,
   type AccountService,
   type AccountServiceConfig,
@@ -42,6 +43,7 @@ export async function handleSpacesApi(
       db,
       accountId: await accounts.authenticate(request),
       entitlement,
+      memberProfiles: (accountIds) => readAccountProfiles(db, accountIds),
       now: () => Date.now(),
       // Accounts exposes "exists and is not being deleted" under its registration name.
       accountNotDeleting: (accountId) => accountAcceptsRegistration(db, accountId),

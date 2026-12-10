@@ -7,7 +7,7 @@ import {
   type UpdateSpaceInput,
 } from "../contract.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
-import { spaceKeyAliases, spaceMemberships, spaces } from "./schema.ts";
+import { spaceKeyAliases, spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
 import {
   findSpace,
   liveOwnedCount,
@@ -29,7 +29,12 @@ export type UpdateSpaceResult =
   | { readonly ok: true; readonly space: Space }
   | {
       readonly ok: false;
-      readonly reason: "not_found" | "owner_only" | "key_taken" | "account_deleting";
+      readonly reason:
+        | "not_found"
+        | "owner_only"
+        | "guest_read_only"
+        | "key_taken"
+        | "account_deleting";
     }
   | { readonly ok: false; readonly reason: "version_conflict"; readonly latest: Space };
 
@@ -39,7 +44,7 @@ const NEVER = sql<boolean>`0`;
 // between (nothing of the batch applied); such a write is retried once, and a second failure is rethrown.
 
 /**
- * Creates a Space and its Owner membership in one batch. The live-Space limit, per-Owner key uniqueness (live, deleted,
+ * Creates a Space, its Owner membership (`via` created), and the Owner's `joined` event in one batch. The live-Space limit, per-Owner key uniqueness (live, deleted,
  * and former keys), and the Account eligibility predicate are evaluated inside the guarded insert, so concurrent
  * creates cannot exceed the limit or share a key; the unique index on `(owner_account_id, key)` is the backstop.
  */
@@ -73,6 +78,7 @@ async function createSpaceOnce(
         createdAt: sql`${now}`.as("created_at"),
         updatedAt: sql`${now}`.as("updated_at"),
         deletedAt: sql`null`.as("deleted_at"),
+        membersCanInvite: sql`1`.as("members_can_invite"),
       })
       .from(sql`(select 1)`)
       .where(and(sql`${live} < ${MAX_SPACES_PER_OWNER}`, sql`not ${taken}`, accountNotDeleting)),
@@ -84,6 +90,24 @@ async function createSpaceOnce(
         accountId: sql`${accountId}`.as("account_id"),
         role: sql`'owner'`.as("role"),
         joinedAt: sql`${now}`.as("joined_at"),
+        invitedBy: sql`null`.as("invited_by"),
+        via: sql`'created'`.as("via"),
+      })
+      .from(spaces)
+      .where(eq(spaces.id, id)),
+  );
+  const insertJoined = db.insert(spaceMemberEvents).select(
+    db
+      .select({
+        id: sql`${uuidv7(now)}`.as("id"),
+        spaceId: spaces.id,
+        kind: sql`'joined'`.as("kind"),
+        actorAccountId: sql`${accountId}`.as("actor_account_id"),
+        subjectAccountId: sql`${accountId}`.as("subject_account_id"),
+        subjectEmail: sql`null`.as("subject_email"),
+        role: sql`'owner'`.as("role"),
+        via: sql`'created'`.as("via"),
+        createdAt: sql`${now}`.as("created_at"),
       })
       .from(spaces)
       .where(eq(spaces.id, id)),
@@ -97,7 +121,7 @@ async function createSpaceOnce(
     .from(sql`(select 1)`);
   let created;
   try {
-    [, , created] = await db.batch([insertSpace, insertOwner, diagnose]);
+    [, , , created] = await db.batch([insertSpace, insertOwner, insertJoined, diagnose]);
   } catch (error) {
     // Only a concurrent create racing past the guard can trip the unique index; report it as the key conflict it is.
     const [state] = await diagnose;

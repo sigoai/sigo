@@ -1,7 +1,8 @@
 import { and, asc, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { SPACE_RESTORE_WINDOW_MS, spaceSchema, type Space } from "../contract.ts";
+import { SPACE_RESTORE_WINDOW_MS, spaceRoleSchema, spaceSchema, type Space } from "../contract.ts";
+import { roleCanInvite, roleRefusal, type SpaceRoleRefusal } from "../domain/space-roles.ts";
 import { spaceKeyAliases, spaceMemberships, spaces } from "./schema.ts";
 
 // Shared D1 reads and SQL fragments for the Space store modules: the Space view, key and limit predicates, and the
@@ -27,6 +28,7 @@ export type SpaceRefusal =
       readonly reason:
         | "not_found"
         | "owner_only"
+        | "guest_read_only"
         | "key_taken"
         | "limit_reached"
         | "restore_expired"
@@ -48,6 +50,7 @@ function spaceView(db: SpacesDatabase, accountId: string) {
       version: spaces.version,
       role: spaceMemberships.role,
       memberCount,
+      membersCanInvite: spaces.membersCanInvite,
       createdAt: spaces.createdAt,
       updatedAt: spaces.updatedAt,
     })
@@ -58,12 +61,18 @@ function spaceView(db: SpacesDatabase, accountId: string) {
     );
 }
 
+/** The Space wire shape of one `spaceView` row; `canInvite` follows from the role and `Members can invite`. */
+function toSpace({ membersCanInvite, ...row }: { role: string; membersCanInvite: boolean }): Space {
+  const role = spaceRoleSchema.parse(row.role);
+  return spaceSchema.parse({ ...row, role, canInvite: roleCanInvite(role, membersCanInvite) });
+}
+
 /** Live Spaces the Account is a member of, oldest first. */
 export async function listSpaces(db: SpacesDatabase, accountId: string): Promise<Space[]> {
   const rows = await spaceView(db, accountId)
     .where(isNull(spaces.deletedAt))
     .orderBy(asc(spaces.createdAt), asc(spaces.id));
-  return rows.map((row) => spaceSchema.parse(row));
+  return rows.map(toSpace);
 }
 
 /** A live Space the Account is a member of, or undefined for non-members, deleted Spaces, and unknown ids alike. */
@@ -75,7 +84,7 @@ export async function findSpace(
   const [row] = await spaceView(db, accountId).where(
     and(eq(spaces.id, spaceId), isNull(spaces.deletedAt)),
   );
-  return row ? spaceSchema.parse(row) : undefined;
+  return row ? toSpace(row) : undefined;
 }
 
 /**
@@ -125,11 +134,12 @@ export function refusal(
   current: Space | undefined,
   input: { readonly version: number },
 ):
-  | { readonly ok: false; readonly reason: "not_found" | "owner_only" }
+  | { readonly ok: false; readonly reason: "not_found" | SpaceRoleRefusal }
   | { readonly ok: false; readonly reason: "version_conflict"; readonly latest: Space }
   | undefined {
   if (!current) return { ok: false, reason: "not_found" };
-  if (current.role !== "owner") return { ok: false, reason: "owner_only" };
+  const denied = roleRefusal(current.role, "owner");
+  if (denied) return { ok: false, reason: denied };
   if (current.version !== input.version)
     return { ok: false, reason: "version_conflict", latest: current };
   return undefined;

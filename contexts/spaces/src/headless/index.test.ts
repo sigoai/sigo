@@ -17,6 +17,7 @@ const SPACE = {
   version: 1,
   role: "owner",
   memberCount: 1,
+  canInvite: true,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -40,6 +41,34 @@ describe("createSpacesApi", () => {
     expect(request?.method).toBe("POST");
     expect(request?.url).toBe(`${ORIGIN}/v1/spaces`);
     expect(await request?.json()).toEqual({ name: "Payments", key: "PAY", color: "tile-2" });
+  });
+
+  it("lists members with GET /v1/spaces/{id}/members and rejects a malformed member", async () => {
+    const owner = {
+      accountId: "leen",
+      name: "Leen",
+      email: "leen@example.com",
+      role: "owner",
+      via: "created",
+      joinedAt: 1,
+      you: true,
+    };
+    const guest = {
+      accountId: "sam",
+      name: "Sam",
+      role: "guest",
+      via: "link",
+      joinedAt: 2,
+      you: false,
+    };
+    const replies = [Response.json([owner, guest]), Response.json([{ ...guest, role: "admin" }])];
+    const { requests, fetch } = recordingFetch(() => replies.shift() ?? Response.error());
+    const api = createSpacesApi({ origin: ORIGIN, fetch });
+
+    expect(await api.client.members.list({ id: SPACE.id })).toEqual([owner, guest]);
+    expect(requests[0]?.method).toBe("GET");
+    expect(requests[0]?.url).toBe(`${ORIGIN}/v1/spaces/${SPACE.id}/members`);
+    await expect(api.client.members.list({ id: SPACE.id })).rejects.toBeInstanceOf(Error);
   });
 
   it("surfaces typed error codes", async () => {

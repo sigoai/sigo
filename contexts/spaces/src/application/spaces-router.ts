@@ -14,6 +14,7 @@ import {
   type SpaceErrorMap,
   type SpacesContract,
 } from "../contract.ts";
+import { listSpaceMembers, type MemberProfiles } from "../infrastructure/member-store.ts";
 import {
   deleteSpace,
   listDeletedSpaces,
@@ -37,6 +38,8 @@ export interface SpacesContext {
   /** Account resolved from the Bearer session; undefined answers every call with `UNAUTHORIZED`. */
   accountId: string | undefined;
   entitlement: SpaceEntitlement;
+  /** Names and emails of Accounts for member lists, served by the Accounts context. */
+  memberProfiles: MemberProfiles;
   now: () => number;
   /** SQL predicate that is false while the Account is being deleted, so no Space write lands during deletion. */
   accountNotDeleting: (accountId: string) => SQL<boolean>;
@@ -78,6 +81,8 @@ function refusalError(refusal: SpaceRefusal, errors: ORPCErrorConstructorMap<Spa
       return errors.NOT_FOUND();
     case "owner_only":
       return errors.OWNER_ONLY();
+    case "guest_read_only":
+      return errors.GUEST_READ_ONLY();
     case "version_conflict":
       return errors.VERSION_CONFLICT({ data: refusal.latest });
     case "key_taken":
@@ -122,6 +127,18 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
   restore: writer.restore.handler(async ({ input, context, errors }) =>
     settle(await restoreSpace(context.db, context.write, input.id), errors),
   ),
+  members: {
+    list: authed.members.list.handler(async ({ input, context, errors }) => {
+      const members = await listSpaceMembers(
+        context.db,
+        context.memberProfiles,
+        context.accountId,
+        input.id,
+      );
+      if (!members) throw errors.NOT_FOUND();
+      return members;
+    }),
+  },
 });
 
 const handler = new OpenAPIHandler(spacesRouter);

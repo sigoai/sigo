@@ -22,6 +22,7 @@ import {
   type DeletedSpace,
   type DeleteSpaceInput,
   type Space,
+  type SpaceMember,
   type SpacesContract,
   type UpdateSpaceInput,
 } from "../contract.ts";
@@ -45,11 +46,13 @@ export const spacesQueryKeys: {
   list(origin: string): readonly [...SpacesKey, "list"];
   detail(origin: string, id: string): readonly [...SpacesKey, "detail", string];
   deleted(origin: string): readonly [...SpacesKey, "deleted"];
+  members(origin: string, id: string): readonly [...SpacesKey, "members", string];
 } = {
   scope: (origin) => queryKeys.service(origin, "spaces"),
   list: (origin) => queryKeys.service(origin, "spaces", "list"),
   detail: (origin, id) => queryKeys.service(origin, "spaces", "detail", id),
   deleted: (origin) => queryKeys.service(origin, "spaces", "deleted"),
+  members: (origin, id) => queryKeys.service(origin, "spaces", "members", id),
 };
 
 /** Builds the Space API client for one Service origin; `fetch` attaches credentials and performs the request. */
@@ -125,6 +128,16 @@ export function useSpace(api: SpacesApi, id: string): UseQueryResult<Space> {
     api.utils.get.queryOptions({
       input: { id },
       queryKey: spacesQueryKeys.detail(api.origin, id),
+    }),
+  );
+}
+
+/** Members of one Space, the Owner first; emails only in the Owner's view. `NOT_FOUND` once the Account is not a member. */
+export function useSpaceMembers(api: SpacesApi, id: string): UseQueryResult<SpaceMember[]> {
+  return useQuery(
+    api.utils.members.list.queryOptions({
+      input: { id },
+      queryKey: spacesQueryKeys.members(api.origin, id),
     }),
   );
 }

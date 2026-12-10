@@ -1,1 +1,6 @@
-export { spaceKeyAliases, spaceMemberships, spaces } from "./infrastructure/schema.ts";
+export {
+  spaceKeyAliases,
+  spaceMemberEvents,
+  spaceMemberships,
+  spaces,
+} from "./infrastructure/schema.ts";

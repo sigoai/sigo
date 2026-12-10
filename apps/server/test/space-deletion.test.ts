@@ -4,6 +4,7 @@ import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
 import { startService, type ServiceOptions, type TestService } from "./service.ts";
+import { addSpaceMember, seedSpaces } from "./spaces.ts";
 
 // Deleting and restoring Spaces (ADR-0045) through the built API Worker on miniflare D1. There are no fake timers:
 // tests move a deletion into the past by backdating `deleted_at` in D1, like the Live Activity sweep tests.
@@ -88,14 +89,7 @@ describe("Space API: delete, listDeleted, restore", () => {
   }
 
   async function addMember(svc: TestService, spaceId: unknown, account: TestAccount) {
-    await (
-      await svc.d1()
-    )
-      .prepare(
-        "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES (?, ?, 'member', ?)",
-      )
-      .bind(spaceId, account.accountId, Date.now())
-      .run();
+    await addSpaceMember(await svc.d1(), spaceId, account);
   }
 
   async function backdate(svc: TestService, spaceId: unknown, ago: number) {
@@ -304,18 +298,9 @@ describe("Space API: delete, listDeleted, restore", () => {
     const svc = await start({ spaceEntitlement: "deny" });
     const d1 = await svc.d1();
     const owner = await createTestAccount(d1);
-    const now = Date.now();
-    await d1.batch([
-      d1
-        .prepare(
-          "INSERT INTO spaces (id, owner_account_id, name, key, color, version, created_at, updated_at, deleted_at) VALUES ('live', ?, 'Live', 'LIV', 'tile-1', 1, ?, ?, NULL), ('gone', ?, 'Gone', 'GON', 'tile-1', 1, ?, ?, ?)",
-        )
-        .bind(owner.accountId, now, now, owner.accountId, now, now, now),
-      d1
-        .prepare(
-          "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES ('live', ?, 'owner', ?), ('gone', ?, 'owner', ?)",
-        )
-        .bind(owner.accountId, now, owner.accountId, now),
+    await seedSpaces(d1, owner, [
+      { id: "live", name: "Live", key: "LIV" },
+      { id: "gone", name: "Gone", key: "GON", deletedAt: Date.now() },
     ]);
 
     for (const response of [

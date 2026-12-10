@@ -4,6 +4,7 @@ import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
 import { startService, type TestService } from "./service.ts";
+import { addSpaceMember } from "./spaces.ts";
 
 // Purging Spaces for good (ADR-0045) through the built API Worker on miniflare D1: the cron sweep removes Spaces deleted
 // more than 7 days ago, and deleting an Account removes the Spaces it owns plus its memberships elsewhere.
@@ -64,14 +65,7 @@ function restore(svc: TestService, account: TestAccount, id: unknown) {
 }
 
 async function addMember(svc: TestService, spaceId: unknown, account: TestAccount) {
-  await (
-    await svc.d1()
-  )
-    .prepare(
-      "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES (?, ?, 'member', ?)",
-    )
-    .bind(spaceId, account.accountId, Date.now())
-    .run();
+  await addSpaceMember(await svc.d1(), spaceId, account);
 }
 
 async function backdate(svc: TestService, spaceId: unknown, ago: number) {
@@ -88,13 +82,13 @@ async function scheduled(svc: TestService) {
   return worker.scheduled({ cron: "*/5 * * * *" });
 }
 
-/** Space ids that still have any row in `spaces`, `space_memberships`, or `space_key_aliases`. */
+/** Space ids that still have any row in `spaces`, `space_memberships`, `space_key_aliases`, or `space_member_events`. */
 async function storedSpaceIds(svc: TestService): Promise<string[]> {
   const { results } = await (
     await svc.d1()
   )
     .prepare(
-      `SELECT id FROM spaces UNION SELECT space_id FROM space_memberships UNION SELECT space_id FROM space_key_aliases`,
+      `SELECT id FROM spaces UNION SELECT space_id FROM space_memberships UNION SELECT space_id FROM space_key_aliases UNION SELECT space_id FROM space_member_events`,
     )
     .all<{ id: string }>();
   return results.map(({ id }) => id).sort();

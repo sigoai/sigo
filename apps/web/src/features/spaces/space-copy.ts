@@ -69,6 +69,8 @@ const ERROR_COPY: Partial<Record<string, (action: SpaceAction) => string>> = {
     `${GERUND[action]} Spaces needs a subscription on this Service.`,
   [SPACE_ERROR_CODES.ownerOnly]: (action) =>
     `Only the Space Owner can ${action === "delete" ? "delete" : "change"} this Space.`,
+  [SPACE_ERROR_CODES.guestReadOnly]: () =>
+    "Guests can view, comment, and review, but can’t change this Space.",
   [SPACE_ERROR_CODES.versionConflict]: () =>
     "This Space was changed somewhere else. Check it and try again.",
   [SPACE_ERROR_CODES.restoreExpired]: () => "The restore window for this Space has ended.",

@@ -1,13 +1,13 @@
 // The shared Spaces view (ADR-0033, decision 0069) opens over the workbench main area through the `spaces` search param,
 // so the sidebar and the open computer stay mounted. `?spaces=open` shows the first Space; `?spaces=<id>` a given one.
 // Kept apart from `space`, which still names the layout Project in workbench code. `spaceSettings` opens the Space
-// settings dialog (decision 0074) for the shown Space; only the General page exists so far.
+// settings dialog (decision 0074) for the shown Space on its General or Members page.
 
 /** `spaces` value that opens the view without naming a Space. */
 export const SPACES_OPEN = "open";
 
-/** Space settings pages that can be opened; Members, Statuses, and Labels arrive with later tickets. */
-export const SPACE_SETTINGS_PAGES = ["general"] as const;
+/** Space settings pages that can be opened; Statuses and Labels arrive with later tickets. */
+export const SPACE_SETTINGS_PAGES = ["general", "members"] as const;
 export type SpaceSettingsPage = (typeof SPACE_SETTINGS_PAGES)[number];
 
 function withoutSpaceSettings(previous: Record<string, unknown>): Record<string, unknown> {

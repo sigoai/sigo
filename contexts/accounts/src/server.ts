@@ -15,6 +15,7 @@ export {
   type AccountServiceRuntime,
   type AccountsDatabase,
 } from "./infrastructure/auth.ts";
+export { readAccountProfiles, type AccountProfile } from "./infrastructure/account-profiles.ts";
 export { handleBootstrapGrant } from "./infrastructure/bootstrap-grant.ts";
 export { readAccountServiceConfig } from "./infrastructure/config.ts";
 export { readJsonBody, WebCors, type CorsPreflight } from "./infrastructure/http.ts";
