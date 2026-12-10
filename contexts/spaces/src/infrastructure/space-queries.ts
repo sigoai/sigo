@@ -65,9 +65,13 @@ function spaceView(db: SpacesDatabase, accountId: string) {
 }
 
 /** The Space wire shape of one `spaceView` row; `canInvite` follows from the role and `Members can invite`. */
-function toSpace({ membersCanInvite, ...row }: { role: string; membersCanInvite: boolean }): Space {
+function toSpace(row: { role: string; membersCanInvite: boolean }): Space {
   const role = spaceRoleSchema.parse(row.role);
-  return spaceSchema.parse({ ...row, role, canInvite: roleCanInvite(role, membersCanInvite) });
+  return spaceSchema.parse({
+    ...row,
+    role,
+    canInvite: roleCanInvite(role, row.membersCanInvite),
+  });
 }
 
 /** Live Spaces the Account is a member of, oldest first. */

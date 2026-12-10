@@ -86,6 +86,7 @@ export const spaceSchema: z.ZodObject<{
   version: z.ZodNumber;
   role: typeof spaceRoleSchema;
   memberCount: z.ZodNumber;
+  membersCanInvite: z.ZodBoolean;
   canInvite: z.ZodBoolean;
   createdAt: z.ZodNumber;
   updatedAt: z.ZodNumber;
@@ -97,6 +98,7 @@ export const spaceSchema: z.ZodObject<{
   version: z.number().int(),
   role: spaceRoleSchema,
   memberCount: z.number().int(),
+  membersCanInvite: z.boolean(),
   canInvite: z.boolean(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
@@ -116,13 +118,14 @@ export const getSpaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
 
 /**
  * Partial update of a Space's editable fields, guarded by the version the client last saw (ADR-0045). Omitted fields
- * keep their value; an update that names none of `name`, `key`, and `color` is rejected as invalid input.
+ * keep their value; an update that names none of `name`, `key`, `color`, and `membersCanInvite` is rejected as invalid input.
  */
 export const updateSpaceInputSchema: z.ZodObject<{
   id: z.ZodString;
   name: z.ZodOptional<z.ZodString>;
   key: z.ZodOptional<z.ZodString>;
   color: z.ZodOptional<typeof spaceColorSchema>;
+  membersCanInvite: z.ZodOptional<z.ZodBoolean>;
   version: z.ZodNumber;
 }> = z
   .object({
@@ -130,11 +133,16 @@ export const updateSpaceInputSchema: z.ZodObject<{
     name: spaceNameSchema.optional(),
     key: spaceKeySchema.optional(),
     color: spaceColorSchema.optional(),
+    membersCanInvite: z.boolean().optional(),
     version: z.number().int().min(1),
   })
   .refine(
-    ({ name, key, color }) => name !== undefined || key !== undefined || color !== undefined,
-    { message: "An update must change name, key, or color" },
+    ({ name, key, color, membersCanInvite }) =>
+      name !== undefined ||
+      key !== undefined ||
+      color !== undefined ||
+      membersCanInvite !== undefined,
+    { message: "An update must change name, key, color, or membersCanInvite" },
   );
 export type UpdateSpaceInput = z.infer<typeof updateSpaceInputSchema>;
 
@@ -210,6 +218,21 @@ export type SpaceMember = z.infer<typeof spaceMemberSchema>;
 /** Members of a Space: the Owner first, then everyone else by join time. */
 export const spaceMemberListSchema: z.ZodArray<typeof spaceMemberSchema> =
   z.array(spaceMemberSchema);
+
+/** One Account that shares a live Space with the requester, suggested while typing in the Share popover (decision 0105). */
+export const spaceCollaboratorSchema: z.ZodObject<{
+  accountId: z.ZodString;
+  name: z.ZodString;
+  email: z.ZodString;
+}> = z.object({
+  accountId: accountIdSchema,
+  name: z.string(),
+  email: z.string(),
+});
+export type SpaceCollaborator = z.infer<typeof spaceCollaboratorSchema>;
+
+export const spaceCollaboratorListSchema: z.ZodArray<typeof spaceCollaboratorSchema> =
+  z.array(spaceCollaboratorSchema);
 
 /** One pending (non-expired) Space email invitation as shown in Space settings > Members > Pending. */
 export const spaceInvitationSchema: z.ZodObject<{
@@ -635,6 +658,12 @@ export type SpacesContract = {
     SpaceErrorMap,
     Meta
   >;
+  collaborators: ContractProcedure<
+    Schema<unknown, unknown>,
+    typeof spaceCollaboratorListSchema,
+    SpaceErrorMap,
+    Meta
+  >;
   restore: ContractProcedure<
     typeof restoreSpaceInputSchema,
     typeof spaceSchema,
@@ -748,10 +777,13 @@ export const spacesContract: SpacesContract = {
     .route({ method: "DELETE", path: "/spaces/{id}" })
     .input(deleteSpaceInputSchema)
     .output(deletedSpaceSchema),
-  // Static `/spaces/deleted` wins over `/spaces/{id}` in the router (covered by the HTTP tests).
+  // Static `/spaces/deleted` and `/spaces/collaborators` win over `/spaces/{id}` in the router (covered by the HTTP tests).
   listDeleted: base
     .route({ method: "GET", path: "/spaces/deleted" })
     .output(deletedSpaceListSchema),
+  collaborators: base
+    .route({ method: "GET", path: "/spaces/collaborators" })
+    .output(spaceCollaboratorListSchema),
   restore: base
     .route({ method: "POST", path: "/spaces/{id}/restore" })
     .input(restoreSpaceInputSchema)

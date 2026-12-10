@@ -15,6 +15,7 @@ import { NewSpaceDialog } from "./new-space-dialog.tsx";
 import { spaceFailureMessage } from "./space-copy.ts";
 import { SpaceNoAccessRemoved } from "./space-no-access.tsx";
 import { SpaceSettingsDialog } from "./space-settings-dialog.tsx";
+import { SpaceSharePopover } from "./space-share-popover.tsx";
 import { SpaceSwitcher } from "./space-switcher.tsx";
 import { useSpacesApi } from "./spaces-api.ts";
 import {
@@ -149,6 +150,14 @@ function SignedInSpacesView({
           <p role="alert" className="m-0 truncate text-label text-danger">
             {spaceFailureMessage(restore.error, "restore")}
           </p>
+        )}
+        {activeSpace && (
+          <SpaceSharePopover
+            key={activeSpace.id}
+            api={api}
+            space={activeSpace}
+            onManageMembers={() => void navigate(spaceSettingsLink("members"))}
+          />
         )}
       </header>
       <section

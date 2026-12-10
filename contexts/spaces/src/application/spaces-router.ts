@@ -27,6 +27,7 @@ import {
   type SendInvitationEmail,
 } from "../infrastructure/invitation-store.ts";
 import {
+  listSpaceCollaborators,
   listSpaceMemberEvents,
   listSpaceMembers,
   readSpaceMemberImpact,
@@ -177,6 +178,9 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
   ),
   listDeleted: authed.listDeleted.handler(({ context }) =>
     listDeletedSpaces(context.db, context.accountId, context.now()),
+  ),
+  collaborators: authed.collaborators.handler(({ context }) =>
+    listSpaceCollaborators(context.db, context.memberProfiles, context.accountId),
   ),
   restore: writer.restore.handler(async ({ input, context, errors }) =>
     settle(await restoreSpace(context.db, context.write, input.id), errors),

@@ -35,6 +35,7 @@ import {
   type RevokeInvitationOutput,
   type SetSpaceMemberRoleInput,
   type Space,
+  type SpaceCollaborator,
   type SpaceInvitation,
   type SpaceMember,
   type SpaceMemberEvent,
@@ -62,6 +63,7 @@ export const spacesQueryKeys: {
   list(origin: string): readonly [...SpacesKey, "list"];
   detail(origin: string, id: string): readonly [...SpacesKey, "detail", string];
   deleted(origin: string): readonly [...SpacesKey, "deleted"];
+  collaborators(origin: string): readonly [...SpacesKey, "collaborators"];
   members(origin: string, id: string): readonly [...SpacesKey, "members", string];
   invitations(origin: string, id: string): readonly [...SpacesKey, "invitations", string];
   invitationPreview(
@@ -79,6 +81,7 @@ export const spacesQueryKeys: {
   list: (origin) => queryKeys.service(origin, "spaces", "list"),
   detail: (origin, id) => queryKeys.service(origin, "spaces", "detail", id),
   deleted: (origin) => queryKeys.service(origin, "spaces", "deleted"),
+  collaborators: (origin) => queryKeys.service(origin, "spaces", "collaborators"),
   members: (origin, id) => queryKeys.service(origin, "spaces", "members", id),
   invitations: (origin, id) => queryKeys.service(origin, "spaces", "invitations", id),
   invitationPreview: (origin, token) =>
@@ -292,6 +295,19 @@ export function useLeaveSpace(
       },
     }),
   );
+}
+
+/** Accounts sharing at least one live Space with the signed-in Account, for Share popover suggestions (SIGO-587). */
+export function useSpaceCollaborators(
+  api: SpacesApi,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<SpaceCollaborator[]> {
+  return useQuery({
+    ...api.utils.collaborators.queryOptions({
+      queryKey: spacesQueryKeys.collaborators(api.origin),
+    }),
+    ...(options?.enabled !== undefined && { enabled: options.enabled }),
+  });
 }
 
 /** Pending (non-expired) invitations for one Space; enable only when `space.canInvite` is true. */

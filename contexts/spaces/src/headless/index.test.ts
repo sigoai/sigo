@@ -17,6 +17,7 @@ const SPACE = {
   version: 1,
   role: "owner",
   memberCount: 1,
+  membersCanInvite: true,
   canInvite: true,
   createdAt: 1,
   updatedAt: 1,
