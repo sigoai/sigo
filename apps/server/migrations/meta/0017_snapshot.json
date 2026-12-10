@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9b66854d-d446-4d3a-b7b3-3068c4aba297",
+  "id": "ca4c6cd5-b30c-4e0e-ad25-73d48122f838",
   "prevId": "caba1a44-b2e4-4272-a72b-002b94cdbe3c",
   "tables": {
     "environment_links": {
@@ -2078,105 +2078,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "space_access_requests": {
-      "name": "space_access_requests",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "space_id": {
-          "name": "space_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "message": {
-          "name": "message",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "decided_by": {
-          "name": "decided_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "space_access_requests_space_account_pending_idx": {
-          "name": "space_access_requests_space_account_pending_idx",
-          "columns": [
-            "space_id",
-            "account_id"
-          ],
-          "isUnique": true,
-          "where": "status = 'pending'"
-        },
-        "space_access_requests_space_status_idx": {
-          "name": "space_access_requests_space_status_idx",
-          "columns": [
-            "space_id",
-            "status",
-            "created_at"
-          ],
-          "isUnique": false
-        },
-        "space_access_requests_account_space_created_idx": {
-          "name": "space_access_requests_account_space_created_idx",
-          "columns": [
-            "account_id",
-            "space_id",
-            "created_at"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "space_access_requests_status_check": {
-          "name": "space_access_requests_status_check",
-          "value": "status in ('pending', 'approved', 'declined', 'withdrawn')"
-        }
-      }
-    },
     "space_invitations": {
       "name": "space_invitations",
       "columns": {
@@ -2533,6 +2434,97 @@
         "space_memberships_via_check": {
           "name": "space_memberships_via_check",
           "value": "via in ('created', 'invitation', 'link', 'request', 'transfer')"
+        }
+      }
+    },
+    "space_ownership_transfers": {
+      "name": "space_ownership_transfers",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "space_id": {
+          "name": "space_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "from_account_id": {
+          "name": "from_account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "to_account_id": {
+          "name": "to_account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "responded_at": {
+          "name": "responded_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "space_ownership_transfers_space_pending_idx": {
+          "name": "space_ownership_transfers_space_pending_idx",
+          "columns": [
+            "space_id"
+          ],
+          "isUnique": true,
+          "where": "status = 'pending'"
+        },
+        "space_ownership_transfers_to_status_idx": {
+          "name": "space_ownership_transfers_to_status_idx",
+          "columns": [
+            "to_account_id",
+            "status",
+            "created_at"
+          ],
+          "isUnique": false
+        },
+        "space_ownership_transfers_space_status_idx": {
+          "name": "space_ownership_transfers_space_status_idx",
+          "columns": [
+            "space_id",
+            "status",
+            "created_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "space_ownership_transfers_status_check": {
+          "name": "space_ownership_transfers_status_check",
+          "value": "status in ('pending', 'accepted', 'declined', 'canceled')"
         }
       }
     },

@@ -306,10 +306,11 @@ test.describe("Spaces: settings General", () => {
           "page",
         );
         await expect(dialog.getByText("Only you", { exact: true })).toBeVisible();
-        await expect(dialog.getByRole("button", { name: "Leave Space…" })).toBeDisabled();
-        await expect(dialog.getByRole("note")).toHaveText(
-          "To stop using this Space, delete it below. Transferring ownership isn’t available yet.",
-        );
+        await expect(dialog.getByRole("button", { name: "Transfer ownership…" })).toBeEnabled();
+        await expect(
+          dialog.getByText("To leave, make someone else the Owner first."),
+        ).toBeVisible();
+        await expect(dialog.getByText(/isn’t available yet/i)).toHaveCount(0);
         await expect(dialog.getByRole("button", { name: "Delete Space…" })).toBeVisible();
         if (reviewOut) {
           mkdirSync(reviewOut, { recursive: true });
@@ -1516,6 +1517,183 @@ test.describe("Spaces: Inbox items and notifications", () => {
       await expect(declinedRow).toBeVisible();
     } finally {
       await requesterContext?.close();
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("Owner initiates ownership transfer, recipient accepts in Inbox, and roles swap", async ({
+    browser,
+    page,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-space-transfer-");
+    const core = await startCore(join(root, "core"), "space-transfer");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    let recipientContext: import("@playwright/test").BrowserContext | undefined;
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({ webOrigin: localEnv.origin });
+      disposeService = () => service.dispose();
+      const d1 = await service.d1();
+      const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+      const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+      const ken = await createTestAccount(d1, { name: "Ken", email: "ken@example.com" });
+      const sam = await createTestAccount(d1, { name: "Sam", email: "sam@studio.dev" });
+
+      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+        method: "POST",
+        body: { name: "Payments", key: "PAY", color: "tile-1" },
+      });
+      expect(created.ok).toBe(true);
+      const { id: spaceId } = (await created.json()) as { id: string };
+      await addSpaceMember(d1, spaceId, mei, { invitedBy: owner, joinedAt: Date.now() - 20_000 });
+      await addSpaceMember(d1, spaceId, ken, { invitedBy: owner, joinedAt: Date.now() - 15_000 });
+      await addSpaceMember(d1, spaceId, sam, {
+        role: "guest",
+        invitedBy: owner,
+        joinedAt: Date.now() - 10_000,
+      });
+
+      const workbenchUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}`;
+      const spacesUrl = `${workbenchUrl}&spaces=open`;
+
+      // Owner opens Space settings > General and opens `Transfer ownership…` to verify Members and disabled Guest.
+      await localEnv.signIn(page);
+      await signInAs(page, service, owner.sessionToken);
+      await page.goto(spacesUrl, { waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name: "Payments, switch Space" }).click();
+      await page.getByRole("menuitem", { name: "Space settings" }).click();
+      const settingsDialog = page.getByRole("dialog", { name: "Space settings: Payments" });
+      await settingsDialog.getByRole("button", { name: "Transfer ownership…" }).click();
+
+      const transferDialog = page.getByRole("dialog", { name: "Transfer Payments" });
+      await expect(transferDialog).toBeVisible();
+      const radios = transferDialog.getByRole("radio");
+      await expect(radios).toHaveCount(3);
+      const guestRadio = transferDialog.getByRole("radio", { name: /Sam/ });
+      await expect(guestRadio).toHaveAttribute("aria-disabled", "true");
+      await expect(guestRadio).toContainText("Guest · Guests can’t become the Owner");
+      if (reviewOut) {
+        mkdirSync(reviewOut, { recursive: true });
+        await page.screenshot({
+          path: join(reviewOut, "desk-space-transfer-send.png"),
+          animations: "disabled",
+        });
+      }
+      await transferDialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(transferDialog).toBeHidden();
+
+      // Owner switches to Members and initiates transfer to Mei via row menu `Make Owner…`.
+      await settingsDialog.getByRole("button", { name: "Manage members" }).click();
+      await settingsDialog.getByRole("button", { name: "Actions for Mei" }).click();
+      await page.getByRole("menuitem", { name: "Make Owner…" }).click();
+      await expect(transferDialog).toBeVisible();
+      await expect(transferDialog.getByRole("radio", { name: /Mei/ })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await transferDialog.getByRole("button", { name: "Send request" }).click();
+
+      const waitingDialog = page.getByRole("dialog", { name: "Waiting for Mei" });
+      await expect(waitingDialog).toBeVisible();
+      await expect(waitingDialog).toContainText(
+        "You asked Mei to take over Payments. Nothing changes until they accept.",
+      );
+      await expect(waitingDialog.getByRole("button", { name: "Cancel request" })).toBeVisible();
+      if (reviewOut) {
+        await page.screenshot({
+          path: join(reviewOut, "desk-space-transfer-waiting.png"),
+          animations: "disabled",
+        });
+      }
+      await waitingDialog.getByRole("button", { name: "Done" }).click();
+      await expect(waitingDialog).toBeHidden();
+
+      // Recipient (Mei) sees the transfer in Inbox `Needs you`, opens it, reviews impact, and accepts.
+      recipientContext = await browser.newContext(
+        reviewOut ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 } : undefined,
+      );
+      const recipientPage = await recipientContext.newPage();
+      await localEnv.signIn(recipientPage);
+      await signInAs(recipientPage, service, mei.sessionToken);
+      await recipientPage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
+
+      const recipientSidebar = recipientPage.getByRole("complementary", { name: "Sidebar" });
+      const transferRow = recipientSidebar.getByRole("article", {
+        name: "Leen wants you to own Payments",
+      });
+      await expect(transferRow).toBeVisible();
+      await expect(transferRow).toContainText("Transfer");
+      await transferRow.getByRole("button", { name: /Leen wants you to own Payments/ }).click();
+
+      const receiveDialog = recipientPage.getByRole("dialog", {
+        name: "Become the Owner of Payments?",
+      });
+      await expect(receiveDialog).toBeVisible();
+      await expect(receiveDialog).toContainText("Spaces you own");
+      await expect(receiveDialog).toContainText("0 → 1");
+      if (reviewOut) {
+        await recipientPage.screenshot({
+          path: join(reviewOut, "desk-space-transfer-receive.png"),
+          animations: "disabled",
+        });
+      }
+      await receiveDialog.getByRole("button", { name: "Accept" }).click();
+      await expect(receiveDialog).toBeHidden();
+      await expect(recipientPage.getByText("You’re now the Owner of Payments")).toBeVisible();
+      await expect(transferRow).toBeHidden();
+
+      // Mei is now Owner in Space settings > Members and sees the transferred event in history.
+      await recipientPage.getByRole("button", { name: "Payments, switch Space" }).click();
+      await recipientPage.getByRole("menuitem", { name: "Space settings" }).click();
+      const meiSettings = recipientPage.getByRole("dialog", { name: "Space settings: Payments" });
+      await expect(meiSettings.getByRole("button", { name: "Transfer ownership…" })).toBeEnabled();
+      await meiSettings.getByRole("button", { name: "Manage members" }).click();
+      const meiMembers = meiSettings.getByRole("list", { name: "Members" });
+      await expect(meiMembers.getByRole("listitem", { name: /^Mei, Owner/ })).toContainText("You");
+      await expect(meiMembers.getByRole("listitem", { name: /^Leen, Member/ })).toBeVisible();
+      await meiSettings.getByRole("button", { name: /Membership history/ }).click();
+      await expect(meiSettings.getByRole("region", { name: "Membership history" })).toContainText(
+        "Leen transferred ownership to Mei",
+      );
+
+      // Original Owner (Leen) receives the accepted notification in Inbox `Done` and is now a Member.
+      await page.bringToFront();
+      await page.getByRole("button", { name: "Close Space settings" }).click();
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const ownerSidebar = page.getByRole("complementary", { name: "Sidebar" });
+      const acceptedNotif = ownerSidebar.getByRole("article", {
+        name: "Mei is now the Owner of Payments",
+      });
+      await expect(acceptedNotif).toBeVisible();
+      await acceptedNotif.getByRole("button", { name: /Mei is now the Owner of Payments/ }).click();
+
+      const outcomeDialog = page.getByRole("dialog", {
+        name: "Mei is now the Owner of Payments",
+      });
+      await expect(outcomeDialog).toBeVisible();
+      await expect(outcomeDialog).toContainText(
+        "Payments runs on Mei’s plan. You’re a Member and keep your access.",
+      );
+      if (reviewOut) {
+        await page.screenshot({
+          path: join(reviewOut, "desk-space-transfer-accepted.png"),
+          animations: "disabled",
+        });
+      }
+      await outcomeDialog.getByRole("button", { name: "OK" }).click();
+      await expect(outcomeDialog).toBeHidden();
+      await expect(acceptedNotif).toBeHidden();
+
+      // Opening Space settings > General as Leen now shows the Member view (`Leave Space…`).
+      await page.getByRole("button", { name: "Payments, switch Space" }).click();
+      await page.getByRole("menuitem", { name: "Space settings" }).click();
+      await expect(settingsDialog.getByRole("button", { name: "Leave Space…" })).toBeEnabled();
+    } finally {
+      await recipientContext?.close();
       await localEnv?.dispose();
       await disposeService?.();
       await core.stop();

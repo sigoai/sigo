@@ -17,6 +17,7 @@ import {
   spaceKeyAliases,
   spaceMemberEvents,
   spaceMemberships,
+  spaceOwnershipTransfers,
   spaces,
 } from "./schema.ts";
 import {
@@ -195,6 +196,7 @@ async function purgeSpaces(
   doomed: SQL,
   extra?: SQL,
   extraAccessRequests?: SQL,
+  transferExtra?: SQL,
 ) {
   const ids = db.select({ id: spaces.id }).from(spaces).where(doomed);
   await db.batch([
@@ -203,6 +205,9 @@ async function purgeSpaces(
     db
       .delete(spaceAccessRequests)
       .where(or(inArray(spaceAccessRequests.spaceId, ids), extraAccessRequests)),
+    db
+      .delete(spaceOwnershipTransfers)
+      .where(or(inArray(spaceOwnershipTransfers.spaceId, ids), transferExtra)),
     db.delete(spaceKeyAliases).where(inArray(spaceKeyAliases.spaceId, ids)),
     db.delete(spaceMemberEvents).where(inArray(spaceMemberEvents.spaceId, ids)),
     db.delete(spaces).where(doomed),
@@ -228,6 +233,7 @@ export async function purgeAccountSpaces(db: SpacesDatabase, accountId: string):
     eq(spaces.ownerAccountId, accountId),
     eq(spaceMemberships.accountId, accountId),
     eq(spaceAccessRequests.accountId, accountId),
+    eq(spaceOwnershipTransfers.toAccountId, accountId),
   );
   await db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId));
 }

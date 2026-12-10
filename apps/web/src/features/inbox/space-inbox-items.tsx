@@ -6,7 +6,10 @@ import {
   type SpaceColor,
   type SpaceInboxAccessRequestItem,
   type SpaceInboxItem,
+  type SpaceInboxOwnershipTransferItem,
   type SpaceInviteRole,
+  type TransferAcceptedNotification,
+  type TransferDeclinedNotification,
 } from "@sigo/spaces/contract";
 import {
   spaceErrorCode,
@@ -38,12 +41,16 @@ import {
 } from "../../ui/index.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { ROLE_LABEL } from "../spaces/space-members.ts";
+import {
+  ReceiveTransferDialog,
+  TransferOutcomeDialog,
+} from "../spaces/space-transfer-receive-dialog.tsx";
 import { useSpacesApi } from "../spaces/spaces-api.ts";
 import { spacesLink } from "../spaces/spaces-links.ts";
 
-// Account-level Space Inbox items (`DeskInboxSpaceItems`, decision 0105, ADR-0052, SIGO-586 / SIGO-589).
-// Actionable items render in Inbox `Needs you` (invitations and Access requests now; SIGO-591 adds ownership
-// transfers). Informational notifications render as single lines in Inbox `Done` and clear when read.
+// Account-level Space Inbox items (`DeskInboxSpaceItems`, decision 0105, ADR-0052, SIGO-586, SIGO-589, SIGO-591).
+// Actionable items render in Inbox `Needs you` (invitations, access requests, and ownership transfers).
+// Informational notifications render as single lines in Inbox `Done` and clear when read.
 
 export const EMPTY_SPACE_INBOX_ITEMS: readonly SpaceInboxItem[] = [];
 export const EMPTY_ACCOUNT_NOTIFICATIONS: readonly AccountNotification[] = [];
@@ -73,6 +80,8 @@ export function spaceInboxItemTitle(item: SpaceInboxItem): string {
       return `${item.inviterName} invited you to ${item.space.name}`;
     case "access_request":
       return `${item.requester.name} asked to join ${item.space.name}`;
+    case "ownership_transfer":
+      return `${item.fromName} wants you to own ${item.space.name}`;
   }
 }
 
@@ -86,6 +95,10 @@ export function spaceNotificationTitle(notification: AccountNotification): strin
       return `${notification.actorName} approved your request`;
     case "access_request_declined":
       return `${notification.actorName} declined your request`;
+    case "transfer_accepted":
+      return `${notification.actorName} is now the Owner of ${notification.space.name}`;
+    case "transfer_declined":
+      return `${notification.actorName} declined ownership of ${notification.space.name}`;
   }
 }
 
@@ -194,6 +207,7 @@ export interface SpaceInboxItemRowProps {
   readonly onChangeRequestRole?: (requestId: string, role: SpaceInviteRole) => void;
   readonly onApproveRequest?: (item: SpaceInboxAccessRequestItem, role: SpaceInviteRole) => void;
   readonly onDeclineRequest?: (item: SpaceInboxAccessRequestItem) => void;
+  readonly onOpenTransfer?: (item: SpaceInboxOwnershipTransferItem) => void;
 }
 
 /** Pure presentational row for an actionable Space item in Inbox `Needs you` (`DeskInboxSpaceItems`). */
@@ -208,11 +222,49 @@ export function SpaceInboxItemRow({
   onChangeRequestRole,
   onApproveRequest,
   onDeclineRequest,
+  onOpenTransfer,
 }: SpaceInboxItemRowProps) {
   const title = spaceInboxItemTitle(item);
   const time = elapsed(item.createdAt, now);
 
   switch (item.kind) {
+    case "ownership_transfer":
+      return (
+        <article
+          aria-label={title}
+          data-slot="inbox-space-item"
+          data-kind={item.kind}
+          data-space-id={item.space.id}
+          data-transfer-id={item.id}
+          className="flex flex-col rounded-row"
+        >
+          <button
+            type="button"
+            title={title}
+            disabled={pending}
+            onClick={() => onOpenTransfer?.(item)}
+            className="flex min-h-7.5 w-full min-w-0 cursor-pointer items-start gap-2 rounded-row border-0 bg-transparent px-2 py-1.5 text-left text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
+          >
+            <SpaceTile
+              name={item.space.name}
+              tone={spaceColorTone(item.space.color)}
+              size="xs"
+              className="mt-px"
+            />
+            <span
+              data-slot="inbox-title"
+              className="min-w-0 flex-1 font-semibold break-words text-fg"
+            >
+              {title}
+            </span>
+            <span className="sr-only">Unread</span>
+            <span className="flex-none text-caption leading-4.5 text-fg-subtle">{time}</span>
+            <span className="ml-0.5 flex-none text-caption leading-4.5 font-semibold text-status-attention">
+              Transfer
+            </span>
+          </button>
+        </article>
+      );
     case "invitation":
       return (
         <article
@@ -496,6 +548,9 @@ export function SpaceInboxNeedsYouRows({
   const declineAccessRequest = useDeclineAccessRequest(api);
   const [pendingId, setPendingId] = useState<string | undefined>(undefined);
   const [requestRoles, setRequestRoles] = useState<Record<string, SpaceInviteRole>>({});
+  const [activeTransfer, setActiveTransfer] = useState<SpaceInboxOwnershipTransferItem | undefined>(
+    undefined,
+  );
 
   function refreshInbox() {
     void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) });
@@ -578,8 +633,24 @@ export function SpaceInboxNeedsYouRows({
           }
           onApproveRequest={handleApproveRequest}
           onDeclineRequest={handleDeclineRequest}
+          onOpenTransfer={setActiveTransfer}
         />
       ))}
+      {activeTransfer && (
+        <ReceiveTransferDialog
+          api={api}
+          item={activeTransfer}
+          open
+          onOpenChange={(open) => {
+            if (!open) setActiveTransfer(undefined);
+          }}
+          onAccepted={(space) => {
+            void navigate(spacesLink(space.id));
+          }}
+          onUpgrade={handleUpgrade}
+          onStale={refreshInbox}
+        />
+      )}
     </>
   );
 }
@@ -597,16 +668,27 @@ export function SpaceInboxDoneRows({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const markRead = useMarkNotificationRead(api);
+  const [activeOutcome, setActiveOutcome] = useState<
+    TransferAcceptedNotification | TransferDeclinedNotification | undefined
+  >(undefined);
 
-  function handleRead(notification: AccountNotification) {
+  function markNotificationRead(notificationId: string) {
     markRead.mutate(
-      { notificationId: notification.id },
+      { notificationId },
       {
         onError: () => {
           toast.error("Could not mark notification as read. Try again.");
         },
       },
     );
+  }
+
+  function handleRead(notification: AccountNotification) {
+    if (notification.kind === "transfer_accepted" || notification.kind === "transfer_declined") {
+      setActiveOutcome(notification);
+      return;
+    }
+    markNotificationRead(notification.id);
     if (
       notification.kind === "invitation_accepted" ||
       notification.kind === "access_request_approved"
@@ -626,6 +708,18 @@ export function SpaceInboxDoneRows({
           onRead={handleRead}
         />
       ))}
+      {activeOutcome && (
+        <TransferOutcomeDialog
+          notification={activeOutcome}
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              markNotificationRead(activeOutcome.id);
+              setActiveOutcome(undefined);
+            }
+          }}
+        />
+      )}
     </>
   );
 }

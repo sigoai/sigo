@@ -19,18 +19,23 @@ import {
   spaceSchema,
   spacesContract,
   type AcceptInvitationOutput,
+  type AcceptSpaceTransferOutput,
   type AccessRequestStatusOutput,
   type AccessRequestTarget,
   type ApproveAccessRequestInput,
   type ApproveAccessRequestOutput,
+  type CancelSpaceTransferInput,
+  type CancelSpaceTransferOutput,
   type CreateAccessRequestInput,
   type CreateAccessRequestOutput,
   type CreateInvitationsInput,
   type CreateInvitationsOutput,
   type CreateSpaceInput,
+  type CreateSpaceTransferInput,
   type DeclineAccessRequestInput,
   type DeclineAccessRequestOutput,
   type DeclineInvitationOutput,
+  type DeclineSpaceTransferOutput,
   type DeletedSpace,
   type DeleteSpaceInput,
   type InvitationActionInput,
@@ -42,6 +47,7 @@ import {
   type RemoveSpaceMemberInput,
   type RemoveSpaceMemberOutput,
   type RespondInvitationInput,
+  type RespondSpaceTransferInput,
   type RevokeInvitationOutput,
   type SetSpaceMemberRoleInput,
   type Space,
@@ -52,6 +58,7 @@ import {
   type SpaceMember,
   type SpaceMemberEvent,
   type SpaceMemberImpact,
+  type SpaceOwnershipTransfer,
   type SpacesContract,
   type UpdateSpaceInput,
   type WithdrawAccessRequestInput,
@@ -95,6 +102,7 @@ export const spacesQueryKeys: {
     id: string,
     accountId: string,
   ): readonly [...SpacesKey, "memberImpact", string, string];
+  transfer(origin: string, id: string): readonly [...SpacesKey, "transfer", string];
   inbox(origin: string): readonly [...SpacesKey, "inbox"];
 } = {
   scope: (origin) => queryKeys.service(origin, "spaces"),
@@ -112,6 +120,7 @@ export const spacesQueryKeys: {
   memberEvents: (origin, id) => queryKeys.service(origin, "spaces", "memberEvents", id),
   memberImpact: (origin, id, accountId) =>
     queryKeys.service(origin, "spaces", "memberImpact", id, accountId),
+  transfer: (origin, id) => queryKeys.service(origin, "spaces", "transfer", id),
   inbox: (origin) => queryKeys.service(origin, "spaces", "inbox"),
 };
 
@@ -777,6 +786,125 @@ export function useRestoreSpace(api: SpacesApi): UseMutationResult<Space, Error,
       onError: async () => {
         // An expired or purged Space no longer belongs in Recently deleted.
         await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.deleted(api.origin) });
+      },
+    }),
+  );
+}
+
+/** Pending ownership transfer for a Space (Owner only), or null when none is pending. */
+export function useSpaceTransfer(
+  api: SpacesApi,
+  id: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<SpaceOwnershipTransfer | null> {
+  return useQuery({
+    ...api.utils.transfer.get.queryOptions({
+      input: { id },
+      queryKey: spacesQueryKeys.transfer(api.origin, id),
+    }),
+    refetchOnWindowFocus: "always",
+    ...(options?.enabled !== undefined && { enabled: options.enabled }),
+  });
+}
+
+/** Initiates an ownership transfer to an active Member (Owner only). */
+export function useCreateSpaceTransfer(
+  api: SpacesApi,
+): UseMutationResult<SpaceOwnershipTransfer, Error, CreateSpaceTransferInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.transfer.create.mutationOptions({
+      onSuccess: async (transfer, variables) => {
+        queryClient.setQueryData(spacesQueryKeys.transfer(api.origin, variables.id), transfer);
+        await queryClient.invalidateQueries({
+          queryKey: spacesQueryKeys.transfer(api.origin, variables.id),
+        });
+      },
+    }),
+  );
+}
+
+/** Cancels the Space's pending ownership transfer (Owner only). */
+export function useCancelSpaceTransfer(
+  api: SpacesApi,
+): UseMutationResult<CancelSpaceTransferOutput, Error, CancelSpaceTransferInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.transfer.cancel.mutationOptions({
+      onSuccess: async (_data, variables) => {
+        queryClient.setQueryData(spacesQueryKeys.transfer(api.origin, variables.id), null);
+        await queryClient.invalidateQueries({
+          queryKey: spacesQueryKeys.transfer(api.origin, variables.id),
+        });
+      },
+    }),
+  );
+}
+
+/** Accepts a pending ownership transfer addressed to the signed-in Member, swapping Owner and Member roles. */
+export function useAcceptSpaceTransfer(
+  api: SpacesApi,
+): UseMutationResult<AcceptSpaceTransferOutput, Error, RespondSpaceTransferInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.transfer.accept.mutationOptions({
+      onSuccess: async ({ space }, variables) => {
+        queryClient.setQueryData(spacesQueryKeys.detail(api.origin, space.id), space);
+        queryClient.setQueryData<Space[]>(spacesQueryKeys.list(api.origin), (list) =>
+          list?.map((item) => (item.id === space.id ? space : item)),
+        );
+        queryClient.setQueryData<SpaceInboxOutput>(
+          spacesQueryKeys.inbox(api.origin),
+          (current) =>
+            current && {
+              ...current,
+              items: current.items.filter(
+                (item) =>
+                  item.kind !== "ownership_transfer" ||
+                  (item.id !== variables.transferId && item.space.id !== space.id),
+              ),
+            },
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) }),
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.detail(api.origin, space.id) }),
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.members(api.origin, space.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.memberEvents(api.origin, space.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.transfer(api.origin, space.id),
+          }),
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) }),
+        ]);
+      },
+    }),
+  );
+}
+
+/** Declines a pending ownership transfer addressed to the signed-in Member and removes it from Inbox. */
+export function useDeclineSpaceTransfer(
+  api: SpacesApi,
+): UseMutationResult<DeclineSpaceTransferOutput, Error, RespondSpaceTransferInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.transfer.decline.mutationOptions({
+      onSuccess: async (_data, variables) => {
+        queryClient.setQueryData<SpaceInboxOutput>(
+          spacesQueryKeys.inbox(api.origin),
+          (current) =>
+            current && {
+              ...current,
+              items: current.items.filter(
+                (item) =>
+                  item.kind !== "ownership_transfer" ||
+                  (item.id !== variables.transferId && item.space.id !== variables.id),
+              ),
+            },
+        );
+        await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) });
       },
     }),
   );

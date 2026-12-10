@@ -31,7 +31,9 @@ export {
 export {
   admitMember,
   checkCanJoinSpace,
+  checkCanOwnSpace,
   countJoinedMemberSpaces,
+  countOwnedSpaces,
   type AdmitMemberInput,
   type AdmitMemberResult,
 } from "./infrastructure/member-admission.ts";
