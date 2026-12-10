@@ -494,3 +494,230 @@ test("check:affected keeps the failing exit code and lists board-lead hints with
   assert.match(result.stderr, /unusedInDesk|no-unused-vars/);
   assert.match(nonEmptyLines(result.stderr).at(-2), /^check:affected:\s+failed\b/);
 });
+
+// A `design:conformance` stand-in: records its arguments and prints the report JSON from
+// SIGO_CONFORMANCE_REPORT, or fails like an unusable environment when SIGO_CONFORMANCE_FAIL is set.
+const FAKE_CONFORMANCE = `const fs = require("node:fs");
+if (process.env.SIGO_RECORD_FILE) fs.appendFileSync(process.env.SIGO_RECORD_FILE, "design:conformance:" + process.argv.slice(2).join(",") + "\\n");
+if (process.env.SIGO_CONFORMANCE_FAIL) { console.error(process.env.SIGO_CONFORMANCE_FAIL); process.exit(1); }
+process.stdout.write(fs.readFileSync(process.env.SIGO_CONFORMANCE_REPORT, "utf8"));
+`;
+
+function addConformanceTarget(repo) {
+  const manifest = {
+    entries: [
+      {
+        board: "DeskThing",
+        state: {},
+        platform: "web",
+        target: { component: "apps/web/src/ui/desk-thing.tsx#DeskThing" },
+        fixture: "gallery:desk-thing",
+        status: "implemented",
+        deviations: [],
+      },
+    ],
+  };
+  const pkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
+  pkg.scripts["design:conformance"] = "node scripts/fake-conformance.cjs";
+  writeFiles(repo, {
+    "package.json": JSON.stringify(pkg, null, 2),
+    "scripts/fake-conformance.cjs": FAKE_CONFORMANCE,
+    "docs/design/manifest.json": JSON.stringify(manifest, null, 2),
+    "apps/web/src/ui/desk-thing.tsx": "export const DeskThing = 1;\n",
+  });
+  git(repo, ["add", "-A"]);
+  git(repo, ["commit", "-q", "-m", "register DeskThing conformance target"]);
+}
+
+function conformanceResult(file, status, ratio) {
+  const compared = status === "pass" || status === "over-threshold";
+  return {
+    board: "DeskThing",
+    file,
+    state: {},
+    theme: "dark",
+    fixture: "gallery:desk-thing",
+    source: "gallery",
+    platforms: ["web"],
+    entries: [0],
+    status,
+    threshold: 0.02,
+    diff: compared
+      ? {
+          ratio,
+          pixels: Math.round(ratio * 10_000),
+          total: 10_000,
+          boardSize: { width: 100, height: 100 },
+          implementationSize: { width: 100, height: 100 },
+        }
+      : null,
+    images: compared
+      ? {
+          board: `.scratch/design-conformance/DeskThing/${file}.board.png`,
+          implementation: `.scratch/design-conformance/DeskThing/${file}.implementation.png`,
+          diff: `.scratch/design-conformance/DeskThing/${file}.diff.png`,
+          sideBySide: `.scratch/design-conformance/DeskThing/${file}.side-by-side.png`,
+        }
+      : null,
+    reason: compared ? null : "Chromium is not installed (pnpm exec playwright install chromium)",
+  };
+}
+
+function writeConformanceReport(repo, results) {
+  const count = (status) => results.filter((result) => result.status === status).length;
+  const report = {
+    version: 1,
+    defaultThreshold: 0.02,
+    tolerance: 24,
+    out: ".scratch/design-conformance",
+    summary: {
+      total: results.length,
+      pass: count("pass"),
+      "over-threshold": count("over-threshold"),
+      "missing-implementation": count("missing-implementation"),
+      exception: count("exception"),
+    },
+    results,
+  };
+  const file = join(repo, ".scratch/conformance-report.json");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(report));
+  return file;
+}
+
+function runAffected(repo, env = {}) {
+  const recordFile = join(repo, ".scratch/ran.log");
+  mkdirSync(dirname(recordFile), { recursive: true });
+  writeFileSync(recordFile, "");
+  const result = spawnSync(process.execPath, [CHECK_AFFECTED_CLI], {
+    cwd: repo,
+    encoding: "utf8",
+    env: { ...process.env, SIGO_RECORD_FILE: recordFile, ...env },
+  });
+  return { ...result, ran: nonEmptyLines(readFileSync(recordFile, "utf8")) };
+}
+
+test("check:affected reports conformance for affected boards without changing the exit code", () => {
+  const repo = createWorkspaceRepo();
+  addConformanceTarget(repo);
+  git(repo, ["checkout", "-q", "-b", "feat/board-change"]);
+  writeFiles(repo, {
+    "docs/design/DeskThing.dc.html": "<!doctype html><x-dc><div>Desk v2</div></x-dc>\n",
+  });
+  const report = writeConformanceReport(repo, [
+    conformanceResult("desk-dark.png", "pass", 0.005),
+    conformanceResult("desk-light.png", "over-threshold", 0.12),
+  ]);
+
+  const result = runAffected(repo, { SIGO_CONFORMANCE_REPORT: report });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.ran.includes("design:conformance:--json,DeskThing"), result.ran.join("\n"));
+  const lines = nonEmptyLines(result.stdout);
+  assert.match(
+    result.stdout,
+    /^docs\/design\/DeskThing\.dc\.html:1\s+design\/conformance\s+desk-dark\.png .*pass.*0\.50%.*DeskThing\/desk-dark\.png\.side-by-side\.png/m,
+  );
+  assert.match(
+    result.stdout,
+    /^docs\/design\/DeskThing\.dc\.html:1\s+design\/conformance\s+desk-light\.png .*over threshold.*12\.00%.*desk-light\.png\.side-by-side\.png/m,
+  );
+  assert.match(
+    result.stdout,
+    /1 pass, 1 over threshold.*\.scratch\/design-conformance\/report\.json/,
+  );
+  assert.match(lines.at(-1), /^check:affected:\s+ok\b/);
+});
+
+test("check:affected does not run conformance when no design board is affected", () => {
+  const repo = createWorkspaceRepo();
+  addConformanceTarget(repo);
+  git(repo, ["checkout", "-q", "-b", "feat/beta-only"]);
+  writeFiles(repo, { "contexts/beta/src/index.ts": "export const beta = 3;\n" });
+
+  const result = runAffected(repo, { SIGO_CONFORMANCE_FAIL: "must not run" });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(
+    !result.ran.some((line) => line.startsWith("design:conformance")),
+    result.ran.join("\n"),
+  );
+  assert.doesNotMatch(result.stdout + result.stderr, /design\/conformance/);
+  assert.equal(nonEmptyLines(result.stdout).length, 1);
+});
+
+test("check:affected drops the board-lead hint when conformance of that board passes", () => {
+  const repo = createWorkspaceRepo();
+  addConformanceTarget(repo);
+  git(repo, ["checkout", "-q", "-b", "feat/refactor-only"]);
+  writeFiles(repo, { "apps/web/src/ui/desk-thing.tsx": "export const DeskThing = 2;\n" });
+
+  const passing = runAffected(repo, {
+    SIGO_CONFORMANCE_REPORT: writeConformanceReport(repo, [
+      conformanceResult("desk-dark.png", "pass", 0.001),
+    ]),
+  });
+  assert.equal(passing.status, 0, passing.stderr);
+  assert.ok(passing.ran.includes("design:conformance:--json,DeskThing"), passing.ran.join("\n"));
+  assert.doesNotMatch(passing.stdout, /design\/board-lead/);
+  assert.match(passing.stdout, /design\/conformance\s+desk-dark\.png .*pass/);
+
+  const drifting = runAffected(repo, {
+    SIGO_CONFORMANCE_REPORT: writeConformanceReport(repo, [
+      conformanceResult("desk-dark.png", "pass", 0.001),
+      conformanceResult("desk-light.png", "over-threshold", 0.2),
+    ]),
+  });
+  assert.equal(drifting.status, 0, drifting.stderr);
+  assert.match(
+    drifting.stdout,
+    /^apps\/web\/src\/ui\/desk-thing\.tsx:1\s+design\/board-lead\s+.*docs\/design\/DeskThing\.dc\.html/m,
+  );
+});
+
+test("check:affected reports conformance as skipped when it cannot run, keeping the hint and exit code", () => {
+  const repo = createWorkspaceRepo();
+  addConformanceTarget(repo);
+  git(repo, ["checkout", "-q", "-b", "feat/no-browser"]);
+  writeFiles(repo, { "apps/web/src/ui/desk-thing.tsx": "export const DeskThing = 2;\n" });
+
+  const failing = runAffected(repo, { SIGO_CONFORMANCE_FAIL: "No such boards: DeskThing" });
+  assert.equal(failing.status, 0, failing.stderr);
+  assert.match(
+    failing.stdout,
+    /^design\/conformance skipped for DeskThing: No such boards: DeskThing/m,
+  );
+  assert.match(failing.stdout, /design\/board-lead/);
+  assert.match(nonEmptyLines(failing.stdout).at(-1), /^check:affected:\s+ok\b/);
+
+  const noBrowser = runAffected(repo, {
+    SIGO_CONFORMANCE_REPORT: writeConformanceReport(repo, [
+      conformanceResult("desk-dark.png", "missing-implementation", 0),
+      conformanceResult("desk-light.png", "missing-implementation", 0),
+    ]),
+  });
+  assert.equal(noBrowser.status, 0, noBrowser.stderr);
+  const skipped = nonEmptyLines(noBrowser.stdout).filter((line) =>
+    line.includes("design/conformance"),
+  );
+  assert.deepEqual(skipped.length, 1, noBrowser.stdout);
+  assert.match(
+    skipped[0],
+    /skipped for DeskThing: no state could be compared \(Chromium is not installed/,
+  );
+  assert.match(noBrowser.stdout, /design\/board-lead/);
+});
+
+test("check:affected dry-run lists the boards conformance would check", () => {
+  const repo = createWorkspaceRepo();
+  addConformanceTarget(repo);
+  git(repo, ["checkout", "-q", "-b", "feat/dry-run"]);
+  writeFiles(repo, { "apps/web/src/ui/desk-thing.tsx": "export const DeskThing = 2;\n" });
+
+  const result = spawnSync(process.execPath, [CHECK_AFFECTED_CLI, "--dry-run", "--json"], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).conformance, { boards: ["DeskThing"] });
+});
