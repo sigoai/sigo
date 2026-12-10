@@ -2219,7 +2219,10 @@
           "why": "Decision 0057 (2026-12-03): offer clickable options only when option text is visible; when options cannot be read, only 'Handle in terminal'; code pending follow-up",
           "ticket": "SIGO-319"
         }
-      ]
+      ],
+      "conformance": {
+        "exception": "Native-only surface: the Lock Screen Live Activity and Dynamic Island are drawn by the SwiftUI widget extension (apps/mobile/plugins/live-activity/SigoLiveActivityWidget.swift) outside the React Native app, so neither the mobile Gallery nor the simulator capture screen can show it; verify by hand with verify-mobile."
+      }
     },
     {
       "board": "IOSLockScreen",
@@ -2238,7 +2241,10 @@
           "why": "Follows IOSLockScreen scene=terminal convention; zero-migration encrypted front projection reuses SigoLiveActivityAttributes without exposing Bot names to the relay",
           "ticket": "SIGO-378"
         }
-      ]
+      ],
+      "conformance": {
+        "exception": "Native-only surface: the Lock Screen Live Activity and Dynamic Island are drawn by the SwiftUI widget extension (apps/mobile/plugins/live-activity/SigoLiveActivityWidget.swift) outside the React Native app, so neither the mobile Gallery nor the simulator capture screen can show it; verify by hand with verify-mobile."
+      }
     },
     {
       "board": "IOSTerminal",

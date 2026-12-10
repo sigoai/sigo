@@ -6,9 +6,10 @@ import { runConformance, type ConformanceReport, type ConformanceResult } from "
 import { gallerySource } from "./gallery-source.ts";
 import { readManifest } from "./manifest.ts";
 import { HostFontError } from "./render-shots.ts";
+import { simulatorSource } from "./simulator-source.ts";
 
 export const CONFORMANCE_USAGE =
-  "conformance [board…] [--json] [--out dir] [--gallery-origin URL] [--root dir]";
+  "conformance [board…] [--json] [--out dir] [--gallery-origin URL] [--simulator UDID|name] [--metro-port port] [--root dir]";
 
 const USAGE = `Usage: ${CONFORMANCE_USAGE}. Compares each manifest state with an implementation target and a fixture against its board render; without boards, every board. Reports only: exit 0 whatever the outcomes.`;
 
@@ -20,6 +21,8 @@ type Args = {
   json: boolean;
   out: string | undefined;
   galleryOrigin: string | undefined;
+  simulator: string | undefined;
+  metroPort: number | undefined;
   root: string | undefined;
 };
 
@@ -31,6 +34,8 @@ function parseArgs(args: string[]): Args {
     json: false,
     out: undefined,
     galleryOrigin: undefined,
+    simulator: undefined,
+    metroPort: undefined,
     root: undefined,
   };
   for (let index = 0; index < args.length; index++) {
@@ -50,7 +55,13 @@ function parseArgs(args: string[]): Args {
     index += 1;
     if (arg === "--out") parsed.out = value;
     else if (arg === "--gallery-origin") parsed.galleryOrigin = value;
-    else if (arg === "--root") parsed.root = value;
+    else if (arg === "--simulator") parsed.simulator = value;
+    else if (arg === "--metro-port") {
+      const port = Number(value);
+      if (!Number.isInteger(port) || port <= 0)
+        throw new UsageError(`--metro-port must be a port number. ${USAGE}`);
+      parsed.metroPort = port;
+    } else if (arg === "--root") parsed.root = value;
     else throw new UsageError(`Unknown argument ${arg}. ${USAGE}`);
   }
   return parsed;
@@ -100,6 +111,10 @@ export async function runConformanceCommand(repoRoot: string, args: string[]): P
           root,
           options.galleryOrigin === undefined ? {} : { origin: options.galleryOrigin },
         ),
+        simulatorSource({
+          ...(options.simulator === undefined ? {} : { device: options.simulator }),
+          ...(options.metroPort === undefined ? {} : { metroPort: options.metroPort }),
+        }),
       ],
       out: resolve(root, options.out ?? DEFAULT_CONFORMANCE_OUT),
       ...(threshold === undefined ? {} : { defaultThreshold: threshold }),
