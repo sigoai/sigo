@@ -209,10 +209,10 @@ jobs:
       digest: ${{ needs.build.outputs.archive-digest }}
       build-attempt: ${{ needs.build.outputs.build-attempt }}
       authorization: ${{ needs.authorize.outputs.authorization }}
-    secrets:
-      CLOUDFLARE_RELEASE_READ_TOKEN: ${{ secrets.CLOUDFLARE_RELEASE_READ_TOKEN }}
+    secrets: inherit
   rollback:
     if: github.repository == 'sigoai/sigo' && github.ref == 'refs/heads/main' && inputs.action == 'rollback'
     uses: ./.github/workflows/promote-official-service.yml
     with:
       rollback-environment: ${{ inputs.environment }}
+    secrets: inherit
