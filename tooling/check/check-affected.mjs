@@ -32,6 +32,7 @@ const SHARED_CONFIG_INPUT =
   /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json|patches\/|tooling\/typescript-config\/|tooling\/[^/]+\.mjs$|tooling\/state-test-setup\.ts$)/;
 
 const ROOT_TOOLING_INPUT = /^tooling\/(?:(?:check|ticket|harness|tests)\/|[^/]+\.mjs$)/;
+const DOCS_INPUT = /^(?:docs\/.*\.md|[^/]+\.md)$/;
 
 const DESIGN_BOARD_FILE = /^docs\/design\/([^/]+)\.dc\.html$/;
 const DESIGN_SPEC_FILE = /^docs\/design\/export\/([^/]+)\.spec\.md$/;
@@ -164,6 +165,7 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   const rootDepAffected = packages.some((name) => graph.rootWorkspaceDeps.has(name));
   const rootTooling =
     allPackages || rootDepAffected || files.some((file) => ROOT_TOOLING_INPUT.test(file));
+  const docsCheck = !allPackages && !rootTooling && files.some((file) => DOCS_INPUT.test(file));
 
   const rootLintFiles = existingChangedFiles.filter((file) => {
     if (!LINTABLE_FILE.test(file)) return false;
@@ -183,6 +185,7 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
     packages,
     packageDirs,
     rootTooling,
+    docsCheck,
     rootLintFiles,
     design,
     boardLead,
@@ -311,6 +314,13 @@ export function buildAffectedSteps(cwd, plan) {
         args: ["run", "--project", "tooling"],
         env: testEnv,
       });
+    } else if (plan.docsCheck && existsSync(join(cwd, "tooling/tests/docs.test.mjs"))) {
+      steps.push({
+        name: "test:docs",
+        command: resolveToolBin(cwd, "vitest"),
+        args: ["run", "--project", "tooling", "tooling/tests/docs.test.mjs"],
+        env: testEnv,
+      });
     }
   }
 
@@ -356,6 +366,7 @@ function summarizeScope(plan) {
     parts.push(`${plan.packages.length} package${plan.packages.length === 1 ? "" : "s"}`);
   }
   if (plan.rootTooling && !plan.allPackages) parts.push("tooling");
+  if (plan.docsCheck) parts.push("docs");
   if (plan.design.mode === "all") parts.push("design:all");
   else if (plan.design.mode === "boards") {
     parts.push(
@@ -388,6 +399,7 @@ export async function runCheckAffected(argv = [], { cwd = process.cwd(), out, er
             packages: plan.packages,
             packageDirs: plan.packageDirs,
             rootTooling: plan.rootTooling,
+            docsCheck: plan.docsCheck,
             design: plan.design,
             boardLead: plan.boardLead,
             conformance: plan.conformance,

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -70,6 +71,87 @@ export type SimulatorSourceOptions = {
 
 const run = promisify(execFile);
 
+let cachedDeveloperDir: string | undefined;
+
+type RunExec = (
+  file: string,
+  args: string[],
+  options?: { env?: NodeJS.ProcessEnv },
+) => Promise<{ stdout: string; stderr: string }>;
+
+/**
+ * Discovers installed `/Applications/Xcode*.app/Contents/Developer` paths on macOS
+ * (default `/Applications/Xcode.app` first, then versioned bundles sorted newest-first).
+ */
+export async function discoverXcodeDeveloperDirs({
+  appsDir = "/Applications",
+  readdirImpl = readdir,
+  existsImpl = existsSync,
+}: {
+  appsDir?: string;
+  readdirImpl?: (dir: string) => Promise<string[]>;
+  existsImpl?: (path: string) => boolean;
+} = {}): Promise<string[]> {
+  let entries: string[];
+  try {
+    entries = await readdirImpl(appsDir);
+  } catch {
+    // Non-macOS or unreadable /Applications: no fallback candidates.
+    return [];
+  }
+  const xcodeApps = entries
+    .filter((entry) => /^Xcode(?:[- ].*)?\.app$/.test(entry))
+    .sort((a, b) => {
+      if (a === "Xcode.app") return -1;
+      if (b === "Xcode.app") return 1;
+      return b.localeCompare(a, undefined, { numeric: true });
+    });
+  return xcodeApps
+    .map((app) => join(appsDir, app, "Contents", "Developer"))
+    .filter((candidate) => existsImpl(candidate));
+}
+
+/**
+ * Runs `xcrun simctl ...`, falling back to `/Applications/Xcode*.app/Contents/Developer`
+ * on macOS when `xcode-select` points at CommandLineTools and `DEVELOPER_DIR` is unset.
+ */
+export async function runSimctl(
+  args: string[],
+  {
+    env = process.env,
+    platform = process.platform,
+    runImpl = run,
+    discover = discoverXcodeDeveloperDirs,
+  }: {
+    env?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+    runImpl?: RunExec;
+    discover?: () => Promise<string[]>;
+  } = {},
+): Promise<{ stdout: string; stderr: string }> {
+  const effectiveEnv =
+    !env.DEVELOPER_DIR && cachedDeveloperDir ? { ...env, DEVELOPER_DIR: cachedDeveloperDir } : env;
+  try {
+    return await runImpl("xcrun", ["simctl", ...args], { env: effectiveEnv });
+  } catch (initialError) {
+    if (platform !== "darwin" || env.DEVELOPER_DIR) throw initialError;
+    const candidates = await discover();
+    for (const developerDir of candidates) {
+      if (developerDir === cachedDeveloperDir) continue;
+      try {
+        const result = await runImpl("xcrun", ["simctl", ...args], {
+          env: { ...env, DEVELOPER_DIR: developerDir },
+        });
+        cachedDeveloperDir = developerDir;
+        return result;
+      } catch {
+        // Try the next installed Xcode bundle before surfacing the original error.
+      }
+    }
+    throw initialError;
+  }
+}
+
 const simctlListSchema = z.object({
   devices: z.record(
     z.string(),
@@ -81,7 +163,7 @@ export type SimulatorDevice = z.infer<typeof simctlListSchema>["devices"][string
 
 /** Available iOS simulator devices with their state (`Booted`, `Shutdown`, ...); rejects when `xcrun simctl` is missing. */
 export async function listIosSimulators(): Promise<SimulatorDevice[]> {
-  const { stdout } = await run("xcrun", ["simctl", "list", "devices", "available", "--json"]);
+  const { stdout } = await runSimctl(["list", "devices", "available", "--json"]);
   const list = simctlListSchema.parse(JSON.parse(stdout));
   return Object.entries(list.devices)
     .filter(([runtime]) => runtime.includes("iOS"))
@@ -96,12 +178,7 @@ export const simctlDriver = (metroPort?: number): SimulatorDriver => ({
       booted.map(async ({ udid, name }) => ({
         udid,
         name,
-        appInstalled: await run("xcrun", [
-          "simctl",
-          "get_app_container",
-          udid,
-          SIGO_BUNDLE_ID,
-        ]).then(
+        appInstalled: await runSimctl(["get_app_container", udid, SIGO_BUNDLE_ID]).then(
           () => true,
           () => false,
         ),
@@ -109,8 +186,7 @@ export const simctlDriver = (metroPort?: number): SimulatorDriver => ({
     );
   },
   launch: async (udid, link) => {
-    await run("xcrun", [
-      "simctl",
+    await runSimctl([
       "launch",
       "--terminate-running-process",
       udid,
@@ -124,7 +200,7 @@ export const simctlDriver = (metroPort?: number): SimulatorDriver => ({
     const dir = await mkdtemp(join(tmpdir(), "design-simulator-"));
     try {
       const path = join(dir, "screen.png");
-      await run("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", path]);
+      await runSimctl(["io", udid, "screenshot", "--type=png", path]);
       return await readFile(path);
     } finally {
       await rm(dir, { recursive: true, force: true });

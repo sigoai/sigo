@@ -3,7 +3,7 @@
 // External open-source contributors use GitHub Issues / PRs and do not need this tool.
 //
 //   check                                            Run full quality gate and record by tree hash
-//   show     <ID>                                    Read a ticket (auto-resolves sigo workspace) as JSON
+//   show     <ID> [--summary]                        Read a ticket (auto-resolves sigo workspace) as JSON or compact summary
 //   evidence <ID> [--blocked]                        Validate evidence format only (no gate check, no tracker writes)
 //   start    <ID> [--here | --on-main] [--dry-run] [--board <Board>]...
 //                                                    Verify preconditions -> create/reuse worktree (or start on main) -> in_progress -> evidence template
@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 
 import { runCheck } from "../check/check.mjs";
 import { git } from "./git.mjs";
-import { isTicketId, parentWarnings } from "./issue.mjs";
+import { criteriaOf, isTicketId, parentWarnings } from "./issue.mjs";
 import { audit, Blocked, cleanup, close, land, start, validateEvidence } from "./lifecycle.mjs";
 import {
   applySet,
@@ -41,7 +41,7 @@ import { createTracker } from "./tracker.mjs";
 
 const USAGE = `Usage:
   ticket check
-  ticket show <ID>
+  ticket show <ID> [--summary]
   ticket evidence <ID> [--blocked]
   ticket start <ID> [--here | --on-main] [--dry-run] [--board <Board>]...
   ticket close <ID> [--in-review | --blocked <reason>] [--dry-run]
@@ -56,7 +56,7 @@ const USAGE = `Usage:
 
 const FLAGS = {
   check: { bool: [], value: [] },
-  show: { bool: [], value: [] },
+  show: { bool: ["--summary"], value: [] },
   evidence: { bool: ["--blocked"], value: [] },
   start: { bool: ["--here", "--on-main", "--dry-run"], value: ["--board"] },
   close: { bool: ["--in-review", "--dry-run"], value: ["--blocked"] },
@@ -175,6 +175,26 @@ function runPipeline([sub, parent, ...rest], { cwd, tracker, out }) {
 
 class UsageError extends Error {}
 
+function formatTicketSummary(issue) {
+  const labels = (issue.labels ?? []).map((label) =>
+    typeof label === "string" ? label : label.name,
+  );
+  const meta = [
+    `status=${issue.status ?? "unknown"}`,
+    ...(issue.stage != null ? [`stage=${issue.stage}`] : []),
+    ...(labels.length > 0 ? [`labels=${labels.join(",")}`] : []),
+  ];
+  const lines = [`${issue.identifier} [${meta.join(" ")}] ${issue.title ?? ""}`.trim()];
+  const criteria = criteriaOf(issue.description ?? "");
+  if (criteria.length > 0) {
+    lines.push("Acceptance criteria:");
+    for (const item of criteria) {
+      lines.push(`- [${item.checked ? "x" : " "}] ${item.text}`);
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 /** @returns {number} exit code */
 export function main(argv, { cwd = process.cwd(), tracker, harnessStatus, out, err } = {}) {
   const write = out ?? ((text) => process.stdout.write(text));
@@ -190,9 +210,15 @@ export function main(argv, { cwd = process.cwd(), tracker, harnessStatus, out, e
     switch (args.command) {
       case "check":
         return runCheck(cwd);
-      case "show":
-        write(`${JSON.stringify(trackerOf().get(args.id), null, 2)}\n`);
+      case "show": {
+        const issue = trackerOf().get(args.id);
+        if (args.flags.has("--summary")) {
+          write(formatTicketSummary(issue));
+        } else {
+          write(`${JSON.stringify(issue, null, 2)}\n`);
+        }
         return 0;
+      }
       case "evidence":
         write(
           `${validateEvidence(args.id, { cwd, tracker: trackerOf(), blocked: args.flags.has("--blocked") })}\n`,

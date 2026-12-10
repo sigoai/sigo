@@ -8,6 +8,8 @@ import {
   CAPTURE_CHROMA,
   CAPTURE_INSET,
   CAPTURE_NO_MATCH,
+  discoverXcodeDeveloperDirs,
+  runSimctl,
   simulatorSource,
   type BootedSimulator,
   type SimulatorDriver,
@@ -241,5 +243,45 @@ describe("iOS simulator implementation screenshots", () => {
       request({ requestMode: "options" }, "dark", ["android"]),
     ]);
     expect(missingReasons(captures)).toEqual([expect.stringContaining("Android")]);
+  });
+
+  test("discoverXcodeDeveloperDirs orders Xcode.app first then versioned bundles newest-first", async () => {
+    const dirs = await discoverXcodeDeveloperDirs({
+      appsDir: "/Applications",
+      readdirImpl: async () => [
+        "Safari.app",
+        "Xcode-16.2.app",
+        "Xcode-27.1.0.app",
+        "Xcode.app",
+        "Xcode-missing.app",
+      ],
+      existsImpl: (candidate) => !candidate.includes("Xcode-missing.app"),
+    });
+    expect(dirs).toEqual([
+      "/Applications/Xcode.app/Contents/Developer",
+      "/Applications/Xcode-27.1.0.app/Contents/Developer",
+      "/Applications/Xcode-16.2.app/Contents/Developer",
+    ]);
+  });
+
+  test("runSimctl falls back to discovered Xcode DEVELOPER_DIR on macOS when default xcrun fails", async () => {
+    const seenDeveloperDirs: Array<string | undefined> = [];
+    const result = await runSimctl(["list", "devices"], {
+      env: {},
+      platform: "darwin",
+      discover: async () => ["/Applications/Xcode-27.1.0.app/Contents/Developer"],
+      runImpl: async (_file, _args, options) => {
+        seenDeveloperDirs.push(options?.env?.DEVELOPER_DIR);
+        if (!options?.env?.DEVELOPER_DIR) {
+          throw new Error('xcrun: error: unable to find utility "simctl"');
+        }
+        return { stdout: '{"devices":{}}', stderr: "" };
+      },
+    });
+    expect(result.stdout).toBe('{"devices":{}}');
+    expect(seenDeveloperDirs).toEqual([
+      undefined,
+      "/Applications/Xcode-27.1.0.app/Contents/Developer",
+    ]);
   });
 });

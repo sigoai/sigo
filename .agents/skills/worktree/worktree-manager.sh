@@ -117,17 +117,29 @@ cmd_create() {
   ensure_worktrees_ignored
 
   # Default base is the primary checkout's current branch (or HEAD if detached).
+  local explicit_base=1
   if [ -z "$base" ]; then
+    explicit_base=0
     base="$(git symbolic-ref --quiet --short HEAD || true)"
     [ -n "$base" ] || base="HEAD"
   fi
-  local start
-  start="$(git rev-parse --verify "$base^{commit}" 2>/dev/null)" ||
-    die "Base ref does not exist or is not a commit: $base"
 
   if [ "$fetch" -eq 1 ]; then
     info "→ git fetch origin"
     git fetch origin || die "git fetch origin failed; pass --no-fetch to use local refs only"
+  fi
+
+  local start
+  start="$(git rev-parse --verify "$base^{commit}" 2>/dev/null)" ||
+    die "Base ref does not exist or is not a commit: $base"
+
+  if [ "$fetch" -eq 1 ] && [ "$explicit_base" -eq 0 ] && [ "$base" != "HEAD" ] &&
+    git show-ref --verify --quiet "refs/remotes/origin/$base"; then
+    local behind
+    behind="$(git rev-list --count "$start..refs/remotes/origin/$base" 2>/dev/null || printf '0')"
+    if [ "$behind" -gt 0 ]; then
+      info "Warning: local $base is behind origin/$base by $behind commit(s); pass origin/$base or fast-forward $base first to avoid stale-base conflicts."
+    fi
   fi
 
   git worktree prune
