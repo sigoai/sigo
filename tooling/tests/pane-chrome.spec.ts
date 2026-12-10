@@ -168,12 +168,33 @@ async function checkPanes(page: Page, core: Core, terminals: { ask: string; plai
   }
 
   // Plain transitions to In progress: its reply bar disappears, ask's bar drops "more need", and collapsed badge updates to 1.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   core.report(terminals.plain, "w");
   await expect(plain.locator('[data-slot="status-dot"]')).toHaveAttribute("data-tone", "active", {
     timeout: 15_000,
   });
   await expect(plain.locator('[data-slot="pane-attention"]')).toHaveCount(0);
   await expect(sidebar.getByRole("button", { name: "Needs you 1" })).toBeVisible();
+  const activeGroup = sidebar.getByRole("region", { name: "In progress" });
+  const inboxRipple = activeGroup.locator('[data-slot="status-ping"]');
+  await expect(inboxRipple).toHaveCSS("animation-iteration-count", "infinite");
+  await expect(plain.locator('[data-slot="status-ping"]')).toHaveCSS(
+    "animation-iteration-count",
+    "3",
+  );
+  await activeGroup.getByRole("button", { name: "In progress 1" }).click();
+  await expect(inboxRipple).toHaveCount(0);
+  await activeGroup.getByRole("button", { name: "In progress 1" }).click();
+  await expect(inboxRipple).toHaveCSS("animation-iteration-count", "infinite");
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(page.locator('[data-slot="sidebar-inbox"] [data-slot="status-ping"]')).toHaveCSS(
+    "animation-play-state",
+    "paused",
+  );
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(inboxRipple).toBeHidden();
+  await expect(activeGroup.locator('[data-slot="status-dot"]')).toBeVisible();
   await inboxToggle.click();
   await expect(sidebar.getByLabel("1 item needs you")).toBeVisible();
   await inboxToggle.click();

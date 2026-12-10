@@ -16,7 +16,7 @@ Agent status is the most important information in the interface.
 Agent status is first-class and uses uniform 6px solid circular dots (revised 2026-12-04; ripple lifecycle revised 2026-12-09 per [ADR-0049](../../adr/0049-viewport-pooled-zero-frame-presentation.md)):
 
 - **`Needs you`**: red (`--status-attention`), static 6px solid circle (plus `--status-attention-ring` outline on pane cards).
-- **`In progress`**: amber-yellow (`--status-active`), 6px solid circle that plays 3 concentric ping ripples (`1.25s`, `scale 1 -> 2.6`) on transition into `In progress` (pausing when the window is hidden or unfocused) and then settles into a static 6px solid circle so idle compositing rests at 0 FPS.
+- **`In progress`**: amber-yellow (`--status-active`), 6px solid circle with a concentric ripple (`1.25s`, `scale 1 -> 2.6`). On Web and Desktop, the ripple loops in the open Inbox sidebar while the window is visible and focused. Pane headers play 3 ripples on entering `In progress` and then settle. Reduce Motion keeps the solid dot.
 - **`Done`**: green (`--status-done`), static 6px solid circle.
 - **`Idle`**: no status indicator rendered in Inbox rows or pane headers (text stays muted gray via `--status-idle`).
 
