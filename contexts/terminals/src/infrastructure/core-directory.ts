@@ -1,4 +1,8 @@
-import type { DirectoryFreshness, LocalCoreStatus } from "@sigo/environment/contract";
+import {
+  launchedWithChat,
+  type DirectoryFreshness,
+  type LocalCoreStatus,
+} from "@sigo/environment/contract";
 import {
   environmentName,
   type CoreGrid,
@@ -42,6 +46,7 @@ const coreTerminalSchema = z.object({
   status: z.object({ app: z.string().optional() }).nullish(),
   exit_code: z.number().int().nullish(),
   finished_ms: z.number().int().nonnegative().nullish(),
+  labels: z.record(z.string(), z.string()).optional(),
 });
 
 const coreTerminalListSchema = z.object({
@@ -58,7 +63,7 @@ function projectCoreDirectory(
   // Program resolution matches herdr-app: agent-reported app wins, then foreground process argv, then launch command.
   const terminals = listed.success
     ? listed.data.terminals?.map(
-        ({ foreground, argv, status, exit_code, finished_ms, ...terminal }) => {
+        ({ foreground, argv, status, exit_code, finished_ms, labels, ...terminal }) => {
           const cwd = foreground?.cwd ?? terminal.cwd;
           const running = foreground?.argv?.length ? foreground.argv : (argv ?? []);
           return Object.assign(
@@ -66,6 +71,7 @@ function projectCoreDirectory(
             terminal.title !== undefined ? { title: shownTitle(terminal.title) } : {},
             cwd ? { cwd } : {},
             programOf ? { program: programOf(status?.app, running) } : {},
+            launchedWithChat(labels) ? { chatHook: true } : {},
             terminal.state === "finished" ? { exitCode: exit_code ?? null } : {},
             terminal.state === "finished" && finished_ms != null ? { finishedAt: finished_ms } : {},
           );

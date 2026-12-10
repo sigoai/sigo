@@ -16,7 +16,7 @@ import {
 } from "@sigo/conversations/server";
 import type { CoreSessions } from "@sigo/environment/server";
 import type { StreamTunnelRoute } from "@sigo/relay/contract";
-import type { TerminalReference } from "@sigo/terminals/contract";
+import { CODEX_CHAT_LABEL, type TerminalReference } from "@sigo/terminals/contract";
 import type { TerminalControl } from "@sigo/terminals/server";
 import { z } from "zod";
 
@@ -38,6 +38,7 @@ import type { WorkbenchAccess } from "./workbench.ts";
 const terminalFactsSchema = z.object({
   foreground: z.object({ pid: z.number().int().positive().nullish() }).nullish(),
   status: z.object({ app: z.string().optional() }).nullish(),
+  labels: z.record(z.string(), z.string()).nullish(),
 });
 
 export const CONVERSATIONS_STREAM_ROUTE: StreamTunnelRoute = {
@@ -53,10 +54,14 @@ export interface ConversationsChannelsOptions {
   readonly coreSessions: CoreSessions;
   readonly environmentId: string;
   /** Types Chat messages into terminals; omitted (tests), every send is refused. */
-  readonly terminalControl?: Pick<TerminalControl, "send"> | undefined;
+  readonly terminalControl?: Pick<TerminalControl, "send" | "interrupt"> | undefined;
   readonly shuttingDown?: () => boolean;
   /** Overrides `~/.claude` (tests). */
   readonly claudeHome?: string | undefined;
+  /** Folder the Codex Chat hook reports into; omitted, Codex has no Chat. */
+  readonly codexReports?: string | undefined;
+  /** Folder Chat bridges listen in (ADR-0012); omitted, bridge terminals have no Chat. */
+  readonly chatBridges?: string | undefined;
 }
 
 export class ConversationsChannels {
@@ -93,6 +98,7 @@ export class ConversationsChannels {
       app: facts.data.status?.app,
       pid: facts.data.foreground?.pid ?? undefined,
       remoteMachine: core.machine !== undefined,
+      codexChat: facts.data.labels?.[CODEX_CHAT_LABEL],
     };
   }
 
@@ -102,6 +108,9 @@ export class ConversationsChannels {
     const session = createConversationChannelSession({
       transport,
       claudeHome: this.#options.claudeHome ?? join(homedir(), ".claude"),
+      codexReports: this.#options.codexReports,
+      bridges: this.#options.chatBridges,
+      mayControl: () => this.#options.terminalControl !== undefined && access.mayControl(),
       resolveTerminal: (reference, signal) => this.#resolveTerminal(reference, signal),
       send: async (reference, text, signal) => {
         const control = this.#options.terminalControl;
@@ -109,12 +118,21 @@ export class ConversationsChannels {
         if (reference.environmentId !== this.#options.environmentId) return "unavailable";
         return control.send(reference, access.holder(), text, signal);
       },
+      // Stop takes input like a message does (SIGO-511): core presses the agent's own stop key, no viewer or resize.
+      stop: async (reference, signal) => {
+        const control = this.#options.terminalControl;
+        if (!control || !access.mayControl()) return "forbidden";
+        if (reference.environmentId !== this.#options.environmentId) return "unavailable";
+        return control.interrupt(reference, access.holder(), signal);
+      },
       // An image pasted into the composer lands next to the terminal like terminal image paste (ADR-0027); its path
       // is only typed when the message is sent, so it needs what sending needs.
-      saveImage: async (reference, type, bytes, signal) => {
+      // A Chat bridge whose agent takes images gets it instead, after the same checks.
+      saveImage: async (reference, type, bytes, signal, agent) => {
         if (!this.#options.terminalControl || !access.mayControl()) return "forbidden";
         if (reference.environmentId !== this.#options.environmentId) return "unavailable";
         if (!validTerminalImage(bytes, type)) return "invalid";
+        if (agent) return agent(type, bytes);
         const core = await this.#options.coreSessions.find(reference.coreId, signal);
         if (!core?.putFile) return "unavailable";
         const name = `sigo-chat.${terminalImageExtensions[type]}`;

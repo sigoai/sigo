@@ -11,7 +11,7 @@ type ToolResultEntry = Extract<ConversationEntry, { kind: "tool_result" }>;
 /** Lines of output, excerpt or diff Chat keeps per result; the row says how many there were. */
 export const TOOL_OUTPUT_MAX_LINES = 200;
 /** Characters of output Chat keeps per result, for outputs with very long lines. */
-const TOOL_OUTPUT_MAX_CHARS = 32 * 1024;
+export const TOOL_OUTPUT_MAX_CHARS: number = 32 * 1024;
 const INPUT_VALUE_MAX_CHARS = 500;
 const INPUT_MAX_KEYS = 12;
 
@@ -26,6 +26,9 @@ const TOOL_KINDS: Readonly<Record<string, ConversationToolKind>> = {
   Grep: "search",
   Glob: "search",
   WebSearch: "search",
+  Agent: "agent",
+  // What Claude Code called Agent before 2.1.
+  Task: "agent",
 };
 
 /** The input key that holds what each known tool acts on. */
@@ -40,6 +43,8 @@ const SUBJECT_KEYS: Readonly<Record<string, string>> = {
   Grep: "pattern",
   Glob: "pattern",
   WebSearch: "query",
+  Agent: "description",
+  Task: "description",
 };
 
 export function toolCallEntry(
@@ -55,6 +60,7 @@ export function toolCallEntry(
   const path = (value: string) =>
     cwd && value.startsWith(`${cwd}/`) ? value.slice(cwd.length + 1) : value;
   const relative = tool === "file" || tool === "edit" || block.name === "Glob";
+  const agentType = tool === "agent" ? block.input.subagent_type : undefined;
   return {
     id,
     kind: "tool_call",
@@ -71,15 +77,16 @@ export function toolCallEntry(
       subject.startsWith("/") &&
       subject.length <= 4096 && { file: subject }),
     ...(tool === "other" && { input: inputLines(block.input) }),
+    ...(typeof agentType === "string" && { agentType: agentType.slice(0, 256) }),
     ...(at && { at }),
   };
 }
 
-function firstString(input: Record<string, unknown>): unknown {
+export function firstString(input: Record<string, unknown>): unknown {
   return Object.values(input).find((value) => typeof value === "string");
 }
 
-function inputLines(input: Record<string, unknown>): { key: string; value: string }[] {
+export function inputLines(input: Record<string, unknown>): { key: string; value: string }[] {
   return Object.entries(input)
     .slice(0, INPUT_MAX_KEYS)
     .map(([key, value]) => ({
@@ -110,6 +117,14 @@ const editResultSchema = z.looseObject({
   content: z.string().optional(),
 });
 const interruptedResultSchema = z.looseObject({ interrupted: z.literal(true) });
+/** An Agent call's result: the subagent finished (`completed`), or went to the background and finishes later. */
+const agentResultSchema = z.looseObject({
+  agentId: z.string(),
+  status: z.string(),
+  content: z.array(z.looseObject({ type: z.string(), text: z.string().optional() })).optional(),
+  totalToolUseCount: z.number().int().nonnegative().optional(),
+  totalDurationMs: z.number().int().nonnegative().optional(),
+});
 
 // Claude writes these in place of a result when the user stops or declines a tool call.
 const INTERRUPTED_PREFIXES = [
@@ -143,6 +158,24 @@ export function toolResultEntry(
   if (edit.success && !block.isError) {
     return { ...base, text: "", lineCount: 0, ...editChange(edit.data), ...stamp };
   }
+  const agent = agentResultSchema.safeParse(toolUseResult);
+  if (agent.success && !block.isError && agent.data.status === "async_launched") {
+    return { ...base, text: "", lineCount: 0, background: true, ...stamp };
+  }
+  if (agent.success && !block.isError && agent.data.status === "completed") {
+    // The structured result holds the report as the subagent wrote it; the block text may be wrapped for the agent.
+    const { content, totalToolUseCount, totalDurationMs } = agent.data;
+    const report = (content ?? []).flatMap((part) =>
+      part.type === "text" && part.text ? [part.text] : [],
+    );
+    return {
+      ...base,
+      ...cut(report.length > 0 ? report.join("\n\n") : block.content),
+      ...(totalToolUseCount !== undefined && { toolCount: totalToolUseCount }),
+      ...(totalDurationMs !== undefined && { durationMs: totalDurationMs }),
+      ...stamp,
+    };
+  }
   // Failed commands start with the exit code; validation errors come wrapped in a tag.
   const exit = /^Exit code (\d+)\n?/.exec(block.content);
   const text = (exit ? block.content.slice(exit[0].length) : block.content)
@@ -151,7 +184,7 @@ export function toolResultEntry(
   return { ...base, ...cut(text), ...(exit && { exitCode: Number(exit[1]) }), ...stamp };
 }
 
-function cut(text: string): { text: string; lineCount: number } {
+export function cut(text: string): { text: string; lineCount: number } {
   const lines = text === "" ? [] : text.replace(/\n$/, "").split("\n");
   return {
     text: lines.slice(0, TOOL_OUTPUT_MAX_LINES).join("\n").slice(0, TOOL_OUTPUT_MAX_CHARS),
@@ -175,6 +208,17 @@ function editChange(
           },
         ]
       : result.structuredPatch;
+  return keptHunks(all);
+}
+
+/** Hunks cut to the lines Chat keeps, with `added` / `removed` counted over the whole change. */
+export function keptHunks(
+  all: readonly {
+    readonly oldStart: number;
+    readonly newStart: number;
+    readonly lines: readonly string[];
+  }[],
+): Pick<ToolResultEntry, "hunks" | "added" | "removed"> {
   let added = 0;
   let removed = 0;
   let budget = TOOL_OUTPUT_MAX_LINES;

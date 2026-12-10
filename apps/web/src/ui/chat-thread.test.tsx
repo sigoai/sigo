@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { ChatThread, type ChatEntry } from "./chat-thread.tsx";
 
@@ -257,6 +257,103 @@ describe("ChatThread", () => {
       />,
     );
     expect(screen.getByRole("note").textContent).toBe("Background command finished09:09");
+  });
+
+  test("draws a subagent as a group: latest action while running, nested tools and result when opened", () => {
+    const tools = ["a", "b", "c", "d", "e"].map((id) => ({
+      id,
+      label: "Read",
+      summary: `${id}.ts · 10 lines`,
+      status: "done" as const,
+    }));
+    renderThread({
+      entries: [
+        {
+          kind: "subagent",
+          id: "g1",
+          agent: {
+            type: "Explore",
+            task: "Find every record kind",
+            meta: "5 tools · 31 s",
+            status: "running",
+            activity: { verb: "Search", subject: '"type":' },
+            tools,
+          },
+        },
+        {
+          kind: "subagent",
+          id: "g2",
+          agent: {
+            type: "Review",
+            task: "Check ChatThread",
+            meta: "6 tools · 1 m 12 s",
+            status: "done",
+            tools: tools.slice(0, 2),
+            result: "Board and code match.",
+          },
+        },
+      ],
+    });
+    const running = screen.getByRole("region", { name: "Subagent Explore, running" });
+    expect(running.textContent).toContain("Find every record kind");
+    expect(running.textContent).toContain('Search "type":');
+    fireEvent.click(screen.getByRole("button", { name: /Explore/ }));
+    // Three nested tools, then the rest behind one action.
+    expect(running.textContent).toContain("c.ts");
+    expect(running.textContent).not.toContain("d.ts");
+    fireEvent.click(screen.getByRole("button", { name: "2 more tools" }));
+    expect(running.textContent).toContain("e.ts");
+    const done = screen.getByRole("region", { name: "Subagent Review, done" });
+    expect(done.textContent).not.toContain("Board and code match.");
+    fireEvent.click(screen.getByRole("button", { name: /Review/ }));
+    expect(done.textContent).toContain("Board and code match.");
+  });
+
+  test("points a finished background subagent to its notice, which previews the result", () => {
+    // jsdom has no scrollIntoView; define it for this test only.
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      value: scrollIntoView,
+      configurable: true,
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    });
+    renderThread({
+      entries: [
+        {
+          kind: "subagent",
+          id: "g1",
+          agent: {
+            type: "Review",
+            task: "Check ChatThread",
+            meta: "Background · 6 tools · 1 m 12 s",
+            status: "done",
+            background: true,
+            finished: { time: "12:48", notice: "f1" },
+            tools: [],
+            result: "Board and code match.",
+          },
+        },
+        {
+          kind: "notice",
+          id: "f1",
+          text: "Review finished",
+          detail: "in the background, 1 m 12 s",
+          preview: "Board and code match.",
+          tone: "done",
+          time: "12:48",
+        },
+      ],
+    });
+    const group = screen.getByRole("region", { name: "Background subagent Review, done" });
+    expect(group.textContent).toContain("Finished at 12:48 · Result below");
+    const notice = screen.getByRole("region", { name: "Review finished" });
+    expect(notice.textContent).toContain("Review finished · in the background, 1 m 12 s");
+    expect(notice.textContent).toContain("Board and code match.");
+    fireEvent.click(screen.getByRole("button", { name: "Result below" }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(notice);
   });
 
   test("draws a command in monospace with what it printed", () => {

@@ -1,0 +1,86 @@
+import { expect, test } from "vitest";
+
+import { parseChatMarkdown } from "./chatMarkdown.ts";
+
+test("reads the Markdown an agent answer is made of", () => {
+  const source = [
+    "## Result",
+    "",
+    "Merged **SIGO-22** into `main`, see",
+    "[the notes](docs/notes.md).",
+    "",
+    "- first",
+    "- second *one*",
+    "",
+    "1. step",
+    "",
+    "```ts",
+    "const a = 1;",
+    "",
+    "  return a;",
+    "```",
+    "",
+    "| State | Body |",
+    "| :--- | ---: |",
+    "| Waiting | Options |",
+    "",
+    "> quoted",
+    "",
+    "---",
+  ].join("\n");
+
+  expect(parseChatMarkdown(source)).toEqual([
+    { kind: "heading", inlines: [{ kind: "text", text: "Result" }] },
+    {
+      kind: "paragraph",
+      inlines: [
+        { kind: "text", text: "Merged " },
+        { kind: "bold", text: "SIGO-22" },
+        { kind: "text", text: " into " },
+        { kind: "code", text: "main" },
+        { kind: "text", text: ", see " },
+        { kind: "link", text: "the notes" },
+        { kind: "text", text: "." },
+      ],
+    },
+    {
+      kind: "list",
+      items: [
+        { marker: "•", depth: 0, inlines: [{ kind: "text", text: "first" }] },
+        {
+          marker: "•",
+          depth: 0,
+          inlines: [
+            { kind: "text", text: "second " },
+            { kind: "em", text: "one" },
+          ],
+        },
+      ],
+    },
+    {
+      kind: "list",
+      items: [{ marker: "1.", depth: 0, inlines: [{ kind: "text", text: "step" }] }],
+    },
+    { kind: "code", text: "const a = 1;\n\n  return a;" },
+    {
+      kind: "table",
+      header: [[{ kind: "text", text: "State" }], [{ kind: "text", text: "Body" }]],
+      rows: [[[{ kind: "text", text: "Waiting" }], [{ kind: "text", text: "Options" }]]],
+    },
+    { kind: "quote", inlines: [{ kind: "text", text: "quoted" }] },
+    { kind: "rule" },
+  ]);
+});
+
+test("keeps an unclosed code fence and nested list items readable", () => {
+  expect(parseChatMarkdown("- a\n  - b\n```\nopen")).toEqual([
+    {
+      kind: "list",
+      items: [
+        { marker: "•", depth: 0, inlines: [{ kind: "text", text: "a" }] },
+        { marker: "•", depth: 1, inlines: [{ kind: "text", text: "b" }] },
+      ],
+    },
+    { kind: "code", text: "open" },
+  ]);
+});

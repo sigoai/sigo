@@ -47,6 +47,10 @@ vi.mock("../ui/index.ts", async () => {
     Tag: host("Tag"),
   };
 });
+// RequestCard draws a permission request's tool row, whose status colour comes from the animated StatusBadge module.
+vi.mock("../ui/primitives/status-badge/StatusBadge.tsx", () => ({
+  statusColor: () => "fgMuted",
+}));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("react-native-safe-area-context", async () => {
   const { createElement } = await import("react");

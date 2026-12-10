@@ -125,6 +125,14 @@ _Avoid_: Chat mode, chat session, native chat
 A Sigo program that runs inside a **Terminal** and drives an agent through the protocol its vendor supports, so that terminal's **Chat view** shows the agent's **Conversation** live. Its terminal view is a minimal text interface ([ADR-0012](./docs/adr/0012-chat-view-from-agent-transcripts.md)).
 _Avoid_: Shim, wrapper, native session, protocol session, headless agent
 
+**Stop**:
+Ending the agent's current turn without ending its **Terminal**, by the agent's own stop key (Esc for Claude Code and Codex). Sigo asks core to press it, from Chat or anywhere else; a **Chat bridge** stops its agent's turn through the agent's protocol instead. A turn stopped from Chat or from the terminal ends with a `Stopped` notice in the **Chat view**. The agent keeps its **Conversation** and takes the next message.
+_Avoid_: Interrupt, interrupted (a terminal lost to a restart, see **Interrupted**), cancel, abort, kill
+
+**Agent setting**:
+A choice an agent offers for its **Conversation**, such as its model, thinking level or mode, named and listed by the agent itself. A **Chat bridge** reports its agent's settings, and the **Chat view** shows one selector per setting; a choice made there sticks to that conversation ([decision 0109](./docs/design/decisions/0109-chat-agent-settings-and-commands.md)).
+_Avoid_: Config option (in UI copy), preference, mode (unless the agent names it so)
+
 ### Files
 
 **Files root**:
@@ -152,6 +160,10 @@ _Avoid_: Live edit, agent edit lock
 **Agent state**:
 The work status explicitly reported by an agent running inside a terminal: **`Needs you`**, **`In progress`**, **`Done`**, **`Idle`**, and **`Error`**. Sigo only relays what the program reports and never infers agent state from screen text; terminals that never report a status are ordinary terminals.
 _Avoid_: Waiting for you, Waiting on you, Working, Completed (as canonical agent state labels)
+
+**Agent limit**:
+One rolling allowance window of an agent's vendor subscription on an environment, such as the 5-hour session window or the weekly window: how much is used, when it resets, and when the agent last reported it. Sigo shows only what the agent itself reports on that environment, per environment and agent, and never merges environments that may share a vendor account. A **Bot** that relies on an agent whose limit is used up waits until that limit resets ([ADR-0053](./docs/adr/0053-agent-limits-from-agent-reported-local-channels.md)).
+_Avoid_: Usage, quota, rate limit, credits, AI usage
 
 **Inbox**:
 The cross-computer list of agents grouped in priority order: `Needs you` (including `Error`), `Done`, `In progress`, and `Idle`. Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Projects`. Tasks from every Space I belong to also appear as rows, placed per person and labeled with their Space key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).

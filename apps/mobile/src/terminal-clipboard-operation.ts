@@ -14,6 +14,16 @@ import type { ClipboardContent } from "./terminal-system-paste.tsx";
  * calls `onCommit` before sending image records (after which interruption outcomes are unknown).
  * Returns whether the path was written; upload, format, or path failures throw `ImagePasteFailure`.
  */
+/** Why a paste brought nothing in, by what the clipboard held. */
+export const CLIPBOARD_FAILURES: Readonly<
+  Record<"empty" | "unsupported" | "too-large" | "failed", string>
+> = {
+  empty: "Nothing to paste from the clipboard.",
+  unsupported: "Could not upload image. The image format is invalid or unsupported.",
+  "too-large": "Could not upload image. A single image cannot exceed 8 MiB.",
+  failed: "Could not read the clipboard. Please try again.",
+};
+
 export type TerminalImagePaste = (
   image: { type: TerminalImageType; data: Uint8Array },
   signal: AbortSignal,
@@ -51,12 +61,7 @@ export function startTerminalClipboard({
   let committing = false;
   let completed = false;
   let unknownReported = false;
-  const failures = {
-    empty: "Nothing to paste from the clipboard.",
-    unsupported: "Could not upload image. The image format is invalid or unsupported.",
-    "too-large": "Could not upload image. A single image cannot exceed 8 MiB.",
-    failed: "Could not read the clipboard. Please try again.",
-  };
+  const failures = CLIPBOARD_FAILURES;
 
   function cancel() {
     controller.abort();

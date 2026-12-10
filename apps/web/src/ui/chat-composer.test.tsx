@@ -270,11 +270,97 @@ describe("ChatComposer / commands", () => {
     expect(onSend).toHaveBeenCalledWith("/c");
   });
 
+  test("a command that takes input shows its hint, and Enter completes it so the input can follow (SIGO-512)", async () => {
+    const onSend = vi.fn();
+    const listCommands = vi.fn(async () => [
+      { name: "review", description: "Review the changes", hint: "what to review" },
+    ]);
+    render(<ChatComposer onSend={onSend} listCommands={listCommands} />);
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
+    fireEvent.change(input, { target: { value: "/re" } });
+    expect(await screen.findByRole("option")).toHaveTextContent(
+      "/review what to reviewReview the changes",
+    );
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(input.value).toBe("/review ");
+  });
+
   test("/ in the middle of a message is plain text", async () => {
     const { input, listCommands } = renderWithCommands();
     fireEvent.change(input, { target: { value: "see a/b and /x" } });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(listCommands).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+});
+
+describe("ChatComposer Stop (decision 0108)", () => {
+  test("while the agent works, an empty draft offers Stop in the Send slot; typing brings Send back", async () => {
+    let finish: () => void = () => undefined;
+    const onStop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const onSend = vi.fn();
+    render(<ChatComposer onSend={onSend} onStop={onStop} />);
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.change(input, { target: { value: "also check the docs" } });
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledOnce();
+    // One Stop at a time: the slot waits until core answers.
+    const stopping = screen.getByRole("button", { name: "Stopping" });
+    expect(stopping).toBeDisabled();
+    await act(async () => finish());
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChatComposer agent settings (decision 0109)", () => {
+  const SETTINGS = [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      value: "gemini-4-neon",
+      choices: [
+        { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+        { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", description: "Faster" },
+      ],
+    },
+    {
+      id: "mode",
+      name: "Mode",
+      value: "default",
+      choices: [
+        { value: "default", name: "Default" },
+        { value: "plan", name: "Plan" },
+      ],
+    },
+  ];
+
+  test("shows one selector per setting the agent reports, with its current choice, and switches it", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => undefined;
+    const onSetting = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    render(<ChatComposer onSend={vi.fn()} settings={SETTINGS} onSetting={onSetting} />);
+    const model = screen.getByRole("button", { name: "Model: Gemini 4 Neon" });
+    expect(screen.getByRole("button", { name: "Mode: Default" })).toBeVisible();
+    await user.click(model);
+    expect(screen.getByRole("menuitemradio", { name: "Gemini 4 Neon" })).toBeChecked();
+    // A choice's description shows under its name.
+    expect(screen.getByText("Faster")).toBeVisible();
+    await user.click(screen.getByRole("menuitemradio", { name: /Gemini 4 Hydrogen/ }));
+    expect(onSetting).toHaveBeenCalledExactlyOnceWith("model", "gemini-4-hydrogen");
+    // While the agent takes it, the selector waits; the new choice comes back with the agent's settings.
+    expect(model).toBeDisabled();
+    await act(async () => finish());
+    expect(model).toBeEnabled();
+  });
+
+  test("shows no selectors when the agent reports no settings", () => {
+    render(<ChatComposer onSend={vi.fn()} settings={[]} onSetting={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /:/ })).toBeNull();
   });
 });

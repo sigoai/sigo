@@ -6,6 +6,16 @@ import { z } from "zod";
 
 const idSchema: z.ZodString = z.string().min(1).max(256);
 const atSchema: z.ZodOptional<z.ZodString> = z.string().max(64).optional();
+/** Characters of a background subagent's result its finish notice keeps; the notice previews two lines of it. */
+export const NOTICE_RESULT_MAX_CHARS: number = 2000;
+/** On a subagent's own tool calls and results: the `toolUseId` of the call that started it (decision 0089). */
+const parentSchema: z.ZodOptional<z.ZodString> = idSchema.optional();
+const countSchema: z.ZodOptional<z.ZodNumber> = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(1_000_000_000)
+  .optional();
 
 /**
  * Output tokens the agent reported for the model message this entry came from. One message can span several entries
@@ -14,6 +24,12 @@ const atSchema: z.ZodOptional<z.ZodString> = z.string().max(64).optional();
 const usageSchema: z.ZodOptional<z.ZodObject<{ message: z.ZodString; output: z.ZodNumber }>> = z
   .object({ message: idSchema, output: z.number().int().nonnegative().max(1_000_000_000) })
   .optional();
+
+/**
+ * A chunk of a message or thinking the agent streams (a Chat bridge): its text continues the entry of the same kind
+ * just before it, with no break between them.
+ */
+const continuesSchema: z.ZodOptional<z.ZodLiteral<true>> = z.literal(true).optional();
 
 /**
  * Messages: user turns, assistant text, the agent's compaction summary, and `new_conversation` where the agent moved to
@@ -30,6 +46,7 @@ const messageEntrySchema: z.ZodObject<{
   text: z.ZodString;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
+  continues: typeof continuesSchema;
 }> = z.object({
   /** Stable source ID (transcript record uuid) used for incremental deduplication. */
   id: idSchema,
@@ -37,6 +54,7 @@ const messageEntrySchema: z.ZodObject<{
   text: z.string(),
   at: atSchema,
   usage: usageSchema,
+  continues: continuesSchema,
 });
 
 const thinkingEntrySchema: z.ZodObject<{
@@ -45,6 +63,7 @@ const thinkingEntrySchema: z.ZodObject<{
   text: z.ZodString;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
+  continues: typeof continuesSchema;
 }> = z.object({
   id: idSchema,
   kind: z.literal("thinking"),
@@ -52,16 +71,21 @@ const thinkingEntrySchema: z.ZodObject<{
   text: z.string(),
   at: atSchema,
   usage: usageSchema,
+  continues: continuesSchema,
 });
 
-/** What a tool does, for its icon and body (decision 0088); tools Sigo does not know are `other`. */
+/**
+ * What a tool does, for its icon and body (decision 0088); `agent` starts a subagent (decision 0089); tools Sigo does
+ * not know are `other`.
+ */
 export const conversationToolKindSchema: z.ZodEnum<{
   command: "command";
   file: "file";
   edit: "edit";
   search: "search";
+  agent: "agent";
   other: "other";
-}> = z.enum(["command", "file", "edit", "search", "other"]);
+}> = z.enum(["command", "file", "edit", "search", "agent", "other"]);
 export type ConversationToolKind = z.infer<typeof conversationToolKindSchema>;
 
 const toolCallEntrySchema: z.ZodObject<{
@@ -74,6 +98,8 @@ const toolCallEntrySchema: z.ZodObject<{
   scope: z.ZodOptional<z.ZodString>;
   file: z.ZodOptional<z.ZodString>;
   input: z.ZodOptional<z.ZodArray<z.ZodObject<{ key: z.ZodString; value: z.ZodString }>>>;
+  agentType: z.ZodOptional<z.ZodString>;
+  parent: typeof parentSchema;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
 }> = z.object({
@@ -94,6 +120,9 @@ const toolCallEntrySchema: z.ZodObject<{
     .array(z.object({ key: z.string().max(256), value: z.string().max(4096) }))
     .max(16)
     .optional(),
+  /** The kind of subagent an `agent` tool starts, such as `Explore`; `text` is its task. */
+  agentType: z.string().max(256).optional(),
+  parent: parentSchema,
   at: atSchema,
   usage: usageSchema,
 });
@@ -122,6 +151,10 @@ const toolResultEntrySchema: z.ZodObject<{
   hunks: z.ZodOptional<z.ZodArray<typeof toolHunkSchema>>;
   added: z.ZodOptional<z.ZodNumber>;
   removed: z.ZodOptional<z.ZodNumber>;
+  background: z.ZodOptional<z.ZodBoolean>;
+  toolCount: typeof countSchema;
+  durationMs: typeof countSchema;
+  parent: typeof parentSchema;
   at: z.ZodOptional<z.ZodString>;
 }> = z.object({
   id: idSchema,
@@ -140,6 +173,12 @@ const toolResultEntrySchema: z.ZodObject<{
   hunks: z.array(toolHunkSchema).optional(),
   added: z.number().int().min(0).optional(),
   removed: z.number().int().min(0).optional(),
+  /** Subagents: started in the background, so it is still running; its finish arrives later as a notice. */
+  background: z.boolean().optional(),
+  /** Subagents: tools it used and how long it ran, once it finished. */
+  toolCount: countSchema,
+  durationMs: countSchema,
+  parent: parentSchema,
   at: atSchema,
 });
 
@@ -162,7 +201,8 @@ const commandOutputEntrySchema: z.ZodObject<{
 /**
  * Something the agent was told rather than the user wrote, drawn as a quiet row: a background task it started has
  * finished (decision 0089). `text` is the agent's one-line summary; `tone` is how the task ended. `midTurn`: it arrived
- * while the agent was working, so it belongs to that turn instead of starting one.
+ * while the agent was working, so it belongs to that turn instead of starting one. A background task's finish also
+ * names the call that started it (`toolUseId`); a subagent's carries its result, tool count and time.
  */
 const noticeEntrySchema: z.ZodObject<{
   id: z.ZodString;
@@ -170,6 +210,10 @@ const noticeEntrySchema: z.ZodObject<{
   text: z.ZodString;
   tone: z.ZodEnum<{ done: "done"; failed: "failed"; stopped: "stopped" }>;
   midTurn: z.ZodOptional<z.ZodBoolean>;
+  toolUseId: z.ZodOptional<z.ZodString>;
+  result: z.ZodOptional<z.ZodString>;
+  toolCount: typeof countSchema;
+  durationMs: typeof countSchema;
   at: z.ZodOptional<z.ZodString>;
 }> = z.object({
   id: idSchema,
@@ -177,6 +221,50 @@ const noticeEntrySchema: z.ZodObject<{
   text: z.string(),
   tone: z.enum(["done", "failed", "stopped"]),
   midTurn: z.boolean().optional(),
+  toolUseId: idSchema.optional(),
+  /** Start of what the subagent reported, for a two-line preview. */
+  result: z.string().max(NOTICE_RESULT_MAX_CHARS).optional(),
+  toolCount: countSchema,
+  durationMs: countSchema,
+  at: atSchema,
+});
+
+/** Keys a Chat bridge reads to answer a permission request, one per option in the protocol's order (Quick reply keys). */
+export const PERMISSION_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
+
+/**
+ * A Chat bridge's agent asks before it runs a tool (ACP `session/request_permission`, decision 0106). Chat draws it as
+ * the request card while the terminal's Inbox entry waits with `status.msg` equal to `question`; the answer is the
+ * option's key, typed into the terminal through Quick reply or at the keyboard. An edit carries its change, cut like a
+ * tool result's.
+ */
+const permissionEntrySchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"permission">;
+  toolUseId: z.ZodString;
+  question: z.ZodString;
+  options: z.ZodArray<
+    z.ZodObject<{
+      key: z.ZodEnum<{ [K in (typeof PERMISSION_KEYS)[number]]: K }>;
+      text: z.ZodString;
+    }>
+  >;
+  hunks: z.ZodOptional<z.ZodArray<typeof toolHunkSchema>>;
+  added: z.ZodOptional<z.ZodNumber>;
+  removed: z.ZodOptional<z.ZodNumber>;
+  at: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  id: idSchema,
+  kind: z.literal("permission"),
+  toolUseId: idSchema,
+  question: z.string().min(1).max(1024),
+  options: z
+    .array(z.object({ key: z.enum(PERMISSION_KEYS), text: z.string().min(1).max(256) }))
+    .min(1)
+    .max(PERMISSION_KEYS.length),
+  hunks: z.array(toolHunkSchema).optional(),
+  added: z.number().int().min(0).optional(),
+  removed: z.number().int().min(0).optional(),
   at: atSchema,
 });
 
@@ -189,6 +277,7 @@ export const conversationEntrySchema: z.ZodDiscriminatedUnion<
     typeof noticeEntrySchema,
     typeof commandEntrySchema,
     typeof commandOutputEntrySchema,
+    typeof permissionEntrySchema,
   ]
 > = z.discriminatedUnion("kind", [
   messageEntrySchema,
@@ -198,5 +287,6 @@ export const conversationEntrySchema: z.ZodDiscriminatedUnion<
   noticeEntrySchema,
   commandEntrySchema,
   commandOutputEntrySchema,
+  permissionEntrySchema,
 ]);
 export type ConversationEntry = z.infer<typeof conversationEntrySchema>;

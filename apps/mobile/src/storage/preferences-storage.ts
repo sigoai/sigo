@@ -1,9 +1,11 @@
 import { readRelayOrigin } from "@sigo/relay/contract";
 import { createPersistedStore, type PersistedStore, type SyncKeyValueStorage } from "@sigo/state";
 import { type AccessScopeCleanup } from "@sigo/state";
+import type { TerminalReference } from "@sigo/terminals/contract";
 import SQLiteStorage from "expo-sqlite/kv-store";
 import { z } from "zod";
 
+import type { TerminalView } from "../split/terminal-detail-header.tsx";
 import { openTerminalLink } from "../terminal-link.ts";
 
 const sqlite: SyncKeyValueStorage = {
@@ -100,6 +102,36 @@ export const botPreferencesStore = createPersistedStore({
   defaultValue: { muted: [], pinned: [] },
   register: true,
 });
+
+const TERMINAL_VIEWS_KEPT = 100;
+const terminalViewsKey = {
+  name: "sigo.terminal-views",
+  medium: "expo-sqlite/kv-store",
+  retention: "device",
+} as const;
+/** The view chosen on this phone per terminal (`terminalViewKey`), oldest first; absent, the phone's default. */
+export const terminalViewsStore = createPersistedStore({
+  key: terminalViewsKey,
+  schema: z.record(z.string().max(1024), z.enum(["chat", "terminal"])),
+  storage: sqlite,
+  defaultValue: {},
+  register: true,
+});
+
+export const terminalViewKey = (reference: TerminalReference): string =>
+  JSON.stringify([reference.environmentId, reference.coreId, reference.address]);
+
+export const chosenTerminalView = (reference: TerminalReference): TerminalView | undefined =>
+  terminalViewsStore.getState()[terminalViewKey(reference)];
+
+/** Remembers `view` for this terminal, keeping the latest terminals' choices. */
+export function chooseTerminalView(reference: TerminalReference, view: TerminalView): void {
+  const key = terminalViewKey(reference);
+  const kept = Object.entries(terminalViewsStore.getState()).filter(([other]) => other !== key);
+  terminalViewsStore.setState(
+    Object.fromEntries([...kept.slice(-(TERMINAL_VIEWS_KEPT - 1)), [key, view]]),
+  );
+}
 
 const pushKey = {
   name: "sigo.push-done-only-when-away",

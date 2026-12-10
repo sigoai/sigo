@@ -1,8 +1,8 @@
-import type { ConversationEntry } from "@sigo/conversations/contract";
 import { describe, expect, test } from "vitest";
 
-import type { ChatEntry, ChatTool } from "../../ui/index.ts";
+import type { ConversationEntry } from "../contract.ts";
 import { toChatEntries } from "./chat-entries.ts";
+import type { ChatEntry, ChatTool } from "./chat-view-types.ts";
 
 type Call = Extract<ConversationEntry, { kind: "tool_call" }>;
 type Result = Extract<ConversationEntry, { kind: "tool_result" }>;

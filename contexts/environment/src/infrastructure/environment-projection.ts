@@ -14,6 +14,7 @@ import {
 import { z } from "zod";
 
 import {
+  launchedWithChat,
   coreDisplayName,
   coreMachineSchema,
   normalizeMachineTargetState,
@@ -328,6 +329,7 @@ function projectTerminal(
     state: raw.state,
     ...(cwd !== undefined && { cwd }),
     ...(program !== undefined && { program }),
+    ...(launchedWithChat(raw.labels) && { chatHook: true as const }),
     ...(raw.state === "finished" && { exitCode: raw.exit_code ?? null }),
     ...(raw.state === "finished" &&
       raw.finished_ms !== null &&
@@ -374,7 +376,8 @@ function sameProjectedTerminal(a: ProjectedTerminal | undefined, b: ProjectedTer
     a.finishedAt === b.finishedAt &&
     a.program?.key === b.program?.key &&
     a.program?.name === b.program?.name &&
-    a.program?.agent === b.program?.agent
+    a.program?.agent === b.program?.agent &&
+    a.chatHook === b.chatHook
   );
 }
 

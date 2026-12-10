@@ -20,6 +20,7 @@ import {
   type EnvironmentConnection,
   type RecordsTunnel,
   type SessionLease,
+  type StreamChannel,
 } from "./environment/connection.ts";
 import { proveDevice } from "./environment/join.ts";
 
@@ -129,12 +130,16 @@ function unmountedError(reason: Extract<DownstreamRecord, { kind: "unmounted" }>
 }
 
 /**
- * Open the records tunnel with an observe proof-of-possession. When there is no AccessSession (first open, cold start, or expired session),
+ * Open a streaming tunnel (the terminal records channel by default) with an observe proof-of-possession. When there is no AccessSession (first open, cold start, or expired session),
  * the challenge returns 401 or Companion cannot reach the local data channel, so join the environment and retry once;
  * genuine rejections like revocation throw 401 / `AccessRefused` during join.
  * Challenge retrieval and tunnel opening share the same session lease (bound to the issuing session) so concurrent joins on cold start do not invalidate the proof.
  */
-async function openTunnel(environment: EnvironmentConnection, signal: AbortSignal) {
+export async function openObserveTunnel(
+  environment: EnvironmentConnection,
+  signal: AbortSignal,
+  channel: StreamChannel = "terminal",
+) {
   const device = await environment.device();
   if (!device) throw new EnvironmentError(401);
   const attempt = async (lease: SessionLease): Promise<RecordsTunnel | number> => {
@@ -142,7 +147,7 @@ async function openTunnel(environment: EnvironmentConnection, signal: AbortSigna
     if (!open) throw new EnvironmentError(501);
     try {
       const proof = await proveDevice(lease.post, device, "observe", signal);
-      const tunnel = await open(JSON.stringify(proof), signal);
+      const tunnel = await open(JSON.stringify(proof), signal, channel);
       if (tunnel.head.status === 200) return tunnel;
       tunnel.close();
       return tunnel.head.status;
@@ -166,7 +171,7 @@ export async function openTerminalChannel(
   visible: boolean,
   signal: AbortSignal,
 ): Promise<TerminalChannel> {
-  const tunnel = await openTunnel(environment, signal);
+  const tunnel = await openObserveTunnel(environment, signal);
   const reader = new TerminalRecordReader(decodeDownstreamRecord);
   const body = tunnel.body[Symbol.asyncIterator]();
   let closed = false;

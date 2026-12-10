@@ -134,3 +134,18 @@ it("rejects invalid SQLite service and link values and retains the last good val
   expect(() => lastTerminalStore.setState(null)).toThrow("sigo.last-terminal-link");
   expect(lastTerminalStore.getState()).toBe(link);
 });
+
+it("remembers the view chosen per terminal across a restart, for the latest 100 terminals", async () => {
+  const terminal = (address: string) => ({ environmentId: "e", coreId: "c", address });
+  const first = await import("./preferences-storage.ts");
+  first.chooseTerminalView(terminal("t0"), "terminal");
+  for (let i = 1; i <= 100; i++) first.chooseTerminalView(terminal(`t${i}`), "chat");
+  first.chooseTerminalView(terminal("t100"), "terminal");
+
+  vi.resetModules();
+  const { chosenTerminalView } = await import("./preferences-storage.ts");
+  expect(chosenTerminalView(terminal("t100"))).toBe("terminal");
+  expect(chosenTerminalView(terminal("t1"))).toBe("chat");
+  // The oldest choice made room; a terminal without one opens on the phone's default.
+  expect(chosenTerminalView(terminal("t0"))).toBeUndefined();
+});

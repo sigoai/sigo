@@ -113,6 +113,53 @@ const MARKDOWN_RECORDS = [
       },
     },
   },
+  // A subagent the agent waited for: its Agent call, then the result with its report, tool count and time
+  // (decision 0089). What the subagent did is in its own file (SUBAGENT_RECORDS).
+  {
+    type: "assistant",
+    uuid: "agent-call-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:42.000Z",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "tool_use",
+          id: "toolu_e2e_agent",
+          name: "Agent",
+          input: {
+            description: "Map transcript records",
+            subagent_type: "Explore",
+            prompt: "List every record kind.",
+          },
+        },
+      ],
+    },
+  },
+  {
+    type: "user",
+    uuid: "agent-result-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:41:49.000Z",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_e2e_agent",
+          content: [{ type: "text", text: "[Subagent hand-back] Found 7 record kinds." }],
+        },
+      ],
+    },
+    toolUseResult: {
+      status: "completed",
+      agentId: "e2e",
+      agentType: "Explore",
+      content: [{ type: "text", text: "Found 7 record kinds." }],
+      totalToolUseCount: 2,
+      totalDurationMs: 12_000,
+    },
+  },
   // A message the user sent while the agent worked: Claude delivers it as a queued-command attachment.
   {
     type: "attachment",
@@ -182,6 +229,43 @@ const MARKDOWN_RECORDS = [
   },
 ];
 
+/** The subagent's own file, which Claude writes next to the transcript: sidechain records of its tools. */
+const SUBAGENT_RECORDS = [
+  {
+    type: "assistant",
+    uuid: "sub-call-1",
+    isSidechain: true,
+    message: {
+      role: "assistant",
+      content: [
+        { type: "tool_use", id: "toolu_sub_1", name: "Bash", input: { command: "rg -n type" } },
+      ],
+    },
+  },
+  {
+    type: "user",
+    uuid: "sub-result-1",
+    isSidechain: true,
+    message: {
+      role: "user",
+      content: [
+        { type: "tool_result", tool_use_id: "toolu_sub_1", content: "a.jsonl:1:x\n7 kinds" },
+      ],
+    },
+  },
+  {
+    type: "assistant",
+    uuid: "sub-call-2",
+    isSidechain: true,
+    message: {
+      role: "assistant",
+      content: [
+        { type: "tool_use", id: "toolu_sub_2", name: "Read", input: { file_path: "/w/notes.md" } },
+      ],
+    },
+  },
+];
+
 const FIXTURE = new URL(
   "../../contexts/conversations/test/fixtures/claude-real-shape.jsonl",
   import.meta.url,
@@ -227,6 +311,23 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       Array.from({ length: 40 }, (_, index) =>
         index === 11 ? "const x = 1;" : `// ${index + 1}`,
       ).join("\n"),
+    );
+    const subagents = join(
+      root,
+      ".claude",
+      "projects",
+      "-work-app",
+      FAKE_CLAUDE_SESSION_ID,
+      "subagents",
+    );
+    mkdirSync(subagents, { recursive: true });
+    writeFileSync(
+      join(subagents, "agent-e2e.jsonl"),
+      SUBAGENT_RECORDS.map((record) => `${JSON.stringify(record)}\n`).join(""),
+    );
+    writeFileSync(
+      join(subagents, "agent-e2e.meta.json"),
+      JSON.stringify({ agentType: "Explore", toolUseId: "toolu_e2e_agent", finished: true }),
     );
     appendFileSync(
       join(root, "fixture.jsonl"),
@@ -305,12 +406,13 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     );
     await page.keyboard.press("Escape");
 
-    // Another agent: Chat stays disabled once its status arrives, with a reason that names the agent case.
+    // A Codex typed into the terminal, without Sigo's Chat hook: Chat stays disabled once its status arrives, with a
+    // reason saying where Chat works.
     const codexPane = page.locator('[data-layout-pane="pane-codex"]');
     await expect(async () => {
       await codexPane.getByRole("button", { name: "Pane menu" }).click();
       await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toContainText(
-        "Chat is not available for this agent yet",
+        "Chat works for Codex and Antigravity started from the Create menu",
         { timeout: 1000 },
       );
     }).toPass({ timeout: 20_000 });
@@ -367,6 +469,14 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(
       chatLayer.getByRole("figure").getByRole("button", { name: "Copy code" }),
     ).toBeVisible();
+    // A subagent is one group with its type, task, tool count and time; opened, its tools and report (decision 0089).
+    const subagent = chatLayer.getByRole("region", { name: "Subagent Explore, done" });
+    await expect(subagent).toContainText("Map transcript records");
+    await expect(subagent).toContainText("2 tools · 12 s");
+    await subagent.getByRole("button", { name: /^Explore/ }).click();
+    await expect(subagent).toContainText("rg -n type7 kinds");
+    await expect(subagent).toContainText("Found 7 record kinds.");
+    await expect(subagent).not.toContainText("Subagent hand-back");
     // Tool calls in a row fold into one line that says what ran and keeps the failure visible (decision 0101);
     // opened, each call is a row with its result that opens in place to its output.
     const group = chatLayer

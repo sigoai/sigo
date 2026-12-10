@@ -1,4 +1,6 @@
+import { chatAgentName, chatPermission } from "@sigo/conversations/headless";
 import type { RepositoryProjection } from "@sigo/environment/contract";
+import { chatFileSearch } from "@sigo/files/client";
 import {
   isFilePane,
   isTerminalPane,
@@ -19,7 +21,6 @@ import {
 
 import { PaneCard, toast, type ChatToolOpen } from "../../ui/index.ts";
 import { useChatActivity } from "../conversations/chat-activity.ts";
-import { chatFileSearch } from "../conversations/chat-mentions.ts";
 import { PaneChatBody } from "../conversations/pane-chat.tsx";
 import { useChatRequest } from "../conversations/use-chat-request.ts";
 import { usePaneChat } from "../conversations/use-pane-chat.ts";
@@ -421,8 +422,23 @@ const WorkspacePane = memo(function WorkspacePane({
   });
   // Inbox entry: titlebar status icon, agent name, and Needs-you bar come from here; subscribes only to this terminal.
   const { entry: reported, attention } = usePaneInbox(reference);
-  const chat = usePaneChat(client, reference, live, reported?.agent, `${viewportKey}:view`);
-  const chatRequest = useChatRequest(client, reported, attention, chat.view === "chat");
+  const chat = usePaneChat(
+    client,
+    reference,
+    live,
+    reported?.agent,
+    entry?.chatHook === true,
+    `${viewportKey}:view`,
+  );
+  const chatRequest = useChatRequest(
+    client,
+    reported,
+    attention,
+    chat.view === "chat",
+    chat.conversation.status === "open"
+      ? chatPermission(chat.conversation.entries, reported?.message)
+      : undefined,
+  );
   const chatActivity = useChatActivity(
     reported,
     chat.conversation.status === "open" ? chat.conversation.entries : [],
@@ -626,6 +642,7 @@ const WorkspacePane = memo(function WorkspacePane({
                   )(query, signal),
               }}
               agent={chat}
+              agentName={chatAgentName(reported?.agent)}
               onTerminal={() => chat.setView("terminal")}
               onRetry={chat.retry}
             />

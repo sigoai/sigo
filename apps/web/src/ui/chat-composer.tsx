@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, ImagePlus, Plus } from "lucide-react";
+import { ArrowUp, AtSign, ImagePlus, Plus, Square } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
@@ -17,12 +17,18 @@ import {
   type SearchChatFiles,
 } from "./chat-composer-pickers.tsx";
 import {
+  ChatSettingMenus,
+  type ChatSetting,
+  type SetChatSetting,
+} from "./chat-composer-settings.tsx";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "./dropdown-menu.tsx";
 import { cn } from "./lib/utils.ts";
+import { Spinner } from "./spinner.tsx";
 
 // `@` at the start or after a space, then the typed part up to the caret.
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
@@ -39,14 +45,27 @@ function pastedLabel(id: number, text: string): string {
   return `[Pasted text #${id} ${lines > 1 ? `+${lines} lines` : `${text.length} chars`}]`;
 }
 
+/** The Send slot's 32px capsule, shared by Send and Stop. */
+const SLOT =
+  "grid size-8 flex-none place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover";
+
 /** What the composer can do beyond typing; each part is left out when its callback is missing. */
 interface ChatComposerOptions {
+  /** The agent the draft goes to, named in the box (default `claude`, as the board draws it). */
+  agentName?: string | undefined;
   /** Files for the `@` picker; without it, `@` is plain text. */
   searchFiles?: SearchChatFiles | undefined;
   /** Uploads an image pasted, dropped or picked into the composer; without it, images are not taken. */
   attachImage?: AttachChatImage | undefined;
+  /** Why this agent takes no images: the `+` menu shows Attach image greyed out with it. */
+  imagesRefused?: string | undefined;
   /** The agent's commands for the `/` menu; without it, `/` is plain text. */
   listCommands?: ListChatCommands | undefined;
+  /** Stops the agent's turn; given while it works, an empty draft shows Stop in the Send slot (decision 0108). */
+  onStop?: (() => Promise<void>) | undefined;
+  /** The agent's settings, one selector each in the toolbar (decision 0109); with `onSetting` to switch them. */
+  settings?: readonly ChatSetting[] | undefined;
+  onSetting?: SetChatSetting | undefined;
 }
 
 /**
@@ -57,16 +76,22 @@ interface ChatComposerOptions {
  * paths before the text.
  */
 function ChatComposer({
+  agentName = "claude",
   onSend,
   onTerminal,
   searchFiles,
   attachImage,
+  imagesRefused,
   listCommands,
+  onStop,
+  settings,
+  onSetting,
 }: ChatComposerOptions & {
   onSend: (text: string) => void | Promise<boolean>;
   onTerminal?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState("");
+  const [stopping, setStopping] = useState(false);
   const [caret, setCaret] = useState(0);
   const [found, setFound] = useState<{ query: string; files: readonly ChatFileMatch[] }>();
   const [selected, setSelected] = useState(0);
@@ -153,6 +178,12 @@ function ChatComposer({
     void images.settle().then((paths) => deliver([...paths, typed].filter(Boolean).join(" ")));
   }
 
+  function stop() {
+    if (!onStop || stopping) return;
+    setStopping(true);
+    void onStop().finally(() => setStopping(false));
+  }
+
   /** Enter on a command runs it at once, like Claude Code; one that opens a dialog brings the terminal up for it. */
   function runCommand(name: string, terminal: boolean) {
     setDraft("");
@@ -171,7 +202,9 @@ function ChatComposer({
 
   function pick(row: number, how: "run" | "complete") {
     const command = menu === "commands" ? commands[row] : undefined;
-    if (command && how === "run") return runCommand(command.name, command.terminal === true);
+    // A command that takes input completes on Enter too, so the input can follow.
+    if (command && how === "run" && !command.hint)
+      return runCommand(command.name, command.terminal === true);
     if (command) return completeCommand(command.name);
     const file = files[row];
     if (file) insert(file);
@@ -250,7 +283,7 @@ function ChatComposer({
       )}
       <ComposerImages images={images.images} onRemove={images.remove} />
       <label className="flex px-2">
-        <span className="sr-only">Message claude</span>
+        <span className="sr-only">Message {agentName}</span>
         <textarea
           ref={input}
           rows={1}
@@ -283,12 +316,12 @@ function ChatComposer({
           aria-autocomplete={searchFiles || listCommands ? "list" : undefined}
           aria-controls={menu ? listId : undefined}
           aria-activedescendant={menu ? `${listId}-${active}` : undefined}
-          placeholder="Message claude; sending takes control"
+          placeholder={`Message ${agentName}; sending takes control`}
           className="field-sizing-content max-h-40 min-h-5 flex-1 resize-none border-0 bg-transparent p-0 text-body leading-5 text-fg outline-none placeholder:text-fg-subtle"
         />
       </label>
       <div className="flex h-8 items-center gap-2">
-        {(attachImage || searchFiles) && (
+        {(attachImage || imagesRefused || searchFiles) && (
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label="Add image or file"
@@ -305,10 +338,19 @@ function ChatComposer({
                 input.current?.focus();
               }}
             >
-              {attachImage && (
+              {attachImage && !imagesRefused && (
                 <DropdownMenuItem onSelect={() => picker.current?.click()}>
                   <ImagePlus aria-hidden="true" />
                   Attach image…
+                </DropdownMenuItem>
+              )}
+              {imagesRefused && (
+                <DropdownMenuItem disabled className="items-start">
+                  <ImagePlus aria-hidden="true" />
+                  <span className="flex flex-col">
+                    Attach image…
+                    <span className="text-caption text-fg-subtle">{imagesRefused}</span>
+                  </span>
                 </DropdownMenuItem>
               )}
               {searchFiles && (
@@ -333,27 +375,58 @@ function ChatComposer({
             }}
           />
         )}
+        {settings && onSetting && (
+          <ChatSettingMenus
+            settings={settings}
+            onSetting={onSetting}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              input.current?.focus();
+            }}
+          />
+        )}
         <span
           role="status"
           className="min-w-0 flex-1 truncate text-right text-caption leading-4 text-fg-subtle"
         >
           {status}
         </span>
-        <button
-          type="button"
-          aria-label="Send"
-          title="Send (⏎) · New line (⇧⏎)"
-          disabled={blank}
-          onClick={send}
-          className={cn(
-            "grid size-8 flex-none place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover",
-            blank
-              ? "cursor-default bg-fill-regular text-fg-muted"
-              : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
-          )}
-        >
-          <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.9} />
-        </button>
+        {onStop && blank ? (
+          // While the agent works, an empty draft has nothing to send: the slot stops the turn instead (0108).
+          <button
+            type="button"
+            aria-label={stopping ? "Stopping" : "Stop"}
+            title="Stop the agent's turn"
+            disabled={stopping}
+            onClick={stop}
+            className={cn(
+              SLOT,
+              "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:cursor-default",
+            )}
+          >
+            {stopping ? (
+              <Spinner className="size-3.5" />
+            ) : (
+              <Square aria-hidden="true" className="size-3" fill="currentColor" strokeWidth={0} />
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label="Send"
+            title="Send (⏎) · New line (⇧⏎)"
+            disabled={blank}
+            onClick={send}
+            className={cn(
+              SLOT,
+              blank
+                ? "cursor-default bg-fill-regular text-fg-muted"
+                : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
+            )}
+          >
+            <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.9} />
+          </button>
+        )}
       </div>
     </div>
   );

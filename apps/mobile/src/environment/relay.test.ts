@@ -8,6 +8,7 @@ const calls = vi.hoisted(() => ({
   targets: [] as RelayTunnelTarget[],
   relayLookups: [] as string[],
   accountServices: [] as string[],
+  streams: [] as { path: string; maxMessageBytes?: number; downstreamFraming?: string }[],
 }));
 
 vi.mock("@sigo/relay/client", () => ({
@@ -19,7 +20,24 @@ vi.mock("@sigo/relay/client", () => ({
       close: () => undefined,
     };
   },
-  openRecordsThroughRelay: vi.fn(),
+  openStreamThroughRelay: async (
+    _target: RelayTunnelTarget,
+    request: { path: string; maxMessageBytes?: number; downstreamFraming?: string },
+  ) => {
+    calls.streams.push({
+      path: request.path,
+      ...(request.maxMessageBytes !== undefined && { maxMessageBytes: request.maxMessageBytes }),
+      ...(request.downstreamFraming !== undefined && {
+        downstreamFraming: request.downstreamFraming,
+      }),
+    });
+    return {
+      head: { status: 200 },
+      body: (async function* () {})(),
+      send: vi.fn(),
+      close: vi.fn(),
+    };
+  },
 }));
 vi.mock("../account/account-api.ts", () => ({
   accountApi: (service: URL) => {
@@ -45,6 +63,7 @@ afterEach(() => {
   calls.targets.length = 0;
   calls.relayLookups.length = 0;
   calls.accountServices.length = 0;
+  calls.streams.length = 0;
 });
 
 test("tunnels connect to the Relay origin from Service discovery, not the Service origin", async () => {
@@ -58,5 +77,22 @@ test("tunnels connect to the Relay origin from Service discovery, not the Servic
   expect(calls.accountServices).toEqual(["https://api.example.test"]);
   expect(calls.targets.map((target) => target.relay.origin)).toEqual([
     "https://relay.example.test",
+  ]);
+});
+
+test("streams open the terminal records channel by default and the Chat channel message-framed", async () => {
+  const connection = relayConnection(new URL("https://api.example.test"), "env-1", "pin-1");
+  const signal = new AbortController().signal;
+
+  await connection.openRecords?.("{}", signal);
+  await connection.openRecords?.("{}", signal, "conversations");
+
+  expect(calls.streams).toEqual([
+    { path: "/api/terminal/records", maxMessageBytes: 1024 * 1024 },
+    {
+      path: "/api/conversations/channel",
+      maxMessageBytes: 1024 * 1024,
+      downstreamFraming: "message",
+    },
   ]);
 });

@@ -243,12 +243,18 @@ importers:
       '@sigo/cloud-environments':
         specifier: workspace:*
         version: link:../../contexts/cloud-environments
+      '@sigo/conversations':
+        specifier: workspace:*
+        version: link:../../contexts/conversations
       '@sigo/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
       '@sigo/environment':
         specifier: workspace:*
         version: link:../../contexts/environment
+      '@sigo/files':
+        specifier: workspace:*
+        version: link:../../contexts/files
       '@sigo/layout':
         specifier: workspace:*
         version: link:../../contexts/layout

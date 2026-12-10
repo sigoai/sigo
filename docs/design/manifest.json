@@ -965,6 +965,11 @@
           "what": "The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are",
           "reason": "Claude Code writes API errors as system records with retry state that the transcript reader does not read yet",
           "ticket": "SIGO-492"
+        },
+        {
+          "what": "A turn the user stopped ends with a notice reading Stopped, where the board and its Gallery fixture still say Interrupted",
+          "reason": "Interrupted names a terminal lost to a restart (GLOSSARY Stop); the board word and Gallery baselines change with the next board pass",
+          "ticket": "SIGO-511"
         }
       ]
     },
@@ -990,19 +995,24 @@
         "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
       },
       "fixture": "gallery:chat-blocks",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Only the finish notice is drawn, for background commands, with Claude's one-line summary as its text; background subagent groups and the result preview are not implemented yet",
-          "reason": "Claude Code writes a task notification for every background task; subagent groups need subagent transcripts, a later Chat step",
-          "ticket": "SIGO-492"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "ChatBlocks",
       "state": {
-        "block": "attachments|subagent|messages"
+        "block": "subagent"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-subagent-group.tsx#ChatSubagentGroup"
+      },
+      "status": "implemented",
+      "fixture": "gallery:chat-blocks"
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "attachments|messages"
       },
       "platform": "desktop",
       "target": {},
@@ -1043,6 +1053,11 @@
           "what": "The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are",
           "reason": "Claude Code writes API errors as system records with retry state that the transcript reader does not read yet",
           "ticket": "SIGO-492"
+        },
+        {
+          "what": "A turn the user stopped ends with a notice reading Stopped, where the board and its Gallery fixture still say Interrupted",
+          "reason": "Interrupted names a terminal lost to a restart (GLOSSARY Stop); the board word and Gallery baselines change with the next board pass",
+          "ticket": "SIGO-511"
         }
       ]
     },
@@ -1068,19 +1083,24 @@
         "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
       },
       "fixture": "gallery:chat-blocks",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Only the finish notice is drawn, for background commands, with Claude's one-line summary as its text; background subagent groups and the result preview are not implemented yet",
-          "reason": "Claude Code writes a task notification for every background task; subagent groups need subagent transcripts, a later Chat step",
-          "ticket": "SIGO-492"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "ChatBlocks",
       "state": {
-        "block": "attachments|subagent|messages"
+        "block": "subagent"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-subagent-group.tsx#ChatSubagentGroup"
+      },
+      "status": "implemented",
+      "fixture": "gallery:chat-blocks"
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "attachments|messages"
       },
       "platform": "web",
       "target": {},
@@ -1096,7 +1116,19 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "fixture": "gallery:chat-thread",
-      "status": "implemented"
+      "status": "implemented",
+      "legacyDeviations": [
+        {
+          "what": "While the agent works and the draft is empty, the Send slot shows Stop (filled square in the same 32px fill-primary capsule, a spinner while stopping); typing brings Send back. No board draws Stop",
+          "reason": "Chat had no way to stop a turn; the free Send slot is where agent apps put it, so no new control is needed (decision 0108)",
+          "ticket": "SIGO-511"
+        },
+        {
+          "what": "The toolbar shows the agent's settings after +, one selector each (current choice and a chevron, a radio menu with each choice's description), when a Chat bridge's agent reports any; the / menu shows a command's input hint after its name, and Enter completes such a command instead of running it. No board draws either",
+          "reason": "ACP agents report their settings and commands, and Sigo names none itself; the toolbar already holds the composer's secondary controls (decision 0109)",
+          "ticket": "SIGO-512"
+        }
+      ]
     },
     {
       "board": "ChatComposer",
@@ -1151,6 +1183,11 @@
           "what": "An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner",
           "reason": "A large image on a slow link can take a while, and the user should not have to wait for it just to drop it",
           "ticket": "SIGO-491"
+        },
+        {
+          "what": "For a Chat bridge whose agent takes no images, the + menu's Attach image is greyed out with the reason under it, and a pasted image shows the reason as a toast (decision 0107); the board does not draw it",
+          "reason": "The agent declares image input in ACP initialize; without it there is nowhere to send an image",
+          "ticket": "SIGO-501"
         }
       ],
       "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
@@ -1165,7 +1202,19 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "fixture": "gallery:chat-thread",
-      "status": "implemented"
+      "status": "implemented",
+      "legacyDeviations": [
+        {
+          "what": "While the agent works and the draft is empty, the Send slot shows Stop (filled square in the same 32px fill-primary capsule, a spinner while stopping); typing brings Send back. No board draws Stop",
+          "reason": "Chat had no way to stop a turn; the free Send slot is where agent apps put it, so no new control is needed (decision 0108)",
+          "ticket": "SIGO-511"
+        },
+        {
+          "what": "The toolbar shows the agent's settings after +, one selector each (current choice and a chevron, a radio menu with each choice's description), when a Chat bridge's agent reports any; the / menu shows a command's input hint after its name, and Enter completes such a command instead of running it. No board draws either",
+          "reason": "ACP agents report their settings and commands, and Sigo names none itself; the toolbar already holds the composer's secondary controls (decision 0109)",
+          "ticket": "SIGO-512"
+        }
+      ]
     },
     {
       "board": "ChatComposer",
@@ -1220,6 +1269,11 @@
           "what": "An image still uploading also has a remove button, which cancels its upload; the spinner is the shared Spinner",
           "reason": "A large image on a slow link can take a while, and the user should not have to wait for it just to drop it",
           "ticket": "SIGO-491"
+        },
+        {
+          "what": "For a Chat bridge whose agent takes no images, the + menu's Attach image is greyed out with the reason under it, and a pasted image shows the reason as a toast (decision 0107); the board does not draw it",
+          "reason": "The agent declares image input in ACP initialize; without it there is nowhere to send an image",
+          "ticket": "SIGO-501"
         }
       ],
       "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
@@ -2278,22 +2332,27 @@
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
       "fixture": "mobile-gallery:ChatThread",
-      "status": "partial",
+      "status": "implemented",
       "legacyDeviations": [
-        {
-          "what": "ChatThread only covers the conversation body below the segmented control; the header (back, title, pane dots, pane map, more) belongs to the screen shell and has not yet been wired into the iOS terminal page",
-          "reason": "This ticket only does display components; screen wiring is done together with the conversation view data layer (ADR-0012)",
-          "ticket": "SIGO-142"
-        },
         {
           "what": "The input box reuses ChatComposer: there is no 'Dictation' key from the board, the capsule is surface-float solid rather than glass, and the send key is greyed out when the draft is empty (the board shows accent always on)",
           "reason": "The system keyboard has built-in dictation, which RN cannot trigger from a button; chat-composer is the shared mobile input bar and its material is not changed for a single screen",
           "ticket": "SIGO-142"
         },
         {
-          "what": "The component still renders the glass `Terminal | Chat` segmented control under the header; the board removed it and switches views from the title menu (Terminal / Chat / Changes)",
-          "reason": "SIGO-142 built the segmented control per decision 0034; decision 0095 later moved view switching into the screen header, which belongs to the screen shell and has not been wired yet",
-          "ticket": "SIGO-142"
+          "what": "The header shows the title, the view switch and the back button but no pane dots or pane map",
+          "reason": "The phone terminal page has no pane map yet; the terminal view's header omits it too",
+          "ticket": "SIGO-496"
+        },
+        {
+          "what": "While the agent works and the draft is empty, the composer's existing Stop (the 48px circle beside the pill, as in Bot chat) takes Send's place; typing brings Send back. No board draws Stop",
+          "reason": "Reuses the composer's Stop from Bot chat instead of a new control (decision 0108)",
+          "ticket": "SIGO-511"
+        },
+        {
+          "what": "A / at the start of the draft opens the agent's commands above the composer, in the @ picker's shell (tap puts the command in the draft; one that opens a dialog runs and switches to the terminal), and a Chat bridge's agent settings show as a row of pull-down menus above the composer. The board has neither",
+          "reason": "The phone gets the same commands and settings as web; the pickers and system menus are the existing patterns (decision 0109)",
+          "ticket": "SIGO-512"
         }
       ]
     },
@@ -2303,8 +2362,11 @@
         "status": "loading|notStarted|unavailable|error"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "implemented",
+      "fixture": "mobile-gallery:ChatThread"
     },
     {
       "board": "IOSChat",
@@ -2312,8 +2374,28 @@
         "scene": "tools|subagents|blocks"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "implemented",
+      "fixture": "mobile-gallery:ChatThread",
+      "legacyDeviations": [
+        {
+          "what": "Tool rows put status on the kind icon (a spinner while running, danger when failed) instead of a dot at the end of the row",
+          "reason": "Decision 0098 replaced the end-of-row dot for every Chat tool row; the board predates it",
+          "ticket": "SIGO-496"
+        },
+        {
+          "what": "Edit rows expand inline like other tools instead of opening the file's diff in Changes",
+          "reason": "The phone has no Changes view to open yet",
+          "ticket": "SIGO-496"
+        },
+        {
+          "what": "Markdown is read with a line-based subset (headings, paragraphs, lists, fenced code, pipe tables, quotes, rules) and code blocks are not syntax-coloured; image thumbnails and file chips in user bubbles are not drawn",
+          "reason": "The shared Markdown and Shiki stack is web-only; a full parser on React Native is a follow-up, and attachments in bubbles belong to the composer image work",
+          "ticket": "SIGO-496"
+        }
+      ]
     },
     {
       "board": "IOSChat",
@@ -2321,8 +2403,28 @@
         "composer": "typing|mention|image"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "fixture": "mobile-gallery:ChatThread",
+      "status": "partial",
+      "legacyDeviations": [
+        {
+          "what": "The attach slot is the system paste button (iOS paste control, Android clipboard button), not a + that opens the photo picker",
+          "reason": "The app has no photo picker module yet; the paste button is what the terminal view already uses and needs no photo library permission",
+          "ticket": "SIGO-501"
+        },
+        {
+          "what": "A pasted image shows no thumbnail: once uploaded, its path (or a Chat bridge's [Image 1]) goes in front of the draft, and Send shows a spinner with Uploading 1 image under the composer until then",
+          "reason": "Smallest version that sends images from the phone; thumbnails with remove buttons come with the photo picker",
+          "ticket": "SIGO-501"
+        },
+        {
+          "what": "The @ picker has no selected row and the mention stays plain @path text in the draft",
+          "reason": "There is no keyboard to move a selection on the phone; plain text keeps the system input and CJK IME intact, as on web (SIGO-491)",
+          "ticket": "SIGO-501"
+        }
+      ]
     },
     {
       "board": "IOSChat",
@@ -2340,8 +2442,18 @@
         "jumpToLatest": "true|false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatThread",
+      "legacyDeviations": [
+        {
+          "what": "`Loading earlier messages` is drawn; the `N new messages` jump button is not",
+          "reason": "The thread follows the latest entry while the reader is at the bottom; the jump button for a reader scrolled up is a follow-up",
+          "ticket": "SIGO-496"
+        }
+      ]
     },
     {
       "board": "IOSChat",
@@ -2349,8 +2461,18 @@
         "viewMenu": "true|false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/split/terminal-detail-header.tsx#TerminalDetailHeader"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "implemented",
+      "legacyDeviations": [
+        {
+          "what": "The view menu is the house Menu (a native SwiftUI menu on iOS, a choice sheet on Android) with Terminal and Chat only: no icons, no Changes row and its file count",
+          "reason": "The house Menu draws system rows; the phone has no Changes view yet",
+          "ticket": "SIGO-496"
+        }
+      ]
     },
     {
       "board": "IOSQueue",

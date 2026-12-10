@@ -22,11 +22,15 @@ interface ChatFileMatch {
 /** Files matching what follows `@`, best first; an empty query or one ending in `/` lists that folder. */
 type SearchChatFiles = (query: string, signal: AbortSignal) => Promise<readonly ChatFileMatch[]>;
 
-/** A slash command the agent takes; `terminal` ones open a dialog in the terminal, so Chat switches to it. */
+/**
+ * A slash command the agent takes; `terminal` ones open a dialog in the terminal, so Chat switches to it. `hint` says
+ * what to type after it.
+ */
 interface ChatCommand {
   name: string;
   description: string;
   terminal?: true | undefined;
+  hint?: string | undefined;
 }
 
 /** The agent's slash commands, built-ins first. */
@@ -186,7 +190,7 @@ function FilePicker({
   );
 }
 
-/** The `/` menu: the command, what it does, and a terminal mark on the ones that open there. */
+/** The `/` menu: the command and what to type after it, what it does, and a terminal mark on the ones that open there. */
 function CommandPicker({
   id,
   commands,
@@ -211,7 +215,10 @@ function CommandPicker({
     >
       {(command) => (
         <>
-          <span className="flex-none font-mono text-body-sm text-fg">/{command.name}</span>
+          <span className="flex-none font-mono text-body-sm text-fg">
+            /{command.name}
+            {command.hint && <span className="text-fg-subtle"> {command.hint}</span>}
+          </span>
           <span className="min-w-0 flex-1 truncate text-caption text-fg-subtle">
             {command.description}
           </span>

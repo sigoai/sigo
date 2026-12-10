@@ -29,7 +29,10 @@ import {
 import {
   CHAT_REQUEST,
   CHAT_REQUEST_OPTIONS,
+  CHAT_THREAD_BLOCKS,
   CHAT_THREAD_ENTRIES,
+  CHAT_THREAD_SUBAGENTS,
+  CHAT_THREAD_TOOLS,
   FIXED_NOW,
   MESSAGES,
   noop,
@@ -38,6 +41,7 @@ import {
   REPLY_REF,
   REQUEST_TEXT,
   RICH_TEXT,
+  sent,
   TIME_MARK_EARLIER,
   TIME_MARK_TODAY,
   TRIGGER_OPTIONS,
@@ -305,7 +309,7 @@ export const chatEntries: readonly GalleryEntry[] = [
             <ChatThread
               entries={CHAT_THREAD_ENTRIES}
               request={{ ...CHAT_REQUEST, options }}
-              onSend={noop}
+              onSend={sent}
               onKey={noop}
               onTerminal={noop}
               onInbox={noop}
@@ -314,13 +318,61 @@ export const chatEntries: readonly GalleryEntry[] = [
           </View>
         ),
       })),
+      ...(
+        [
+          ["scene=tools", CHAT_THREAD_TOOLS],
+          ["scene=subagents", CHAT_THREAD_SUBAGENTS],
+          ["scene=blocks", CHAT_THREAD_BLOCKS],
+        ] as const
+      ).map(([scene, entries]) => ({
+        label: `IOSChat ${scene}`,
+        render: () => (
+          <View className="h-[720px]">
+            <ChatThread
+              entries={entries}
+              onSend={sent}
+              onKey={noop}
+              onTerminal={noop}
+              onInbox={noop}
+            />
+          </View>
+        ),
+      })),
+      ...(
+        [
+          ["loading", undefined],
+          ["notStarted", undefined],
+          [
+            "unavailable",
+            "This version of the agent is not supported by this version of Sigo. The terminal view still works.",
+          ],
+          ["error", undefined],
+        ] as const
+      ).map(([status, detail]) => ({
+        label: `IOSChat status=${status}`,
+        render: () => (
+          <View className="h-[520px]">
+            <ChatThread
+              entries={[]}
+              status={status}
+              statusDetail={detail}
+              onRetry={noop}
+              onSend={sent}
+              onKey={noop}
+              onTerminal={noop}
+              onInbox={noop}
+            />
+          </View>
+        ),
+      })),
       {
-        label: "Messages and composer only (no request)",
+        label: "IOSChat loadingOlder",
         render: () => (
           <View className="h-[520px]">
             <ChatThread
               entries={CHAT_THREAD_ENTRIES}
-              onSend={noop}
+              loadingOlder
+              onSend={sent}
               onKey={noop}
               onTerminal={noop}
               onInbox={noop}

@@ -78,6 +78,39 @@ describe("RequestCard", () => {
     expect(onKey).toHaveBeenCalledWith("2");
   });
 
+  test("a permission request shows the tool it asks about opened to the change (decision 0106)", () => {
+    render(
+      <RequestCard
+        waitedSince={0}
+        now={0}
+        question="Allow Write hello.txt?"
+        others={0}
+        options={[
+          { key: "1", text: "Allow" },
+          { key: "2", text: "Deny" },
+        ]}
+        tool={{
+          id: "t1",
+          kind: "edit",
+          label: "Edit",
+          summary: "hello.txt",
+          counts: { added: 1, removed: 0 },
+          defaultExpanded: true,
+          block: {
+            label: "Changes",
+            lines: [{ num: "1", sign: "+", parts: [{ text: "hello" }] }],
+          },
+        }}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    const card = screen.getByRole("region", { name: "Waiting for reply" });
+    expect(card).toHaveTextContent("hello.txt");
+    expect(screen.getByLabelText("Changes")).toHaveTextContent("hello");
+    expect(screen.getByRole("button", { name: "1 Allow" })).toBeInTheDocument();
+  });
+
   test("pluralizes remaining waiting count when more than one other terminal waits", () => {
     render(
       <RequestCard

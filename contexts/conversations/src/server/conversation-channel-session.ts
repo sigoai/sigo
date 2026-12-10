@@ -1,22 +1,32 @@
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { TerminalReference } from "@sigo/terminals/contract";
+import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 
 import {
+  ANTIGRAVITY_APP,
   CLAUDE_CODE_APP,
+  CODEX_APP,
   CONVERSATIONS_MAX_SUBSCRIPTIONS,
   CONVERSATIONS_OLDER_PAGE_COUNT,
   CONVERSATIONS_OPEN_LATEST_COUNT,
   decodeConversationsRequest,
   decodeUnknownConversationsRequest,
+  type ConversationConfigOption,
+  type ConversationEntry,
   type ConversationSendFailure,
+  type ConversationStopFailure,
   type ConversationsEndReason,
   type ConversationsResponse,
   type ConversationUnavailableReason,
 } from "../contract.ts";
+import { connectBridge } from "./bridge-feed.ts";
+import { bridgeAgentFor } from "./bridge-protocol.ts";
 import { listClaudeCommands } from "./claude-commands.ts";
-import { startClaudeFeed, type ClaudeFeed } from "./claude-feed.ts";
+import { startClaudeFeed, type ConversationFeed } from "./claude-feed.ts";
 import { resolveClaudeConversation } from "./claude-session.ts";
+import { startCodexFeed } from "./codex-feed.ts";
+import { codexReportPath, resolveCodexConversation } from "./codex-session.ts";
 import { chunkWithinBudget } from "./frame-budget.ts";
 import { ChatImageUploads, type SaveChatImage } from "./image-uploads.ts";
 
@@ -27,6 +37,23 @@ export interface ConversationTerminalFacts {
   readonly pid: number | undefined;
   /** The terminal runs on a remote machine, so its pid and transcript are not on this computer. */
   readonly remoteMachine?: boolean | undefined;
+  /** The launch token Sigo labelled a Codex terminal with when it added the Chat hook; checked before use. */
+  readonly codexChat?: string | undefined;
+}
+
+/** A conversation found and ready to follow, or why there is none (yet). */
+type Opening =
+  | { readonly ok: true; readonly start: (callbacks: FeedCallbacks) => Promise<ConversationFeed> }
+  | { readonly ok: false; readonly reason: ConversationUnavailableReason };
+
+/** What every feed gets from the channel: how much to open with, how often to poll, and where entries go. */
+interface FeedCallbacks {
+  readonly latestCount: number;
+  readonly pollMs: number;
+  readonly onEntries: (entries: readonly ConversationEntry[]) => void;
+  readonly onUnreadable: () => void;
+  /** A Chat bridge's agent changed its settings. */
+  readonly onConfig: (options: readonly ConversationConfigOption[]) => void;
 }
 
 export interface ConversationChannelTransport {
@@ -34,7 +61,7 @@ export interface ConversationChannelTransport {
   close(reason: ConversationsEndReason): void;
 }
 
-/** Claude writes its session file at startup and its transcript on the first message: until then there is no conversation yet. */
+/** No conversation yet: Claude writes its transcript, and Codex runs its hook, on the first message. */
 const NOT_STARTED_REASONS: ReadonlySet<ConversationUnavailableReason> = new Set([
   "no_session_for_pid",
   "transcript_not_found",
@@ -43,6 +70,12 @@ const NOT_STARTED_REASONS: ReadonlySet<ConversationUnavailableReason> = new Set(
 export interface ConversationChannelSessionOptions {
   readonly transport: ConversationChannelTransport;
   readonly claudeHome: string;
+  /** Folder the Codex Chat hook reports into (see `codexChatHookArgs`); omitted, Codex has no Chat. */
+  readonly codexReports?: string | undefined;
+  /** Folder Chat bridges listen in, one socket per bridge process ID; omitted, bridge terminals have no Chat. */
+  readonly bridges?: string | undefined;
+  /** Whether this device may type into terminals, which a message handed to a Chat bridge needs too; omitted, it may not. */
+  readonly mayControl?: (() => boolean) | undefined;
   readonly latestCount?: number | undefined;
   /** How often a subscription without a conversation yet, or a new conversation without a transcript yet, checks again (default 1 s). */
   readonly notStartedPollMs?: number | undefined;
@@ -57,6 +90,16 @@ export interface ConversationChannelSessionOptions {
         text: string,
         signal: AbortSignal,
       ) => Promise<"sent" | ConversationSendFailure>)
+    | undefined;
+  /**
+   * Stops the agent's turn with the program's own stop key (SIGO-511); omitted, every Stop is refused as `forbidden`.
+   * Resolves `not_stopped` when the key went in but the agent kept working.
+   */
+  readonly stop?:
+    | ((
+        reference: TerminalReference,
+        signal: AbortSignal,
+      ) => Promise<"stopped" | ConversationStopFailure>)
     | undefined;
   /** Saves an image pasted into the composer next to the terminal; omitted, every image is refused as `forbidden`. */
   readonly saveImage?: SaveChatImage | undefined;
@@ -76,7 +119,7 @@ export function createConversationChannelSession(
   const notStartedPollMs = options.notStartedPollMs ?? 1000;
   const lifetime = new AbortController();
   /** Open conversations: each follows its agent's conversation and pages its history. */
-  const feeds = new Map<number, ClaudeFeed>();
+  const feeds = new Map<number, ConversationFeed>();
   const opening = new Set<number>();
   /** Terminal of each live subscription (opening or open), so a send reaches only a terminal whose Chat is shown. */
   const references = new Map<number, TerminalReference>();
@@ -85,7 +128,26 @@ export function createConversationChannelSession(
   const send = (frame: ConversationsResponse): void => {
     if (!closed) transport.send(JSON.stringify(frame));
   };
-  const images = new ChatImageUploads(options.saveImage, send);
+  /** The open conversation of `reference`'s terminal, if a subscription follows it. */
+  const feedOf = (reference: TerminalReference): ConversationFeed | undefined => {
+    for (const [id, followed] of references)
+      if (sameTerminalReference(followed, reference) && feeds.has(id)) return feeds.get(id);
+    return undefined;
+  };
+  // A Chat bridge takes a pasted image itself when its agent takes images, and refuses it when the agent does not.
+  const saveImage = options.saveImage;
+  const images = new ChatImageUploads(
+    saveImage &&
+      (async (reference, type, bytes, signal) => {
+        const feed = feedOf(reference);
+        if (feed?.refusesImages) return "unavailable";
+        const agent = feed?.attachImage?.bind(feed);
+        return agent
+          ? saveImage(reference, type, bytes, signal, agent)
+          : saveImage(reference, type, bytes, signal);
+      }),
+    send,
+  );
   const stopFeed = (id: number): void => {
     feeds.get(id)?.stop();
     feeds.delete(id);
@@ -104,7 +166,8 @@ export function createConversationChannelSession(
   }
 
   async function openConversation(id: number, reference: TerminalReference): Promise<void> {
-    let waiting = false;
+    /** What the subscription was last told while it waits: not started, or signed out. */
+    let told: "not_started" | "agent_signed_out" | undefined;
     for (;;) {
       const facts = await options.resolveTerminal(reference, lifetime.signal);
       if (lifetime.signal.aborted || !opening.has(id)) return;
@@ -112,16 +175,24 @@ export function createConversationChannelSession(
       if (facts.app === undefined)
         return send({ id, op: "unavailable", reason: "not_agent_terminal" });
       if (facts.remoteMachine) return send({ id, op: "unavailable", reason: "remote_machine" });
-      if (facts.app !== CLAUDE_CODE_APP)
-        return send({ id, op: "unavailable", reason: "unsupported_agent" });
-      const resolved = await resolveClaudeConversation({ claudeHome, pid: facts.pid });
+      const source = conversationSource(facts);
+      if ("reason" in source) return send({ id, op: "unavailable", reason: source.reason });
+      const resolved = await source.open();
       if (lifetime.signal.aborted || !opening.has(id)) return;
-      if (resolved.ok) return startConversation(id, resolved);
-      if (!NOT_STARTED_REASONS.has(resolved.reason))
+      if (resolved.ok) return startConversation(id, resolved.start);
+      const signedOut = resolved.reason === "agent_signed_out";
+      if (!NOT_STARTED_REASONS.has(resolved.reason) && !signedOut)
         return send({ id, op: "unavailable", reason: resolved.reason });
-      // Re-checks the terminal too, so an agent that exits before its first message ends as unavailable.
-      if (!waiting) send({ id, op: "not_started" });
-      waiting = true;
+      // Re-checks the terminal too, so an agent that exits before its first message ends as unavailable. A signed-out
+      // bridge stays unavailable until its agent is signed in, then opens without the user asking again.
+      const waiting = signedOut ? "agent_signed_out" : "not_started";
+      if (told !== waiting)
+        send(
+          signedOut
+            ? { id, op: "unavailable", reason: "agent_signed_out" }
+            : { id, op: "not_started" },
+        );
+      told = waiting;
       const paused = await sleep(notStartedPollMs, true, { signal: lifetime.signal }).catch(
         () => false,
       );
@@ -129,25 +200,99 @@ export function createConversationChannelSession(
     }
   }
 
+  /** How to find and follow the conversation of the agent in a terminal, or why Chat cannot. */
+  function conversationSource(
+    facts: ConversationTerminalFacts,
+  ):
+    | { readonly reason: ConversationUnavailableReason }
+    | { readonly open: () => Promise<Opening> } {
+    const { pid } = facts;
+    if (facts.app === CLAUDE_CODE_APP) {
+      if (pid === undefined) return { reason: "no_foreground_process" };
+      return {
+        open: async () => {
+          const resolved = await resolveClaudeConversation({ claudeHome, pid });
+          if (!resolved.ok) return resolved;
+          return {
+            ok: true,
+            start: (callbacks) => startClaudeFeed({ claudeHome, ...resolved, ...callbacks }),
+          };
+        },
+      };
+    }
+    if (facts.app === CODEX_APP) {
+      const reportPath =
+        options.codexReports && facts.codexChat
+          ? codexReportPath(options.codexReports, facts.codexChat)
+          : undefined;
+      if (!reportPath) return { reason: "not_launched_by_sigo" };
+      return {
+        open: async () => {
+          const resolved = await resolveCodexConversation(reportPath);
+          if (!resolved.ok) return resolved;
+          return {
+            ok: true,
+            start: (callbacks) => startCodexFeed({ reportPath, ...resolved, ...callbacks }),
+          };
+        },
+      };
+    }
+    if (bridgeAgentFor(facts.app)) {
+      if (!options.bridges || pid === undefined) return { reason: "not_launched_by_sigo" };
+      // The bridge listens once it knows whether there is a conversation; until then (or if it stops answering) there
+      // is none to show yet, and the terminal is checked again.
+      const socketPath = join(options.bridges, `${pid}.sock`);
+      return {
+        open: async () =>
+          (await connectBridge(socketPath).catch(() => undefined)) ?? {
+            ok: false,
+            reason: "no_session_for_pid",
+          },
+      };
+    }
+    // The agent's own TUI, started without the bridge: nothing names its conversation.
+    if (facts.app === ANTIGRAVITY_APP) return { reason: "not_launched_by_sigo" };
+    return { reason: "unsupported_agent" };
+  }
+
   async function startConversation(
     id: number,
-    resolved: { readonly pid: number; readonly sessionId: string; readonly transcriptPath: string },
+    start: (feed: FeedCallbacks) => Promise<ConversationFeed>,
   ): Promise<void> {
-    const feed = await startClaudeFeed({
-      claudeHome,
-      pid: resolved.pid,
-      sessionId: resolved.sessionId,
-      transcriptPath: resolved.transcriptPath,
+    let unreadable = false;
+    const feed = await start({
       latestCount,
       pollMs: notStartedPollMs,
       onEntries: (entries) => {
         for (const chunk of chunkWithinBudget(entries)) send({ id, op: "entries", entries: chunk });
       },
+      onConfig: (options) => {
+        if (feeds.has(id)) send({ id, op: "config", options: [...options] });
+      },
+      onUnreadable: () => {
+        unreadable = true;
+        if (!feeds.has(id)) return;
+        stopFeed(id);
+        send({ id, op: "unavailable", reason: "unreadable_transcript" });
+      },
     });
     if (lifetime.signal.aborted || !opening.has(id)) return feed.stop();
+    if (feed.unreadable || unreadable) {
+      feed.stop();
+      return send({ id, op: "unavailable", reason: "unreadable_transcript" });
+    }
     feeds.set(id, feed);
     const { conversationId, entries, more } = feed.opening;
-    send({ id, op: "opened", conversationId, entries: [...entries], ...(more && { more }) });
+    send({
+      id,
+      op: "opened",
+      conversationId,
+      entries: [...entries],
+      ...(more && { more }),
+      ...(feed.refusesImages && { images: false as const }),
+    });
+    const config = feed.config?.() ?? [];
+    if (config.length > 0) send({ id, op: "config", options: [...config] });
   }
 
   /** The page before the earliest entry sent; nothing for a subscription that is not open. */
@@ -160,10 +305,15 @@ export function createConversationChannelSession(
   async function sendMessage(id: number, seq: number, text: string): Promise<void> {
     const reference = references.get(id);
     if (!reference) return send({ id, op: "send_failed", seq, reason: "not_open" });
-    if (!options.send) return send({ id, op: "send_failed", seq, reason: "forbidden" });
-    const outcome = await options
-      .send(reference, text, lifetime.signal)
-      .catch(() => "unknown" as const);
+    const feed = feeds.get(id);
+    // A Chat bridge takes the message itself; any other agent gets it typed into its terminal.
+    const delivery = feed?.send
+      ? options.mayControl?.()
+        ? feed.send(text)
+        : undefined
+      : options.send?.(reference, text, lifetime.signal);
+    if (!delivery) return send({ id, op: "send_failed", seq, reason: "forbidden" });
+    const outcome = await delivery.catch(() => "unknown" as const);
     send(
       outcome === "sent"
         ? { id, op: "sent", seq }
@@ -171,8 +321,44 @@ export function createConversationChannelSession(
     );
   }
 
-  /** The `/` menu's commands for the subscription's agent; none unless it is Claude Code on this computer. */
+  async function stopTurn(id: number, seq: number): Promise<void> {
+    const reference = references.get(id);
+    if (!reference) return send({ id, op: "stop_failed", seq, reason: "not_open" });
+    const feed = feeds.get(id);
+    // A Chat bridge stops its turn itself, through ACP; for any other agent core presses its stop key.
+    const stopping = feed?.stopTurn
+      ? options.mayControl?.()
+        ? feed.stopTurn()
+        : undefined
+      : options.stop?.(reference, lifetime.signal);
+    if (!stopping) return send({ id, op: "stop_failed", seq, reason: "forbidden" });
+    const outcome = await stopping.catch(() => "unknown" as const);
+    send(
+      outcome === "stopped"
+        ? { id, op: "stopped", seq }
+        : { id, op: "stop_failed", seq, reason: outcome },
+    );
+  }
+
+  /** Switches a Chat bridge agent's setting; its new settings reach the subscription before the answer. */
+  async function setConfig(id: number, seq: number, configId: string, value: string) {
+    const feed = feeds.get(id);
+    if (!references.has(id) || !feed)
+      return send({ id, op: "config_failed", seq, reason: "not_open" });
+    if (!feed.setConfig) return send({ id, op: "config_failed", seq, reason: "unavailable" });
+    if (!options.mayControl?.()) return send({ id, op: "config_failed", seq, reason: "forbidden" });
+    const outcome = await feed.setConfig(configId, value).catch(() => "unknown" as const);
+    send(
+      outcome === "set"
+        ? { id, op: "config_set", seq }
+        : { id, op: "config_failed", seq, reason: outcome },
+    );
+  }
+
+  /** The `/` menu's commands for the subscription's agent: a Chat bridge's, or Claude Code's on this computer. */
   async function listCommands(id: number, seq: number): Promise<void> {
+    const bridged = feeds.get(id)?.commands?.();
+    if (bridged) return send({ id, op: "commands", seq, commands: [...bridged] });
     const reference = references.get(id);
     const facts = reference && (await options.resolveTerminal(reference, lifetime.signal));
     const claude = facts?.app === CLAUDE_CODE_APP && !facts.remoteMachine;
@@ -212,9 +398,12 @@ export function createConversationChannelSession(
         return stopFeed(request.id);
       }
       if (request.op === "send") return void sendMessage(request.id, request.seq, request.text);
+      if (request.op === "stop") return void stopTurn(request.id, request.seq);
       if (request.op === "image") return images.receive(request, references.get(request.id));
       if (request.op === "image_cancel") return images.cancel(request.id, request.seq);
       if (request.op === "older") return sendOlder(request.id, request.seq);
+      if (request.op === "set_config")
+        return void setConfig(request.id, request.seq, request.configId, request.value);
       if (request.op === "commands") {
         return void listCommands(request.id, request.seq).catch(() =>
           send({ id: request.id, op: "commands", seq: request.seq, commands: [] }),

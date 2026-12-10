@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   Access,
@@ -11,6 +12,7 @@ import {
   readLocalCredential,
 } from "@sigo/access/server";
 import { formatUserCode, type DeviceCode } from "@sigo/accounts/contract";
+import { chatBridgeMain } from "@sigo/conversations/server";
 import { describeCompanionHolder } from "@sigo/environment/contract";
 import {
   checkAccountLink,
@@ -215,6 +217,7 @@ const usage = `Usage: sigo <command>
   sigo open [--print]      Open the local workbench in a browser (--print prints the URL only)
   sigo status              Show account link status and whether Companion is running
   sigo devices [subcmd]    List, confirm, revoke, restore, or approve devices accessing this computer
+  sigo chat agy            Run Antigravity in this terminal with Sigo Chat (the create menu starts it)
   sigo help                Show this help message
 
 core discovery order: HC_SOCKET -> saved desktop selection -> local scan; state directory: SIGO_STATE_DIR (default ~/.sigo).`;
@@ -252,6 +255,8 @@ if (command === "help" || command === "--help" || command === "-h") {
   process.exitCode = await openLocalWorkbench(process.argv.slice(3).includes("--print"));
 } else if (command === "devices") {
   process.exitCode = runDevicesCommand(stateDirectory, process.argv.slice(3));
+} else if (command === "chat") {
+  process.exit(await chatBridgeMain(process.argv.slice(3), join(stateDirectory, "chat-bridges")));
 } else if (command === "start") {
   // Resolve core in order: HC_SOCKET -> saved selection -> local scan, matching desktop;
   // SIGO_CORE_SOCKETS appends extra sockets after HC_SOCKET for multi-core mode, requiring HC_SOCKET to be set.
@@ -279,6 +284,8 @@ if (command === "help" || command === "--help" || command === "-h") {
   const result = await startCompanion({
     host: "cli",
     stateDirectory,
+    // The create menu's Antigravity runs this same CLI as `sigo chat agy`.
+    chatBridgeCommand: [process.execPath, fileURLToPath(import.meta.url), "chat"],
     ...(coreSockets && { coreSockets }),
     port,
     ...(process.env.SIGO_EXPO_PUSH_ORIGIN && {

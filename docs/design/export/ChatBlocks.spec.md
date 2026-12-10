@@ -25,13 +25,15 @@ Manifest records (`docs/design/manifest.json`):
 | block=markdown | desktop | implemented | 0 |
 | block=notices | desktop | partial | 0 |
 | block=turn | desktop | implemented | 0 |
-| block=background | desktop | partial | 0 |
-| block=attachments / subagent / messages | desktop | not-started | 0 |
+| block=background | desktop | implemented | 0 |
+| block=subagent | desktop | implemented | 0 |
+| block=attachments / messages | desktop | not-started | 0 |
 | block=markdown | web | implemented | 0 |
 | block=notices | web | partial | 0 |
 | block=turn | web | implemented | 0 |
-| block=background | web | partial | 0 |
-| block=attachments / subagent / messages | web | not-started | 0 |
+| block=background | web | implemented | 0 |
+| block=subagent | web | implemented | 0 |
+| block=attachments / messages | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/ChatBlocks/`, 2×, not committed):
 
@@ -45,10 +47,10 @@ State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/
 | block=turn | light | `ChatBlocks/block-turn.light.png` |
 | block=background | dark | `ChatBlocks/block-background.dark.png` |
 | block=background | light | `ChatBlocks/block-background.light.png` |
-| block=attachments | dark | `ChatBlocks/block-attachments.dark.png` |
-| block=attachments | light | `ChatBlocks/block-attachments.light.png` |
 | block=subagent | dark | `ChatBlocks/block-subagent.dark.png` |
 | block=subagent | light | `ChatBlocks/block-subagent.light.png` |
+| block=attachments | dark | `ChatBlocks/block-attachments.dark.png` |
+| block=attachments | light | `ChatBlocks/block-attachments.light.png` |
 | block=messages | dark | `ChatBlocks/block-messages.dark.png` |
 | block=messages | light | `ChatBlocks/block-messages.light.png` |
 
