@@ -23,13 +23,13 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
 | block=markdown | desktop | implemented | 1 |
-| block=notices | desktop | partial | 1 |
+| block=notices | desktop | partial | 2 |
 | block=turn | desktop | implemented | 0 |
 | block=background | desktop | implemented | 0 |
 | block=subagent | desktop | implemented | 0 |
 | block=attachments / messages | desktop | not-started | 0 |
 | block=markdown | web | implemented | 1 |
-| block=notices | web | partial | 1 |
+| block=notices | web | partial | 2 |
 | block=turn | web | implemented | 0 |
 | block=background | web | implemented | 0 |
 | block=subagent | web | implemented | 0 |

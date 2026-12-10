@@ -45,7 +45,7 @@ export function subagentGroup(
     else if (entry.kind === "tool_result") results.set(entry.toolUseId, entry);
   }
   const finish = background ? notice : result;
-  // shortcut: a running subagent's time is how long it has worked as of its latest record, not a ticking clock.
+  // shortcut: a running subagent's time is as of its latest record, not a ticking clock; tick it if users ask.
   const ms = finish?.durationMs ?? spanMs(call.at, nested.at(-1)?.at);
   const meta = [
     background ? "Background" : "",

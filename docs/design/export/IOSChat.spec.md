@@ -29,10 +29,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | implemented | 2 |
+| requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | implemented | 4 |
 | status=loading / notStarted / unavailable / error | ios | implemented | 0 |
 | scene=tools / subagents / blocks | ios | implemented | 3 |
-| composer=typing / mention / image | ios | not-started | 0 |
+| composer=typing / mention / image | ios | partial | 3 |
 | activity=agents / collapsed | ios | not-started | 0 |
 | loadingOlder=true / false, jumpToLatest=true / false | ios | partial | 1 |
 | viewMenu=true / false | ios | implemented | 1 |

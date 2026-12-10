@@ -1,6 +1,6 @@
 import type { AddDeviceCode } from "@sigo/access/contract";
 import { resetServiceAccountQueries } from "@sigo/accounts/headless";
-import { createSigoQueryClient } from "@sigo/state/react";
+import { createSigoQueryClient, useStore } from "@sigo/state/react";
 import {
   sameTerminalReference,
   shownTitle,
@@ -69,7 +69,13 @@ import {
   type TerminalView,
 } from "./split/terminal-detail-header.tsx";
 import { useSplitLayout } from "./split/use-split-layout.ts";
-import { lastTerminalStore, migrateMobilePreferences } from "./storage/preferences-storage.ts";
+import {
+  chooseTerminalView,
+  lastTerminalStore,
+  migrateMobilePreferences,
+  terminalViewKey,
+  terminalViewsStore,
+} from "./storage/preferences-storage.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import {
@@ -122,8 +128,10 @@ function TerminalScreen({
   const [draft, setDraft] = useState("");
   const [replyUnconfirmed, setReplyUnconfirmed] = useState(false);
   const [reauthorized, setReauthorized] = useState<EnvironmentConnection>();
-  const [chosenView, setChosenView] = useState<TerminalView>("chat");
   const environment = reauthorized ?? relayConnectionFor(link.service, link.environmentId);
+  // Remembered per terminal on this phone; Chat until a view is chosen.
+  const chosenView =
+    useStore(terminalViewsStore, (views) => views[terminalViewKey(link.reference)]) ?? "chat";
   const projection = useEnvironmentProjection(
     environment,
     active && !refusal,
@@ -188,7 +196,12 @@ function TerminalScreen({
     projection.terminal?.state === "live" &&
     hasChatSource(projection.terminal.program, projection.terminal.chatHook === true);
   const view: TerminalView = chatAvailable ? chosenView : "terminal";
-  const viewSwitch = chatAvailable ? { current: view, onSelect: setChosenView } : undefined;
+  const viewSwitch = chatAvailable
+    ? {
+        current: view,
+        onSelect: (next: TerminalView) => chooseTerminalView(link.reference, next),
+      }
+    : undefined;
   const viewTitle =
     projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
   const shownPlace = folder ? { ...place, folder } : place;
@@ -199,7 +212,7 @@ function TerminalScreen({
         reference={link.reference}
         cwd={projection.terminal?.cwd}
         active={active}
-        onTerminal={() => setChosenView("terminal")}
+        onTerminal={() => chooseTerminalView(link.reference, "terminal")}
         onInbox={onInbox}
         onViewing={onViewing}
         header={

@@ -26,6 +26,8 @@ async function startRollout(
   return { history: [...base, ...tail.initial], tail };
 }
 
+const REPORT_POLL_MS = 1000;
+
 export async function startCodexFeed(options: {
   /** The terminal's hook report, rewritten on every conversation switch. */
   readonly reportPath: string;
@@ -88,6 +90,8 @@ export async function startCodexFeed(options: {
     if (changed === null || changed === name) check();
   });
   watcher.on("error", () => watcher.close());
+  // A folder watch can miss the rename (macOS drops events), so the report is also read every second.
+  const polling = setInterval(check, REPORT_POLL_MS);
 
   return {
     unreadable: opened.tail.unreadable,
@@ -101,6 +105,7 @@ export async function startCodexFeed(options: {
       stopped = true;
       tail?.stop();
       watcher.close();
+      clearInterval(polling);
     },
   };
 }

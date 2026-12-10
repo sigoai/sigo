@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -210,6 +211,27 @@ describe("Chat bridge (S1, fake ACP agent)", () => {
     expect(one.feed.opening.conversationId).not.toBe(two.feed.opening.conversationId);
   });
 
+  it("never runs a second bridge on a conversation: a live one keeps it, one that is gone hands it over", async () => {
+    const dir = await folder();
+    const conversationFile = join(dir, "conversations", "c1.json");
+    const first = await bridge({ dir, conversationFile });
+    await feedOf(first.socketPath);
+    const second = await bridge({ dir, conversationFile });
+    expect(await second.exited).toBe(1);
+    expect(second.screen()).toContain("This conversation is open in another terminal");
+    first.input.end();
+    expect(await first.exited).toBe(0);
+
+    // A bridge that was killed leaves its claim behind, naming a process that is gone.
+    await writeFile(
+      `${conversationFile}.lock`,
+      String(spawnSync(process.execPath, ["-e", ""]).pid),
+    );
+    const third = await bridge({ dir, conversationFile });
+    await feedOf(third.socketPath);
+    expect(third.screen()).not.toContain("open in another terminal");
+  });
+
   describe("restore and failure (SIGO-500)", () => {
     it("reopens its own conversation after a rerun: the history replays and the conversation goes on", async () => {
       const dir = await folder();
@@ -271,6 +293,14 @@ describe("Chat bridge (S1, fake ACP agent)", () => {
       b.input.write("\n");
       const { feed } = await vi.waitFor(() => feedOf(b.socketPath), { timeout: 5000 });
       expect(feed.opening.conversationId).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
+    it("says the agent could not start when it exits while starting, never that it is signed out", async () => {
+      const crashing = { ...agent, command: [process.execPath, FAKE_AGENT, "--exit-on-new"] };
+      const b = await bridge({ agent: crashing });
+      expect(await b.exited).toBe(1);
+      expect(b.screen()).toContain("Antigravity could not start");
+      expect(b.screen()).not.toContain("Sign in");
     });
 
     it("makes Chat unavailable for an unsupported agent version, and the terminal keeps working", async () => {

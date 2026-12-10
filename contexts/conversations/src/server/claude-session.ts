@@ -116,7 +116,7 @@ export async function resolveClaudeConversation(options: {
 }): Promise<ClaudeConversationResolution> {
   const session = await readClaudeSessionFile(options.claudeHome, options.pid);
   if (!session.ok) return session;
-  // shortcut: a session file without a version (none seen from 2.1.x) is read; the parse-failure check still guards it.
+  // shortcut: a session file without a version is read (none seen from 2.1.x); refuse it once one shows up.
   if (session.version !== undefined && !supportedClaudeVersion(session.version)) {
     return { ok: false, reason: "unsupported_agent_version" };
   }

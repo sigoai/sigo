@@ -54,7 +54,8 @@ export function startAcpAgent(
   child.stdin.on("error", () => undefined);
   const exited = new Promise<void>((resolve) => {
     const gone = () => {
-      for (const { reject } of pending.values()) reject(new AcpError(-32000, "The agent exited"));
+      // A plain Error: an exit is not an answer from the agent, so it never reads as one of its error codes.
+      for (const { reject } of pending.values()) reject(new Error("The agent exited"));
       pending.clear();
       resolve();
     };

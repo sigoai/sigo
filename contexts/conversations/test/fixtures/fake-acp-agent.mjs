@@ -12,6 +12,7 @@
 // - a conversation has two settings (model, mode) in `configOptions`, kept in memory only, so a later process starts
 //   from the defaults; `session/set_config_option` answers with the full list, and refuses a value it does not offer;
 // - `--no-controls` reports neither settings nor commands;
+// - `--exit-on-new` exits instead of starting a conversation;
 // - `--signed-out` refuses to start a conversation until a `signed-in` file exists in its folder;
 // - `--images` declares image input, and a reply starts by naming the images the prompt carried;
 // - `--version [v]` prints its version (default 1.5.27) and exits.
@@ -155,6 +156,8 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     });
   } else if ((method === "session/new" || method === "session/load") && signedOut()) {
     send({ id, error: { code: -32000, message: "Authentication required" } });
+  } else if (method === "session/new" && process.argv.includes("--exit-on-new")) {
+    process.exit(1);
   } else if (method === "session/new") {
     const sessionId = randomUUID();
     saveTurns(sessionId, []);

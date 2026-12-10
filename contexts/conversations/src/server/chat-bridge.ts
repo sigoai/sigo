@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -21,6 +21,13 @@ import {
   toolResultFields,
   type AcpToolCall,
 } from "./acp-tools.ts";
+import {
+  claimConversation,
+  recordedSession,
+  recordSession,
+  releaseConversation,
+  type Choices,
+} from "./bridge-conversation.ts";
 import {
   BRIDGE_AGENTS,
   parseBridgeRequest,
@@ -66,12 +73,6 @@ const sessionSchema = z.looseObject({ sessionId: z.string().min(1).max(256) });
 const promptResultSchema = z.looseObject({ stopReason: z.string() });
 /** `session/new`, `session/load` and `session/set_config_option` all answer with the settings. */
 const configResultSchema = z.looseObject({ configOptions: z.unknown().optional() });
-/** Settings chosen from Chat in a conversation, by setting id. */
-type Choices = Readonly<Record<string, string>>;
-const recordSchema = z.object({
-  sessionId: z.string().min(1).max(256),
-  config: z.record(z.string().min(1).max(128), z.string().min(1).max(256)).optional(),
-});
 const initializeSchema = z.looseObject({
   agentCapabilities: z
     .looseObject({
@@ -111,25 +112,6 @@ async function unsupportedVersion(agent: BridgeAgent): Promise<string | undefine
   return versionWithin(printed, agent.versions) ? undefined : printed;
 }
 
-/** The conversation this terminal's bridge created before, and the settings chosen in it, from its record. */
-async function recordedSession(
-  file: string | undefined,
-): Promise<{ readonly sessionId: string; readonly config?: Choices | undefined } | undefined> {
-  const text = file && (await readFile(file, "utf8").catch(() => undefined));
-  if (!text) return undefined;
-  try {
-    return recordSchema.safeParse(JSON.parse(text)).data;
-  } catch {
-    // A damaged record names no conversation; the bridge starts a new one and records that.
-    return undefined;
-  }
-}
-
-async function recordSession(file: string, sessionId: string, config?: Choices): Promise<void> {
-  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-  await writeFile(file, JSON.stringify({ sessionId, config }), { mode: 0o600 });
-}
-
 /** The entry kind an ACP update streams text into, if any. */
 function streamedKind(sessionUpdate: string): "assistant" | "thinking" | undefined {
   if (sessionUpdate === "agent_message_chunk") return "assistant";
@@ -165,6 +147,10 @@ export async function runChatBridge(options: {
   write(
     `${agent.name} · Sigo Chat\nMessages from Chat on any device show here. Type a message and press Enter.\n`,
   );
+  if (conversationFile && !(await claimConversation(conversationFile))) {
+    write("\nThis conversation is open in another terminal, so this one stops here.\n");
+    return 1;
+  }
   const unsupported = await unsupportedVersion(agent);
   if (unsupported !== undefined)
     write(
@@ -287,7 +273,7 @@ export async function runChatBridge(options: {
       write(`\n${question}\n${keyed.map(({ key, text }) => `  ${key}. ${text}`).join("\n")}\n`);
       status("blocked", question);
       // -1 when the turn is stopped instead.
-      const chosen = await new Promise<number>((resolve) => {
+      const answer = await new Promise<number>((resolve) => {
         const settle = (index: number) => {
           answerKey = undefined;
           cancelPermission = undefined;
@@ -299,9 +285,9 @@ export async function runChatBridge(options: {
         };
         cancelPermission = () => settle(-1);
       });
-      write(`${keyed[chosen]?.text ?? ""}\n`);
+      write(`${keyed[answer]?.text ?? ""}\n`);
       status("working");
-      const option = options[chosen];
+      const option = options[answer];
       return {
         outcome: option
           ? { outcome: "selected", optionId: option.optionId }
@@ -366,7 +352,8 @@ export async function runChatBridge(options: {
     }
     try {
       const result = await acp.request("session/new", { cwd, mcpServers: [] });
-      const created = sessionSchema.parse(result).sessionId;
+      const created = sessionSchema.safeParse(result).data?.sessionId;
+      if (!created) throw new Error("The agent did not start a conversation");
       applyConfig(configResultSchema.safeParse(result).data?.configOptions);
       chosen = {};
       if (conversationFile)
@@ -417,6 +404,7 @@ export async function runChatBridge(options: {
   } catch (error) {
     couldNotStart(error);
     acp.close();
+    if (conversationFile) await releaseConversation(conversationFile);
     return 1;
   }
   if (sessionId === undefined) signIn();
@@ -604,6 +592,7 @@ export async function runChatBridge(options: {
   for (const socket of subscribers) socket.destroy();
   acp.close();
   await rm(socketPath, { force: true });
+  if (conversationFile) await releaseConversation(conversationFile);
   return finished === "agent" ? 1 : 0;
 }
 

@@ -2406,6 +2406,7 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
+      "fixture": "mobile-gallery:ChatThread",
       "status": "partial",
       "deviations": [
         {
