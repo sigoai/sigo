@@ -71,6 +71,8 @@ Push keys can only be configured with an Apple ID session (`Only user authentica
 
 **Done when** the log shows `All credentials are ready to build`; later runs use plain `pnpm ship:ios`.
 
+Status: completed for `sh.sigo.app` and both extensions on 2026-12-10 (profiles `23FY3DP2ZJ`, `RMQ8BL7977`, `QWYYU6A528`); push key `6MP3KLRSTQ` is attached in EAS.
+
 ## Troubleshooting
 
 | Symptom                                        | Action                                                                                       |
@@ -78,4 +80,5 @@ Push keys can only be configured with an Apple ID session (`Only user authentica
 | `Apple 403` during credential setup            | Team type missing; run through `pnpm ship:ios`, which sets `EXPO_APPLE_TEAM_TYPE=INDIVIDUAL` |
 | `stdin is not readable ... Apple ID` on submit | `ascAppId` missing from `eas.json` submit profile                                            |
 | Submit sits in `Submitting` for >10 minutes    | Normal EAS queueing; check `pnpm asc builds` for arrival                                     |
+| `npm error code EACCES` under `~/.npm`         | Run through `pnpm ship:ios`, which points `npm_config_cache` at `~/.eas-npm-cache`           |
 | Extension fails to sign                        | `appExtensions` in `app.json` is out of sync with the plugin targets                         |

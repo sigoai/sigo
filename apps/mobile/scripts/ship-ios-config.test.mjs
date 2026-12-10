@@ -92,9 +92,15 @@ describe("Xcode selection", () => {
 
 describe("eas invocation", () => {
   test("authenticates with the App Store Connect API key and the individual team type", () => {
-    const env = shipEnv({ baseEnv: { PATH: "/bin" }, ios, mobileRoot: "/repo/apps/mobile" });
+    const env = shipEnv({
+      baseEnv: { PATH: "/bin" },
+      ios,
+      mobileRoot: "/repo/apps/mobile",
+      home: "/Users/me",
+    });
     expect(env).toMatchObject({
       PATH: "/bin",
+      npm_config_cache: "/Users/me/.eas-npm-cache",
       EXPO_ASC_API_KEY_PATH: "/repo/apps/mobile/credentials/asc-api-key.p8",
       EXPO_ASC_KEY_ID: "KEY",
       EXPO_ASC_ISSUER_ID: "ISSUER",
@@ -104,11 +110,22 @@ describe("eas invocation", () => {
     expect(env).not.toHaveProperty("DEVELOPER_DIR");
   });
 
+  test("keeps an npm cache the caller already chose", () => {
+    const env = shipEnv({
+      baseEnv: { npm_config_cache: "/tmp/npm" },
+      ios,
+      mobileRoot: "/m",
+      home: "/Users/me",
+    });
+    expect(env.npm_config_cache).toBe("/tmp/npm");
+  });
+
   test("passes DEVELOPER_DIR only when an override is chosen", () => {
     const env = shipEnv({
       baseEnv: {},
       ios,
       mobileRoot: "/m",
+      home: "/Users/me",
       developerDir: "/X/Contents/Developer",
     });
     expect(env.DEVELOPER_DIR).toBe("/X/Contents/Developer");

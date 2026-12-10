@@ -1,6 +1,6 @@
 // Pure helpers for `pnpm ship:ios`: everything that decides how the local EAS build and the
 // TestFlight submit are invoked lives here so it can be unit tested without spawning eas.
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 /** Apple team type of team 724DYNL74A; without it interactive credential setup defaults to Enterprise and Apple answers 403. */
 export const APPLE_TEAM_TYPE = "INDIVIDUAL";
@@ -45,10 +45,16 @@ export function developerDirOverride({ env, selected, xcodeApps }) {
   return `${newest}/Contents/Developer`;
 }
 
-/** Environment for eas: App Store Connect API key auth (no Apple ID, no 2FA) plus the team type. */
-export function shipEnv({ baseEnv, ios, mobileRoot, developerDir }) {
+/**
+ * Environment for eas: App Store Connect API key auth (no Apple ID, no 2FA) plus the team type.
+ * eas fetches its local build plugin through npx; a private npm cache avoids root-owned files
+ * that older npm versions left in ~/.npm (EACCES).
+ */
+export function shipEnv({ baseEnv, ios, mobileRoot, developerDir, home }) {
   return {
     ...baseEnv,
+    npm_config_cache: baseEnv.npm_config_cache ?? join(home, ".eas-npm-cache"),
+    EAS_BUILD_NO_EXPO_GO_WARNING: "true",
     EXPO_ASC_API_KEY_PATH: resolve(mobileRoot, ios.ascApiKeyPath),
     EXPO_ASC_KEY_ID: ios.ascApiKeyId,
     EXPO_ASC_ISSUER_ID: ios.ascApiKeyIssuerId,

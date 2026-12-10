@@ -8,6 +8,7 @@
 // `eas.json` sets `requireCommit`, so the working tree must be clean: EAS builds a clone of HEAD.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -41,7 +42,7 @@ const developerDir = developerDirOverride({
 });
 if (developerDir) console.log(`Using DEVELOPER_DIR=${developerDir}`);
 
-const env = shipEnv({ baseEnv: process.env, ios, mobileRoot, developerDir });
+const env = shipEnv({ baseEnv: process.env, ios, mobileRoot, developerDir, home: homedir() });
 const output = join(mobileRoot, "build", `sigo-${Date.now()}.ipa`);
 
 run(buildArgs({ interactive: options.interactive, output }));
