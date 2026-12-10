@@ -435,7 +435,7 @@ Deviations are recorded in one place only, in the manifest, and each carries a t
 ### Component · ChatBlocks chat message blocks (ChatBlocks)
 
 - Markdown links keep a faint accent underline (40% of the link colour) instead of bare accent text. Reason: Without an underline, dark accent on body text is about 2.3:1, which fails WCAG 1.4.1 link-in-text-block (axe in the Gallery); the board's links rely on colour alone (SIGO-492 · Desktop block=markdown, Web block=markdown)
-- Only the compaction boundary is drawn; interrupted, API error, and slash-command notice rows are not implemented yet. Reason: The transcript reader surfaces compaction summaries first; the other notices need new entry kinds in a later Chat step (SIGO-492 · Desktop block=notices, Web block=notices)
+- The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are. Reason: Claude Code writes API errors as system records with retry state that the transcript reader does not read yet (SIGO-492 · Desktop block=notices, Web block=notices)
 - Only the finish notice is drawn, for background commands, with Claude's one-line summary as its text; background subagent groups and the result preview are not implemented yet. Reason: Claude Code writes a task notification for every background task; subagent groups need subagent transcripts, a later Chat step (SIGO-492 · Desktop block=background, Web block=background)
 
 ### Component · ChatComposer chat composer (ChatComposer)

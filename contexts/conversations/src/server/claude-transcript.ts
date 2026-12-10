@@ -130,9 +130,8 @@ export function parseClaudeLine(line: string): ClaudeLineResult {
   let textIndex = 0;
   const flushText = () => {
     const joined = text.join("\n\n");
-    const notice = textKind === "user" ? taskNotice(joined) : undefined;
-    if (notice)
-      entries.push({ id: nextId(textIndex), kind: "notice", ...notice, ...(at && { at }) });
+    const injected = textKind === "user" ? injectedText(joined) : undefined;
+    if (injected) entries.push({ id: nextId(textIndex), ...injected, ...(at && { at }) });
     else if (joined !== "") {
       entries.push({ id: nextId(textIndex), kind: textKind, text: joined, ...(at && { at }) });
     }
@@ -188,6 +187,47 @@ function queuedEntry(
   return { kind: "entries", entries: [{ id: uuid, kind: "user", text, ...(at && { at }) }] };
 }
 
+/** The trimmed text of the first `<name>` element in text Claude Code marked up; undefined when it has none. */
+function tagText(text: string, name: string): string | undefined {
+  return new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1]?.trim();
+}
+
+/**
+ * User-role text Claude Code writes on the user's behalf rather than as a message: a background task's notification,
+ * a slash or `!` command and what it printed, or the mark it leaves when the user interrupts the agent. Undefined for
+ * anything the user typed as a message.
+ */
+function injectedText(
+  text: string,
+):
+  | { kind: "notice"; text: string; tone: "done" | "failed" | "stopped" }
+  | { kind: "command" | "command_output"; text: string }
+  | undefined {
+  const notice = taskNotice(text);
+  if (notice) return { kind: "notice", ...notice };
+  const trimmed = text.trim();
+  if (/^\[Request interrupted by user[^\]]*\]$/.test(trimmed)) {
+    return { kind: "notice", text: "Interrupted", tone: "stopped" };
+  }
+  if (/^<command-(name|message|args)>/.test(trimmed)) {
+    const name = tagText(trimmed, "command-name") ?? "";
+    const command = [name.startsWith("/") ? name : `/${name}`, tagText(trimmed, "command-args")];
+    return { kind: "command", text: command.filter(Boolean).join(" ") };
+  }
+  if (trimmed.startsWith("<bash-input>")) {
+    return { kind: "command", text: `!${tagText(trimmed, "bash-input") ?? ""}` };
+  }
+  if (/^<(local-command-stdout|bash-stdout|bash-stderr)>/.test(trimmed)) {
+    const output =
+      tagText(trimmed, "local-command-stdout") ||
+      tagText(trimmed, "bash-stdout") ||
+      tagText(trimmed, "bash-stderr") ||
+      "";
+    return { kind: "command_output", text: output };
+  }
+  return undefined;
+}
+
 /**
  * Claude Code tells the agent a background task finished by writing a user-role `<task-notification>` record; it is
  * not something the user said, so it reads as a notice with the task's summary.
@@ -196,8 +236,7 @@ function taskNotice(
   text: string,
 ): { text: string; tone: "done" | "failed" | "stopped" } | undefined {
   if (!/^\s*<task-notification>/.test(text)) return undefined;
-  const tag = (name: string) =>
-    new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1]?.trim();
+  const tag = (name: string) => tagText(text, name);
   const status = tag("status");
   return {
     text: tag("summary") || "Background task finished",

@@ -151,6 +151,41 @@ describe("parseClaudeLine notices and mid-turn messages", () => {
     });
   });
 
+  it("reads slash and ! commands as typed, their output on its own, and an interruption as a notice", () => {
+    const user = (content: string) =>
+      parseClaudeLine(
+        JSON.stringify({ type: "user", uuid: "u1", message: { role: "user", content } }),
+      );
+    expect(
+      user(
+        "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>",
+      ),
+    ).toEqual({ kind: "entries", entries: [{ id: "u1", kind: "command", text: "/model opus" }] });
+    expect(
+      user("<command-message>compact</command-message>\n<command-name>/compact</command-name>"),
+    ).toMatchObject({
+      entries: [{ kind: "command", text: "/compact" }],
+    });
+    expect(user("<local-command-stdout>Set model to Opus</local-command-stdout>")).toMatchObject({
+      entries: [{ kind: "command_output", text: "Set model to Opus" }],
+    });
+    expect(user("<bash-input>git status</bash-input>")).toMatchObject({
+      entries: [{ kind: "command", text: "!git status" }],
+    });
+    expect(
+      user("<bash-stdout></bash-stdout><bash-stderr>fatal: not a repo</bash-stderr>"),
+    ).toMatchObject({
+      entries: [{ kind: "command_output", text: "fatal: not a repo" }],
+    });
+    expect(user("[Request interrupted by user for tool use]")).toMatchObject({
+      entries: [{ kind: "notice", text: "Interrupted", tone: "stopped" }],
+    });
+    // Prose that only mentions a tag stays the user's message.
+    expect(user("Why does <command-name> show up raw?")).toMatchObject({
+      entries: [{ kind: "user" }],
+    });
+  });
+
   it("ignores other attachments and messages from other agents", () => {
     expect(parseClaudeLine(queued("<peer-message>hi</peer-message>", "peer"))).toEqual({
       kind: "ignored",

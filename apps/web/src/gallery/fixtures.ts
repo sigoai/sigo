@@ -129,6 +129,9 @@ export const GALLERY_CHAT_BLOCKS_NOTICES = [
   },
   { kind: "user", id: "u", text: "Keep going with the tool rows" },
   { kind: "markdown", id: "a2", text: "Adding the failed state to `ToolRow`, starting with" },
+  { kind: "notice", id: "n", text: "Interrupted", tone: "stopped", time: "12:44" },
+  { kind: "user", id: "u2", text: "Use danger for the dot, not the attention colour" },
+  { kind: "command", id: "m", command: "/model", output: "Set model to Opus 5.5", time: "12:46" },
 ] as const;
 
 /** ChatBlocks `block=turn` (decision 0101): a finished turn, its work folded above the answer. */

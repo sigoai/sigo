@@ -4,6 +4,8 @@ import {
   CircleCheck,
   CircleStop,
   Copy,
+  Slash,
+  SquareTerminal,
   TriangleAlert,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -38,6 +40,14 @@ type ChatEntry =
   /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
   /** `answer`: a finished turn's answer, which shows its time and Copy on hover; the steps of a turn do not (decision 0101). */
   | { kind: "markdown"; id: string; text: string; time?: string | undefined; answer?: boolean }
+  /** A slash or `!` command the user ran, as typed, with the first line it printed (decision 0089). */
+  | {
+      kind: "command";
+      id: string;
+      command: string;
+      output?: string | undefined;
+      time?: string | undefined;
+    }
   /** A quiet row for something the agent was told, such as a background task finishing (decision 0089). */
   | {
       kind: "notice";
@@ -380,6 +390,8 @@ function ChatEntryView({
       return <CompactionBoundary entry={entry} renderMarkdown={renderMarkdown} />;
     case "notice":
       return <NoticeRow entry={entry} />;
+    case "command":
+      return <CommandRow entry={entry} />;
     case "tools":
       // Two or more calls in a row fold into one line (decision 0100); a lone call keeps its own row.
       return entry.tools.length > 1 ? (
@@ -455,11 +467,28 @@ function MessageActions({
   );
 }
 
+const NOTE_ROW_CLASS = "flex min-h-7 items-center gap-2 px-2 text-label text-fg-subtle";
+
+/** ChatBlocks command row (decision 0089): the command as typed in monospace, then what it printed. */
+function CommandRow({ entry }: { entry: Extract<ChatEntry, { kind: "command" }> }) {
+  const Icon = entry.command.startsWith("!") ? SquareTerminal : Slash;
+  return (
+    <div role="note" className={NOTE_ROW_CLASS}>
+      <Icon aria-hidden="true" strokeWidth={1.6} className="size-3.25 flex-none" />
+      <span className="min-w-0 flex-1 break-words">
+        <span className="font-mono text-fg">{entry.command}</span>
+        {entry.output && ` · ${entry.output}`}
+      </span>
+      {entry.time && <span className="flex-none">{entry.time}</span>}
+    </div>
+  );
+}
+
 /** ChatBlocks notice row (decision 0089): what happened, how it ended on the icon, and when. */
 function NoticeRow({ entry }: { entry: Extract<ChatEntry, { kind: "notice" }> }) {
   const Icon = { done: CircleCheck, failed: TriangleAlert, stopped: CircleStop }[entry.tone];
   return (
-    <div role="note" className="flex min-h-7 items-center gap-2 px-2 text-label text-fg-subtle">
+    <div role="note" className={NOTE_ROW_CLASS}>
       <Icon
         aria-hidden="true"
         strokeWidth={1.6}
@@ -469,7 +498,10 @@ function NoticeRow({ entry }: { entry: Extract<ChatEntry, { kind: "notice" }> })
           entry.tone === "failed" && "text-danger",
         )}
       />
-      <span className="min-w-0 flex-1 text-fg">{entry.text}</span>
+      {/* A stopped task or an interruption stays quiet; a finish or failure reads in fg (board ChatBlocks). */}
+      <span className={cn("min-w-0 flex-1", entry.tone !== "stopped" && "text-fg")}>
+        {entry.text}
+      </span>
       {entry.time && <span className="flex-none">{entry.time}</span>}
     </div>
   );

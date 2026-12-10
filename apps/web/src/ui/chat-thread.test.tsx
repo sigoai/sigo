@@ -259,6 +259,20 @@ describe("ChatThread", () => {
     expect(screen.getByRole("note").textContent).toBe("Background command finished09:09");
   });
 
+  test("draws a command in monospace with what it printed", () => {
+    render(
+      <ChatThread
+        entries={[
+          { kind: "command", id: "m", command: "/model opus", output: "Set model", time: "12:46" },
+        ]}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("note").textContent).toBe("/model opus · Set model12:46");
+    expect(screen.getByText("/model opus")).toHaveClass("font-mono");
+  });
+
   test("follows new entries at the bottom; scrolled up, it stays put and counts them in a capsule", () => {
     const first: ChatEntry[] = [{ kind: "user", id: "u1", text: "one" }];
     const { rerender } = render(

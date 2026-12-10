@@ -143,6 +143,22 @@ const toolResultEntrySchema: z.ZodObject<{
   at: atSchema,
 });
 
+/** A slash or `!` command the user ran, as typed: `/model opus`, `!ls` (decision 0089). */
+const commandEntrySchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"command">;
+  text: z.ZodString;
+  at: z.ZodOptional<z.ZodString>;
+}> = z.object({ id: idSchema, kind: z.literal("command"), text: z.string(), at: atSchema });
+
+/** What a command printed, written right after it. */
+const commandOutputEntrySchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"command_output">;
+  text: z.ZodString;
+  at: z.ZodOptional<z.ZodString>;
+}> = z.object({ id: idSchema, kind: z.literal("command_output"), text: z.string(), at: atSchema });
+
 /**
  * Something the agent was told rather than the user wrote, drawn as a quiet row: a background task it started has
  * finished (decision 0089). `text` is the agent's one-line summary; `tone` is how the task ended. `midTurn`: it arrived
@@ -171,6 +187,8 @@ export const conversationEntrySchema: z.ZodDiscriminatedUnion<
     typeof toolCallEntrySchema,
     typeof toolResultEntrySchema,
     typeof noticeEntrySchema,
+    typeof commandEntrySchema,
+    typeof commandOutputEntrySchema,
   ]
 > = z.discriminatedUnion("kind", [
   messageEntrySchema,
@@ -178,5 +196,7 @@ export const conversationEntrySchema: z.ZodDiscriminatedUnion<
   toolCallEntrySchema,
   toolResultEntrySchema,
   noticeEntrySchema,
+  commandEntrySchema,
+  commandOutputEntrySchema,
 ]);
 export type ConversationEntry = z.infer<typeof conversationEntrySchema>;

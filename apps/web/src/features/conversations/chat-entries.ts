@@ -3,6 +3,19 @@ import type { ConversationEntry } from "@sigo/conversations/contract";
 import type { ChatEntry, ChatTool } from "../../ui/index.ts";
 import { thinkingRow, toolRow, type ToolResult } from "./chat-tools.ts";
 
+/**
+ * Whether an entry ends the turn before it: the user's message or command, a notice that starts the agent on its own
+ * (a background task finished) or marks the user stopping it, or a switch to another conversation.
+ */
+export function startsTurn(entry: ConversationEntry): boolean {
+  return (
+    entry.kind === "user" ||
+    entry.kind === "command" ||
+    (entry.kind === "notice" && !entry.midTurn) ||
+    entry.kind === "new_conversation"
+  );
+}
+
 /** A turn being mapped: its entries so far and the span of its records' timestamps. */
 interface Turn {
   chat: ChatEntry[];
@@ -20,11 +33,8 @@ export function toChatEntries(entries: readonly ConversationEntry[], live = fals
   const results = new Map<string, ToolResult>();
   for (const entry of entries)
     if (entry.kind === "tool_result") results.set(entry.toolUseId, entry);
-  // A call with no result is still running, unless the user has spoken since or the agent moved to another
-  // conversation: then the turn ended without it.
-  const lastUser = entries.findLastIndex(
-    (entry) => entry.kind === "user" || entry.kind === "new_conversation",
-  );
+  // A call with no result is still running, unless a later turn has started: then its turn ended without it.
+  const lastUser = entries.findLastIndex(startsTurn);
 
   const chat: ChatEntry[] = [];
   let turn: Turn = { chat: [] };
@@ -34,14 +44,42 @@ export function toChatEntries(entries: readonly ConversationEntry[], live = fals
     turn = { chat: [] };
     tools = undefined;
   };
+  const stamp = (at: string | undefined) => {
+    if (!at) return;
+    turn.start ??= at;
+    turn.end = at;
+  };
   entries.forEach((entry, index) => {
-    // The user's message, a notice that starts the agent on its own (a background task finished), or a switch to
-    // another conversation ends the turn before it; the next turn's work is timed from it.
-    if (
-      entry.kind === "user" ||
-      (entry.kind === "notice" && !entry.midTurn) ||
-      entry.kind === "new_conversation"
-    ) {
+    if (entry.kind === "tool_call" || entry.kind === "tool_result" || entry.kind === "thinking") {
+      stamp(entry.at);
+      // Claude writes thinking blocks whose text is omitted; with nothing to open they get no row (decision 0100).
+      if (entry.kind === "tool_result" || (entry.kind === "thinking" && entry.text.trim() === ""))
+        return;
+      if (!tools) {
+        tools = [];
+        turn.chat.push({ kind: "tools", id: entry.id, tools });
+      }
+      tools.push(
+        entry.kind === "tool_call"
+          ? toolRow(entry, results.get(entry.toolUseId), index < lastUser)
+          : thinkingRow(entry),
+      );
+      return;
+    }
+    // What a command printed follows it directly and joins its row; output whose command is not right before it (on
+    // an earlier page) is left out.
+    if (entry.kind === "command_output") {
+      const command = chat.at(-1);
+      const output = entry.text
+        .split("\n")
+        .find((line) => line.trim() !== "")
+        ?.trim();
+      if (turn.chat.length === 0 && command?.kind === "command" && !command.output && output)
+        command.output = output;
+      return;
+    }
+    // The next turn's work is timed from what started it.
+    if (startsTurn(entry)) {
       endTurn(true);
       chat.push(messageEntry(entry));
       turn.start = entry.at;
@@ -54,25 +92,7 @@ export function toChatEntries(entries: readonly ConversationEntry[], live = fals
       chat.push(messageEntry(entry));
       return;
     }
-    if (entry.at) {
-      turn.start ??= entry.at;
-      turn.end = entry.at;
-    }
-    if (entry.kind === "tool_result") return;
-    // Claude writes thinking blocks whose text is omitted; with nothing to open they get no row (decision 0100).
-    if (entry.kind === "thinking" && entry.text.trim() === "") return;
-    if (entry.kind === "tool_call" || entry.kind === "thinking") {
-      if (!tools) {
-        tools = [];
-        turn.chat.push({ kind: "tools", id: entry.id, tools });
-      }
-      tools.push(
-        entry.kind === "tool_call"
-          ? toolRow(entry, results.get(entry.toolUseId), index < lastUser)
-          : thinkingRow(entry),
-      );
-      return;
-    }
+    stamp(entry.at);
     tools = undefined;
     turn.chat.push(messageEntry(entry));
   });
@@ -112,12 +132,14 @@ export function workedFor(start: string | undefined, end: string | undefined): s
 }
 
 function messageEntry(
-  entry: Extract<
+  entry: Exclude<
     ConversationEntry,
-    { kind: "user" | "assistant" | "compaction" | "new_conversation" | "notice" }
+    { kind: "thinking" | "tool_call" | "tool_result" | "command_output" }
   >,
 ): ChatEntry {
   switch (entry.kind) {
+    case "command":
+      return { kind: "command", id: entry.id, command: entry.text, time: clockTime(entry.at) };
     case "notice":
       return {
         kind: "notice",

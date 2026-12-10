@@ -158,6 +158,28 @@ const MARKDOWN_RECORDS = [
         '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command "Run the suite" completed (exit code 0)</summary>\n</task-notification>',
     },
   },
+  // A slash command and what it printed, both user-role records in Claude's own markup.
+  {
+    type: "user",
+    uuid: "command-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:43:10.000Z",
+    message: {
+      role: "user",
+      content:
+        "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>",
+    },
+  },
+  {
+    type: "user",
+    uuid: "command-output-1",
+    isSidechain: false,
+    timestamp: "2026-12-09T04:43:11.000Z",
+    message: {
+      role: "user",
+      content: "<local-command-stdout>Set model to Opus</local-command-stdout>",
+    },
+  },
 ];
 
 const FIXTURE = new URL(
@@ -331,10 +353,11 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     // background task's notification as a notice, never as raw markup.
     await expect(chatLayer.getByText("Checked step 60", { exact: true })).toBeAttached();
     await expect(chatLayer.getByText("Also check the logs", { exact: true })).toBeAttached();
-    await expect(chatLayer.getByRole("note")).toHaveText(
+    await expect(chatLayer.getByRole("note")).toHaveText([
       /^Background command "Run the suite" completed \(exit code 0\)\d\d:\d\d$/,
-    );
-    await expect(chatLayer.getByText("<task-notification>")).toHaveCount(0);
+      /^\/model opus · Set model to Opus\d\d:\d\d$/,
+    ]);
+    await expect(chatLayer.getByText(/<(task-notification|command-name)>/)).toHaveCount(0);
     await expect(chatLayer.getByRole("heading", { name: "Result" })).toHaveCount(0);
     const work = chatLayer.getByRole("button", { name: /^Worked for \d/ }).last();
     await expect(work).toHaveAttribute("aria-expanded", "false");

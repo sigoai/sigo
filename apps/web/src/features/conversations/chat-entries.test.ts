@@ -186,6 +186,62 @@ describe("toChatEntries", () => {
     });
   });
 
+  test("shows a command as its own row with the first line it printed, starting a turn", () => {
+    const at = new Date(2026, 11, 10, 12, 46).toISOString();
+    const chat = toChatEntries([
+      { id: "a0", kind: "assistant", text: "Done." },
+      { id: "m1", kind: "command", text: "/model opus", at },
+      { id: "o1", kind: "command_output", text: "\nSet model to Opus 5.5\nmore" },
+      { id: "m2", kind: "command", text: "/review" },
+      {
+        id: "c1",
+        kind: "tool_call",
+        toolUseId: "t1",
+        tool: "command",
+        name: "Bash",
+        text: "git diff",
+      },
+      // Output whose command is not right before it is left out.
+      { id: "o2", kind: "command_output", text: "stray" },
+      { id: "a1", kind: "assistant", text: "Looks good." },
+    ]);
+    expect(chat).toEqual([
+      { kind: "markdown", id: "a0", text: "Done.", answer: true },
+      {
+        kind: "command",
+        id: "m1",
+        command: "/model opus",
+        output: "Set model to Opus 5.5",
+        time: "12:46",
+      },
+      { kind: "command", id: "m2", command: "/review", time: undefined },
+      expect.objectContaining({ kind: "work" }),
+      expect.objectContaining({ kind: "markdown", id: "a1", answer: true }),
+    ]);
+  });
+
+  test("ends the turn at an interruption, so a call cut off by it reads as interrupted", () => {
+    const chat = toChatEntries(
+      [
+        { id: "u1", kind: "user", text: "Run it" },
+        {
+          id: "c1",
+          kind: "tool_call",
+          toolUseId: "t1",
+          tool: "command",
+          name: "Bash",
+          text: "sleep 9",
+        },
+        { id: "n1", kind: "notice", text: "Interrupted", tone: "stopped" },
+      ],
+      true,
+    );
+    expect(chat.map(({ kind }) => kind)).toEqual(["user", "work", "notice"]);
+    expect(chat[1]).toMatchObject({
+      entries: [{ kind: "tools", tools: [{ status: "interrupted" }] }],
+    });
+  });
+
   test("words the work time in the two largest units, and says only Worked without both times", () => {
     const from = "2026-12-10T09:00:00.000Z";
     expect(workedFor(from, "2026-12-10T09:00:00.400Z")).toBe("Worked for 1s");

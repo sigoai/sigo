@@ -3,17 +3,18 @@ import type { InboxEntry } from "@sigo/terminals/contract";
 
 import type { ChatActivity } from "../../ui/index.ts";
 import { useNow } from "../workbench/use-now.ts";
+import { startsTurn } from "./chat-entries.ts";
 
 // The running strip's header (decision 0093): while the agent works, how long the turn has run and the output
 // tokens it has reported so far. Subagent rows come with subagent support.
 
 /**
- * Output tokens of the current turn: every model message since the user's last prompt, each counted once (a message
+ * Output tokens of the current turn: every model message since the turn started, each counted once (a message
  * spans several entries that repeat its count). Null until the agent reports any.
  * shortcut: a turn that started before the loaded page only counts the loaded part; page back to count it all.
  */
 export function turnTokens(entries: readonly ConversationEntry[]): number | null {
-  const start = entries.findLastIndex((entry) => entry.kind === "user") + 1;
+  const start = entries.findLastIndex(startsTurn) + 1;
   const outputs = new Map<string, number>();
   for (const entry of entries.slice(start)) {
     if ("usage" in entry && entry.usage) outputs.set(entry.usage.message, entry.usage.output);
