@@ -1,4 +1,4 @@
-import { DESKTOP_RETRY_URL } from "@sigo/accounts/contract";
+import { DESKTOP_DOWNLOAD_URL, DESKTOP_RETRY_URL } from "@sigo/accounts/contract";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useEffect } from "react";
 
@@ -11,7 +11,6 @@ import { isOfficial, selectedService } from "./service-choice.ts";
 
 // Connected to Sigo landing page (WebDesktopConnected board, route `/desktop/connected`, decision 0104).
 
-const DOWNLOAD_SIGO_URL = "https://github.com/sigoai/sigo/releases/latest";
 // oxlint-disable-next-line sigo/blue-in-progress-only -- WebDesktopConnected board uses amber status-active-dim token for the webFailed warning notice (decision 0104)
 const WEB_FAILED_BG = "bg-status-active-dim";
 const WEB_FAILED_NOTICE_CLASS = `flex items-start gap-2.5 self-stretch rounded-card ${WEB_FAILED_BG} px-3.5 py-3 text-left`;
@@ -79,7 +78,7 @@ function OpenSigoActions({ deepLink }: { deepLink: string }) {
       <p className="m-0 text-body text-fg-muted">
         Didn&apos;t open?{" "}
         <a
-          href={DOWNLOAD_SIGO_URL}
+          href={DESKTOP_DOWNLOAD_URL}
           target="_blank"
           rel="noreferrer"
           className="font-medium text-accent no-underline hover:underline"

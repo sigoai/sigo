@@ -8,6 +8,7 @@ import type {
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
+import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { markInboxEntry } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
@@ -80,6 +81,9 @@ export function InboxScreen({
   service,
   inboxes,
   feed,
+  computersLoaded = true,
+  accountName,
+  onConfirmDevice,
   onRetry,
   initialVerification,
   selected,
@@ -99,6 +103,12 @@ export function InboxScreen({
   service: URL;
   inboxes: readonly ComputerInbox[];
   feed: AccountInboxFeed;
+  /** False while the account computer list is still loading so the zero-computer guide does not flash. */
+  computersLoaded?: boolean | undefined;
+  /** Signed-in account name shown in the zero-computer guide. */
+  accountName?: string | undefined;
+  /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
+  onConfirmDevice?: (() => void) | undefined;
   onRetry: (environmentId: string) => void;
   initialVerification?: InboxVerification | undefined;
   /** Highlighted entry in the wide-window sidebar (terminal currently viewed in the right pane). */
@@ -267,10 +277,24 @@ export function InboxScreen({
     onShowInSpaces: showEntryInSpaces,
   };
   const replyComputer = replying && view.computers.get(replying.entry.reference.environmentId);
-  const waiting = !hasEntries && view.degraded.length === 0 && view.loading > 0;
+  const loadingComputers = !computersLoaded && inboxes.length === 0;
+  const waiting =
+    loadingComputers || (!hasEntries && view.degraded.length === 0 && view.loading > 0);
+  const showEmpty =
+    !waiting &&
+    !hasEntries &&
+    view.degraded.length === 0 &&
+    view.refused.length === 0 &&
+    view.unreachable.length === 0;
+  const showNoComputerGuide =
+    showEmpty && inboxes.length === 0 && accountName !== undefined && onConfirmDevice !== undefined;
   return (
     <>
-      <ScrollView contentContainerStyle={{ paddingBottom: tabInset + 24 }} testID="inbox-screen">
+      <ScrollView
+        {...(showNoComputerGuide && { className: "bg-surface-grouped" })}
+        contentContainerStyle={{ paddingBottom: tabInset + 24 }}
+        testID="inbox-screen"
+      >
         <InboxHeader
           inboxes={inboxes}
           filter={filter}
@@ -355,22 +379,21 @@ export function InboxScreen({
               }}
             />
           ))}
-          {!waiting &&
-            !hasEntries &&
-            view.degraded.length === 0 &&
-            view.refused.length === 0 &&
-            view.unreachable.length === 0 && (
-              <EmptyState
-                icon="file-tray-outline"
-                title={inboxes.length === 0 ? "No computers yet" : "Inbox is clear"}
-                text={
-                  inboxes.length === 0
-                    ? "Install Sigo on a computer and sign in with the same account to see its agents here."
-                    : "Agents reporting status on your computers will appear here."
-                }
-                testID="inbox-none"
-              />
-            )}
+          {showNoComputerGuide && (
+            <NoComputerGuide name={accountName} onConfirmDevice={onConfirmDevice} />
+          )}
+          {showEmpty && !showNoComputerGuide && (
+            <EmptyState
+              icon="file-tray-outline"
+              title={inboxes.length === 0 ? "No computers yet" : "Inbox is clear"}
+              text={
+                inboxes.length === 0
+                  ? "Install Sigo on a computer and sign in with the same account to see its agents here."
+                  : "Agents reporting status on your computers will appear here."
+              }
+              testID="inbox-none"
+            />
+          )}
         </Inset>
         {filteredBotTasks.length > 0 && onOpenBot && onViewBotCard && onAnswerBotQuestion && (
           <BotInboxSections

@@ -2690,17 +2690,10 @@
       "state": {},
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/account/account-screens.tsx#ComputersScreen"
+        "component": "apps/mobile/src/account/no-computer-guide.tsx#NoComputerGuide"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The empty state lacks the 'Send download link to computer' share button",
-          "reason": "Depends on a publicly usable Sigo computer download page and distribution channel; this batch keeps the command-line login and short-code confirmation entry, and the download share waits until the capability is ready.",
-          "ticket": "SIGO-217"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IOSStateApproval",

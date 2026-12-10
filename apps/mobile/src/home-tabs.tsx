@@ -78,6 +78,7 @@ export function HomeTabs({
   showInSpaces,
   account,
   onOpenAccount,
+  onConfirmDevice,
   onExpired,
 }: {
   service: URL;
@@ -110,6 +111,8 @@ export function HomeTabs({
   account: { name: string; email: string };
   /** Settings account row: switch to "My computers" in Spaces (account screen). */
   onOpenAccount: () => void;
+  /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
+  onConfirmDevice: () => void;
   onExpired: () => void;
 }) {
   const { computers, readAt, retry: refreshComputers } = useComputers(service, onExpired);
@@ -204,6 +207,9 @@ export function HomeTabs({
       service={service}
       inboxes={inboxes}
       feed={feed}
+      computersLoaded={computers !== undefined}
+      accountName={account.name}
+      onConfirmDevice={onConfirmDevice}
       onRetry={(id) => {
         refreshComputers();
         retry(id);

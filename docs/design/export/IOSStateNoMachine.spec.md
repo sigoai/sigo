@@ -3,7 +3,7 @@
 # State · No computer yet (IOSStateNoMachine)
 
 - Source: [IOSStateNoMachine.dc.html](../IOSStateNoMachine.dc.html)
-- Source hash: `sha256:b2e68f6a1483b3e3`
+- Source hash: `sha256:1bfd8784e209a699`
 - Page title: Sigo iOS No computer yet
 - Group: iOS states
 - Preview size: 390 × 844
@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | partial | 0 |
+| — | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSStateNoMachine` into `docs/design/export/IOSStateNoMachine/`, 2×, not committed):
 
@@ -60,7 +60,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “sigo login”
 - button aria-label=“Copy command” type=“button”
   - svg
-- p “CLI sign-in shows a short code. Confirm it on this iPhone.”
+- button type=“button”
+  - svg
+  - “Enter device code from computer”
+  - svg
+- p “CLI sign-in shows a device code. Confirm it on this iPhone.”
 - div role=“status”
   - svg
   - “Waiting for computer to come online…”
@@ -78,7 +82,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Server has no GUI”
 - “sigo login”
 - “Copy command”
-- “CLI sign-in shows a short code. Confirm it on this iPhone.”
+- “Enter device code from computer”
+- “CLI sign-in shows a device code. Confirm it on this iPhone.”
 - “Waiting for computer to come online…”
 
 ### Script (default data and state-switched copy)
