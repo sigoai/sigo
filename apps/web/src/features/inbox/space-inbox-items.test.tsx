@@ -24,6 +24,16 @@ const INVITATION: SpaceInboxItem = {
   expiresAt: NOW + 7 * 24 * HOUR,
 };
 
+const TRANSFER: SpaceInboxItem = {
+  kind: "ownership_transfer",
+  id: "tr-1",
+  space: { id: "s2", name: "Design Crit", color: "tile-3" },
+  fromName: "Ana",
+  canOwn: true,
+  ownedSpaceCount: 4,
+  createdAt: NOW - HOUR,
+};
+
 const JOINED_NOTIFICATION: AccountNotification = {
   id: "notif-1",
   kind: "invitation_accepted",
@@ -37,6 +47,22 @@ const REMOVED_NOTIFICATION: AccountNotification = {
   kind: "removed_from_space",
   space: { id: "s1", name: "Payments", color: "tile-1" },
   createdAt: NOW - 2 * HOUR,
+};
+
+const TRANSFER_ACCEPTED_NOTIFICATION: AccountNotification = {
+  id: "notif-3",
+  kind: "transfer_accepted",
+  space: { id: "s1", name: "Payments", color: "tile-1" },
+  actorName: "Mei",
+  createdAt: NOW - 5 * MINUTE,
+};
+
+const TRANSFER_DECLINED_NOTIFICATION: AccountNotification = {
+  id: "notif-4",
+  kind: "transfer_declined",
+  space: { id: "s1", name: "Payments", color: "tile-1" },
+  actorName: "Ken",
+  createdAt: NOW - 10 * MINUTE,
 };
 
 describe("SpaceInboxItemRow", () => {
@@ -109,10 +135,33 @@ describe("SpaceInboxItemRow", () => {
     expect(screen.getByRole("button", { name: "Join" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Decline" })).toBeDisabled();
   });
+
+  it("renders a Needs you ownership transfer row with Transfer label and opens on click", () => {
+    const onOpenTransfer = vi.fn();
+    render(
+      <SpaceInboxItemRow
+        item={TRANSFER}
+        now={NOW}
+        pending={false}
+        onJoin={vi.fn()}
+        onDecline={vi.fn()}
+        onUpgrade={vi.fn()}
+        onOpenTransfer={onOpenTransfer}
+      />,
+    );
+
+    expect(spaceInboxItemTitle(TRANSFER)).toBe("Ana wants you to own Design Crit");
+    expect(screen.getByRole("article", { name: "Ana wants you to own Design Crit" })).toBeVisible();
+    expect(screen.getByText("Transfer")).toBeVisible();
+    expect(screen.getByText("1h")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: /Ana wants you to own Design Crit/ }));
+    expect(onOpenTransfer).toHaveBeenCalledWith(TRANSFER);
+  });
 });
 
 describe("SpaceNotificationRow", () => {
-  it("renders invitation_accepted and removed_from_space notifications as single lines that clear on click", () => {
+  it("renders invitation, removal, and transfer notifications as single lines that clear on click", () => {
     const onRead = vi.fn();
 
     const { rerender } = render(
@@ -130,5 +179,31 @@ describe("SpaceNotificationRow", () => {
     expect(screen.getByText("2h")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /You were removed from Payments/ }));
     expect(onRead).toHaveBeenCalledWith(REMOVED_NOTIFICATION);
+
+    rerender(
+      <SpaceNotificationRow
+        notification={TRANSFER_ACCEPTED_NOTIFICATION}
+        now={NOW}
+        onRead={onRead}
+      />,
+    );
+    expect(spaceNotificationTitle(TRANSFER_ACCEPTED_NOTIFICATION)).toBe(
+      "Mei is now the Owner of Payments",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Mei is now the Owner of Payments/ }));
+    expect(onRead).toHaveBeenCalledWith(TRANSFER_ACCEPTED_NOTIFICATION);
+
+    rerender(
+      <SpaceNotificationRow
+        notification={TRANSFER_DECLINED_NOTIFICATION}
+        now={NOW}
+        onRead={onRead}
+      />,
+    );
+    expect(spaceNotificationTitle(TRANSFER_DECLINED_NOTIFICATION)).toBe(
+      "Ken declined ownership of Payments",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Ken declined ownership of Payments/ }));
+    expect(onRead).toHaveBeenCalledWith(TRANSFER_DECLINED_NOTIFICATION);
   });
 });

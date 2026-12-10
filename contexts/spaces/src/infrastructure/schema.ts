@@ -292,3 +292,51 @@ export const accountNotifications: Table<
     ),
   ],
 );
+
+/**
+ * Ownership transfer requests for a Space (ADR-0046, ADR-0052). At most one pending transfer exists per Space,
+ * enforced by the partial unique index; accepting swaps the two membership rows and `spaces.owner_account_id` in one
+ * D1 batch.
+ */
+export const spaceOwnershipTransfers: Table<
+  "space_ownership_transfers",
+  {
+    id: IsPrimaryKey<NotNull<Text<"id">>>;
+    spaceId: NotNull<Text<"space_id">>;
+    fromAccountId: NotNull<Text<"from_account_id">>;
+    toAccountId: NotNull<Text<"to_account_id">>;
+    status: NotNull<Text<"status">>;
+    createdAt: NotNull<Int<"created_at">>;
+    respondedAt: Int<"responded_at">;
+  }
+> = sqliteTable(
+  "space_ownership_transfers",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id").notNull(),
+    fromAccountId: text("from_account_id").notNull(),
+    toAccountId: text("to_account_id").notNull(),
+    status: text("status").notNull(),
+    createdAt: integer("created_at").notNull(),
+    respondedAt: integer("responded_at"),
+  },
+  (table) => [
+    uniqueIndex("space_ownership_transfers_space_pending_idx")
+      .on(table.spaceId)
+      .where(sql`status = 'pending'`),
+    index("space_ownership_transfers_to_status_idx").on(
+      table.toAccountId,
+      table.status,
+      table.createdAt,
+    ),
+    index("space_ownership_transfers_space_status_idx").on(
+      table.spaceId,
+      table.status,
+      table.createdAt,
+    ),
+    check(
+      "space_ownership_transfers_status_check",
+      sql`status in ('pending', 'accepted', 'declined', 'canceled')`,
+    ),
+  ],
+);

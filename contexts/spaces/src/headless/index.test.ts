@@ -376,6 +376,70 @@ describe("createSpacesApi", () => {
       "lnk_secret-2",
     ]);
   });
+
+  it("gets, creates, cancels, accepts, and declines Space ownership transfers", async () => {
+    const transfer = {
+      id: "tr-1",
+      spaceId: SPACE.id,
+      fromAccountId: "leen",
+      fromName: "Leen",
+      toAccountId: "mei",
+      toName: "Mei",
+      createdAt: 100,
+    };
+    const replies = [
+      Response.json(null),
+      Response.json(transfer, { status: 201 }),
+      Response.json({ canceled: true }),
+      Response.json({ space: SPACE }),
+      Response.json({ declined: true }),
+    ];
+    const { requests, fetch } = recordingFetch(() => replies.shift() ?? Response.error());
+    const api = createSpacesApi({ origin: ORIGIN, fetch });
+
+    expect(await api.client.transfer.get({ id: SPACE.id })).toBeNull();
+    expect(await api.client.transfer.create({ id: SPACE.id, toAccountId: "mei" })).toEqual(
+      transfer,
+    );
+    expect(await api.client.transfer.cancel({ id: SPACE.id })).toEqual({ canceled: true });
+    expect(await api.client.transfer.accept({ id: SPACE.id, transferId: "tr-1" })).toEqual({
+      space: SPACE,
+    });
+    expect(await api.client.transfer.decline({ id: SPACE.id, transferId: "tr-1" })).toEqual({
+      declined: true,
+    });
+
+    const [getReq, createReq, cancelReq, acceptReq, declineReq] = requests;
+    expect([getReq?.method, getReq?.url]).toEqual([
+      "GET",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/transfer`,
+    ]);
+    expect([createReq?.method, createReq?.url]).toEqual([
+      "POST",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/transfer`,
+    ]);
+    expect(await createReq?.json()).toEqual({ toAccountId: "mei" });
+    expect([cancelReq?.method, cancelReq?.url]).toEqual([
+      "POST",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/transfer/cancel`,
+    ]);
+    expect([acceptReq?.method, acceptReq?.url]).toEqual([
+      "POST",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/transfer/accept`,
+    ]);
+    expect(await acceptReq?.json()).toEqual({ transferId: "tr-1" });
+    expect([declineReq?.method, declineReq?.url]).toEqual([
+      "POST",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/transfer/decline`,
+    ]);
+    expect(spacesQueryKeys.transfer(ORIGIN, SPACE.id)).toEqual([
+      "service",
+      ORIGIN,
+      "spaces",
+      "transfer",
+      SPACE.id,
+    ]);
+  });
 });
 
 describe("spacesLoadProblem", () => {

@@ -25,6 +25,7 @@ import {
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   SegmentedToggleGroup,
   SegmentedToggleGroupItem,
@@ -44,12 +45,13 @@ import {
   ROLE_LABEL,
 } from "./space-members.ts";
 import { SpacePendingInvitations } from "./space-pending-invitations.tsx";
+import { TransferOwnershipDialog } from "./space-transfer-dialog.tsx";
 
 // Space settings > Members (board DeskBoardMembers, decision 0105): member list with All / Members / Guests / Pending
 // filter and name/email search, Invite people dialog and Pending invitations management, Owner role changes (with
-// Member -> Guest confirmation), row removal (with Remove confirmation and Task reassignment), Owner-only Invitations
-// settings (`Members can invite` and `Invite link`), and Owner-only Membership history. Transitional: Make Owner…
-// (SIGO-591) arrives later.
+// Member -> Guest confirmation), ownership transfer (`Make Owner…`), row removal (with Remove confirmation and Task
+// reassignment), Owner-only Invitations settings (`Members can invite` and `Invite link`), and Owner-only Membership
+// history.
 
 type MembersTab = MemberFilter | "pending";
 
@@ -175,6 +177,7 @@ function MemberList({
   const [query, setQuery] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [removing, setRemoving] = useState<SpaceMember | undefined>(undefined);
+  const [transferTarget, setTransferTarget] = useState<SpaceMember | undefined>(undefined);
   const searchId = useId();
   const activeFilter: MembersTab = filter === "pending" && !space.canInvite ? "all" : filter;
   const counts = memberCounts(members);
@@ -275,6 +278,7 @@ function MemberList({
               onPromoteToMember={() =>
                 setRole.mutate({ id: space.id, accountId: member.accountId, role: "member" })
               }
+              onMakeOwner={() => setTransferTarget(member)}
               onRemove={() => setRemoving(member)}
             />
           ))}
@@ -311,6 +315,18 @@ function MemberList({
           }}
         />
       )}
+      {transferTarget && (
+        <TransferOwnershipDialog
+          api={api}
+          space={space}
+          members={members}
+          initialTargetAccountId={transferTarget.accountId}
+          open
+          onOpenChange={(open) => {
+            if (!open) setTransferTarget(undefined);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -323,6 +339,7 @@ function MemberRow({
   now,
   rolePending,
   onPromoteToMember,
+  onMakeOwner,
   onRemove,
 }: {
   api: SpacesApi;
@@ -332,6 +349,7 @@ function MemberRow({
   now: number;
   rolePending: boolean;
   onPromoteToMember: () => void;
+  onMakeOwner: () => void;
   onRemove: () => void;
 }) {
   const [confirmDemote, setConfirmDemote] = useState(false);
@@ -444,7 +462,12 @@ function MemberRow({
               aria-label={`Actions for ${member.name}`}
               className="w-50"
             >
-              {/* Make Owner… lands with ownership transfer in SIGO-591. */}
+              {member.role === "member" && (
+                <>
+                  <DropdownMenuItem onSelect={() => onMakeOwner()}>Make Owner…</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
               <DropdownMenuItem
                 className="text-danger focus:text-danger"
                 onSelect={() => onRemove()}
