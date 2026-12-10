@@ -287,7 +287,7 @@ if (command === "generate") {
   runCanvasCommand(command, args, root, fail);
 } else {
   console.error(
-    `Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board…] [--state axis=value]… [--theme theme] [--out dir]|render-twice [board…] [--state axis=value]… [--theme theme] [--out dir] [--root dir]|${CONFORMANCE_USAGE}|baseline|fixtures [board…] [--out dir] [--gallery-origin URL] [--dry-run]|${STATUS_USAGE}|${CANVAS_USAGE}`,
+    `Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board...] [--state axis=value]... [--theme theme] [--out dir]|render-twice [board...] [--state axis=value]... [--theme theme] [--out dir] [--root dir]|${CONFORMANCE_USAGE}|baseline|fixtures [board...] [--out dir] [--gallery-origin URL] [--dry-run]|${STATUS_USAGE}|${CANVAS_USAGE}`,
   );
   process.exit(2);
 }

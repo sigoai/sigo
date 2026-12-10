@@ -7,7 +7,7 @@ import { z } from "zod";
 /**
  * Fonts bundled for local board rendering (`tooling/design/fonts`, all SIL OFL 1.1 with their license files alongside).
  *
- * Boards name host fonts (`-apple-system`, `SF Pro Text`, `Menlo`, `Roboto`, …) and load Inter / JetBrains Mono from Google Fonts.
+ * Boards name host fonts (`-apple-system`, `SF Pro Text`, `Menlo`, `Roboto`, ...) and load Inter / JetBrains Mono from Google Fonts.
  * The canvas keeps doing that; only the renderer swaps them: every family name a board uses is declared as an `@font-face`
  * family made of bundled files, so macOS and Linux draw the same glyphs and nothing is fetched from the network.
  *

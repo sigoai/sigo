@@ -40,7 +40,7 @@ const WEB_FONT_LINK =
   /^<link\b[^>]*href="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"[^>]*>$/;
 
 /**
- * Swaps `/_blob/…` stylesheets for the generated stylesheet bodies in the repo, drops Google Fonts links, and maps every font
+ * Swaps `/_blob/...` stylesheets for the generated stylesheet bodies in the repo, drops Google Fonts links, and maps every font
  * family boards use onto the bundled fonts. Other head content is kept as-is.
  */
 export function pageHtml(
@@ -142,7 +142,7 @@ async function settle(page: Page): Promise<void> {
 }
 
 /**
- * Renders each target in headless Chromium at the board's original size × 2 and hands the PNG to `onShot`. Each target expands
+ * Renders each target in headless Chromium at the board's original size x 2 and hands the PNG to `onShot`. Each target expands
  * its board again, so two calls expose run-to-run differences in the board script as well as in the browser.
  * Throws `HostFontError` after the pass when any text was drawn with a font that is not bundled.
  */

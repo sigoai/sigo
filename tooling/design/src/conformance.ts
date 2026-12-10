@@ -31,7 +31,7 @@ export const CONFORMANCE_OUTCOMES = [
 ] as const;
 export type ConformanceOutcome = (typeof CONFORMANCE_OUTCOMES)[number];
 
-/** One board state × theme to capture from the implementation. */
+/** One board state x theme to capture from the implementation. */
 export type ConformanceRequest = {
   board: Board;
   shot: Shot;

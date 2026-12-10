@@ -446,7 +446,9 @@ describe("design:check", () => {
     expect(messages(root)).toEqual([]);
     const readme = () => readFileSync(join(root, "docs/design/README.md"), "utf8");
     expect(readme()).toContain("| implemented · legacy deviations 1 |");
-    expect(readme()).toContain("- Legacy: no shadow. Reason: migrated hand note (SIGO-9 · Desktop mode=a)");
+    expect(readme()).toContain(
+      "- Legacy: no shadow. Reason: migrated hand note (SIGO-9 · Desktop mode=a)",
+    );
 
     recordResults(root, [
       result("mode-a.dark.png", "pass"),

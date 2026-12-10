@@ -26,9 +26,9 @@ export type PublishPreparation = {
   baseVersion: string | null;
   /** Directory holding `project/<file>`; pass it as the Artifact tool's `root`. */
   stagingDir: string;
-  /** Artifact `files` map: published path → staged source path, or null to remove the file from the artifact. */
+  /** Artifact `files` map: published path -> staged source path, or null to remove the file from the artifact. */
   files: Record<string, string | null>;
-  /** Published path → hash recorded at the last publish (null when the file was never published). */
+  /** Published path -> hash recorded at the last publish (null when the file was never published). */
   recorded: Record<string, string | null>;
 };
 

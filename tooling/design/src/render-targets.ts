@@ -15,7 +15,7 @@ export class RenderSelectionError extends Error {
 }
 
 /**
- * Board × state × theme targets for `render` and `render-twice`. Without boards, every board; without `--state`, every state
+ * Board x state x theme targets for `render` and `render-twice`. Without boards, every board; without `--state`, every state
  * recorded in the manifest (default state for boards without records); `--theme` narrows to one theme.
  */
 export function selectRenderTargets(root: string, selection: RenderSelection): RenderTarget[] {
@@ -53,7 +53,7 @@ export function selectRenderTargets(root: string, selection: RenderSelection): R
 }
 
 /**
- * Parses `[board…] [--state axis=value]… [--theme theme] [--out dir]`, plus `--root dir` when `allowRoot` is set.
+ * Parses `[board...] [--state axis=value]... [--theme theme] [--out dir]`, plus `--root dir` when `allowRoot` is set.
  * Throws `RenderSelectionError` for malformed arguments.
  */
 export function parseRenderArgs(

@@ -34,15 +34,15 @@ export function exceptionProblems(board: Board, entry: BoardEntry): string[] {
   const shots = expectedShots(board, [entry]);
   return (entry.exceptions ?? []).flatMap((exception, index) => {
     const at = `exceptions[${index}]`;
-    const pairs = Object.entries(exception.state);
-    if (pairs.length === 0) {
+    const coveredAxes = Object.entries(exception.state);
+    if (coveredAxes.length === 0) {
       // An empty state covers exactly the board default, so it fits only a record that names no state either.
       return axes.size === 0 || Object.keys(entry.state).length === 0
         ? []
         : [`${at}: state is empty; name the board state the exception covers`];
     }
     const problems: string[] = [];
-    for (const [axis, value] of pairs) {
+    for (const [axis, value] of coveredAxes) {
       const options = axes.get(axis);
       if (!options) {
         problems.push(

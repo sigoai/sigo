@@ -6,7 +6,7 @@ import { RenderSelectionError, parseRenderArgs, selectRenderTargets } from "./re
 import { renderTwice } from "./render-twice.ts";
 
 const USAGE =
-  "Usage: render-twice [board…] [--state axis=value]… [--theme theme] [--out dir] [--root dir]. Renders each selected state twice and fails on any pixel difference; without boards, every board.";
+  "Usage: render-twice [board...] [--state axis=value]... [--theme theme] [--out dir] [--root dir]. Renders each selected state twice and fails on any pixel difference; without boards, every board.";
 
 /** Default directory for the two images of each differing state, relative to the root. */
 const DEFAULT_OUT = ".scratch/design-render-twice";

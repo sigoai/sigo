@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "@playwright/test";
 
+import { DEFAULT_DESIGN_SHOTS, DESIGN_SHOTS_ENV } from "../design/src/design-shots.ts";
 import { layoutRpc } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
@@ -91,7 +92,7 @@ const SHOTS = [
 ];
 
 const outDir = parseOutDir(process.argv.slice(2));
-process.env.SIGO_DESIGN_SHOTS ??= join(repo, ".scratch/design-shots");
+process.env[DESIGN_SHOTS_ENV] ??= join(repo, DEFAULT_DESIGN_SHOTS);
 const hc = resolveHc();
 mkdirSync(outDir, { recursive: true });
 

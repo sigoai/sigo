@@ -95,14 +95,14 @@ function parsePlatforms(value: string): Platform[] {
   );
 }
 
-function line(result: ConformanceResult): string {
+function resultLine(result: ConformanceResult): string {
   const { verdict, detail } = describeConformanceResult(result);
   return `  ${verdict} ${result.board}/${result.file} [${result.fixture}]: ${detail}`;
 }
 
 function printSummary(report: ConformanceReport) {
   console.log(`Design conformance: ${summarizeConformance(report.summary)}.`);
-  for (const result of report.results) console.log(line(result));
+  for (const result of report.results) console.log(resultLine(result));
   console.log(`Report: ${report.out}/report.json`);
 }
 
