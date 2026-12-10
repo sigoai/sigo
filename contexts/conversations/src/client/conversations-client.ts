@@ -127,6 +127,9 @@ interface Subscription {
 
 const encoder = new TextEncoder();
 
+/** One object, so React's repeated store reads of an unwatched terminal see the same state. */
+const LOADING: ConversationState = { status: "loading" };
+
 export function createConversationsClient(
   options: ConversationsClientOptions,
 ): ConversationsClient {
@@ -373,8 +376,7 @@ export function createConversationsClient(
         }
       };
     },
-    getState: (reference) =>
-      subscriptions.get(conversationKey(reference))?.state ?? { status: "loading" },
+    getState: (reference) => subscriptions.get(conversationKey(reference))?.state ?? LOADING,
     retry(reference) {
       const subscription = subscriptions.get(conversationKey(reference));
       if (subscription?.state.status !== "error") return;

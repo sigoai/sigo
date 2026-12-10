@@ -39,6 +39,30 @@ function renderBody(
 }
 
 describe("PaneChatBody", () => {
+  test("names the terminal's own agent in the composer", () => {
+    render(
+      <PaneChatBody
+        state={{ status: "open", conversationId: "c1", entries: [] }}
+        request={{ request: undefined, onKey: vi.fn() }}
+        agent={{
+          send: vi.fn(),
+          stop: vi.fn(),
+          uploadImage: vi.fn(),
+          commands: vi.fn(async () => []),
+          setConfig: vi.fn(),
+          loadOlder: vi.fn(),
+        }}
+        agentName="agy"
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "Message agy" })).toHaveAttribute(
+      "placeholder",
+      "Message agy; sending takes control",
+    );
+  });
+
   test("shows the conversation entries with a composer that types into the terminal", async () => {
     const { send } = renderBody({
       status: "open",

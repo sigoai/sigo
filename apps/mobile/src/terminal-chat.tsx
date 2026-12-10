@@ -4,6 +4,7 @@ import {
   CHAT_SEND_FAILURE_COPY,
   CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
+  chatAgentName,
   chatPermission,
   chatViewStatus,
   toChatEntries,
@@ -259,6 +260,7 @@ export function TerminalChat({
             ? () => client?.loadOlder(reference)
             : undefined
         }
+        agentName={chatAgentName(entry?.agent)}
         onSend={send}
         // Stop shows while core reports the agent working (SIGO-511).
         onStop={client && state.status === "open" && entry?.state === "working" ? stop : undefined}

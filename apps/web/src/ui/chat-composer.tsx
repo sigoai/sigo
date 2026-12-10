@@ -51,6 +51,8 @@ const SLOT =
 
 /** What the composer can do beyond typing; each part is left out when its callback is missing. */
 interface ChatComposerOptions {
+  /** The agent the draft goes to, named in the box (default `claude`, as the board draws it). */
+  agentName?: string | undefined;
   /** Files for the `@` picker; without it, `@` is plain text. */
   searchFiles?: SearchChatFiles | undefined;
   /** Uploads an image pasted, dropped or picked into the composer; without it, images are not taken. */
@@ -74,6 +76,7 @@ interface ChatComposerOptions {
  * paths before the text.
  */
 function ChatComposer({
+  agentName = "claude",
   onSend,
   onTerminal,
   searchFiles,
@@ -280,7 +283,7 @@ function ChatComposer({
       )}
       <ComposerImages images={images.images} onRemove={images.remove} />
       <label className="flex px-2">
-        <span className="sr-only">Message claude</span>
+        <span className="sr-only">Message {agentName}</span>
         <textarea
           ref={input}
           rows={1}
@@ -313,7 +316,7 @@ function ChatComposer({
           aria-autocomplete={searchFiles || listCommands ? "list" : undefined}
           aria-controls={menu ? listId : undefined}
           aria-activedescendant={menu ? `${listId}-${active}` : undefined}
-          placeholder="Message claude; sending takes control"
+          placeholder={`Message ${agentName}; sending takes control`}
           className="field-sizing-content max-h-40 min-h-5 flex-1 resize-none border-0 bg-transparent p-0 text-body leading-5 text-fg outline-none placeholder:text-fg-subtle"
         />
       </label>

@@ -286,6 +286,27 @@ describe("ChatThread (IOSChat)", () => {
     ).toHaveLength(1);
   });
 
+  it("keeps the reader's place only while they read earlier messages, so new ones show at the bottom", () => {
+    const { renderer } = renderThread();
+    const messages = () => byTestID(renderer, "chat-thread-messages");
+    const scroll = (y: number) =>
+      act(() => {
+        messages().props.onScroll({
+          nativeEvent: {
+            contentOffset: { y },
+            contentSize: { height: 2000 },
+            layoutMeasurement: { height: 600 },
+          },
+        });
+      });
+    // Holding the first message still would push a new one under the composer while the thread is short.
+    expect(messages().props.maintainVisibleContentPosition).toBeUndefined();
+    scroll(900);
+    expect(messages().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    scroll(1400);
+    expect(messages().props.maintainVisibleContentPosition).toBeUndefined();
+  });
+
   it("puts the request card above the composer; sending trims, clears, and returns text that did not go out", async () => {
     const onSend = vi.fn(async () => false);
     const { renderer, onKey } = renderThread({

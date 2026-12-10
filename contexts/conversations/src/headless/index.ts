@@ -63,6 +63,7 @@ export {
   CHAT_STOP_FAILURE_COPY,
   CHAT_CONFIG_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
+  chatAgentName,
   chatViewStatus,
   type ChatViewStatus,
 } from "./chat-status.ts";

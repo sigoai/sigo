@@ -71,6 +71,12 @@ function connected(
 }
 
 describe("conversations client", () => {
+  it("reports the same loading state each time before a terminal is watched, as React's store reads need", () => {
+    const { client } = connected();
+    expect(client.getState(REF)).toBe(client.getState(REF));
+    client.dispose();
+  });
+
   it("opens lazily, shows the latest entries, then merges appended ones without duplicates", async () => {
     const { client } = connected();
     const states: ConversationState[] = [];

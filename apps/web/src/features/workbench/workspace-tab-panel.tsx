@@ -1,4 +1,4 @@
-import { chatPermission } from "@sigo/conversations/headless";
+import { chatAgentName, chatPermission } from "@sigo/conversations/headless";
 import type { RepositoryProjection } from "@sigo/environment/contract";
 import { chatFileSearch } from "@sigo/files/client";
 import {
@@ -642,6 +642,7 @@ const WorkspacePane = memo(function WorkspacePane({
                   )(query, signal),
               }}
               agent={chat}
+              agentName={chatAgentName(reported?.agent)}
               onTerminal={() => chat.setView("terminal")}
               onRetry={chat.retry}
             />

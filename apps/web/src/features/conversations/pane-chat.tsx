@@ -116,6 +116,7 @@ export function PaneChatBody({
   activity,
   files,
   agent,
+  agentName,
   onTerminal,
   onRetry,
 }: {
@@ -124,6 +125,8 @@ export function PaneChatBody({
   readonly activity?: ChatActivity | undefined;
   readonly files?: PaneChatFiles | undefined;
   readonly agent: PaneChatAgent;
+  /** The agent named in the composer (`chatAgentName`). */
+  readonly agentName?: string | undefined;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
 }) {
@@ -152,6 +155,7 @@ export function PaneChatBody({
       onOpenFile={files?.open}
       onCopy={(text) => void copyFileText(text, "Copied message", desktopBridge)}
       composer={{
+        agentName,
         searchFiles: files?.search,
         // An agent that takes no images explains why on paste or drop too.
         attachImage: refusesImages

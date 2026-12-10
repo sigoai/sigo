@@ -239,14 +239,14 @@ export function ChatThread({
   }
   const scroll = useRef<ScrollViewInstance>(null);
   /** Following the latest entry: true until the reader scrolls up, and again once they are back at the bottom. */
-  const following = useRef(true);
+  const [following, setFollowing] = useState(true);
   const offsets = useRef(new Map<string, number>());
 
   function send() {
     const text = draft.trim();
     if (!text) return;
     setDraft("");
-    following.current = true;
+    setFollowing(true);
     // A message that did not go out is not lost: it comes back for the user to send again or edit.
     void onSend(text).then((sent) => {
       if (!sent) setDraft((current) => current || text);
@@ -255,7 +255,7 @@ export function ChatThread({
 
   function onScroll({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-    following.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - EDGE;
+    setFollowing(contentOffset.y + layoutMeasurement.height >= contentSize.height - EDGE);
     if (contentOffset.y < EDGE && !loadingOlder) onLoadOlder?.();
   }
 
@@ -361,12 +361,13 @@ export function ChatThread({
               testID="chat-thread-messages"
               contentContainerClassName="grow justify-end gap-[14px] px-[16px] pt-[14px]"
               contentContainerStyle={{ paddingBottom: footerHeight + 14 }}
-              // Earlier pages arrive above what the reader is looking at; keep it in place.
-              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+              // Earlier pages arrive above what the reader is looking at; keep it in place. Only while they read
+              // there: at the bottom it would hold the first message still and push a new one under the composer.
+              maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
               onScroll={onScroll}
               scrollEventThrottle={100}
               onContentSizeChange={() => {
-                if (following.current) scroll.current?.scrollToEnd({ animated: false });
+                if (following) scroll.current?.scrollToEnd({ animated: false });
               }}
               keyboardDismissMode="interactive"
             >

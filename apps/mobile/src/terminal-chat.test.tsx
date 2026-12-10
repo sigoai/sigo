@@ -158,6 +158,15 @@ test("draws the conversation, its request card from the Inbox, and answers throu
   );
 });
 
+test("names the terminal's own agent in the composer, Claude Code as claude", async () => {
+  fake.inbox = { entries: [entry(reference, { agent: "agy" })], fallback: null };
+  const renderer = await screen();
+  expect(thread(renderer).props.agentName).toBe("agy");
+  fake.inbox = { entries: [entry(reference, { agent: "claude-code" })], fallback: null };
+  const again = await screen();
+  expect(thread(again).props.agentName).toBe("claude");
+});
+
 test("a Chat bridge's permission request brings its options and the tool it asks about", async () => {
   const question = "Allow Write hello.txt?";
   fake.inbox = {
