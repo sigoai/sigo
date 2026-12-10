@@ -370,9 +370,17 @@ export type RevokeInvitationOutput = z.infer<typeof revokeInvitationOutputSchema
 
 export const invitationTokenSchema: z.ZodString = z.string().min(1).max(256);
 
-export const previewInvitationInputSchema: z.ZodObject<{ token: z.ZodString }> = z.object({
-  token: invitationTokenSchema,
-});
+export const previewInvitationInputSchema: z.ZodObject<{
+  token: z.ZodOptional<z.ZodString>;
+  invitationId: z.ZodOptional<z.ZodString>;
+}> = z
+  .object({
+    token: invitationTokenSchema.optional(),
+    invitationId: spaceIdSchema.optional(),
+  })
+  .refine(({ token, invitationId }) => token !== undefined || invitationId !== undefined, {
+    message: "Either token or invitationId is required",
+  });
 export type PreviewInvitationInput = z.infer<typeof previewInvitationInputSchema>;
 
 export const invitationPreviewSpaceSchema: z.ZodObject<{

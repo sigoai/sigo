@@ -30,6 +30,7 @@
     "@sigo/layout": "workspace:*",
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
+    "@sigo/spaces": "workspace:*",
     "@sigo/state": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "@tanstack/react-query": "^5.108.3",

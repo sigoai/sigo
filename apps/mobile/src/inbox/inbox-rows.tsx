@@ -5,7 +5,7 @@ import {
   type InboxSection,
   type TerminalReference,
 } from "@sigo/terminals/contract";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
@@ -303,6 +303,8 @@ export function GroupSection({
   testID = `inbox-group-${section.group}`,
   context,
   initiallyOpen = true,
+  beforeRows,
+  extraCount = 0,
 }: {
   section: InboxSection;
   /** Section label; the snoozed group is named separately rather than grouped by agent state. */
@@ -310,21 +312,23 @@ export function GroupSection({
   testID?: string;
   context: RowContext;
   initiallyOpen?: boolean;
+  /** Account-level Space items rendered above terminal rows in Needs you / Done (decision 0105). */
+  beforeRows?: ReactNode;
+  extraCount?: number;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const colors = useThemeColors();
+  const totalCount = section.rows.length + extraCount;
   return (
     <View testID={testID}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={
-          section.rows.length === 1 ? `${label}, 1 item` : `${label}, ${section.rows.length} items`
-        }
+        accessibilityLabel={totalCount === 1 ? `${label}, 1 item` : `${label}, ${totalCount} items`}
         accessibilityState={{ expanded: open }}
         className="flex-row items-center justify-between pr-5"
         onPress={() => setOpen(!open)}
       >
-        <ListSectionHeader label={label} count={section.rows.length} />
+        <ListSectionHeader label={label} count={totalCount} />
         <Icon
           accessible={false}
           name={open ? "chevron-down" : "chevron-forward"}
@@ -332,7 +336,12 @@ export function GroupSection({
           color={colors.fgMuted}
         />
       </Pressable>
-      {open && <InboxRows rows={section.rows} context={context} />}
+      {open && (
+        <>
+          {beforeRows}
+          {section.rows.length > 0 && <InboxRows rows={section.rows} context={context} />}
+        </>
+      )}
     </View>
   );
 }

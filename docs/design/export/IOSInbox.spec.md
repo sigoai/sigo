@@ -26,7 +26,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | handoff=true / false, pins=none, spaceItems=false | ios | partial | 4 |
 | handoff=true / false, pins=pinned / menu, spaceItems=false | ios | not-started | 0 |
-| handoff=true / false, pins=none, spaceItems=true | ios | not-started | 0 |
+| handoff=true / false, pins=none, spaceItems=true | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IOSInbox/`, 2×, not committed):
 

@@ -37,6 +37,16 @@ import {
 // Owner to Member, promotes the recipient to Owner, updates `spaces.owner_account_id` without bumping `version`, and
 // transfers non-conflicting key aliases.
 
+export interface SpaceTransferPushInput {
+  readonly recipientAccountId: string;
+  readonly spaceId: string;
+  readonly spaceName: string;
+  readonly fromName: string;
+  readonly transferId: string;
+}
+
+export type SendSpaceTransferPush = (input: SpaceTransferPushInput) => Promise<void>;
+
 export interface TransferStoreDeps {
   readonly memberProfiles: MemberProfiles;
   readonly entitlement: SpaceEntitlement;
@@ -200,6 +210,7 @@ export async function createSpaceTransfer(
   profiles: MemberProfiles,
   write: WriteContext,
   input: { readonly id: string; readonly toAccountId: string },
+  notifyTransferPush?: SendSpaceTransferPush,
 ): Promise<CreateSpaceTransferResult> {
   const { accountId: ownerAccountId, now, accountNotDeleting } = write;
   const { id: spaceId, toAccountId } = input;
@@ -268,7 +279,25 @@ export async function createSpaceTransfer(
   }
 
   const created = inserted[0];
-  if (created) return { ok: true, transfer: await formatTransfer(profiles, created) };
+  if (created) {
+    const transfer = await formatTransfer(profiles, created);
+    if (notifyTransferPush) {
+      const [spaceRow] = await db
+        .select({ name: spaces.name })
+        .from(spaces)
+        .where(eq(spaces.id, spaceId));
+      if (spaceRow) {
+        await notifyTransferPush({
+          recipientAccountId: transfer.toAccountId,
+          spaceId: transfer.spaceId,
+          spaceName: spaceRow.name,
+          fromName: transfer.fromName,
+          transferId: transfer.id,
+        });
+      }
+    }
+    return { ok: true, transfer };
+  }
 
   const raced = await diagnose();
   return raced ?? { ok: false, reason: "account_deleting" };

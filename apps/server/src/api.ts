@@ -189,6 +189,7 @@ async function routeAccount(
       config,
       entitlement: spaceEntitlement,
       email,
+      expoAccessToken: env.EXPO_ACCESS_TOKEN,
     });
   }
   if (url.pathname === EMAIL_TEST_PATH) {

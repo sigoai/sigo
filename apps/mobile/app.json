@@ -13,6 +13,7 @@
     "ios": {
       "bundleIdentifier": "sh.sigo.app",
       "supportsTablet": true,
+      "associatedDomains": ["applinks:sigo.sh", "applinks:app.sigo.sh"],
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "Connect to Sigo computers on your local network."
       },

@@ -59,10 +59,22 @@ export type SendInvitationEmail = (
   input: InvitationEmailDeliveryInput,
 ) => Promise<InvitationEmailDeliveryStatus>;
 
+export interface SpaceInvitationPushInput {
+  readonly recipientAccountId: string;
+  readonly spaceId: string;
+  readonly spaceName: string;
+  readonly inviterName: string;
+  readonly role: SpaceInviteRole;
+  readonly invitationId: string;
+}
+
+export type SendSpaceInvitationPush = (input: SpaceInvitationPushInput) => Promise<void>;
+
 export interface InvitationStoreDeps {
   readonly memberProfiles: MemberProfiles;
   readonly memberProfilesByEmails?: MemberProfilesByEmails | undefined;
   readonly sendInvitationEmail: SendInvitationEmail;
+  readonly notifyInvitationPush?: SendSpaceInvitationPush | undefined;
   readonly entitlement: SpaceEntitlement;
 }
 
@@ -321,7 +333,18 @@ export async function createInvitations(
         .filter((email) => emailSchema.safeParse(email).success && !memberEmails.has(email)),
     ),
   ];
-  const upgradeEmails = await findNeedsUpgradeEmails(db, deps, candidateEmails, input.role);
+  const [upgradeEmails, recipientProfiles] = await Promise.all([
+    findNeedsUpgradeEmails(db, deps, candidateEmails, input.role),
+    deps.notifyInvitationPush && deps.memberProfilesByEmails && candidateEmails.length > 0
+      ? deps.memberProfilesByEmails(candidateEmails)
+      : Promise.resolve([]),
+  ]);
+  const verifiedRecipientByEmail = new Map<string, string>();
+  for (const profile of recipientProfiles) {
+    if (profile.emailVerified) {
+      verifiedRecipientByEmail.set(normalizeInvitationEmail(profile.email), profile.id);
+    }
+  }
 
   let sentToday = await countDailyInvitations(db, write.accountId, write.now);
   const seen = new Set<string>();
@@ -485,6 +508,18 @@ export async function createInvitations(
     if (delivery === "failed") {
       results.push({ email: normalized, status: "failed", invitation, needsUpgrade });
       continue;
+    }
+
+    const recipientAccountId = verifiedRecipientByEmail.get(normalized);
+    if (recipientAccountId && deps.notifyInvitationPush) {
+      await deps.notifyInvitationPush({
+        recipientAccountId,
+        spaceId: input.id,
+        spaceName: checked.access.spaceName,
+        inviterName,
+        role: input.role,
+        invitationId,
+      });
     }
 
     results.push({
@@ -740,6 +775,23 @@ export async function resendInvitation(
   });
   if (delivery === "rate_limited") return { ok: false, reason: "invitation_rate_limited" };
 
+  if (delivery !== "failed" && deps.notifyInvitationPush && deps.memberProfilesByEmails) {
+    const matched = await deps.memberProfilesByEmails([row.email]);
+    const recipient = matched.find(
+      (profile) => profile.emailVerified && normalizeInvitationEmail(profile.email) === row.email,
+    );
+    if (recipient) {
+      await deps.notifyInvitationPush({
+        recipientAccountId: recipient.id,
+        spaceId: row.spaceId,
+        spaceName: checked.access.spaceName,
+        inviterName: senderName,
+        role,
+        invitationId: row.id,
+      });
+    }
+  }
+
   return {
     ok: true,
     invitation: {
@@ -755,35 +807,34 @@ export async function resendInvitation(
   };
 }
 
-/**
- * Public invitation preview by secret token (no sign-in required). When signed in, also evaluates whether the viewer
- * is already a member, whether their email matches the invited address, and whether their plan allows joining.
- */
-export async function previewInvitation(
+interface InvitationPreviewRow {
+  readonly id: string;
+  readonly spaceId: string;
+  readonly email: string;
+  readonly role: string;
+  readonly invitedBy: string;
+  readonly status: string;
+  readonly expiresAt: number;
+}
+
+interface PreviewViewerProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly email: string;
+  readonly emailVerified: boolean;
+}
+
+async function buildInvitationPreview(
   db: SpacesDatabase,
   deps: Pick<InvitationStoreDeps, "memberProfiles" | "entitlement">,
-  token: string,
+  row: InvitationPreviewRow | undefined,
   viewerAccountId: string | undefined,
+  viewerProfile: PreviewViewerProfile | undefined,
   now: number,
 ): Promise<PreviewInvitationOutput> {
-  const tokenHash = await hashInvitationToken(token);
-  const [viewerProfile] = viewerAccountId ? await deps.memberProfiles([viewerAccountId]) : [];
   const viewerBasic = viewerProfile
     ? { email: viewerProfile.email, name: viewerProfile.name }
     : undefined;
-
-  const [row] = await db
-    .select({
-      id: spaceInvitations.id,
-      spaceId: spaceInvitations.spaceId,
-      email: spaceInvitations.email,
-      role: spaceInvitations.role,
-      invitedBy: spaceInvitations.invitedBy,
-      status: spaceInvitations.status,
-      expiresAt: spaceInvitations.expiresAt,
-    })
-    .from(spaceInvitations)
-    .where(eq(spaceInvitations.tokenHash, tokenHash));
 
   if (!row) return { status: "revoked", ...(viewerBasic && { viewer: viewerBasic }) };
 
@@ -890,6 +941,66 @@ export async function previewInvitation(
     expiresAt: row.expiresAt,
     ...(viewer && { viewer }),
   };
+}
+
+/**
+ * Public invitation preview by secret token (no sign-in required). When signed in, also evaluates whether the viewer
+ * is already a member, whether their email matches the invited address, and whether their plan allows joining.
+ */
+export async function previewInvitation(
+  db: SpacesDatabase,
+  deps: Pick<InvitationStoreDeps, "memberProfiles" | "entitlement">,
+  token: string,
+  viewerAccountId: string | undefined,
+  now: number,
+): Promise<PreviewInvitationOutput> {
+  const tokenHash = await hashInvitationToken(token);
+  const [viewerProfile] = viewerAccountId ? await deps.memberProfiles([viewerAccountId]) : [];
+  const [row] = await db
+    .select({
+      id: spaceInvitations.id,
+      spaceId: spaceInvitations.spaceId,
+      email: spaceInvitations.email,
+      role: spaceInvitations.role,
+      invitedBy: spaceInvitations.invitedBy,
+      status: spaceInvitations.status,
+      expiresAt: spaceInvitations.expiresAt,
+    })
+    .from(spaceInvitations)
+    .where(eq(spaceInvitations.tokenHash, tokenHash));
+
+  return buildInvitationPreview(db, deps, row, viewerAccountId, viewerProfile, now);
+}
+
+/**
+ * Authenticated invitation preview by ID (used when opening IOSSpaceJoin from Inbox or push notification).
+ * Succeeds only when the caller's verified email matches the invited address; returns undefined otherwise.
+ */
+export async function previewInvitationById(
+  db: SpacesDatabase,
+  deps: Pick<InvitationStoreDeps, "memberProfiles" | "entitlement">,
+  invitationId: string,
+  viewerAccountId: string,
+  now: number,
+): Promise<PreviewInvitationOutput | undefined> {
+  const [viewerProfile] = await deps.memberProfiles([viewerAccountId]);
+  if (!viewerProfile || !viewerProfile.emailVerified) return undefined;
+
+  const [row] = await db
+    .select({
+      id: spaceInvitations.id,
+      spaceId: spaceInvitations.spaceId,
+      email: spaceInvitations.email,
+      role: spaceInvitations.role,
+      invitedBy: spaceInvitations.invitedBy,
+      status: spaceInvitations.status,
+      expiresAt: spaceInvitations.expiresAt,
+    })
+    .from(spaceInvitations)
+    .where(eq(spaceInvitations.id, invitationId));
+
+  if (!row || normalizeInvitationEmail(viewerProfile.email) !== row.email) return undefined;
+  return buildInvitationPreview(db, deps, row, viewerAccountId, viewerProfile, now);
 }
 
 interface InvitationRecord {

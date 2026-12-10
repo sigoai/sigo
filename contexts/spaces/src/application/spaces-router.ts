@@ -35,10 +35,12 @@ import {
   declineInvitation,
   listPendingInvitations,
   previewInvitation,
+  previewInvitationById,
   resendInvitation,
   revokeInvitation,
   type InvitationStoreRefusal,
   type SendInvitationEmail,
+  type SendSpaceInvitationPush,
 } from "../infrastructure/invitation-store.ts";
 import {
   getSpaceInviteLink,
@@ -80,6 +82,7 @@ import {
   createSpaceTransfer,
   declineSpaceTransfer,
   getPendingSpaceTransfer,
+  type SendSpaceTransferPush,
   type TransferStoreRefusal,
 } from "../infrastructure/transfer-store.ts";
 import type { SpaceEntitlement } from "./space-entitlement.ts";
@@ -100,6 +103,10 @@ export interface SpacesContext {
   memberProfilesByEmails?: MemberProfilesByEmails | undefined;
   /** Sends a Space invitation email through the Notifications context; injected by the API Worker. */
   sendInvitationEmail?: SendInvitationEmail | undefined;
+  /** Sends a push notification for a verified-email Space invitation; injected by the API Worker (ADR-0052). */
+  notifyInvitationPush?: SendSpaceInvitationPush | undefined;
+  /** Sends a push notification for a Space ownership transfer request; injected by the API Worker (ADR-0052). */
+  notifyTransferPush?: SendSpaceTransferPush | undefined;
   /** Builds a shareable `/join/<token>` URL for newly created or rotated Invite links; injected by the API Worker. */
   buildJoinUrl?: BuildSpaceJoinUrl | undefined;
   /** Transactional side effects and impact counts for membership departure and demotion. */
@@ -316,6 +323,7 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
           memberProfiles: context.memberProfiles,
           memberProfilesByEmails: context.memberProfilesByEmails,
           sendInvitationEmail: context.sendInvitationEmail ?? skipInvitationEmail,
+          notifyInvitationPush: context.notifyInvitationPush,
           entitlement: context.entitlement,
         },
         context.write,
@@ -362,7 +370,9 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
         context.db,
         {
           memberProfiles: context.memberProfiles,
+          memberProfilesByEmails: context.memberProfilesByEmails,
           sendInvitationEmail: context.sendInvitationEmail ?? skipInvitationEmail,
+          notifyInvitationPush: context.notifyInvitationPush,
           entitlement: context.entitlement,
         },
         context.write,
@@ -371,16 +381,29 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
       if (!result.ok) throw refusalError(result, errors);
       return result.invitation;
     }),
-    // Public by secret token (no sign-in required, ADR-0052).
-    preview: os.invitations.preview.handler(({ input, context }) =>
-      previewInvitation(
+    // Public by secret token (no sign-in required, ADR-0052), or authenticated by invitationId for verified matching email.
+    preview: os.invitations.preview.handler(async ({ input, context, errors }) => {
+      if (input.token !== undefined) {
+        return previewInvitation(
+          context.db,
+          { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+          input.token,
+          context.accountId,
+          context.now(),
+        );
+      }
+      if (!context.accountId) throw sessionRequired();
+      if (input.invitationId === undefined) throw errors.NOT_FOUND();
+      const preview = await previewInvitationById(
         context.db,
         { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
-        input.token,
+        input.invitationId,
         context.accountId,
         context.now(),
-      ),
-    ),
+      );
+      if (!preview) throw errors.NOT_FOUND();
+      return preview;
+    }),
     accept: writer.invitations.accept.handler(async ({ input, context, errors }) => {
       const result = await acceptInvitation(
         context.db,
@@ -554,6 +577,7 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
         context.memberProfiles,
         context.write,
         input,
+        context.notifyTransferPush,
       );
       if (result.ok) return result.transfer;
       throw refusalError(result, errors);

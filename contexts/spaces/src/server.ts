@@ -34,7 +34,13 @@ export {
   type InvitationEmailDeliveryInput,
   type InvitationEmailDeliveryStatus,
   type SendInvitationEmail,
+  type SendSpaceInvitationPush,
+  type SpaceInvitationPushInput,
 } from "./infrastructure/invitation-store.ts";
+export type {
+  SendSpaceTransferPush,
+  SpaceTransferPushInput,
+} from "./infrastructure/transfer-store.ts";
 export {
   admitMember,
   checkCanJoinSpace,

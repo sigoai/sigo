@@ -1,10 +1,31 @@
+import type { AccountNotification, SpaceInboxItem } from "@sigo/spaces/contract";
 import { Text, View } from "react-native";
 
 import { Inset } from "../ui/index.ts";
 import { GroupSection, InboxRows, type RowContext } from "./inbox-rows.tsx";
+import {
+  SpaceInboxDoneRows,
+  SpaceInboxNeedsYouCards,
+  type SpaceInboxHandlers,
+} from "./inbox-space-rows.tsx";
 import type { AccountInboxView } from "./inbox-view.ts";
 
-export function InboxSections({ view, context }: { view: AccountInboxView; context: RowContext }) {
+const EMPTY_SPACE_ITEMS: readonly SpaceInboxItem[] = [];
+const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
+
+export function InboxSections({
+  view,
+  context,
+  spaceItems = EMPTY_SPACE_ITEMS,
+  spaceNotifications = EMPTY_SPACE_NOTIFICATIONS,
+  spaceHandlers,
+}: {
+  view: AccountInboxView;
+  context: RowContext;
+  spaceItems?: readonly SpaceInboxItem[] | undefined;
+  spaceNotifications?: readonly AccountNotification[] | undefined;
+  spaceHandlers?: SpaceInboxHandlers | undefined;
+}) {
   const later = view.snoozed.length
     ? {
         group: "attention" as const,
@@ -15,12 +36,31 @@ export function InboxSections({ view, context }: { view: AccountInboxView; conte
   return (
     <>
       <View>
-        {view.sections.map(
-          (section) =>
-            section.rows.length > 0 && (
-              <GroupSection key={section.group} section={section} context={context} />
-            ),
-        )}
+        {view.sections.map((section) => {
+          const isAttention = section.group === "attention";
+          const isDone = section.group === "done";
+          const extraCount = isAttention
+            ? spaceItems.length
+            : isDone
+              ? spaceNotifications.length
+              : 0;
+          if (section.rows.length === 0 && extraCount === 0) return null;
+          const beforeRows =
+            isAttention && spaceItems.length > 0 && spaceHandlers ? (
+              <SpaceInboxNeedsYouCards items={spaceItems} handlers={spaceHandlers} />
+            ) : isDone && spaceNotifications.length > 0 && spaceHandlers ? (
+              <SpaceInboxDoneRows notifications={spaceNotifications} handlers={spaceHandlers} />
+            ) : undefined;
+          return (
+            <GroupSection
+              key={section.group}
+              section={section}
+              context={context}
+              beforeRows={beforeRows}
+              extraCount={extraCount}
+            />
+          );
+        })}
         {later && (
           <GroupSection
             section={later}

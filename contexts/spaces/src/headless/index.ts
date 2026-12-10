@@ -510,6 +510,22 @@ export function useInvitationPreview(
   });
 }
 
+/** Authenticated invitation preview by invitationId (used by IOSSpaceJoin opened from push or Inbox). */
+export function useInvitationPreviewById(
+  api: SpacesApi,
+  invitationId: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<PreviewInvitationOutput> {
+  return useQuery({
+    ...api.utils.invitations.preview.queryOptions({
+      input: { invitationId },
+      queryKey: spacesQueryKeys.invitationPreview(api.origin, `id:${invitationId}`),
+    }),
+    enabled: (options?.enabled ?? true) && invitationId.length > 0,
+    retry: false,
+  });
+}
+
 /** Space Invite link settings (Owner only); merges any session-minted token/URL still valid in memory. */
 export function useSpaceInviteLink(
   api: SpacesApi,

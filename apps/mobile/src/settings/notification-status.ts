@@ -2,6 +2,7 @@ import {
   getPermissionsAsync,
   IosAllowsPreviews,
   IosAuthorizationStatus,
+  requestPermissionsAsync,
   type NotificationPermissionsStatus,
 } from "expo-notifications";
 import { useEffect, useState } from "react";
@@ -58,6 +59,11 @@ export function useNotificationStatus(): string | undefined {
  * to notifications; falls back to the app settings page if unsupported (or on Android).
  */
 export async function openNotificationSettings(): Promise<void> {
+  const permissions = await getPermissionsAsync().catch(() => undefined);
+  if (permissions && !permissions.granted && permissions.canAskAgain) {
+    await requestPermissionsAsync();
+    return;
+  }
   if (Platform.OS === "ios") {
     try {
       await Linking.openURL("app-settings:notifications");

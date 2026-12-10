@@ -32,3 +32,28 @@ it("gives incoming links precedence and retains the restored terminal beneath a 
     fromLink: false,
   });
 });
+
+it("resolves universal and custom-scheme Space join links", () => {
+  expect(
+    resolveMobileLaunch("https://sigo.sh/join/inv_token_1", false, service, stored.href),
+  ).toEqual({
+    destination: { kind: "space_join", token: "inv_token_1", source: "invitation" },
+    fromLink: true,
+  });
+  expect(
+    resolveMobileLaunch(
+      "sigo://join/lnk_reusable_9?service=https%3A%2F%2Fsigo.example",
+      false,
+      service,
+      stored.href,
+    ),
+  ).toEqual({
+    destination: {
+      kind: "space_join",
+      token: "lnk_reusable_9",
+      source: "link",
+      service,
+    },
+    fromLink: true,
+  });
+});

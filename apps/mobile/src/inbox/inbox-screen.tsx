@@ -1,4 +1,5 @@
 import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
+import type { AccountNotification, SpaceInboxItem } from "@sigo/spaces/contract";
 import type {
   InboxEntry,
   InboxMarkAction,
@@ -28,6 +29,7 @@ import { InboxHeader } from "./inbox-header.tsx";
 import { InboxPushRegistration } from "./inbox-push-registration.tsx";
 import type { RowContext } from "./inbox-rows.tsx";
 import { InboxSections } from "./inbox-sections.tsx";
+import type { SpaceInboxHandlers } from "./inbox-space-rows.tsx";
 import {
   accountInboxView,
   connectionMessage,
@@ -75,6 +77,8 @@ export function useNow(): number {
 }
 
 const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
+const EMPTY_SPACE_ITEMS: readonly SpaceInboxItem[] = [];
+const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 export function InboxScreen({
   service,
@@ -95,6 +99,9 @@ export function InboxScreen({
   onAnswerBotQuestion,
   onToggleMuteBot,
   onOpenQueue,
+  spaceItems = EMPTY_SPACE_ITEMS,
+  spaceNotifications = EMPTY_SPACE_NOTIFICATIONS,
+  spaceHandlers,
 }: {
   service: URL;
   inboxes: readonly ComputerInbox[];
@@ -123,6 +130,10 @@ export function InboxScreen({
   ) => Promise<{ ok: boolean; reason?: string; answeredBy?: string }>;
   onToggleMuteBot?: ((environmentId: string, botId: string) => void) | undefined;
   onOpenQueue?: (() => void) | undefined;
+  /** Account-level Space invitations, Access requests, and ownership transfers (ADR-0052, IOSInbox spaceItems=true). */
+  spaceItems?: readonly SpaceInboxItem[] | undefined;
+  spaceNotifications?: readonly AccountNotification[] | undefined;
+  spaceHandlers?: SpaceInboxHandlers | undefined;
 }) {
   const tabInset = useHomeTabBottomInset();
   const [chosen, setFilter] = useState<ComputerFilter>({ kind: "all" });
@@ -162,11 +173,16 @@ export function InboxScreen({
   const botAttentionCount = filteredBotTasks.filter(
     (entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined,
   ).length;
+  const visibleSpaceItems = filter.kind === "all" ? spaceItems : EMPTY_SPACE_ITEMS;
+  const visibleSpaceNotifications =
+    filter.kind === "all" ? spaceNotifications : EMPTY_SPACE_NOTIFICATIONS;
   const totalAttentionCount = view.attention + botAttentionCount;
   const entries =
     view.sections.reduce((count, { rows }) => count + rows.length, 0) +
     view.snoozed.length +
-    filteredBotTasks.length;
+    filteredBotTasks.length +
+    visibleSpaceItems.length +
+    visibleSpaceNotifications.length;
   const hasEntries = entries > 0 || view.offline.length > 0;
   function isConnected(reference: TerminalReference): boolean {
     return !!feed.connectionToken(reference.environmentId);
@@ -385,7 +401,13 @@ export function InboxScreen({
             }}
           />
         )}
-        <InboxSections view={view} context={context} />
+        <InboxSections
+          view={view}
+          context={context}
+          spaceItems={visibleSpaceItems}
+          spaceNotifications={visibleSpaceNotifications}
+          spaceHandlers={spaceHandlers}
+        />
         <InboxPushRegistration service={service} inboxes={inboxes} />
       </ScrollView>
       {/* Rendered outside ScrollView: a Modal inside the React tree still counts as a ScrollView child,

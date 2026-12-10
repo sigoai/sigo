@@ -258,6 +258,9 @@ importers:
       '@sigo/relay':
         specifier: workspace:*
         version: link:../../contexts/relay
+      '@sigo/spaces':
+        specifier: workspace:*
+        version: link:../../contexts/spaces
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state

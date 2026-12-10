@@ -26,7 +26,7 @@ The board index and deviations sections are generated from [`manifest.json`](./m
 
 The state column lists the switchable `data-props` attributes of the board, other than `theme`; `a / b` means the record holds for several values.
 
-Coverage: 100 boards, 318 records, implemented 150, partial 68, not started 100.
+Coverage: 100 boards, 318 records, implemented 152, partial 68, not started 98.
 
 ### Foundations
 
@@ -312,7 +312,7 @@ Coverage: 100 boards, 318 records, implemented 150, partial 68, not started 100.
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | [iOS · Inbox](./IOSInbox.dc.html)                                            | handoff=true / false, pins=none, spaceItems=false                                     | iOS      | [InboxScreen](../../apps/mobile/src/inbox/inbox-screen.tsx), fixture `manual:verify-mobile`                     | partial · deviations 4     |
 |                                                                              | handoff=true / false, pins=pinned / menu, spaceItems=false                            | iOS      | —                                                                                                               | not started                |
-|                                                                              | handoff=true / false, pins=none, spaceItems=true                                      | iOS      | —                                                                                                               | not started                |
+|                                                                              | handoff=true / false, pins=none, spaceItems=true                                      | iOS      | [SpaceInboxNeedsYouCards](../../apps/mobile/src/inbox/inbox-space-rows.tsx), fixture `manual:verify-mobile`     | implemented                |
 | [iOS · Quick reply](./IOSQuickReply.dc.html)                                 | —                                                                                     | iOS      | [QuickReply](../../apps/mobile/src/inbox/quick-reply.tsx), fixture `manual:verify-mobile`                       | implemented                |
 | [iOS · Lock screen notifications and live activity](./IOSLockScreen.dc.html) | scene=terminal                                                                        | iOS      | [useLiveActivitySync](../../apps/mobile/src/live-activity.ts), fixture `manual:verify-mobile`                   | implemented · deviations 2 |
 |                                                                              | scene=bots                                                                            | iOS      | [useLiveActivitySync](../../apps/mobile/src/live-activity.ts), fixture `manual:verify-mobile`                   | implemented · deviations 1 |
@@ -346,7 +346,7 @@ Coverage: 100 boards, 318 records, implemented 150, partial 68, not started 100.
 |                                                                              | page=chat, sheet=none, voice=recording / transcribed                                  | iOS      | [BotChatScreen](../../apps/mobile/src/bots/bot-chat-screen.tsx), fixture `manual:verify-mobile`                 | partial · deviations 1     |
 |                                                                              | page=card                                                                             | iOS      | [BotDecisionScreen](../../apps/mobile/src/bots/bot-decision-screen.tsx), fixture `manual:verify-mobile`         | implemented                |
 | [iOS · Upgrade (In-App Purchase)](./IOSPaywall.dc.html)                      | state=buy / onWeb, plan=pro / max, period=yearly / monthly                            | iOS      | —                                                                                                               | not started                |
-| [iOS · Join a Space](./IOSSpaceJoin.dc.html)                                 | state=ready / otherAccount / upgrade / expired / removed                              | iOS      | —                                                                                                               | not started                |
+| [iOS · Join a Space](./IOSSpaceJoin.dc.html)                                 | state=ready / otherAccount / upgrade / expired / removed                              | iOS      | [SpaceJoinSheet](../../apps/mobile/src/spaces/space-join-sheet.tsx), fixture `manual:verify-mobile`             | implemented                |
 
 ### iOS states
 

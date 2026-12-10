@@ -1,5 +1,6 @@
 import type { AddDeviceCode } from "@sigo/access/contract";
 import { resetServiceAccountQueries } from "@sigo/accounts/headless";
+import { spacesQueryKeys } from "@sigo/spaces/headless";
 import { createSigoQueryClient } from "@sigo/state/react";
 import {
   sameTerminalReference,
@@ -62,6 +63,8 @@ import {
   mobileAccess,
   restoreMobileAccessFences,
 } from "./security/access-scopes.ts";
+import { SpaceJoinSheet } from "./spaces/space-join-sheet.tsx";
+import type { MobileJoinViewerSummary, MobileSpaceJoinTarget } from "./spaces/space-join-state.ts";
 import { SplitShell } from "./split/split-shell.tsx";
 import { NoTerminalSelected, TerminalDetailHeader } from "./split/terminal-detail-header.tsx";
 import { useSplitLayout } from "./split/use-split-layout.ts";
@@ -301,9 +304,28 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
   /** Expanded state of the Spaces section on wide windows (iPad); collapsing stops layout polling (SIGO-195 review A9). */
   const [spacesOpen, setSpacesOpen] = useState(true);
   const [verification, setVerification] = useState<InboxVerification>();
+  const [spaceJoin, setSpaceJoin] = useState<MobileSpaceJoinTarget | undefined>(
+    destination?.kind === "space_join"
+      ? { kind: "token", token: destination.token, source: destination.source }
+      : undefined,
+  );
+  const [spaceJoinService, setSpaceJoinService] = useState<URL | undefined>(
+    destination?.kind === "space_join" ? destination.service : undefined,
+  );
+  /** Remembered token/target while switching accounts from IOSSpaceJoin `otherAccount` or `signedOut`. */
+  const [pendingJoinAfterSignIn, setPendingJoinAfterSignIn] = useState<{
+    readonly target: MobileSpaceJoinTarget;
+    readonly service?: URL;
+  }>();
+  const [activeSpace, setActiveSpace] = useState<{ readonly id: string; readonly name: string }>();
+  const [viewerInfo, setViewerInfo] = useState<{
+    readonly viewer?: MobileJoinViewerSummary;
+    readonly signOut: () => Promise<void>;
+  }>();
   const push = usePushResponses(foreground.active, openPush);
   const serviceChoice = useServiceChoice();
   const service = serviceChoice.service;
+  const joinService = spaceJoinService ?? service;
   /** Pairing screen: undefined when closed; code is the QR payload opened from the system camera via deep link. */
   const [pairing, setPairing] = useState<{ code?: AddDeviceCode } | undefined>(
     destination?.kind === "pair" ? { code: destination.code } : undefined,
@@ -326,6 +348,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
           setVerification(undefined);
           setViewed(undefined);
           setPaired(undefined);
+          setActiveSpace(undefined);
         } else {
           setActiveBot((current) =>
             current?.ref.environmentId === scope.environmentId ? undefined : current,
@@ -386,9 +409,35 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
     push.dismiss();
   }
 
-  /** Tap notification: switch to the push's service, open Bot conversation or Inbox verification. */
-  function openPush({ service: pushService, environmentId, target, reply, bot }: PushInbox) {
+  function handleSignedIn(nextSignedIn: boolean) {
+    setSignedIn(nextSignedIn);
+    if (nextSignedIn && pendingJoinAfterSignIn) {
+      setSpaceJoin(pendingJoinAfterSignIn.target);
+      setSpaceJoinService(pendingJoinAfterSignIn.service);
+      setPendingJoinAfterSignIn(undefined);
+    }
+  }
+
+  /** Tap notification: switch to the push's service, open Space sheet/Inbox, Bot conversation, or terminal verification. */
+  function openPush({ service: pushService, environmentId, target, reply, bot, space }: PushInbox) {
     if (service?.origin !== pushService.origin && !serviceChoice.choose(pushService)) return;
+    if (space) {
+      if (space.kind === "space_invitation") {
+        setSpaceJoinService(pushService);
+        setSpaceJoin({
+          kind: "invitationId",
+          invitationId: space.invitationId,
+          spaceId: space.spaceId,
+          spaceName: space.spaceName,
+        });
+        return;
+      }
+      setActiveBot(undefined);
+      setTab("inbox");
+      setOverlay(true);
+      void accountCache.invalidateQueries({ queryKey: spacesQueryKeys.inbox(pushService.origin) });
+      return;
+    }
     if (bot) {
       setTab("bots");
       selectBot({ environmentId: bot.environmentId, botId: bot.botId }, bot.botName, true);
@@ -397,7 +446,9 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
     setActiveBot(undefined);
     setTab("inbox");
     setOverlay(true);
-    setVerification(target && { environmentId, target, ...(reply && { reply }) });
+    setVerification(
+      target && environmentId ? { environmentId, target, ...(reply && { reply }) } : undefined,
+    );
   }
 
   const openIncoming = useEffectEvent((input: string) => {
@@ -406,6 +457,12 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
       setActiveBot(undefined);
       setTab("inbox");
       setOverlay(true);
+    } else if (next?.kind === "space_join") {
+      if (next.service && service?.origin !== next.service.origin) {
+        serviceChoice.choose(next.service);
+      }
+      setSpaceJoinService(next.service ?? service);
+      setSpaceJoin({ kind: "token", token: next.token, source: next.source });
     } else if (next?.kind === "pair") {
       setPairing({ code: next.code });
     } else if (next?.kind === "terminal") {
@@ -492,7 +549,19 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
       initialComputer={paired?.computer}
       onScan={() => setPairing({})}
       onChangeService={serviceChoice.choose}
-      onSignedIn={setSignedIn}
+      onSignedIn={handleSignedIn}
+      onViewerChange={setViewerInfo}
+      activeSpace={activeSpace}
+      onSpaceJoined={(space) => setActiveSpace({ id: space.id, name: space.name })}
+      onOpenSpaceJoin={(nextTarget) => {
+        setSpaceJoinService(service);
+        setSpaceJoin(nextTarget);
+      }}
+      onActiveSpaceRemoved={(spaceName) => {
+        setActiveSpace(undefined);
+        setSpaceJoinService(service);
+        setSpaceJoin({ kind: "removed", spaceName });
+      }}
       onOpenBot={selectBot}
       onOpenTerminal={(reference, viaInbox, title, place) =>
         selectLink(
@@ -643,6 +712,39 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
             </>
           }
         />
+        {joinService && (
+          <SpaceJoinSheet
+            service={joinService}
+            target={spaceJoin}
+            viewer={viewerInfo?.viewer}
+            onClose={() => setSpaceJoin(undefined)}
+            onJoined={(space) => setActiveSpace({ id: space.id, name: space.name })}
+            onUseAnotherAccount={async () => {
+              if (spaceJoin) {
+                setPendingJoinAfterSignIn({
+                  target: spaceJoin,
+                  ...(spaceJoinService !== undefined && { service: spaceJoinService }),
+                });
+              }
+              setSpaceJoin(undefined);
+              await viewerInfo?.signOut();
+            }}
+            onGoToInbox={() => {
+              setActiveBot(undefined);
+              setTab("inbox");
+              setOverlay(true);
+            }}
+            onRequestSignIn={() => {
+              if (spaceJoin) {
+                setPendingJoinAfterSignIn({
+                  target: spaceJoin,
+                  ...(spaceJoinService !== undefined && { service: spaceJoinService }),
+                });
+              }
+              setSpaceJoin(undefined);
+            }}
+          />
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
