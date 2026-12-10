@@ -1,0 +1,452 @@
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import { main } from "./cli.mjs";
+
+function makeProbes(overrides = {}) {
+  return {
+    gui: () => ({
+      available: true,
+      detail: "macOS Aqua session (SIGO_TEST_DESKTOP=1)",
+      remedy: null,
+    }),
+    hc: () => ({
+      available: true,
+      detail: "hc 0.1.23 (on PATH)",
+      remedy: null,
+    }),
+    devCore: () => ({
+      available: false,
+      detail: "Shared dev core is not running (/tmp/.sigo-dev/herdr-core/sigo-dev.sock)",
+      remedy: "pnpm dev --dev-core",
+    }),
+    multica: () => ({
+      available: true,
+      detail: "Authenticated (workspace sigo)",
+      remedy: null,
+    }),
+    playwright: () => ({
+      available: true,
+      detail: "Chromium installed (/tmp/chrome)",
+      remedy: null,
+    }),
+    ...overrides,
+  };
+}
+
+test("status --json prints structured capability report and always exits 0", async () => {
+  const stdout = [];
+  const stderr = [];
+  const exitCode = await main(["status", "--json"], {
+    probes: makeProbes(),
+    out: (chunk) => stdout.push(chunk),
+    err: (chunk) => stderr.push(chunk),
+  });
+
+  assert.equal(exitCode, 0);
+  assert.equal(stderr.join(""), "");
+
+  const parsed = JSON.parse(stdout.join(""));
+  assert.deepEqual(Object.keys(parsed.capabilities), [
+    "gui",
+    "hc",
+    "devCore",
+    "multica",
+    "playwright",
+  ]);
+  assert.deepEqual(parsed.capabilities.gui, {
+    available: true,
+    detail: "macOS Aqua session (SIGO_TEST_DESKTOP=1)",
+    remedy: null,
+  });
+  assert.deepEqual(parsed.capabilities.devCore, {
+    available: false,
+    detail: "Shared dev core is not running (/tmp/.sigo-dev/herdr-core/sigo-dev.sock)",
+    remedy: "pnpm dev --dev-core",
+  });
+});
+
+test("status prints human-readable lines for all 5 items and remedies only for unavailable items", async () => {
+  const stdout = [];
+  const stderr = [];
+  const exitCode = await main(["status"], {
+    probes: makeProbes({
+      playwright: () => ({
+        available: false,
+        detail: "Chromium binary not found at /tmp/chrome",
+        remedy: "pnpm exec playwright install chromium",
+      }),
+    }),
+    out: (chunk) => stdout.push(chunk),
+    err: (chunk) => stderr.push(chunk),
+  });
+
+  assert.equal(exitCode, 0);
+  assert.equal(stderr.join(""), "");
+
+  const output = stdout.join("");
+  assert.match(output, /\[ok\] gui: macOS Aqua session \(SIGO_TEST_DESKTOP=1\)/);
+  assert.match(output, /\[ok\] hc: hc 0\.1\.23 \(on PATH\)/);
+  assert.match(
+    output,
+    /\[unavailable\] devCore: Shared dev core is not running \(\/tmp\/\.sigo-dev\/herdr-core\/sigo-dev\.sock\)\n\s+remedy: pnpm dev --dev-core/,
+  );
+  assert.match(output, /\[ok\] multica: Authenticated \(workspace sigo\)/);
+  assert.match(
+    output,
+    /\[unavailable\] playwright: Chromium binary not found at \/tmp\/chrome\n\s+remedy: pnpm exec playwright install chromium/,
+  );
+  assert.equal(output.match(/remedy:/g)?.length, 2);
+});
+
+test("invalid subcommands or flags print usage to stderr and exit 2", async () => {
+  for (const argv of [[], ["unknown"], ["status", "--bogus"], ["status", "extra"]]) {
+    const stdout = [];
+    const stderr = [];
+    const exitCode = await main(argv, {
+      probes: makeProbes(),
+      out: (chunk) => stdout.push(chunk),
+      err: (chunk) => stderr.push(chunk),
+    });
+    assert.equal(exitCode, 2, argv.join(" "));
+    assert.equal(stdout.join(""), "", argv.join(" "));
+    assert.match(stderr.join(""), /Usage:/, argv.join(" "));
+  }
+});
+
+test("probe timeout or error marks only that capability unavailable without affecting others", async () => {
+  const stdout = [];
+  const stderr = [];
+  const exitCode = await main(["status", "--json"], {
+    timeoutMs: 30,
+    probes: makeProbes({
+      hc: () => {
+        throw new Error("spawn EACCES");
+      },
+      devCore: () => Promise.reject(new Error("socket broken")),
+      multica: () => new Promise(() => {}),
+    }),
+    out: (chunk) => stdout.push(chunk),
+    err: (chunk) => stderr.push(chunk),
+  });
+
+  assert.equal(exitCode, 0);
+  assert.equal(stderr.join(""), "");
+
+  const { capabilities } = JSON.parse(stdout.join(""));
+  assert.equal(capabilities.gui.available, true);
+  assert.equal(capabilities.playwright.available, true);
+
+  assert.equal(capabilities.hc.available, false);
+  assert.match(capabilities.hc.detail, /spawn EACCES/);
+  assert.ok(capabilities.hc.remedy);
+
+  assert.equal(capabilities.devCore.available, false);
+  assert.match(capabilities.devCore.detail, /socket broken/);
+  assert.ok(capabilities.devCore.remedy);
+
+  assert.equal(capabilities.multica.available, false);
+  assert.match(capabilities.multica.detail, /timed out/i);
+  assert.ok(capabilities.multica.remedy);
+});
+
+test("aborted probe rejection after timeout does not leak unhandled rejections", async () => {
+  const stdout = [];
+  let aborted = false;
+  const exitCode = await main(["status", "--json"], {
+    timeoutMs: 20,
+    probes: makeProbes({
+      multica: (signal) =>
+        new Promise((_, reject) => {
+          signal.addEventListener("abort", () => {
+            aborted = true;
+            setTimeout(() => reject(new Error("late abort error")), 5);
+          });
+        }),
+    }),
+    out: (chunk) => stdout.push(chunk),
+    err: () => {},
+  });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  assert.equal(exitCode, 0);
+  assert.equal(aborted, true);
+  const { capabilities } = JSON.parse(stdout.join(""));
+  assert.equal(capabilities.multica.available, false);
+  assert.match(capabilities.multica.detail, /timed out/i);
+  assert.equal(capabilities.gui.available, true);
+});
+
+function makeSystem(overrides = {}) {
+  return {
+    platform: "darwin",
+    env: { HOME: "/Users/tester" },
+    homedir: "/Users/tester",
+    run: async (command, args) => {
+      if (command === "launchctl" && args[0] === "managername") {
+        return { stdout: "Aqua\n", stderr: "" };
+      }
+      if (command === "hc" && args[0] === "--version") {
+        return { stdout: "hc 0.1.23\n", stderr: "" };
+      }
+      if (command === "multica" && args[0] === "workspace") {
+        return {
+          stdout: JSON.stringify([{ id: "ws-1", slug: "sigo", name: "sigo" }]),
+          stderr: "",
+        };
+      }
+      throw new Error(`Unexpected command: ${command} ${args.join(" ")}`);
+    },
+    fileExists: () => true,
+    isSocketListening: async () => false,
+    resolvePlaywrightChromium: async () => "/cache/chromium",
+    ...overrides,
+  };
+}
+
+async function runStatusJson(options) {
+  const stdout = [];
+  const stderr = [];
+  const exitCode = await main(["status", "--json"], {
+    ...options,
+    out: (chunk) => stdout.push(chunk),
+    err: (chunk) => stderr.push(chunk),
+  });
+  assert.equal(exitCode, 0);
+  assert.equal(stderr.join(""), "");
+  return JSON.parse(stdout.join("")).capabilities;
+}
+
+test("gui probe detects macOS Aqua, Linux DISPLAY/WAYLAND_DISPLAY, and headless sessions", async () => {
+  const macAqua = await runStatusJson({
+    system: makeSystem({
+      platform: "darwin",
+      env: { HOME: "/Users/tester", SIGO_TEST_DESKTOP: "1" },
+    }),
+  });
+  assert.equal(macAqua.gui.available, true);
+  assert.match(macAqua.gui.detail, /Aqua/);
+  assert.match(macAqua.gui.detail, /SIGO_TEST_DESKTOP=1/);
+  assert.equal(macAqua.gui.remedy, null);
+
+  const macBackground = await runStatusJson({
+    system: makeSystem({
+      platform: "darwin",
+      run: async (command, args) => {
+        if (command === "launchctl") return { stdout: "Background\n", stderr: "" };
+        return makeSystem().run(command, args);
+      },
+    }),
+  });
+  assert.equal(macBackground.gui.available, false);
+  assert.match(macBackground.gui.detail, /Background/);
+  assert.match(macBackground.gui.remedy, /SIGO_TEST_DESKTOP=1/);
+
+  const linuxDisplay = await runStatusJson({
+    system: makeSystem({
+      platform: "linux",
+      env: { HOME: "/home/tester", DISPLAY: ":99" },
+    }),
+  });
+  assert.equal(linuxDisplay.gui.available, true);
+  assert.match(linuxDisplay.gui.detail, /DISPLAY=:99/);
+  assert.equal(linuxDisplay.gui.remedy, null);
+
+  const linuxWayland = await runStatusJson({
+    system: makeSystem({
+      platform: "linux",
+      env: { HOME: "/home/tester", WAYLAND_DISPLAY: "wayland-0" },
+    }),
+  });
+  assert.equal(linuxWayland.gui.available, true);
+  assert.match(linuxWayland.gui.detail, /WAYLAND_DISPLAY=wayland-0/);
+
+  const linuxHeadless = await runStatusJson({
+    system: makeSystem({
+      platform: "linux",
+      env: { HOME: "/home/tester", SIGO_TEST_DESKTOP: "1" },
+    }),
+  });
+  assert.equal(linuxHeadless.gui.available, false);
+  assert.match(linuxHeadless.gui.detail, /DISPLAY|WAYLAND_DISPLAY/);
+  assert.match(linuxHeadless.gui.remedy, /xvfb-run/);
+});
+
+test("hc probe prefers SIGO_TEST_HC, falls back to PATH, and reports remedy when missing", async () => {
+  const fromEnv = await runStatusJson({
+    system: makeSystem({
+      env: { HOME: "/Users/tester", SIGO_TEST_HC: "/opt/bin/hc" },
+      run: async (command, args) => {
+        if (command === "/opt/bin/hc" && args[0] === "--version") {
+          return { stdout: "hc 0.2.0\n", stderr: "" };
+        }
+        return makeSystem().run(command, args);
+      },
+    }),
+  });
+  assert.equal(fromEnv.hc.available, true);
+  assert.match(fromEnv.hc.detail, /hc 0\.2\.0/);
+  assert.match(fromEnv.hc.detail, /SIGO_TEST_HC=\/opt\/bin\/hc/);
+  assert.equal(fromEnv.hc.remedy, null);
+
+  const fromPath = await runStatusJson({ system: makeSystem() });
+  assert.equal(fromPath.hc.available, true);
+  assert.match(fromPath.hc.detail, /hc 0\.1\.23/);
+  assert.match(fromPath.hc.detail, /PATH/);
+
+  const missing = await runStatusJson({
+    system: makeSystem({
+      run: async (command, args) => {
+        if (command === "hc") throw new Error("spawn hc ENOENT");
+        return makeSystem().run(command, args);
+      },
+    }),
+  });
+  assert.equal(missing.hc.available, false);
+  assert.match(missing.hc.detail, /ENOENT/);
+  assert.match(missing.hc.remedy, /SIGO_TEST_HC/);
+});
+
+test("devCore probe checks Unix socket without auto-starting hc server and queries status when listening", async () => {
+  const calls = [];
+  const notListening = await runStatusJson({
+    system: makeSystem({
+      isSocketListening: async (socketPath) => {
+        calls.push(["socket", socketPath]);
+        return false;
+      },
+      run: async (command, args) => {
+        calls.push(["run", command, args]);
+        return makeSystem().run(command, args);
+      },
+    }),
+  });
+  assert.equal(notListening.devCore.available, false);
+  assert.match(
+    notListening.devCore.detail,
+    /\/Users\/tester\/\.sigo-dev\/herdr-core\/sigo-dev\.sock/,
+  );
+  assert.equal(notListening.devCore.remedy, "pnpm dev --dev-core");
+  assert.equal(
+    calls.some(([kind, cmd, args]) => kind === "run" && cmd === "hc" && args[0] === "server"),
+    false,
+    "devCore probe must never call hc server status when socket is not listening",
+  );
+
+  let statusEnv;
+  const listening = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        SIGO_DEV_HOME: "/tmp/custom-sigo-dev",
+        HC_SOCKET: "/tmp/outer-daily.sock",
+        HC_SESSION: "default",
+      },
+      isSocketListening: async (socketPath) =>
+        socketPath === "/tmp/custom-sigo-dev/herdr-core/sigo-dev.sock",
+      run: async (command, args, opts) => {
+        if (command === "hc" && args[0] === "server" && args[1] === "status") {
+          statusEnv = opts?.env;
+          return { stdout: JSON.stringify({ pid: 4242, version: "0.1.23" }), stderr: "" };
+        }
+        return makeSystem().run(command, args);
+      },
+    }),
+  });
+  assert.equal(listening.devCore.available, true);
+  assert.match(listening.devCore.detail, /pid 4242/);
+  assert.match(listening.devCore.detail, /0\.1\.23/);
+  assert.equal(listening.devCore.remedy, null);
+  assert.equal(statusEnv.HC_SESSION, "sigo-dev");
+  assert.equal(statusEnv.HC_SOCKET, "/tmp/custom-sigo-dev/herdr-core/sigo-dev.sock");
+  assert.equal(statusEnv.XDG_STATE_HOME, "/tmp/custom-sigo-dev");
+
+  const statusFailed = await runStatusJson({
+    system: makeSystem({
+      isSocketListening: async () => true,
+      run: async (command, args) => {
+        if (command === "hc" && args[0] === "server") {
+          return { stdout: "not-json", stderr: "" };
+        }
+        return makeSystem().run(command, args);
+      },
+    }),
+  });
+  assert.equal(statusFailed.devCore.available, false);
+  assert.equal(statusFailed.devCore.remedy, "pnpm dev:core status");
+
+  const relativeDevHome = await runStatusJson({
+    system: makeSystem({
+      env: { HOME: "/Users/tester", SIGO_DEV_HOME: "relative/dev-home" },
+    }),
+  });
+  assert.equal(relativeDevHome.devCore.available, false);
+  assert.match(relativeDevHome.devCore.detail, /absolute path/i);
+});
+
+test("multica probe checks authentication and presence of the sigo workspace", async () => {
+  const ready = await runStatusJson({ system: makeSystem() });
+  assert.equal(ready.multica.available, true);
+  assert.match(ready.multica.detail, /sigo/);
+  assert.equal(ready.multica.remedy, null);
+
+  const missingWorkspace = await runStatusJson({
+    system: makeSystem({
+      run: async (command, args) => {
+        if (command === "multica") {
+          return { stdout: JSON.stringify([{ id: "ws-2", slug: "other" }]), stderr: "" };
+        }
+        return makeSystem().run(command, args);
+      },
+    }),
+  });
+  assert.equal(missingWorkspace.multica.available, false);
+  assert.match(missingWorkspace.multica.detail, /sigo/);
+  assert.match(missingWorkspace.multica.remedy, /multica/);
+
+  const unauthenticated = await runStatusJson({
+    system: makeSystem({
+      run: async (command, args) => {
+        if (command === "multica") throw new Error("not logged in");
+        return makeSystem().run(command, args);
+      },
+    }),
+  });
+  assert.equal(unauthenticated.multica.available, false);
+  assert.match(unauthenticated.multica.detail, /not logged in/);
+  assert.equal(unauthenticated.multica.remedy, "multica auth login");
+});
+
+test("playwright probe checks Chromium executable existence on disk", async () => {
+  const installed = await runStatusJson({
+    system: makeSystem({
+      resolvePlaywrightChromium: async () => "/cache/ms-playwright/chrome",
+      fileExists: (target) => target === "/cache/ms-playwright/chrome",
+    }),
+  });
+  assert.equal(installed.playwright.available, true);
+  assert.match(installed.playwright.detail, /\/cache\/ms-playwright\/chrome/);
+  assert.equal(installed.playwright.remedy, null);
+
+  const missing = await runStatusJson({
+    system: makeSystem({
+      resolvePlaywrightChromium: async () => "/cache/ms-playwright/chrome",
+      fileExists: () => false,
+    }),
+  });
+  assert.equal(missing.playwright.available, false);
+  assert.match(missing.playwright.detail, /\/cache\/ms-playwright\/chrome/);
+  assert.equal(missing.playwright.remedy, "pnpm exec playwright install chromium");
+
+  const broken = await runStatusJson({
+    system: makeSystem({
+      resolvePlaywrightChromium: async () => {
+        throw new Error("cannot resolve @playwright/test");
+      },
+    }),
+  });
+  assert.equal(broken.playwright.available, false);
+  assert.match(broken.playwright.detail, /cannot resolve @playwright\/test/);
+  assert.equal(broken.playwright.remedy, "pnpm exec playwright install chromium");
+});

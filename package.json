@@ -49,6 +49,7 @@
     "check:full": "node tooling/check/check.mjs",
     "check:full:run": "pnpm check && pnpm test:e2e && PLAYWRIGHT_JSON_OUTPUT_FILE=\"$SIGO_CHECK_GALLERY_REPORT\" pnpm test:gallery",
     "ticket": "node tooling/ticket/cli.mjs",
+    "harness": "node tooling/harness/cli.mjs",
     "dev": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts",
     "dev:desktop": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts --desktop --no-open",
     "dev:open": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/inspect-cli.ts open",
