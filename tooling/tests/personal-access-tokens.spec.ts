@@ -7,6 +7,7 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { personalAccessTokenListSchema } from "../../contexts/accounts/src/contract.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
 // Settings -> Personal access tokens on Web (SIGO-536, board DeskAccessTokens): create a token, see it exactly once,
@@ -22,6 +23,14 @@ function evidence(testInfo: TestInfo, filename: string) {
   mkdirSync(dirname(path), { recursive: true });
   return path;
 }
+
+/** Records the page as a DeskAccessTokens web state for `pnpm design:conformance` (no-op without SIGO_DESIGN_SHOTS). */
+const designShot = (page: Page, view: string) =>
+  recordDesignShot(page, {
+    board: "DeskAccessTokens",
+    state: { platform: "web", view },
+    theme: "dark",
+  });
 
 function settings(page: Page) {
   return page.getByRole("dialog", { name: "Settings", exact: true });
@@ -73,6 +82,7 @@ test("create a Personal access token, see it once, then revoke it", async ({
       settings(page).getByRole("heading", { name: "No Personal access tokens yet" }),
     ).toBeVisible();
     await page.screenshot({ path: evidence(testInfo, "DeskAccessTokens--web-empty.png") });
+    await designShot(page, "empty");
 
     // Create: default 90 days, then the show-once dialog holds the only copy of the token.
     await settings(page).getByRole("button", { name: "Create token" }).click();
@@ -83,6 +93,7 @@ test("create a Personal access token, see it once, then revoke it", async ({
     );
     await create.getByLabel("Name").fill("GitHub Actions deploy");
     await page.screenshot({ path: evidence(testInfo, "DeskAccessTokens--web-create.png") });
+    await designShot(page, "create");
     await create.getByRole("button", { name: "Create token" }).click();
 
     const created = page.getByRole("dialog", { name: "Copy your new token" });
@@ -94,6 +105,7 @@ test("create a Personal access token, see it once, then revoke it", async ({
     await created.getByRole("button", { name: "Copy", exact: true }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(token);
     await page.screenshot({ path: evidence(testInfo, "DeskAccessTokens--web-created.png") });
+    await designShot(page, "created");
 
     // The Service stored it, 90 days out.
     const [stored] = await listTokens();
@@ -111,6 +123,7 @@ test("create a Personal access token, see it once, then revoke it", async ({
     await expect(settings(page)).toContainText("1 of 50 active");
     expect(await page.content()).not.toContain(token);
     await page.screenshot({ path: evidence(testInfo, "DeskAccessTokens--web-list.png") });
+    await designShot(page, "list");
 
     // Close and reopen Settings, then reload: still only the prefix.
     await page.getByRole("button", { name: "Close settings" }).click();
@@ -126,6 +139,7 @@ test("create a Personal access token, see it once, then revoke it", async ({
       "Scripts and apps using this token stop working immediately. This can't be undone.",
     );
     await page.screenshot({ path: evidence(testInfo, "DeskAccessTokens--web-revoke.png") });
+    await designShot(page, "revoke");
     await revoke.getByRole("button", { name: "Revoke token" }).click();
     await expect(revoke).toBeHidden();
     await expect(

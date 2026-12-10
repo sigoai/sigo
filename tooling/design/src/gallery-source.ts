@@ -200,6 +200,8 @@ export function gallerySource(
 ): ImplementationSource {
   return {
     kind: "gallery",
+    // The demo area keeps the Gallery's frame and padding; the board render keeps its own padding.
+    crop: true,
     capture: async (requests) => {
       if (requests.length === 0) return [];
       if (!existsSync(chromium.executablePath()))

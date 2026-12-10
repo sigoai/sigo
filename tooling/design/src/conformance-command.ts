@@ -2,15 +2,16 @@ import { resolve } from "node:path";
 import process from "node:process";
 
 import { readBoards } from "./boards.ts";
+import { implementationSources } from "./conformance-sources.ts";
 import { runConformance, type ConformanceReport, type ConformanceResult } from "./conformance.ts";
-import { gallerySource } from "./gallery-source.ts";
-import { readManifest } from "./manifest.ts";
+import { DEFAULT_DESIGN_SHOTS, DESIGN_SHOTS_ENV } from "./design-shots.ts";
+import { PLATFORMS, readManifest, type Platform } from "./manifest.ts";
 import { HostFontError } from "./render-shots.ts";
 
 export const CONFORMANCE_USAGE =
-  "conformance [board…] [--json] [--out dir] [--gallery-origin URL] [--root dir]";
+  "conformance [board…] [--json] [--platform p[,p…]] [--out dir] [--shots dir] [--gallery-origin URL] [--root dir]";
 
-const USAGE = `Usage: ${CONFORMANCE_USAGE}. Compares each manifest state with an implementation target and a fixture against its board render; without boards, every board. Reports only: exit 0 whatever the outcomes.`;
+const USAGE = `Usage: ${CONFORMANCE_USAGE}. Compares each manifest state with an implementation target and a fixture against its board render; without boards, every board. Implementation screenshots come from the Gallery (gallery: fixtures) or the design shot store (e2e: and manual:verify-web|verify-desktop fixtures; --shots, default $${DESIGN_SHOTS_ENV} or ${DEFAULT_DESIGN_SHOTS}). Reports only: exit 0 whatever the outcomes.`;
 
 /** Default output directory, relative to the root. */
 export const DEFAULT_CONFORMANCE_OUT = ".scratch/design-conformance";
@@ -19,6 +20,8 @@ type Args = {
   boards: string[];
   json: boolean;
   out: string | undefined;
+  shots: string | undefined;
+  platforms: Platform[] | undefined;
   galleryOrigin: string | undefined;
   root: string | undefined;
 };
@@ -30,6 +33,8 @@ function parseArgs(args: string[]): Args {
     boards: [],
     json: false,
     out: undefined,
+    shots: undefined,
+    platforms: undefined,
     galleryOrigin: undefined,
     root: undefined,
   };
@@ -49,11 +54,23 @@ function parseArgs(args: string[]): Args {
       throw new UsageError(`${arg} is missing a value. ${USAGE}`);
     index += 1;
     if (arg === "--out") parsed.out = value;
+    else if (arg === "--shots") parsed.shots = value;
+    else if (arg === "--platform") parsed.platforms = parsePlatforms(value);
     else if (arg === "--gallery-origin") parsed.galleryOrigin = value;
     else if (arg === "--root") parsed.root = value;
     else throw new UsageError(`Unknown argument ${arg}. ${USAGE}`);
   }
   return parsed;
+}
+
+function parsePlatforms(value: string): Platform[] {
+  const names = value.split(",").map((name) => name.trim());
+  const unknown = names.filter((name) => !(PLATFORMS as readonly string[]).includes(name));
+  if (unknown.length > 0)
+    throw new UsageError(
+      `Unknown platform ${unknown.join(", ")} (available: ${PLATFORMS.join(", ")}). ${USAGE}`,
+    );
+  return names as Platform[];
 }
 
 const percent = (ratio: number) => `${(ratio * 100).toFixed(2)}%`;
@@ -95,12 +112,14 @@ export async function runConformanceCommand(repoRoot: string, args: string[]): P
       boards,
       entries: read.manifest.entries,
       boardNames: options.boards,
-      sources: [
-        gallerySource(
+      ...(options.platforms === undefined ? {} : { platforms: options.platforms }),
+      sources: implementationSources(root, {
+        ...(options.galleryOrigin === undefined ? {} : { galleryOrigin: options.galleryOrigin }),
+        shots: resolve(
           root,
-          options.galleryOrigin === undefined ? {} : { origin: options.galleryOrigin },
+          options.shots ?? process.env[DESIGN_SHOTS_ENV] ?? DEFAULT_DESIGN_SHOTS,
         ),
-      ],
+      }),
       out: resolve(root, options.out ?? DEFAULT_CONFORMANCE_OUT),
       ...(threshold === undefined ? {} : { defaultThreshold: threshold }),
     });

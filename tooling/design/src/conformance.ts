@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 import type { Board } from "./boards.ts";
+import { cropToContent, type Rect } from "./conformance-crop.ts";
 import { PIXEL_TOLERANCE, compareImages, sideBySide, type ImageSize } from "./conformance-diff.ts";
 import { formatFixture, parseFixture, type FixtureTarget } from "./fixtures.ts";
 import type { BoardEntry, Platform } from "./manifest.ts";
@@ -47,8 +48,25 @@ export type ImplementationCapture =
  */
 export type ImplementationSource = {
   kind: FixtureTarget["kind"];
+  /** Narrows the source to some fixtures of its kind (e.g. `manual:verify-web` but not `manual:verify-mobile`); default all. */
+  accepts?: (fixture: FixtureTarget) => boolean;
+  /**
+   * The screenshots carry surroundings the board does not (Gallery frame, page background), so both images are cropped to
+   * their content box before comparison; see `cropToContent`.
+   */
+  crop?: boolean;
   capture: (requests: ConformanceRequest[]) => Promise<ImplementationCapture[]>;
 };
+
+/** The source a fixture is captured from: the first one of its kind that accepts it, in registry order. */
+export function selectSource(
+  sources: readonly ImplementationSource[],
+  fixture: FixtureTarget,
+): ImplementationSource | undefined {
+  return sources.find(
+    (source) => source.kind === fixture.kind && (source.accepts?.(fixture) ?? true),
+  );
+}
 
 /** Renders board states to PNGs, in order; the default is the deterministic `design:render` path at 2x. */
 export type RenderBoards = (targets: RenderTarget[]) => Promise<Buffer[]>;
@@ -57,8 +75,11 @@ export type ConformanceDiff = {
   ratio: number;
   pixels: number;
   total: number;
+  /** Sizes of the compared images, after any content crop. */
   boardSize: ImageSize;
   implementationSize: ImageSize;
+  /** Content boxes the images were cropped to, for sources that crop; null when not cropped. */
+  crop: { board: Rect | null; implementation: Rect | null } | null;
 };
 
 /** Repo-relative paths of the images written for one compared state. */
@@ -104,6 +125,8 @@ export type ConformanceOptions = {
   entries: BoardEntry[];
   /** Boards to check; empty means every board with eligible records. */
   boardNames: readonly string[];
+  /** Platforms whose records are checked; absent means every platform. */
+  platforms?: readonly Platform[];
   sources: ImplementationSource[];
   /** Absolute output directory. */
   out: string;
@@ -127,6 +150,7 @@ function planStates(options: ConformanceOptions): PlannedState[] {
   options.entries.forEach((entry, index) => {
     if (entry.fixture === undefined || !hasTarget(entry)) return;
     if (options.boardNames.length > 0 && !options.boardNames.includes(entry.board)) return;
+    if (options.platforms !== undefined && !options.platforms.includes(entry.platform)) return;
     const board = byName.get(entry.board);
     const parsed = parseFixture(entry.fixture);
     if (board === undefined || !parsed.ok) return;
@@ -197,32 +221,40 @@ export async function runConformance(
     results.set(state, { ...rest, threshold: override ?? defaultThreshold, ...outcome });
   };
 
-  const toCapture = new Map<FixtureTarget["kind"], PlannedState[]>();
+  const toCapture = new Map<ImplementationSource, PlannedState[]>();
   for (const state of planned) {
     if (state.exception !== undefined) {
       finish(state, { status: "exception", diff: null, images: null, reason: state.exception });
       continue;
     }
-    const list = toCapture.get(state.source) ?? [];
+    const source = selectSource(options.sources, state.request.fixture);
+    if (source === undefined) {
+      const subject = options.sources.some((candidate) => candidate.kind === state.source)
+        ? state.fixture
+        : state.source;
+      finish(state, {
+        status: "missing-implementation",
+        diff: null,
+        images: null,
+        reason: `No implementation screenshot source for ${subject} fixtures yet`,
+      });
+      continue;
+    }
+    const list = toCapture.get(source) ?? [];
     list.push(state);
-    toCapture.set(state.source, list);
+    toCapture.set(source, list);
   }
 
-  const captured: { state: PlannedState; png: Buffer }[] = [];
-  for (const [kind, states] of toCapture) {
-    const source = options.sources.find((candidate) => candidate.kind === kind);
-    const captures = source
-      ? await source.capture(states.map((state) => state.request))
-      : states.map((): ImplementationCapture => ({
-          status: "missing",
-          reason: `No implementation screenshot source for ${kind} fixtures yet`,
-        }));
+  const captured: { state: PlannedState; png: Buffer; crop: boolean }[] = [];
+  for (const [source, states] of toCapture) {
+    const captures = await source.capture(states.map((state) => state.request));
     states.forEach((state, index) => {
       const capture = captures[index] ?? {
         status: "missing",
-        reason: `The ${kind} source returned no screenshot`,
+        reason: `The ${source.kind} source returned no screenshot`,
       };
-      if (capture.status === "captured") captured.push({ state, png: capture.png });
+      if (capture.status === "captured")
+        captured.push({ state, png: capture.png, crop: source.crop === true });
       else
         finish(state, {
           status: "missing-implementation",
@@ -239,8 +271,20 @@ export async function runConformance(
       : await render(
           captured.map(({ state }) => ({ board: state.request.board, shot: state.request.shot })),
         );
-  for (const [index, { state, png }] of captured.entries()) {
-    const boardPng = boardPngs[index]!;
+  for (const [index, captureOf] of captured.entries()) {
+    const { state } = captureOf;
+    let boardPng = boardPngs[index]!;
+    let png = captureOf.png;
+    let crop: ConformanceDiff["crop"] = null;
+    if (captureOf.crop) {
+      const [board, implementation] = await Promise.all([
+        cropToContent(boardPng),
+        cropToContent(png),
+      ]);
+      boardPng = board.png;
+      png = implementation.png;
+      crop = { board: board.box, implementation: implementation.box };
+    }
     const comparison = await compareImages(boardPng, png);
     const base = join(options.out, state.board, state.file.replace(/\.png$/, ""));
     const paths = {
@@ -257,7 +301,7 @@ export async function runConformance(
     const { highlight: _highlight, ...diff } = comparison;
     finish(state, {
       status: comparison.ratio > threshold ? "over-threshold" : "pass",
-      diff,
+      diff: { ...diff, crop },
       images: {
         board: relative(root, paths.board),
         implementation: relative(root, paths.implementation),

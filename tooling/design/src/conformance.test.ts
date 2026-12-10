@@ -181,6 +181,132 @@ describe("design conformance", () => {
     });
   });
 
+  test("each state goes to the first source of its fixture kind that accepts the fixture", async () => {
+    const root = tempRoot();
+    const seen: Record<string, string[]> = { workbench: [], other: [] };
+    const recording = (
+      name: string,
+      accepts?: ImplementationSource["accepts"],
+    ): ImplementationSource => ({
+      kind: "manual",
+      ...(accepts === undefined ? {} : { accepts }),
+      capture: async (requests) =>
+        requests.map((request) => {
+          seen[name]!.push(request.shot.state.kind ?? "");
+          return { status: "missing", reason: `${name} has no screenshot` };
+        }),
+    });
+    const report = await runConformance(root, {
+      boards: [board],
+      entries: [
+        entry("same", { fixture: "manual:verify-web" }),
+        entry("slight", { fixture: "manual:verify-desktop" }),
+        entry("large", { fixture: "manual:verify-mobile" }),
+      ],
+      boardNames: [],
+      sources: [
+        recording(
+          "workbench",
+          (fixture) => fixture.kind === "manual" && fixture.skill !== "verify-mobile",
+        ),
+        recording("other"),
+      ],
+      render: async (targets) => Promise.all(targets.map(() => png(GREY))),
+      out: join(root, "out"),
+    });
+    expect(seen).toEqual({ workbench: ["same", "slight"], other: ["large"] });
+    expect(byKind(report, "large")).toMatchObject({ reason: "other has no screenshot" });
+  });
+
+  test("a cropping source compares content boxes, ignoring board margins and the implementation's frame", async () => {
+    const root = tempRoot();
+    /** `width` x `height` of `page`, an optional 1px `frame` inset by `inset`, and a 6x2 red/white block at (`x`, `y`). */
+    const canvas = (
+      width: number,
+      height: number,
+      page: Rgb,
+      block: { x: number; y: number },
+      frame?: { color: Rgb; inset: number; fill: Rgb },
+    ) => {
+      const data = Buffer.alloc(width * height * 4);
+      const paint = (x: number, y: number, color: Rgb) =>
+        data.set([...color, 255], (y * width + x) * 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) paint(x, y, page);
+      if (frame) {
+        const { inset, color, fill } = frame;
+        for (let y = inset; y < height - inset; y++)
+          for (let x = inset; x < width - inset; x++) {
+            const edge =
+              y === inset || y === height - inset - 1 || x === inset || x === width - inset - 1;
+            paint(x, y, edge ? color : fill);
+          }
+      }
+      for (let dy = 0; dy < 2; dy++)
+        for (let dx = 0; dx < 6; dx++)
+          paint(block.x + dx, block.y + dy, dx % 2 === 0 ? RED : [255, 255, 255]);
+      return sharp(data, { raw: { width, height, channels: 4 } })
+        .png()
+        .toBuffer();
+    };
+    const boardPng = await canvas(40, 20, GREY, { x: 7, y: 5 });
+    const framed = await canvas(
+      36,
+      24,
+      [240, 240, 240],
+      { x: 12, y: 9 },
+      {
+        color: [60, 60, 60],
+        inset: 2,
+        fill: GREY,
+      },
+    );
+    const source = (crop: boolean): ImplementationSource => ({
+      kind: "gallery",
+      crop,
+      capture: async (requests) => requests.map(() => ({ status: "captured", png: framed })),
+    });
+    const compare = (crop: boolean) =>
+      runConformance(root, {
+        boards: [board],
+        entries: [entry("same")],
+        boardNames: [],
+        sources: [source(crop)],
+        render: async (targets) => targets.map(() => boardPng),
+        out: join(root, `out-${crop}`),
+      });
+    expect((await compare(true)).results[0]).toMatchObject({
+      status: "pass",
+      diff: {
+        pixels: 0,
+        boardSize: { width: 6, height: 2 },
+        implementationSize: { width: 6, height: 2 },
+      },
+    });
+    expect((await compare(false)).results[0]).toMatchObject({ status: "over-threshold" });
+  });
+
+  test("a fixture no source accepts is missing with the fixture named", async () => {
+    const root = tempRoot();
+    const report = await runConformance(root, {
+      boards: [board],
+      entries: [entry("same", { fixture: "manual:verify-mobile" })],
+      boardNames: [],
+      sources: [
+        {
+          kind: "manual",
+          accepts: (fixture) => fixture.kind === "manual" && fixture.skill === "verify-web",
+          capture: async (requests) => requests.map(() => ({ status: "missing", reason: "-" })),
+        },
+      ],
+      render: async (targets) => Promise.all(targets.map(() => png(GREY))),
+      out: join(root, "out"),
+    });
+    expect(report.results[0]).toMatchObject({
+      status: "missing-implementation",
+      reason: "No implementation screenshot source for manual:verify-mobile fixtures yet",
+    });
+  });
+
   test("the summary counts the four outcomes and only states with an implementation target and a fixture are checked", async () => {
     const { report } = await run([
       entry("same"),
@@ -203,6 +329,27 @@ describe("design conformance", () => {
     const { report } = await run([entry("same"), entry("same", { platform: "web" })]);
     expect(report.results).toHaveLength(1);
     expect(report.results[0]).toMatchObject({ platforms: ["desktop", "web"], entries: [0, 1] });
+  });
+
+  test("platform filtering keeps only records of the named platforms", async () => {
+    const root = tempRoot();
+    const report = await runConformance(root, {
+      boards: [board],
+      entries: [
+        entry("same"),
+        entry("slight", { platform: "ios" }),
+        entry("large", { platform: "web" }),
+      ],
+      boardNames: [],
+      platforms: ["web", "desktop"],
+      sources: [await gallerySource()],
+      render: async (targets) => Promise.all(targets.map(() => png(GREY))),
+      out: join(root, "out"),
+    });
+    expect(report.results.map((result) => [result.state.kind, result.entries])).toEqual([
+      ["same", [0]],
+      ["large", [2]],
+    ]);
   });
 
   test("boards not named are skipped", async () => {
