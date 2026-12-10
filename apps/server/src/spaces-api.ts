@@ -23,7 +23,10 @@ export const SPACES_RATE_LIMIT: RateLimitRule = { bucket: "spaces", max: 120, wi
 const PREFLIGHT = { methods: "GET, POST, PUT, DELETE", headers: "Authorization, Content-Type" };
 
 function invitationJoinUrl(config: AccountServiceConfig, token: string): string {
-  const url = new URL(`/join/${encodeURIComponent(token)}`, config.webOrigin ?? config.serviceOrigin);
+  const url = new URL(
+    `/join/${encodeURIComponent(token)}`,
+    config.webOrigin ?? config.serviceOrigin,
+  );
   url.searchParams.set("service", config.serviceOrigin);
   return url.href;
 }

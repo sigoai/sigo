@@ -209,7 +209,10 @@ describe("Space email invitations API", () => {
     assert.equal((await json(deniedOther)).code, "NOT_FOUND");
 
     // Unverified matching email also cannot accept by invitationId without token.
-    await d1.prepare("UPDATE accounts SET email_verified = 0 WHERE id = ?").bind(invitee.accountId).run();
+    await d1
+      .prepare("UPDATE accounts SET email_verified = 0 WHERE id = ?")
+      .bind(invitee.accountId)
+      .run();
     const deniedUnverified = await svc.fetch("/v1/spaces/invitations/accept", {
       method: "POST",
       headers: headers(invitee.sessionToken),
@@ -218,7 +221,10 @@ describe("Space email invitations API", () => {
     assert.equal(deniedUnverified.status, 404);
 
     // Restoring email_verified = 1 allows accepting by invitationId without token.
-    await d1.prepare("UPDATE accounts SET email_verified = 1 WHERE id = ?").bind(invitee.accountId).run();
+    await d1
+      .prepare("UPDATE accounts SET email_verified = 1 WHERE id = ?")
+      .bind(invitee.accountId)
+      .run();
     const okEmailMatch = await svc.fetch("/v1/spaces/invitations/accept", {
       method: "POST",
       headers: headers(invitee.sessionToken),
@@ -274,7 +280,7 @@ describe("Space email invitations API", () => {
         body: JSON.stringify({ emails: ["dana@example.com"], role: "guest" }),
       }),
     );
-    const firstId = ((first.results as { invitation: { id: string } }[])[0]?.invitation.id) ?? "";
+    const firstId = (first.results as { invitation: { id: string } }[])[0]?.invitation.id ?? "";
     const second = await json(
       await svc.fetch(`/v1/spaces/${String(space.id)}/invitations`, {
         method: "POST",
@@ -288,7 +294,9 @@ describe("Space email invitations API", () => {
     assert.equal((secondItem?.invitation as Record<string, unknown>).role, "member");
 
     const pendingCount = await d1
-      .prepare("SELECT count(*) as c FROM space_invitations WHERE space_id = ? AND status = 'pending'")
+      .prepare(
+        "SELECT count(*) as c FROM space_invitations WHERE space_id = ? AND status = 'pending'",
+      )
       .bind(space.id)
       .first<{ c: number }>();
     assert.equal(pendingCount?.c, 1);
@@ -341,10 +349,13 @@ describe("Space email invitations API", () => {
     assert.equal((await json(expiredAccept)).code, "INVITATION_EXPIRED");
 
     // Resend rotates token and extends expires_at by 7 days.
-    const resentRes = await svc.fetch(`/v1/spaces/${String(space.id)}/invitations/${firstId}/resend`, {
-      method: "POST",
-      headers: headers(owner.sessionToken),
-    });
+    const resentRes = await svc.fetch(
+      `/v1/spaces/${String(space.id)}/invitations/${firstId}/resend`,
+      {
+        method: "POST",
+        headers: headers(owner.sessionToken),
+      },
+    );
     assert.equal(resentRes.status, 200);
     const resent = await json(resentRes);
     assert.ok(Number(resent.expiresAt) > Date.now() + 6 * DAY_MS);
@@ -396,7 +407,7 @@ describe("Space email invitations API", () => {
       }),
     );
     const revokeId =
-      ((invToRevoke.results as { invitation: { id: string } }[])[0]?.invitation.id) ?? "";
+      (invToRevoke.results as { invitation: { id: string } }[])[0]?.invitation.id ?? "";
     const emailsBeforeRevoke = await svc.sentEmails();
     const revokedToken = tokenFromEmailLink(emailsBeforeRevoke[3]?.links[0] ?? "");
 
@@ -486,7 +497,7 @@ describe("Space email invitations API", () => {
       }),
     );
     const ownerInvId =
-      ((ownerCreate.results as { invitation: { id: string } }[])[0]?.invitation.id) ?? "";
+      (ownerCreate.results as { invitation: { id: string } }[])[0]?.invitation.id ?? "";
 
     // Member (members_can_invite = true) can invite and manage only their own invitations.
     const memberCreate = await svc.fetch(`/v1/spaces/${String(space.id)}/invitations`, {
@@ -496,7 +507,7 @@ describe("Space email invitations API", () => {
     });
     assert.equal(memberCreate.status, 200);
     const memberInvId =
-      (((await json(memberCreate)).results as { invitation: { id: string } }[])[0]?.invitation.id) ??
+      ((await json(memberCreate)).results as { invitation: { id: string } }[])[0]?.invitation.id ??
       "";
 
     // Member lists only their own invitations; Owner sees all.

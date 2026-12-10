@@ -739,4 +739,249 @@ test.describe("Spaces: settings General", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test("Owner invites by email, invitee previews and joins via /join, and both see each other in Members", async ({
+    browser,
+    page,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-space-invitations-");
+    const core = await startCore(join(root, "core"), "space-invitations");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    let inviteeContext: import("@playwright/test").BrowserContext | undefined;
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({
+        webOrigin: localEnv.origin,
+        email: "recording",
+      });
+      disposeService = () => service.dispose();
+      const d1 = await service.d1();
+      const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+      const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+      const other = await createTestAccount(d1, { name: "Alex", email: "alex@gmail.com" });
+      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+        method: "POST",
+        body: { name: "Payments", key: "PAY", color: "tile-1" },
+      });
+      expect(created.ok).toBe(true);
+      const spacesUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&spaces=open`;
+
+      // Owner opens Space settings > Members and invites Mei plus a second address to exercise Pending tab.
+      await localEnv.signIn(page);
+      await signInAs(page, service, owner.sessionToken);
+      await page.goto(spacesUrl, { waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name: "Payments, switch Space" }).click();
+      await page.getByRole("menuitem", { name: "Space settings" }).click();
+      const settingsDialog = page.getByRole("dialog", { name: "Space settings: Payments" });
+      await settingsDialog.getByRole("button", { name: "Manage members" }).click();
+
+      await settingsDialog.getByRole("button", { name: "Invite people" }).click();
+      const inviteDialog = page.getByRole("dialog", { name: "Invite to Payments" });
+      await expect(inviteDialog).toBeVisible();
+      await expect(
+        inviteDialog.getByText(
+          "People you invite can see every Task, Page, Design, and published evidence here, including what already exists.",
+        ),
+      ).toBeVisible();
+
+      const emailInput = inviteDialog.getByRole("textbox", { name: "Add emails" });
+      await emailInput.fill("mei@example.com");
+      await emailInput.press("Enter");
+      await emailInput.fill("tomas@example.com");
+      await emailInput.press("Enter");
+      if (reviewOut) {
+        mkdirSync(reviewOut, { recursive: true });
+        await page.screenshot({
+          path: join(reviewOut, "space-members-invite-dialog.png"),
+          animations: "disabled",
+        });
+      }
+      await inviteDialog.getByRole("button", { name: "Invite", exact: true }).click();
+      await expect(inviteDialog).toBeHidden();
+      await expect(page.getByText("Invited 2 people")).toBeVisible();
+
+      // Backdate tomas's expiry to 18 hours from now to verify the <24h attention highlight in Pending.
+      await d1
+        .prepare("UPDATE space_invitations SET expires_at = ? WHERE email = ?")
+        .bind(Date.now() + 18 * 60 * 60 * 1000, "tomas@example.com")
+        .run();
+      await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+
+      await settingsDialog.getByRole("radio", { name: "Pending, 2" }).click();
+      const pendingList = settingsDialog.getByRole("list", { name: "Pending invitations" });
+      await expect(pendingList.getByRole("listitem")).toHaveCount(2);
+      await expect(pendingList).toContainText("mei@example.com");
+      await expect(pendingList).toContainText("tomas@example.com");
+      await expect(pendingList).toContainText(/Expires in 1[78] hours/);
+      if (reviewOut) {
+        mkdirSync(reviewOut, { recursive: true });
+        await page.screenshot({
+          path: join(reviewOut, "space-members-pending.png"),
+          animations: "disabled",
+        });
+      }
+
+      // Revoke tomas and click Undo to restore.
+      const tomasRow = pendingList.getByRole("listitem", { name: /^tomas@example\.com/ });
+      await tomasRow.getByRole("button", { name: "Revoke" }).click();
+      await expect(pendingList.getByRole("listitem")).toHaveCount(1);
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(pendingList.getByRole("listitem")).toHaveCount(2);
+
+      // Extract the secret /join/<token> link emailed to Mei.
+      const sent = await service.sentEmails();
+      const meiEmail = sent.find((item) => item.to === "mei@example.com");
+      expect(meiEmail).toBeDefined();
+      const joinLink = meiEmail?.links[0] ?? "";
+      expect(joinLink).toContain("/join/");
+
+      // Invitee opens the emailed link while signed out first (signedOut state).
+      inviteeContext = await browser.newContext(
+        reviewOut ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 } : undefined,
+      );
+      const inviteePage = await inviteeContext.newPage();
+      await inviteePage.goto(joinLink, { waitUntil: "domcontentloaded" });
+      await expect(
+        inviteePage.getByRole("heading", {
+          name: "Leen invited you to join Payments as a Member",
+          level: 1,
+        }),
+      ).toBeVisible();
+      await expect(inviteePage.getByRole("heading", { name: "Sign in to join" })).toBeVisible();
+      await expect(inviteePage.getByText("Invitation for mei@example.com")).toBeVisible();
+      if (reviewOut) {
+        await inviteePage.screenshot({
+          path: join(reviewOut, "web-space-join-signedOut.png"),
+          animations: "disabled",
+        });
+      }
+
+      // Signed in as a different account (otherAccount state).
+      await signInAs(inviteePage, service, other.sessionToken);
+      await inviteePage.reload({ waitUntil: "domcontentloaded" });
+      await expect(
+        inviteePage.getByText(
+          "This invitation was sent to mei@example.com. You're signed in as alex@gmail.com.",
+        ),
+      ).toBeVisible();
+      await expect(
+        inviteePage.getByRole("button", { name: "Join as alex@gmail.com" }),
+      ).toBeVisible();
+      if (reviewOut) {
+        await inviteePage.screenshot({
+          path: join(reviewOut, "web-space-join-otherAccount.png"),
+          animations: "disabled",
+        });
+      }
+
+      // Signed in as Mei (ready state) -> Join -> opens Payments and shows both Leen and Mei in Members.
+      await localEnv.signIn(inviteePage);
+      await signInAs(inviteePage, service, mei.sessionToken);
+      await inviteePage.goto(joinLink, { waitUntil: "domcontentloaded" });
+      await expect(
+        inviteePage.getByRole("button", { name: "Join Payments", exact: true }),
+      ).toBeVisible();
+      if (reviewOut) {
+        await inviteePage.screenshot({
+          path: join(reviewOut, "web-space-join-ready.png"),
+          animations: "disabled",
+        });
+      }
+
+      await inviteePage.getByRole("button", { name: "Join Payments", exact: true }).click();
+      await expect(
+        inviteePage.getByRole("heading", { name: "You joined Payments", level: 1 }),
+      ).toBeVisible();
+      if (reviewOut) {
+        await inviteePage.screenshot({
+          path: join(reviewOut, "web-space-join-joined.png"),
+          animations: "disabled",
+        });
+      }
+      await expect(inviteePage.getByText("No tasks in Payments yet.")).toBeVisible({
+        timeout: 10_000,
+      });
+
+      // Mei opens Space settings > Members and sees both Leen and Mei.
+      await inviteePage.getByRole("button", { name: "Payments, switch Space" }).click();
+      await inviteePage.getByRole("menuitem", { name: "Space settings" }).click();
+      const meiDialog = inviteePage.getByRole("dialog", { name: "Space settings: Payments" });
+      await meiDialog.getByRole("link", { name: "Members" }).click();
+      const meiMembers = meiDialog.getByRole("list", { name: "Members" });
+      await expect(meiMembers.getByRole("listitem")).toHaveCount(2);
+      await expect(meiMembers.getByRole("listitem", { name: /^Leen, Owner/ })).toBeVisible();
+      await expect(
+        meiMembers.getByRole("listitem", { name: /^Mei, Member, joined .* via invitation$/ }),
+      ).toContainText("You");
+
+      // Owner switches back to All and sees Mei as a Member joined via invitation (Pending drops to 1).
+      await page.bringToFront();
+      await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+      await settingsDialog.getByRole("radio", { name: /^All,/ }).click();
+      const ownerMembers = settingsDialog.getByRole("list", { name: "Members" });
+      await expect(ownerMembers.getByRole("listitem")).toHaveCount(2);
+      await expect(
+        ownerMembers.getByRole("listitem", { name: /^Mei, Member, joined .* via invitation$/ }),
+      ).toContainText("mei@example.com");
+      await expect(settingsDialog.getByRole("radio", { name: "Pending, 1" })).toBeVisible();
+
+      // Revisiting the join link as Mei shows alreadyMember.
+      await inviteePage.goto(joinLink, { waitUntil: "domcontentloaded" });
+      await expect(
+        inviteePage.getByRole("heading", { name: "You're already in Payments", level: 1 }),
+      ).toBeVisible();
+      await expect(inviteePage.getByRole("button", { name: "Open Payments" })).toBeVisible();
+      if (reviewOut) {
+        await inviteePage.screenshot({
+          path: join(reviewOut, "web-space-join-alreadyMember.png"),
+          animations: "disabled",
+        });
+      }
+
+      // Unknown/revoked token shows revoked state without naming any Space.
+      await inviteePage.goto(
+        `${localEnv.origin}/join/unknown-revoked-token?service=${encodeURIComponent(service.origin.origin)}`,
+        { waitUntil: "domcontentloaded" },
+      );
+      await expect(
+        inviteePage.getByRole("heading", { name: "This invitation is no longer valid", level: 1 }),
+      ).toBeVisible();
+      if (reviewOut) {
+        await inviteePage.screenshot({
+          path: join(reviewOut, "web-space-join-revoked.png"),
+          animations: "disabled",
+        });
+      }
+
+      // Expired invitation shows expired state with inviter name and no Space name.
+      const tomasEmails = (await service.sentEmails()).filter(
+        (item) => item.to === "tomas@example.com",
+      );
+      const tomasLink = tomasEmails[tomasEmails.length - 1]?.links[0] ?? "";
+      await d1
+        .prepare(
+          "UPDATE space_invitations SET expires_at = ? WHERE email = ? AND status = 'pending'",
+        )
+        .bind(Date.now() - 1_000, "tomas@example.com")
+        .run();
+      await inviteePage.goto(tomasLink, { waitUntil: "domcontentloaded" });
+      await expect(
+        inviteePage.getByRole("heading", { name: "This invitation expired", level: 1 }),
+      ).toBeVisible();
+      await expect(inviteePage.getByText("Ask Leen for a new one.")).toBeVisible();
+      if (reviewOut) {
+        await inviteePage.screenshot({
+          path: join(reviewOut, "web-space-join-expired.png"),
+          animations: "disabled",
+        });
+      }
+    } finally {
+      await inviteeContext?.close();
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

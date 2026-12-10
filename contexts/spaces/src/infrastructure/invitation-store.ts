@@ -210,7 +210,9 @@ export async function createInvitations(
   deps: InvitationStoreDeps,
   write: WriteContext,
   input: CreateInvitationsInput,
-): Promise<{ readonly ok: true; readonly output: CreateInvitationsOutput } | InvitationStoreRefusal> {
+): Promise<
+  { readonly ok: true; readonly output: CreateInvitationsOutput } | InvitationStoreRefusal
+> {
   const checked = await checkInviteAccess(db, write.accountId, input.id);
   if (!checked.ok) return checked;
   if (checked.access.memberCount >= MAX_MEMBERS_PER_SPACE) {
@@ -422,7 +424,9 @@ export async function listPendingInvitations(
   accountId: string,
   spaceId: string,
   now: number,
-): Promise<{ readonly ok: true; readonly invitations: SpaceInvitation[] } | InvitationStoreRefusal> {
+): Promise<
+  { readonly ok: true; readonly invitations: SpaceInvitation[] } | InvitationStoreRefusal
+> {
   const checked = await checkInviteAccess(db, accountId, spaceId);
   if (!checked.ok) return checked;
 
@@ -476,7 +480,9 @@ export async function revokeInvitation(
   db: SpacesDatabase,
   write: WriteContext,
   input: InvitationActionInput,
-): Promise<{ readonly ok: true; readonly revoked: RevokeInvitationOutput } | InvitationStoreRefusal> {
+): Promise<
+  { readonly ok: true; readonly revoked: RevokeInvitationOutput } | InvitationStoreRefusal
+> {
   const checked = await checkInviteAccess(db, write.accountId, input.id);
   if (!checked.ok) return checked;
 
@@ -489,7 +495,9 @@ export async function revokeInvitation(
       status: spaceInvitations.status,
     })
     .from(spaceInvitations)
-    .where(and(eq(spaceInvitations.id, input.invitationId), eq(spaceInvitations.spaceId, input.id)));
+    .where(
+      and(eq(spaceInvitations.id, input.invitationId), eq(spaceInvitations.spaceId, input.id)),
+    );
 
   if (!row || row.status !== "pending") return { ok: false, reason: "not_found" };
   if (checked.access.role !== "owner" && row.invitedBy !== write.accountId) {
@@ -550,14 +558,19 @@ export async function resendInvitation(
       status: spaceInvitations.status,
     })
     .from(spaceInvitations)
-    .where(and(eq(spaceInvitations.id, input.invitationId), eq(spaceInvitations.spaceId, input.id)));
+    .where(
+      and(eq(spaceInvitations.id, input.invitationId), eq(spaceInvitations.spaceId, input.id)),
+    );
 
   if (!row || row.status !== "pending") return { ok: false, reason: "not_found" };
   if (checked.access.role !== "owner" && row.invitedBy !== write.accountId) {
     return { ok: false, reason: "owner_only" };
   }
 
-  if ((await countDailyInvitations(db, write.accountId, write.now)) >= MAX_INVITATIONS_PER_ACCOUNT_PER_DAY) {
+  if (
+    (await countDailyInvitations(db, write.accountId, write.now)) >=
+    MAX_INVITATIONS_PER_ACCOUNT_PER_DAY
+  ) {
     return { ok: false, reason: "invitation_rate_limited" };
   }
 
@@ -613,7 +626,9 @@ export async function resendInvitation(
 
   const [inviterProfile] = await deps.memberProfiles([row.invitedBy]);
   const [senderProfile] =
-    row.invitedBy === write.accountId ? [inviterProfile] : await deps.memberProfiles([write.accountId]);
+    row.invitedBy === write.accountId
+      ? [inviterProfile]
+      : await deps.memberProfiles([write.accountId]);
   const inviterName = inviterProfile?.name ?? "Former member";
   const senderName = senderProfile?.name ?? inviterName;
 
@@ -847,7 +862,9 @@ export async function acceptInvitation(
   deps: Pick<InvitationStoreDeps, "memberProfiles" | "entitlement">,
   write: WriteContext,
   input: RespondInvitationInput,
-): Promise<{ readonly ok: true; readonly output: AcceptInvitationOutput } | InvitationStoreRefusal> {
+): Promise<
+  { readonly ok: true; readonly output: AcceptInvitationOutput } | InvitationStoreRefusal
+> {
   const row = await resolveAuthorizedInvitation(db, deps.memberProfiles, write.accountId, input);
   if (!row) return { ok: false, reason: "not_found" };
 
@@ -911,7 +928,9 @@ async function classifyInvitationState(
   accountId: string,
   now: number,
 ): Promise<
-  { readonly ok: true; readonly output: AcceptInvitationOutput } | InvitationStoreRefusal | undefined
+  | { readonly ok: true; readonly output: AcceptInvitationOutput }
+  | InvitationStoreRefusal
+  | undefined
 > {
   if (row.status === "revoked" || row.status === "declined") {
     return { ok: false, reason: "invitation_revoked" };

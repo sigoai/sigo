@@ -159,7 +159,9 @@ export function SpaceInviteDialog({
           }
           setIssues(problems);
           const sentSet = new Set(
-            results.filter((item) => item.status === "sent").map((item) => item.email.toLowerCase()),
+            results
+              .filter((item) => item.status === "sent")
+              .map((item) => item.email.toLowerCase()),
           );
           setChips((prev) => prev.filter((chip) => !sentSet.has(chip.normalized)));
         },
@@ -195,7 +197,7 @@ export function SpaceInviteDialog({
                 aria-label={chipAriaLabel(chip, space.name)}
                 className={cn(
                   "inline-flex h-5.5 items-center gap-1 rounded-capsule pr-1 pl-2 text-label",
-                  chip.kind === "valid" && "bg-fill-chip text-fg-on-popover",
+                  chip.kind === "valid" && "bg-fill-regular text-fg-on-popover",
                   chip.kind === "malformed" &&
                     "bg-transparent text-fg-on-popover ring-1 ring-danger ring-inset",
                   chip.kind === "alreadyMember" && "bg-fill-faint text-fg-subtle",

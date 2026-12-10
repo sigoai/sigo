@@ -1,7 +1,4 @@
-import {
-  BASE_EMAIL_TEMPLATES,
-  SPACE_INVITATION_EMAIL_TEMPLATES,
-} from "./templates.generated.ts";
+import { BASE_EMAIL_TEMPLATES, SPACE_INVITATION_EMAIL_TEMPLATES } from "./templates.generated.ts";
 
 export interface BaseEmailAction {
   readonly label: string;

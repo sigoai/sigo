@@ -7,7 +7,12 @@ import { ROLE_LABEL } from "./space-members.ts";
 export type SpaceJoinState =
   | {
       readonly kind: "signedOut";
-      readonly space: { readonly id: string; readonly name: string; readonly color: SpaceColor; readonly memberCount: number };
+      readonly space: {
+        readonly id: string;
+        readonly name: string;
+        readonly color: SpaceColor;
+        readonly memberCount: number;
+      };
       readonly role: SpaceInviteRole;
       readonly inviterName: string;
       readonly invitedEmail: string;
@@ -15,7 +20,12 @@ export type SpaceJoinState =
     }
   | {
       readonly kind: "ready";
-      readonly space: { readonly id: string; readonly name: string; readonly color: SpaceColor; readonly memberCount: number };
+      readonly space: {
+        readonly id: string;
+        readonly name: string;
+        readonly color: SpaceColor;
+        readonly memberCount: number;
+      };
       readonly role: SpaceInviteRole;
       readonly inviterName: string;
       readonly invitedEmail: string;
@@ -24,7 +34,12 @@ export type SpaceJoinState =
     }
   | {
       readonly kind: "otherAccount";
-      readonly space: { readonly id: string; readonly name: string; readonly color: SpaceColor; readonly memberCount: number };
+      readonly space: {
+        readonly id: string;
+        readonly name: string;
+        readonly color: SpaceColor;
+        readonly memberCount: number;
+      };
       readonly role: SpaceInviteRole;
       readonly inviterName: string;
       readonly invitedEmail: string;
@@ -42,18 +57,33 @@ export type SpaceJoinState =
     }
   | {
       readonly kind: "alreadyMember";
-      readonly space: { readonly id: string; readonly name: string; readonly color: SpaceColor; readonly memberCount: number };
+      readonly space: {
+        readonly id: string;
+        readonly name: string;
+        readonly color: SpaceColor;
+        readonly memberCount: number;
+      };
       readonly viewer: { readonly email: string; readonly name: string };
     }
   | {
       readonly kind: "joined";
-      readonly space: { readonly id: string; readonly name: string; readonly color: SpaceColor; readonly memberCount: number };
+      readonly space: {
+        readonly id: string;
+        readonly name: string;
+        readonly color: SpaceColor;
+        readonly memberCount: number;
+      };
       readonly viewer: { readonly email: string; readonly name: string };
     };
 
 export function deriveSpaceJoinState(
   preview: PreviewInvitationOutput,
-  joinedSpace?: { readonly id: string; readonly name: string; readonly color: SpaceColor; readonly memberCount: number },
+  joinedSpace?: {
+    readonly id: string;
+    readonly name: string;
+    readonly color: SpaceColor;
+    readonly memberCount: number;
+  },
 ): SpaceJoinState {
   if (joinedSpace && preview.viewer) {
     return {
@@ -122,7 +152,11 @@ export function deriveSpaceJoinState(
   }
 }
 
-export function invitationHeading(inviterName: string, spaceName: string, role: SpaceInviteRole): string {
+export function invitationHeading(
+  inviterName: string,
+  spaceName: string,
+  role: SpaceInviteRole,
+): string {
   return `${inviterName} invited you to join ${spaceName} as a ${ROLE_LABEL[role]}`;
 }
 
@@ -130,19 +164,21 @@ export function invitationHeading(inviterName: string, spaceName: string, role: 
 export function memberAvatarSlots(
   members: readonly { readonly name: string }[],
   memberCount: number,
-): readonly { readonly label: string; readonly overflow: boolean }[] {
+): readonly { readonly id: string; readonly label: string; readonly overflow: boolean }[] {
   if (memberCount > 4) {
     const shown = members.slice(0, 3);
     const remaining = Math.max(1, memberCount - shown.length);
     return [
-      ...shown.map(({ name }) => ({
+      ...shown.map(({ name }, slot) => ({
+        id: `member-${slot}-${name}`,
         label: name.trim().slice(0, 1).toLocaleUpperCase() || "?",
         overflow: false,
       })),
-      { label: `+${remaining}`, overflow: true },
+      { id: "overflow", label: `+${remaining}`, overflow: true },
     ];
   }
-  return members.slice(0, 4).map(({ name }) => ({
+  return members.slice(0, 4).map(({ name }, slot) => ({
+    id: `member-${slot}-${name}`,
     label: name.trim().slice(0, 1).toLocaleUpperCase() || "?",
     overflow: false,
   }));

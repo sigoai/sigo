@@ -30,7 +30,7 @@ import {
   probeService,
   readAccountBearerToken,
   signInHref,
-  signOutAccount,
+  signOut,
 } from "../account/account-api.ts";
 import { Brand } from "../account/account-chrome.tsx";
 import {
@@ -287,13 +287,11 @@ export function SpaceJoinView({
               <span aria-hidden="true" className="flex">
                 {memberAvatarSlots(state.members, state.space.memberCount).map((slot, index) => (
                   <span
-                    key={`${slot.label}-${index}`}
+                    key={slot.id}
                     className={cn(
                       "grid size-6.5 place-items-center rounded-capsule text-caption font-semibold ring-2 ring-surface-card",
                       index > 0 && "-ml-1.5",
-                      slot.overflow
-                        ? "bg-fill-regular text-fg-muted"
-                        : "bg-fill-strong text-fg",
+                      slot.overflow ? "bg-fill-regular text-fg-muted" : "bg-fill-strong text-fg",
                     )}
                   >
                     {slot.label}
@@ -348,9 +346,7 @@ export function SpaceJoinView({
                   );
                 })}
               </div>
-              <p className="m-0 text-body-sm text-fg-subtle">
-                Invitation for {state.invitedEmail}
-              </p>
+              <p className="m-0 text-body-sm text-fg-subtle">Invitation for {state.invitedEmail}</p>
             </div>
           )}
 
@@ -495,7 +491,12 @@ function SpaceJoinWithService({
   const desktopAccount = useDesktopAccount();
   const browserSession = useBrowserAccountSession(isDesktop ? undefined : service);
   const [joinedSpace, setJoinedSpace] = useState<
-    | { readonly id: string; readonly name: string; readonly color: SpaceColor; readonly memberCount: number }
+    | {
+        readonly id: string;
+        readonly name: string;
+        readonly color: SpaceColor;
+        readonly memberCount: number;
+      }
     | undefined
   >(undefined);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
@@ -636,12 +637,8 @@ function SpaceJoinWithService({
             aria-label="Could not load invitation"
             className="ring-hairline box-border flex w-full max-w-105 flex-col items-center gap-5 rounded-panel bg-surface-card px-7 pt-8 pb-7 text-center shadow-rest ring-line-hair"
           >
-            <h1 className="m-0 text-headline font-semibold text-fg">
-              Could not load invitation
-            </h1>
-            <p className="m-0 text-body text-fg-muted">
-              Check your connection and try again.
-            </p>
+            <h1 className="m-0 text-headline font-semibold text-fg">Could not load invitation</h1>
+            <p className="m-0 text-body text-fg-muted">Check your connection and try again.</p>
             <Button
               type="button"
               variant="accent"
@@ -734,7 +731,7 @@ function SpaceJoinWithService({
           void bridge?.signOut().then(() => preview.refetch());
           return;
         }
-        void signOutAccount(service)
+        void signOut(service)
           .catch(() => {
             // Local token is cleared even when the remote sign-out request fails.
           })

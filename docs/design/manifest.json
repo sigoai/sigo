@@ -4239,7 +4239,7 @@
     {
       "board": "DeskBoardMembers",
       "state": {
-        "state": "owner|member|remove|roleChange|history",
+        "state": "owner|member|pending|remove|roleChange|history",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -4254,14 +4254,14 @@
           "ticket": "SIGO-580"
         },
         {
-          "what": "The row menu lists `Remove from Space…` without `Make Owner…`, and the Remove dialog / Member-to-Guest popover omit Bot, review request, pending invitation, and open Task rows when those counts are zero.",
-          "why": "Ownership transfer ships in SIGO-591; pending invitation counts wire in SIGO-583; Cloud Space Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown.",
+          "what": "The row menu lists `Remove from Space…` without `Make Owner…`, and the Remove dialog / Member-to-Guest popover omit Bot, review request, and open Task rows when those counts are zero.",
+          "why": "Ownership transfer ships in SIGO-591; Cloud Space Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown.",
           "ticket": "SIGO-591"
         },
         {
-          "what": "The header has no `Pending` segment and no `Invite people` button.",
-          "why": "Invitations and their pending list ship in SIGO-583; the invite dialog with the share popover in SIGO-587.",
-          "ticket": "SIGO-583"
+          "what": "The Pending tab renders pending email invitations (`Resend`, `Revoke` with Undo, `<24h` attention highlight) without the `Access requests` subsection.",
+          "why": "Access requests ship in SIGO-589.",
+          "ticket": "SIGO-589"
         },
         {
           "what": "The page omits the Owner's `Invitations` group (Members can invite, Invite link) and `Your Bots on this Space`.",
@@ -4274,12 +4274,12 @@
           "ticket": "SIGO-581"
         }
       ],
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access"
+      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members"
     },
     {
       "board": "DeskBoardMembers",
       "state": {
-        "state": "pending|bots",
+        "state": "bots",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -4290,7 +4290,7 @@
     {
       "board": "DeskBoardMembers",
       "state": {
-        "state": "owner|member|remove|roleChange|history",
+        "state": "owner|member|pending|remove|roleChange|history",
         "platform": "web"
       },
       "platform": "web",
@@ -4305,14 +4305,14 @@
           "ticket": "SIGO-580"
         },
         {
-          "what": "The row menu lists `Remove from Space…` without `Make Owner…`, and the Remove dialog / Member-to-Guest popover omit Bot, review request, pending invitation, and open Task rows when those counts are zero.",
-          "why": "Ownership transfer ships in SIGO-591; pending invitation counts wire in SIGO-583; Cloud Space Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown.",
+          "what": "The row menu lists `Remove from Space…` without `Make Owner…`, and the Remove dialog / Member-to-Guest popover omit Bot, review request, and open Task rows when those counts are zero.",
+          "why": "Ownership transfer ships in SIGO-591; Cloud Space Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown.",
           "ticket": "SIGO-591"
         },
         {
-          "what": "The header has no `Pending` segment and no `Invite people` button.",
-          "why": "Invitations and their pending list ship in SIGO-583; the invite dialog with the share popover in SIGO-587.",
-          "ticket": "SIGO-583"
+          "what": "The Pending tab renders pending email invitations (`Resend`, `Revoke` with Undo, `<24h` attention highlight) without the `Access requests` subsection.",
+          "why": "Access requests ship in SIGO-589.",
+          "ticket": "SIGO-589"
         },
         {
           "what": "The page omits the Owner's `Invitations` group (Members can invite, Invite link) and `Your Bots on this Space`.",
@@ -4325,12 +4325,12 @@
           "ticket": "SIGO-581"
         }
       ],
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access"
+      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members"
     },
     {
       "board": "DeskBoardMembers",
       "state": {
-        "state": "pending|bots",
+        "state": "bots",
         "platform": "web"
       },
       "platform": "web",
@@ -5492,8 +5492,28 @@
     {
       "board": "WebSpaceJoin",
       "state": {
-        "state": "signedOut|ready|otherAccount|upgrade|expired|revoked|linkOff|alreadyMember|joined",
-        "source": "invitation|link"
+        "state": "signedOut|ready|otherAccount|expired|revoked|alreadyMember|joined",
+        "source": "invitation"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/spaces/space-join-page.tsx#SpaceJoinPage"
+      },
+      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "`Request access` on the `expired` and `revoked` states is disabled.",
+          "why": "Access requests ship in SIGO-589; keeping the button disabled avoids a broken action while matching the board layout.",
+          "ticket": "SIGO-589"
+        }
+      ]
+    },
+    {
+      "board": "WebSpaceJoin",
+      "state": {
+        "state": "upgrade|linkOff",
+        "source": "invitation"
       },
       "platform": "web",
       "target": {},
@@ -5504,7 +5524,49 @@
       "board": "WebSpaceJoin",
       "state": {
         "state": "signedOut|ready|otherAccount|upgrade|expired|revoked|linkOff|alreadyMember|joined",
-        "source": "invitation|link"
+        "source": "link"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "WebSpaceJoin",
+      "state": {
+        "state": "signedOut|ready|otherAccount|expired|revoked|alreadyMember|joined",
+        "source": "invitation"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/spaces/space-join-page.tsx#SpaceJoinPage"
+      },
+      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "`Request access` on the `expired` and `revoked` states is disabled.",
+          "why": "Access requests ship in SIGO-589; keeping the button disabled avoids a broken action while matching the board layout.",
+          "ticket": "SIGO-589"
+        }
+      ]
+    },
+    {
+      "board": "WebSpaceJoin",
+      "state": {
+        "state": "upgrade|linkOff",
+        "source": "invitation"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "deviations": []
+    },
+    {
+      "board": "WebSpaceJoin",
+      "state": {
+        "state": "signedOut|ready|otherAccount|upgrade|expired|revoked|linkOff|alreadyMember|joined",
+        "source": "link"
       },
       "platform": "desktop",
       "target": {},

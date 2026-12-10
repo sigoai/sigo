@@ -91,7 +91,10 @@ export function SpacePendingInvitations({
     <div className="flex flex-col gap-2">
       <h2 className="m-0 text-label font-semibold text-fg-subtle">Invitations</h2>
       {rows.length > 0 ? (
-        <ul aria-label="Pending invitations" className="m-0 list-none border-t border-line-hair p-0">
+        <ul
+          aria-label="Pending invitations"
+          className="m-0 list-none border-t border-line-hair p-0"
+        >
           {rows.map((invitation) => {
             const expiry = invitationExpiryLabel(invitation.expiresAt, now);
             const soon = isInvitationExpiringSoon(invitation.expiresAt, now);

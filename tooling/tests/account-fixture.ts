@@ -51,6 +51,7 @@ export async function startLocalService(options: {
   bindings?: Record<string, string>;
   persistRoot?: string;
   declaredOrigin?: string;
+  email?: "recording";
 }): Promise<{ service: TestService; address: URL }> {
   const port = await relayPort();
   const address = new URL(`http://127.0.0.1:${port}`);
@@ -62,6 +63,7 @@ export async function startLocalService(options: {
     ...(options.github && { outbound: options.github.outbound }),
     ...(options.bindings && { bindings: options.bindings }),
     ...(options.persistRoot && { persistRoot: options.persistRoot }),
+    ...(options.email && { email: options.email }),
   });
   return { service, address };
 }

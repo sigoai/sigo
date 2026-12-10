@@ -80,10 +80,10 @@ describe("deriveSpaceJoinState", () => {
       "Leen invited you to join Payments as a Guest",
     );
     expect(memberAvatarSlots(BASE_PENDING.members, 5)).toEqual([
-      { label: "L", overflow: false },
-      { label: "K", overflow: false },
-      { label: "A", overflow: false },
-      { label: "+2", overflow: true },
+      { id: "member-0-Leen", label: "L", overflow: false },
+      { id: "member-1-Ken", label: "K", overflow: false },
+      { id: "member-2-Ana", label: "A", overflow: false },
+      { id: "overflow", label: "+2", overflow: true },
     ]);
     expect(memberPresenceSummary(BASE_PENDING.members, 5)).toBe("Leen, Ken, and 3 others are here");
     expect(memberPresenceSummary([{ name: "Leen" }, { name: "Ken" }], 2)).toBe(

@@ -26,10 +26,7 @@ export function splitEmailTokens(raw: string): string[] {
 }
 
 /** Classifies a single email token against the Space's known members (when emails are visible to the Owner). */
-export function classifyEmailChip(
-  raw: string,
-  members: readonly SpaceMember[],
-): EmailChip {
+export function classifyEmailChip(raw: string, members: readonly SpaceMember[]): EmailChip {
   const trimmed = raw.trim();
   const normalized = trimmed.toLowerCase();
   if (!emailSchema.safeParse(normalized).success) {

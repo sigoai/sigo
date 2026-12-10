@@ -64,7 +64,10 @@ export const spacesQueryKeys: {
   deleted(origin: string): readonly [...SpacesKey, "deleted"];
   members(origin: string, id: string): readonly [...SpacesKey, "members", string];
   invitations(origin: string, id: string): readonly [...SpacesKey, "invitations", string];
-  invitationPreview(origin: string, token: string): readonly [...SpacesKey, "invitationPreview", string];
+  invitationPreview(
+    origin: string,
+    token: string,
+  ): readonly [...SpacesKey, "invitationPreview", string];
   memberEvents(origin: string, id: string): readonly [...SpacesKey, "memberEvents", string];
   memberImpact(
     origin: string,
@@ -302,6 +305,7 @@ export function useSpaceInvitations(
       input: { id },
       queryKey: spacesQueryKeys.invitations(api.origin, id),
     }),
+    refetchOnWindowFocus: "always",
     enabled: options?.enabled ?? true,
   });
 }

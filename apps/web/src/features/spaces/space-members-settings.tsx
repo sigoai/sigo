@@ -56,9 +56,7 @@ const BASE_FILTERS = [
 ] as const satisfies readonly { value: MemberFilter; label: string }[];
 
 function isMembersTab(value: string, allowPending: boolean): value is MembersTab {
-  return (
-    BASE_FILTERS.some((item) => item.value === value) || (allowPending && value === "pending")
-  );
+  return BASE_FILTERS.some((item) => item.value === value) || (allowPending && value === "pending");
 }
 
 export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Space }) {
@@ -140,7 +138,11 @@ function MemberList({
   const ownerName = members.find(({ role }) => role === "owner")?.name;
   const filterLabel = owner ? "Filter by name or email" : "Filter by name";
   const filters: readonly { value: MembersTab; label: string; count: number }[] = [
-    ...BASE_FILTERS.map((item) => ({ ...item, count: counts[item.value] })),
+    ...BASE_FILTERS.map((item) => ({
+      value: item.value,
+      label: item.label,
+      count: counts[item.value],
+    })),
     ...(space.canInvite
       ? [{ value: "pending" as const, label: "Pending", count: invitations.length }]
       : []),
