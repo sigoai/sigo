@@ -32,7 +32,10 @@ export type SpaceRefusal =
         | "key_taken"
         | "limit_reached"
         | "restore_expired"
-        | "account_deleting";
+        | "account_deleting"
+        | "owner_cannot_leave"
+        | "owner_role_immutable"
+        | "invalid_reassign_target";
     }
   | { readonly ok: false; readonly reason: "version_conflict"; readonly latest: Space };
 

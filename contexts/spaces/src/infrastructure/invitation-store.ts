@@ -1,8 +1,12 @@
-import { and, asc, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
 import type { SpaceEntitlement } from "../application/space-entitlement.ts";
+import {
+  ZERO_MEMBER_IMPACT,
+  type SpaceMembershipEffects,
+} from "../application/space-membership-effects.ts";
 import {
   INVITATION_DAY_WINDOW_MS,
   INVITATION_TTL_MS,
@@ -132,15 +136,38 @@ async function countDailyInvitations(
   return row?.value ?? 0;
 }
 
+/** Counts pending (non-expired) invitations issued by `accountId` in `spaceId`. */
+export async function countPendingInvitationsByInviter(
+  db: SpacesDatabase,
+  spaceId: string,
+  accountId: string,
+  now: number,
+): Promise<number> {
+  const [row] = await db
+    .select({ value: count() })
+    .from(spaceInvitations)
+    .where(
+      and(
+        eq(spaceInvitations.spaceId, spaceId),
+        eq(spaceInvitations.invitedBy, accountId),
+        eq(spaceInvitations.status, "pending"),
+        gt(spaceInvitations.expiresAt, now),
+      ),
+    );
+  return row?.value ?? 0;
+}
+
 /**
  * Statement that revokes all pending invitations issued by `accountId` in `spaceId`, meant to run inside
- * the member removal / leave D1 batch (ADR-0052).
+ * the member removal / leave D1 batch (ADR-0052). When `guard` is provided, revocations apply only if the
+ * membership departure itself succeeds.
  */
 export function revokePendingInvitationsByInviter(
   db: SpacesDatabase,
   spaceId: string,
   accountId: string,
   now: number,
+  guard?: SQL<boolean>,
 ): BatchItem<"sqlite"> {
   return db
     .update(spaceInvitations)
@@ -150,8 +177,28 @@ export function revokePendingInvitationsByInviter(
         eq(spaceInvitations.spaceId, spaceId),
         eq(spaceInvitations.invitedBy, accountId),
         eq(spaceInvitations.status, "pending"),
+        guard,
       ),
     );
+}
+
+/**
+ * Default `SpaceMembershipEffects` implementation wired with `space_invitations`: reports pending invitations issued
+ * by a departing member in `impact` and atomically revokes them inside the removal/leave D1 batch (ADR-0052).
+ */
+export function createInvitationMembershipEffects(
+  now: () => number = () => Date.now(),
+): SpaceMembershipEffects {
+  return {
+    impact: async (db, spaceId, accountId) => ({
+      ...ZERO_MEMBER_IMPACT,
+      pendingInvitations: await countPendingInvitationsByInviter(db, spaceId, accountId, now()),
+    }),
+    onMemberDeparting: (db, { spaceId, accountId, now: at, guard }) => [
+      revokePendingInvitationsByInviter(db, spaceId, accountId, at, guard),
+    ],
+    onMemberDemotedToGuest: () => [],
+  };
 }
 
 /**

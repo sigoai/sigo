@@ -8,13 +8,14 @@ import { Button, cn, SettingsGroup, SettingsRow, SettingsSection } from "../../u
 import { SPACE_SWATCH } from "./space-color-radios.tsx";
 import { SPACE_KEY_HELP } from "./space-copy.ts";
 import { DeleteSpaceDialog } from "./space-delete-dialog.tsx";
+import { LeaveSpaceDialog } from "./space-member-dialogs.tsx";
 import { OwnerIdentity } from "./space-owner-identity.tsx";
 import { spaceSettingsLink } from "./spaces-links.ts";
 
 // Space settings > General (board DeskBoardGeneral, decision 0074). The Owner edits the name, Space key, and color in
-// place (`space-owner-identity.tsx`). Members read the same page without edit controls. The Owner deletes the Space from
-// the Danger zone. `Manage members` / `View members` open the Members page. Transitional: Leave Space has no API yet, so
-// it renders disabled until SIGO-584.
+// place (`space-owner-identity.tsx`). Members read the same page without edit controls and can leave via `Leave Space…`.
+// The Owner deletes the Space from the Danger zone. `Manage members` / `View members` open the Members page.
+// Transitional: the Owner's `Transfer ownership…` button replaces the disabled `Leave Space…` note in SIGO-591.
 
 function colorName(color: SpaceColor): string {
   return `Color ${color.slice("tile-".length)}`;
@@ -25,12 +26,15 @@ export function SpaceGeneralSettings({
   space,
   spaces,
   onDeleted,
+  onLeft,
 }: {
   api: SpacesApi;
   space: Space;
   spaces: readonly Space[];
   /** Runs after the Owner deleted this Space. */
   onDeleted: () => void;
+  /** Runs after a Member or Guest left this Space. */
+  onLeft: () => void;
 }) {
   const owner = space.role === "owner";
   const leaveReason = useId();
@@ -80,9 +84,15 @@ export function SpaceGeneralSettings({
                 : "You lose access to its Tasks. Your Bots leave with you, and their in-progress work on this Space stops."
             }
           >
-            <CapsuleButton disabled {...(owner && { "aria-describedby": leaveReason })}>
-              Leave Space…
-            </CapsuleButton>
+            {owner ? (
+              <CapsuleButton disabled aria-describedby={leaveReason}>
+                Leave Space…
+              </CapsuleButton>
+            ) : (
+              <LeaveSpaceDialog api={api} space={space} onLeft={onLeft}>
+                <CapsuleButton className="text-danger">Leave Space…</CapsuleButton>
+              </LeaveSpaceDialog>
+            )}
           </SettingsRow>
         </SettingsGroup>
         {owner && (

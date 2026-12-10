@@ -23,10 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| state=owner / member, platform=desktop | desktop | partial | 5 |
-| state=pending / remove / roleChange / bots / history, platform=desktop | desktop | not-started | 0 |
-| state=owner / member, platform=web | web | partial | 5 |
-| state=pending / remove / roleChange / bots / history, platform=web | web | not-started | 0 |
+| state=owner / member / remove / roleChange / history, platform=desktop | desktop | partial | 5 |
+| state=pending / bots, platform=desktop | desktop | not-started | 0 |
+| state=owner / member / remove / roleChange / history, platform=web | web | partial | 5 |
+| state=pending / bots, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBoardMembers` into `docs/design/export/DeskBoardMembers/`, 2×, not committed):
 
@@ -36,30 +36,30 @@ State screenshots (run `pnpm design:render DeskBoardMembers` into `docs/design/e
 | platform=desktop, state=owner | light | `DeskBoardMembers/platform-desktop__state-owner.light.png` |
 | platform=desktop, state=member | dark | `DeskBoardMembers/platform-desktop__state-member.dark.png` |
 | platform=desktop, state=member | light | `DeskBoardMembers/platform-desktop__state-member.light.png` |
-| platform=desktop, state=pending | dark | `DeskBoardMembers/platform-desktop__state-pending.dark.png` |
-| platform=desktop, state=pending | light | `DeskBoardMembers/platform-desktop__state-pending.light.png` |
 | platform=desktop, state=remove | dark | `DeskBoardMembers/platform-desktop__state-remove.dark.png` |
 | platform=desktop, state=remove | light | `DeskBoardMembers/platform-desktop__state-remove.light.png` |
 | platform=desktop, state=roleChange | dark | `DeskBoardMembers/platform-desktop__state-roleChange.dark.png` |
 | platform=desktop, state=roleChange | light | `DeskBoardMembers/platform-desktop__state-roleChange.light.png` |
-| platform=desktop, state=bots | dark | `DeskBoardMembers/platform-desktop__state-bots.dark.png` |
-| platform=desktop, state=bots | light | `DeskBoardMembers/platform-desktop__state-bots.light.png` |
 | platform=desktop, state=history | dark | `DeskBoardMembers/platform-desktop__state-history.dark.png` |
 | platform=desktop, state=history | light | `DeskBoardMembers/platform-desktop__state-history.light.png` |
+| platform=desktop, state=pending | dark | `DeskBoardMembers/platform-desktop__state-pending.dark.png` |
+| platform=desktop, state=pending | light | `DeskBoardMembers/platform-desktop__state-pending.light.png` |
+| platform=desktop, state=bots | dark | `DeskBoardMembers/platform-desktop__state-bots.dark.png` |
+| platform=desktop, state=bots | light | `DeskBoardMembers/platform-desktop__state-bots.light.png` |
 | platform=web, state=owner | dark | `DeskBoardMembers/platform-web__state-owner.dark.png` |
 | platform=web, state=owner | light | `DeskBoardMembers/platform-web__state-owner.light.png` |
 | platform=web, state=member | dark | `DeskBoardMembers/platform-web__state-member.dark.png` |
 | platform=web, state=member | light | `DeskBoardMembers/platform-web__state-member.light.png` |
-| platform=web, state=pending | dark | `DeskBoardMembers/platform-web__state-pending.dark.png` |
-| platform=web, state=pending | light | `DeskBoardMembers/platform-web__state-pending.light.png` |
 | platform=web, state=remove | dark | `DeskBoardMembers/platform-web__state-remove.dark.png` |
 | platform=web, state=remove | light | `DeskBoardMembers/platform-web__state-remove.light.png` |
 | platform=web, state=roleChange | dark | `DeskBoardMembers/platform-web__state-roleChange.dark.png` |
 | platform=web, state=roleChange | light | `DeskBoardMembers/platform-web__state-roleChange.light.png` |
-| platform=web, state=bots | dark | `DeskBoardMembers/platform-web__state-bots.dark.png` |
-| platform=web, state=bots | light | `DeskBoardMembers/platform-web__state-bots.light.png` |
 | platform=web, state=history | dark | `DeskBoardMembers/platform-web__state-history.dark.png` |
 | platform=web, state=history | light | `DeskBoardMembers/platform-web__state-history.light.png` |
+| platform=web, state=pending | dark | `DeskBoardMembers/platform-web__state-pending.dark.png` |
+| platform=web, state=pending | light | `DeskBoardMembers/platform-web__state-pending.light.png` |
+| platform=web, state=bots | dark | `DeskBoardMembers/platform-web__state-bots.dark.png` |
+| platform=web, state=bots | light | `DeskBoardMembers/platform-web__state-bots.light.png` |
 
 ## Shared components
 

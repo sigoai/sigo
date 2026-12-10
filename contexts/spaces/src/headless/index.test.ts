@@ -71,6 +71,99 @@ describe("createSpacesApi", () => {
     await expect(api.client.members.list({ id: SPACE.id })).rejects.toBeInstanceOf(Error);
   });
 
+  it("changes member roles, removes members, leaves Spaces, and loads events and impact", async () => {
+    const updated = {
+      accountId: "mei",
+      name: "Mei",
+      email: "mei@example.com",
+      role: "guest",
+      via: "invitation",
+      joinedAt: 2,
+      you: false,
+    };
+    const event = {
+      id: "ev-1",
+      kind: "removed",
+      actorAccountId: "leen",
+      actorName: "Leen",
+      subjectAccountId: "ken",
+      subjectName: "Ken",
+      subjectEmail: null,
+      role: "member",
+      via: null,
+      createdAt: 100,
+    };
+    const impact = {
+      openTasks: 2,
+      bots: 1,
+      inProgressAttempts: 1,
+      reviewRequests: 1,
+      pendingInvitations: 0,
+    };
+    const replies = [
+      Response.json(updated),
+      Response.json({ removed: true }),
+      Response.json({ left: true }),
+      Response.json([event]),
+      Response.json(impact),
+    ];
+    const { requests, fetch } = recordingFetch(() => replies.shift() ?? Response.error());
+    const api = createSpacesApi({ origin: ORIGIN, fetch });
+
+    expect(
+      await api.client.members.setRole({ id: SPACE.id, accountId: "mei", role: "guest" }),
+    ).toEqual(updated);
+    expect(
+      await api.client.members.remove({
+        id: SPACE.id,
+        accountId: "ken",
+        reassignTasksTo: "leen",
+      }),
+    ).toEqual({ removed: true });
+    expect(await api.client.leave({ id: SPACE.id })).toEqual({ left: true });
+    expect(await api.client.members.events({ id: SPACE.id })).toEqual([event]);
+    expect(await api.client.members.impact({ id: SPACE.id, accountId: "ken" })).toEqual(impact);
+
+    const [setRoleReq, removeReq, leaveReq, eventsReq, impactReq] = requests;
+    expect([setRoleReq?.method, setRoleReq?.url]).toEqual([
+      "PUT",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/members/mei/role`,
+    ]);
+    expect(await setRoleReq?.json()).toEqual({ role: "guest" });
+    expect([removeReq?.method, removeReq?.url]).toEqual([
+      "DELETE",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/members/ken`,
+    ]);
+    expect(await removeReq?.json()).toEqual({ reassignTasksTo: "leen" });
+    expect([leaveReq?.method, leaveReq?.url]).toEqual([
+      "POST",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/leave`,
+    ]);
+    expect([eventsReq?.method, eventsReq?.url]).toEqual([
+      "GET",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/members/events`,
+    ]);
+    expect([impactReq?.method, impactReq?.url]).toEqual([
+      "GET",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/members/ken/impact`,
+    ]);
+    expect(spacesQueryKeys.memberEvents(ORIGIN, SPACE.id)).toEqual([
+      "service",
+      ORIGIN,
+      "spaces",
+      "memberEvents",
+      SPACE.id,
+    ]);
+    expect(spacesQueryKeys.memberImpact(ORIGIN, SPACE.id, "ken")).toEqual([
+      "service",
+      ORIGIN,
+      "spaces",
+      "memberImpact",
+      SPACE.id,
+      "ken",
+    ]);
+  });
+
   it("surfaces typed error codes", async () => {
     const { fetch } = recordingFetch(() =>
       Response.json(

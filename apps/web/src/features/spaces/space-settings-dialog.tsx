@@ -48,12 +48,15 @@ export function SpaceSettingsDialog({
   space,
   spaces,
   page,
+  onSpaceExit,
 }: {
   api: SpacesApi;
   space: Space;
   /** Every Space the Account belongs to, for the local key conflict check. */
   spaces: readonly Space[];
   page: SpaceSettingsPage;
+  /** Runs after the user voluntarily deleted or left this Space. */
+  onSpaceExit: () => void;
 }) {
   const navigate = useNavigate();
   return (
@@ -148,7 +151,14 @@ export function SpaceSettingsDialog({
                   api={api}
                   space={space}
                   spaces={spaces}
-                  onDeleted={() => void navigate(spacesLink())}
+                  onDeleted={() => {
+                    onSpaceExit();
+                    void navigate(spacesLink());
+                  }}
+                  onLeft={() => {
+                    onSpaceExit();
+                    void navigate(spacesLink());
+                  }}
                 />
               )}
             </div>

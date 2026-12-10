@@ -676,4 +676,102 @@ describe("Space email invitations API", () => {
     assert.equal(createFull.status, 409);
     assert.equal((await json(createFull)).code, "SPACE_MEMBER_LIMIT_REACHED");
   });
+
+  test("member removal and leave report pending invitations in impact and atomically revoke invitations the departing member sent", async () => {
+    const { svc, d1, owner, member, other, space } = await setup();
+    await addSpaceMember(d1, space.id, member, { invitedBy: owner, role: "member" });
+    await addSpaceMember(d1, space.id, other, { invitedBy: owner, role: "member" });
+
+    // Owner sends one invitation; member sends two; other sends one.
+    await svc.fetch(`/v1/spaces/${String(space.id)}/invitations`, {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ emails: ["owner-guest@example.com"], role: "guest" }),
+    });
+    await svc.fetch(`/v1/spaces/${String(space.id)}/invitations`, {
+      method: "POST",
+      headers: headers(member.sessionToken),
+      body: JSON.stringify({ emails: ["m1@example.com", "m2@example.com"], role: "member" }),
+    });
+    await svc.fetch(`/v1/spaces/${String(space.id)}/invitations`, {
+      method: "POST",
+      headers: headers(other.sessionToken),
+      body: JSON.stringify({ emails: ["o1@example.com"], role: "member" }),
+    });
+
+    const emails = await svc.sentEmails();
+    const ownerToken = tokenFromEmailLink(emails[0]?.links[0] ?? "");
+    const memberToken1 = tokenFromEmailLink(emails[1]?.links[0] ?? "");
+    const otherToken = tokenFromEmailLink(emails[3]?.links[0] ?? "");
+
+    // Impact counts only pending non-expired invitations sent by the departing member.
+    const memberImpact = await json(
+      await svc.fetch(`/v1/spaces/${String(space.id)}/members/${member.accountId}/impact`, {
+        headers: headers(owner.sessionToken),
+      }),
+    );
+    assert.equal(memberImpact.pendingInvitations, 2);
+
+    // Owner removes `member`: both invitations sent by `member` are atomically revoked; Owner's stays valid.
+    const removed = await svc.fetch(`/v1/spaces/${String(space.id)}/members/${member.accountId}`, {
+      method: "DELETE",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({}),
+    });
+    assert.equal(removed.status, 200);
+
+    assert.equal(
+      (
+        await json(
+          await svc.fetch("/v1/spaces/invitations/preview", {
+            method: "POST",
+            headers: headers(),
+            body: JSON.stringify({ token: memberToken1 }),
+          }),
+        )
+      ).status,
+      "revoked",
+    );
+    assert.equal(
+      (
+        await json(
+          await svc.fetch("/v1/spaces/invitations/preview", {
+            method: "POST",
+            headers: headers(),
+            body: JSON.stringify({ token: ownerToken }),
+          }),
+        )
+      ).status,
+      "pending",
+    );
+
+    // `other` leaves voluntarily: their pending invitation is atomically revoked too.
+    const left = await svc.fetch(`/v1/spaces/${String(space.id)}/leave`, {
+      method: "POST",
+      headers: headers(other.sessionToken),
+    });
+    assert.equal(left.status, 200);
+    assert.equal(
+      (
+        await json(
+          await svc.fetch("/v1/spaces/invitations/preview", {
+            method: "POST",
+            headers: headers(),
+            body: JSON.stringify({ token: otherToken }),
+          }),
+        )
+      ).status,
+      "revoked",
+    );
+
+    const remaining = await array(
+      await svc.fetch(`/v1/spaces/${String(space.id)}/invitations`, {
+        headers: headers(owner.sessionToken),
+      }),
+    );
+    assert.deepEqual(
+      remaining.map((item) => item.email),
+      ["owner-guest@example.com"],
+    );
+  });
 });

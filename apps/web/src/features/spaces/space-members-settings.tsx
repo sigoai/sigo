@@ -1,10 +1,37 @@
-import type { Space, SpaceInvitation, SpaceMember } from "@sigo/spaces/contract";
-import { type SpacesApi, useSpaceInvitations, useSpaceMembers } from "@sigo/spaces/headless";
-import { Lock, Plus, Search } from "lucide-react";
-import { useId, useState } from "react";
+import {
+  SPACE_ERROR_CODES,
+  type Space,
+  type SpaceInvitation,
+  type SpaceMember,
+} from "@sigo/spaces/contract";
+import {
+  spaceErrorCode,
+  spacesQueryKeys,
+  useSetSpaceMemberRole,
+  useSpaceInvitations,
+  useSpaceMembers,
+  type SpacesApi,
+} from "@sigo/spaces/headless";
+import { useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, Ellipsis, Lock, Plus, Search } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { Button, SegmentedToggleGroup, SegmentedToggleGroupItem } from "../../ui/index.ts";
+import {
+  Button,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+  SegmentedToggleGroup,
+  SegmentedToggleGroupItem,
+} from "../../ui/index.ts";
+import { spaceFailureMessage } from "./space-copy.ts";
 import { SpaceInviteDialog } from "./space-invite-dialog.tsx";
+import { DemoteGuestPopover, RemoveMemberDialog } from "./space-member-dialogs.tsx";
+import { MembershipHistory } from "./space-member-history.tsx";
 import {
   filterMembers,
   joinedLabel,
@@ -16,7 +43,9 @@ import {
 import { SpacePendingInvitations } from "./space-pending-invitations.tsx";
 
 // Space settings > Members (board DeskBoardMembers, decision 0105): member list with All / Members / Guests / Pending
-// filter, name/email search, Invite people dialog, and Pending invitations management (Resend / Revoke with Undo).
+// filter and name/email search, Invite people dialog and Pending invitations management, Owner role changes (with
+// Member -> Guest confirmation), row removal (with Remove confirmation and Task reassignment), and Owner-only
+// Membership history. Transitional: Invitations group (SIGO-587, SIGO-588) and Make Owner… (SIGO-591) arrive later.
 
 type MembersTab = MemberFilter | "pending";
 
@@ -33,8 +62,20 @@ function isMembersTab(value: string, allowPending: boolean): value is MembersTab
 }
 
 export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Space }) {
+  const queryClient = useQueryClient();
   const members = useSpaceMembers(api, space.id);
   const invitations = useSpaceInvitations(api, space.id, { enabled: space.canInvite });
+  const owner = space.role === "owner";
+  const accessLost =
+    members.isError && spaceErrorCode(members.error) === SPACE_ERROR_CODES.notFound;
+
+  useEffect(() => {
+    if (!accessLost) return;
+    // Propagate membership loss to the Spaces view's detail query so it transitions to DeskSpaceNoAccess.
+    void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.detail(api.origin, space.id) });
+  }, [accessLost, api.origin, queryClient, space.id]);
+
+  if (accessLost) return null;
   return (
     <>
       <p className="m-0 -mb-1 text-label text-fg-muted">
@@ -46,8 +87,8 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
           space={space}
           members={members.data}
           invitations={invitations.data ?? []}
-          owner={space.role === "owner"}
-          now={Math.max(members.dataUpdatedAt, invitations.dataUpdatedAt, Date.now())}
+          owner={owner}
+          now={Math.max(members.dataUpdatedAt, invitations.dataUpdatedAt)}
         />
       ) : members.isError ? (
         <div role="alert" className="flex items-center gap-3 text-label text-fg-muted">
@@ -67,6 +108,7 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
           Loading members…
         </p>
       )}
+      {owner && <MembershipHistory api={api} spaceId={space.id} />}
     </>
   );
 }
@@ -89,6 +131,7 @@ function MemberList({
   const [filter, setFilter] = useState<MembersTab>("all");
   const [query, setQuery] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [removing, setRemoving] = useState<SpaceMember | undefined>(undefined);
   const searchId = useId();
   const activeFilter: MembersTab = filter === "pending" && !space.canInvite ? "all" : filter;
   const counts = memberCounts(members);
@@ -98,8 +141,12 @@ function MemberList({
   const filterLabel = owner ? "Filter by name or email" : "Filter by name";
   const filters: readonly { value: MembersTab; label: string; count: number }[] = [
     ...BASE_FILTERS.map((item) => ({ ...item, count: counts[item.value] })),
-    ...(space.canInvite ? [{ value: "pending" as const, label: "Pending", count: invitations.length }] : []),
+    ...(space.canInvite
+      ? [{ value: "pending" as const, label: "Pending", count: invitations.length }]
+      : []),
   ];
+  const setRole = useSetSpaceMemberRole(api);
+  const roleFailure = setRole.isError ? spaceFailureMessage(setRole.error, "role") : undefined;
 
   return (
     <section aria-label="People" className="flex flex-col gap-3">
@@ -154,6 +201,11 @@ function MemberList({
           </Button>
         )}
       </div>
+      {roleFailure && (
+        <p role="alert" className="m-0 text-label text-danger">
+          {roleFailure}
+        </p>
+      )}
       {activeFilter === "pending" ? (
         <SpacePendingInvitations
           api={api}
@@ -165,7 +217,19 @@ function MemberList({
       ) : rows.length > 0 ? (
         <ul aria-label="Members" className="m-0 list-none border-t border-line-hair p-0">
           {rows.map((member) => (
-            <MemberRow key={member.accountId} member={member} now={now} />
+            <MemberRow
+              key={member.accountId}
+              api={api}
+              spaceId={space.id}
+              member={member}
+              owner={owner}
+              now={now}
+              rolePending={setRole.isPending}
+              onPromoteToMember={() =>
+                setRole.mutate({ id: space.id, accountId: member.accountId, role: "member" })
+              }
+              onRemove={() => setRemoving(member)}
+            />
           ))}
         </ul>
       ) : (
@@ -188,15 +252,49 @@ function MemberList({
           onOpenChange={setInviteOpen}
         />
       )}
+      {removing && (
+        <RemoveMemberDialog
+          api={api}
+          space={space}
+          member={removing}
+          members={members}
+          open
+          onOpenChange={(open) => {
+            if (!open) setRemoving(undefined);
+          }}
+        />
+      )}
     </section>
   );
 }
 
-function MemberRow({ member, now }: { member: SpaceMember; now: number }) {
+function MemberRow({
+  api,
+  spaceId,
+  member,
+  owner,
+  now,
+  rolePending,
+  onPromoteToMember,
+  onRemove,
+}: {
+  api: SpacesApi;
+  spaceId: string;
+  member: SpaceMember;
+  owner: boolean;
+  now: number;
+  rolePending: boolean;
+  onPromoteToMember: () => void;
+  onRemove: () => void;
+}) {
+  const [confirmDemote, setConfirmDemote] = useState(false);
+  const openingDemote = useRef(false);
   const role = ROLE_LABEL[member.role];
   const joined = joinedLabel(member, now);
   // Guests never have Bots here; Members' Bot counts wait for Space Bots in the Cloud.
   const sub = member.email ?? (member.role === "guest" ? role : undefined);
+  const editable = owner && member.role !== "owner";
+
   return (
     <li
       aria-label={`${member.name}, ${role}, ${joined.toLowerCase()}`}
@@ -219,10 +317,98 @@ function MemberRow({ member, now }: { member: SpaceMember; now: number }) {
         </span>
         {sub && <span className="truncate text-label text-fg-subtle">{sub}</span>}
       </span>
-      <span className="w-23 flex-none pl-2.5 text-label text-fg-muted">{role}</span>
+
+      {editable ? (
+        <DemoteGuestPopover
+          api={api}
+          spaceId={spaceId}
+          member={member}
+          open={confirmDemote}
+          onOpenChange={setConfirmDemote}
+        >
+          <span className="inline-flex flex-none">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  disabled={rolePending}
+                  aria-label={`Role for ${member.name}: ${role}`}
+                  className={cn(
+                    "inline-flex h-7 w-23 flex-none cursor-pointer items-center justify-between rounded-capsule border-0 px-2.5 text-label font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus disabled:opacity-60",
+                    confirmDemote ? "bg-fill-selected" : "bg-fill-strong",
+                  )}
+                >
+                  <span>{role}</span>
+                  <ChevronDown aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                aria-label={`Role for ${member.name}`}
+                onCloseAutoFocus={(event) => {
+                  // Keep focus inside the confirmation popover instead of returning it to the trigger.
+                  if (openingDemote.current) {
+                    openingDemote.current = false;
+                    event.preventDefault();
+                  }
+                }}
+              >
+                <DropdownMenuRadioGroup
+                  value={member.role}
+                  onValueChange={(next) => {
+                    if (next === member.role) return;
+                    if (next === "guest") {
+                      openingDemote.current = true;
+                      setConfirmDemote(true);
+                    } else if (next === "member") {
+                      onPromoteToMember();
+                    }
+                  }}
+                >
+                  <DropdownMenuRadioItem value="member">Member</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="guest">Guest</DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </span>
+        </DemoteGuestPopover>
+      ) : (
+        <span className="w-23 flex-none pl-2.5 text-label text-fg-muted">{role}</span>
+      )}
+
       <span className="w-49 flex-none truncate text-label text-fg-subtle max-sm:hidden">
         {joined}
       </span>
+
+      {owner &&
+        (editable ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Actions for ${member.name}`}
+                className="grid size-6.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-subtle outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
+              >
+                <Ellipsis aria-hidden="true" className="size-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              aria-label={`Actions for ${member.name}`}
+              className="w-50"
+            >
+              {/* Make Owner… lands with ownership transfer in SIGO-591. */}
+              <DropdownMenuItem
+                className="text-danger focus:text-danger"
+                onSelect={() => onRemove()}
+              >
+                Remove from Space…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <span aria-hidden="true" className="w-6.5 flex-none" />
+        ))}
     </li>
   );
 }
