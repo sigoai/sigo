@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0045 Insert file: send to the terminal's machine and insert the path
 
+> 2026-12-10: drag and drop is partly superseded by [0111](./0111-drop-and-paste-files-into-terminals.md): on the same computer the original paths are inserted without upload, and several items can be dropped at once.
+
 ## Background
 
 When users continue work across devices, they need to hand logs or reproduction files at hand to a remote Agent (SIGO-281). Image paste already has a transfer path to the target machine (ADR-0027), and core provides `hc put`.
