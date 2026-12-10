@@ -292,6 +292,90 @@ describe("createSpacesApi", () => {
       `${ORIGIN}/v1/spaces/inbox/notifications/notif-1/read`,
     ]);
   });
+
+  it("reads, updates, resets, previews, and joins via the Invite link routes", async () => {
+    const enabled = {
+      enabled: true as const,
+      role: "member" as const,
+      expires: "7d" as const,
+      expiresAt: 1000,
+      createdAt: 100,
+      updatedAt: 100,
+      token: "lnk_secret-1",
+      url: "https://web.test/join/lnk_secret-1",
+    };
+    const preview = {
+      status: "active" as const,
+      space: { id: SPACE.id, name: "Payments", color: "tile-2" as const, memberCount: 2 },
+      role: "member" as const,
+      members: [{ name: "Leen" }],
+      expiresAt: 1000,
+    };
+    const replies = [
+      Response.json({ enabled: false }),
+      Response.json(enabled),
+      Response.json({ ...enabled, token: "lnk_secret-2" }),
+      Response.json(preview),
+      Response.json({ space: SPACE, alreadyMember: false }),
+    ];
+    const { requests, fetch } = recordingFetch(() => replies.shift() ?? Response.error());
+    const api = createSpacesApi({ origin: ORIGIN, fetch });
+
+    expect(await api.client.inviteLink.get({ id: SPACE.id })).toEqual({ enabled: false });
+    expect(
+      await api.client.inviteLink.set({
+        id: SPACE.id,
+        enabled: true,
+        role: "member",
+        expires: "7d",
+      }),
+    ).toEqual(enabled);
+    expect(await api.client.inviteLink.reset({ id: SPACE.id })).toEqual({
+      ...enabled,
+      token: "lnk_secret-2",
+    });
+    expect(await api.client.inviteLink.preview({ token: "lnk_secret-2" })).toEqual(preview);
+    expect(await api.client.inviteLink.join({ token: "lnk_secret-2" })).toEqual({
+      space: SPACE,
+      alreadyMember: false,
+    });
+
+    const [getReq, setReq, resetReq, previewReq, joinReq] = requests;
+    expect([getReq?.method, getReq?.url]).toEqual([
+      "GET",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/invite-link`,
+    ]);
+    expect([setReq?.method, setReq?.url]).toEqual([
+      "PUT",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/invite-link`,
+    ]);
+    expect([resetReq?.method, resetReq?.url]).toEqual([
+      "POST",
+      `${ORIGIN}/v1/spaces/${SPACE.id}/invite-link/reset`,
+    ]);
+    expect([previewReq?.method, previewReq?.url]).toEqual([
+      "POST",
+      `${ORIGIN}/v1/spaces/invite-link/preview`,
+    ]);
+    expect([joinReq?.method, joinReq?.url]).toEqual([
+      "POST",
+      `${ORIGIN}/v1/spaces/invite-link/join`,
+    ]);
+    expect(spacesQueryKeys.inviteLink(ORIGIN, SPACE.id)).toEqual([
+      "service",
+      ORIGIN,
+      "spaces",
+      "inviteLink",
+      SPACE.id,
+    ]);
+    expect(spacesQueryKeys.inviteLinkPreview(ORIGIN, "lnk_secret-2")).toEqual([
+      "service",
+      ORIGIN,
+      "spaces",
+      "inviteLinkPreview",
+      "lnk_secret-2",
+    ]);
+  });
 });
 
 describe("spacesLoadProblem", () => {

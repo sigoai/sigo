@@ -31,6 +31,15 @@ import {
   type SendInvitationEmail,
 } from "../infrastructure/invitation-store.ts";
 import {
+  getSpaceInviteLink,
+  joinByInviteLink,
+  previewInviteLink,
+  resetSpaceInviteLink,
+  setSpaceInviteLink,
+  type BuildSpaceJoinUrl,
+  type InviteLinkStoreRefusal,
+} from "../infrastructure/invite-link-store.ts";
+import {
   listSpaceCollaborators,
   listSpaceMemberEvents,
   listSpaceMembers,
@@ -70,6 +79,8 @@ export interface SpacesContext {
   memberProfiles: MemberProfiles;
   /** Sends a Space invitation email through the Notifications context; injected by the API Worker. */
   sendInvitationEmail?: SendInvitationEmail | undefined;
+  /** Builds a shareable `/join/<token>` URL for newly created or rotated Invite links; injected by the API Worker. */
+  buildJoinUrl?: BuildSpaceJoinUrl | undefined;
   /** Transactional side effects and impact counts for membership departure and demotion. */
   membershipEffects?: SpaceMembershipEffects | undefined;
   now: () => number;
@@ -108,7 +119,7 @@ const writer = authed.use(async ({ context, next, errors }) => {
 
 /** The one place a store refusal becomes a Space error. */
 function refusalError(
-  refusal: SpaceRefusal | InvitationStoreRefusal,
+  refusal: SpaceRefusal | InvitationStoreRefusal | InviteLinkStoreRefusal,
   errors: ORPCErrorConstructorMap<SpaceErrorMap>,
 ) {
   switch (refusal.reason) {
@@ -138,6 +149,8 @@ function refusalError(
       return errors.INVITATION_ALREADY_ACCEPTED();
     case "invitation_rate_limited":
       return errors.INVITATION_RATE_LIMITED();
+    case "invite_link_invalid":
+      return errors.INVITE_LINK_INVALID();
     case "owner_cannot_leave":
       return errors.OWNER_CANNOT_LEAVE();
     case "owner_role_immutable":
@@ -331,6 +344,58 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
       );
       if (!result.ok) throw refusalError(result, errors);
       return { declined: true as const };
+    }),
+  },
+  inviteLink: {
+    get: authed.inviteLink.get.handler(async ({ input, context, errors }) => {
+      const result = await getSpaceInviteLink(
+        context.db,
+        context.accountId,
+        input.id,
+        context.now(),
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.link;
+    }),
+    set: writer.inviteLink.set.handler(async ({ input, context, errors }) => {
+      const result = await setSpaceInviteLink(
+        context.db,
+        context.write,
+        input,
+        context.buildJoinUrl,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.link;
+    }),
+    reset: writer.inviteLink.reset.handler(async ({ input, context, errors }) => {
+      const result = await resetSpaceInviteLink(
+        context.db,
+        context.write,
+        input.id,
+        context.buildJoinUrl,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.link;
+    }),
+    // Public by secret token (no sign-in required, ADR-0052).
+    preview: os.inviteLink.preview.handler(({ input, context }) =>
+      previewInviteLink(
+        context.db,
+        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+        input.token,
+        context.accountId,
+        context.now(),
+      ),
+    ),
+    join: writer.inviteLink.join.handler(async ({ input, context, errors }) => {
+      const result = await joinByInviteLink(
+        context.db,
+        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+        context.write,
+        input.token,
+      );
+      if (!result.ok) throw refusalError(result, errors);
+      return result.output;
     }),
   },
   inbox: {

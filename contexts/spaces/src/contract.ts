@@ -31,6 +31,14 @@ export const MAX_MEMBERS_PER_SPACE = 200;
 export const MAX_INVITATIONS_PER_ACCOUNT_PER_DAY = 50;
 /** Rolling window for the per-Account daily invitation cap in milliseconds. */
 export const INVITATION_DAY_WINDOW_MS: number = 24 * 60 * 60 * 1000;
+/** Prefix distinguishing reusable Invite link tokens from single-use email invitation tokens on `/join/<token>`. */
+export const INVITE_LINK_TOKEN_PREFIX = "lnk_";
+/** Preset lifetimes for a Space's reusable Invite link (ADR-0052, decision 0105). */
+export const INVITE_LINK_EXPIRY_OPTIONS = ["never", "1d", "7d", "30d"] as const;
+/** True when `token` carries the Invite link prefix (`lnk_`). */
+export function isInviteLinkToken(token: string): boolean {
+  return token.startsWith(INVITE_LINK_TOKEN_PREFIX);
+}
 
 export const SPACE_COLORS = ["tile-1", "tile-2", "tile-3", "tile-4"] as const;
 
@@ -447,6 +455,155 @@ export const declineInvitationOutputSchema: z.ZodObject<{
 });
 export type DeclineInvitationOutput = z.infer<typeof declineInvitationOutputSchema>;
 
+export const inviteLinkExpirySchema: z.ZodEnum<{
+  never: "never";
+  "1d": "1d";
+  "7d": "7d";
+  "30d": "30d";
+}> = z.enum(INVITE_LINK_EXPIRY_OPTIONS);
+export type InviteLinkExpiry = z.infer<typeof inviteLinkExpirySchema>;
+
+/** Computes the epoch-ms expiry for an Invite link option from `now`, or null for `never`. */
+export function inviteLinkExpiresAt(expires: InviteLinkExpiry, now: number): number | null {
+  switch (expires) {
+    case "never":
+      return null;
+    case "1d":
+      return now + 24 * 60 * 60 * 1000;
+    case "7d":
+      return now + 7 * 24 * 60 * 60 * 1000;
+    case "30d":
+      return now + 30 * 24 * 60 * 60 * 1000;
+  }
+}
+
+export const getSpaceInviteLinkInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+export type GetSpaceInviteLinkInput = z.infer<typeof getSpaceInviteLinkInputSchema>;
+
+export const setSpaceInviteLinkInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  enabled: z.ZodBoolean;
+  role: z.ZodOptional<typeof spaceInviteRoleSchema>;
+  expires: z.ZodOptional<typeof inviteLinkExpirySchema>;
+}> = z.object({
+  id: spaceIdSchema,
+  enabled: z.boolean(),
+  role: spaceInviteRoleSchema.optional(),
+  expires: inviteLinkExpirySchema.optional(),
+});
+export type SetSpaceInviteLinkInput = z.infer<typeof setSpaceInviteLinkInputSchema>;
+
+export const resetSpaceInviteLinkInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+export type ResetSpaceInviteLinkInput = z.infer<typeof resetSpaceInviteLinkInputSchema>;
+
+/**
+ * Owner's view of a Space's reusable Invite link (ADR-0052, SIGO-588). `token` and `url` are returned only when the
+ * link is newly turned on or reset because D1 stores only the SHA-256 `token_hash`.
+ */
+export const spaceInviteLinkSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{ enabled: z.ZodLiteral<false> }>,
+    z.ZodObject<{
+      enabled: z.ZodLiteral<true>;
+      role: typeof spaceInviteRoleSchema;
+      expires: typeof inviteLinkExpirySchema;
+      expiresAt: z.ZodNullable<z.ZodNumber>;
+      createdAt: z.ZodNumber;
+      updatedAt: z.ZodNumber;
+      token: z.ZodOptional<z.ZodString>;
+      url: z.ZodOptional<z.ZodString>;
+    }>,
+  ]
+> = z.discriminatedUnion("enabled", [
+  z.object({ enabled: z.literal(false) }),
+  z.object({
+    enabled: z.literal(true),
+    role: spaceInviteRoleSchema,
+    expires: inviteLinkExpirySchema,
+    expiresAt: z.number().int().nullable(),
+    createdAt: z.number().int(),
+    updatedAt: z.number().int(),
+    token: invitationTokenSchema.optional(),
+    url: z.string().optional(),
+  }),
+]);
+export type SpaceInviteLink = z.infer<typeof spaceInviteLinkSchema>;
+
+export const previewInviteLinkInputSchema: z.ZodObject<{ token: z.ZodString }> = z.object({
+  token: invitationTokenSchema,
+});
+export type PreviewInviteLinkInput = z.infer<typeof previewInviteLinkInputSchema>;
+
+export const inviteLinkPreviewViewerSchema: z.ZodObject<{
+  email: z.ZodString;
+  name: z.ZodString;
+  alreadyMember: z.ZodBoolean;
+  canJoin: z.ZodBoolean;
+}> = z.object({
+  email: z.string(),
+  name: z.string(),
+  alreadyMember: z.boolean(),
+  canJoin: z.boolean(),
+});
+
+/**
+ * Public Invite link preview by secret token (ADR-0052, board WebSpaceJoin `source=link`).
+ * Disabled, expired, or rotated tokens return `linkOff` without disclosing the Space name or members.
+ */
+export const previewInviteLinkOutputSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{
+      status: z.ZodLiteral<"active">;
+      space: typeof invitationPreviewSpaceSchema;
+      role: typeof spaceInviteRoleSchema;
+      members: z.ZodArray<z.ZodObject<{ name: z.ZodString }>>;
+      expiresAt: z.ZodNullable<z.ZodNumber>;
+      viewer: z.ZodOptional<typeof inviteLinkPreviewViewerSchema>;
+    }>,
+    z.ZodObject<{
+      status: z.ZodLiteral<"alreadyMember">;
+      space: typeof invitationPreviewSpaceSchema;
+      viewer: z.ZodObject<{ email: z.ZodString; name: z.ZodString }>;
+    }>,
+    z.ZodObject<{
+      status: z.ZodLiteral<"linkOff">;
+      viewer: z.ZodOptional<z.ZodObject<{ email: z.ZodString; name: z.ZodString }>>;
+    }>,
+  ]
+> = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("active"),
+    space: invitationPreviewSpaceSchema,
+    role: spaceInviteRoleSchema,
+    members: z.array(z.object({ name: z.string() })),
+    expiresAt: z.number().int().nullable(),
+    viewer: inviteLinkPreviewViewerSchema.optional(),
+  }),
+  z.object({
+    status: z.literal("alreadyMember"),
+    space: invitationPreviewSpaceSchema,
+    viewer: z.object({ email: z.string(), name: z.string() }),
+  }),
+  z.object({
+    status: z.literal("linkOff"),
+    viewer: z.object({ email: z.string(), name: z.string() }).optional(),
+  }),
+]);
+export type PreviewInviteLinkOutput = z.infer<typeof previewInviteLinkOutputSchema>;
+
+export const joinInviteLinkInputSchema: z.ZodObject<{ token: z.ZodString }> = z.object({
+  token: invitationTokenSchema,
+});
+export type JoinInviteLinkInput = z.infer<typeof joinInviteLinkInputSchema>;
+
+export const joinInviteLinkOutputSchema: typeof acceptInvitationOutputSchema =
+  acceptInvitationOutputSchema;
+export type JoinInviteLinkOutput = z.infer<typeof joinInviteLinkOutputSchema>;
+
 export const setSpaceMemberRoleInputSchema: z.ZodObject<{
   id: z.ZodString;
   accountId: z.ZodString;
@@ -683,6 +840,7 @@ export const SPACE_ERROR_CODES = {
   invitationRevoked: "INVITATION_REVOKED",
   invitationAlreadyAccepted: "INVITATION_ALREADY_ACCEPTED",
   invitationRateLimited: "INVITATION_RATE_LIMITED",
+  inviteLinkInvalid: "INVITE_LINK_INVALID",
   ownerCannotLeave: "OWNER_CANNOT_LEAVE",
   ownerRoleImmutable: "OWNER_ROLE_IMMUTABLE",
   invalidReassignTarget: "INVALID_REASSIGN_TARGET",
@@ -703,6 +861,7 @@ export type SpaceErrorMap = {
   INVITATION_REVOKED: ErrorMapItem<Schema<unknown, unknown>>;
   INVITATION_ALREADY_ACCEPTED: ErrorMapItem<Schema<unknown, unknown>>;
   INVITATION_RATE_LIMITED: ErrorMapItem<Schema<unknown, unknown>>;
+  INVITE_LINK_INVALID: ErrorMapItem<Schema<unknown, unknown>>;
   OWNER_CANNOT_LEAVE: ErrorMapItem<Schema<unknown, unknown>>;
   OWNER_ROLE_IMMUTABLE: ErrorMapItem<Schema<unknown, unknown>>;
   INVALID_REASSIGN_TARGET: ErrorMapItem<Schema<unknown, unknown>>;
@@ -735,6 +894,10 @@ const spaceErrors: SpaceErrorMap = {
   INVITATION_RATE_LIMITED: {
     status: 429,
     message: "You have reached the daily invitation limit",
+  },
+  INVITE_LINK_INVALID: {
+    status: 410,
+    message: "This invite link no longer works",
   },
   OWNER_CANNOT_LEAVE: {
     status: 409,
@@ -862,6 +1025,38 @@ export type SpacesContract = {
       Meta
     >;
   };
+  inviteLink: {
+    get: ContractProcedure<
+      typeof getSpaceInviteLinkInputSchema,
+      typeof spaceInviteLinkSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    set: ContractProcedure<
+      typeof setSpaceInviteLinkInputSchema,
+      typeof spaceInviteLinkSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    reset: ContractProcedure<
+      typeof resetSpaceInviteLinkInputSchema,
+      typeof spaceInviteLinkSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    preview: ContractProcedure<
+      typeof previewInviteLinkInputSchema,
+      typeof previewInviteLinkOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    join: ContractProcedure<
+      typeof joinInviteLinkInputSchema,
+      typeof joinInviteLinkOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+  };
   inbox: {
     list: ContractProcedure<
       Schema<unknown, unknown>,
@@ -967,6 +1162,28 @@ export const spacesContract: SpacesContract = {
       .route({ method: "POST", path: "/spaces/invitations/decline" })
       .input(respondInvitationInputSchema)
       .output(declineInvitationOutputSchema),
+  },
+  inviteLink: {
+    get: base
+      .route({ method: "GET", path: "/spaces/{id}/invite-link" })
+      .input(getSpaceInviteLinkInputSchema)
+      .output(spaceInviteLinkSchema),
+    set: base
+      .route({ method: "PUT", path: "/spaces/{id}/invite-link" })
+      .input(setSpaceInviteLinkInputSchema)
+      .output(spaceInviteLinkSchema),
+    reset: base
+      .route({ method: "POST", path: "/spaces/{id}/invite-link/reset" })
+      .input(resetSpaceInviteLinkInputSchema)
+      .output(spaceInviteLinkSchema),
+    preview: base
+      .route({ method: "POST", path: "/spaces/invite-link/preview" })
+      .input(previewInviteLinkInputSchema)
+      .output(previewInviteLinkOutputSchema),
+    join: base
+      .route({ method: "POST", path: "/spaces/invite-link/join" })
+      .input(joinInviteLinkInputSchema)
+      .output(joinInviteLinkOutputSchema),
   },
   inbox: {
     // Static `/spaces/inbox` wins over `/spaces/{id}` in the oRPC OpenAPI router.

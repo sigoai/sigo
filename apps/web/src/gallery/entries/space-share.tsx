@@ -1,6 +1,7 @@
 import type { SpaceCollaborator, SpaceInvitation, SpaceMember } from "@sigo/spaces/contract";
 
 import type { EmailChip } from "../../features/spaces/space-invitations.ts";
+import { SpaceInviteLinkFooter } from "../../features/spaces/space-invite-link.tsx";
 import {
   SpaceShareCard,
   SpaceShareTopBarControls,
@@ -10,8 +11,8 @@ import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// Space topbar Share popover (board DeskSpaceShare, decision 0105, SIGO-587): owner, typing, chips, member, and sent
-// states plus the topbar avatar stack + Invite trigger. Feature view, so `covers` stays empty.
+// Space topbar Share popover (board DeskSpaceShare, decision 0105, SIGO-587, SIGO-588): owner, typing, chips,
+// linkOn, member, and sent states plus the topbar avatar stack + Invite trigger. Feature view, so `covers` stays empty.
 
 const NOW = GALLERY_NOW.getTime();
 const HOUR = 60 * 60 * 1000;
@@ -155,6 +156,32 @@ const BASE_INVITE_HANDLERS = {
   onSubmit: noop,
 };
 
+const INVITE_LINK_OFF = (
+  <SpaceInviteLinkFooter
+    enabled={false}
+    role="member"
+    expires="never"
+    onToggle={noop}
+    onChangeRole={noop}
+    onChangeExpiry={noop}
+    onCopyLink={noop}
+    onRequestReset={noop}
+  />
+);
+
+const INVITE_LINK_ON = (
+  <SpaceInviteLinkFooter
+    enabled
+    role="member"
+    expires="never"
+    onToggle={noop}
+    onChangeRole={noop}
+    onChangeExpiry={noop}
+    onCopyLink={noop}
+    onRequestReset={noop}
+  />
+);
+
 const OWNER_ROWS = buildSharePeopleRows({
   members: OWNER_MEMBERS,
   invitations: EXISTING_INVITATIONS,
@@ -225,6 +252,28 @@ function SpaceShareGallery() {
           }}
           rows={OWNER_ROWS}
           expanded={false}
+          inviteLinkFooter={INVITE_LINK_OFF}
+          onExpandAll={noop}
+          onManageMembers={noop}
+        />
+      </GalleryState>
+
+      <GalleryState title="Invite link enabled" code="state=linkOn">
+        <SpaceShareCard
+          spaceName="Payments"
+          isOwner
+          canInvite
+          inviteRow={{
+            ...BASE_INVITE_HANDLERS,
+            chips: [],
+            draft: "",
+            suggestions: [],
+            showSuggestions: false,
+            canSubmit: false,
+          }}
+          rows={OWNER_ROWS}
+          expanded={false}
+          inviteLinkFooter={INVITE_LINK_ON}
           onExpandAll={noop}
           onManageMembers={noop}
         />
@@ -246,6 +295,7 @@ function SpaceShareGallery() {
           }}
           rows={OWNER_ROWS}
           expanded={false}
+          inviteLinkFooter={INVITE_LINK_OFF}
           onExpandAll={noop}
           onManageMembers={noop}
         />
@@ -267,6 +317,7 @@ function SpaceShareGallery() {
           }}
           rows={OWNER_ROWS}
           expanded={false}
+          inviteLinkFooter={INVITE_LINK_OFF}
           onExpandAll={noop}
           onManageMembers={noop}
         />
@@ -307,6 +358,7 @@ function SpaceShareGallery() {
           }}
           rows={SENT_ROWS}
           expanded={false}
+          inviteLinkFooter={INVITE_LINK_OFF}
           onExpandAll={noop}
           onManageMembers={noop}
         />
@@ -327,6 +379,7 @@ function SpaceShareGallery() {
           }}
           rows={FAILED_ROWS}
           expanded={false}
+          inviteLinkFooter={INVITE_LINK_OFF}
           onExpandAll={noop}
           onManageMembers={noop}
         />

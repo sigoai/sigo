@@ -18,6 +18,7 @@ import { useRef, useState } from "react";
 
 import { Popover, PopoverAnchor, PopoverContent, toast } from "../../ui/index.ts";
 import { spaceFailureMessage } from "./space-copy.ts";
+import { SpaceInviteLinkControl } from "./space-invite-link.tsx";
 import { DemoteGuestPopover, RemoveMemberDialog } from "./space-member-dialogs.tsx";
 import { SpaceShareCard, SpaceShareTopBarControls } from "./space-share-card.tsx";
 import { buildSharePeopleRows, type PendingShareInvite } from "./space-share.ts";
@@ -41,6 +42,7 @@ export function SpaceSharePopover({
   const [expanded, setExpanded] = useState(false);
   const [removing, setRemoving] = useState<SpaceMember | undefined>(undefined);
   const [demotingAccountId, setDemotingAccountId] = useState<string | undefined>(undefined);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
 
   const membersQuery = useSpaceMembers(api, space.id);
   const invitationsQuery = useSpaceInvitations(api, space.id, {
@@ -71,6 +73,7 @@ export function SpaceSharePopover({
       shareDraft.reset();
       setExpanded(false);
       setDemotingAccountId(undefined);
+      setResetDialogOpen(false);
     }
     setOpen(next);
   }
@@ -168,13 +171,14 @@ export function SpaceSharePopover({
           onPointerDownOutside={(event) => {
             if (
               demotingAccountId !== undefined ||
+              resetDialogOpen ||
               (event.target instanceof Node && anchorRef.current?.contains(event.target))
             ) {
               event.preventDefault();
             }
           }}
           onFocusOutside={(event) => {
-            if (demotingAccountId !== undefined) event.preventDefault();
+            if (demotingAccountId !== undefined || resetDialogOpen) event.preventDefault();
           }}
           className="w-auto border-0 bg-transparent p-0 shadow-none ring-0"
         >
@@ -188,6 +192,17 @@ export function SpaceSharePopover({
             rolePending={setMemberRole.isPending}
             {...(pendingBusyId !== undefined && { pendingBusyId })}
             {...(roleFailure !== undefined && { roleFailure })}
+            {...(isOwner && {
+              inviteLinkFooter: (
+                <SpaceInviteLinkControl
+                  api={api}
+                  spaceId={space.id}
+                  variant="popover"
+                  enabled={open}
+                  onDialogOpenChange={setResetDialogOpen}
+                />
+              ),
+            })}
             renderMemberRoleWrapper={(member, trigger) => (
               <DemoteGuestPopover
                 api={api}

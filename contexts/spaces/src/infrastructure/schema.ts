@@ -200,6 +200,42 @@ export const spaceInvitations: Table<
   ],
 );
 
+/**
+ * Reusable Invite link for a Space (ADR-0052, SIGO-588). At most one active link per Space (`space_id` PK).
+ * Tokens are 32 random bytes stored only as lowercase SHA-256 hex in `token_hash`. Disabling deletes the row;
+ * resetting rotates `token_hash` so the previous link stops working immediately.
+ */
+export const spaceInviteLinks: Table<
+  "space_invite_links",
+  {
+    spaceId: IsPrimaryKey<NotNull<Text<"space_id">>>;
+    tokenHash: NotNull<Text<"token_hash">>;
+    role: NotNull<Text<"role">>;
+    expires: NotNull<Text<"expires">>;
+    expiresAt: Int<"expires_at">;
+    createdBy: NotNull<Text<"created_by">>;
+    createdAt: NotNull<Int<"created_at">>;
+    updatedAt: NotNull<Int<"updated_at">>;
+  }
+> = sqliteTable(
+  "space_invite_links",
+  {
+    spaceId: text("space_id").primaryKey(),
+    tokenHash: text("token_hash").notNull(),
+    role: text("role").notNull(),
+    expires: text("expires").notNull(),
+    expiresAt: integer("expires_at"),
+    createdBy: text("created_by").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("space_invite_links_token_hash_idx").on(table.tokenHash),
+    check("space_invite_links_role_check", sql`role in ('member', 'guest')`),
+    check("space_invite_links_expires_check", sql`expires in ('never', '1d', '7d', '30d')`),
+  ],
+);
+
 /** Former keys of a Space, kept reserved for its Owner so old Task numbers and links keep resolving. */
 export const spaceKeyAliases: Table<
   "space_key_aliases",

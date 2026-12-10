@@ -1,89 +1,97 @@
-import type { PreviewInvitationOutput, SpaceColor, SpaceInviteRole } from "@sigo/spaces/contract";
+import type {
+  PreviewInvitationOutput,
+  PreviewInviteLinkOutput,
+  SpaceColor,
+  SpaceInviteRole,
+} from "@sigo/spaces/contract";
 
 import { ROLE_LABEL } from "./space-members.ts";
 
-// Pure view-state derivation for `/join/$token` (board WebSpaceJoin, decision 0105, SIGO-583).
+// Pure view-state derivation for `/join/$token` (board WebSpaceJoin, decision 0105, SIGO-583 & SIGO-588).
+
+export interface JoinSpaceSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly color: SpaceColor;
+  readonly memberCount: number;
+}
+
+export interface JoinViewerSummary {
+  readonly email: string;
+  readonly name: string;
+}
 
 export type SpaceJoinState =
   | {
       readonly kind: "signedOut";
-      readonly space: {
-        readonly id: string;
-        readonly name: string;
-        readonly color: SpaceColor;
-        readonly memberCount: number;
-      };
+      readonly source: "invitation";
+      readonly space: JoinSpaceSummary;
       readonly role: SpaceInviteRole;
       readonly inviterName: string;
       readonly invitedEmail: string;
+      readonly members: readonly { readonly name: string }[];
+    }
+  | {
+      readonly kind: "signedOut";
+      readonly source: "link";
+      readonly space: JoinSpaceSummary;
+      readonly role: SpaceInviteRole;
       readonly members: readonly { readonly name: string }[];
     }
   | {
       readonly kind: "ready";
-      readonly space: {
-        readonly id: string;
-        readonly name: string;
-        readonly color: SpaceColor;
-        readonly memberCount: number;
-      };
+      readonly source: "invitation";
+      readonly space: JoinSpaceSummary;
       readonly role: SpaceInviteRole;
       readonly inviterName: string;
       readonly invitedEmail: string;
       readonly members: readonly { readonly name: string }[];
-      readonly viewer: { readonly email: string; readonly name: string };
+      readonly viewer: JoinViewerSummary;
+    }
+  | {
+      readonly kind: "ready";
+      readonly source: "link";
+      readonly space: JoinSpaceSummary;
+      readonly role: SpaceInviteRole;
+      readonly members: readonly { readonly name: string }[];
+      readonly viewer: JoinViewerSummary;
     }
   | {
       readonly kind: "otherAccount";
-      readonly space: {
-        readonly id: string;
-        readonly name: string;
-        readonly color: SpaceColor;
-        readonly memberCount: number;
-      };
+      readonly space: JoinSpaceSummary;
       readonly role: SpaceInviteRole;
       readonly inviterName: string;
       readonly invitedEmail: string;
       readonly members: readonly { readonly name: string }[];
-      readonly viewer: { readonly email: string; readonly name: string };
+      readonly viewer: JoinViewerSummary;
     }
   | {
       readonly kind: "expired";
       readonly inviterName: string;
-      readonly viewer?: { readonly email: string; readonly name: string };
+      readonly viewer?: JoinViewerSummary;
     }
   | {
       readonly kind: "revoked";
-      readonly viewer?: { readonly email: string; readonly name: string };
+      readonly viewer?: JoinViewerSummary;
+    }
+  | {
+      readonly kind: "linkOff";
+      readonly viewer?: JoinViewerSummary;
     }
   | {
       readonly kind: "alreadyMember";
-      readonly space: {
-        readonly id: string;
-        readonly name: string;
-        readonly color: SpaceColor;
-        readonly memberCount: number;
-      };
-      readonly viewer: { readonly email: string; readonly name: string };
+      readonly space: JoinSpaceSummary;
+      readonly viewer: JoinViewerSummary;
     }
   | {
       readonly kind: "joined";
-      readonly space: {
-        readonly id: string;
-        readonly name: string;
-        readonly color: SpaceColor;
-        readonly memberCount: number;
-      };
-      readonly viewer: { readonly email: string; readonly name: string };
+      readonly space: JoinSpaceSummary;
+      readonly viewer: JoinViewerSummary;
     };
 
 export function deriveSpaceJoinState(
   preview: PreviewInvitationOutput,
-  joinedSpace?: {
-    readonly id: string;
-    readonly name: string;
-    readonly color: SpaceColor;
-    readonly memberCount: number;
-  },
+  joinedSpace?: JoinSpaceSummary,
 ): SpaceJoinState {
   if (joinedSpace && preview.viewer) {
     return {
@@ -114,6 +122,7 @@ export function deriveSpaceJoinState(
       if (!preview.viewer) {
         return {
           kind: "signedOut",
+          source: "invitation",
           space: preview.space,
           role: preview.role,
           inviterName: preview.inviterName,
@@ -141,10 +150,63 @@ export function deriveSpaceJoinState(
       }
       return {
         kind: "ready",
+        source: "invitation",
         space: preview.space,
         role: preview.role,
         inviterName: preview.inviterName,
         invitedEmail: preview.invitedEmail,
+        members: preview.members,
+        viewer: { email: preview.viewer.email, name: preview.viewer.name },
+      };
+    }
+  }
+}
+
+export function deriveInviteLinkJoinState(
+  preview: PreviewInviteLinkOutput,
+  joinedSpace?: JoinSpaceSummary,
+): SpaceJoinState {
+  if (joinedSpace && preview.viewer) {
+    return {
+      kind: "joined",
+      space: joinedSpace,
+      viewer: { email: preview.viewer.email, name: preview.viewer.name },
+    };
+  }
+  switch (preview.status) {
+    case "linkOff":
+      return {
+        kind: "linkOff",
+        ...(preview.viewer && { viewer: preview.viewer }),
+      };
+    case "alreadyMember":
+      return {
+        kind: "alreadyMember",
+        space: preview.space,
+        viewer: preview.viewer,
+      };
+    case "active": {
+      if (!preview.viewer) {
+        return {
+          kind: "signedOut",
+          source: "link",
+          space: preview.space,
+          role: preview.role,
+          members: preview.members,
+        };
+      }
+      if (preview.viewer.alreadyMember) {
+        return {
+          kind: "alreadyMember",
+          space: preview.space,
+          viewer: { email: preview.viewer.email, name: preview.viewer.name },
+        };
+      }
+      return {
+        kind: "ready",
+        source: "link",
+        space: preview.space,
+        role: preview.role,
         members: preview.members,
         viewer: { email: preview.viewer.email, name: preview.viewer.name },
       };
@@ -158,6 +220,10 @@ export function invitationHeading(
   role: SpaceInviteRole,
 ): string {
   return `${inviterName} invited you to join ${spaceName} as a ${ROLE_LABEL[role]}`;
+}
+
+export function inviteLinkHeading(spaceName: string): string {
+  return `You're invited to join ${spaceName}`;
 }
 
 /** Formats the avatar stack (up to 4 slots, with `+N` overflow) for `WebSpaceJoin`. */

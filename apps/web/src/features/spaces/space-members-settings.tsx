@@ -32,6 +32,7 @@ import {
 } from "../../ui/index.ts";
 import { spaceFailureMessage } from "./space-copy.ts";
 import { SpaceInviteDialog } from "./space-invite-dialog.tsx";
+import { SpaceInviteLinkControl } from "./space-invite-link.tsx";
 import { DemoteGuestPopover, RemoveMemberDialog } from "./space-member-dialogs.tsx";
 import { MembershipHistory } from "./space-member-history.tsx";
 import {
@@ -47,8 +48,8 @@ import { SpacePendingInvitations } from "./space-pending-invitations.tsx";
 // Space settings > Members (board DeskBoardMembers, decision 0105): member list with All / Members / Guests / Pending
 // filter and name/email search, Invite people dialog and Pending invitations management, Owner role changes (with
 // Member -> Guest confirmation), row removal (with Remove confirmation and Task reassignment), Owner-only Invitations
-// settings (`Members can invite`), and Owner-only Membership history. Transitional: Invite link (SIGO-588) and
-// Make Owner… (SIGO-591) arrive later.
+// settings (`Members can invite` and `Invite link`), and Owner-only Membership history. Transitional: Make Owner…
+// (SIGO-591) arrives later.
 
 type MembersTab = MemberFilter | "pending";
 
@@ -144,6 +145,7 @@ function InvitationsSettings({ api, space }: { api: SpacesApi; space: Space }) {
             }}
           />
         </div>
+        <SpaceInviteLinkControl api={api} spaceId={space.id} variant="settings" />
       </div>
       {failure && (
         <p role="alert" className="m-0 text-label text-danger">

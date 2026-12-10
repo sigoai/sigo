@@ -83,6 +83,7 @@ export async function handleSpacesApi(
       entitlement,
       memberProfiles: (accountIds) => readAccountProfiles(db, accountIds),
       sendInvitationEmail: invitationEmailSender(email, config),
+      buildJoinUrl: (token) => invitationJoinUrl(config, token),
       now: () => Date.now(),
       // Accounts exposes "exists and is not being deleted" under its registration name.
       accountNotDeleting: (accountId) => accountAcceptsRegistration(db, accountId),

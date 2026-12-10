@@ -26,20 +26,26 @@ import {
   type DeletedSpace,
   type DeleteSpaceInput,
   type InvitationActionInput,
+  type JoinInviteLinkInput,
+  type JoinInviteLinkOutput,
   type LeaveSpaceInput,
   type LeaveSpaceOutput,
   type MarkNotificationReadInput,
   type MarkNotificationReadOutput,
   type PreviewInvitationOutput,
+  type PreviewInviteLinkOutput,
   type RemoveSpaceMemberInput,
   type RemoveSpaceMemberOutput,
+  type ResetSpaceInviteLinkInput,
   type RespondInvitationInput,
   type RevokeInvitationOutput,
+  type SetSpaceInviteLinkInput,
   type SetSpaceMemberRoleInput,
   type Space,
   type SpaceCollaborator,
   type SpaceInboxOutput,
   type SpaceInvitation,
+  type SpaceInviteLink,
   type SpaceMember,
   type SpaceMemberEvent,
   type SpaceMemberImpact,
@@ -73,6 +79,11 @@ export const spacesQueryKeys: {
     origin: string,
     token: string,
   ): readonly [...SpacesKey, "invitationPreview", string];
+  inviteLink(origin: string, id: string): readonly [...SpacesKey, "inviteLink", string];
+  inviteLinkPreview(
+    origin: string,
+    token: string,
+  ): readonly [...SpacesKey, "inviteLinkPreview", string];
   memberEvents(origin: string, id: string): readonly [...SpacesKey, "memberEvents", string];
   memberImpact(
     origin: string,
@@ -90,6 +101,9 @@ export const spacesQueryKeys: {
   invitations: (origin, id) => queryKeys.service(origin, "spaces", "invitations", id),
   invitationPreview: (origin, token) =>
     queryKeys.service(origin, "spaces", "invitationPreview", token),
+  inviteLink: (origin, id) => queryKeys.service(origin, "spaces", "inviteLink", id),
+  inviteLinkPreview: (origin, token) =>
+    queryKeys.service(origin, "spaces", "inviteLinkPreview", token),
   memberEvents: (origin, id) => queryKeys.service(origin, "spaces", "memberEvents", id),
   memberImpact: (origin, id, accountId) =>
     queryKeys.service(origin, "spaces", "memberImpact", id, accountId),
@@ -101,6 +115,44 @@ export const SPACE_INBOX_POLL_INTERVAL_MS = 60_000;
 
 const DISABLED_INBOX_QUERY_KEY = ["service", "", "spaces", "inbox"] as const;
 const EMPTY_SPACE_INBOX: SpaceInboxOutput = { items: [], notifications: [] };
+
+// In-memory session cache of freshly minted/rotated Invite link secrets (never persisted to storage, since D1 stores
+// only SHA-256 `token_hash`). Keyed by `${origin}\0${spaceId}` so Share popover and Members settings share the copyable
+// URL within a session while remaining cleared when the link is disabled or rotated.
+const sessionInviteLinkSecrets = new Map<
+  string,
+  { readonly token: string; readonly url?: string }
+>();
+
+function inviteLinkSecretKey(origin: string, spaceId: string): string {
+  return `${origin}\0${spaceId}`;
+}
+
+function syncInviteLinkSecret(
+  origin: string,
+  spaceId: string,
+  link: SpaceInviteLink,
+): SpaceInviteLink {
+  const key = inviteLinkSecretKey(origin, spaceId);
+  if (!link.enabled) {
+    sessionInviteLinkSecrets.delete(key);
+    return link;
+  }
+  if (link.token) {
+    sessionInviteLinkSecrets.set(key, {
+      token: link.token,
+      ...(link.url !== undefined && { url: link.url }),
+    });
+    return link;
+  }
+  const cached = sessionInviteLinkSecrets.get(key);
+  if (!cached) return link;
+  return {
+    ...link,
+    token: cached.token,
+    ...(cached.url !== undefined && { url: cached.url }),
+  };
+}
 
 /** Builds the Space API client for one Service origin; `fetch` attaches credentials and performs the request. */
 export function createSpacesApi(options: {
@@ -412,6 +464,90 @@ export function useInvitationPreview(
     enabled: (options?.enabled ?? true) && token.length > 0,
     retry: false,
   });
+}
+
+/** Space Invite link settings (Owner only); merges any session-minted token/URL still valid in memory. */
+export function useSpaceInviteLink(
+  api: SpacesApi,
+  id: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<SpaceInviteLink> {
+  return useQuery({
+    ...api.utils.inviteLink.get.queryOptions({
+      input: { id },
+      queryKey: spacesQueryKeys.inviteLink(api.origin, id),
+    }),
+    select: (data) => syncInviteLinkSecret(api.origin, id, data),
+    refetchOnWindowFocus: "always",
+    ...(options?.enabled !== undefined && { enabled: options.enabled }),
+  });
+}
+
+/** Toggles a Space's Invite link on/off or updates its role and expiry (Owner only). */
+export function useSetSpaceInviteLink(
+  api: SpacesApi,
+): UseMutationResult<SpaceInviteLink, Error, SetSpaceInviteLinkInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.inviteLink.set.mutationOptions({
+      onSuccess: (link, variables) => {
+        const merged = syncInviteLinkSecret(api.origin, variables.id, link);
+        queryClient.setQueryData(spacesQueryKeys.inviteLink(api.origin, variables.id), merged);
+      },
+    }),
+  );
+}
+
+/** Rotates a Space's Invite link token so the previous link stops working immediately (Owner only). */
+export function useResetSpaceInviteLink(
+  api: SpacesApi,
+): UseMutationResult<SpaceInviteLink, Error, ResetSpaceInviteLinkInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.inviteLink.reset.mutationOptions({
+      onSuccess: (link, variables) => {
+        const merged = syncInviteLinkSecret(api.origin, variables.id, link);
+        queryClient.setQueryData(spacesQueryKeys.inviteLink(api.origin, variables.id), merged);
+      },
+    }),
+  );
+}
+
+/** Public Invite link preview by secret token (works signed out or signed in). */
+export function useInviteLinkPreview(
+  api: SpacesApi,
+  token: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<PreviewInviteLinkOutput> {
+  return useQuery({
+    ...api.utils.inviteLink.preview.queryOptions({
+      input: { token },
+      queryKey: spacesQueryKeys.inviteLinkPreview(api.origin, token),
+    }),
+    enabled: (options?.enabled ?? true) && token.length > 0,
+    retry: false,
+  });
+}
+
+/** Joins a Space via its reusable Invite link and refreshes the cached Space list and members. */
+export function useJoinByInviteLink(
+  api: SpacesApi,
+): UseMutationResult<JoinInviteLinkOutput, Error, JoinInviteLinkInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.inviteLink.join.mutationOptions({
+      onSuccess: async ({ space }) => {
+        queryClient.setQueryData(spacesQueryKeys.detail(api.origin, space.id), space);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) }),
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.members(api.origin, space.id),
+          }),
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) }),
+        ]);
+      },
+    }),
+  );
 }
 
 /**

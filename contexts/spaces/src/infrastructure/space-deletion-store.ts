@@ -13,6 +13,7 @@ import { roleRefusal } from "../domain/space-roles.ts";
 import {
   accountNotifications,
   spaceInvitations,
+  spaceInviteLinks,
   spaceKeyAliases,
   spaceMemberEvents,
   spaceMemberships,
@@ -194,6 +195,7 @@ async function purgeSpaces(db: SpacesDatabase, doomed: SQL, extra?: SQL) {
   await db.batch([
     db.delete(spaceMemberships).where(or(inArray(spaceMemberships.spaceId, ids), extra)),
     db.delete(spaceInvitations).where(inArray(spaceInvitations.spaceId, ids)),
+    db.delete(spaceInviteLinks).where(inArray(spaceInviteLinks.spaceId, ids)),
     db.delete(spaceKeyAliases).where(inArray(spaceKeyAliases.spaceId, ids)),
     db.delete(spaceMemberEvents).where(inArray(spaceMemberEvents.spaceId, ids)),
     db.delete(spaces).where(doomed),

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  deriveInviteLinkJoinState,
   deriveSpaceJoinState,
   invitationHeading,
+  inviteLinkHeading,
   memberAvatarSlots,
   memberPresenceSummary,
 } from "./space-join-state.ts";
@@ -90,5 +92,61 @@ describe("deriveSpaceJoinState", () => {
       "Leen and Ken are here",
     );
     expect(memberPresenceSummary([{ name: "Leen" }], 1)).toBe("Leen is here");
+    expect(inviteLinkHeading("Payments")).toBe("You're invited to join Payments");
+  });
+
+  it("maps Invite link preview outcomes to WebSpaceJoin source=link states", () => {
+    const activeLink = {
+      status: "active" as const,
+      space: SPACE,
+      role: "member" as const,
+      members: BASE_PENDING.members,
+      expiresAt: null,
+    };
+
+    expect(deriveInviteLinkJoinState(activeLink)).toMatchObject({
+      kind: "signedOut",
+      source: "link",
+      space: SPACE,
+    });
+
+    expect(
+      deriveInviteLinkJoinState({
+        ...activeLink,
+        viewer: { email: "mei@example.com", name: "Mei", alreadyMember: false, canJoin: true },
+      }),
+    ).toMatchObject({
+      kind: "ready",
+      source: "link",
+      space: SPACE,
+    });
+
+    expect(
+      deriveInviteLinkJoinState({
+        status: "alreadyMember",
+        space: SPACE,
+        viewer: { email: "mei@example.com", name: "Mei" },
+      }).kind,
+    ).toBe("alreadyMember");
+
+    expect(
+      deriveInviteLinkJoinState(
+        {
+          ...activeLink,
+          viewer: { email: "mei@example.com", name: "Mei", alreadyMember: false, canJoin: true },
+        },
+        SPACE,
+      ).kind,
+    ).toBe("joined");
+
+    expect(
+      deriveInviteLinkJoinState({
+        status: "linkOff",
+        viewer: { email: "mei@example.com", name: "Mei" },
+      }),
+    ).toEqual({
+      kind: "linkOff",
+      viewer: { email: "mei@example.com", name: "Mei" },
+    });
   });
 });
