@@ -40,7 +40,10 @@ import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
-import { TerminalDetailHeader } from "./split/terminal-detail-header.tsx";
+import {
+  TerminalDetailHeader,
+  type TerminalDetailHeaderProps,
+} from "./split/terminal-detail-header.tsx";
 import {
   InputRejected,
   openTerminalChannel,
@@ -181,6 +184,7 @@ export function TerminalObserver({
   headerHidden = false,
   keyboardInput = false,
   visible = true,
+  view,
 }: {
   link: TerminalLink;
   environment: EnvironmentConnection;
@@ -226,6 +230,8 @@ export function TerminalObserver({
    */
   keyboardInput?: boolean;
   visible?: boolean;
+  /** Terminal / Chat switch in the title, for an agent terminal with Chat (decision 0095). */
+  view?: TerminalDetailHeaderProps["view"];
 }) {
   const terminal = useRef<TerminalSurface>(null);
   const viewer = useRef<Viewer | undefined>(undefined);
@@ -1075,6 +1081,7 @@ export function TerminalObserver({
                   })
             }
             trailing={toolsMenu}
+            view={view}
             notice={
               !failed && otherInput ? (
                 <Tag tone="neutral">{`${holderLabel(otherInput.holder)} just typed`}</Tag>

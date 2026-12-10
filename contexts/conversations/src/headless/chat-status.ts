@@ -1,0 +1,54 @@
+import type { ConversationState } from "../client.ts";
+import type { ConversationSendFailure, ConversationUnavailableReason } from "../contract.ts";
+
+// What the Chat view says when it cannot show a conversation or a message did not go out (decision 0091), shared by
+// Web, Desktop and Mobile.
+
+export const CHAT_UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
+  not_agent_terminal: "Regular terminals have no chat history",
+  unsupported_agent: "Chat is not available for this agent yet",
+  remote_machine: "Chat is not available for terminals on a remote machine yet",
+  no_foreground_process: "No agent process is running in this terminal",
+  no_session_for_pid: "This agent has not started a conversation yet",
+  invalid_session_file: "Could not read this agent's session",
+  transcript_not_found: "This conversation's transcript was not found",
+  unsupported_agent_version: "This version of the agent is not supported by this version of Sigo",
+  unreadable_transcript: "This conversation's transcript could not be read",
+};
+
+export const CHAT_SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
+  blocked: "The agent is waiting on a request. Answer it first.",
+  forbidden: "This device can view this terminal but not type into it.",
+  unavailable: "This terminal can no longer take input.",
+  not_open: "Chat is not connected yet. Try again in a moment.",
+  unknown: "Could not confirm the message reached the terminal. Check it before sending again.",
+};
+
+export type ChatViewStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
+
+/** The thread's status for a conversation state, its message when it has its own, and whether trying again can help. */
+export function chatViewStatus(state: ConversationState): {
+  readonly status: ChatViewStatus;
+  readonly detail?: string;
+  readonly retry?: true;
+} {
+  switch (state.status) {
+    case "loading":
+    case "notStarted":
+    case "open":
+      return { status: state.status };
+    case "unavailable":
+      return {
+        status: "unavailable",
+        detail: `${CHAT_UNAVAILABLE_COPY[state.reason]}. The terminal view still works.`,
+      };
+    case "error":
+      return { status: "error", retry: true };
+    case "closed":
+      // The channel ended for good (for example access was revoked): retrying here cannot help.
+      return {
+        status: "error",
+        detail: "Chat lost its connection to this computer. The terminal is unaffected.",
+      };
+  }
+}

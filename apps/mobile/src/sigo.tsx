@@ -63,9 +63,14 @@ import {
   restoreMobileAccessFences,
 } from "./security/access-scopes.ts";
 import { SplitShell } from "./split/split-shell.tsx";
-import { NoTerminalSelected, TerminalDetailHeader } from "./split/terminal-detail-header.tsx";
+import {
+  NoTerminalSelected,
+  TerminalDetailHeader,
+  type TerminalView,
+} from "./split/terminal-detail-header.tsx";
 import { useSplitLayout } from "./split/use-split-layout.ts";
 import { lastTerminalStore, migrateMobilePreferences } from "./storage/preferences-storage.ts";
+import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import {
   reuseTerminalLink,
@@ -117,6 +122,7 @@ function TerminalScreen({
   const [draft, setDraft] = useState("");
   const [replyUnconfirmed, setReplyUnconfirmed] = useState(false);
   const [reauthorized, setReauthorized] = useState<EnvironmentConnection>();
+  const [chosenView, setChosenView] = useState<TerminalView>("chat");
   const environment = reauthorized ?? relayConnectionFor(link.service, link.environmentId);
   const projection = useEnvironmentProjection(
     environment,
@@ -176,6 +182,42 @@ function TerminalScreen({
       </View>
     );
 
+  // An agent terminal with Chat opens in Chat (decision 0034); the title switches views (decision 0095). Without a Chat
+  // source (another program, or the agent exited) the terminal view shows.
+  const chatAvailable =
+    projection.terminal?.state === "live" && hasChatSource(projection.terminal.program);
+  const view: TerminalView = chatAvailable ? chosenView : "terminal";
+  const viewSwitch = chatAvailable ? { current: view, onSelect: setChosenView } : undefined;
+  const viewTitle =
+    projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
+  const shownPlace = folder ? { ...place, folder } : place;
+  if (view === "chat")
+    return (
+      <TerminalChat
+        environment={environment}
+        reference={link.reference}
+        active={active}
+        onTerminal={() => setChosenView("terminal")}
+        onInbox={onInbox}
+        onViewing={onViewing}
+        header={
+          headerHidden ? null : (
+            <TerminalDetailHeader
+              layout={tablet ? "tablet" : "phone"}
+              title={viewTitle}
+              subtitle={terminalPlaceSubtitle(
+                shownPlace,
+                link.reference.address,
+                link.reference.coreId,
+              )}
+              onBack={tablet ? undefined : onInbox}
+              view={viewSwitch}
+            />
+          )
+        }
+      />
+    );
+
   return (
     <TerminalObserver
       // Keep key and mount across backgrounding and reconnects: preserve the last native terminal frame until the new generation's first frame is ready.
@@ -183,8 +225,9 @@ function TerminalScreen({
       link={link}
       environment={environment}
       environmentState={projection.state}
-      title={projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title}
-      place={folder ? { ...place, folder } : place}
+      title={viewTitle}
+      place={shownPlace}
+      view={viewSwitch}
       hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
       draft={draft}
       setDraft={setDraft}

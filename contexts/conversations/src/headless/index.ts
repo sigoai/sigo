@@ -55,3 +55,9 @@ export function useConversation(
 
 export { startsTurn, toChatEntries, workedFor } from "./chat-entries.ts";
 export type * from "./chat-view-types.ts";
+export {
+  CHAT_SEND_FAILURE_COPY,
+  CHAT_UNAVAILABLE_COPY,
+  chatViewStatus,
+  type ChatViewStatus,
+} from "./chat-status.ts";

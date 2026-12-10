@@ -165,6 +165,7 @@ export { ChatSurface } from "./patterns/chat/ChatSurface.tsx";
 export {
   ChatThread,
   type ChatRequest,
+  type ChatStatus,
   type ChatThreadProps,
 } from "./patterns/chat-thread/ChatThread.tsx";
 export type { ChatEntry, ChatSpan, ChatTool } from "./patterns/chat-thread/chatThreadTypes.ts";

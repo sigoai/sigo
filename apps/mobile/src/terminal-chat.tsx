@@ -1,0 +1,175 @@
+import {
+  CHAT_SEND_FAILURE_COPY,
+  chatViewStatus,
+  toChatEntries,
+  useConversation,
+} from "@sigo/conversations/headless";
+import type { ProjectedTerminalProgram } from "@sigo/environment/contract";
+import {
+  quickReplyInputSchema,
+  sameTerminalReference,
+  type InboxEntry,
+  type TerminalInbox,
+  type TerminalReference,
+} from "@sigo/terminals/contract";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { View } from "react-native";
+
+import { conversationsClientFor } from "./conversations-channel.ts";
+import { previewInboxRequest, replyInboxRequest, subscribeInbox } from "./environment-api.ts";
+import type { EnvironmentConnection } from "./environment/connection.ts";
+import { sendCardReply } from "./inbox/card-reply.ts";
+import { useNow } from "./inbox/inbox-screen.tsx";
+import { Callout, ChatThread } from "./ui/index.ts";
+
+// Chat view of an agent terminal on the phone (ADR-0012, decisions 0034, 0094, SIGO-496): the conversation from the
+// computer's Chat channel, the request card from its Inbox, and sending into the same terminal.
+
+/** Replying via Relay takes two round trips (verify and send). */
+const KEY_TIMEOUT_MS = 25_000;
+/** Pause before following the Inbox again after its stream ends. */
+const INBOX_RETRY_MS = 3_000;
+
+/**
+ * Only Claude Code has a Chat source so far (ADR-0012). The program table resolves Claude Code's reported app
+ * (`claude-code`) to the key `claude`; `agent` says the agent reported it, as Web's `status.app` check does.
+ */
+export function hasChatSource(program: ProjectedTerminalProgram | undefined): boolean {
+  return program?.agent === true && program.key === "claude";
+}
+
+/** This terminal's Inbox entry and how many others wait, followed while `enabled`. */
+function useTerminalInbox(
+  environment: EnvironmentConnection,
+  reference: TerminalReference,
+  enabled: boolean,
+): { readonly entry: InboxEntry | undefined; readonly others: number } {
+  const [inbox, setInbox] = useState<TerminalInbox>();
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      while (!signal.aborted) {
+        try {
+          for await (const next of subscribeInbox(environment, signal)) setInbox(next);
+        } catch {
+          // Stream refused or dropped: the card keeps its last state and the stream is opened again.
+        }
+        await new Promise((resolve) => setTimeout(resolve, INBOX_RETRY_MS));
+      }
+    })();
+    return () => controller.abort();
+  }, [environment, enabled]);
+  const entries = enabled ? (inbox?.entries ?? []) : [];
+  return {
+    entry: entries.find((entry) => sameTerminalReference(entry.reference, reference)),
+    others: entries.filter(
+      (entry) => entry.state === "blocked" && !sameTerminalReference(entry.reference, reference),
+    ).length,
+  };
+}
+
+export function TerminalChat({
+  environment,
+  reference,
+  active,
+  header,
+  onTerminal,
+  onInbox,
+  onViewing,
+}: {
+  readonly environment: EnvironmentConnection;
+  readonly reference: TerminalReference;
+  /** In the foreground: the conversation and Inbox are followed only then. */
+  readonly active: boolean;
+  readonly header: ReactNode;
+  readonly onTerminal: () => void;
+  readonly onInbox: () => void;
+  /** Reading this terminal's conversation counts as viewing it, like the terminal view's live frame. */
+  readonly onViewing?: ((viewing: boolean) => void) | undefined;
+}) {
+  const client = active ? conversationsClientFor(environment) : undefined;
+  const state = useConversation(client, reference);
+  const { entry, others } = useTerminalInbox(environment, reference, active);
+  const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState("");
+  const now = useNow();
+  const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
+  const { status, detail, retry } = chatViewStatus(state);
+  const viewing = state.status === "open";
+  const reportViewing = useEffectEvent((value: boolean) => onViewing?.(value));
+  useEffect(() => {
+    reportViewing(viewing);
+    return () => reportViewing(false);
+  }, [viewing]);
+
+  async function send(text: string): Promise<boolean> {
+    setNotice("");
+    const outcome = client ? await client.send(reference, text) : "not_open";
+    if (outcome === "sent") return true;
+    setNotice(CHAT_SEND_FAILURE_COPY[outcome]);
+    return false;
+  }
+
+  function onKey(key: string) {
+    const input = quickReplyInputSchema.safeParse({ kind: "key", key });
+    if (!request || sending || !input.success || input.data.kind !== "key") return;
+    setSending(true);
+    setNotice("");
+    void sendCardReply({
+      environment,
+      request,
+      key: input.data.key,
+      signal: AbortSignal.timeout(KEY_TIMEOUT_MS),
+      preview: previewInboxRequest,
+      send: replyInboxRequest,
+    }).then((outcome) => {
+      setSending(false);
+      if (outcome.kind === "unconfirmed")
+        setNotice("Could not confirm the key reached the terminal. Check the terminal first.");
+      else if (outcome.kind === "failed")
+        setNotice("Could not reach the computer. Nothing was sent.");
+      else if (outcome.kind === "refused")
+        setNotice("This device can no longer reach this computer. Nothing was sent.");
+    });
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      {header}
+      {notice !== "" && (
+        <View className="px-[16px] pb-[8px]">
+          <Callout tone="warning" alert testID="terminal-chat-notice">
+            {notice}
+          </Callout>
+        </View>
+      )}
+      <ChatThread
+        // While the agent waits on the user, the current turn keeps its steps in view (decision 0102).
+        entries={state.status === "open" ? toChatEntries(state.entries, request !== undefined) : []}
+        status={status}
+        statusDetail={detail}
+        onRetry={retry ? () => client?.retry(reference) : undefined}
+        request={
+          request && {
+            question: entry?.message ?? entry?.title ?? "",
+            waitedSince: entry?.since ?? null,
+            now,
+            others,
+          }
+        }
+        loadingOlder={state.status === "open" && state.older === "loading"}
+        onLoadOlder={
+          state.status === "open" && state.older === "available"
+            ? () => client?.loadOlder(reference)
+            : undefined
+        }
+        onSend={send}
+        onKey={onKey}
+        onTerminal={onTerminal}
+        onInbox={onInbox}
+      />
+    </View>
+  );
+}

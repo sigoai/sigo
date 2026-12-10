@@ -243,6 +243,9 @@ importers:
       '@sigo/cloud-environments':
         specifier: workspace:*
         version: link:../../contexts/cloud-environments
+      '@sigo/conversations':
+        specifier: workspace:*
+        version: link:../../contexts/conversations
       '@sigo/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens

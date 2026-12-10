@@ -4,7 +4,12 @@ import type {
   ConversationSendFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
-import { toChatEntries } from "@sigo/conversations/headless";
+import {
+  CHAT_SEND_FAILURE_COPY,
+  CHAT_UNAVAILABLE_COPY,
+  chatViewStatus,
+  toChatEntries,
+} from "@sigo/conversations/headless";
 import { terminalImageTypeSchema } from "@sigo/terminals/contract";
 
 import {
@@ -23,29 +28,9 @@ import type { ChatRequestState } from "./use-chat-request.ts";
 // Type only: use-pane-chat imports this module's copy at runtime.
 import type { ChatImageUpload, PaneChat } from "./use-pane-chat.ts";
 
-const UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
-  not_agent_terminal: "Regular terminals have no chat history",
-  unsupported_agent: "Chat is not available for this agent yet",
-  remote_machine: "Chat is not available for terminals on a remote machine yet",
-  no_foreground_process: "No agent process is running in this terminal",
-  no_session_for_pid: "This agent has not started a conversation yet",
-  invalid_session_file: "Could not read this agent's session",
-  transcript_not_found: "This conversation's transcript was not found",
-  unsupported_agent_version: "This version of the agent is not supported by this version of Sigo",
-  unreadable_transcript: "This conversation's transcript could not be read",
-};
-
 export function chatUnavailableCopy(reason: ConversationUnavailableReason): string {
-  return UNAVAILABLE_COPY[reason];
+  return CHAT_UNAVAILABLE_COPY[reason];
 }
-
-const SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
-  blocked: "The agent is waiting on a request. Answer it first.",
-  forbidden: "This device can view this terminal but not type into it.",
-  unavailable: "This terminal can no longer take input.",
-  not_open: "Chat is not connected yet. Try again in a moment.",
-  unknown: "Could not confirm the message reached the terminal. Check it before sending again.",
-};
 
 const IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> = {
   forbidden: "This device can view this terminal but not type into it.",
@@ -78,7 +63,7 @@ async function sendMessage(
 ): Promise<boolean> {
   const outcome = await send(text);
   if (outcome === "sent") return true;
-  toast.error(SEND_FAILURE_COPY[outcome]);
+  toast.error(CHAT_SEND_FAILURE_COPY[outcome]);
   return false;
 }
 
@@ -87,25 +72,8 @@ function threadStatus(
   state: ConversationState,
   onRetry: () => void,
 ): Pick<ChatThreadProps, "status" | "statusDetail" | "onRetry"> {
-  switch (state.status) {
-    case "loading":
-    case "notStarted":
-    case "open":
-      return { status: state.status };
-    case "unavailable":
-      return {
-        status: "unavailable",
-        statusDetail: `${chatUnavailableCopy(state.reason)}. The terminal view still works.`,
-      };
-    case "error":
-      return { status: "error", onRetry };
-    case "closed":
-      // The channel ended for good (for example access was revoked): retrying here cannot help.
-      return {
-        status: "error",
-        statusDetail: "Chat lost its connection to this computer. The terminal is unaffected.",
-      };
-  }
+  const { status, detail, retry } = chatViewStatus(state);
+  return { status, ...(detail && { statusDetail: detail }), ...(retry && { onRetry }) };
 }
 
 /** The pane's files as Chat reaches them: open one in the file peek, or search for the `@` picker. */

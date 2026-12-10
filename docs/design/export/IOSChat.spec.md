@@ -29,13 +29,13 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | partial | 3 |
-| status=loading / notStarted / unavailable / error | ios | not-started | 0 |
-| scene=tools / subagents / blocks | ios | not-started | 0 |
+| requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | implemented | 2 |
+| status=loading / notStarted / unavailable / error | ios | implemented | 0 |
+| scene=tools / subagents / blocks | ios | implemented | 3 |
 | composer=typing / mention / image | ios | not-started | 0 |
 | activity=agents / collapsed | ios | not-started | 0 |
-| loadingOlder=true / false, jumpToLatest=true / false | ios | not-started | 0 |
-| viewMenu=true / false | ios | not-started | 0 |
+| loadingOlder=true / false, jumpToLatest=true / false | ios | partial | 1 |
+| viewMenu=true / false | ios | implemented | 1 |
 
 State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOSChat/`, 2×, not committed):
 

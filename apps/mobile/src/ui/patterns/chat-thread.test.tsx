@@ -7,6 +7,8 @@ import type { ChatEntry } from "./chat-thread/chatThreadTypes.ts";
 import { RequestCard } from "./request-card/RequestCard.tsx";
 
 vi.mock("react-native", () => ({
+  ActivityIndicator: "ActivityIndicator",
+  Platform: { OS: "android", Version: 36 },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   StyleSheet: { absoluteFill: {} },
@@ -14,6 +16,13 @@ vi.mock("react-native", () => ({
   TextInput: "TextInput",
   View: "View",
 }));
+// The status palette mapping only; its animated badge is not under test here.
+vi.mock("../primitives/status-badge/StatusBadge.tsx", () => ({
+  statusColor: (status: string) => `status-${status}`,
+}));
+vi.mock("react-native-reanimated", async () =>
+  (await import("../../test/reanimated.ts")).createReanimatedMock(),
+);
 vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 20, left: 0 }),
@@ -34,9 +43,9 @@ vi.mock("../../platform/theme/useThemeColors.ts", () => ({
 const minute = 60_000;
 
 const ENTRIES: readonly ChatEntry[] = [
-  { kind: "separator", id: "s", label: "新对话", time: "10:12" },
-  { kind: "user", id: "u", text: "把 SIGO-13 收尾" },
-  { kind: "agent", id: "a", spans: ["已合入 ", { code: "5a993123" }, "。"] },
+  { kind: "separator", id: "s", label: "New conversation", time: "10:12" },
+  { kind: "user", id: "u", text: "Wrap up SIGO-13" },
+  { kind: "markdown", id: "m", text: "## Done\n\nMerged `5a993123`." },
   {
     kind: "tools",
     id: "t",
@@ -46,11 +55,36 @@ const ENTRIES: readonly ChatEntry[] = [
         kind: "command",
         label: "pnpm check",
         summary: "412 passed",
-        done: true,
-        detail: "lint ✓",
+        status: "done",
+        block: { label: "Command output", lines: [{ parts: [{ text: "lint passed" }] }] },
       },
-      { id: "think", kind: "thinking", label: "思考 · 12 秒" },
+      {
+        id: "edit",
+        kind: "edit",
+        label: "Edit",
+        summary: "a.ts",
+        counts: { added: 4, removed: 2 },
+        status: "done",
+      },
+      { id: "run", kind: "command", label: "pnpm test", summary: "12 s", status: "running" },
     ],
+  },
+  {
+    kind: "subagent",
+    id: "sa",
+    agent: {
+      type: "Explore",
+      task: "Find record kinds",
+      meta: "4 tools · 31 s",
+      status: "done",
+      tools: [
+        { id: "1", label: "Read", summary: "a", status: "done" },
+        { id: "2", label: "Read", summary: "b", status: "done" },
+        { id: "3", label: "Read", summary: "c", status: "done" },
+        { id: "4", label: "Read", summary: "d", status: "done" },
+      ],
+      result: "Found 7 kinds.",
+    },
   },
 ];
 
@@ -136,60 +170,128 @@ describe("RequestCard（iOS）", () => {
   });
 });
 
-describe("ChatThread（IOSChat）", () => {
-  function renderThread(request?: Parameters<typeof ChatThread>[0]["request"]) {
+describe("ChatThread (IOSChat)", () => {
+  function renderThread(props: Partial<Parameters<typeof ChatThread>[0]> = {}) {
     const handlers = {
-      onSend: vi.fn(),
+      onSend: vi.fn(async () => true),
       onKey: vi.fn(),
       onTerminal: vi.fn(),
       onInbox: vi.fn(),
+      onRetry: vi.fn(),
+      onLoadOlder: vi.fn(),
     };
-    const renderer = render(<ChatThread entries={ENTRIES} request={request} {...handlers} />);
+    const renderer = render(<ChatThread entries={ENTRIES} {...handlers} {...props} />);
     return { renderer, ...handlers };
   }
 
-  it("玻璃分段控件：「对话」是当前页，点「终端」回调 onTerminal；对话里没有按键栏", () => {
-    const { renderer, onTerminal } = renderThread();
-    expect(byTestID(renderer, "chat-thread-view-chat").props.accessibilityState).toEqual({
-      selected: true,
-    });
-    act(() => byTestID(renderer, "chat-thread-view-terminal").props.onPress());
-    expect(onTerminal).toHaveBeenCalledOnce();
-    expect(all(renderer, (props) => props.testID === "request-card")).toHaveLength(0);
-  });
-
-  it("画分隔线、用户气泡、行内代码；工具行默认折叠，点开露出原文", () => {
+  it("draws the shared conversation: separator, bubble, Markdown, tool rows with status on the icon", () => {
     const { renderer } = renderThread();
     const messages = byTestID(renderer, "chat-thread-messages");
-    expect(textOf(messages)).toContain("新对话 · 10:12");
-    expect(textOf(messages)).toContain("把 SIGO-13 收尾");
-    expect(textOf(messages)).toContain("已合入 5a993123。");
+    expect(textOf(messages)).toContain("New conversation · 10:12");
+    expect(textOf(messages)).toContain("Wrap up SIGO-13");
+    expect(textOf(messages)).toContain("Done");
+    expect(textOf(messages)).toContain("Merged 5a993123.");
+    expect(byTestID(renderer, "chat-thread-tool-edit").props.accessibilityLabel).toBe(
+      "Edit, a.ts, 4 lines added, 2 removed, done",
+    );
+    // Only the running row swaps its icon for a spinner (decision 0098).
+    expect(renderer.container.queryAll((node) => node.type === "ActivityIndicator")).toHaveLength(
+      1,
+    );
+
     const tool = byTestID(renderer, "chat-thread-tool-check");
-    expect(tool.props.accessibilityLabel).toBe("pnpm check, 412 passed, Done");
     expect(tool.props.accessibilityState).toEqual({ expanded: false });
-    expect(textOf(messages)).not.toContain("lint ✓");
+    expect(textOf(messages)).not.toContain("lint passed");
     act(() => tool.props.onPress());
-    expect(byTestID(renderer, "chat-thread-tool-check").props.accessibilityState).toEqual({
-      expanded: true,
-    });
-    expect(textOf(byTestID(renderer, "chat-thread-messages"))).toContain("lint ✓");
+    expect(textOf(byTestID(renderer, "chat-thread-messages"))).toContain("lint passed");
   });
 
-  it("请求卡片在输入框上方，回调透传；发送去掉首尾空白并清空草稿", () => {
-    const { renderer, onKey, onSend } = renderThread({
-      waitedSince: 0,
-      now: minute,
-      question: "推进 done 吗？",
-      others: 0,
+  it("opens a subagent to three nested tools, then the rest and its report", () => {
+    const { renderer } = renderThread();
+    const head = byTestID(renderer, "chat-thread-subagent-Explore");
+    expect(textOf(byTestID(renderer, "chat-thread-messages"))).toContain("4 tools · 31 s");
+    act(() => head.props.onPress());
+    const messages = () => textOf(byTestID(renderer, "chat-thread-messages"));
+    expect(messages()).toContain("Readc");
+    expect(messages()).not.toContain("Readd");
+    expect(messages()).toContain("Found 7 kinds.");
+    const more = all(renderer, (props) => props.accessibilityRole === "button").find(
+      (node) => textOf(node) === "1 more tools",
+    );
+    act(() => more?.props.onPress());
+    expect(messages()).toContain("Readd");
+  });
+
+  it("shows why there is no conversation, with the way forward (decision 0091)", () => {
+    const unavailable = renderThread({
+      entries: [],
+      status: "unavailable",
+      statusDetail: "This version of the agent is not supported by this version of Sigo.",
+    });
+    const notice = byTestID(unavailable.renderer, "chat-thread-status");
+    expect(textOf(notice)).toContain("Chat isn't available for this terminal");
+    expect(textOf(notice)).toContain("not supported by this version of Sigo");
+    expect(all(unavailable.renderer, (props) => props.testID === "chat-thread-retry")).toHaveLength(
+      0,
+    );
+    expect(
+      all(unavailable.renderer, (props) => props.testID === "chat-thread-composer-input"),
+    ).toHaveLength(0);
+    act(() => byTestID(unavailable.renderer, "chat-thread-terminal").props.onPress());
+    expect(unavailable.onTerminal).toHaveBeenCalledOnce();
+
+    const failed = renderThread({ entries: [], status: "error" });
+    act(() => byTestID(failed.renderer, "chat-thread-retry").props.onPress());
+    expect(failed.onRetry).toHaveBeenCalledOnce();
+
+    const empty = renderThread({ entries: [], status: "notStarted" });
+    expect(textOf(byTestID(empty.renderer, "chat-thread-status"))).toContain("No conversation yet");
+    expect(all(empty.renderer, (props) => props.testID === "chat-thread-terminal")).toHaveLength(0);
+    byTestID(empty.renderer, "chat-thread-composer-input");
+
+    const loading = renderThread({ entries: [], status: "loading" });
+    expect(byTestID(loading.renderer, "chat-thread-loading").props.accessibilityLabel).toBe(
+      "Loading conversation",
+    );
+  });
+
+  it("asks for earlier messages near the top and shows the pill while they load", () => {
+    const { renderer, onLoadOlder } = renderThread();
+    const scroll = (y: number) =>
+      act(() => {
+        byTestID(renderer, "chat-thread-messages").props.onScroll({
+          nativeEvent: {
+            contentOffset: { y },
+            contentSize: { height: 2000 },
+            layoutMeasurement: { height: 600 },
+          },
+        });
+      });
+    scroll(900);
+    expect(onLoadOlder).not.toHaveBeenCalled();
+    scroll(10);
+    expect(onLoadOlder).toHaveBeenCalledOnce();
+
+    const loading = renderThread({ loadingOlder: true });
+    expect(
+      all(loading.renderer, (props) => props.accessibilityLabel === "Loading earlier messages"),
+    ).toHaveLength(1);
+  });
+
+  it("puts the request card above the composer; sending trims, clears, and returns text that did not go out", async () => {
+    const onSend = vi.fn(async () => false);
+    const { renderer, onKey } = renderThread({
+      onSend,
+      request: { waitedSince: 0, now: minute, question: "Advance to done?", others: 0 },
     });
     act(() => byTestID(renderer, "request-card-key-1").props.onPress());
     expect(onKey).toHaveBeenCalledWith("1");
 
     const input = byTestID(renderer, "chat-thread-composer-input");
     expect(input.props.placeholder).toBe("Message claude");
-    act(() => input.props.onChangeText("  跑一下 check  "));
-    act(() => byTestID(renderer, "chat-thread-composer-send").props.onPress());
-    expect(onSend).toHaveBeenCalledExactlyOnceWith("跑一下 check");
-    expect(byTestID(renderer, "chat-thread-composer-input").props.value).toBe("");
+    act(() => input.props.onChangeText("  run check  "));
+    await act(async () => byTestID(renderer, "chat-thread-composer-send").props.onPress());
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("run check");
+    expect(byTestID(renderer, "chat-thread-composer-input").props.value).toBe("run check");
   });
 });

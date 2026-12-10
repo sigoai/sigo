@@ -2289,22 +2289,17 @@
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
       "fixture": "mobile-gallery:ChatThread",
-      "status": "partial",
+      "status": "implemented",
       "deviations": [
-        {
-          "what": "ChatThread only covers the conversation body below the segmented control; the header (back, title, pane dots, pane map, more) belongs to the screen shell and has not yet been wired into the iOS terminal page",
-          "why": "This ticket only does display components; screen wiring is done together with the conversation view data layer (ADR-0012)",
-          "ticket": "SIGO-142"
-        },
         {
           "what": "The input box reuses ChatComposer: there is no 'Dictation' key from the board, the capsule is surface-float solid rather than glass, and the send key is greyed out when the draft is empty (the board shows accent always on)",
           "why": "The system keyboard has built-in dictation, which RN cannot trigger from a button; chat-composer is the shared mobile input bar and its material is not changed for a single screen",
           "ticket": "SIGO-142"
         },
         {
-          "what": "The component still renders the glass `Terminal | Chat` segmented control under the header; the board removed it and switches views from the title menu (Terminal / Chat / Changes)",
-          "why": "SIGO-142 built the segmented control per decision 0034; decision 0095 later moved view switching into the screen header, which belongs to the screen shell and has not been wired yet",
-          "ticket": "SIGO-142"
+          "what": "The header shows the title, the view switch and the back button but no pane dots or pane map",
+          "why": "The phone terminal page has no pane map yet; the terminal view's header omits it too",
+          "ticket": "SIGO-496"
         }
       ]
     },
@@ -2314,9 +2309,12 @@
         "status": "loading|notStarted|unavailable|error"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "implemented",
+      "deviations": [],
+      "fixture": "mobile-gallery:ChatThread"
     },
     {
       "board": "IOSChat",
@@ -2324,9 +2322,28 @@
         "scene": "tools|subagents|blocks"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "Tool rows put status on the kind icon (a spinner while running, danger when failed) instead of a dot at the end of the row",
+          "why": "Decision 0098 replaced the end-of-row dot for every Chat tool row; the board predates it",
+          "ticket": "SIGO-496"
+        },
+        {
+          "what": "Edit rows expand inline like other tools instead of opening the file's diff in Changes",
+          "why": "The phone has no Changes view to open yet",
+          "ticket": "SIGO-496"
+        },
+        {
+          "what": "Markdown is read with a line-based subset (headings, paragraphs, lists, fenced code, pipe tables, quotes, rules) and code blocks are not syntax-coloured; image thumbnails and file chips in user bubbles are not drawn",
+          "why": "The shared Markdown and Shiki stack is web-only; a full parser on React Native is a follow-up, and attachments in bubbles belong to the composer image work",
+          "ticket": "SIGO-496"
+        }
+      ],
+      "fixture": "mobile-gallery:ChatThread"
     },
     {
       "board": "IOSChat",
@@ -2334,7 +2351,9 @@
         "composer": "typing|mention|image"
       },
       "platform": "ios",
-      "target": {},
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-composer/ChatComposer.tsx#ChatComposer"
+      },
       "status": "not-started",
       "deviations": []
     },
@@ -2355,9 +2374,18 @@
         "jumpToLatest": "true|false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "`Loading earlier messages` is drawn; the `N new messages` jump button is not",
+          "why": "The thread follows the latest entry while the reader is at the bottom; the jump button for a reader scrolled up is a follow-up",
+          "ticket": "SIGO-496"
+        }
+      ],
+      "fixture": "mobile-gallery:ChatThread"
     },
     {
       "board": "IOSChat",
@@ -2365,9 +2393,18 @@
         "viewMenu": "true|false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/mobile/src/split/terminal-detail-header.tsx#TerminalDetailHeader"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "implemented",
+      "deviations": [
+        {
+          "what": "The view menu is the house Menu (a native SwiftUI menu on iOS, a choice sheet on Android) with Terminal and Chat only: no icons, no Changes row and its file count",
+          "why": "The house Menu draws system rows; the phone has no Changes view yet",
+          "ticket": "SIGO-496"
+        }
+      ]
     },
     {
       "board": "IOSQueue",

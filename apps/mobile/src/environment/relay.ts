@@ -1,5 +1,9 @@
 import { MOBILE_APP_ORIGIN } from "@sigo/accounts/contract";
 import {
+  CONVERSATIONS_CHANNEL_PATH,
+  MAX_CONVERSATIONS_MESSAGE_BYTES,
+} from "@sigo/conversations/contract";
+import {
   openStreamThroughRelay,
   requestThroughRelay,
   type RelayTunnelTarget,
@@ -12,6 +16,7 @@ import {
 
 import { accountApi } from "../account/account-api.ts";
 import { readServiceRelay } from "../account/service-relay.ts";
+import { forgetConversationsClients } from "../conversations-channel.ts";
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import type { EnvironmentConnection } from "./connection.ts";
 import { loadOrCreateDevice } from "./device-key.ts";
@@ -123,15 +128,18 @@ export function relayConnection(
         );
         return { ...response, status: response.head.status, session: response.head.session };
       },
-      async openRecords(proof, session, signal) {
+      async openRecords(proof, session, signal, channel = "terminal") {
+        const route =
+          channel === "conversations"
+            ? {
+                path: CONVERSATIONS_CHANNEL_PATH,
+                maxMessageBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
+                downstreamFraming: "message" as const,
+              }
+            : { path: TERMINAL_RECORDS_PATH, maxMessageBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES };
         return openStreamThroughRelay(
-          await target(TERMINAL_RECORDS_PATH, signal),
-          {
-            path: TERMINAL_RECORDS_PATH,
-            body: proof,
-            session,
-            maxMessageBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-          },
+          await target(route.path, signal),
+          { ...route, body: proof, session },
           signal,
         );
       },
@@ -198,5 +206,6 @@ export function pinnedRelayConnection(
 /** Drop cached connections (AccessSession, account JWT) and shared environment projection streams on sign-out. Device keys are kept so the next sign-in remains the same Trusted device. */
 export function forgetRelayConnections(): void {
   resetEnvironmentProjectionStores();
+  forgetConversationsClients();
   connections.clear();
 }
