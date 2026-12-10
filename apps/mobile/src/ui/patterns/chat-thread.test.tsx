@@ -348,4 +348,23 @@ describe("ChatThread (IOSChat)", () => {
     act(() => button.props.onPress());
     expect(onAttachRefused).toHaveBeenCalledOnce();
   });
+
+  it("while the agent works, an empty draft shows Stop instead of Send; typing brings Send back (decision 0106)", async () => {
+    let finish: () => void = () => undefined;
+    const onStop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const { renderer } = renderThread({ onStop });
+    const stop = () => all(renderer, (props) => props.testID === "chat-thread-composer-stop");
+    expect(stop()).toHaveLength(1);
+    expect(all(renderer, (props) => props.testID === "chat-thread-composer-send")).toHaveLength(0);
+    act(() => byTestID(renderer, "chat-thread-composer-input").props.onChangeText("also the docs"));
+    expect(stop()).toHaveLength(0);
+    act(() => byTestID(renderer, "chat-thread-composer-input").props.onChangeText(""));
+    act(() => stop()[0]?.props.onPress());
+    act(() => stop()[0]?.props.onPress());
+    // One Stop at a time: a second tap waits for core's answer.
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(stop()[0]?.props.accessibilityLabel).toBe("Stopping");
+    await act(async () => finish());
+    expect(stop()[0]?.props.accessibilityLabel).toBe("Stop");
+  });
 });

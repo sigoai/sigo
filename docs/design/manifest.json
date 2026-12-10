@@ -991,6 +991,11 @@
           "what": "The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are",
           "why": "Claude Code writes API errors as system records with retry state that the transcript reader does not read yet",
           "ticket": "SIGO-492"
+        },
+        {
+          "what": "A turn the user stopped ends with a notice reading Stopped, where the board and its Gallery fixture still say Interrupted",
+          "why": "Interrupted names a terminal lost to a restart (GLOSSARY Stop); the board word and Gallery baselines change with the next board pass",
+          "ticket": "SIGO-511"
         }
       ]
     },
@@ -1078,6 +1083,11 @@
           "what": "The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are",
           "why": "Claude Code writes API errors as system records with retry state that the transcript reader does not read yet",
           "ticket": "SIGO-492"
+        },
+        {
+          "what": "A turn the user stopped ends with a notice reading Stopped, where the board and its Gallery fixture still say Interrupted",
+          "why": "Interrupted names a terminal lost to a restart (GLOSSARY Stop); the board word and Gallery baselines change with the next board pass",
+          "ticket": "SIGO-511"
         }
       ]
     },
@@ -1141,7 +1151,13 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "While the agent works and the draft is empty, the Send slot shows Stop (filled square in the same 32px fill-primary capsule, a spinner while stopping); typing brings Send back. No board draws Stop",
+          "why": "Chat had no way to stop a turn; the free Send slot is where agent apps put it, so no new control is needed (decision 0106)",
+          "ticket": "SIGO-511"
+        }
+      ]
     },
     {
       "board": "ChatComposer",
@@ -1216,7 +1232,13 @@
       },
       "fixture": "gallery:chat-thread",
       "status": "implemented",
-      "deviations": []
+      "deviations": [
+        {
+          "what": "While the agent works and the draft is empty, the Send slot shows Stop (filled square in the same 32px fill-primary capsule, a spinner while stopping); typing brings Send back. No board draws Stop",
+          "why": "Chat had no way to stop a turn; the free Send slot is where agent apps put it, so no new control is needed (decision 0106)",
+          "ticket": "SIGO-511"
+        }
+      ]
     },
     {
       "board": "ChatComposer",
@@ -2310,6 +2332,11 @@
           "what": "The header shows the title, the view switch and the back button but no pane dots or pane map",
           "why": "The phone terminal page has no pane map yet; the terminal view's header omits it too",
           "ticket": "SIGO-496"
+        },
+        {
+          "what": "While the agent works and the draft is empty, the composer's existing Stop (the 48px circle beside the pill, as in Bot chat) takes Send's place; typing brings Send back. No board draws Stop",
+          "why": "Reuses the composer's Stop from Bot chat instead of a new control (decision 0106)",
+          "ticket": "SIGO-511"
         }
       ]
     },

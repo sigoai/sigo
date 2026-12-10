@@ -17,6 +17,7 @@ const fake = vi.hoisted(() => ({
   inbox: undefined as TerminalInbox | undefined,
   preview: vi.fn(async () => ({ status: "current" })),
   reply: vi.fn(async () => ({ status: "sent" })),
+  stop: vi.fn(async (): Promise<string> => "not_stopped"),
   upload: vi.fn(async (): Promise<{ path: string } | string> => ({ path: "'/tmp/sigo-chat.png'" })),
 }));
 
@@ -32,6 +33,7 @@ vi.mock("./conversations-channel.ts", () => {
     getState: () => fake.state,
     send: fake.send,
     uploadImage: fake.upload,
+    stop: fake.stop,
     loadOlder: vi.fn(),
     retry: vi.fn(),
   } as unknown as ConversationsClient;
@@ -271,4 +273,31 @@ test("greys out attaching for an agent that takes no images, and says why when t
   expect(thread(renderer).props.attach).toBeUndefined();
   act(() => thread(renderer).props.onAttachRefused());
   expect(notice(renderer)).toBe("This agent doesn't take images in Chat.");
+});
+
+test("offers Stop only while the agent works; when core saw no stop it says so and offers the terminal (SIGO-511)", async () => {
+  fake.state = { status: "open", conversationId: "c1", entries: [] };
+  fake.inbox = {
+    entries: [entry(reference, { state: "working", kind: null, message: null, request: null })],
+    fallback: null,
+  };
+  const onTerminal = vi.fn();
+  const renderer = await render(
+    <TerminalChat
+      environment={{} as EnvironmentConnection}
+      reference={reference}
+      active
+      header={null}
+      onTerminal={onTerminal}
+      onInbox={vi.fn()}
+    />,
+  );
+  await vi.waitFor(() => expect(thread(renderer).props.onStop).toBeTypeOf("function"));
+  await act(() => thread(renderer).props.onStop());
+  expect(fake.stop).toHaveBeenCalledWith(reference);
+  const callout = renderer.container.queryAll((node) => node.type === "Callout")[0];
+  expect(callout?.props.children).toBe("Stop didn't take effect: the agent is still working.");
+  act(() => callout?.props.action.onPress());
+  expect(onTerminal).toHaveBeenCalled();
+  fake.inbox = undefined;
 });

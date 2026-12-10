@@ -169,6 +169,14 @@ describe("Codex rollout", () => {
         at: at(12),
       },
       { id: "k1", kind: "compaction", text: "", at: at(13) },
+      // Codex keeps no partial reply of a stopped turn, only that it was stopped (SIGO-511).
+      {
+        id: "019b0000-0000-7000-8000-00000000t001:stopped",
+        kind: "notice",
+        text: "Stopped",
+        tone: "stopped",
+        at: at(15),
+      },
     ]);
   });
 
@@ -183,6 +191,18 @@ describe("Codex rollout", () => {
       ).kind,
     ).toBe("unknown");
     expect(parse("{not json").kind).toBe("malformed");
+    // Events without an item are skipped, not unreadable: a run of token counts must not make Chat unavailable.
+    expect(
+      parse(
+        '{"timestamp":"t","ordinal":7,"type":"event_msg","payload":{"type":"token_count","info":null}}',
+      ).kind,
+    ).toBe("ignored");
+    // A turn Codex ended for another reason than the user stopping it draws nothing.
+    expect(
+      parse(
+        '{"timestamp":"t","ordinal":6,"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t2","reason":"replaced"}}',
+      ).kind,
+    ).toBe("ignored");
     expect(
       parse(
         '{"timestamp":"t","ordinal":5,"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage"}}}',

@@ -54,7 +54,7 @@ export interface ConversationsChannelsOptions {
   readonly coreSessions: CoreSessions;
   readonly environmentId: string;
   /** Types Chat messages into terminals; omitted (tests), every send is refused. */
-  readonly terminalControl?: Pick<TerminalControl, "send"> | undefined;
+  readonly terminalControl?: Pick<TerminalControl, "send" | "interrupt"> | undefined;
   readonly shuttingDown?: () => boolean;
   /** Overrides `~/.claude` (tests). */
   readonly claudeHome?: string | undefined;
@@ -117,6 +117,13 @@ export class ConversationsChannels {
         if (!control || !access.mayControl()) return "forbidden";
         if (reference.environmentId !== this.#options.environmentId) return "unavailable";
         return control.send(reference, access.holder(), text, signal);
+      },
+      // Stop takes input like a message does (SIGO-511): core presses the agent's own stop key, no viewer or resize.
+      stop: async (reference, signal) => {
+        const control = this.#options.terminalControl;
+        if (!control || !access.mayControl()) return "forbidden";
+        if (reference.environmentId !== this.#options.environmentId) return "unavailable";
+        return control.interrupt(reference, access.holder(), signal);
       },
       // An image pasted into the composer lands next to the terminal like terminal image paste (ADR-0027); its path
       // is only typed when the message is sent, so it needs what sending needs.

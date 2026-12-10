@@ -2,6 +2,7 @@ import type { ConversationState } from "../client.ts";
 import type {
   ConversationImageFailure,
   ConversationSendFailure,
+  ConversationStopFailure,
   ConversationUnavailableReason,
 } from "../contract.ts";
 
@@ -28,6 +29,15 @@ export const CHAT_SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
   unavailable: "This terminal can no longer take input.",
   not_open: "Chat is not connected yet. Try again in a moment.",
   unknown: "Could not confirm the message reached the terminal. Check it before sending again.",
+};
+
+/** Why Stop did not end the turn (SIGO-511); every one comes with Open in terminal, where the agent can be stopped. */
+export const CHAT_STOP_FAILURE_COPY: Record<ConversationStopFailure, string> = {
+  not_stopped: "Stop didn't take effect: the agent is still working.",
+  forbidden: "This device can view this terminal but not stop it.",
+  unavailable: "This agent can't be stopped from Chat yet.",
+  not_open: "Chat is not connected yet. Try again in a moment.",
+  unknown: "Could not confirm the agent stopped. Check the terminal.",
 };
 
 export const CHAT_IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> = {

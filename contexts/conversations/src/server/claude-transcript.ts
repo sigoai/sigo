@@ -239,7 +239,8 @@ function injectedText(
   if (notice) return { kind: "notice", ...notice };
   const trimmed = text.trim();
   if (/^\[Request interrupted by user[^\]]*\]$/.test(trimmed)) {
-    return { kind: "notice", text: "Interrupted", tone: "stopped" };
+    // Stop, not Interrupted: that word is for a terminal lost to a restart (GLOSSARY).
+    return { kind: "notice", text: "Stopped", tone: "stopped" };
   }
   if (/^<command-(name|message|args)>/.test(trimmed)) {
     const name = tagText(trimmed, "command-name") ?? "";

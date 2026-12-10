@@ -125,6 +125,10 @@ _Avoid_: Chat mode, chat session, native chat
 A Sigo program that runs inside a **Terminal** and drives an agent through the protocol its vendor supports, so that terminal's **Chat view** shows the agent's **Conversation** live. Its terminal view is a minimal text interface ([ADR-0012](./docs/adr/0012-chat-view-from-agent-transcripts.md)).
 _Avoid_: Shim, wrapper, native session, protocol session, headless agent
 
+**Stop**:
+Ending the agent's current turn without ending its **Terminal**, by the agent's own stop key (Esc for Claude Code and Codex). Sigo asks core to press it, from Chat or anywhere else, and a turn stopped from Chat or from the terminal ends with a `Stopped` notice in the **Chat view**. The agent keeps its **Conversation** and takes the next message.
+_Avoid_: Interrupt, interrupted (a terminal lost to a restart, see **Interrupted**), cancel, abort, kill
+
 ### Files
 
 **Files root**:

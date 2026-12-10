@@ -2,6 +2,7 @@ import {
   CHAT_IMAGE_FAILURE_COPY,
   CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
+  CHAT_STOP_FAILURE_COPY,
   chatPermission,
   chatViewStatus,
   toChatEntries,
@@ -118,7 +119,9 @@ export function TerminalChat({
   const state = useConversation(client, reference);
   const { entry, others } = useTerminalInbox(environment, reference, active);
   const [sending, setSending] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNoticeState] = useState({ text: "", terminal: false });
+  // `terminal`: the notice offers Open in terminal, where the agent can be handled by hand.
+  const setNotice = (text: string, terminal = false) => setNoticeState({ text, terminal });
   const now = useNow();
   const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
   // A Chat bridge's permission request brings its options and the tool it asks about (decision 0104).
@@ -138,6 +141,13 @@ export function TerminalChat({
     if (outcome === "sent") return true;
     setNotice(CHAT_SEND_FAILURE_COPY[outcome]);
     return false;
+  }
+
+  /** Stops the agent's turn; when core saw no stop, says why and offers the terminal (SIGO-511). */
+  async function stop(): Promise<void> {
+    setNotice("");
+    const outcome = client ? await client.stop(reference) : "not_open";
+    if (outcome !== "stopped") setNotice(CHAT_STOP_FAILURE_COPY[outcome], true);
   }
 
   /** What a paste puts before the message: an uploaded image's path, or the text pasted; why not otherwise. */
@@ -207,10 +217,15 @@ export function TerminalChat({
   return (
     <View style={{ flex: 1 }}>
       {header}
-      {notice !== "" && (
+      {notice.text !== "" && (
         <View className="px-[16px] pb-[8px]">
-          <Callout tone="warning" alert testID="terminal-chat-notice">
-            {notice}
+          <Callout
+            tone="warning"
+            alert
+            testID="terminal-chat-notice"
+            {...(notice.terminal && { action: { label: "Open in terminal", onPress: onTerminal } })}
+          >
+            {notice.text}
           </Callout>
         </View>
       )}
@@ -236,6 +251,8 @@ export function TerminalChat({
             : undefined
         }
         onSend={send}
+        // Stop shows while core reports the agent working (SIGO-511).
+        onStop={client && state.status === "open" && entry?.state === "working" ? stop : undefined}
         onKey={onKey}
         onTerminal={onTerminal}
         onInbox={onInbox}

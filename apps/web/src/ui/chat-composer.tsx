@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, ImagePlus, Plus } from "lucide-react";
+import { ArrowUp, AtSign, ImagePlus, Plus, Square } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "./dropdown-menu.tsx";
 import { cn } from "./lib/utils.ts";
+import { Spinner } from "./spinner.tsx";
 
 // `@` at the start or after a space, then the typed part up to the caret.
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
@@ -39,6 +40,10 @@ function pastedLabel(id: number, text: string): string {
   return `[Pasted text #${id} ${lines > 1 ? `+${lines} lines` : `${text.length} chars`}]`;
 }
 
+/** The Send slot's 32px capsule, shared by Send and Stop. */
+const SLOT =
+  "grid size-8 flex-none place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover";
+
 /** What the composer can do beyond typing; each part is left out when its callback is missing. */
 interface ChatComposerOptions {
   /** Files for the `@` picker; without it, `@` is plain text. */
@@ -49,6 +54,8 @@ interface ChatComposerOptions {
   imagesRefused?: string | undefined;
   /** The agent's commands for the `/` menu; without it, `/` is plain text. */
   listCommands?: ListChatCommands | undefined;
+  /** Stops the agent's turn; given while it works, an empty draft shows Stop in the Send slot (decision 0106). */
+  onStop?: (() => Promise<void>) | undefined;
 }
 
 /**
@@ -65,11 +72,13 @@ function ChatComposer({
   attachImage,
   imagesRefused,
   listCommands,
+  onStop,
 }: ChatComposerOptions & {
   onSend: (text: string) => void | Promise<boolean>;
   onTerminal?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState("");
+  const [stopping, setStopping] = useState(false);
   const [caret, setCaret] = useState(0);
   const [found, setFound] = useState<{ query: string; files: readonly ChatFileMatch[] }>();
   const [selected, setSelected] = useState(0);
@@ -154,6 +163,12 @@ function ChatComposer({
     if (images.images.length === 0) return deliver(typed);
     // Images still uploading hold the message back until they finish; their paths go before the text.
     void images.settle().then((paths) => deliver([...paths, typed].filter(Boolean).join(" ")));
+  }
+
+  function stop() {
+    if (!onStop || stopping) return;
+    setStopping(true);
+    void onStop().finally(() => setStopping(false));
   }
 
   /** Enter on a command runs it at once, like Claude Code; one that opens a dialog brings the terminal up for it. */
@@ -351,21 +366,42 @@ function ChatComposer({
         >
           {status}
         </span>
-        <button
-          type="button"
-          aria-label="Send"
-          title="Send (⏎) · New line (⇧⏎)"
-          disabled={blank}
-          onClick={send}
-          className={cn(
-            "grid size-8 flex-none place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover",
-            blank
-              ? "cursor-default bg-fill-regular text-fg-muted"
-              : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
-          )}
-        >
-          <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.9} />
-        </button>
+        {onStop && blank ? (
+          // While the agent works, an empty draft has nothing to send: the slot stops the turn instead (0106).
+          <button
+            type="button"
+            aria-label={stopping ? "Stopping" : "Stop"}
+            title="Stop the agent's turn"
+            disabled={stopping}
+            onClick={stop}
+            className={cn(
+              SLOT,
+              "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:cursor-default",
+            )}
+          >
+            {stopping ? (
+              <Spinner className="size-3.5" />
+            ) : (
+              <Square aria-hidden="true" className="size-3" fill="currentColor" strokeWidth={0} />
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label="Send"
+            title="Send (⏎) · New line (⇧⏎)"
+            disabled={blank}
+            onClick={send}
+            className={cn(
+              SLOT,
+              blank
+                ? "cursor-default bg-fill-regular text-fg-muted"
+                : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
+            )}
+          >
+            <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.9} />
+          </button>
+        )}
       </div>
     </div>
   );

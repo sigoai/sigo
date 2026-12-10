@@ -278,3 +278,25 @@ describe("ChatComposer / commands", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 });
+
+describe("ChatComposer Stop (decision 0106)", () => {
+  test("while the agent works, an empty draft offers Stop in the Send slot; typing brings Send back", async () => {
+    let finish: () => void = () => undefined;
+    const onStop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const onSend = vi.fn();
+    render(<ChatComposer onSend={onSend} onStop={onStop} />);
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.change(input, { target: { value: "also check the docs" } });
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledOnce();
+    // One Stop at a time: the slot waits until core answers.
+    const stopping = screen.getByRole("button", { name: "Stopping" });
+    expect(stopping).toBeDisabled();
+    await act(async () => finish());
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});

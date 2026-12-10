@@ -52,7 +52,7 @@ function harness(
   facts: ConversationTerminalFacts | undefined,
   send?: SessionOptions["send"],
   saveImage?: SessionOptions["saveImage"],
-  more?: Pick<SessionOptions, "mayControl">,
+  more?: Pick<SessionOptions, "mayControl" | "stop">,
 ) {
   const sent: ConversationsResponse[] = [];
   const closed: string[] = [];
@@ -438,7 +438,8 @@ describe("conversation channel", () => {
 
     it("waits for the bridge to listen, opens its conversation, and hands messages to it", async () => {
       const typed = vi.fn(async () => "sent" as const);
-      const h = harness(bridgeTerminal, typed, undefined, { mayControl: () => true });
+      const stop = vi.fn(async () => "stopped" as const);
+      const h = harness(bridgeTerminal, typed, undefined, { mayControl: () => true, stop });
       h.open();
       await vi.waitFor(() => expect(h.sent).toEqual([{ id: 1, op: "not_started" }]));
       const input = new PassThrough();
@@ -464,6 +465,12 @@ describe("conversation channel", () => {
       );
       // Nothing was typed into the terminal: the bridge took the message.
       expect(typed).not.toHaveBeenCalled();
+      // shortcut: core's stop key for a bridge is Ctrl+C, which would end it; Stop waits for ACP cancel (SIGO-512).
+      h.session.receive(JSON.stringify({ id: 1, op: "stop", seq: 2 }));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 1, op: "stop_failed", seq: 2, reason: "unavailable" }),
+      );
+      expect(stop).not.toHaveBeenCalled();
       h.session.close();
       input.end();
       expect(await exited).toBe(0);
@@ -863,6 +870,41 @@ describe("conversation channel", () => {
         expect(broken.sent).toContainEqual({ id: 1, op: "send_failed", seq: 1, reason: "unknown" }),
       );
       broken.session.close();
+    });
+
+    it("stops the agent's turn through the stop port, answering by seq, and passes failures through (SIGO-511)", async () => {
+      await writeFile(transcript, user("u1", "one"));
+      const stop = vi.fn(async () => "stopped" as const);
+      const h = harness(claude, undefined, undefined, { stop });
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      h.session.receive(JSON.stringify({ id: 1, op: "stop", seq: 4 }));
+      await vi.waitFor(() => expect(h.sent).toContainEqual({ id: 1, op: "stopped", seq: 4 }));
+      expect(stop).toHaveBeenCalledWith(REF, expect.any(AbortSignal));
+      stop.mockResolvedValueOnce("not_stopped" as never);
+      h.session.receive(JSON.stringify({ id: 1, op: "stop", seq: 5 }));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 1, op: "stop_failed", seq: 5, reason: "not_stopped" }),
+      );
+      stop.mockRejectedValueOnce(new Error("boom"));
+      h.session.receive(JSON.stringify({ id: 1, op: "stop", seq: 6 }));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 1, op: "stop_failed", seq: 6, reason: "unknown" }),
+      );
+      h.session.receive(JSON.stringify({ id: 9, op: "stop", seq: 7 }));
+      await vi.waitFor(() =>
+        expect(h.sent).toContainEqual({ id: 9, op: "stop_failed", seq: 7, reason: "not_open" }),
+      );
+      h.session.close();
+
+      const none = harness(claude);
+      none.open();
+      await vi.waitFor(() => expect(none.sent).toHaveLength(1));
+      none.session.receive(JSON.stringify({ id: 1, op: "stop", seq: 1 }));
+      await vi.waitFor(() =>
+        expect(none.sent).toContainEqual({ id: 1, op: "stop_failed", seq: 1, reason: "forbidden" }),
+      );
+      none.session.close();
     });
 
     it("treats a message carrying control characters as a protocol error", () => {

@@ -12,6 +12,7 @@ import {
   type ConversationEntry,
   type ConversationImageFailure,
   type ConversationSendFailure,
+  type ConversationStopFailure,
   type ConversationsEndReason,
   type ConversationsErrorCode,
   type ConversationUnavailableReason,
@@ -72,6 +73,11 @@ export interface ConversationsClient {
    */
   send(reference: TerminalReference, text: string): Promise<"sent" | ConversationSendFailure>;
   /**
+   * Stops the agent's current turn with its own stop key (SIGO-511), under the same conditions as `send`; a dropped
+   * channel answers `unknown`.
+   */
+  stop(reference: TerminalReference): Promise<"stopped" | ConversationStopFailure>;
+  /**
    * Uploads an image pasted into the composer and saves it next to the watched terminal (decision 0090); resolves with
    * its path quoted for the terminal's shell. Aborting `signal` cancels it; a dropped channel answers `failed`.
    */
@@ -126,6 +132,7 @@ export function createConversationsClient(
   const pending: Uint8Array<ArrayBuffer>[] = [];
   let nextSeq = 1;
   const sends = new Map<number, (outcome: "sent" | ConversationSendFailure) => void>();
+  const stops = new Map<number, (outcome: "stopped" | ConversationStopFailure) => void>();
   const images = new Map<number, (outcome: { path: string } | ConversationImageFailure) => void>();
   const commandLists = new Map<number, (commands: readonly ConversationCommand[]) => void>();
 
@@ -160,6 +167,8 @@ export function createConversationsClient(
     // A send in flight may or may not have reached the terminal: the user checks, nothing is replayed.
     for (const settle of sends.values()) settle("unknown");
     sends.clear();
+    for (const settle of stops.values()) settle("unknown");
+    stops.clear();
     for (const settle of images.values()) settle("failed");
     images.clear();
     for (const settle of commandLists.values()) settle([]);
@@ -237,9 +246,10 @@ export function createConversationsClient(
       // An older Companion without this request: it settles as not available, never retried.
       if (frame.seq === undefined) return;
       sends.get(frame.seq)?.("unavailable");
+      stops.get(frame.seq)?.("unavailable");
       images.get(frame.seq)?.("unavailable");
       commandLists.get(frame.seq)?.([]);
-      for (const pending of [sends, images, commandLists]) pending.delete(frame.seq);
+      for (const pending of [sends, stops, images, commandLists]) pending.delete(frame.seq);
       return;
     }
     if (frame.op === "end") {
@@ -249,6 +259,11 @@ export function createConversationsClient(
     if (frame.op === "sent" || frame.op === "send_failed") {
       sends.get(frame.seq)?.(frame.op === "sent" ? "sent" : frame.reason);
       sends.delete(frame.seq);
+      return;
+    }
+    if (frame.op === "stopped" || frame.op === "stop_failed") {
+      stops.get(frame.seq)?.(frame.op === "stopped" ? "stopped" : frame.reason);
+      stops.delete(frame.seq);
       return;
     }
     if (frame.op === "commands") {
@@ -350,6 +365,18 @@ export function createConversationsClient(
         sends.set(seq, resolve),
       );
       sendFrame({ id: subscription.id, op: "send", seq, text });
+      return outcome;
+    },
+    stop(reference) {
+      const subscription = subscriptions.get(conversationKey(reference));
+      const status = subscription?.state.status;
+      if (!subscription || (status !== "open" && status !== "notStarted"))
+        return Promise.resolve("not_open");
+      const seq = nextSeq++;
+      const outcome = new Promise<"stopped" | ConversationStopFailure>((resolve) =>
+        stops.set(seq, resolve),
+      );
+      sendFrame({ id: subscription.id, op: "stop", seq });
       return outcome;
     },
     loadOlder(reference) {

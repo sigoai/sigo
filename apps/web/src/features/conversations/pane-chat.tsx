@@ -1,12 +1,14 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type {
   ConversationSendFailure,
+  ConversationStopFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import {
   CHAT_IMAGE_FAILURE_COPY,
   CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
+  CHAT_STOP_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
   chatViewStatus,
   toChatEntries,
@@ -60,6 +62,18 @@ async function sendMessage(
   return false;
 }
 
+/** Stops the agent's turn; when core saw no stop, says why and offers the terminal, where it can be stopped. */
+async function stopTurn(
+  stop: () => Promise<"stopped" | ConversationStopFailure>,
+  onTerminal: () => void,
+): Promise<void> {
+  const outcome = await stop();
+  if (outcome === "stopped") return;
+  toast.error(CHAT_STOP_FAILURE_COPY[outcome], {
+    action: { label: "Open in terminal", onClick: onTerminal },
+  });
+}
+
 /** The thread's status and its message for a conversation state (decision 0091). */
 function threadStatus(
   state: ConversationState,
@@ -75,8 +89,11 @@ export interface PaneChatFiles {
   readonly search: SearchChatFiles;
 }
 
-/** What Chat does through the agent: send a message, save an image, list the `/` commands, page earlier messages. */
-export type PaneChatAgent = Pick<PaneChat, "send" | "uploadImage" | "commands" | "loadOlder">;
+/** What Chat does through the agent: send a message, stop its turn, save an image, list `/` commands, page back. */
+export type PaneChatAgent = Pick<
+  PaneChat,
+  "send" | "stop" | "uploadImage" | "commands" | "loadOlder"
+>;
 
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
@@ -128,6 +145,8 @@ export function PaneChatBody({
           : (image, signal) => attachImage(agent.uploadImage, image, signal),
         imagesRefused: refusesImages ? CHAT_IMAGES_REFUSED : undefined,
         listCommands: agent.commands,
+        // Stop shows while core reports the agent working, the same signal as the running strip (SIGO-511).
+        onStop: activity ? () => stopTurn(agent.stop, onTerminal) : undefined,
       }}
       loadingOlder={state.status === "open" && state.older === "loading"}
       onLoadOlder={

@@ -14,6 +14,7 @@ import {
   decodeUnknownConversationsRequest,
   type ConversationEntry,
   type ConversationSendFailure,
+  type ConversationStopFailure,
   type ConversationsEndReason,
   type ConversationsResponse,
   type ConversationUnavailableReason,
@@ -86,6 +87,16 @@ export interface ConversationChannelSessionOptions {
         text: string,
         signal: AbortSignal,
       ) => Promise<"sent" | ConversationSendFailure>)
+    | undefined;
+  /**
+   * Stops the agent's turn with the program's own stop key (SIGO-511); omitted, every Stop is refused as `forbidden`.
+   * Resolves `not_stopped` when the key went in but the agent kept working.
+   */
+  readonly stop?:
+    | ((
+        reference: TerminalReference,
+        signal: AbortSignal,
+      ) => Promise<"stopped" | ConversationStopFailure>)
     | undefined;
   /** Saves an image pasted into the composer next to the terminal; omitted, every image is refused as `forbidden`. */
   readonly saveImage?: SaveChatImage | undefined;
@@ -302,6 +313,22 @@ export function createConversationChannelSession(
     );
   }
 
+  async function stopTurn(id: number, seq: number): Promise<void> {
+    const reference = references.get(id);
+    if (!reference) return send({ id, op: "stop_failed", seq, reason: "not_open" });
+    // shortcut: core's stop key for a Chat bridge is Ctrl+C, which would end the bridge; until it cancels through
+    // ACP (SIGO-512), its Stop is refused.
+    if (feeds.get(id)?.send) return send({ id, op: "stop_failed", seq, reason: "unavailable" });
+    const stopping = options.stop?.(reference, lifetime.signal);
+    if (!stopping) return send({ id, op: "stop_failed", seq, reason: "forbidden" });
+    const outcome = await stopping.catch(() => "unknown" as const);
+    send(
+      outcome === "stopped"
+        ? { id, op: "stopped", seq }
+        : { id, op: "stop_failed", seq, reason: outcome },
+    );
+  }
+
   /** The `/` menu's commands for the subscription's agent; none unless it is Claude Code on this computer. */
   async function listCommands(id: number, seq: number): Promise<void> {
     const reference = references.get(id);
@@ -343,6 +370,7 @@ export function createConversationChannelSession(
         return stopFeed(request.id);
       }
       if (request.op === "send") return void sendMessage(request.id, request.seq, request.text);
+      if (request.op === "stop") return void stopTurn(request.id, request.seq);
       if (request.op === "image") return images.receive(request, references.get(request.id));
       if (request.op === "image_cancel") return images.cancel(request.id, request.seq);
       if (request.op === "older") return sendOlder(request.id, request.seq);

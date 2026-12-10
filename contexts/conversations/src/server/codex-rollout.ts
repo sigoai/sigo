@@ -161,8 +161,12 @@ export function codexLineParser(): (line: string) => TranscriptLineResult {
     if (type === "session_meta") cwd = codexSessionMeta(line)?.cwd ?? cwd;
     if (IGNORED_RECORDS.has(type)) return { kind: "ignored" };
     if (type !== "event_msg") return { kind: "unknown" };
-    const event = z.looseObject({ type: z.string(), item: z.unknown() }).safeParse(payload);
+    // Only `item_completed` carries an item; token counts and turn events have none and are not malformed.
+    const event = z
+      .looseObject({ type: z.string(), item: z.unknown().optional() })
+      .safeParse(payload);
     if (!event.success) return { kind: "malformed" };
+    if (event.data.type === "turn_aborted") return stoppedTurn(payload, timestamp);
     if (event.data.type !== "item_completed") return { kind: "ignored" };
     const itemType = z.looseObject({ type: z.string() }).safeParse(event.data.item);
     if (!itemType.success) return { kind: "malformed" };
@@ -173,6 +177,23 @@ export function codexLineParser(): (line: string) => TranscriptLineResult {
     const entries = itemEntries(item.data, { at: timestamp, cwd });
     return entries.length > 0 ? { kind: "entries", entries } : { kind: "ignored" };
   };
+}
+
+const turnAbortedSchema = z.looseObject({ turn_id: idSchema, reason: z.string().max(64) });
+
+/** A turn the user stopped (Esc in the TUI, or Stop in Chat); Codex records no partial reply for it, only this. */
+function stoppedTurn(payload: unknown, at: string | undefined): TranscriptLineResult {
+  const aborted = turnAbortedSchema.safeParse(payload);
+  if (!aborted.success) return { kind: "malformed" };
+  if (aborted.data.reason !== "interrupted") return { kind: "ignored" };
+  const notice = {
+    id: `${aborted.data.turn_id}:stopped`,
+    kind: "notice",
+    text: "Stopped",
+    tone: "stopped",
+    ...(at && { at }),
+  } as const;
+  return { kind: "entries", entries: [notice] };
 }
 
 const joinText = (parts: readonly { type: string; text?: string | undefined }[], type: string) =>

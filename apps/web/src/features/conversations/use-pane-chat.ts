@@ -7,6 +7,7 @@ import {
   type ConversationCommand,
   type ConversationImageFailure,
   type ConversationSendFailure,
+  type ConversationStopFailure,
   type ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import { useConversation } from "@sigo/conversations/headless";
@@ -35,6 +36,8 @@ export interface PaneChat {
   readonly retry: () => void;
   /** Types a message into the terminal (paste plus Enter) while its Chat shows. */
   readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
+  /** Stops the agent's turn with its own stop key while its Chat shows (SIGO-511). */
+  readonly stop: () => Promise<"stopped" | ConversationStopFailure>;
   /** Saves an image pasted into the composer next to the terminal; resolves with its quoted path. */
   readonly uploadImage: ChatImageUpload;
   /** The agent's slash commands for the composer's `/` menu. */
@@ -117,6 +120,7 @@ export function usePaneChat(
     conversation,
     retry: () => conversations?.retry(reference),
     send: (text) => conversations?.send(reference, text) ?? Promise.resolve("not_open"),
+    stop: () => conversations?.stop(reference) ?? Promise.resolve("not_open"),
     uploadImage: (image, signal) =>
       conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
     commands: () => conversations?.commands(reference) ?? Promise.resolve([]),

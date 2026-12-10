@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
+import { Toaster } from "../../ui/sonner.tsx";
 import { PaneChatBody } from "./pane-chat.tsx";
 
 vi.mock("../desktop/use-desktop-bridge.ts", () => ({
@@ -22,7 +23,13 @@ function renderBody(
     <PaneChatBody
       state={state}
       request={{ request: undefined, onKey: vi.fn() }}
-      agent={{ send, uploadImage: vi.fn(), commands: vi.fn(async () => []), loadOlder: vi.fn() }}
+      agent={{
+        send,
+        stop: vi.fn(),
+        uploadImage: vi.fn(),
+        commands: vi.fn(async () => []),
+        loadOlder: vi.fn(),
+      }}
       onTerminal={onTerminal}
       onRetry={onRetry}
     />,
@@ -68,7 +75,13 @@ describe("PaneChatBody", () => {
       <PaneChatBody
         state={{ status: "open", conversationId: "c1", entries: [], images: false }}
         request={{ request: undefined, onKey: vi.fn() }}
-        agent={{ send: vi.fn(), uploadImage, commands: vi.fn(async () => []), loadOlder: vi.fn() }}
+        agent={{
+          send: vi.fn(),
+          stop: vi.fn(),
+          uploadImage,
+          commands: vi.fn(async () => []),
+          loadOlder: vi.fn(),
+        }}
         onTerminal={vi.fn()}
         onRetry={vi.fn()}
       />,
@@ -82,6 +95,45 @@ describe("PaneChatBody", () => {
     expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveTextContent("This agent doesn't take images in Chat.");
     expect(uploadImage).not.toHaveBeenCalled();
+  });
+
+  test("offers Stop only while the agent works, and offers the terminal when core saw no stop (SIGO-511)", async () => {
+    const stop = vi.fn(async () => "not_stopped" as const);
+    const onTerminal = vi.fn();
+    const props = {
+      state: { status: "open", conversationId: "c1", entries: [] } as const,
+      request: { request: undefined, onKey: vi.fn() },
+      agent: {
+        send: vi.fn(),
+        stop,
+        uploadImage: vi.fn(),
+        commands: vi.fn(async () => []),
+        loadOlder: vi.fn(),
+      },
+      onTerminal,
+      onRetry: vi.fn(),
+    };
+    const { rerender } = render(
+      <>
+        <PaneChatBody {...props} />
+        <Toaster containerAriaLabel="Notifications" />
+      </>,
+    );
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    rerender(
+      <>
+        <PaneChatBody {...props} activity={{ detail: "14 s" }} />
+        <Toaster containerAriaLabel="Notifications" />
+      </>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(stop).toHaveBeenCalledOnce();
+    expect(
+      await screen.findByText("Stop didn't take effect: the agent is still working."),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Open in terminal" }));
+    expect(onTerminal).toHaveBeenCalled();
   });
 
   test("explains why Chat is unavailable and offers the terminal", () => {
@@ -182,6 +234,7 @@ describe("PaneChatBody", () => {
         files={{ open: openFile, search: vi.fn(async () => []) }}
         agent={{
           send: vi.fn(async () => "sent" as const),
+          stop: vi.fn(),
           uploadImage: vi.fn(),
           commands: vi.fn(async () => []),
           loadOlder: vi.fn(),

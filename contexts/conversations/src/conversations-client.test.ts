@@ -38,6 +38,7 @@ function connected(
   facts: Facts | (() => Facts | undefined) = { app: "claude-code", pid: 100 },
   send?: Parameters<typeof createConversationChannelSession>[0]["send"],
   saveImage?: Parameters<typeof createConversationChannelSession>[0]["saveImage"],
+  stopTurn?: Parameters<typeof createConversationChannelSession>[0]["stop"],
 ) {
   const received: unknown[] = [];
   let opens = 0;
@@ -50,6 +51,7 @@ function connected(
         resolveTerminal: async () => (typeof facts === "function" ? facts() : facts),
         send,
         saveImage,
+        stop: stopTurn,
         transport: {
           send: (text) => events.message(text),
           close: () => events.close(),
@@ -228,6 +230,7 @@ describe("conversations client", () => {
     await expect(
       client.uploadImage(REF, { type: "image/png", bytes: new Uint8Array([1]) }),
     ).resolves.toBe("unavailable");
+    await expect(client.stop(REF)).resolves.toBe("unavailable");
     events.current!.message(JSON.stringify({ id: 1, op: "from_the_future", anything: [1] }));
     expect(client.getState(REF).status).toBe("open");
     stop();
@@ -347,6 +350,24 @@ describe("conversations client", () => {
     const stop = client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
     const inFlight = client.send(REF, "hello");
+    client.dispose();
+    await expect(inFlight).resolves.toBe("unknown");
+    release();
+    stop();
+  });
+
+  it("stops the agent's turn, refuses before Chat opens, and answers unknown when the channel drops (SIGO-511)", async () => {
+    let release: () => void = () => undefined;
+    const outcomes: Promise<"stopped" | "not_stopped">[] = [
+      Promise.resolve("not_stopped"),
+      new Promise((resolve) => (release = () => resolve("stopped"))),
+    ];
+    const { client } = connected(undefined, undefined, undefined, () => outcomes.shift()!);
+    await expect(client.stop(REF)).resolves.toBe("not_open");
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    await expect(client.stop(REF)).resolves.toBe("not_stopped");
+    const inFlight = client.stop(REF);
     client.dispose();
     await expect(inFlight).resolves.toBe("unknown");
     release();

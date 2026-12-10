@@ -119,6 +119,7 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
     typeof conversationImageCancelSchema,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"commands">; seq: z.ZodNumber }>,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"older">; seq: z.ZodNumber }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"stop">; seq: z.ZodNumber }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({ id: requestIdSchema, op: z.literal("open"), reference: terminalReferenceSchema }),
@@ -137,6 +138,8 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   z.object({ id: requestIdSchema, op: z.literal("commands"), seq: requestIdSchema }),
   /** The page of entries before the earliest one sent for the subscription `id` (scrolling up, ADR-0012). */
   z.object({ id: requestIdSchema, op: z.literal("older"), seq: requestIdSchema }),
+  /** Stops the agent's current turn in the terminal of the subscription `id` with the program's own stop key (SIGO-511). */
+  z.object({ id: requestIdSchema, op: z.literal("stop"), seq: requestIdSchema }),
 ]);
 export type ConversationsRequest = z.infer<typeof conversationsRequestSchema>;
 
@@ -160,6 +163,20 @@ export const conversationSendFailureSchema: z.ZodEnum<{
   unknown: "unknown";
 }> = z.enum(["blocked", "forbidden", "unavailable", "not_open", "unknown"]);
 export type ConversationSendFailure = z.infer<typeof conversationSendFailureSchema>;
+
+/**
+ * Why Stop did not end the turn: core pressed the stop key but did not see the agent stop working, this caller may not
+ * control terminals, the terminal cannot take input (or its agent has no way to stop from Chat yet), the subscription
+ * is not open, or the outcome is unknown (check the terminal).
+ */
+export const conversationStopFailureSchema: z.ZodEnum<{
+  not_stopped: "not_stopped";
+  forbidden: "forbidden";
+  unavailable: "unavailable";
+  not_open: "not_open";
+  unknown: "unknown";
+}> = z.enum(["not_stopped", "forbidden", "unavailable", "not_open", "unknown"]);
+export type ConversationStopFailure = z.infer<typeof conversationStopFailureSchema>;
 
 /**
  * Why a pasted image was not saved: this caller may not control terminals, it is not an image of a supported type,
@@ -226,6 +243,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       seq: z.ZodNumber;
       reason: typeof conversationSendFailureSchema;
     }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"stopped">; seq: z.ZodNumber }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"stop_failed">;
+      seq: z.ZodNumber;
+      reason: typeof conversationStopFailureSchema;
+    }>,
     z.ZodObject<{
       id: z.ZodNumber;
       op: z.ZodLiteral<"image_saved">;
@@ -285,6 +309,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("send_failed"),
     seq: requestIdSchema,
     reason: conversationSendFailureSchema,
+  }),
+  z.object({ id: requestIdSchema, op: z.literal("stopped"), seq: requestIdSchema }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("stop_failed"),
+    seq: requestIdSchema,
+    reason: conversationStopFailureSchema,
   }),
   /** The image is saved on the terminal's computer; `path` is quoted for its shell, ready to type. */
   z.object({

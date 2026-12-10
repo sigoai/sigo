@@ -62,6 +62,8 @@ export interface ChatThreadProps {
     | undefined;
   /** The agent takes no images (decision 0105): the attach button is greyed out, and tapping it explains why. */
   readonly onAttachRefused?: (() => void) | undefined;
+  /** Stops the agent's turn; given while it works, an empty draft shows Stop instead of Send (decision 0106). */
+  readonly onStop?: (() => Promise<void>) | undefined;
   /** Files for the `@` picker; without it, `@` is plain text. */
   readonly searchFiles?: SearchChatFiles | undefined;
   /** An earlier page is loading: shows the "Loading earlier messages" pill. */
@@ -123,6 +125,7 @@ export function ChatThread({
   onAttach,
   attach,
   onAttachRefused,
+  onStop,
   searchFiles,
   loadingOlder = false,
   onLoadOlder,
@@ -135,6 +138,7 @@ export function ChatThread({
   const [selection, setSelection] = useState<{ start: number; end: number }>();
   const [found, setFound] = useState<{ query: string; files: readonly ChatFileMatch[] }>();
   const [uploading, setUploading] = useState(0);
+  const [stopping, setStopping] = useState(false);
   const typed = searchFiles ? MENTION.exec(draft.slice(0, caret))?.[1] : undefined;
   const search = useEffectEvent((query: string, signal: AbortSignal) =>
     searchFiles?.(query, signal),
@@ -221,13 +225,18 @@ export function ChatThread({
               }}
               placeholder={`Message ${agentName}`}
               onSend={send}
-              onStop={() => undefined}
-              busy={false}
+              onStop={() => {
+                if (!onStop || stopping) return;
+                setStopping(true);
+                void onStop().finally(() => setStopping(false));
+              }}
+              // While the agent works, an empty draft has nothing to send: Stop takes Send's place (0106).
+              busy={onStop !== undefined && draft.trim() === "" && uploading === 0}
               ready={status === "open" || status === "notStarted"}
               sending={uploading > 0}
               sendingLabel="Uploading image"
               sendLabel="Send"
-              stopLabel="Stop"
+              stopLabel={stopping ? "Stopping" : "Stop"}
               leadingAction={
                 onAttachRefused ? (
                   <Pressable

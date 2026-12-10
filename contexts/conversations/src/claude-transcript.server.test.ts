@@ -179,7 +179,7 @@ describe("parseClaudeLine notices and mid-turn messages", () => {
       entries: [{ kind: "command_output", text: "fatal: not a repo" }],
     });
     expect(user("[Request interrupted by user for tool use]")).toMatchObject({
-      entries: [{ kind: "notice", text: "Interrupted", tone: "stopped" }],
+      entries: [{ kind: "notice", text: "Stopped", tone: "stopped" }],
     });
     // Prose that only mentions a tag stays the user's message.
     expect(user("Why does <command-name> show up raw?")).toMatchObject({
