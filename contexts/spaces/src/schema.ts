@@ -1,4 +1,5 @@
 export {
+  accountNotifications,
   spaceInvitations,
   spaceKeyAliases,
   spaceMemberEvents,

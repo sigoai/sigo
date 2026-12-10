@@ -1,4 +1,5 @@
 import type { BotTaskInboxEntry } from "@sigo/bots/contract";
+import type { SpaceInboxItem } from "@sigo/spaces/contract";
 import {
   arrangeInbox,
   nextAttention,
@@ -13,7 +14,7 @@ import {
 } from "@sigo/terminals/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
-import { useState, type MouseEvent } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 
 import { AgentMark, BotAvatar, StatusDot, statusLabel, UnreadTitle } from "../../ui/index.ts";
 import { botLink } from "../bots/bot-links.ts";
@@ -31,6 +32,13 @@ import { useWorkbench } from "../workbench/workbench-context.ts";
 import type { InboxState } from "./inbox-api.ts";
 import { applyMark, InboxEntryMenu, MutedBadge } from "./inbox-entry-menu.tsx";
 import { inboxTerminalKey } from "./inbox-visible-order.ts";
+import {
+  EMPTY_ACCOUNT_NOTIFICATIONS,
+  EMPTY_SPACE_INBOX_ITEMS,
+  SpaceInboxDoneRows,
+  SpaceInboxNeedsYouRows,
+  type AccountSpaceInboxState,
+} from "./space-inbox-items.tsx";
 import { useInboxNavigation, useOpenWorkbenchTerminal } from "./use-inbox-navigation.ts";
 
 // Sidebar Inbox from the MainCards board: four status sections (colors come exclusively from status-* tokens via
@@ -247,6 +255,8 @@ const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
 function GroupList({
   section,
   botRows = EMPTY_BOT_TASKS,
+  leadingRows,
+  leadingCount = 0,
   label = statusLabel(section.group),
   open,
   onToggle,
@@ -260,6 +270,9 @@ function GroupList({
   section: InboxSection;
   /** BotTask rows projected into this canonical Inbox group (Decision 0049). */
   botRows?: readonly BotTaskInboxEntry[];
+  /** Account-level Space Inbox rows rendered at the top of `Needs you` and `Done` (Decision 0105). */
+  leadingRows?: ReactNode;
+  leadingCount?: number;
   /** Group label; Snoozed is named separately rather than by status group. */
   label?: string;
   open: boolean;
@@ -271,7 +284,7 @@ function GroupList({
   onOpenBotTask?: (entry: BotTaskInboxEntry) => void;
   spaceNames: ReadonlyMap<string, string>;
 }) {
-  const totalRows = section.rows.length + botRows.length;
+  const totalRows = leadingCount + section.rows.length + botRows.length;
   return (
     <section aria-label={label} data-group={section.group} className="flex flex-col gap-0.5">
       <button
@@ -291,6 +304,7 @@ function GroupList({
           aria-hidden="true"
         />
       </button>
+      {open && leadingRows}
       {open &&
         botRows.map((entry) => (
           <BotTaskInboxRow
@@ -368,13 +382,16 @@ function useNextAttention(
 export function InboxBadge({
   state,
   botTasks = EMPTY_BOT_TASKS,
+  spaceItems = EMPTY_SPACE_INBOX_ITEMS,
 }: {
   state: InboxState;
   botTasks?: readonly BotTaskInboxEntry[];
+  spaceItems?: readonly SpaceInboxItem[];
 }) {
-  // Uses the same count definition as the Pane's "N more waiting" indicator (pane-status.ts), plus Bot Needs you tasks.
+  // Uses the same count definition as the Pane's "N more waiting" indicator (pane-status.ts), plus Bot and Space Needs you items.
   const botAttentionCount = botTasks.filter((task) => task.inboxGroup === "attention").length;
-  const count = waitingEntries(state.inbox?.entries ?? []).length + botAttentionCount;
+  const count =
+    waitingEntries(state.inbox?.entries ?? []).length + botAttentionCount + spaceItems.length;
   if (count === 0) return null;
   return (
     <span
@@ -389,6 +406,7 @@ export function InboxBadge({
 export function InboxPanel({
   state,
   botTasks = EMPTY_BOT_TASKS,
+  spaceInbox,
   sidebarCollapsed,
   spaceNames,
   onReveal,
@@ -396,6 +414,8 @@ export function InboxPanel({
   state: InboxState;
   /** Active BotTask rows projected into Inbox (Decision 0049). */
   botTasks?: readonly BotTaskInboxEntry[];
+  /** Account-level Space Inbox items (`Needs you`) and unread informational notifications (`Done`). */
+  spaceInbox?: AccountSpaceInboxState;
   sidebarCollapsed: boolean;
   /** Terminal -> Space name (F4); Inbox row subtitles prioritize Space name. */
   spaceNames: ReadonlyMap<string, string>;
@@ -424,10 +444,19 @@ export function InboxPanel({
       });
     }
   }
+  const spaceApi = spaceInbox?.api;
+  const spaceItems = spaceApi
+    ? (spaceInbox?.items ?? EMPTY_SPACE_INBOX_ITEMS)
+    : EMPTY_SPACE_INBOX_ITEMS;
+  const spaceNotifications = spaceApi
+    ? (spaceInbox?.notifications ?? EMPTY_ACCOUNT_NOTIFICATIONS)
+    : EMPTY_ACCOUNT_NOTIFICATIONS;
+  const hasSpaceInbox = spaceItems.length > 0 || spaceNotifications.length > 0;
   const hasInboxItems =
     !sidebarCollapsed &&
-    !inbox?.fallback &&
-    ((inbox?.entries.length ?? 0) > 0 || botTasks.length > 0);
+    ((!inbox?.fallback && (inbox?.entries.length ?? 0) > 0) ||
+      botTasks.length > 0 ||
+      hasSpaceInbox);
   const now = useNow(hasInboxItems);
   const [closed, setClosed] = useState<ReadonlySet<InboxGroup | "snoozed">>(
     () => new Set(["snoozed"]),
@@ -475,17 +504,15 @@ export function InboxPanel({
           Could not save mark. Please try again.
         </p>
       )}
-      {!inbox && !disconnected && botTasks.length === 0 && (
+      {!inbox && !disconnected && botTasks.length === 0 && !hasSpaceInbox && (
         <p aria-live="polite" className="m-0 px-2 text-body-sm text-fg-subtle">
           Loading Inbox…
         </p>
       )}
-      {inbox?.fallback && botTasks.length === 0 && (
-        <Fallback terminals={inbox.fallback} current={selected} />
-      )}
       {inbox &&
         !inbox.fallback &&
         botTasks.length === 0 &&
+        !hasSpaceInbox &&
         sections.every(({ rows }) => rows.length === 0) &&
         !later && (
           <p role="status" className="m-0 px-2 text-body-sm text-fg-subtle">
@@ -494,12 +521,28 @@ export function InboxPanel({
         )}
       {sections.map((section) => {
         const groupBotRows = botTasks.filter((task) => task.inboxGroup === section.group);
-        if (section.rows.length === 0 && groupBotRows.length === 0) return null;
+        const leadingCount =
+          section.group === "attention"
+            ? spaceItems.length
+            : section.group === "done"
+              ? spaceNotifications.length
+              : 0;
+        const leadingRows =
+          spaceApi && section.group === "attention" && spaceItems.length > 0 ? (
+            <SpaceInboxNeedsYouRows api={spaceApi} items={spaceItems} now={now} />
+          ) : spaceApi && section.group === "done" && spaceNotifications.length > 0 ? (
+            <SpaceInboxDoneRows api={spaceApi} notifications={spaceNotifications} now={now} />
+          ) : undefined;
+        if (section.rows.length === 0 && groupBotRows.length === 0 && leadingCount === 0) {
+          return null;
+        }
         return (
           <GroupList
             key={section.group}
             section={section}
             botRows={groupBotRows}
+            leadingRows={leadingRows}
+            leadingCount={leadingCount}
             open={!closed.has(section.group)}
             onToggle={() => toggle(section.group)}
             current={selected}
@@ -511,6 +554,9 @@ export function InboxPanel({
           />
         );
       })}
+      {inbox?.fallback && botTasks.length === 0 && (
+        <Fallback terminals={inbox.fallback} current={selected} />
+      )}
       {later && (
         <GroupList
           section={later}

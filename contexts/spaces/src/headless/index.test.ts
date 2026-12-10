@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createSpacesApi,
+  SPACE_INBOX_POLL_INTERVAL_MS,
   spaceConflict,
   spaceErrorCode,
   spacesLoadProblem,
@@ -245,6 +246,50 @@ describe("createSpacesApi", () => {
     expect(
       api.utils.list.queryOptions({ queryKey: spacesQueryKeys.list(ORIGIN) }).queryKey,
     ).toEqual(["service", ORIGIN, "spaces", "list"]);
+    expect(spacesQueryKeys.inbox(ORIGIN)).toEqual(["service", ORIGIN, "spaces", "inbox"]);
+    expect(SPACE_INBOX_POLL_INTERVAL_MS).toBe(60_000);
+  });
+
+  it("loads account-level Space Inbox items and marks notifications read", async () => {
+    const inbox = {
+      items: [
+        {
+          kind: "invitation" as const,
+          id: "inv-1",
+          space: { id: SPACE.id, name: "Payments", color: "tile-1" as const },
+          inviterName: "Leen",
+          role: "member" as const,
+          canJoin: true,
+          createdAt: 100,
+          expiresAt: 200,
+        },
+      ],
+      notifications: [
+        {
+          id: "notif-1",
+          kind: "invitation_accepted" as const,
+          space: { id: SPACE.id, name: "Payments", color: "tile-1" as const },
+          actorName: "Mei",
+          createdAt: 150,
+        },
+      ],
+    };
+    const replies = [Response.json(inbox), Response.json({ id: "notif-1", readAt: 300 })];
+    const { requests, fetch } = recordingFetch(() => replies.shift() ?? Response.error());
+    const api = createSpacesApi({ origin: ORIGIN, fetch });
+
+    expect(await api.client.inbox.list()).toEqual(inbox);
+    expect(await api.client.inbox.markNotificationRead({ notificationId: "notif-1" })).toEqual({
+      id: "notif-1",
+      readAt: 300,
+    });
+
+    const [listReq, readReq] = requests;
+    expect([listReq?.method, listReq?.url]).toEqual(["GET", `${ORIGIN}/v1/spaces/inbox`]);
+    expect([readReq?.method, readReq?.url]).toEqual([
+      "POST",
+      `${ORIGIN}/v1/spaces/inbox/notifications/notif-1/read`,
+    ]);
   });
 });
 

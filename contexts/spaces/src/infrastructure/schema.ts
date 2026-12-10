@@ -222,3 +222,37 @@ export const spaceKeyAliases: Table<
     index("space_key_aliases_space_idx").on(table.spaceId),
   ],
 );
+
+/**
+ * Account-scoped informational notifications shown in Inbox `Done` and cleared when read (ADR-0052).
+ * `kind` names the event (`invitation_accepted`, `removed_from_space`; later tickets add more) and `payload` holds
+ * a JSON snapshot so notifications stay readable even after removal or Space deletion.
+ */
+export const accountNotifications: Table<
+  "account_notifications",
+  {
+    id: IsPrimaryKey<NotNull<Text<"id">>>;
+    accountId: NotNull<Text<"account_id">>;
+    kind: NotNull<Text<"kind">>;
+    payload: NotNull<Text<"payload">>;
+    readAt: Int<"read_at">;
+    createdAt: NotNull<Int<"created_at">>;
+  }
+> = sqliteTable(
+  "account_notifications",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    kind: text("kind").notNull(),
+    payload: text("payload").notNull(),
+    readAt: integer("read_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("account_notifications_account_unread_idx").on(
+      table.accountId,
+      table.readAt,
+      table.createdAt,
+    ),
+  ],
+);

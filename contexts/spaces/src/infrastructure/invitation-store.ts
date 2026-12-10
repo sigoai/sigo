@@ -878,6 +878,7 @@ export async function acceptInvitation(
   if (settled) return settled;
 
   const role = spaceInviteRoleSchema.parse(row.role);
+  const [callerProfile] = await deps.memberProfiles([write.accountId]);
   const admitted = await admitMember(db, {
     spaceId: row.spaceId,
     accountId: write.accountId,
@@ -888,6 +889,7 @@ export async function acceptInvitation(
     accountNotDeleting: write.accountNotDeleting,
     entitlement: deps.entitlement,
     claimInvitationId: row.id,
+    memberName: callerProfile?.name,
   });
 
   if (admitted.ok) {

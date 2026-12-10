@@ -5579,9 +5579,28 @@
         "state": "needsYou|overQuota|done"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/features/inbox/space-inbox-items.tsx#SpaceInboxNeedsYouRows"
+      },
+      "fixture": "e2e:tooling/tests/spaces.spec.ts#invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "Access request rows (`Ken asked to join Design Crit` with role select and Approve/Decline) and declined-request Done notifications are not shown yet.",
+          "why": "Access requests ship in SIGO-589; the account-level Inbox items API and discriminated union are structured to append them without breaking changes.",
+          "ticket": "SIGO-589"
+        },
+        {
+          "what": "Ownership transfer rows (`Ana wants you to own Design Crit` with `Transfer` label) are not shown yet.",
+          "why": "Ownership transfers ship in SIGO-591; the account-level Inbox items union is extensible for transfer items.",
+          "ticket": "SIGO-591"
+        },
+        {
+          "what": "The `overQuota` state renders `Upgrade to join` whenever the API returns `canJoin: false`, while the default Service entitlement still allows all joins.",
+          "why": "Live per-person Free join quota enforcement activates in SIGO-590.",
+          "ticket": "SIGO-590"
+        }
+      ]
     },
     {
       "board": "DeskInboxSpaceItems",
@@ -5589,9 +5608,28 @@
         "state": "needsYou|overQuota|done"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "deviations": []
+      "target": {
+        "component": "apps/web/src/features/inbox/space-inbox-items.tsx#SpaceInboxNeedsYouRows"
+      },
+      "fixture": "e2e:tooling/tests/spaces.spec.ts#invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read",
+      "status": "partial",
+      "deviations": [
+        {
+          "what": "Access request rows (`Ken asked to join Design Crit` with role select and Approve/Decline) and declined-request Done notifications are not shown yet.",
+          "why": "Access requests ship in SIGO-589; the account-level Inbox items API and discriminated union are structured to append them without breaking changes.",
+          "ticket": "SIGO-589"
+        },
+        {
+          "what": "Ownership transfer rows (`Ana wants you to own Design Crit` with `Transfer` label) are not shown yet.",
+          "why": "Ownership transfers ship in SIGO-591; the account-level Inbox items union is extensible for transfer items.",
+          "ticket": "SIGO-591"
+        },
+        {
+          "what": "The `overQuota` state renders `Upgrade to join` whenever the API returns `canJoin: false`, while the default Service entitlement still allows all joins.",
+          "why": "Live per-person Free join quota enforcement activates in SIGO-590.",
+          "ticket": "SIGO-590"
+        }
+      ]
     },
     {
       "board": "IOSSpaceJoin",

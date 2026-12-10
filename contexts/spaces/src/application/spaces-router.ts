@@ -15,6 +15,10 @@ import {
   type SpacesContract,
 } from "../contract.ts";
 import {
+  listAccountSpaceInbox,
+  markAccountNotificationRead,
+} from "../infrastructure/inbox-store.ts";
+import {
   acceptInvitation,
   createInvitationMembershipEffects,
   createInvitations,
@@ -324,6 +328,28 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
       if (!result.ok) throw refusalError(result, errors);
       return { declined: true as const };
     }),
+  },
+  inbox: {
+    list: authed.inbox.list.handler(({ context }) =>
+      listAccountSpaceInbox(
+        context.db,
+        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+        context.accountId,
+        context.now(),
+      ),
+    ),
+    markNotificationRead: authed.inbox.markNotificationRead.handler(
+      async ({ input, context, errors }) => {
+        const result = await markAccountNotificationRead(
+          context.db,
+          context.accountId,
+          input.notificationId,
+          context.now(),
+        );
+        if (result.ok) return result.output;
+        throw errors.NOT_FOUND();
+      },
+    ),
   },
 });
 

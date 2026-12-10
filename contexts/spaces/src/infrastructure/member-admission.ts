@@ -3,12 +3,20 @@ import { and, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 import type { SpaceEntitlement } from "../application/space-entitlement.ts";
 import {
   MAX_MEMBERS_PER_SPACE,
+  spaceColorSchema,
   type Space,
   type SpaceInviteRole,
   type SpaceMemberVia,
 } from "../contract.ts";
+import { serializeInvitationAcceptedPayload } from "../domain/account-notification-payload.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
-import { spaceInvitations, spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
+import {
+  accountNotifications,
+  spaceInvitations,
+  spaceMemberEvents,
+  spaceMemberships,
+  spaces,
+} from "./schema.ts";
 import { findSpace, type SpacesDatabase } from "./space-queries.ts";
 
 // Shared member admission operation (ADR-0052): every join path (email invitation, Invite link, Access request,
@@ -26,6 +34,8 @@ export interface AdmitMemberInput {
   readonly entitlement: SpaceEntitlement;
   /** Optional pending invitation id to mark accepted in the same atomic D1 batch. */
   readonly claimInvitationId?: string;
+  /** Optional display name snapshot of the joining Account for informational inviter notifications. */
+  readonly memberName?: string | undefined;
 }
 
 export type AdmitMemberResult =
@@ -95,10 +105,11 @@ export async function admitMember(
     accountNotDeleting,
     entitlement,
     claimInvitationId,
+    memberName,
   } = input;
 
   const [liveSpace] = await db
-    .select({ id: spaces.id })
+    .select({ id: spaces.id, name: spaces.name, color: spaces.color })
     .from(spaces)
     .where(and(eq(spaces.id, spaceId), isNull(spaces.deletedAt)));
   if (!liveSpace) return { ok: false, reason: "not_found" };
@@ -132,6 +143,35 @@ export async function admitMember(
   const capacityOrMember = sql<boolean>`(${currentMembers} < ${MAX_MEMBERS_PER_SPACE} or ${isMember})`;
 
   const eventId = uuidv7(now);
+  const notificationStatement =
+    via === "invitation" && invitedBy !== null && invitedBy !== accountId
+      ? db.insert(accountNotifications).select(
+          db
+            .select({
+              id: sql`${uuidv7(now)}`.as("id"),
+              accountId: sql`${invitedBy}`.as("account_id"),
+              kind: sql`'invitation_accepted'`.as("kind"),
+              payload: sql`${serializeInvitationAcceptedPayload({
+                spaceId,
+                spaceName: liveSpace.name,
+                spaceColor: spaceColorSchema.parse(liveSpace.color),
+                actorAccountId: accountId,
+                actorName: memberName ?? "Someone",
+              })}`.as("payload"),
+              readAt: sql`null`.as("read_at"),
+              createdAt: spaceMemberships.joinedAt,
+            })
+            .from(spaceMemberships)
+            .where(
+              and(
+                eq(spaceMemberships.spaceId, spaceId),
+                eq(spaceMemberships.accountId, accountId),
+                eq(spaceMemberships.joinedAt, now),
+                eq(spaceMemberships.via, via),
+              ),
+            ),
+        )
+      : undefined;
 
   if (claimInvitationId) {
     const claimInvitation = db
@@ -208,12 +248,15 @@ export async function admitMember(
       })
       .from(sql`(select 1)`);
 
-    const [claimedRows, insertedRows, , diagnosticRows] = await db.batch([
-      claimInvitation,
-      insertMembership,
-      insertJoinedEvent,
-      diagnose,
-    ]);
+    const [claimedRows, insertedRows, , diagnosticRows] = notificationStatement
+      ? await db.batch([
+          claimInvitation,
+          insertMembership,
+          insertJoinedEvent,
+          diagnose,
+          notificationStatement,
+        ])
+      : await db.batch([claimInvitation, insertMembership, insertJoinedEvent, diagnose]);
 
     if (claimedRows.length > 0) {
       const space = await findSpace(db, accountId, spaceId);
@@ -285,11 +328,9 @@ export async function admitMember(
     })
     .from(sql`(select 1)`);
 
-  const [insertedRows, , diagnosticRows] = await db.batch([
-    insertMembership,
-    insertJoinedEvent,
-    diagnose,
-  ]);
+  const [insertedRows, , diagnosticRows] = notificationStatement
+    ? await db.batch([insertMembership, insertJoinedEvent, diagnose, notificationStatement])
+    : await db.batch([insertMembership, insertJoinedEvent, diagnose]);
   const space = await findSpace(db, accountId, spaceId);
   if (space) return { ok: true, space, alreadyMember: insertedRows.length === 0 };
 

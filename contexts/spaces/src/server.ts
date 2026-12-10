@@ -15,6 +15,12 @@ export {
   type SpacesContext,
 } from "./application/spaces-router.ts";
 export {
+  listAccountSpaceInbox,
+  markAccountNotificationRead,
+  type AccountInboxDeps,
+  type MarkNotificationReadResult,
+} from "./infrastructure/inbox-store.ts";
+export {
   countPendingInvitationsByInviter,
   createInvitationMembershipEffects,
   revokePendingInvitationsByInviter,

@@ -113,6 +113,13 @@
       "when": 1796901533887,
       "tag": "0015_space_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796905030743,
+      "tag": "0016_account_notifications",
+      "breakpoints": true
     }
   ]
 }

@@ -28,6 +28,8 @@ import {
   type InvitationActionInput,
   type LeaveSpaceInput,
   type LeaveSpaceOutput,
+  type MarkNotificationReadInput,
+  type MarkNotificationReadOutput,
   type PreviewInvitationOutput,
   type RemoveSpaceMemberInput,
   type RemoveSpaceMemberOutput,
@@ -35,6 +37,7 @@ import {
   type RevokeInvitationOutput,
   type SetSpaceMemberRoleInput,
   type Space,
+  type SpaceInboxOutput,
   type SpaceInvitation,
   type SpaceMember,
   type SpaceMemberEvent,
@@ -74,6 +77,7 @@ export const spacesQueryKeys: {
     id: string,
     accountId: string,
   ): readonly [...SpacesKey, "memberImpact", string, string];
+  inbox(origin: string): readonly [...SpacesKey, "inbox"];
 } = {
   scope: (origin) => queryKeys.service(origin, "spaces"),
   list: (origin) => queryKeys.service(origin, "spaces", "list"),
@@ -86,7 +90,14 @@ export const spacesQueryKeys: {
   memberEvents: (origin, id) => queryKeys.service(origin, "spaces", "memberEvents", id),
   memberImpact: (origin, id, accountId) =>
     queryKeys.service(origin, "spaces", "memberImpact", id, accountId),
+  inbox: (origin) => queryKeys.service(origin, "spaces", "inbox"),
 };
+
+/** Polling cadence for account-level Space Inbox items and notifications (ADR-0052, SIGO-586). */
+export const SPACE_INBOX_POLL_INTERVAL_MS = 60_000;
+
+const DISABLED_INBOX_QUERY_KEY = ["service", "", "spaces", "inbox"] as const;
+const EMPTY_SPACE_INBOX: SpaceInboxOutput = { items: [], notifications: [] };
 
 /** Builds the Space API client for one Service origin; `fetch` attaches credentials and performs the request. */
 export function createSpacesApi(options: {
@@ -387,26 +398,119 @@ export function useInvitationPreview(
   });
 }
 
-/** Accepts a Space invitation by token or id and updates the cached Space list. */
+/**
+ * Account-level Space Inbox items (`Needs you`) and unread informational notifications (`Done`).
+ * Refetches on window focus and polls every 60 seconds while enabled (ADR-0052, SIGO-586).
+ */
+export function useSpaceInbox(
+  api: SpacesApi | undefined,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<SpaceInboxOutput> {
+  const enabled = api !== undefined && (options?.enabled ?? true);
+  return useQuery({
+    ...(api
+      ? api.utils.inbox.list.queryOptions({ queryKey: spacesQueryKeys.inbox(api.origin) })
+      : {
+          queryKey: DISABLED_INBOX_QUERY_KEY,
+          queryFn: (): Promise<SpaceInboxOutput> => Promise.resolve(EMPTY_SPACE_INBOX),
+        }),
+    enabled,
+    refetchOnWindowFocus: "always",
+    refetchInterval: enabled ? SPACE_INBOX_POLL_INTERVAL_MS : false,
+    refetchIntervalInBackground: false,
+    retry: (failures, error) =>
+      spacesLoadProblem(error) !== "unavailable" && failures < LIST_RETRIES,
+  });
+}
+
+/** Marks one informational Space Inbox notification read, clearing it optimistically from `Done`. */
+export function useMarkNotificationRead(
+  api: SpacesApi,
+): UseMutationResult<MarkNotificationReadOutput, Error, MarkNotificationReadInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.inbox.markNotificationRead.mutationOptions({
+      onMutate: async ({ notificationId }) => {
+        const key = spacesQueryKeys.inbox(api.origin);
+        await queryClient.cancelQueries({ queryKey: key });
+        const previous = queryClient.getQueryData<SpaceInboxOutput>(key);
+        if (previous) {
+          queryClient.setQueryData<SpaceInboxOutput>(key, {
+            ...previous,
+            notifications: previous.notifications.filter((item) => item.id !== notificationId),
+          });
+        }
+        return { previous };
+      },
+      onError: (_error, _variables, context) => {
+        if (context?.previous) {
+          queryClient.setQueryData(spacesQueryKeys.inbox(api.origin), context.previous);
+        }
+      },
+      onSettled: async () => {
+        await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) });
+      },
+    }),
+  );
+}
+
+/** Accepts a Space invitation by token or id and updates the cached Space list and Inbox. */
 export function useAcceptInvitation(
   api: SpacesApi,
 ): UseMutationResult<AcceptInvitationOutput, Error, RespondInvitationInput> {
   const queryClient = useQueryClient();
   return useMutation(
     api.utils.invitations.accept.mutationOptions({
-      onSuccess: async ({ space }) => {
+      onSuccess: async ({ space }, variables) => {
         queryClient.setQueryData(spacesQueryKeys.detail(api.origin, space.id), space);
-        await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) });
+        queryClient.setQueryData<SpaceInboxOutput>(
+          spacesQueryKeys.inbox(api.origin),
+          (current) =>
+            current && {
+              ...current,
+              items: current.items.filter(
+                (item) =>
+                  item.kind !== "invitation" ||
+                  (item.id !== variables.invitationId && item.space.id !== space.id),
+              ),
+            },
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) }),
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.members(api.origin, space.id),
+          }),
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) }),
+        ]);
       },
     }),
   );
 }
 
-/** Declines a Space invitation silently without notifying the inviter. */
+/** Declines a Space invitation silently without notifying the inviter and removes it from Inbox. */
 export function useDeclineInvitation(
   api: SpacesApi,
 ): UseMutationResult<DeclineInvitationOutput, Error, RespondInvitationInput> {
-  return useMutation(api.utils.invitations.decline.mutationOptions());
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.invitations.decline.mutationOptions({
+      onSuccess: async (_data, variables) => {
+        if (variables.invitationId) {
+          queryClient.setQueryData<SpaceInboxOutput>(
+            spacesQueryKeys.inbox(api.origin),
+            (current) =>
+              current && {
+                ...current,
+                items: current.items.filter(
+                  (item) => item.kind !== "invitation" || item.id !== variables.invitationId,
+                ),
+              },
+          );
+        }
+        await queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) });
+      },
+    }),
+  );
 }
 
 /** Creates a Space; on success the new Space is appended to the cached list and seeded as its own detail. */

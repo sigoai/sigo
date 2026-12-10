@@ -12,6 +12,8 @@ describe("isAccountProxyPath", () => {
     expect(isAccountProxyPath("/v1/webhooks/routes/x")).toBe(true);
     expect(isAccountProxyPath("/v1/spaces")).toBe(true);
     expect(isAccountProxyPath("/v1/spaces/s1/members")).toBe(true);
+    expect(isAccountProxyPath("/v1/spaces/inbox")).toBe(true);
+    expect(isAccountProxyPath("/v1/spaces/inbox/notifications/n1/read")).toBe(true);
   });
 
   test("allows exactly the three Personal access token management routes", () => {

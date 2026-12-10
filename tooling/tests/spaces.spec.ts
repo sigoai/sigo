@@ -985,3 +985,168 @@ test.describe("Spaces: settings General", () => {
     }
   });
 });
+
+// Account-level Space Inbox items and informational notifications (ADR-0052, SIGO-586, board DeskInboxSpaceItems):
+// Invitee sees verified-email invitations in Inbox `Needs you`, clicks Join to enter the Space and appear in Members,
+// inviter sees `<name> joined <Space>` in `Done` (clears on read), removed member sees `You were removed from <Space>`
+// in `Done` (clears on read), and Decline resolves silently without notifying the inviter.
+test.describe("Spaces: Inbox items and notifications", () => {
+  test.setTimeout(90_000);
+
+  function api(
+    service: Awaited<ReturnType<typeof startLocalService>>["service"],
+    token: string,
+    path: string,
+    init: { method?: string; body?: unknown } = {},
+  ) {
+    return service.fetch(path, {
+      method: init.method ?? "GET",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
+    });
+  }
+
+  test("invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read", async ({
+    page,
+    browser,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-space-inbox-");
+    const core = await startCore(join(root, "core"), "space-inbox");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    let inviteeContext: import("@playwright/test").BrowserContext | undefined;
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({
+        webOrigin: localEnv.origin,
+        email: "recording",
+      });
+      disposeService = () => service.dispose();
+      const d1 = await service.d1();
+      const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+      const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+      const alex = await createTestAccount(d1, { name: "Alex", email: "alex@example.com" });
+
+      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+        method: "POST",
+        body: { name: "Payments", key: "PAY", color: "tile-1" },
+      });
+      expect(created.ok).toBe(true);
+      const { id: spaceId } = (await created.json()) as { id: string };
+
+      // Owner invites Mei (will Join from Inbox) and Alex (will Decline from Inbox).
+      const invited = await api(service, owner.sessionToken, `/v1/spaces/${spaceId}/invitations`, {
+        method: "POST",
+        body: { emails: ["mei@example.com", "alex@example.com"], role: "member" },
+      });
+      expect(invited.ok).toBe(true);
+
+      const workbenchUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}`;
+
+      // Invitee (Mei) opens the workbench and sees the invitation in Inbox `Needs you`.
+      inviteeContext = await browser.newContext(
+        reviewOut ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 } : undefined,
+      );
+      const inviteePage = await inviteeContext.newPage();
+      await localEnv.signIn(inviteePage);
+      await signInAs(inviteePage, service, mei.sessionToken);
+      await inviteePage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
+
+      const inviteeSidebar = inviteePage.getByRole("complementary", { name: "Sidebar" });
+      const inviteRow = inviteeSidebar.getByRole("article", {
+        name: "Leen invited you to Payments",
+      });
+      await expect(inviteRow).toBeVisible();
+      await expect(inviteRow.getByRole("button", { name: "Join", exact: true })).toBeVisible();
+      await expect(inviteRow.getByRole("button", { name: "Decline", exact: true })).toBeVisible();
+      if (reviewOut) {
+        mkdirSync(reviewOut, { recursive: true });
+        await inviteePage.screenshot({
+          path: join(reviewOut, "desk-inbox-needsYou.png"),
+          animations: "disabled",
+        });
+      }
+
+      // Mei clicks Join -> enters Payments Space with welcome toast and appears in Members list.
+      await inviteRow.getByRole("button", { name: "Join", exact: true }).click();
+      await expect(inviteePage.getByText("Welcome to Payments")).toBeVisible();
+      await expect(inviteRow).toBeHidden();
+      await expect(
+        inviteePage.getByRole("button", { name: "Payments, switch Space" }),
+      ).toBeVisible();
+
+      await inviteePage.getByRole("button", { name: "Payments, switch Space" }).click();
+      await inviteePage.getByRole("menuitem", { name: "Space settings" }).click();
+      const meiDialog = inviteePage.getByRole("dialog", { name: "Space settings: Payments" });
+      await meiDialog.getByRole("link", { name: "Members" }).click();
+      const meiMembers = meiDialog.getByRole("list", { name: "Members" });
+      await expect(meiMembers.getByRole("listitem")).toHaveCount(2);
+      await expect(meiMembers.getByRole("listitem", { name: /^Leen, Owner/ })).toBeVisible();
+      await expect(
+        meiMembers.getByRole("listitem", { name: /^Mei, Member, joined .* via invitation$/ }),
+      ).toContainText("You");
+
+      // Owner opens workbench and sees `Mei joined Payments` in Inbox `Done`; clicking it clears it.
+      await localEnv.signIn(page);
+      await signInAs(page, service, owner.sessionToken);
+      await page.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
+      const ownerSidebar = page.getByRole("complementary", { name: "Sidebar" });
+      const joinedRow = ownerSidebar.getByRole("article", { name: "Mei joined Payments" });
+      await expect(joinedRow).toBeVisible();
+      if (reviewOut) {
+        mkdirSync(reviewOut, { recursive: true });
+        await page.screenshot({
+          path: join(reviewOut, "desk-inbox-done.png"),
+          animations: "disabled",
+        });
+      }
+      await joinedRow.getByRole("button", { name: /Mei joined Payments/ }).click();
+      await expect(joinedRow).toBeHidden();
+      await expect(page.getByRole("button", { name: "Payments, switch Space" })).toBeVisible();
+
+      // Owner removes Mei -> Mei refocuses window and sees `You were removed from Payments` in Inbox `Done`.
+      const removed = await api(
+        service,
+        owner.sessionToken,
+        `/v1/spaces/${spaceId}/members/${mei.accountId}`,
+        { method: "DELETE", body: {} },
+      );
+      expect(removed.ok).toBe(true);
+
+      await inviteePage.bringToFront();
+      await inviteePage.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const removedRow = inviteeSidebar.getByRole("article", {
+        name: "You were removed from Payments",
+      });
+      await expect(removedRow).toBeVisible();
+      await removedRow.getByRole("button", { name: /You were removed from Payments/ }).click();
+      await expect(removedRow).toBeHidden();
+
+      // Reload confirms the read state persisted on the Service.
+      await inviteePage.reload({ waitUntil: "domcontentloaded" });
+      await expect(
+        inviteeSidebar.getByRole("article", { name: "You were removed from Payments" }),
+      ).toHaveCount(0);
+
+      // Alex declines silently from Inbox -> disappears and writes no notification for Leen.
+      await signInAs(inviteePage, service, alex.sessionToken);
+      await inviteePage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
+      const alexInvite = inviteeSidebar.getByRole("article", {
+        name: "Leen invited you to Payments",
+      });
+      await expect(alexInvite).toBeVisible();
+      await alexInvite.getByRole("button", { name: "Decline", exact: true }).click();
+      await expect(alexInvite).toBeHidden();
+
+      await page.bringToFront();
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(ownerSidebar.locator('[data-slot="inbox-space-notification"]')).toHaveCount(0);
+    } finally {
+      await inviteeContext?.close();
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

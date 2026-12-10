@@ -529,6 +529,116 @@ export const spaceMemberImpactSchema: z.ZodObject<{
 });
 export type SpaceMemberImpact = z.infer<typeof spaceMemberImpactSchema>;
 
+/** Minimal Space identity carried by account-level Inbox items and informational notifications. */
+export const spaceInboxSpaceSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  color: typeof spaceColorSchema;
+}> = z.object({
+  id: spaceIdSchema,
+  name: z.string(),
+  color: spaceColorSchema,
+});
+export type SpaceInboxSpace = z.infer<typeof spaceInboxSpaceSchema>;
+
+/**
+ * Pending email invitation surfaced in the invitee's Inbox `Needs you` group when their verified email matches
+ * (ADR-0052, SIGO-586). Derived live from `space_invitations`; resolves on every device once accepted or declined.
+ */
+export const spaceInboxInvitationItemSchema: z.ZodObject<{
+  kind: z.ZodLiteral<"invitation">;
+  id: z.ZodString;
+  space: typeof spaceInboxSpaceSchema;
+  inviterName: z.ZodString;
+  role: typeof spaceInviteRoleSchema;
+  canJoin: z.ZodBoolean;
+  createdAt: z.ZodNumber;
+  expiresAt: z.ZodNumber;
+}> = z.object({
+  kind: z.literal("invitation"),
+  id: spaceIdSchema,
+  space: spaceInboxSpaceSchema,
+  inviterName: z.string(),
+  role: spaceInviteRoleSchema,
+  canJoin: z.boolean(),
+  createdAt: z.number().int(),
+  expiresAt: z.number().int(),
+});
+export type SpaceInboxInvitationItem = z.infer<typeof spaceInboxInvitationItemSchema>;
+
+/**
+ * Actionable Space items in the account-level Inbox `Needs you` group (ADR-0052).
+ * Extensible discriminated union: SIGO-589 adds `access_request` and SIGO-591 adds `ownership_transfer`.
+ */
+export const spaceInboxItemSchema: z.ZodDiscriminatedUnion<
+  [typeof spaceInboxInvitationItemSchema]
+> = z.discriminatedUnion("kind", [spaceInboxInvitationItemSchema]);
+export type SpaceInboxItem = z.infer<typeof spaceInboxItemSchema>;
+
+export const invitationAcceptedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"invitation_accepted">;
+  space: typeof spaceInboxSpaceSchema;
+  actorName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  kind: z.literal("invitation_accepted"),
+  space: spaceInboxSpaceSchema,
+  actorName: z.string(),
+  createdAt: z.number().int(),
+});
+export type InvitationAcceptedNotification = z.infer<typeof invitationAcceptedNotificationSchema>;
+
+export const removedFromSpaceNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"removed_from_space">;
+  space: typeof spaceInboxSpaceSchema;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  kind: z.literal("removed_from_space"),
+  space: spaceInboxSpaceSchema,
+  createdAt: z.number().int(),
+});
+export type RemovedFromSpaceNotification = z.infer<typeof removedFromSpaceNotificationSchema>;
+
+/**
+ * Unread account-level informational notifications shown in Inbox `Done` and cleared when read (ADR-0052, SIGO-586).
+ * Extensible discriminated union for future notification kinds (e.g., declined access requests or transfers).
+ */
+export const accountNotificationSchema: z.ZodDiscriminatedUnion<
+  [typeof invitationAcceptedNotificationSchema, typeof removedFromSpaceNotificationSchema]
+> = z.discriminatedUnion("kind", [
+  invitationAcceptedNotificationSchema,
+  removedFromSpaceNotificationSchema,
+]);
+export type AccountNotification = z.infer<typeof accountNotificationSchema>;
+
+export const spaceInboxOutputSchema: z.ZodObject<{
+  items: z.ZodArray<typeof spaceInboxItemSchema>;
+  notifications: z.ZodArray<typeof accountNotificationSchema>;
+}> = z.object({
+  items: z.array(spaceInboxItemSchema),
+  notifications: z.array(accountNotificationSchema),
+});
+export type SpaceInboxOutput = z.infer<typeof spaceInboxOutputSchema>;
+
+export const markNotificationReadInputSchema: z.ZodObject<{ notificationId: z.ZodString }> =
+  z.object({
+    notificationId: spaceIdSchema,
+  });
+export type MarkNotificationReadInput = z.infer<typeof markNotificationReadInputSchema>;
+
+export const markNotificationReadOutputSchema: z.ZodObject<{
+  id: z.ZodString;
+  readAt: z.ZodNumber;
+}> = z.object({
+  id: spaceIdSchema,
+  readAt: z.number().int(),
+});
+export type MarkNotificationReadOutput = z.infer<typeof markNotificationReadOutputSchema>;
+
 /**
  * Typed Space errors. `NOT_FOUND` covers non-members, deleted Spaces, and unknown ids alike so existence is never disclosed.
  * `VERSION_CONFLICT` carries the latest Space as `data` so the client can show it instead of overwriting it.
@@ -723,6 +833,20 @@ export type SpacesContract = {
       Meta
     >;
   };
+  inbox: {
+    list: ContractProcedure<
+      Schema<unknown, unknown>,
+      typeof spaceInboxOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    markNotificationRead: ContractProcedure<
+      typeof markNotificationReadInputSchema,
+      typeof markNotificationReadOutputSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+  };
 };
 
 const base = oc.errors(spaceErrors);
@@ -811,6 +935,14 @@ export const spacesContract: SpacesContract = {
       .route({ method: "POST", path: "/spaces/invitations/decline" })
       .input(respondInvitationInputSchema)
       .output(declineInvitationOutputSchema),
+  },
+  inbox: {
+    // Static `/spaces/inbox` wins over `/spaces/{id}` in the oRPC OpenAPI router.
+    list: base.route({ method: "GET", path: "/spaces/inbox" }).output(spaceInboxOutputSchema),
+    markNotificationRead: base
+      .route({ method: "POST", path: "/spaces/inbox/notifications/{notificationId}/read" })
+      .input(markNotificationReadInputSchema)
+      .output(markNotificationReadOutputSchema),
   },
 };
 

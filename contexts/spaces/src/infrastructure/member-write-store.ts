@@ -3,15 +3,18 @@ import type { BatchItem } from "drizzle-orm/batch";
 
 import type { SpaceMembershipEffects } from "../application/space-membership-effects.ts";
 import {
+  spaceColorSchema,
   spaceRoleSchema,
   type AssignableSpaceRole,
+  type SpaceColor,
   type SpaceMember,
   type SpaceRole,
 } from "../contract.ts";
+import { serializeRemovedFromSpacePayload } from "../domain/account-notification-payload.ts";
 import { roleRefusal } from "../domain/space-roles.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
 import { findSpaceMember, viewerRole, type MemberProfiles } from "./member-store.ts";
-import { spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
+import { accountNotifications, spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
 import type { SpacesDatabase, WriteContext } from "./space-queries.ts";
 
 // Atomic D1 writes for Space membership changes (ADR-0052): removal, leaving, and role changes.
@@ -148,9 +151,20 @@ async function departMemberBatch(
     readonly reassignTasksTo: string | null;
     readonly now: number;
     readonly guard: SQL<boolean>;
+    /** Space snapshot for writing a `removed_from_space` notification (present on `removed`, omitted on `left`). */
+    readonly removedSpace?: { readonly name: string; readonly color: SpaceColor } | undefined;
   },
 ): Promise<boolean> {
-  const { spaceId, actorAccountId, targetAccountId, kind, reassignTasksTo, now, guard } = params;
+  const {
+    spaceId,
+    actorAccountId,
+    targetAccountId,
+    kind,
+    reassignTasksTo,
+    now,
+    guard,
+    removedSpace,
+  } = params;
   const effectStatements = effects.onMemberDeparting(db, {
     spaceId,
     accountId: targetAccountId,
@@ -158,6 +172,36 @@ async function departMemberBatch(
     now,
     guard,
   });
+  const notificationStatements: readonly BatchItem<"sqlite">[] =
+    kind === "removed" && removedSpace
+      ? [
+          db.insert(accountNotifications).select(
+            db
+              .select({
+                id: sql`${uuidv7(now)}`.as("id"),
+                accountId: spaceMemberships.accountId,
+                kind: sql`'removed_from_space'`.as("kind"),
+                payload: sql`${serializeRemovedFromSpacePayload({
+                  spaceId,
+                  spaceName: removedSpace.name,
+                  spaceColor: removedSpace.color,
+                  actorAccountId,
+                })}`.as("payload"),
+                readAt: sql`null`.as("read_at"),
+                createdAt: sql`${now}`.as("created_at"),
+              })
+              .from(spaceMemberships)
+              .where(
+                and(
+                  eq(spaceMemberships.spaceId, spaceId),
+                  eq(spaceMemberships.accountId, targetAccountId),
+                  ne(spaceMemberships.role, "owner"),
+                  guard,
+                ),
+              ),
+          ),
+        ]
+      : [];
   const insertEvent = db.insert(spaceMemberEvents).select(
     db
       .select({
@@ -193,7 +237,9 @@ async function departMemberBatch(
     )
     .returning({ accountId: spaceMemberships.accountId });
 
-  const results = await db.batch(nonEmptyBatch(effectStatements, insertEvent, deleteMembership));
+  const results = await db.batch(
+    nonEmptyBatch([...effectStatements, ...notificationStatements], insertEvent, deleteMembership),
+  );
   const deleted = results[results.length - 1];
   return Array.isArray(deleted) && deleted.length > 0;
 }
@@ -239,6 +285,12 @@ export async function removeSpaceMember(
   const before = await diagnose();
   if (before) return before;
 
+  const [spaceRow] = await db
+    .select({ name: spaces.name, color: spaces.color })
+    .from(spaces)
+    .where(and(eq(spaces.id, spaceId), isNull(spaces.deletedAt)));
+  if (!spaceRow) return { ok: false, reason: "not_found" };
+
   const reassignGuard =
     reassignTasksTo === undefined
       ? sql<boolean>`1`
@@ -253,6 +305,7 @@ export async function removeSpaceMember(
     reassignTasksTo: reassignTasksTo ?? null,
     now,
     guard,
+    removedSpace: { name: spaceRow.name, color: spaceColorSchema.parse(spaceRow.color) },
   });
   if (removed) return { ok: true, removed: true };
 

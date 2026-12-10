@@ -11,6 +11,7 @@ import {
 } from "../contract.ts";
 import { roleRefusal } from "../domain/space-roles.ts";
 import {
+  accountNotifications,
   spaceInvitations,
   spaceKeyAliases,
   spaceMemberEvents,
@@ -218,4 +219,5 @@ export async function purgeAccountSpaces(db: SpacesDatabase, accountId: string):
     eq(spaces.ownerAccountId, accountId),
     eq(spaceMemberships.accountId, accountId),
   );
+  await db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId));
 }
