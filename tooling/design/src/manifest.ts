@@ -34,6 +34,22 @@ const targetSchema = z.strictObject({
     .optional(),
 });
 
+/** Share of differing pixels (0-1) above which a conformance comparison is over threshold. */
+const thresholdSchema = z.number().min(0).max(1);
+
+/**
+ * Per-record conformance settings (`pnpm design:conformance`): `threshold` overrides the global default for the record's
+ * states; `exception` is the reason its states are not compared, reported as exceptions instead.
+ */
+const entryConformanceSchema = z.strictObject({
+  threshold: thresholdSchema.optional(),
+  exception: z
+    .string()
+    .trim()
+    .min(1, { error: "a conformance exception must give its reason" })
+    .optional(),
+});
+
 export const boardEntrySchema = z.strictObject({
   board: z.string().min(1),
   state: z.record(z.string(), z.string().min(1)),
@@ -42,10 +58,13 @@ export const boardEntrySchema = z.strictObject({
   fixture: z.string().min(1).optional(),
   status: z.enum(STATUSES),
   deviations: z.array(deviationSchema),
+  conformance: entryConformanceSchema.optional(),
 });
 
 export const manifestSchema = z.strictObject({
   $comment: z.string().optional(),
+  /** Global conformance settings; `threshold` replaces the built-in default for every record without its own. */
+  conformance: z.strictObject({ threshold: thresholdSchema.optional() }).optional(),
   entries: z.array(boardEntrySchema),
 });
 

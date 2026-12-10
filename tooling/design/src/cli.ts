@@ -8,6 +8,7 @@ import { readBoardSource } from "./board-source.ts";
 import { readBoards } from "./boards.ts";
 import { CANVAS_COMMANDS, CANVAS_USAGE, runCanvasCommand } from "./canvas-cli.ts";
 import { DESIGN_CHECKS, checkDesign } from "./check.ts";
+import { CONFORMANCE_USAGE, runConformanceCommand } from "./conformance-command.ts";
 import { compareOutput, planFixtures } from "./fixture-plan.ts";
 import { generateDesign } from "./generate.ts";
 import {
@@ -143,6 +144,8 @@ if (command === "generate") {
   );
 } else if (command === "render-twice") {
   await runRenderTwice(root, args);
+} else if (command === "conformance") {
+  await runConformanceCommand(root, args);
 } else if (command === "fixtures") {
   const dryRun = args.includes("--dry-run");
   const positional: string[] = [];
@@ -281,7 +284,7 @@ if (command === "generate") {
   runCanvasCommand(command, args, root, fail);
 } else {
   console.error(
-    `Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board…] [--state axis=value]… [--theme theme] [--out dir]|render-twice [board…] [--state axis=value]… [--theme theme] [--out dir] [--root dir]|baseline|fixtures [board…] [--out dir] [--gallery-origin URL] [--dry-run]|${CANVAS_USAGE}`,
+    `Usage: node tooling/design/src/cli.ts check [--verbose|--strict]|generate|render [board…] [--state axis=value]… [--theme theme] [--out dir]|render-twice [board…] [--state axis=value]… [--theme theme] [--out dir] [--root dir]|${CONFORMANCE_USAGE}|baseline|fixtures [board…] [--out dir] [--gallery-origin URL] [--dry-run]|${CANVAS_USAGE}`,
   );
   process.exit(2);
 }

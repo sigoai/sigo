@@ -23,7 +23,7 @@ const FONT_PATH = "/fonts/";
  * Chromium switches that remove run-to-run and host variance: raster every tile before a frame is drawn (DeskQueue used to
  * capture one tile unrasterized), no LCD / subpixel text, no hinting (Linux hints by default, macOS does not), sRGB output.
  */
-const DETERMINISTIC_ARGS = [
+export const DETERMINISTIC_ARGS = [
   "--run-all-compositor-stages-before-draw",
   "--disable-partial-raster",
   "--disable-skia-runtime-opts",

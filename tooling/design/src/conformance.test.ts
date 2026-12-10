@@ -1,0 +1,273 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import sharp from "sharp";
+import { afterEach, describe, expect, test } from "vitest";
+
+import type { Board } from "./boards.ts";
+import {
+  DEFAULT_CONFORMANCE_THRESHOLD,
+  runConformance,
+  type ImplementationSource,
+} from "./conformance.ts";
+import type { BoardEntry } from "./manifest.ts";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function tempRoot() {
+  const root = mkdtempSync(join(tmpdir(), "design-conformance-"));
+  roots.push(root);
+  return root;
+}
+
+const WIDTH = 20;
+const HEIGHT = 10;
+type Rgb = [number, number, number];
+
+/** A WIDTH x HEIGHT PNG filled with `base`, with the listed pixels painted `paint`. */
+async function png(
+  base: Rgb,
+  paint: { color: Rgb; pixels: [number, number][] } = { color: base, pixels: [] },
+) {
+  const data = Buffer.alloc(WIDTH * HEIGHT * 4);
+  for (let index = 0; index < WIDTH * HEIGHT; index++) data.set([...base, 255], index * 4);
+  for (const [x, y] of paint.pixels) data.set([...paint.color, 255], (y * WIDTH + x) * 4);
+  return sharp(data, { raw: { width: WIDTH, height: HEIGHT, channels: 4 } })
+    .png()
+    .toBuffer();
+}
+
+const GREY: Rgb = [128, 128, 128];
+const RED: Rgb = [230, 20, 60];
+/** Left half of the image: 100 of 200 pixels. */
+const LEFT_HALF = Array.from({ length: 100 }, (_, index): [number, number] => [
+  index % 10,
+  Math.floor(index / 10),
+]);
+
+const board: Board = {
+  name: "ChatToolRow",
+  file: "ChatToolRow.dc.html",
+  title: "Component · Chat tool row",
+  group: "Shared components",
+  axes: [{ name: "kind", options: ["same", "slight", "large", "lost", "skip", "e2e"] }],
+  themes: [],
+  size: { width: WIDTH, height: HEIGHT },
+};
+
+const entry = (kind: string, extra: Partial<BoardEntry> = {}): BoardEntry => ({
+  board: "ChatToolRow",
+  state: { kind },
+  platform: "desktop",
+  target: { component: "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow" },
+  fixture: "gallery:chat-tool-row",
+  status: "implemented",
+  deviations: [],
+  ...extra,
+});
+
+/** Implementation screenshots by state: identical, 1 pixel off, half the image off, and none. */
+async function gallerySource(): Promise<ImplementationSource> {
+  const images: Record<string, Buffer> = {
+    same: await png(GREY),
+    slight: await png(GREY, { color: RED, pixels: [[3, 4]] }),
+    large: await png(GREY, { color: RED, pixels: LEFT_HALF }),
+  };
+  return {
+    kind: "gallery",
+    capture: async (requests) =>
+      requests.map((request) => {
+        const image = images[request.shot.state.kind ?? ""];
+        return image === undefined
+          ? { status: "missing", reason: "Gallery page chat-tool-row has no block for this state" }
+          : { status: "captured", png: image };
+      }),
+  };
+}
+
+async function run(entries: BoardEntry[], options: { boardNames?: string[] } = {}) {
+  const root = tempRoot();
+  const boardPng = await png(GREY);
+  const report = await runConformance(root, {
+    boards: [board],
+    entries,
+    boardNames: options.boardNames ?? ["ChatToolRow"],
+    sources: [await gallerySource()],
+    render: async (targets) => targets.map(() => boardPng),
+    out: join(root, ".scratch/design-conformance"),
+  });
+  return { root, report };
+}
+
+const byKind = (report: Awaited<ReturnType<typeof run>>["report"], kind: string) =>
+  report.results.find((result) => result.state.kind === kind);
+
+describe("design conformance", () => {
+  test("identical, slightly different, and clearly different screenshots get their diff ratio and verdict", async () => {
+    const { report } = await run([entry("same"), entry("slight"), entry("large")]);
+    expect(byKind(report, "same")).toMatchObject({
+      status: "pass",
+      threshold: DEFAULT_CONFORMANCE_THRESHOLD,
+      diff: { pixels: 0, total: 200, ratio: 0 },
+    });
+    expect(byKind(report, "slight")).toMatchObject({
+      status: "pass",
+      diff: { pixels: 1, total: 200, ratio: 0.005 },
+    });
+    expect(byKind(report, "large")).toMatchObject({
+      status: "over-threshold",
+      diff: { pixels: 100, total: 200, ratio: 0.5 },
+    });
+  });
+
+  test("a per-state threshold in the manifest overrides the global default", async () => {
+    const { report } = await run([
+      entry("slight", { conformance: { threshold: 0.001 } }),
+      entry("large", { conformance: { threshold: 0.6 } }),
+    ]);
+    expect(byKind(report, "slight")).toMatchObject({ status: "over-threshold", threshold: 0.001 });
+    expect(byKind(report, "large")).toMatchObject({ status: "pass", threshold: 0.6 });
+  });
+
+  test("colour shifts within the per-channel tolerance do not count as different pixels", async () => {
+    const root = tempRoot();
+    const report = await runConformance(root, {
+      boards: [board],
+      entries: [entry("same")],
+      boardNames: [],
+      sources: [
+        {
+          kind: "gallery",
+          capture: async (requests) =>
+            Promise.all(
+              requests.map(async () => ({
+                status: "captured" as const,
+                png: await png([138, 128, 118]),
+              })),
+            ),
+        },
+      ],
+      render: async (targets) => Promise.all(targets.map(() => png(GREY))),
+      out: join(root, "out"),
+    });
+    expect(report.results[0]).toMatchObject({ status: "pass", diff: { pixels: 0 } });
+  });
+
+  test("states without an implementation screenshot are missing, not failures; exceptions are not compared", async () => {
+    const { report } = await run([
+      entry("lost"),
+      entry("e2e", { fixture: "e2e:tooling/tests/chat.spec.ts#Chat" }),
+      entry("skip", { conformance: { exception: "Live timer cannot be pinned in the Gallery" } }),
+    ]);
+    expect(byKind(report, "lost")).toMatchObject({
+      status: "missing-implementation",
+      reason: "Gallery page chat-tool-row has no block for this state",
+      diff: null,
+    });
+    expect(byKind(report, "e2e")).toMatchObject({
+      status: "missing-implementation",
+      source: "e2e",
+      reason: "No implementation screenshot source for e2e fixtures yet",
+    });
+    expect(byKind(report, "skip")).toMatchObject({
+      status: "exception",
+      reason: "Live timer cannot be pinned in the Gallery",
+      diff: null,
+      images: null,
+    });
+  });
+
+  test("the summary counts the four outcomes and only states with an implementation target and a fixture are checked", async () => {
+    const { report } = await run([
+      entry("same"),
+      entry("large"),
+      entry("lost"),
+      entry("skip", { conformance: { exception: "Not comparable" } }),
+      entry("slight", { fixture: undefined }),
+      entry("slight", { target: {} }),
+    ]);
+    expect(report.summary).toEqual({
+      total: 4,
+      pass: 1,
+      "over-threshold": 1,
+      "missing-implementation": 1,
+      exception: 1,
+    });
+  });
+
+  test("platform records sharing a state and fixture are compared once", async () => {
+    const { report } = await run([entry("same"), entry("same", { platform: "web" })]);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]).toMatchObject({ platforms: ["desktop", "web"], entries: [0, 1] });
+  });
+
+  test("boards not named are skipped", async () => {
+    const { report } = await run([entry("same")], { boardNames: ["OtherBoard"] });
+    expect(report.results).toEqual([]);
+  });
+
+  test("compared states write the board, implementation, diff highlight and side-by-side images", async () => {
+    const { root, report } = await run([entry("large")]);
+    const images = byKind(report, "large")?.images;
+    expect(images).toEqual({
+      board: ".scratch/design-conformance/ChatToolRow/kind-large.fixed.board.png",
+      implementation: ".scratch/design-conformance/ChatToolRow/kind-large.fixed.implementation.png",
+      diff: ".scratch/design-conformance/ChatToolRow/kind-large.fixed.diff.png",
+      sideBySide: ".scratch/design-conformance/ChatToolRow/kind-large.fixed.compare.png",
+    });
+    for (const path of Object.values(images ?? {})) expect(existsSync(join(root, path))).toBe(true);
+    const diff = await sharp(readFileSync(join(root, images!.diff)))
+      .raw()
+      .toBuffer({
+        resolveWithObject: true,
+      });
+    expect(diff.info).toMatchObject({ width: WIDTH, height: HEIGHT });
+    const compare = await sharp(readFileSync(join(root, images!.sideBySide))).metadata();
+    expect(compare.width).toBeGreaterThan(3 * WIDTH);
+    expect(
+      JSON.parse(readFileSync(join(root, ".scratch/design-conformance/report.json"), "utf8")),
+    ).toEqual(report);
+  });
+
+  test("screenshots of different sizes count the uncovered area as different", async () => {
+    const root = tempRoot();
+    const wide = await sharp({
+      create: {
+        width: WIDTH * 2,
+        height: HEIGHT,
+        channels: 4,
+        background: { r: 128, g: 128, b: 128, alpha: 1 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const report = await runConformance(root, {
+      boards: [board],
+      entries: [entry("same")],
+      boardNames: [],
+      sources: [
+        {
+          kind: "gallery",
+          capture: async (requests) =>
+            requests.map(() => ({ status: "captured" as const, png: wide })),
+        },
+      ],
+      render: async (targets) => Promise.all(targets.map(() => png(GREY))),
+      out: join(root, "out"),
+    });
+    expect(report.results[0]).toMatchObject({
+      status: "over-threshold",
+      diff: {
+        pixels: 200,
+        total: 400,
+        ratio: 0.5,
+        boardSize: { width: WIDTH, height: HEIGHT },
+        implementationSize: { width: WIDTH * 2, height: HEIGHT },
+      },
+    });
+  });
+});
