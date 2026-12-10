@@ -4,7 +4,7 @@ status: accepted
 
 # Offline Inbox Metadata Cache and Terminal Byte Boundary
 
-Date: 2026-12-10. This builds on [ADR-0012](./0012-chat-view-from-agent-transcripts.md), [ADR-0039](./0039-files-read-only-workbench-rail-and-peek.md) (metadata-only offline snapshots without content persistence), [ADR-0042](./0042-client-state-management.md) (client state scopes and fail-closed erasure), and [Design Decision 0110](../design/decisions/0110-ios-boundary-states-closure.md).
+Date: 2026-12-10. This builds on [ADR-0012](./0012-chat-view-from-agent-transcripts.md), [ADR-0039](./0039-files-client-stack-and-file-pane-layout.md) (metadata-only offline snapshots without content persistence), [ADR-0042](./0042-client-state-management.md) (client state scopes and fail-closed erasure), and [Design Decision 0110](../design/decisions/0110-ios-boundary-states-closure.md).
 
 ## Context
 
