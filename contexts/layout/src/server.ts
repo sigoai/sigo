@@ -393,11 +393,11 @@ export interface TerminalLauncher {
     request: NewWorktree,
   ): Promise<{ cwd: string } | { rejected: WorktreeRejection }>;
   /**
-   * How to launch an agent from the create menu with a Chat source (ADR-0012): extra arguments, such as the hook that
-   * gives Codex a Chat, or a program to run instead of the agent's own, such as the Chat bridge; plus labels.
-   * Undefined launches the agent plain.
+   * How to launch an agent from the create menu in `cwd`: extra arguments, such as the hook that gives Codex a Chat
+   * (ADR-0012) or Sigo's status line that gives Claude Code's Agent limits (ADR-0052), or a program to run instead of
+   * the agent's own, such as the Chat bridge; plus labels. Undefined launches the agent plain.
    */
-  agentLaunch?(preset: AgentPreset): Promise<AgentLaunch | undefined>;
+  agentLaunch?(preset: AgentPreset, cwd: string | null): Promise<AgentLaunch | undefined>;
   /**
    * Start the terminal and return its address and actual launch cwd (written to Space `folder`). When `cwd` is null,
    * the target core decides (used by `hc machine` targets to land in that machine's own home directory, SIGO-200).
@@ -447,9 +447,11 @@ const AGENT_PROGRAMS: Record<AgentPreset, string> = {
   antigravity: "agy",
 };
 
-// Give login profiles the same non-TTY standard streams on exec and terminal.run.
-// Preserve the original streams for probe output and for the Agent's interactive PTY.
-function targetLoginArgv(command: string): string[] {
+/**
+ * Run `command` in the person's login shell (for their PATH) with login profiles on non-TTY standard streams. The
+ * original stdin, stdout, and stderr stay open as file descriptors 3, 4, and 5 for probe output and an Agent's PTY.
+ */
+export function targetLoginArgv(command: string): string[] {
   return [
     "/bin/sh",
     "-c",
@@ -586,7 +588,7 @@ export async function createTerminal(
       : placement.tabId;
   const agent =
     intent.run.kind === "agent-preset"
-      ? await launcher.agentLaunch?.(intent.run.preset)
+      ? await launcher.agentLaunch?.(intent.run.preset, cwd)
       : undefined;
   const started = await launcher.run({
     argv: terminalArgv(shell, intent.run, agent),

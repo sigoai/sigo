@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, stat } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
@@ -49,6 +50,13 @@ import {
   type TerminalLauncher,
   type WorktreeRejection,
 } from "@sigo/layout/server";
+import {
+  AGENT_LIMIT_AGENTS,
+  AGENT_LIMITS_PATH,
+  CLAUDE_SETTINGS_SCRIPT,
+  agentLimitsRequestSchema,
+  claudeArgsFromSettings,
+} from "@sigo/model-access/contract";
 import type { InboxSource } from "@sigo/notifications/server";
 import {
   CHAT_BRIDGE_LABEL,
@@ -68,6 +76,7 @@ import {
 } from "@sigo/terminals/server";
 import { z } from "zod";
 
+import type { AgentLimitsReader } from "./agent-limits.ts";
 import { handleEnvironmentStream } from "./environment-stream.ts";
 import type { LayoutSubscription, LayoutWatchHub } from "./layout-watch.ts";
 import type { TerminalReruns } from "./terminal-rerun.ts";
@@ -195,6 +204,8 @@ export interface WorkbenchOptions {
   codexReports?: string;
   /** Runs the Chat bridge (`sigo chat`) and the folder it listens in (ADR-0012); omitted, Antigravity launches without Chat. */
   chatBridge?: { readonly command: readonly string[]; readonly folder: string };
+  /** Reads Agent limits on a core (ADR-0052); `AGENT_LIMITS_PATH` returns 501 when absent. */
+  agentLimits?: AgentLimitsReader;
 }
 
 /**
@@ -211,7 +222,7 @@ function withAgentChat(
   if (machine) return launcher;
   return {
     ...launcher,
-    async agentLaunch(preset) {
+    async agentLaunch(preset, cwd) {
       if (preset === "antigravity" && chatBridge) {
         // A new id per terminal: the bridge records its conversation under it, and reopens it when the terminal's
         // command runs again (a rerun or a restore).
@@ -225,7 +236,8 @@ function withAgentChat(
         ];
         return { program, args: [], labels: { [CHAT_BRIDGE_LABEL]: "agy" } };
       }
-      if (preset !== "codex" || !reports) return undefined;
+      if (preset !== "codex") return launcher.agentLaunch?.(preset, cwd);
+      if (!reports) return undefined;
       const token = randomUUID();
       const args = codexChatHookArgs(join(reports, `${token}.json`));
       if (!args) return undefined;
@@ -339,6 +351,24 @@ export function coreTerminalLauncher(
         .catch(() => undefined);
       const path = result?.stdout.toString("utf8").trimEnd();
       return result?.code === 0 && path && posix.isAbsolute(path) ? path : undefined;
+    },
+    // Claude Code gets Sigo's status line for its Agent limits, wrapping the person's own (ADR-0052).
+    async agentLaunch(preset, cwd) {
+      if (preset !== "claude") return undefined;
+      const script = ["-c", CLAUDE_SETTINGS_SCRIPT, "sh", cwd ?? ""];
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(5_000)]);
+      const stdout = machine
+        ? await machine
+            .exec({ argv: ["/bin/sh", ...script], timeoutSeconds: 5 }, deadline)
+            .then((result) => (result.code === 0 ? result.stdout.toString("utf8") : undefined))
+            .catch(() => undefined)
+        : await new Promise<string | undefined>((resolve) => {
+            execFile("/bin/sh", script, { signal: deadline }, (error, output) =>
+              resolve(error ? undefined : output),
+            );
+          });
+      const args = stdout === undefined ? undefined : claudeArgsFromSettings(stdout);
+      return args && { args, labels: {} };
     },
     async addWorktree(base, request) {
       if (!projector) return { rejected: "failed" };
@@ -475,6 +505,8 @@ export async function handleWorkbenchApi(
       return worktrees(request, options, access);
     case AGENT_AVAILABILITY_PATH:
       return agentAvailability(request, options, access);
+    case AGENT_LIMITS_PATH:
+      return agentLimits(request, options, access);
     case "/api/layout/watch":
       return watchLayoutStream(request, options, access);
     case "/api/terminal/rerun":
@@ -594,6 +626,50 @@ async function agentAvailability(
     unwatch();
   }
   return reject(503, "agent_availability_unknown");
+}
+
+async function agentLimits(
+  request: WorkbenchRequest,
+  { coreSessions, agentLimits: reader }: WorkbenchOptions,
+  access: WorkbenchAccess,
+): Promise<Response> {
+  if (!access.active()) return reject(401, "session_required");
+  const body = await request.json();
+  if (access.authorize("layout-read", body)) return reject(403, "invalid_proof");
+  if (!reader) return reject(501, "agent_limits_unavailable");
+  const target = agentLimitsRequestSchema.safeParse(body);
+  if (!target.success) return reject(400, "invalid_request");
+
+  const controller = new AbortController();
+  const unwatch = access.watch(controller);
+  const signal = AbortSignal.any([
+    controller.signal,
+    AbortSignal.timeout(40_000),
+    ...(request.signal ? [request.signal] : []),
+  ]);
+  try {
+    const core = await coreSessions.find(target.data.coreId, signal);
+    if (!core) return reject(404, "core_unavailable");
+    const limits = await reader.read({
+      coreId: target.data.coreId,
+      local: !core.machine,
+      agents: target.data.agents ?? AGENT_LIMIT_AGENTS,
+      exec: async (argv, timeoutSeconds, execSignal) => {
+        const result = await core.exec({ argv, cwd: null, timeoutSeconds }, execSignal);
+        return result.code === 0 && !result.timedOut && !result.truncated
+          ? result.stdout.toString("utf8")
+          : undefined;
+      },
+      signal,
+    });
+    if (!access.active()) return reject(401, "session_required");
+    return send(200, limits);
+  } catch {
+    if (!access.active()) return reject(401, "session_required");
+    return reject(503, "agent_limits_unknown");
+  } finally {
+    unwatch();
+  }
 }
 
 async function layout(

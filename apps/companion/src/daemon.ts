@@ -102,6 +102,7 @@ import {
 } from "@sigo/terminals/server";
 
 import { AccountLinker } from "./account-link.ts";
+import { createAgentLimitsReader } from "./agent-limits.ts";
 import { ownerAccess } from "./api-context.ts";
 import {
   createBotPushSource,
@@ -1013,6 +1014,40 @@ async function runCompanion(
     if (!botRuntime) throw new Error("Bot runtime is not loaded.");
     return botRuntime;
   }
+  // Agent limits share ADR-0032's quota record with Bots (ADR-0052). Reading limits never loads the Bot runtime:
+  // without it no Bot is running, so there is nothing to pause.
+  const agentLimits = createAgentLimitsReader({
+    ...(options.modelAccess?.now !== undefined && { now: options.modelAccess.now }),
+    quota: {
+      exhaustion(agent) {
+        const key = subscriptionKeyForCli(agent);
+        const window = botRuntime?.modelAccess
+          .getQuotaSnapshot()
+          .windows.find((candidate) => candidate.subscriptionKey === key);
+        if (window?.status !== "exhausted") return undefined;
+        return {
+          exhaustedAt: window.exhaustedAt ?? Date.now(),
+          // A reset time Model Access estimated by backoff is not the vendor's; show it as unknown.
+          resetsAt: window.probeCount === 0 ? window.resetsAt : null,
+        };
+      },
+      report(agent, resetsAt) {
+        const runtime = botRuntime;
+        if (!runtime) return;
+        const key = subscriptionKeyForCli(agent);
+        const window = runtime.modelAccess
+          .getQuotaSnapshot()
+          .windows.find((candidate) => candidate.subscriptionKey === key);
+        if (window?.status === "exhausted" && window.resetsAt === resetsAt) return;
+        runtime.modelAccess.reportQuotaExhausted({
+          subscriptionKey: key,
+          resetsAt,
+          reason: "Agent limit used up",
+          affectedBotIds: findBotsUsingSubscription(runtime.bots, runtime.modelAccess, key, []),
+        });
+      },
+    },
+  });
   // Live Preview listener (ADR-0049 decision 8): built on the first Live Preview route, `/preview/` page, or tunneled
   // preview request, independently of the Bot runtime.
   let livePreview: LivePreviewBroker | undefined;
@@ -1200,6 +1235,7 @@ async function runCompanion(
         ...(options.chatBridgeCommand && {
           chatBridge: { command: options.chatBridgeCommand, folder: chatBridges },
         }),
+        agentLimits,
         origin,
         watchCore,
         handoff: handoffReports,
