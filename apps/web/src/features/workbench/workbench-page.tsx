@@ -521,7 +521,21 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
             </WorkbenchContext>
           );
         })}
-        {search.spaces && <SpacesView requested={search.spaces} settings={search.spaceSettings} />}
+        {search.spaces && (
+          <SpacesView
+            requested={search.spaces}
+            settings={search.spaceSettings}
+            resource={
+              search.task
+                ? { kind: "task", id: search.task }
+                : search.page
+                  ? { kind: "page", id: search.page }
+                  : search.design
+                    ? { kind: "design", id: search.design }
+                    : undefined
+            }
+          />
+        )}
         {legacyEntry && <Outlet />}
         {state.phase === "opening" && (
           <div

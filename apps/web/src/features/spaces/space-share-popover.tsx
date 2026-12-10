@@ -2,13 +2,18 @@ import {
   SPACE_ERROR_CODES,
   type AssignableSpaceRole,
   type Space,
+  type SpaceAccessRequest,
+  type SpaceInviteRole,
   type SpaceMember,
 } from "@sigo/spaces/contract";
 import {
   spaceErrorCode,
+  useApproveAccessRequest,
+  useDeclineAccessRequest,
   useResendInvitation,
   useRevokeInvitation,
   useSetSpaceMemberRole,
+  useSpaceAccessRequests,
   useSpaceCollaborators,
   useSpaceInvitations,
   useSpaceMembers,
@@ -43,9 +48,13 @@ export function SpaceSharePopover({
   const [removing, setRemoving] = useState<SpaceMember | undefined>(undefined);
   const [demotingAccountId, setDemotingAccountId] = useState<string | undefined>(undefined);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [requestRoles, setRequestRoles] = useState<Record<string, SpaceInviteRole>>({});
 
   const membersQuery = useSpaceMembers(api, space.id);
   const invitationsQuery = useSpaceInvitations(api, space.id, {
+    enabled: open && space.canInvite,
+  });
+  const accessRequestsQuery = useSpaceAccessRequests(api, space.id, {
     enabled: open && space.canInvite,
   });
   const collaboratorsQuery = useSpaceCollaborators(api, {
@@ -55,9 +64,12 @@ export function SpaceSharePopover({
   const resendInvitation = useResendInvitation(api);
   const revokeInvitation = useRevokeInvitation(api);
   const setMemberRole = useSetSpaceMemberRole(api);
+  const approveRequest = useApproveAccessRequest(api);
+  const declineRequest = useDeclineAccessRequest(api);
 
   const members = membersQuery.data ?? [];
   const invitations = invitationsQuery.data ?? [];
+  const accessRequests = accessRequestsQuery.data ?? [];
   const collaborators = collaboratorsQuery.data ?? [];
   const isOwner = space.role === "owner";
 
@@ -132,7 +144,11 @@ export function SpaceSharePopover({
     );
   }
 
-  const now = Math.max(membersQuery.dataUpdatedAt, invitationsQuery.dataUpdatedAt);
+  const now = Math.max(
+    membersQuery.dataUpdatedAt,
+    invitationsQuery.dataUpdatedAt,
+    accessRequestsQuery.dataUpdatedAt,
+  );
   const rows = buildSharePeopleRows({
     members,
     invitations: space.canInvite ? invitations : [],
@@ -141,6 +157,51 @@ export function SpaceSharePopover({
     freshEmails: shareDraft.freshEmails,
     now,
   });
+
+  const requestBusyId = approveRequest.isPending
+    ? approveRequest.variables.requestId
+    : declineRequest.isPending
+      ? declineRequest.variables.requestId
+      : undefined;
+
+  function handleApproveRequest(request: SpaceAccessRequest, role: SpaceInviteRole) {
+    approveRequest.mutate(
+      { id: space.id, requestId: request.id, role },
+      {
+        onSuccess: () => toast.success(`Added ${request.requesterName} to ${space.name}`),
+        onError: (error) => {
+          const code = spaceErrorCode(error);
+          if (code === SPACE_ERROR_CODES.accessRequestAlreadyDecided) {
+            void accessRequestsQuery.refetch();
+            toast("This request was already handled.");
+            return;
+          }
+          if (code === SPACE_ERROR_CODES.joinLimitReached) {
+            toast.error(`${request.requesterName} needs to upgrade to join as a Member.`);
+            return;
+          }
+          toast.error(`Could not approve ${request.requesterName}’s request.`);
+        },
+      },
+    );
+  }
+
+  function handleDeclineRequest(request: SpaceAccessRequest) {
+    declineRequest.mutate(
+      { id: space.id, requestId: request.id },
+      {
+        onSuccess: () => toast(`Declined ${request.requesterName}’s request`),
+        onError: (error) => {
+          if (spaceErrorCode(error) === SPACE_ERROR_CODES.accessRequestAlreadyDecided) {
+            void accessRequestsQuery.refetch();
+            toast("This request was already handled.");
+            return;
+          }
+          toast.error(`Could not decline ${request.requesterName}’s request.`);
+        },
+      },
+    );
+  }
 
   const pendingBusyId = resendInvitation.isPending
     ? resendInvitation.variables.invitationId
@@ -187,6 +248,10 @@ export function SpaceSharePopover({
             isOwner={isOwner}
             canInvite={space.canInvite}
             inviteRow={shareDraft.inviteRow}
+            requests={space.canInvite ? accessRequests : []}
+            requestRoles={requestRoles}
+            {...(requestBusyId !== undefined && { requestBusyId })}
+            now={now}
             rows={rows}
             expanded={expanded}
             rolePending={setMemberRole.isPending}
@@ -217,6 +282,11 @@ export function SpaceSharePopover({
               </DemoteGuestPopover>
             )}
             onExpandAll={() => setExpanded(true)}
+            onChangeRequestRole={(requestId, role) =>
+              setRequestRoles((current) => ({ ...current, [requestId]: role }))
+            }
+            onApproveRequest={handleApproveRequest}
+            onDeclineRequest={handleDeclineRequest}
             onChangeMemberRole={handleChangeMemberRole}
             onRemoveMember={(member) => {
               handleOpenChange(false);

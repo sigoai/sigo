@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "519f1b45-0042-4c62-b7c2-ef9a0dc1780e",
+  "id": "4072f4b8-1a1f-4d27-ad7b-b436876f22e1",
   "prevId": "ca4c6cd5-b30c-4e0e-ad25-73d48122f838",
   "tables": {
     "environment_links": {
@@ -2078,6 +2078,105 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "space_access_requests": {
+      "name": "space_access_requests",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "space_id": {
+          "name": "space_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "space_access_requests_space_account_pending_idx": {
+          "name": "space_access_requests_space_account_pending_idx",
+          "columns": [
+            "space_id",
+            "account_id"
+          ],
+          "isUnique": true,
+          "where": "status = 'pending'"
+        },
+        "space_access_requests_space_status_idx": {
+          "name": "space_access_requests_space_status_idx",
+          "columns": [
+            "space_id",
+            "status",
+            "created_at"
+          ],
+          "isUnique": false
+        },
+        "space_access_requests_account_space_created_idx": {
+          "name": "space_access_requests_account_space_created_idx",
+          "columns": [
+            "account_id",
+            "space_id",
+            "created_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "space_access_requests_status_check": {
+          "name": "space_access_requests_status_check",
+          "value": "status in ('pending', 'approved', 'declined', 'withdrawn')"
+        }
+      }
+    },
     "space_invitations": {
       "name": "space_invitations",
       "columns": {
@@ -2213,89 +2312,6 @@
         "space_invitations_status_check": {
           "name": "space_invitations_status_check",
           "value": "status in ('pending', 'accepted', 'declined', 'revoked')"
-        }
-      }
-    },
-    "space_invite_links": {
-      "name": "space_invite_links",
-      "columns": {
-        "space_id": {
-          "name": "space_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "role": {
-          "name": "role",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "expires": {
-          "name": "expires",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "space_invite_links_token_hash_idx": {
-          "name": "space_invite_links_token_hash_idx",
-          "columns": [
-            "token_hash"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "space_invite_links_role_check": {
-          "name": "space_invite_links_role_check",
-          "value": "role in ('member', 'guest')"
-        },
-        "space_invite_links_expires_check": {
-          "name": "space_invite_links_expires_check",
-          "value": "expires in ('never', '1d', '7d', '30d')"
         }
       }
     },

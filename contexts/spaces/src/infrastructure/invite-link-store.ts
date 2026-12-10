@@ -66,6 +66,7 @@ export async function getSpaceInviteLink(
 
   const [row] = await db
     .select({
+      enabled: spaceInviteLinks.enabled,
       role: spaceInviteLinks.role,
       expires: spaceInviteLinks.expires,
       expiresAt: spaceInviteLinks.expiresAt,
@@ -75,7 +76,7 @@ export async function getSpaceInviteLink(
     .from(spaceInviteLinks)
     .where(eq(spaceInviteLinks.spaceId, spaceId));
 
-  if (!row || isExpired(row.expiresAt, now)) {
+  if (!row || !row.enabled || isExpired(row.expiresAt, now)) {
     return { ok: true, link: { enabled: false } };
   }
 
@@ -110,12 +111,16 @@ export async function setSpaceInviteLink(
   if (!(await isAccountEligible(db, write))) return { ok: false, reason: "account_deleting" };
 
   if (!input.enabled) {
-    await db.delete(spaceInviteLinks).where(eq(spaceInviteLinks.spaceId, input.id));
+    await db
+      .update(spaceInviteLinks)
+      .set({ enabled: false, updatedAt: write.now })
+      .where(eq(spaceInviteLinks.spaceId, input.id));
     return { ok: true, link: { enabled: false } };
   }
 
   const [existing] = await db
     .select({
+      enabled: spaceInviteLinks.enabled,
       role: spaceInviteLinks.role,
       expires: spaceInviteLinks.expires,
       expiresAt: spaceInviteLinks.expiresAt,
@@ -124,7 +129,7 @@ export async function setSpaceInviteLink(
     .from(spaceInviteLinks)
     .where(eq(spaceInviteLinks.spaceId, input.id));
 
-  if (existing && !isExpired(existing.expiresAt, write.now)) {
+  if (existing && existing.enabled && !isExpired(existing.expiresAt, write.now)) {
     const nextRole = input.role ?? spaceInviteRoleSchema.parse(existing.role);
     const nextExpires = input.expires ?? inviteLinkExpirySchema.parse(existing.expires);
     const nextExpiresAt =
@@ -166,6 +171,7 @@ export async function setSpaceInviteLink(
     .values({
       spaceId: input.id,
       tokenHash,
+      enabled: true,
       role: nextRole,
       expires: nextExpires,
       expiresAt: nextExpiresAt,
@@ -177,6 +183,7 @@ export async function setSpaceInviteLink(
       target: spaceInviteLinks.spaceId,
       set: {
         tokenHash,
+        enabled: true,
         role: nextRole,
         expires: nextExpires,
         expiresAt: nextExpiresAt,
@@ -219,6 +226,7 @@ export async function resetSpaceInviteLink(
 
   const [existing] = await db
     .select({
+      enabled: spaceInviteLinks.enabled,
       role: spaceInviteLinks.role,
       expires: spaceInviteLinks.expires,
       expiresAt: spaceInviteLinks.expiresAt,
@@ -227,7 +235,7 @@ export async function resetSpaceInviteLink(
     .from(spaceInviteLinks)
     .where(eq(spaceInviteLinks.spaceId, spaceId));
 
-  if (!existing || isExpired(existing.expiresAt, write.now)) {
+  if (!existing || !existing.enabled || isExpired(existing.expiresAt, write.now)) {
     return { ok: false, reason: "invite_link_invalid" };
   }
 
@@ -283,6 +291,7 @@ export async function previewInviteLink(
   const [row] = await db
     .select({
       spaceId: spaceInviteLinks.spaceId,
+      enabled: spaceInviteLinks.enabled,
       role: spaceInviteLinks.role,
       expiresAt: spaceInviteLinks.expiresAt,
       spaceName: spaces.name,
@@ -293,7 +302,7 @@ export async function previewInviteLink(
     .innerJoin(spaces, eq(spaces.id, spaceInviteLinks.spaceId))
     .where(and(eq(spaceInviteLinks.tokenHash, tokenHash), isNull(spaces.deletedAt)));
 
-  if (!row || isExpired(row.expiresAt, now)) {
+  if (!row || !row.enabled || isExpired(row.expiresAt, now)) {
     return {
       status: "linkOff",
       ...(viewerSummary && { viewer: viewerSummary }),
@@ -380,6 +389,7 @@ export async function joinByInviteLink(
   const [row] = await db
     .select({
       spaceId: spaceInviteLinks.spaceId,
+      enabled: spaceInviteLinks.enabled,
       role: spaceInviteLinks.role,
       expiresAt: spaceInviteLinks.expiresAt,
     })
@@ -387,7 +397,7 @@ export async function joinByInviteLink(
     .innerJoin(spaces, eq(spaces.id, spaceInviteLinks.spaceId))
     .where(and(eq(spaceInviteLinks.tokenHash, tokenHash), isNull(spaces.deletedAt)));
 
-  if (!row || isExpired(row.expiresAt, write.now)) {
+  if (!row || !row.enabled || isExpired(row.expiresAt, write.now)) {
     return { ok: false, reason: "invite_link_invalid" };
   }
 

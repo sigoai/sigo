@@ -31,6 +31,20 @@ export const removedFromSpacePayloadSchema: z.ZodObject<{
   actorAccountId: z.string().min(1),
 });
 
+export const accessRequestDecisionPayloadSchema: z.ZodObject<{
+  spaceId: z.ZodString;
+  spaceName: z.ZodString;
+  spaceColor: typeof spaceColorSchema;
+  actorAccountId: z.ZodString;
+  actorName: z.ZodString;
+}> = z.object({
+  spaceId: z.string().min(1),
+  spaceName: z.string().min(1),
+  spaceColor: spaceColorSchema,
+  actorAccountId: z.string().min(1),
+  actorName: z.string().min(1),
+});
+
 export const transferDecisionPayloadSchema: z.ZodObject<{
   spaceId: z.ZodString;
   spaceName: z.ZodString;
@@ -60,6 +74,14 @@ export interface RemovedFromSpaceNotificationPayload {
   readonly actorAccountId: string;
 }
 
+export interface AccessRequestDecisionNotificationPayload {
+  readonly spaceId: string;
+  readonly spaceName: string;
+  readonly spaceColor: SpaceColor;
+  readonly actorAccountId: string;
+  readonly actorName: string;
+}
+
 export interface TransferDecisionNotificationPayload {
   readonly spaceId: string;
   readonly spaceName: string;
@@ -78,6 +100,12 @@ export function serializeRemovedFromSpacePayload(
   payload: RemovedFromSpaceNotificationPayload,
 ): string {
   return JSON.stringify(removedFromSpacePayloadSchema.parse(payload));
+}
+
+export function serializeAccessRequestDecisionPayload(
+  payload: AccessRequestDecisionNotificationPayload,
+): string {
+  return JSON.stringify(accessRequestDecisionPayloadSchema.parse(payload));
 }
 
 export function serializeTransferDecisionPayload(

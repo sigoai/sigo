@@ -23,13 +23,13 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Deviations |
 | --- | --- | --- | --- |
-| state=signedOut / ready / otherAccount / expired / revoked / alreadyMember / joined, source=invitation | web | partial | 1 |
+| state=signedOut / ready / otherAccount / expired / revoked / alreadyMember / joined, source=invitation | web | implemented | 0 |
 | state=upgrade / linkOff, source=invitation | web | not-started | 0 |
-| state=signedOut / ready / linkOff / alreadyMember / joined, source=link | web | partial | 1 |
+| state=signedOut / ready / linkOff / alreadyMember / joined, source=link | web | implemented | 0 |
 | state=otherAccount / upgrade / expired / revoked, source=link | web | not-started | 0 |
-| state=signedOut / ready / otherAccount / expired / revoked / alreadyMember / joined, source=invitation | desktop | partial | 1 |
+| state=signedOut / ready / otherAccount / expired / revoked / alreadyMember / joined, source=invitation | desktop | implemented | 0 |
 | state=upgrade / linkOff, source=invitation | desktop | not-started | 0 |
-| state=signedOut / ready / linkOff / alreadyMember / joined, source=link | desktop | partial | 1 |
+| state=signedOut / ready / linkOff / alreadyMember / joined, source=link | desktop | implemented | 0 |
 | state=otherAccount / upgrade / expired / revoked, source=link | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render WebSpaceJoin` into `docs/design/export/WebSpaceJoin/`, 2×, not committed):

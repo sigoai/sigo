@@ -12,6 +12,7 @@ import {
 import { roleRefusal } from "../domain/space-roles.ts";
 import {
   accountNotifications,
+  spaceAccessRequests,
   spaceInvitations,
   spaceInviteLinks,
   spaceKeyAliases,
@@ -191,12 +192,21 @@ export async function restoreSpace(
  * Removes every row of the Spaces `doomed` selects. Nothing cascades, so memberships, key aliases, and membership events
  * go first, all in one batch so a Space never survives without its Owner membership or loses its rows halfway.
  */
-async function purgeSpaces(db: SpacesDatabase, doomed: SQL, extra?: SQL, transferExtra?: SQL) {
+async function purgeSpaces(
+  db: SpacesDatabase,
+  doomed: SQL,
+  extra?: SQL,
+  extraAccessRequests?: SQL,
+  transferExtra?: SQL,
+) {
   const ids = db.select({ id: spaces.id }).from(spaces).where(doomed);
   await db.batch([
     db.delete(spaceMemberships).where(or(inArray(spaceMemberships.spaceId, ids), extra)),
     db.delete(spaceInvitations).where(inArray(spaceInvitations.spaceId, ids)),
     db.delete(spaceInviteLinks).where(inArray(spaceInviteLinks.spaceId, ids)),
+    db
+      .delete(spaceAccessRequests)
+      .where(or(inArray(spaceAccessRequests.spaceId, ids), extraAccessRequests)),
     db
       .delete(spaceOwnershipTransfers)
       .where(or(inArray(spaceOwnershipTransfers.spaceId, ids), transferExtra)),
@@ -224,6 +234,7 @@ export async function purgeAccountSpaces(db: SpacesDatabase, accountId: string):
     db,
     eq(spaces.ownerAccountId, accountId),
     eq(spaceMemberships.accountId, accountId),
+    eq(spaceAccessRequests.accountId, accountId),
     eq(spaceOwnershipTransfers.toAccountId, accountId),
   );
   await db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId));

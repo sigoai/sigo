@@ -6,8 +6,11 @@ import {
   spaceErrorCode,
   spacesQueryKeys,
   useAcceptInvitation,
+  useAccessRequestStatus,
+  useCreateAccessRequest,
   useDeclineInvitation,
   useJoinByInviteLink,
+  useWithdrawAccessRequest,
   type SpacesApi,
 } from "@sigo/spaces/headless";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -178,6 +181,17 @@ function acceptFailureMessage(error: unknown): string {
   }
 }
 
+function requestAccessFailureMessage(error: unknown): string {
+  switch (spaceErrorCode(error)) {
+    case SPACE_ERROR_CODES.accessRequestRateLimited:
+      return "You can only request access to this Space once every 24 hours.";
+    case SPACE_ERROR_CODES.notFound:
+      return "This invitation is no longer valid.";
+    default:
+      return "Could not request access. Try again.";
+  }
+}
+
 function joinHeading(state: SpaceJoinState): string {
   switch (state.kind) {
     case "signedOut":
@@ -207,8 +221,11 @@ export interface SpaceJoinViewProps {
   readonly providersPending: boolean;
   readonly actionPending: boolean;
   readonly actionError: string | undefined;
+  readonly accessRequestPendingId?: string;
   readonly onJoin: () => void;
   readonly onDecline: () => void;
+  readonly onRequestAccess?: () => void;
+  readonly onWithdrawAccessRequest?: () => void;
   readonly onOpenSpace: (spaceId: string) => void;
   readonly onSignIn: (provider: AccountProvider) => void;
   readonly onUseAnotherAccount: () => void;
@@ -222,8 +239,11 @@ export function SpaceJoinView({
   providersPending,
   actionPending,
   actionError,
+  accessRequestPendingId,
   onJoin,
   onDecline,
+  onRequestAccess,
+  onWithdrawAccessRequest,
   onOpenSpace,
   onSignIn,
   onUseAnotherAccount,
@@ -436,17 +456,36 @@ export function SpaceJoinView({
             </div>
           )}
 
-          {(state.kind === "expired" || state.kind === "revoked") && (
-            <div className="flex flex-col gap-1 self-stretch">
-              <Button
-                type="button"
-                variant="accent"
-                size="large"
-                disabled
-                className="text-body-lg font-semibold"
-              >
-                Request access
-              </Button>
+          {(state.kind === "expired" || state.kind === "revoked" || state.kind === "linkOff") && (
+            <div className="flex flex-col gap-2 self-stretch">
+              {accessRequestPendingId ? (
+                <>
+                  <p role="status" className="m-0 text-body text-fg-muted">
+                    Request sent. You&apos;ll get access as soon as someone approves it.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="large"
+                    loading={actionPending}
+                    className="text-body-lg font-medium"
+                    onClick={onWithdrawAccessRequest}
+                  >
+                    Withdraw request
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  variant="accent"
+                  size="large"
+                  loading={actionPending}
+                  className="text-body-lg font-semibold"
+                  onClick={onRequestAccess}
+                >
+                  Request access
+                </Button>
+              )}
             </div>
           )}
 
@@ -571,6 +610,29 @@ function SpaceJoinWithService({
   const accept = useAcceptInvitation(api);
   const joinLink = useJoinByInviteLink(api);
   const decline = useDeclineInvitation(api);
+  const createAccessRequest = useCreateAccessRequest(api);
+  const withdrawAccessRequest = useWithdrawAccessRequest(api);
+  const [localRequestId, setLocalRequestId] = useState<string | undefined>(undefined);
+
+  const isDeadToken = isLink
+    ? linkPreview.data?.status === "linkOff"
+    : invitationPreview.data?.status === "expired" || invitationPreview.data?.status === "revoked";
+  const isSignedInViewer = Boolean(
+    isLink ? linkPreview.data?.viewer : invitationPreview.data?.viewer,
+  );
+  const accessRequestTarget = isLink
+    ? ({ kind: "inviteLink", token } as const)
+    : ({ kind: "invitation", token } as const);
+  const requestStatus = useAccessRequestStatus(api, accessRequestTarget, {
+    enabled: isDeadToken && isSignedInViewer,
+  });
+
+  const accessRequestPendingId =
+    requestStatus.data?.status === "pending"
+      ? requestStatus.data.id
+      : requestStatus.data?.status === "none"
+        ? undefined
+        : localRequestId;
 
   const signedOutPreview = isLink
     ? linkPreview.data?.status === "active" && !linkPreview.data.viewer
@@ -765,8 +827,69 @@ function SpaceJoinWithService({
       service={service}
       providers={providers}
       providersPending={!isDesktop && metadata.isPending}
-      actionPending={accept.isPending || joinLink.isPending || decline.isPending}
+      actionPending={
+        accept.isPending ||
+        joinLink.isPending ||
+        decline.isPending ||
+        createAccessRequest.isPending ||
+        withdrawAccessRequest.isPending
+      }
       actionError={actionError}
+      {...(accessRequestPendingId !== undefined && { accessRequestPendingId })}
+      onRequestAccess={() => {
+        setActionError(undefined);
+        if (!isSignedInViewer) {
+          if (isDesktop) {
+            void bridge?.signIn("github");
+            return;
+          }
+          const returnPath = `${location.pathname}${location.searchStr}`;
+          saveReturnPath(service, returnPath);
+          void navigate({ to: "/login", search: { redirect: returnPath } });
+          return;
+        }
+        createAccessRequest.mutate(
+          { target: accessRequestTarget },
+          {
+            onSuccess: (created) => {
+              setLocalRequestId(created.id);
+            },
+            onError: (error) => {
+              const code = spaceErrorCode(error);
+              if (code === SPACE_ERROR_CODES.alreadyMember) {
+                void refetchPreview();
+                return;
+              }
+              if (code === SPACE_ERROR_CODES.accessRequestAlreadyPending) {
+                void requestStatus.refetch();
+                return;
+              }
+              setActionError(requestAccessFailureMessage(error));
+            },
+          },
+        );
+      }}
+      onWithdrawAccessRequest={() => {
+        if (!accessRequestPendingId) return;
+        setActionError(undefined);
+        withdrawAccessRequest.mutate(
+          { requestId: accessRequestPendingId },
+          {
+            onSuccess: () => {
+              setLocalRequestId(undefined);
+              toast("Request withdrawn");
+            },
+            onError: (error) => {
+              if (spaceErrorCode(error) === SPACE_ERROR_CODES.accessRequestAlreadyDecided) {
+                void requestStatus.refetch();
+                void refetchPreview();
+                return;
+              }
+              setActionError("Could not withdraw your request. Try again.");
+            },
+          },
+        );
+      }}
       onJoin={() => {
         setActionError(undefined);
         const onError = (error: unknown) => {

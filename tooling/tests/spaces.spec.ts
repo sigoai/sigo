@@ -1333,6 +1333,200 @@ test.describe("Spaces: Inbox items and notifications", () => {
     }
   });
 
+  test("non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Space", async ({
+    page,
+    browser,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-space-access-request-");
+    const core = await startCore(join(root, "core"), "space-access-request");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    let requesterContext: import("@playwright/test").BrowserContext | undefined;
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({
+        webOrigin: localEnv.origin,
+        email: "recording",
+      });
+      disposeService = () => service.dispose();
+      const d1 = await service.d1();
+      const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+      const raj = await createTestAccount(d1, { name: "Raj Patel", email: "raj@example.com" });
+      const nora = await createTestAccount(d1, {
+        name: "Nora Kim",
+        email: "nora.kim@example.com",
+      });
+
+      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+        method: "POST",
+        body: { name: "Payments", key: "PAY", color: "tile-1" },
+      });
+      expect(created.ok).toBe(true);
+      const { id: spaceId } = (await created.json()) as { id: string };
+
+      const serviceParam = encodeURIComponent(service.origin.origin);
+      const taskLinkUrl = `${localEnv.href}?service=${serviceParam}&spaces=${encodeURIComponent(spaceId)}&task=PAY-42`;
+      const workbenchUrl = `${localEnv.href}?service=${serviceParam}`;
+
+      // Non-member (Raj) opens a Task link -> sees DeskSpaceNoAccess `request` state without leaking Space or Task names.
+      requesterContext = await browser.newContext(
+        reviewOut ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 } : undefined,
+      );
+      const requesterPage = await requesterContext.newPage();
+      await localEnv.signIn(requesterPage);
+      await signInAs(requesterPage, service, raj.sessionToken);
+      await requesterPage.goto(taskLinkUrl, { waitUntil: "domcontentloaded" });
+
+      const noAccessMain = requesterPage.getByRole("main", { name: "No access" });
+      await expect(noAccessMain.getByRole("heading", { name: "You need access" })).toBeVisible();
+      await expect(noAccessMain).not.toContainText("Payments");
+      await expect(noAccessMain).not.toContainText("PAY-42");
+      await expect(noAccessMain).toContainText("Signed in as raj@example.com");
+      await expect(noAccessMain.getByRole("button", { name: "Switch account" })).toBeVisible();
+      if (reviewOut) {
+        mkdirSync(reviewOut, { recursive: true });
+        await requesterPage.screenshot({
+          path: join(reviewOut, "desk-space-no-access-request.png"),
+          animations: "disabled",
+        });
+      }
+
+      await noAccessMain
+        .getByRole("textbox", { name: "Message (optional)" })
+        .fill("Helping on checkout retries");
+      await noAccessMain.getByRole("button", { name: "Request access" }).click();
+
+      // Transitions to `pending` state and persists across reload.
+      await expect(noAccessMain.getByRole("heading", { name: "Request sent" })).toBeVisible();
+      await expect(noAccessMain.getByRole("button", { name: "Withdraw request" })).toBeVisible();
+      if (reviewOut) {
+        await requesterPage.screenshot({
+          path: join(reviewOut, "desk-space-no-access-pending.png"),
+          animations: "disabled",
+        });
+      }
+      await requesterPage.reload({ waitUntil: "domcontentloaded" });
+      await expect(noAccessMain.getByRole("heading", { name: "Request sent" })).toBeVisible();
+
+      // Owner opens workbench -> sees request in Inbox `Needs you`, Share popover `Requests`, and Members `Pending`.
+      await localEnv.signIn(page);
+      await signInAs(page, service, owner.sessionToken);
+      await page.goto(`${workbenchUrl}&spaces=${encodeURIComponent(spaceId)}`, {
+        waitUntil: "domcontentloaded",
+      });
+
+      const ownerSidebar = page.getByRole("complementary", { name: "Sidebar" });
+      const inboxRequestRow = ownerSidebar.getByRole("article", {
+        name: "Raj Patel asked to join Payments",
+      });
+      await expect(inboxRequestRow).toBeVisible();
+      await expect(inboxRequestRow).toContainText("Helping on checkout retries");
+      await expect(inboxRequestRow.getByRole("button", { name: "Role: Member" })).toBeVisible();
+
+      // Share popover shows Requests section above People with access.
+      await page
+        .locator('[data-slot="space-top-bar"]')
+        .getByRole("button", { name: "Invite", exact: true })
+        .click();
+      const shareCard = page.locator('[data-slot="space-share-card"]');
+      await expect(shareCard.getByRole("heading", { name: "Requests · 1" })).toBeVisible();
+      await expect(shareCard).toContainText("Raj Patel");
+      await expect(shareCard).toContainText("raj@example.com");
+      if (reviewOut) {
+        await page.screenshot({
+          path: join(reviewOut, "desk-space-share-requests.png"),
+          animations: "disabled",
+        });
+      }
+
+      // Space settings > Members > Pending shows Access requests subsection.
+      await shareCard.getByRole("button", { name: "Manage members" }).click();
+      const settingsDialog = page.getByRole("dialog", { name: "Space settings: Payments" });
+      await settingsDialog.getByRole("radio", { name: "Pending, 1" }).click();
+      const pendingRequests = settingsDialog.getByRole("list", { name: "Access requests" });
+      await expect(pendingRequests.getByRole("listitem")).toHaveCount(1);
+      await expect(pendingRequests).toContainText("Raj Patel");
+      await settingsDialog.getByRole("button", { name: "Close Space settings" }).click();
+
+      // Owner approves Raj directly from Inbox `Needs you`.
+      await inboxRequestRow.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(inboxRequestRow).toBeHidden();
+
+      // Requester refocuses/reopens the Task link -> now enters Payments directly and sees Done notification.
+      await requesterPage.bringToFront();
+      await requesterPage.goto(taskLinkUrl, { waitUntil: "domcontentloaded" });
+      await expect(
+        requesterPage.getByRole("button", { name: "Payments, switch Space" }),
+      ).toBeVisible();
+      await expect(requesterPage.getByText("No tasks in Payments yet.")).toBeVisible();
+
+      const requesterSidebar = requesterPage.getByRole("complementary", { name: "Sidebar" });
+      const approvedRow = requesterSidebar.getByRole("article", {
+        name: "Leen approved your request",
+      });
+      await expect(approvedRow).toBeVisible();
+      await approvedRow.getByRole("button", { name: /Leen approved your request/ }).click();
+      await expect(approvedRow).toBeHidden();
+
+      // Second non-member (Nora) opens a revoked `/join/<token>` link -> clicks enabled Request access -> Owner declines -> Nora sees Done notification.
+      const noraInviteRes = await api(
+        service,
+        owner.sessionToken,
+        `/v1/spaces/${spaceId}/invitations`,
+        {
+          method: "POST",
+          body: { emails: [nora.email], role: "member" },
+        },
+      );
+      expect(noraInviteRes.ok).toBe(true);
+      const noraInviteBody = (await noraInviteRes.json()) as {
+        results: { invitation: { id: string } }[];
+      };
+      const noraInvId = noraInviteBody.results[0]?.invitation.id ?? "";
+      const sent = await service.sentEmails();
+      const joinLink = sent[0]?.links[0] ?? "";
+      const revokeRes = await api(
+        service,
+        owner.sessionToken,
+        `/v1/spaces/${spaceId}/invitations/${noraInvId}/revoke`,
+        { method: "POST" },
+      );
+      expect(revokeRes.ok).toBe(true);
+
+      await signInAs(requesterPage, service, nora.sessionToken);
+      await requesterPage.goto(joinLink, { waitUntil: "domcontentloaded" });
+      await expect(
+        requesterPage.getByRole("heading", { name: "This invitation is no longer valid" }),
+      ).toBeVisible();
+      const requestBtn = requesterPage.getByRole("button", { name: "Request access" });
+      await expect(requestBtn).toBeEnabled();
+      await requestBtn.click();
+      await expect(requesterPage.getByText(/Request sent\./)).toBeVisible();
+
+      // Owner declines Nora's request from Inbox -> Nora sees `Leen declined your request` in Done.
+      await page.bringToFront();
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const noraInboxRow = ownerSidebar.getByRole("article", {
+        name: "Nora Kim asked to join Payments",
+      });
+      await expect(noraInboxRow).toBeVisible();
+      await noraInboxRow.getByRole("button", { name: "Decline", exact: true }).click();
+      await expect(noraInboxRow).toBeHidden();
+
+      await requesterPage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
+      const declinedRow = requesterSidebar.getByRole("article", {
+        name: "Leen declined your request",
+      });
+      await expect(declinedRow).toBeVisible();
+    } finally {
+      await requesterContext?.close();
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("Owner initiates ownership transfer, recipient accepts in Inbox, and roles swap", async ({
     browser,
     page,
@@ -1673,18 +1867,38 @@ test.describe("Spaces: Invite link", () => {
       await resetDialog.getByRole("button", { name: "Reset link", exact: true }).click();
       await expect(resetDialog).toBeHidden();
 
-      // Old copied link now renders the invalid (`linkOff`) state with Request access hidden (before SIGO-589).
+      // Old copied link now renders the invalid (`linkOff`) state with Request access wired to SIGO-589.
       await joinerPage.goto(copiedUrl, { waitUntil: "domcontentloaded" });
       await expect(
         joinerPage.getByRole("heading", { name: "This invite link no longer works", level: 1 }),
       ).toBeVisible();
-      await expect(joinerPage.getByRole("button", { name: "Request access" })).toHaveCount(0);
+      await expect(joinerPage.getByRole("button", { name: "Request access" })).toBeVisible();
       if (reviewOut) {
         await joinerPage.screenshot({
           path: join(reviewOut, "web-space-join-linkOff.png"),
           animations: "disabled",
         });
       }
+
+      // Copy the newly rotated link, then turn off Invite link so a third user sees `linkOff` and can Request access.
+      await invitationsSection.getByRole("button", { name: "Copy link" }).click();
+      await expect(invitationsSection.getByRole("button", { name: "Copied" })).toBeVisible();
+      const disabledLinkUrl = await page.evaluate(() => navigator.clipboard.readText());
+      await invitationsSection.getByRole("switch", { name: "Invite link" }).click();
+      await expect(invitationsSection.getByRole("switch", { name: "Invite link" })).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+
+      const ken = await createTestAccount(d1, { name: "Ken", email: "ken@example.com" });
+      await signInAs(joinerPage, service, ken.sessionToken);
+      await joinerPage.goto(disabledLinkUrl, { waitUntil: "domcontentloaded" });
+      await expect(
+        joinerPage.getByRole("heading", { name: "This invite link no longer works", level: 1 }),
+      ).toBeVisible();
+      await joinerPage.getByRole("button", { name: "Request access" }).click();
+      await expect(joinerPage.getByText(/Request sent/)).toBeVisible();
+      await expect(joinerPage.getByRole("button", { name: "Withdraw request" })).toBeVisible();
     } finally {
       await joinerContext?.close();
       await localEnv?.dispose();

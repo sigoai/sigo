@@ -201,8 +201,9 @@ export const spaceInvitations: Table<
 );
 
 /**
- * Reusable Invite link for a Space (ADR-0052, SIGO-588). At most one active link per Space (`space_id` PK).
- * Tokens are 32 random bytes stored only as lowercase SHA-256 hex in `token_hash`. Disabling deletes the row;
+ * Reusable Invite link for a Space (ADR-0052, SIGO-588). At most one link row per Space (`space_id` PK).
+ * Tokens are 32 random bytes stored only as lowercase SHA-256 hex in `token_hash`. Disabling sets `enabled = false`
+ * (blocking preview/join immediately while still allowing `Request access` to target the Space); re-enabling or
  * resetting rotates `token_hash` so the previous link stops working immediately.
  */
 export const spaceInviteLinks: Table<
@@ -210,6 +211,7 @@ export const spaceInviteLinks: Table<
   {
     spaceId: IsPrimaryKey<NotNull<Text<"space_id">>>;
     tokenHash: NotNull<Text<"token_hash">>;
+    enabled: HasDefault<NotNull<SQLiteBooleanBuilderInitial<"enabled">>>;
     role: NotNull<Text<"role">>;
     expires: NotNull<Text<"expires">>;
     expiresAt: Int<"expires_at">;
@@ -222,6 +224,7 @@ export const spaceInviteLinks: Table<
   {
     spaceId: text("space_id").primaryKey(),
     tokenHash: text("token_hash").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
     role: text("role").notNull(),
     expires: text("expires").notNull(),
     expiresAt: integer("expires_at"),
@@ -289,6 +292,57 @@ export const accountNotifications: Table<
       table.accountId,
       table.readAt,
       table.createdAt,
+    ),
+  ],
+);
+
+/**
+ * Non-member requests to join a Space (ADR-0052, SIGO-589). At most one pending request exists per
+ * `(space_id, account_id)` at a time (partial unique index), and callers may request at most once per Space per 24h.
+ * Pending requests are derived directly into Inbox `Needs you` for everyone who may invite, and resolve everywhere
+ * once approved, declined, or withdrawn.
+ */
+export const spaceAccessRequests: Table<
+  "space_access_requests",
+  {
+    id: IsPrimaryKey<NotNull<Text<"id">>>;
+    spaceId: NotNull<Text<"space_id">>;
+    accountId: NotNull<Text<"account_id">>;
+    message: Text<"message">;
+    status: NotNull<Text<"status">>;
+    decidedBy: Text<"decided_by">;
+    decidedAt: Int<"decided_at">;
+    createdAt: NotNull<Int<"created_at">>;
+  }
+> = sqliteTable(
+  "space_access_requests",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id").notNull(),
+    accountId: text("account_id").notNull(),
+    message: text("message"),
+    status: text("status").notNull(),
+    decidedBy: text("decided_by"),
+    decidedAt: integer("decided_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("space_access_requests_space_account_pending_idx")
+      .on(table.spaceId, table.accountId)
+      .where(sql`status = 'pending'`),
+    index("space_access_requests_space_status_idx").on(
+      table.spaceId,
+      table.status,
+      table.createdAt,
+    ),
+    index("space_access_requests_account_space_created_idx").on(
+      table.accountId,
+      table.spaceId,
+      table.createdAt,
+    ),
+    check(
+      "space_access_requests_status_check",
+      sql`status in ('pending', 'approved', 'declined', 'withdrawn')`,
     ),
   ],
 );

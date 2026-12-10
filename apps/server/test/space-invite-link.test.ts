@@ -357,6 +357,16 @@ describe("Space Invite link API", () => {
     });
     assert.equal(disabledJoin.status, 410);
     assert.equal((await json(disabledJoin)).code, "INVITE_LINK_INVALID");
+
+    // Disabled Invite link still lets a signed-in non-member request access without disclosing the Space name.
+    const requestAccessRes = await svc.fetch("/v1/spaces/access-requests", {
+      method: "POST",
+      headers: headers(joinerB.sessionToken),
+      body: JSON.stringify({ target: { kind: "inviteLink", token: thirdToken } }),
+    });
+    assert.equal(requestAccessRes.status, 201);
+    const createdRequest = await json(requestAccessRes);
+    assert.equal(createdRequest.status, "pending");
   });
 
   test("only the Space Owner can read, change, or reset the Invite link", async () => {
