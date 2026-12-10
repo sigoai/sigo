@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:b0a4407b6f16ed07`
+- Source hash: `sha256:4d4791c20535c6d4`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -18,7 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
 | `tab` | enum | tasks / pages / designs | "tasks" |
-| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk | "all" |
+| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noSpaces / loading / unavailable / offline / loadError | "all" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -26,6 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | tab=tasks / pages / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
 | tab=tasks / pages / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
+| tab=tasks, state=noSpaces / loading / unavailable / offline / loadError, platform=desktop | desktop | implemented | 0 |
+| tab=tasks, state=noSpaces / loading / unavailable / offline / loadError, platform=web | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -139,6 +141,26 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=designs, state=display | light | `DeskTaskList/platform-web__tab-designs__state-display.light.png` |
 | platform=web, tab=designs, state=bulk | dark | `DeskTaskList/platform-web__tab-designs__state-bulk.dark.png` |
 | platform=web, tab=designs, state=bulk | light | `DeskTaskList/platform-web__tab-designs__state-bulk.light.png` |
+| platform=desktop, tab=tasks, state=noSpaces | dark | `DeskTaskList/platform-desktop__tab-tasks__state-noSpaces.dark.png` |
+| platform=desktop, tab=tasks, state=noSpaces | light | `DeskTaskList/platform-desktop__tab-tasks__state-noSpaces.light.png` |
+| platform=desktop, tab=tasks, state=loading | dark | `DeskTaskList/platform-desktop__tab-tasks__state-loading.dark.png` |
+| platform=desktop, tab=tasks, state=loading | light | `DeskTaskList/platform-desktop__tab-tasks__state-loading.light.png` |
+| platform=desktop, tab=tasks, state=unavailable | dark | `DeskTaskList/platform-desktop__tab-tasks__state-unavailable.dark.png` |
+| platform=desktop, tab=tasks, state=unavailable | light | `DeskTaskList/platform-desktop__tab-tasks__state-unavailable.light.png` |
+| platform=desktop, tab=tasks, state=offline | dark | `DeskTaskList/platform-desktop__tab-tasks__state-offline.dark.png` |
+| platform=desktop, tab=tasks, state=offline | light | `DeskTaskList/platform-desktop__tab-tasks__state-offline.light.png` |
+| platform=desktop, tab=tasks, state=loadError | dark | `DeskTaskList/platform-desktop__tab-tasks__state-loadError.dark.png` |
+| platform=desktop, tab=tasks, state=loadError | light | `DeskTaskList/platform-desktop__tab-tasks__state-loadError.light.png` |
+| platform=web, tab=tasks, state=noSpaces | dark | `DeskTaskList/platform-web__tab-tasks__state-noSpaces.dark.png` |
+| platform=web, tab=tasks, state=noSpaces | light | `DeskTaskList/platform-web__tab-tasks__state-noSpaces.light.png` |
+| platform=web, tab=tasks, state=loading | dark | `DeskTaskList/platform-web__tab-tasks__state-loading.dark.png` |
+| platform=web, tab=tasks, state=loading | light | `DeskTaskList/platform-web__tab-tasks__state-loading.light.png` |
+| platform=web, tab=tasks, state=unavailable | dark | `DeskTaskList/platform-web__tab-tasks__state-unavailable.dark.png` |
+| platform=web, tab=tasks, state=unavailable | light | `DeskTaskList/platform-web__tab-tasks__state-unavailable.light.png` |
+| platform=web, tab=tasks, state=offline | dark | `DeskTaskList/platform-web__tab-tasks__state-offline.dark.png` |
+| platform=web, tab=tasks, state=offline | light | `DeskTaskList/platform-web__tab-tasks__state-offline.light.png` |
+| platform=web, tab=tasks, state=loadError | dark | `DeskTaskList/platform-web__tab-tasks__state-loadError.dark.png` |
+| platform=web, tab=tasks, state=loadError | light | `DeskTaskList/platform-web__tab-tasks__state-loadError.light.png` |
 
 ## Shared components
 
@@ -154,7 +176,16 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- component **DeskSpaceBar**
+- if `{{showSpaceBar}}`
+  - component **DeskSpaceBar**
+- if `{{isStatus}}`
+  - header
+    - if `{{statusSwitcher}}`
+      - button aria-label=“Spaces, switch Space” aria-expanded=“false” type=“button”
+        - “Spaces”
+        - svg
+    - if `{{statusPlainTitle}}`
+      - h1 “Spaces”
 - main aria-label=“{{boardName}} {{tabName}}”
   - if `{{hasTasks}}`
     - header
@@ -302,11 +333,28 @@ Only semantic elements, control flow (if / each) and component references are ke
       - p “Only you can see this Space. Capture the work and delegate it to your Bots. Invite people when you want to share it.”
       - button type=“button” “Import GitHub Issue”
       - button type=“button” “New Task”
+  - if `{{isLoading}}`
+    - section aria-label=“Loading Spaces”
+      - each `{{skeletonRows}}` as `k`
+  - if `{{hasStatusMessage}}`
+    - section aria-label=“{{statusTitle}}”
+      - if `{{iconLayers}}`
+        - svg
+      - if `{{iconOffline}}`
+        - svg
+      - if `{{iconAlert}}`
+        - svg
+      - h2 “{{statusTitle}}”
+      - p “{{statusHint}}”
+      - if `{{hasStatusAction}}`
+        - button type=“button” “{{statusAction}}”
 
 ## Copy
 
 ### Template
 
+- “Spaces, switch Space”
+- “Spaces”
 - “View”
 - “My tasks”
 - “All tasks”
@@ -336,9 +384,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Only you can see this Space. Capture the work and delegate it to your Bots. Invite people when you want to share it.”
 - “Import GitHub Issue”
 - “New Task”
+- “Loading Spaces”
 
 ### Script (default data and state-switched copy)
 
+- “Create your first Space”
+- “A Space holds the Tasks, Pages and Designs you share with people and Bots. Only you can see it until you invite someone.”
+- “New Space”
+- “Spaces are not available on this Service”
+- “This Service does not offer Spaces yet. Bots, Projects and Inbox work as usual.”
+- “You are offline”
+- “Spaces load again when your connection is back.”
+- “Try again”
+- “Could not load Spaces”
+- “Something went wrong on the Service. Try again in a moment.”
 - “M”
 - “PR acceptance”
 - “Personal”

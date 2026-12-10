@@ -97,9 +97,26 @@ async function rememberConflict(queryClient: QueryClient, origin: string, error:
   if (latest) await rememberSpace(queryClient, origin, latest);
 }
 
-/** Live Spaces the signed-in Account belongs to, oldest first. */
+/**
+ * Why the Space list could not load: `unavailable` when the Service has no Space API (HTTP 404, for example an older or
+ * self-hosted Service), `unreachable` when no response arrived (offline, DNS, CORS), and `failed` for any other error.
+ */
+export type SpacesLoadProblem = "unavailable" | "unreachable" | "failed";
+
+export function spacesLoadProblem(error: unknown): SpacesLoadProblem {
+  if (!(error instanceof ORPCError)) return "unreachable";
+  return error.status === 404 ? "unavailable" : "failed";
+}
+
+const LIST_RETRIES = 2;
+
+/** Live Spaces the signed-in Account belongs to, oldest first. A Service without the Space API is not retried. */
 export function useSpaces(api: SpacesApi): UseQueryResult<Space[]> {
-  return useQuery(api.utils.list.queryOptions({ queryKey: spacesQueryKeys.list(api.origin) }));
+  return useQuery({
+    ...api.utils.list.queryOptions({ queryKey: spacesQueryKeys.list(api.origin) }),
+    retry: (failures, error) =>
+      spacesLoadProblem(error) !== "unavailable" && failures < LIST_RETRIES,
+  });
 }
 
 /** One Space by id; `NOT_FOUND` for non-members, deleted Spaces, and unknown ids. */

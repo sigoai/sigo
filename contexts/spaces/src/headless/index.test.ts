@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { createSpacesApi, spaceConflict, spaceErrorCode, spacesQueryKeys } from "./index.ts";
+import {
+  createSpacesApi,
+  spaceConflict,
+  spaceErrorCode,
+  spacesLoadProblem,
+  spacesQueryKeys,
+} from "./index.ts";
 
 const ORIGIN = "https://service.test";
 const SPACE = {
@@ -117,5 +123,38 @@ describe("createSpacesApi", () => {
     expect(
       api.utils.list.queryOptions({ queryKey: spacesQueryKeys.list(ORIGIN) }).queryKey,
     ).toEqual(["service", ORIGIN, "spaces", "list"]);
+  });
+});
+
+describe("spacesLoadProblem", () => {
+  async function listError(response: () => Response): Promise<unknown> {
+    const api = createSpacesApi({ origin: ORIGIN, fetch: recordingFetch(response).fetch });
+    return api.client.list().catch((caught: unknown) => caught);
+  }
+
+  it("reports a Service without the Space API as unavailable", async () => {
+    expect(spacesLoadProblem(await listError(() => new Response(null, { status: 404 })))).toBe(
+      "unavailable",
+    );
+    expect(
+      spacesLoadProblem(
+        await listError(() => Response.json({ error: "not_found" }, { status: 404 })),
+      ),
+    ).toBe("unavailable");
+  });
+
+  it("reports server failures as failed", async () => {
+    expect(spacesLoadProblem(await listError(() => new Response("boom", { status: 500 })))).toBe(
+      "failed",
+    );
+  });
+
+  it("reports a request that never got a response as unreachable", async () => {
+    const api = createSpacesApi({
+      origin: ORIGIN,
+      fetch: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+    const error: unknown = await api.client.list().catch((caught: unknown) => caught);
+    expect(spacesLoadProblem(error)).toBe("unreachable");
   });
 });
