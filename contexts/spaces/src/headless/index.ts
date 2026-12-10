@@ -21,8 +21,15 @@ import {
   type CreateSpaceInput,
   type DeletedSpace,
   type DeleteSpaceInput,
+  type LeaveSpaceInput,
+  type LeaveSpaceOutput,
+  type RemoveSpaceMemberInput,
+  type RemoveSpaceMemberOutput,
+  type SetSpaceMemberRoleInput,
   type Space,
   type SpaceMember,
+  type SpaceMemberEvent,
+  type SpaceMemberImpact,
   type SpacesContract,
   type UpdateSpaceInput,
 } from "../contract.ts";
@@ -47,12 +54,21 @@ export const spacesQueryKeys: {
   detail(origin: string, id: string): readonly [...SpacesKey, "detail", string];
   deleted(origin: string): readonly [...SpacesKey, "deleted"];
   members(origin: string, id: string): readonly [...SpacesKey, "members", string];
+  memberEvents(origin: string, id: string): readonly [...SpacesKey, "memberEvents", string];
+  memberImpact(
+    origin: string,
+    id: string,
+    accountId: string,
+  ): readonly [...SpacesKey, "memberImpact", string, string];
 } = {
   scope: (origin) => queryKeys.service(origin, "spaces"),
   list: (origin) => queryKeys.service(origin, "spaces", "list"),
   detail: (origin, id) => queryKeys.service(origin, "spaces", "detail", id),
   deleted: (origin) => queryKeys.service(origin, "spaces", "deleted"),
   members: (origin, id) => queryKeys.service(origin, "spaces", "members", id),
+  memberEvents: (origin, id) => queryKeys.service(origin, "spaces", "memberEvents", id),
+  memberImpact: (origin, id, accountId) =>
+    queryKeys.service(origin, "spaces", "memberImpact", id, accountId),
 };
 
 /** Builds the Space API client for one Service origin; `fetch` attaches credentials and performs the request. */
@@ -117,27 +133,143 @@ const LIST_RETRIES = 2;
 export function useSpaces(api: SpacesApi): UseQueryResult<Space[]> {
   return useQuery({
     ...api.utils.list.queryOptions({ queryKey: spacesQueryKeys.list(api.origin) }),
+    refetchOnWindowFocus: "always",
     retry: (failures, error) =>
       spacesLoadProblem(error) !== "unavailable" && failures < LIST_RETRIES,
   });
 }
 
-/** One Space by id; `NOT_FOUND` for non-members, deleted Spaces, and unknown ids. */
-export function useSpace(api: SpacesApi, id: string): UseQueryResult<Space> {
-  return useQuery(
-    api.utils.get.queryOptions({
+/** One Space by id; `NOT_FOUND` for non-members, deleted Spaces, and unknown ids. Refetches on window focus (ADR-0052). */
+export function useSpace(
+  api: SpacesApi,
+  id: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<Space> {
+  return useQuery({
+    ...api.utils.get.queryOptions({
       input: { id },
       queryKey: spacesQueryKeys.detail(api.origin, id),
+    }),
+    refetchOnWindowFocus: "always",
+    ...(options?.enabled !== undefined && { enabled: options.enabled }),
+  });
+}
+
+/** Members of one Space, the Owner first; emails only in the Owner's view. `NOT_FOUND` once the Account is not a member. */
+export function useSpaceMembers(
+  api: SpacesApi,
+  id: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<SpaceMember[]> {
+  return useQuery({
+    ...api.utils.members.list.queryOptions({
+      input: { id },
+      queryKey: spacesQueryKeys.members(api.origin, id),
+    }),
+    refetchOnWindowFocus: "always",
+    ...(options?.enabled !== undefined && { enabled: options.enabled }),
+  });
+}
+
+/** Last 20 membership history events of a Space (Owner only, newest first). */
+export function useSpaceMemberEvents(
+  api: SpacesApi,
+  id: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<SpaceMemberEvent[]> {
+  return useQuery({
+    ...api.utils.members.events.queryOptions({
+      input: { id },
+      queryKey: spacesQueryKeys.memberEvents(api.origin, id),
+    }),
+    ...(options?.enabled !== undefined && { enabled: options.enabled }),
+  });
+}
+
+/** Consequences of removing or demoting `accountId` in Space `id`. */
+export function useSpaceMemberImpact(
+  api: SpacesApi,
+  id: string,
+  accountId: string,
+  options?: { readonly enabled?: boolean },
+): UseQueryResult<SpaceMemberImpact> {
+  return useQuery({
+    ...api.utils.members.impact.queryOptions({
+      input: { id, accountId },
+      queryKey: spacesQueryKeys.memberImpact(api.origin, id, accountId),
+    }),
+    ...(options?.enabled !== undefined && { enabled: options.enabled }),
+  });
+}
+
+/** Changes a non-Owner member between Member and Guest (Owner only). */
+export function useSetSpaceMemberRole(
+  api: SpacesApi,
+): UseMutationResult<SpaceMember, Error, SetSpaceMemberRoleInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.members.setRole.mutationOptions({
+      onSuccess: async (member, input) => {
+        queryClient.setQueryData<SpaceMember[]>(
+          spacesQueryKeys.members(api.origin, input.id),
+          (list) => list?.map((item) => (item.accountId === member.accountId ? member : item)),
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.members(api.origin, input.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.memberEvents(api.origin, input.id),
+          }),
+        ]);
+      },
     }),
   );
 }
 
-/** Members of one Space, the Owner first; emails only in the Owner's view. `NOT_FOUND` once the Account is not a member. */
-export function useSpaceMembers(api: SpacesApi, id: string): UseQueryResult<SpaceMember[]> {
-  return useQuery(
-    api.utils.members.list.queryOptions({
-      input: { id },
-      queryKey: spacesQueryKeys.members(api.origin, id),
+/** Removes a member from a Space (Owner only) with optional Task reassignment. */
+export function useRemoveSpaceMember(
+  api: SpacesApi,
+): UseMutationResult<RemoveSpaceMemberOutput, Error, RemoveSpaceMemberInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.members.remove.mutationOptions({
+      onSuccess: async (_result, input) => {
+        queryClient.setQueryData<SpaceMember[]>(
+          spacesQueryKeys.members(api.origin, input.id),
+          (list) => list?.filter((item) => item.accountId !== input.accountId),
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.members(api.origin, input.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: spacesQueryKeys.memberEvents(api.origin, input.id),
+          }),
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.detail(api.origin, input.id) }),
+          queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) }),
+        ]);
+      },
+    }),
+  );
+}
+
+/** Leaves a Space voluntarily (Member or Guest; the Owner cannot leave). */
+export function useLeaveSpace(
+  api: SpacesApi,
+): UseMutationResult<LeaveSpaceOutput, Error, LeaveSpaceInput> {
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.utils.leave.mutationOptions({
+      onSuccess: (_result, input) => {
+        queryClient.setQueryData<Space[]>(spacesQueryKeys.list(api.origin), (list) =>
+          list?.filter(({ id }) => id !== input.id),
+        );
+        queryClient.removeQueries({ queryKey: spacesQueryKeys.detail(api.origin, input.id) });
+        queryClient.removeQueries({ queryKey: spacesQueryKeys.members(api.origin, input.id) });
+        // Not awaited: the caller navigates away from the Space as soon as the mutation resolves.
+        void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.scope(api.origin) });
+      },
     }),
   );
 }

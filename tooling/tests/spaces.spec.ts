@@ -584,4 +584,159 @@ test.describe("Spaces: settings General", () => {
       page,
     );
   });
+
+  test("Owner changes roles, inspects history, removes a member, and the removed member sees no-access", async ({
+    browser,
+    page,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-space-member-lifecycle-");
+    const core = await startCore(join(root, "core"), "space-member-lifecycle");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    let memberContext: import("@playwright/test").BrowserContext | undefined;
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({ webOrigin: localEnv.origin });
+      disposeService = () => service.dispose();
+      const d1 = await service.d1();
+      const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+      const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+      const sam = await createTestAccount(d1, { name: "Sam", email: "sam@studio.dev" });
+      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+        method: "POST",
+        body: { name: "Payments", key: "PAY", color: "tile-1" },
+      });
+      const space = (await created.json()) as { id: string };
+      await addSpaceMember(d1, space.id, mei, { invitedBy: owner, joinedAt: Date.now() - 10_000 });
+      await addSpaceMember(d1, space.id, sam, {
+        role: "guest",
+        via: "link",
+        joinedAt: Date.now() - 5_000,
+      });
+
+      const spacesUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&spaces=open`;
+
+      // Mei opens Payments in a second browser context and keeps it open while Leen manages members.
+      memberContext = await browser.newContext();
+      const memberPage = await memberContext.newPage();
+      await localEnv.signIn(memberPage);
+      await signInAs(memberPage, service, mei.sessionToken);
+      await memberPage.goto(spacesUrl, { waitUntil: "domcontentloaded" });
+      await expect(memberPage.getByText("No tasks in Payments yet.")).toBeVisible();
+
+      // Leen opens Space settings > Members.
+      await localEnv.signIn(page);
+      await signInAs(page, service, owner.sessionToken);
+      await page.goto(spacesUrl, { waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name: "Payments, switch Space" }).click();
+      await page.getByRole("menuitem", { name: "Space settings" }).click();
+      const dialog = page.getByRole("dialog", { name: "Space settings: Payments" });
+      await dialog.getByRole("button", { name: "Manage members" }).click();
+
+      // Member -> Guest asks for confirmation in a popover.
+      await dialog.getByRole("button", { name: "Role for Mei: Member" }).click();
+      await page.getByRole("menuitemradio", { name: "Guest" }).click();
+      const demoteConfirm = page.getByRole("alertdialog", { name: "Make Mei a Guest?" });
+      await expect(demoteConfirm).toBeVisible();
+      await expect(demoteConfirm).toContainText("Mei will no longer edit.");
+      if (reviewOut) {
+        mkdirSync(reviewOut, { recursive: true });
+        await page.screenshot({
+          path: join(reviewOut, "space-members-role-change.png"),
+          animations: "disabled",
+        });
+      }
+      await demoteConfirm.getByRole("button", { name: "Make Guest" }).click();
+      await expect(demoteConfirm).toBeHidden();
+      await expect(dialog.getByRole("button", { name: "Role for Mei: Guest" })).toBeVisible();
+
+      // Guest -> Member applies directly.
+      await dialog.getByRole("button", { name: "Role for Sam: Guest" }).click();
+      await page.getByRole("menuitemradio", { name: "Member" }).click();
+      await expect(dialog.getByRole("button", { name: "Role for Sam: Member" })).toBeVisible();
+
+      // Owner removes Mei via row menu -> Remove confirmation dialog.
+      await dialog.getByRole("button", { name: "Actions for Mei" }).click();
+      await page.getByRole("menuitem", { name: "Remove from Space…" }).click();
+      const removeConfirm = page.getByRole("alertdialog", { name: "Remove Mei from Payments?" });
+      await expect(removeConfirm).toBeVisible();
+      await expect(removeConfirm).toContainText("Mei loses access right away.");
+      await expect(removeConfirm).toContainText("Past comments stay, marked Former member.");
+      if (reviewOut) {
+        await page.screenshot({
+          path: join(reviewOut, "space-members-remove.png"),
+          animations: "disabled",
+        });
+      }
+      await removeConfirm.getByRole("button", { name: "Remove" }).click();
+      await expect(removeConfirm).toBeHidden();
+      await expect(dialog.getByRole("list", { name: "Members" }).getByRole("listitem")).toHaveCount(
+        2,
+      );
+
+      // Owner expands Membership history and sees the recorded events newest first.
+      const historyToggle = dialog.getByRole("button", { name: /Membership history/ });
+      await expect(historyToggle).toHaveAttribute("aria-expanded", "false");
+      await historyToggle.click();
+      await expect(historyToggle).toHaveAttribute("aria-expanded", "true");
+      const historySection = dialog.getByRole("region", { name: "Membership history" });
+      await expect(historySection).toContainText("Mei was removed by Leen");
+      await expect(historySection).toContainText("Leen changed Sam’s role to Member");
+      await expect(historySection).toContainText("Leen changed Mei’s role to Guest");
+      await expect(historySection).toContainText("Leen created the Space");
+      if (reviewOut) {
+        await page.screenshot({
+          path: join(reviewOut, "space-members-history.png"),
+          animations: "disabled",
+        });
+      }
+
+      // Mei's next request receives NOT_FOUND (triggered by window focus) and switches to DeskSpaceNoAccess removed state.
+      await memberPage.bringToFront();
+      await memberPage.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const noAccess = memberPage.getByRole("main", { name: "No access to Payments" });
+      await expect(noAccess).toBeVisible();
+      await expect(
+        noAccess.getByRole("heading", { name: "You no longer have access to Payments", level: 1 }),
+      ).toBeVisible();
+      await expect(memberPage.getByRole("button", { name: "Payments, switch Space" })).toHaveCount(
+        0,
+      );
+      if (reviewOut) {
+        await memberPage.screenshot({
+          path: join(reviewOut, "space-no-access-removed.png"),
+          animations: "disabled",
+        });
+      }
+      await noAccess.getByRole("button", { name: "Go to Inbox" }).click();
+      await expect(memberPage).not.toHaveURL(/[?&]spaces=/);
+
+      // Sam leaves Payments from Space settings > General.
+      await localEnv.signIn(memberPage);
+      await signInAs(memberPage, service, sam.sessionToken);
+      await memberPage.goto(spacesUrl, { waitUntil: "domcontentloaded" });
+      await memberPage.getByRole("button", { name: "Payments, switch Space" }).click();
+      await memberPage.getByRole("menuitem", { name: "Space settings" }).click();
+      const samDialog = memberPage.getByRole("dialog", { name: "Space settings: Payments" });
+      const leaveBtn = samDialog.getByRole("button", { name: "Leave Space…" });
+      await expect(leaveBtn).toBeEnabled();
+      await leaveBtn.click();
+      const leaveConfirm = memberPage.getByRole("alertdialog", { name: "Leave Payments?" });
+      await expect(leaveConfirm).toBeVisible();
+      await expect(leaveConfirm).toContainText("You lose access to Payments right away.");
+      await leaveConfirm.getByRole("button", { name: "Leave Space" }).click();
+      await expect(leaveConfirm).toBeHidden();
+      await expect(
+        memberPage.getByRole("heading", { name: "Create your first Space" }),
+      ).toBeVisible();
+      const samAfter = await api(service, sam.sessionToken, `/v1/spaces/${space.id}`);
+      expect(samAfter.status).toBe(404);
+    } finally {
+      await memberContext?.close();
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

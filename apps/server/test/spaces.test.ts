@@ -306,13 +306,18 @@ describe("Space API: OpenAPI document", () => {
       .toSorted();
     assert.deepEqual(routes, [
       "DELETE /spaces/{id}",
+      "DELETE /spaces/{id}/members/{accountId}",
       "GET /spaces",
       "GET /spaces/deleted",
       "GET /spaces/{id}",
       "GET /spaces/{id}/members",
+      "GET /spaces/{id}/members/events",
+      "GET /spaces/{id}/members/{accountId}/impact",
       "POST /spaces",
+      "POST /spaces/{id}/leave",
       "POST /spaces/{id}/restore",
       "PUT /spaces/{id}",
+      "PUT /spaces/{id}/members/{accountId}/role",
     ]);
   });
 });

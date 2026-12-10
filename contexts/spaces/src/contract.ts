@@ -46,9 +46,16 @@ export const spaceMemberViaSchema: z.ZodEnum<{
   transfer: "transfer";
 }> = z.enum(["created", "invitation", "link", "request", "transfer"]);
 export const spaceIdSchema: z.ZodString = z.string().min(1).max(64);
+export const accountIdSchema: z.ZodString = z.string().min(1).max(128);
+/** Non-owner Space roles that the Owner can assign via `members.setRole` (ADR-0052). */
+export const assignableSpaceRoleSchema: z.ZodEnum<{ member: "member"; guest: "guest" }> = z.enum([
+  "member",
+  "guest",
+]);
 
 export type SpaceColor = z.infer<typeof spaceColorSchema>;
 export type SpaceRole = z.infer<typeof spaceRoleSchema>;
+export type AssignableSpaceRole = z.infer<typeof assignableSpaceRoleSchema>;
 export type SpaceMemberVia = z.infer<typeof spaceMemberViaSchema>;
 
 /**
@@ -188,6 +195,110 @@ export type SpaceMember = z.infer<typeof spaceMemberSchema>;
 export const spaceMemberListSchema: z.ZodArray<typeof spaceMemberSchema> =
   z.array(spaceMemberSchema);
 
+export const setSpaceMemberRoleInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  accountId: z.ZodString;
+  role: typeof assignableSpaceRoleSchema;
+}> = z.object({
+  id: spaceIdSchema,
+  accountId: accountIdSchema,
+  role: assignableSpaceRoleSchema,
+});
+export type SetSpaceMemberRoleInput = z.infer<typeof setSpaceMemberRoleInputSchema>;
+
+export const removeSpaceMemberInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  accountId: z.ZodString;
+  reassignTasksTo: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  id: spaceIdSchema,
+  accountId: accountIdSchema,
+  reassignTasksTo: accountIdSchema.optional(),
+});
+export type RemoveSpaceMemberInput = z.infer<typeof removeSpaceMemberInputSchema>;
+
+export const removeSpaceMemberOutputSchema: z.ZodObject<{ removed: z.ZodBoolean }> = z.object({
+  removed: z.boolean(),
+});
+export type RemoveSpaceMemberOutput = z.infer<typeof removeSpaceMemberOutputSchema>;
+
+export const leaveSpaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+export type LeaveSpaceInput = z.infer<typeof leaveSpaceInputSchema>;
+
+export const leaveSpaceOutputSchema: z.ZodObject<{ left: z.ZodBoolean }> = z.object({
+  left: z.boolean(),
+});
+export type LeaveSpaceOutput = z.infer<typeof leaveSpaceOutputSchema>;
+
+export const listSpaceMemberEventsInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: spaceIdSchema,
+});
+
+export const spaceMemberEventKindSchema: z.ZodEnum<{
+  joined: "joined";
+  left: "left";
+  removed: "removed";
+  role_changed: "role_changed";
+  transferred: "transferred";
+}> = z.enum(["joined", "left", "removed", "role_changed", "transferred"]);
+export type SpaceMemberEventKind = z.infer<typeof spaceMemberEventKindSchema>;
+
+/** One membership history event shown to the Space Owner (ADR-0052, last 20 events, newest first). */
+export const spaceMemberEventSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: typeof spaceMemberEventKindSchema;
+  actorAccountId: z.ZodNullable<z.ZodString>;
+  actorName: z.ZodNullable<z.ZodString>;
+  subjectAccountId: z.ZodNullable<z.ZodString>;
+  subjectName: z.ZodNullable<z.ZodString>;
+  subjectEmail: z.ZodNullable<z.ZodString>;
+  role: z.ZodNullable<typeof spaceRoleSchema>;
+  via: z.ZodNullable<typeof spaceMemberViaSchema>;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: z.string(),
+  kind: spaceMemberEventKindSchema,
+  actorAccountId: z.string().nullable(),
+  actorName: z.string().nullable(),
+  subjectAccountId: z.string().nullable(),
+  subjectName: z.string().nullable(),
+  subjectEmail: z.string().nullable(),
+  role: spaceRoleSchema.nullable(),
+  via: spaceMemberViaSchema.nullable(),
+  createdAt: z.number().int(),
+});
+export type SpaceMemberEvent = z.infer<typeof spaceMemberEventSchema>;
+
+export const spaceMemberEventListSchema: z.ZodArray<typeof spaceMemberEventSchema> =
+  z.array(spaceMemberEventSchema);
+
+export const spaceMemberImpactInputSchema: z.ZodObject<{
+  id: z.ZodString;
+  accountId: z.ZodString;
+}> = z.object({
+  id: spaceIdSchema,
+  accountId: accountIdSchema,
+});
+export type SpaceMemberImpactInput = z.infer<typeof spaceMemberImpactInputSchema>;
+
+/** Counts of consequences that apply if a member is removed, leaves, or is demoted to Guest. */
+export const spaceMemberImpactSchema: z.ZodObject<{
+  openTasks: z.ZodNumber;
+  bots: z.ZodNumber;
+  inProgressAttempts: z.ZodNumber;
+  reviewRequests: z.ZodNumber;
+  pendingInvitations: z.ZodNumber;
+}> = z.object({
+  openTasks: z.number().int().min(0),
+  bots: z.number().int().min(0),
+  inProgressAttempts: z.number().int().min(0),
+  reviewRequests: z.number().int().min(0),
+  pendingInvitations: z.number().int().min(0),
+});
+export type SpaceMemberImpact = z.infer<typeof spaceMemberImpactSchema>;
+
 /**
  * Typed Space errors. `NOT_FOUND` covers non-members, deleted Spaces, and unknown ids alike so existence is never disclosed.
  * `VERSION_CONFLICT` carries the latest Space as `data` so the client can show it instead of overwriting it.
@@ -203,6 +314,9 @@ export const SPACE_ERROR_CODES = {
   guestReadOnly: "GUEST_READ_ONLY",
   versionConflict: "VERSION_CONFLICT",
   restoreExpired: "RESTORE_EXPIRED",
+  ownerCannotLeave: "OWNER_CANNOT_LEAVE",
+  ownerRoleImmutable: "OWNER_ROLE_IMMUTABLE",
+  invalidReassignTarget: "INVALID_REASSIGN_TARGET",
 } as const;
 
 export type SpaceErrorMap = {
@@ -214,6 +328,9 @@ export type SpaceErrorMap = {
   GUEST_READ_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
   VERSION_CONFLICT: ErrorMapItem<typeof spaceSchema>;
   RESTORE_EXPIRED: ErrorMapItem<Schema<unknown, unknown>>;
+  OWNER_CANNOT_LEAVE: ErrorMapItem<Schema<unknown, unknown>>;
+  OWNER_ROLE_IMMUTABLE: ErrorMapItem<Schema<unknown, unknown>>;
+  INVALID_REASSIGN_TARGET: ErrorMapItem<Schema<unknown, unknown>>;
 };
 
 const spaceErrors: SpaceErrorMap = {
@@ -229,6 +346,19 @@ const spaceErrors: SpaceErrorMap = {
     data: spaceSchema,
   },
   RESTORE_EXPIRED: { status: 410, message: "The restore window for this Space has ended" },
+  OWNER_CANNOT_LEAVE: {
+    status: 409,
+    message:
+      "The Space Owner can't leave or be removed. Transfer ownership or delete the Space instead",
+  },
+  OWNER_ROLE_IMMUTABLE: {
+    status: 409,
+    message: "The Space Owner's role can only change through ownership transfer",
+  },
+  INVALID_REASSIGN_TARGET: {
+    status: 400,
+    message: "Open Tasks can only be reassigned to an active member who can edit",
+  },
 };
 
 export type SpacesContract = {
@@ -254,10 +384,40 @@ export type SpacesContract = {
     SpaceErrorMap,
     Meta
   >;
+  leave: ContractProcedure<
+    typeof leaveSpaceInputSchema,
+    typeof leaveSpaceOutputSchema,
+    SpaceErrorMap,
+    Meta
+  >;
   members: {
     list: ContractProcedure<
       typeof listSpaceMembersInputSchema,
       typeof spaceMemberListSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    events: ContractProcedure<
+      typeof listSpaceMemberEventsInputSchema,
+      typeof spaceMemberEventListSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    impact: ContractProcedure<
+      typeof spaceMemberImpactInputSchema,
+      typeof spaceMemberImpactSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    setRole: ContractProcedure<
+      typeof setSpaceMemberRoleInputSchema,
+      typeof spaceMemberSchema,
+      SpaceErrorMap,
+      Meta
+    >;
+    remove: ContractProcedure<
+      typeof removeSpaceMemberInputSchema,
+      typeof removeSpaceMemberOutputSchema,
       SpaceErrorMap,
       Meta
     >;
@@ -295,11 +455,31 @@ export const spacesContract: SpacesContract = {
     .route({ method: "POST", path: "/spaces/{id}/restore" })
     .input(restoreSpaceInputSchema)
     .output(spaceSchema),
+  leave: base
+    .route({ method: "POST", path: "/spaces/{id}/leave" })
+    .input(leaveSpaceInputSchema)
+    .output(leaveSpaceOutputSchema),
   members: {
     list: base
       .route({ method: "GET", path: "/spaces/{id}/members" })
       .input(listSpaceMembersInputSchema)
       .output(spaceMemberListSchema),
+    events: base
+      .route({ method: "GET", path: "/spaces/{id}/members/events" })
+      .input(listSpaceMemberEventsInputSchema)
+      .output(spaceMemberEventListSchema),
+    impact: base
+      .route({ method: "GET", path: "/spaces/{id}/members/{accountId}/impact" })
+      .input(spaceMemberImpactInputSchema)
+      .output(spaceMemberImpactSchema),
+    setRole: base
+      .route({ method: "PUT", path: "/spaces/{id}/members/{accountId}/role" })
+      .input(setSpaceMemberRoleInputSchema)
+      .output(spaceMemberSchema),
+    remove: base
+      .route({ method: "DELETE", path: "/spaces/{id}/members/{accountId}" })
+      .input(removeSpaceMemberInputSchema)
+      .output(removeSpaceMemberOutputSchema),
   },
 };
 
@@ -309,3 +489,8 @@ export function isSpacesPath(pathname: string): boolean {
 }
 
 export { suggestSpaceKey, isValidSpaceKey, defaultSpaceColor } from "./domain/space-key.ts";
+export {
+  FORMER_MEMBER_LABEL,
+  resolveSpaceAuthor,
+  type SpaceAuthor,
+} from "./domain/space-author.ts";

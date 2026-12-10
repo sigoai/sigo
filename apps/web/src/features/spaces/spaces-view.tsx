@@ -1,15 +1,24 @@
-import { useDeletedSpaces, useRestoreSpace, useSpaces } from "@sigo/spaces/headless";
+import { SPACE_ERROR_CODES } from "@sigo/spaces/contract";
+import {
+  spaceErrorCode,
+  useDeletedSpaces,
+  useRestoreSpace,
+  useSpace,
+  useSpaces,
+} from "@sigo/spaces/headless";
 import { onlineManager } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { NewSpaceDialog } from "./new-space-dialog.tsx";
 import { spaceFailureMessage } from "./space-copy.ts";
+import { SpaceNoAccessRemoved } from "./space-no-access.tsx";
 import { SpaceSettingsDialog } from "./space-settings-dialog.tsx";
 import { SpaceSwitcher } from "./space-switcher.tsx";
 import { useSpacesApi } from "./spaces-api.ts";
 import {
+  closeSpacesLink,
   shownSpaceId,
   spaceSettingsLink,
   spacesLink,
@@ -22,8 +31,9 @@ import {
   type SpacesStatusKind,
 } from "./spaces-status.tsx";
 
-// Spaces view over the workbench main area (decisions 0069 / 0076): the Space top bar on the window ground and the inset
-// card below it. This first slice shows the switcher and an empty Task list; tabs, members, and Tasks come later.
+// Spaces view over the workbench main area (decisions 0069 / 0076 / 0105): the Space top bar on the window ground and
+// the inset card below it. When the currently open Space loses access (`NOT_FOUND`), the view switches to
+// DeskSpaceNoAccess `removed` state without disclosing whether the member was removed or the Space was deleted.
 
 export function SpacesView({
   requested,
@@ -52,26 +62,75 @@ function SignedInSpacesView({
   const deleted = useDeletedSpaces(api);
   const restore = useRestoreSpace(api);
   const [creating, setCreating] = useState(false);
+  // Tracks the Space currently open in this view so a sudden removal (`NOT_FOUND`) still knows its name,
+  // while voluntary delete/leave clears it so the view moves smoothly to the next Space.
+  const [tracked, setTracked] = useState<
+    { readonly id: string; readonly name: string } | undefined
+  >(undefined);
   const list = spaces.data ?? [];
   const currentId = shownSpaceId(requested, list);
   const current = list.find(({ id }) => id === currentId);
+
+  if (current && (tracked?.id !== current.id || tracked.name !== current.name)) {
+    // Only follow `current` when we have not already been watching another Space that vanished from `list`.
+    const watchedStillListed = !tracked || list.some(({ id }) => id === tracked.id);
+    if (watchedStillListed) {
+      setTracked({ id: current.id, name: current.name });
+    }
+  }
+
+  const watchedId = tracked?.id ?? current?.id;
+  const detail = useSpace(api, watchedId ?? "", { enabled: Boolean(watchedId) });
+
+  useEffect(() => {
+    if (!watchedId) return;
+    // TanStack Query v5 only listens to `visibilitychange`; desktop/web window focus also refetches (ADR-0052).
+    const onFocus = () => {
+      void detail.refetch();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [watchedId, detail]);
+  const detailNotFound =
+    detail.isError && spaceErrorCode(detail.error) === SPACE_ERROR_CODES.notFound;
+  const trackedVanished =
+    tracked !== undefined && spaces.isSuccess && !list.some(({ id }) => id === tracked.id);
+
+  if (detailNotFound || trackedVanished) {
+    return (
+      <SpaceNoAccessRemoved
+        spaceName={tracked?.name ?? detail.data?.name ?? current?.name}
+        onGoToInbox={() => {
+          setTracked(undefined);
+          void navigate(closeSpacesLink());
+        }}
+      />
+    );
+  }
+
+  const activeSpace = detail.data && detail.data.id === current?.id ? detail.data : current;
   const paused = spaces.fetchStatus === "paused";
   const status: SpacesStatusKind | undefined = paused
     ? "offline"
     : spaces.isError
       ? spacesErrorStatus(spaces.error, onlineManager.isOnline())
-      : spaces.isSuccess && !current
+      : spaces.isSuccess && !activeSpace
         ? "noSpaces"
         : undefined;
+
   return (
     <div data-slot="spaces-view" className="spaces-view">
       <header data-slot="space-top-bar" className="flex h-13 items-center gap-1.5 pr-2.5 pl-3">
         {spaces.isSuccess ? (
           <SpaceSwitcher
             spaces={list}
-            current={current}
+            current={activeSpace}
             deleted={deleted.data ?? []}
-            onSelect={(id) => void navigate(spacesLink(id))}
+            onSelect={(id) => {
+              const next = list.find((item) => item.id === id);
+              setTracked(next ? { id: next.id, name: next.name } : undefined);
+              void navigate(spacesLink(id));
+            }}
             onRestore={(id) => restore.mutate({ id })}
             onNewSpace={() => setCreating(true)}
             onOpenSettings={() => void navigate(spaceSettingsLink())}
@@ -80,7 +139,7 @@ function SignedInSpacesView({
           // Until the list loads there is nothing to switch to, so the top bar shows a plain title instead.
           <h1 className="m-0 px-2 text-body-lg font-semibold text-fg">Spaces</h1>
         )}
-        {current?.memberCount === 1 && (
+        {activeSpace?.memberCount === 1 && (
           <span className="inline-flex flex-none items-center gap-1 pr-1.5 text-label text-fg-subtle">
             <Lock aria-hidden="true" className="size-3" />
             Only you
@@ -93,7 +152,7 @@ function SignedInSpacesView({
         )}
       </header>
       <section
-        aria-label={current ? `${current.name} Tasks` : "Spaces"}
+        aria-label={activeSpace ? `${activeSpace.name} Tasks` : "Spaces"}
         className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
         {spaces.isPending && !paused && <SpacesLoading />}
@@ -105,10 +164,16 @@ function SignedInSpacesView({
             onNewSpace={() => setCreating(true)}
           />
         )}
-        {current && <p>No tasks in {current.name} yet.</p>}
+        {activeSpace && <p>No tasks in {activeSpace.name} yet.</p>}
       </section>
-      {current && settings && (
-        <SpaceSettingsDialog api={api} space={current} spaces={list} page={settings} />
+      {activeSpace && settings && (
+        <SpaceSettingsDialog
+          api={api}
+          space={activeSpace}
+          spaces={list}
+          page={settings}
+          onSpaceExit={() => setTracked(undefined)}
+        />
       )}
       <NewSpaceDialog
         api={api}
@@ -117,6 +182,7 @@ function SignedInSpacesView({
         onOpenChange={setCreating}
         onCreated={(space) => {
           setCreating(false);
+          setTracked({ id: space.id, name: space.name });
           void navigate(spacesLink(space.id));
         }}
       />

@@ -14,7 +14,17 @@ import {
   type SpaceErrorMap,
   type SpacesContract,
 } from "../contract.ts";
-import { listSpaceMembers, type MemberProfiles } from "../infrastructure/member-store.ts";
+import {
+  listSpaceMemberEvents,
+  listSpaceMembers,
+  readSpaceMemberImpact,
+  type MemberProfiles,
+} from "../infrastructure/member-store.ts";
+import {
+  leaveSpace,
+  removeSpaceMember,
+  setSpaceMemberRole,
+} from "../infrastructure/member-write-store.ts";
 import {
   deleteSpace,
   listDeletedSpaces,
@@ -28,6 +38,10 @@ import {
 } from "../infrastructure/space-queries.ts";
 import { createSpace, updateSpace } from "../infrastructure/space-store.ts";
 import type { SpaceEntitlement } from "./space-entitlement.ts";
+import {
+  noOpSpaceMembershipEffects,
+  type SpaceMembershipEffects,
+} from "./space-membership-effects.ts";
 import { SPACES_OPENAPI_PATH, spacesOpenAPIDocument } from "./spaces-openapi.ts";
 
 // oRPC implementation of the Space contract (ADR-0044). The API Worker authenticates the Account, applies CORS and
@@ -40,6 +54,8 @@ export interface SpacesContext {
   entitlement: SpaceEntitlement;
   /** Names and emails of Accounts for member lists, served by the Accounts context. */
   memberProfiles: MemberProfiles;
+  /** Transactional side effects and impact counts for membership departure and demotion. */
+  membershipEffects?: SpaceMembershipEffects | undefined;
   now: () => number;
   /** SQL predicate that is false while the Account is being deleted, so no Space write lands during deletion. */
   accountNotDeleting: (accountId: string) => SQL<boolean>;
@@ -91,6 +107,12 @@ function refusalError(refusal: SpaceRefusal, errors: ORPCErrorConstructorMap<Spa
       return errors.SPACE_LIMIT_REACHED();
     case "restore_expired":
       return errors.RESTORE_EXPIRED();
+    case "owner_cannot_leave":
+      return errors.OWNER_CANNOT_LEAVE();
+    case "owner_role_immutable":
+      return errors.OWNER_ROLE_IMMUTABLE();
+    case "invalid_reassign_target":
+      return errors.INVALID_REASSIGN_TARGET();
     case "account_deleting":
       // The session belongs to an Account that is going away; answer as if it had already gone.
       return sessionRequired();
@@ -103,6 +125,10 @@ function settle<T>(
 ): T {
   if (result.ok) return result.space;
   throw refusalError(result, errors);
+}
+
+function effectsOf(context: SpacesContext): SpaceMembershipEffects {
+  return context.membershipEffects ?? noOpSpaceMembershipEffects;
 }
 
 export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
@@ -127,6 +153,21 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
   restore: writer.restore.handler(async ({ input, context, errors }) =>
     settle(await restoreSpace(context.db, context.write, input.id), errors),
   ),
+  // Leaving frees a join quota slot and is available to both Members and Guests regardless of write entitlement.
+  leave: authed.leave.handler(async ({ input, context, errors }) => {
+    const result = await leaveSpace(
+      context.db,
+      effectsOf(context),
+      {
+        accountId: context.accountId,
+        now: context.now(),
+        accountNotDeleting: context.accountNotDeleting(context.accountId),
+      },
+      input.id,
+    );
+    if (result.ok) return { left: result.left };
+    throw refusalError(result, errors);
+  }),
   members: {
     list: authed.members.list.handler(async ({ input, context, errors }) => {
       const members = await listSpaceMembers(
@@ -137,6 +178,43 @@ export const spacesRouter: Router<SpacesContract, SpacesContext> = os.router({
       );
       if (!members) throw errors.NOT_FOUND();
       return members;
+    }),
+    events: authed.members.events.handler(async ({ input, context, errors }) => {
+      const result = await listSpaceMemberEvents(
+        context.db,
+        context.memberProfiles,
+        context.accountId,
+        input.id,
+      );
+      if (result.ok) return result.events;
+      throw refusalError(result, errors);
+    }),
+    impact: authed.members.impact.handler(async ({ input, context, errors }) => {
+      const result = await readSpaceMemberImpact(
+        context.db,
+        effectsOf(context),
+        context.accountId,
+        input.id,
+        input.accountId,
+      );
+      if (result.ok) return result.impact;
+      throw refusalError(result, errors);
+    }),
+    setRole: writer.members.setRole.handler(async ({ input, context, errors }) => {
+      const result = await setSpaceMemberRole(
+        context.db,
+        context.memberProfiles,
+        effectsOf(context),
+        context.write,
+        input,
+      );
+      if (result.ok) return result.member;
+      throw refusalError(result, errors);
+    }),
+    remove: writer.members.remove.handler(async ({ input, context, errors }) => {
+      const result = await removeSpaceMember(context.db, effectsOf(context), context.write, input);
+      if (result.ok) return { removed: result.removed };
+      throw refusalError(result, errors);
     }),
   },
 });
