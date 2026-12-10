@@ -44,4 +44,4 @@ Board B on the main test canvas also rendered with colors, and so did the contro
 
 Adopting the install path would mean: a script that publishes `sigo-*.css` and a converted `tokens.json` to a Sigo Design System artifact; an install step in the canvas publish flow; rewriting the `/_blob/` link in each board to `ds/sigo/styles/sigo-<platform>.css`; teaching `render-shots.ts` and `design:check` the new path; and retiring `canvas-stylesheets.json`. The stylesheet link stays either way. Until that work is scheduled and verified on a test canvas, follow the stylesheet steps in the `design-board` skill.
 
-Test artifacts (private): Design System https://claude.ai/artifact/E2TQNby5PDnWMv5QyveD9D, test canvas https://claude.ai/artifact/HRtEnjcTUhoP5euMFSg6Kr, control X https://claude.ai/artifact/XAkQMpA5hoH2dRnyUe6R74, control Y https://claude.ai/artifact/AQFDGjBuczjw4YGLtq52hn.
+Test artifacts are private and not linked from the repository: a Design System titled "Sigo tokens (SIGO-578 test)", a test canvas "Sigo DS install test (SIGO-578)", and two control canvases "SIGO-578 control X" and "SIGO-578 control Y". Their links are in the SIGO-578 ticket evidence.
