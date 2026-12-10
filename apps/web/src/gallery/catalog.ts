@@ -36,6 +36,7 @@ export const GALLERY_ENTRIES = [
   { id: "chat-thread-states", title: "ChatThread States" },
   { id: "chat-blocks", title: "ChatBlocks" },
   { id: "chat-tool-row", title: "ChatToolRow" },
+  { id: "chat-tool-group", title: "ChatToolGroup" },
   { id: "checkbox", title: "Checkbox" },
   { id: "collapsible", title: "Collapsible" },
   { id: "command", title: "Command" },

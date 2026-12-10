@@ -35,18 +35,12 @@ body{margin:0}
     </div>
     <div style="align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance in the issue tracker.</div>
     <p style="margin: 0">SIGO-22 merged into the integration branch <code style="font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--accent)">5a993123</code>. Standards and Spec reviews are running in parallel.</p>
-    <div style="display: flex; flex-direction: column; gap: 2px">
-      <sc-for list="{{tools}}" as="t" hint-placeholder-count="3">
-        <button type="button" aria-expanded="false" style="{{toolRow}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <sc-if value="{{t.isCmd}}" hint-placeholder-val="{{ true }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg></sc-if>
-          <sc-if value="{{t.isFile}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg></sc-if>
-          <sc-if value="{{t.isThink}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.5V8l2.5 1.5"></path></svg></sc-if>
-          <span style="{{t.labelStyle}}">{{t.label}}</span>
-          <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{t.summary}}</span>
-        </button>
-      </sc-for>
-    </div>
+    <!-- Two or more tool calls in a row fold into one line that opens to the calls (ChatToolGroup, decision 0100) -->
+    <button type="button" aria-expanded="false" style="{{toolRow}}">
+      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"></path><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"></path><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"></path></svg>
+      <span style="flex: none; color: var(--fg)">Ran 1 command, read 1 file</span>
+    </button>
     <div style="display: flex; flex-direction: column; gap: 6px">
       <p style="margin: 0">All four sub-tickets are done:</p>
       <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 12px">
@@ -158,10 +152,6 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const mono = 'var(--font-mono)';
-    const tool = (kind, label, summary, ok) => ({
-      label, summary, ok: !!ok, isCmd: kind === 'cmd', isFile: kind === 'file', isThink: kind === 'think',
-      labelStyle: 'flex: none; color: var(--fg);' + (kind === 'cmd' ? ' font-family: ' + mono + '; font-size: 12px;' : '')
-    });
     // Transparent when embedded in PaneCard, following the card surface; uses the card background and the viewport height when previewed alone
     const bare = this.props.bare ?? false;
     // open: the conversation; loading: first page; notStarted: no conversation in this terminal yet (Codex before its first message);
@@ -200,11 +190,6 @@ class Component extends DCLogic {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       requestMode: this.props.requestMode ?? 'options',
       toTerminal: this.props.onTerminal ?? (() => {}),
-      tools: [
-        tool('cmd', 'pnpm check', 'lint ✓ · types ✓ · boundaries ✓ · 412 passed', true),
-        tool('file', 'Read', 'docs/agents/acceptance.md · 128 lines'),
-        tool('think', 'Thinking · 12 s', '')
-      ],
       tickets: [
         { id: 'SIGO-19', name: 'mobile forms' }, { id: 'SIGO-20', name: 'mobile overlays' },
         { id: 'SIGO-21', name: 'mobile display' }, { id: 'SIGO-22', name: 'completeness' }

@@ -270,6 +270,7 @@ export type {
   ChatThreadProps,
 } from "./chat-thread.tsx";
 export { ChatToolLines, ChatToolRow } from "./chat-tool-row.tsx";
+export { ChatToolGroup } from "./chat-tool-group.tsx";
 export type {
   ChatTool,
   ChatToolLine,

@@ -94,6 +94,10 @@ const STATUS_TEXT = {
 /** Lines a body shows before `Show all` (decision 0088). */
 const BODY_LINES = 12;
 
+/** The 28px line a tool row and a tool group share (decisions 0030, 0100). */
+const CHAT_TOOL_ROW_CLASS =
+  "flex h-7 w-full items-center gap-2 rounded-row border-0 px-2 text-left text-label text-fg-muted";
+
 function ChatToolRow({
   tool,
   renderLines,
@@ -155,8 +159,6 @@ function ChatToolRow({
       {tool.status && <span className="sr-only">{STATUS_TEXT[tool.status]}</span>}
     </>
   );
-  const rowClass =
-    "flex h-7 w-full items-center gap-2 rounded-row border-0 px-2 text-left text-label text-fg-muted";
   return (
     <div className="flex flex-col gap-1">
       {expandable ? (
@@ -165,7 +167,7 @@ function ChatToolRow({
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
           className={cn(
-            rowClass,
+            CHAT_TOOL_ROW_CLASS,
             "cursor-pointer hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
             expanded ? "bg-fill-hover" : "bg-transparent",
           )}
@@ -173,7 +175,7 @@ function ChatToolRow({
           {content}
         </button>
       ) : (
-        <div className={rowClass}>{content}</div>
+        <div className={CHAT_TOOL_ROW_CLASS}>{content}</div>
       )}
       {expanded && tool.thoughts && tool.thoughts.length > 0 && (
         <div className="ml-6.5 flex flex-col gap-1.5 py-0.5 pl-3 text-body-sm text-fg-muted shadow-[inset_1px_0_0_var(--line-hair)]">
@@ -315,5 +317,5 @@ function ChatToolLines({
   ));
 }
 
-export { ChatToolLines, ChatToolRow };
+export { CHAT_TOOL_ROW_CLASS, ChatToolLines, ChatToolRow };
 export type { ChatTool, ChatToolBlock, ChatToolLine, ChatToolOpen, ChatToolSpan, RenderToolLines };

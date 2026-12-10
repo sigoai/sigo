@@ -99,8 +99,14 @@ describe("ChatThread", () => {
     expect(document.querySelector('[data-slot="chat-thread"]')).not.toHaveClass("bg-surface-card");
   });
 
-  test("tool row starts collapsed and reveals details when clicked", () => {
+  test("folds tool calls in a row into one line; open, each row starts collapsed and reveals details when clicked", () => {
     renderThread();
+    // A command and a thinking block: thinking is not counted (decision 0100).
+    const group = screen.getByRole("button", { name: "Ran 1 command" });
+    expect(group).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /pnpm check/ })).toBeNull();
+    fireEvent.click(group);
+    expect(screen.getByRole("group", { name: "Ran 1 command" })).toBeInTheDocument();
     const row = screen.getByRole("button", { name: /pnpm check/ });
     expect(row).toHaveAttribute("aria-expanded", "false");
     expect(row).toHaveAccessibleName(/done/i);

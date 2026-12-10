@@ -3,10 +3,12 @@ import { HighlightedToolLines } from "../../features/conversations/chat-tool-lin
 import { MarkdownContent } from "../../features/files/markdown-preview.tsx";
 import {
   ChatThread,
+  ChatToolGroup,
   ChatToolLines,
   ChatToolRow,
   MessageComposer,
   RequestCard,
+  type ChatTool,
 } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import {
@@ -108,6 +110,81 @@ function ChatToolRowGallery() {
               renderLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
             />
           )}
+        </div>
+      </GalleryState>
+    );
+  });
+}
+
+/** The ChatToolGroup board's calls; the last one runs, failed or finished with the board's `state`. */
+function galleryChatToolGroup(state: "done" | "running" | "failed"): ChatTool[] {
+  const last: ChatTool =
+    state === "running"
+      ? { id: "py", kind: "command", label: "python3 - <<'PY'", status: "running" }
+      : state === "failed"
+        ? {
+            id: "py",
+            kind: "command",
+            label: "python3 - <<'PY'",
+            summary: "Exit 1 · KeyError: data-grid",
+            status: "failed",
+          }
+        : {
+            id: "py",
+            kind: "command",
+            label: "python3 - <<'PY'",
+            summary: "<main><header><nav>…",
+            status: "done",
+          };
+  return [
+    {
+      id: "ls",
+      kind: "command",
+      label: "ls -la docs/design/",
+      summary: '1370: "title": "Leads · user menu"',
+      status: "done",
+    },
+    {
+      id: "think",
+      kind: "thinking",
+      label: "Thinking",
+      thoughts: ["The admin boards share one sync script; check it before writing another."],
+    },
+    {
+      id: "read",
+      kind: "file",
+      label: "Read",
+      summary: "docs/design/admin-sync.dc.html · 412 lines",
+      status: "done",
+    },
+    {
+      id: "grep",
+      kind: "command",
+      label: 'grep -l "owner" *.dc.html',
+      summary: "admin-sync.dc.html",
+      status: "done",
+    },
+    last,
+  ];
+}
+
+// ChatToolGroup board states (decision 0100), at its 640 x 360 preview.
+const CHAT_TOOL_GROUP_STATES = [
+  ["done", false],
+  ["running", false],
+  ["failed", false],
+  ["done", true],
+  ["running", true],
+  ["failed", true],
+] as const;
+
+function ChatToolGroupGallery() {
+  return CHAT_TOOL_GROUP_STATES.map(([state, expanded]) => {
+    const code = `state=${state} expanded=${String(expanded)}`;
+    return (
+      <GalleryState key={code} title="Chat tool group" code={code}>
+        <div className="h-90 w-160 overflow-hidden rounded-card border border-line bg-surface-card px-5 py-4 text-body leading-5">
+          <ChatToolGroup tools={galleryChatToolGroup(state)} defaultExpanded={expanded} />
         </div>
       </GalleryState>
     );
@@ -270,6 +347,7 @@ export const chatEntries = {
   "chat-thread-states": { covers: [ChatThread], render: ChatThreadStatesGallery },
   "chat-blocks": { covers: [ChatThread], render: ChatBlocksGallery },
   "chat-tool-row": { covers: [ChatToolRow, ChatToolLines], render: ChatToolRowGallery },
+  "chat-tool-group": { covers: [ChatToolGroup], render: ChatToolGroupGallery },
   "message-composer": { covers: [MessageComposer], render: MessageComposerGallery },
   "request-card": { covers: [RequestCard], render: RequestCardGallery },
 } satisfies GalleryGroup;

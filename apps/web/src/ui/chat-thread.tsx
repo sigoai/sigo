@@ -4,6 +4,7 @@ import type * as React from "react";
 
 import { ChatComposer, type ChatComposerOptions } from "./chat-composer.tsx";
 import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
+import { ChatToolGroup } from "./chat-tool-group.tsx";
 import {
   ChatToolRow,
   type ChatTool,
@@ -334,7 +335,10 @@ function ChatEntryView({
     case "compaction":
       return <CompactionBoundary entry={entry} renderMarkdown={renderMarkdown} />;
     case "tools":
-      return (
+      // Two or more calls in a row fold into one line (decision 0100); a lone call keeps its own row.
+      return entry.tools.length > 1 ? (
+        <ChatToolGroup tools={entry.tools} renderLines={renderToolLines} onOpen={onOpenFile} />
+      ) : (
         <div className="flex flex-col gap-0.5">
           {entry.tools.map((tool) => (
             <ChatToolRow

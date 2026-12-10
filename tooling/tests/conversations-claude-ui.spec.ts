@@ -305,7 +305,13 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(
       chatLayer.getByRole("region", { name: "Summary kept after compaction" }).locator("strong"),
     ).toHaveText("earlier work");
-    // Tool calls show as rows with their result; each opens in place to its output.
+    // Tool calls in a row fold into one line that says what ran and keeps the failure visible (decision 0100);
+    // opened, each call is a row with its result that opens in place to its output.
+    const group = chatLayer
+      .getByRole("button", { name: /^Ran 1 command, read 1 file\s*· 1 failed$/ })
+      .last();
+    await expect(group).toHaveAttribute("aria-expanded", "false");
+    await group.click();
     const failed = chatLayer.getByRole("button", {
       name: /^pnpm test\s*Exit 1 · 3 tests failed\s*, failed$/,
     });

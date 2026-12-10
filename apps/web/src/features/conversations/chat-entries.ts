@@ -21,6 +21,8 @@ export function toChatEntries(entries: readonly ConversationEntry[]): ChatEntry[
   let tools: ChatTool[] | undefined;
   entries.forEach((entry, index) => {
     if (entry.kind === "tool_result") return;
+    // Claude writes thinking blocks whose text is omitted; with nothing to open they get no row (decision 0100).
+    if (entry.kind === "thinking" && entry.text.trim() === "") return;
     if (entry.kind === "tool_call" || entry.kind === "thinking") {
       if (!tools) {
         tools = [];

@@ -909,6 +909,34 @@
       ]
     },
     {
+      "board": "ChatToolGroup",
+      "state": {
+        "state": "done|running|failed",
+        "expanded": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-group.tsx#ChatToolGroup"
+      },
+      "fixture": "gallery:chat-tool-group",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
+      "board": "ChatToolGroup",
+      "state": {
+        "state": "done|running|failed",
+        "expanded": "true|false"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-group.tsx#ChatToolGroup"
+      },
+      "fixture": "gallery:chat-tool-group",
+      "status": "implemented",
+      "deviations": []
+    },
+    {
       "board": "ChatBlocks",
       "state": {
         "block": "markdown"

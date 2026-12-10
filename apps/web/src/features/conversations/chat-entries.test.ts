@@ -45,6 +45,16 @@ describe("toChatEntries", () => {
     expect(chat[0]).toMatchObject({ kind: "tools", tools: [{ status: "interrupted" }] });
   });
 
+  test("gives thinking with no text no row, so it neither shows nor joins a group", () => {
+    expect(
+      toChatEntries([
+        { id: "a1", kind: "assistant", text: "Looking" },
+        { id: "k1", kind: "thinking", text: "  " },
+        { id: "a2", kind: "assistant", text: "Done" },
+      ]).map(({ id }) => id),
+    ).toEqual(["a1", "a2"]);
+  });
+
   test("leaves the time off a compaction without a usable timestamp", () => {
     expect(toChatEntries([{ id: "c1", kind: "compaction", text: "kept", at: "soon" }])).toEqual([
       { kind: "compaction", id: "c1", text: "kept", time: undefined },
