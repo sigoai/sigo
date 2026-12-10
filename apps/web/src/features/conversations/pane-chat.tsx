@@ -31,6 +31,8 @@ const UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
   no_session_for_pid: "This agent has not started a conversation yet",
   invalid_session_file: "Could not read this agent's session",
   transcript_not_found: "This conversation's transcript was not found",
+  unsupported_agent_version: "This version of the agent is not supported by this version of Sigo",
+  unreadable_transcript: "This conversation's transcript could not be read",
 };
 
 export function chatUnavailableCopy(reason: ConversationUnavailableReason): string {

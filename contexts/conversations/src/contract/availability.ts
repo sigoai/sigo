@@ -9,6 +9,8 @@ export const conversationUnavailableReasonSchema: z.ZodEnum<{
   invalid_session_file: "invalid_session_file";
   transcript_not_found: "transcript_not_found";
   remote_machine: "remote_machine";
+  unsupported_agent_version: "unsupported_agent_version";
+  unreadable_transcript: "unreadable_transcript";
 }> = z.enum([
   "not_agent_terminal",
   "unsupported_agent",
@@ -19,5 +21,9 @@ export const conversationUnavailableReasonSchema: z.ZodEnum<{
   // The terminal runs on a remote machine: its pid and files are on that machine, so mapping it locally could show
   // an unrelated conversation. Waits for core's conversation reference (ADR-0012).
   "remote_machine",
+  // Fail safe (ADR-0012): the agent's version is outside what its adapter declares, or its transcript keeps failing
+  // to parse, so Chat could show a wrong or partial conversation.
+  "unsupported_agent_version",
+  "unreadable_transcript",
 ]);
 export type ConversationUnavailableReason = z.infer<typeof conversationUnavailableReasonSchema>;

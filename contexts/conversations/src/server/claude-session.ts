@@ -19,7 +19,30 @@ const sessionFileSchema = z.looseObject({
   sessionId: z.string().regex(/^[0-9a-fA-F-]{8,64}$/),
   // Only used to find project commands, so an odd value is dropped rather than failing the session.
   cwd: z.string().startsWith("/").max(4096).optional().catch(undefined),
+  version: z.string().max(64).optional().catch(undefined),
 });
+
+/**
+ * Claude Code versions whose transcripts this adapter reads (ADR-0012), from the lowest checked (2.1.x shapes, verified
+ * on 2.1.339 to 2.1.341) up to the next major, where formats may change; a newer minor that changes shapes trips
+ * the parse-failure check instead.
+ */
+export const CLAUDE_CODE_VERSIONS = { from: [2, 1, 0], below: [3, 0, 0] } as const;
+
+/** Whether Claude Code `version` is one the adapter supports; a version it cannot read is not. */
+export function supportedClaudeVersion(version: string): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (!match) return false;
+  const parts = match.slice(1, 4).map(Number);
+  const compare = (bound: readonly number[]) => {
+    for (const [index, part] of parts.entries()) {
+      const limit = bound[index] ?? 0;
+      if (part !== limit) return part - limit;
+    }
+    return 0;
+  };
+  return compare(CLAUDE_CODE_VERSIONS.from) >= 0 && compare(CLAUDE_CODE_VERSIONS.below) < 0;
+}
 
 export type ClaudeSessionFile =
   | {
@@ -27,6 +50,8 @@ export type ClaudeSessionFile =
       readonly pid: number;
       readonly sessionId: string;
       readonly cwd: string | undefined;
+      /** Claude Code's version, when its session file says. */
+      readonly version: string | undefined;
     }
   | { readonly ok: false; readonly reason: ConversationUnavailableReason };
 
@@ -69,7 +94,8 @@ export async function readClaudeSessionFile(
   }
   const parsed = sessionFileSchema.safeParse(json);
   if (!parsed.success) return { ok: false, reason: "invalid_session_file" };
-  return { ok: true, pid, sessionId: parsed.data.sessionId, cwd: parsed.data.cwd };
+  const { sessionId, cwd, version } = parsed.data;
+  return { ok: true, pid, sessionId, cwd, version };
 }
 
 /**
@@ -82,6 +108,10 @@ export async function resolveClaudeConversation(options: {
 }): Promise<ClaudeConversationResolution> {
   const session = await readClaudeSessionFile(options.claudeHome, options.pid);
   if (!session.ok) return session;
+  // shortcut: a session file without a version (none seen from 2.1.x) is read; the parse-failure check still guards it.
+  if (session.version !== undefined && !supportedClaudeVersion(session.version)) {
+    return { ok: false, reason: "unsupported_agent_version" };
+  }
   const transcriptPath = await findClaudeTranscript(options.claudeHome, session.sessionId);
   return transcriptPath
     ? { ok: true, pid: session.pid, sessionId: session.sessionId, transcriptPath }

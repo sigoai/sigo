@@ -271,6 +271,61 @@ describe("conversation channel", () => {
     h.session.close();
   });
 
+  describe("fail safe (ADR-0012)", () => {
+    const session = (version: string) =>
+      writeFile(
+        join(home, "sessions", "100.json"),
+        JSON.stringify({ pid: 100, sessionId: SESSION, version }),
+      );
+
+    it("opens Chat only for the Claude Code versions the adapter supports", async () => {
+      await writeFile(transcript, user("u1", "one"));
+      for (const [version, op] of [
+        ["2.1.341", "opened"],
+        ["2.0.77", "unavailable"],
+        ["3.0.0", "unavailable"],
+      ] as const) {
+        await session(version);
+        const h = harness(claude);
+        h.open();
+        await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+        expect(h.sent[0]).toMatchObject(
+          op === "opened" ? { op } : { op, reason: "unsupported_agent_version" },
+        );
+        h.session.close();
+      }
+    });
+
+    it("makes Chat unavailable when the transcript keeps failing to parse", async () => {
+      const garbage = "{not a record\n".repeat(5);
+      await writeFile(transcript, user("u1", "one") + garbage);
+      const opening = harness(claude);
+      opening.open();
+      await vi.waitFor(() => expect(opening.sent).toHaveLength(1));
+      expect(opening.sent[0]).toEqual({
+        id: 1,
+        op: "unavailable",
+        reason: "unreadable_transcript",
+      });
+      opening.session.close();
+
+      // A stray bad line is skipped; a run of them while Chat is open ends the conversation the same way.
+      await writeFile(transcript, user("u1", "one") + "{not a record\n" + user("u2", "two"));
+      const h = harness(claude);
+      h.open();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      expect(h.sent[0]).toMatchObject({ op: "opened" });
+      await appendFile(transcript, garbage);
+      await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+      expect(h.sent[1]).toEqual({ id: 1, op: "unavailable", reason: "unreadable_transcript" });
+      // Nothing more streams for it.
+      await appendFile(transcript, assistant("a1", "late"));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(h.sent).toHaveLength(2);
+      h.session.close();
+    });
+  });
+
   it("reports a conversation that has not started, then opens it once the agent writes its transcript", async () => {
     const h = harness(claude);
     h.open();

@@ -73,6 +73,19 @@ describe("PaneChatBody", () => {
     expect(onTerminal).toHaveBeenCalledOnce();
   });
 
+  test("says when the agent's version is unsupported or its transcript cannot be read (ADR-0012 fail safe)", () => {
+    renderBody({ status: "unavailable", reason: "unsupported_agent_version" });
+    expect(screen.getByRole("status").textContent).toContain(
+      "This version of the agent is not supported by this version of Sigo. The terminal view still works.",
+    );
+    cleanup();
+    renderBody({ status: "unavailable", reason: "unreadable_transcript" });
+    expect(screen.getByRole("status").textContent).toContain(
+      "This conversation's transcript could not be read. The terminal view still works.",
+    );
+    expect(screen.getByRole("button", { name: "Open in terminal" })).toBeTruthy();
+  });
+
   test("shows a conversation-shaped skeleton while the conversation opens", () => {
     renderBody({ status: "loading" });
     expect(

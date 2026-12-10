@@ -12,6 +12,8 @@ import type { TranscriptTail } from "./transcript-tail.ts";
 // `/clear` or resume moves it to another, and the earlier history of the first conversation shown, paged on demand.
 
 export interface ClaudeFeed {
+  /** The transcript already kept failing to parse: Chat cannot show it (ADR-0012 fail safe). */
+  readonly unreadable: boolean;
   /** What Chat opens with: the conversation, its latest entries, and whether earlier ones exist. */
   readonly opening: {
     readonly conversationId: string;
@@ -37,14 +39,17 @@ export async function startClaudeFeed(options: {
   /** How often a new conversation's transcript is looked for until Claude writes it. */
   readonly pollMs: number;
   readonly onEntries: (entries: readonly ConversationEntry[]) => void;
+  /** The conversation followed turned unreadable after the feed started; nothing more streams. */
+  readonly onUnreadable: () => void;
 }): Promise<ClaudeFeed> {
-  const { claudeHome, pid, latestCount, pollMs, onEntries } = options;
+  const { claudeHome, pid, latestCount, pollMs, onEntries, onUnreadable } = options;
   let stopped = false;
   let current = options.sessionId;
   let tail: TranscriptTail | undefined = await startConversationTail(
     options.transcriptPath,
     onEntries,
     pollMs,
+    onUnreadable,
   );
   // The first conversation's history when Chat opened; `from` is the earliest entry of it sent so far.
   const history = tail.initial;
@@ -58,9 +63,10 @@ export async function startClaudeFeed(options: {
       const path = await findClaudeTranscript(claudeHome, target);
       if (stopped || current !== target) return;
       if (path) {
-        const next = await startConversationTail(path, onEntries, pollMs);
+        const next = await startConversationTail(path, onEntries, pollMs, onUnreadable);
         if (stopped || current !== target) return next.stop();
         tail = next;
+        if (next.unreadable) return onUnreadable();
         if (next.initial.length > 0) onEntries(latestWithinBudget(next.initial, latestCount));
         return;
       }
@@ -95,6 +101,7 @@ export async function startClaudeFeed(options: {
   watcher.on("error", () => watcher.close());
 
   return {
+    unreadable: tail.unreadable,
     opening: { conversationId: options.sessionId, entries: latest, more: from > 0 },
     older(count) {
       const page = latestWithinBudget(history.slice(0, from), count);

@@ -133,6 +133,7 @@ export function createConversationChannelSession(
     id: number,
     resolved: { readonly pid: number; readonly sessionId: string; readonly transcriptPath: string },
   ): Promise<void> {
+    let unreadable = false;
     const feed = await startClaudeFeed({
       claudeHome,
       pid: resolved.pid,
@@ -143,8 +144,18 @@ export function createConversationChannelSession(
       onEntries: (entries) => {
         for (const chunk of chunkWithinBudget(entries)) send({ id, op: "entries", entries: chunk });
       },
+      onUnreadable: () => {
+        unreadable = true;
+        if (!feeds.has(id)) return;
+        stopFeed(id);
+        send({ id, op: "unavailable", reason: "unreadable_transcript" });
+      },
     });
     if (lifetime.signal.aborted || !opening.has(id)) return feed.stop();
+    if (feed.unreadable || unreadable) {
+      feed.stop();
+      return send({ id, op: "unavailable", reason: "unreadable_transcript" });
+    }
     feeds.set(id, feed);
     const { conversationId, entries, more } = feed.opening;
     send({ id, op: "opened", conversationId, entries: [...entries], ...(more && { more }) });

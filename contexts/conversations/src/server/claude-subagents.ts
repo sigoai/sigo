@@ -64,9 +64,9 @@ function startSubagentTail(
   file: SubagentFile,
   onEntries: (entries: readonly ConversationEntry[]) => void,
 ): Promise<TranscriptTail> {
-  return startTranscriptTail(file.path, onEntries, (line) =>
-    parseClaudeLine(line, { parent: file.toolUseId }),
-  );
+  return startTranscriptTail(file.path, onEntries, {
+    parse: (line) => parseClaudeLine(line, { parent: file.toolUseId }),
+  });
 }
 
 /**
@@ -79,6 +79,8 @@ export async function startConversationTail(
   transcriptPath: string,
   onEntries: (entries: readonly ConversationEntry[]) => void,
   pollMs: number,
+  /** The conversation's own transcript turned unreadable (see `startTranscriptTail`). */
+  onUnreadable?: () => void,
 ): Promise<TranscriptTail> {
   let stopped = false;
   const tails = new Map<string, TranscriptTail>();
@@ -103,15 +105,19 @@ export async function startConversationTail(
     }
   }
 
-  const main = await startTranscriptTail(transcriptPath, (entries) => {
-    onEntries(entries);
-    for (const entry of entries) {
-      if (entry.kind === "tool_call" && entry.tool === "agent" && !entry.parent) {
-        // A file that never appears (the call failed) just stops being looked for.
-        void follow(entry.toolUseId).catch(() => undefined);
+  const main = await startTranscriptTail(
+    transcriptPath,
+    (entries) => {
+      onEntries(entries);
+      for (const entry of entries) {
+        if (entry.kind === "tool_call" && entry.tool === "agent" && !entry.parent) {
+          // A file that never appears (the call failed) just stops being looked for.
+          void follow(entry.toolUseId).catch(() => undefined);
+        }
       }
-    }
-  });
+    },
+    { onUnreadable },
+  );
 
   const nested = new Map<string, readonly ConversationEntry[]>();
   for (const file of await listSubagents(transcriptPath)) {
@@ -131,6 +137,7 @@ export async function startConversationTail(
 
   return {
     initial,
+    unreadable: main.unreadable,
     stop() {
       stopped = true;
       main.stop();

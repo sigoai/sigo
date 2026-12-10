@@ -7,8 +7,16 @@ import { parseClaudeLine, type ClaudeLineResult } from "./claude-transcript.ts";
 export interface TranscriptTail {
   /** Every entry present when the tail started, in transcript order. */
   readonly initial: readonly ConversationEntry[];
+  /** The transcript already kept failing to parse when the tail started (see `onUnreadable`). */
+  readonly unreadable: boolean;
   stop(): void;
 }
+
+/**
+ * Lines in a row that fail to parse before a transcript counts as unreadable (ADR-0012 fail safe): one bad line is
+ * skipped, but a run of them means the agent writes a format this adapter does not know.
+ */
+export const UNREADABLE_LINE_RUN = 5;
 
 async function readFrom(path: string, offset: number): Promise<Buffer> {
   const handle = await open(path, "r");
@@ -32,10 +40,19 @@ async function readFrom(path: string, offset: number): Promise<Buffer> {
 export async function startTranscriptTail(
   path: string,
   onEntries: (entries: readonly ConversationEntry[]) => void,
-  parse: (line: string) => ClaudeLineResult = parseClaudeLine,
+  {
+    parse = parseClaudeLine,
+    onUnreadable,
+  }: {
+    readonly parse?: ((line: string) => ClaudeLineResult) | undefined;
+    /** Called once when the transcript turns unreadable after the tail started; nothing streams after it. */
+    readonly onUnreadable?: (() => void) | undefined;
+  } = {},
 ): Promise<TranscriptTail> {
   const seen = new Set<string>();
   let offset = 0;
+  let badRun = 0;
+  let unreadable = false;
   const consume = (chunk: Buffer): ConversationEntry[] => {
     const end = chunk.lastIndexOf(0x0a);
     if (end < 0) return [];
@@ -43,6 +60,10 @@ export async function startTranscriptTail(
     const fresh: ConversationEntry[] = [];
     for (const line of chunk.subarray(0, end).toString("utf8").split("\n")) {
       const result = line.trim() === "" ? undefined : parse(line);
+      if (result?.kind === "malformed") {
+        badRun += 1;
+        if (badRun >= UNREADABLE_LINE_RUN) unreadable = true;
+      } else if (result) badRun = 0;
       if (result?.kind !== "entries") continue;
       for (const entry of result.entries) {
         if (seen.has(entry.id)) continue;
@@ -54,7 +75,8 @@ export async function startTranscriptTail(
   };
 
   const initial = consume(await readFrom(path, 0));
-  let stopped = false;
+  const unreadableAtStart = unreadable;
+  let stopped = unreadableAtStart;
   let reading = false;
   let dirty = false;
   const pump = async (): Promise<void> => {
@@ -67,6 +89,10 @@ export async function startTranscriptTail(
       for (;;) {
         dirty = false;
         const fresh = consume(await readFrom(path, offset));
+        if (unreadable && !stopped) {
+          stopped = true;
+          onUnreadable?.();
+        }
         if (!stopped && fresh.length > 0) onEntries(fresh);
         if (!dirty || stopped) break;
       }
@@ -79,6 +105,7 @@ export async function startTranscriptTail(
   const watcher: FSWatcher = watch(path, () => void pump());
   return {
     initial,
+    unreadable: unreadableAtStart,
     stop: () => {
       stopped = true;
       watcher.close();
