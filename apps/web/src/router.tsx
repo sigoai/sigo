@@ -6,6 +6,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 
 import type { AccountNotice } from "./features/account/account-session.ts";
+import type { DesktopConnectedNavigationState } from "./features/account/desktop-connected-page.tsx";
 import { readDesktopBridge, type DesktopWorkbench } from "./features/desktop/desktop-workbench.ts";
 import { readDesktopService } from "./features/desktop/host-relay-account.ts";
 import { readLocalEnvironmentMark } from "./features/environment/local-session.ts";
@@ -117,5 +118,7 @@ declare module "@tanstack/react-router" {
     tabId?: string;
     /** One-time notice carried to `/login`; still validated as external input on read (`readAccountNotice`). */
     accountNotice?: AccountNotice;
+    /** One-time Desktop authorization code carried to `/desktop/connected` by `/login` `Continue as`; validated and cleared on read. */
+    desktopConnected?: DesktopConnectedNavigationState;
   }
 }

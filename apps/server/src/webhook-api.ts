@@ -81,7 +81,7 @@ async function readBoundedText(request: Request, maxBytes: number): Promise<stri
  * forwards third-party OAuth `code`/`state`/`error` in the URL fragment to an allowlisted
  * client origin without touching D1, DO, R2, cookies, or exchanging OAuth tokens on the server.
  */
-export function handleOAuthCallback(request: Request, webOrigin: string): Response {
+export function handleOAuthCallback(request: Request, webOrigin: string | undefined): Response {
   if (request.method !== "GET") return new Response(null, { status: 405 });
   const url = new URL(request.url);
   const result = buildOAuthCallbackRedirect({

@@ -38,8 +38,15 @@ export function isLoopbackOrigin(origin: string): boolean {
 }
 
 /** Browser origins accepted by the service: the configured Web origin (SIGO_WEB_ORIGIN) or loopback origins (local workbench pages). */
-export function isAllowedWebOrigin(webOrigin: string, origin: string | null | undefined): boolean {
-  return typeof origin === "string" && (origin === webOrigin || isLoopbackOrigin(origin));
+export function isAllowedWebOrigin(
+  webOrigin: string | undefined,
+  origin: string | null | undefined,
+): boolean {
+  return (
+    typeof origin === "string" &&
+    ((webOrigin !== undefined && webOrigin !== "" && origin === webOrigin) ||
+      isLoopbackOrigin(origin))
+  );
 }
 
 export const accountProviderSchema: z.ZodEnum<{
@@ -55,15 +62,15 @@ export const serviceMetadataSchema: z.ZodObject<{
   version: z.ZodNumber;
   providers: z.ZodArray<typeof accountProviderSchema>;
   jwks: z.ZodURL;
-  web: z.ZodURL;
+  web: z.ZodOptional<z.ZodURL>;
   relay: z.ZodURL;
 }> = z.object({
   service: z.literal("sigo"),
   version: z.number().int().positive(),
   providers: z.array(accountProviderSchema),
   jwks: z.url(),
-  /** Web origin allowed to sign in to the service (SIGO_WEB_ORIGIN): used exclusively for CORS and the device code verification page. */
-  web: z.url(),
+  /** Web origin allowed to sign in to the service (SIGO_WEB_ORIGIN): omitted when self-hosted without Web. */
+  web: z.url().optional(),
   /**
    * Relay origin for Environment WebSockets and the Live Preview proxy (ADR-0040). The official Service uses a separate
    * origin; a self-hosted Service sets it to its own origin. Clients build every transport URL from this value, so it
@@ -82,8 +89,8 @@ export type ServiceCheck =
   | { ok: false; reason: "unsupported_version" }
   /** Service-declared origin (SIGO_SERVICE_ORIGIN) differs from the entered URL: token verification and sign-in callbacks would fail. */
   | { ok: false; reason: "origin_mismatch"; declared: string }
-  /** Service only allows sign-in from a different Web origin (SIGO_WEB_ORIGIN). */
-  | { ok: false; reason: "web_not_allowed"; web: string }
+  /** Service only allows sign-in from a different Web origin (SIGO_WEB_ORIGIN), or has no Web origin configured. */
+  | { ok: false; reason: "web_not_allowed"; web?: string | undefined }
   /** Service has no sign-in providers configured (missing OAuth credentials). */
   | { ok: false; reason: "no_providers" };
 
@@ -106,8 +113,13 @@ export function checkServiceMetadata(
   const declared = new URL(metadata.jwks).origin;
   if (declared !== service.origin) return { ok: false, reason: "origin_mismatch", declared };
   // Local workbench pages run on a loopback origin: the service always accepts loopback origins regardless of its registered Web origin.
-  if (webOrigin !== undefined && !isAllowedWebOrigin(new URL(metadata.web).origin, webOrigin))
-    return { ok: false, reason: "web_not_allowed", web: new URL(metadata.web).origin };
+  const allowedWeb = metadata.web ? new URL(metadata.web).origin : undefined;
+  if (webOrigin !== undefined && !isAllowedWebOrigin(allowedWeb, webOrigin))
+    return {
+      ok: false,
+      reason: "web_not_allowed",
+      ...(allowedWeb !== undefined && { web: allowedWeb }),
+    };
   if (metadata.providers.length === 0) return { ok: false, reason: "no_providers" };
   return { ok: true, metadata };
 }
@@ -115,12 +127,22 @@ export function checkServiceMetadata(
 /** Subset of `GET /api/auth/get-session` used by clients; returns null when signed out or expired. */
 export const accountSessionSchema: z.ZodNullable<
   z.ZodObject<{
-    user: z.ZodObject<{ id: z.ZodString; name: z.ZodString; email: z.ZodString }>;
+    user: z.ZodObject<{
+      id: z.ZodString;
+      name: z.ZodString;
+      email: z.ZodString;
+      image: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    }>;
     session: z.ZodObject<{ expiresAt: z.ZodCoercedDate }>;
   }>
 > = z
   .object({
-    user: z.object({ id: z.string(), name: z.string(), email: z.string() }),
+    user: z.object({
+      id: z.string(),
+      name: z.string(),
+      email: z.string(),
+      image: z.string().nullable().optional(),
+    }),
     session: z.object({ expiresAt: z.coerce.date() }),
   })
   .nullable();
@@ -287,8 +309,10 @@ export const DESKTOP_SIGN_IN_PATH = "/v1/desktop/sign-in";
 /** Query parameters passed to Web `/login` when choosing a provider for Desktop sign-in. */
 export const DESKTOP_SIGN_IN_STATE_PARAM = "desktop_state";
 export const DESKTOP_SIGN_IN_CHALLENGE_PARAM = "code_challenge";
-/** Handoff page after OAuth callback: reads the authorization code written by the electron plugin on the service origin and deep-links to desktop. */
+/** Handoff page after OAuth callback: reads the authorization code written by the electron plugin on the service origin and redirects to Web Connected to Sigo (or deep-links directly when no Web origin is configured). */
 export const DESKTOP_HANDOFF_PATH = "/v1/desktop/handoff";
+/** Web landing route after Desktop sign-in completes in the system browser (decision 0101). */
+export const DESKTOP_CONNECTED_PATH = "/desktop/connected";
 /** Desktop swaps authorization code + verifier for a session: `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_TOKEN_PATH}`. */
 export const DESKTOP_TOKEN_PATH = "/electron/token";
 
@@ -342,6 +366,81 @@ export function readDesktopHandoff(link: string): DesktopHandoff | undefined {
     code: parsed.data.identifier,
     state: parsed.data.state,
     ...(provider.success && { provider: provider.data }),
+  };
+}
+
+/** Builds the Desktop callback deep link carrying an authorization code (and optional provider). */
+export function buildDesktopCallbackUrl(token: string, provider?: AccountProvider): string {
+  return `${DESKTOP_CALLBACK_URL}#token=${token}${provider ? `&provider=${provider}` : ""}`;
+}
+
+const desktopErrorCodeSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+/** Normalizes an OAuth/sign-in error code for Desktop callback and Web handoff fragments. */
+export function normalizeDesktopErrorCode(raw: string | null | undefined): string {
+  const parsed = desktopErrorCodeSchema.safeParse(raw);
+  return parsed.success ? parsed.data : "sign_in_failed";
+}
+
+/** Builds the Desktop callback deep link carrying a sign-in error so Desktop stops waiting. */
+export function buildDesktopCallbackErrorUrl(error?: string | null): string {
+  return `${DESKTOP_CALLBACK_URL}#error=${normalizeDesktopErrorCode(error)}`;
+}
+
+/** Validated unpadded base64url Desktop authorization code (`JSON({ identifier, state })`). */
+export const desktopConnectedTokenSchema: z.ZodString = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{16,1024}$/)
+  .refine((token) => readDesktopHandoff(buildDesktopCallbackUrl(token))?.kind === "code");
+
+const webHandoffTokenPattern = /^[A-Za-z0-9_-]{16,128}$/;
+
+/** Result carried in the URL fragment when Desktop sign-in lands on Web `/desktop/connected`. */
+export type DesktopConnectedHandoff =
+  | {
+      kind: "code";
+      token: string;
+      deepLink: string;
+      provider?: AccountProvider;
+      /** One-time Web handoff token when issued alongside the Desktop code; omitted on Continue-as navigation. */
+      webHandoff?: string;
+      /** True when a Web handoff token was expected/present in the fragment but malformed or explicitly failed. */
+      webHandoffFailed?: true;
+    }
+  | {
+      kind: "error";
+      error: string;
+      deepLink: string;
+    };
+
+/** Parses the `/desktop/connected#...` URL fragment; returns undefined when the fragment is empty. */
+export function readDesktopConnectedHandoff(hash: string): DesktopConnectedHandoff | undefined {
+  const trimmed = hash.replace(/^#/, "");
+  if (!trimmed) return undefined;
+  const params = new URLSearchParams(trimmed);
+  if (params.has("error")) {
+    const error = normalizeDesktopErrorCode(params.get("error"));
+    return { kind: "error", error, deepLink: buildDesktopCallbackErrorUrl(error) };
+  }
+  const token = params.get("token");
+  if (!token || !desktopConnectedTokenSchema.safeParse(token).success) {
+    const error = "sign_in_failed";
+    return { kind: "error", error, deepLink: buildDesktopCallbackErrorUrl(error) };
+  }
+  const provider = accountProviderSchema.safeParse(params.get("provider"));
+  const deepLink = buildDesktopCallbackUrl(token, provider.success ? provider.data : undefined);
+  const rawWebHandoff = params.get("handoff");
+  const webHandoff =
+    rawWebHandoff && webHandoffTokenPattern.test(rawWebHandoff) ? rawWebHandoff : undefined;
+  const webHandoffFailed =
+    (params.has("handoff") && !webHandoff) || params.has("web_error") ? true : undefined;
+  return {
+    kind: "code",
+    token,
+    deepLink,
+    ...(provider.success && { provider: provider.data }),
+    ...(webHandoff && { webHandoff }),
+    ...(webHandoffFailed && { webHandoffFailed }),
   };
 }
 
@@ -472,7 +571,7 @@ export type DesktopServiceResult =
   | { ok: false; reason: "not_sigo" }
   | { ok: false; reason: "unsupported_version" }
   | { ok: false; reason: "origin_mismatch"; declared: string }
-  | { ok: false; reason: "web_not_allowed"; web: string }
+  | { ok: false; reason: "web_not_allowed"; web?: string | undefined }
   | { ok: false; reason: "no_providers" };
 
 /** Schema for main-process `account-set-service` IPC results (validated as external input in the renderer). */
@@ -500,7 +599,7 @@ export const desktopServiceResultSchema: z.ZodType<DesktopServiceResult> = z.dis
       z.object({
         ok: z.literal(false),
         reason: z.literal("web_not_allowed"),
-        web: z.string(),
+        web: z.string().optional(),
       }),
       z.object({ ok: z.literal(false), reason: z.literal("no_providers") }),
     ]),

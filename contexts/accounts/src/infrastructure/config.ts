@@ -12,12 +12,17 @@ const origin = z
       (url.protocol === "https:" || url.hostname === "127.0.0.1" || url.hostname === "localhost"),
   )
   .transform((url) => url.origin);
+const optionalOrigin = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  origin.optional(),
+);
 const optional = z.string().optional();
 
 const environmentSchema = z.object({
   BETTER_AUTH_SECRET: z.string().min(32),
   SIGO_SERVICE_ORIGIN: origin,
-  SIGO_WEB_ORIGIN: origin,
+  // Configured hosted Web origin. Self-hosted services without Web omit it (or leave it empty) and fall back to Desktop-only sign-in.
+  SIGO_WEB_ORIGIN: optionalOrigin,
   // Public Relay origin advertised in discovery (ADR-0040). A self-hosted combined Worker omits it and serves Relay itself.
   SIGO_RELAY_ORIGIN: origin.optional(),
   GITHUB_CLIENT_ID: optional,
@@ -63,7 +68,7 @@ export function readAccountServiceConfig(env: unknown): AccountServiceConfig | u
   return {
     secret: value.BETTER_AUTH_SECRET,
     serviceOrigin: value.SIGO_SERVICE_ORIGIN,
-    webOrigin: value.SIGO_WEB_ORIGIN,
+    ...(value.SIGO_WEB_ORIGIN && { webOrigin: value.SIGO_WEB_ORIGIN }),
     relayOrigin: value.SIGO_RELAY_ORIGIN ?? value.SIGO_SERVICE_ORIGIN,
     providers: { ...(github && { github }), ...(google && { google }) },
     ...(appleConfig && { apple: appleConfig }),

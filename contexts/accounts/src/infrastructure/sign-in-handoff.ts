@@ -5,13 +5,16 @@ import {
   ACCOUNT_AUTH_PATH,
   accountProviderSchema,
   appleNativeSignInSchema,
-  DESKTOP_CALLBACK_URL,
+  buildDesktopCallbackErrorUrl,
+  buildDesktopCallbackUrl,
   DESKTOP_CLIENT_ID,
+  DESKTOP_CONNECTED_PATH,
   DESKTOP_HANDOFF_PATH,
   DESKTOP_SIGN_IN_CHALLENGE_PARAM,
   DESKTOP_SIGN_IN_STATE_PARAM,
   desktopSignInParamSchema,
   isAllowedWebOrigin,
+  normalizeDesktopErrorCode,
   WEB_HANDOFF_PATH,
   WEB_SIGN_IN_ORIGIN_PARAM,
 } from "../contract.ts";
@@ -87,7 +90,10 @@ export function startWebSignIn(
   // Local workbench pages (loopback origins) pass their own origin to return to after sign-in; only SIGO_WEB_ORIGIN or loopback origins are accepted.
   // The landing target is written into better-auth's callbackURL and stored server-side with OAuth state so it cannot be altered on callback.
   const origin = new URL(request.url).searchParams.get(WEB_SIGN_IN_ORIGIN_PARAM);
-  if (origin === null) return startSignIn(auth, request, provider, WEB_HANDOFF_PATH);
+  if (origin === null) {
+    if (!config.webOrigin) return Promise.resolve(new Response(null, { status: 404 }));
+    return startSignIn(auth, request, provider, WEB_HANDOFF_PATH);
+  }
   if (!isAllowedWebOrigin(config.webOrigin, origin))
     return Promise.resolve(new Response(null, { status: 400 }));
   const handoff = `${WEB_HANDOFF_PATH}?${new URLSearchParams({ [WEB_SIGN_IN_ORIGIN_PARAM]: origin })}`;
@@ -95,7 +101,7 @@ export function startWebSignIn(
 }
 
 /** Handoff landing target: loopback origin from callbackURL or configured Web origin; re-validated and falls back to Web if invalid. */
-function webLanding(request: Request, config: AccountServiceConfig): string {
+function webLanding(request: Request, config: AccountServiceConfig): string | undefined {
   const origin = new URL(request.url).searchParams.get(WEB_SIGN_IN_ORIGIN_PARAM);
   return origin !== null && isAllowedWebOrigin(config.webOrigin, origin)
     ? origin
@@ -107,7 +113,7 @@ function webLanding(request: Request, config: AccountServiceConfig): string {
  * Validates PKCE parameters and redirects to the configured Web `/login` page where the user picks a provider (ADR-0002: Worker never serves HTML).
  */
 export function redirectDesktopSignIn(request: Request, config: AccountServiceConfig): Response {
-  if (request.method !== "GET") return new Response(null, { status: 404 });
+  if (request.method !== "GET" || !config.webOrigin) return new Response(null, { status: 404 });
   const query = new URL(request.url).searchParams;
   const state = desktopSignInParamSchema.safeParse(query.get("state"));
   const challenge = desktopSignInParamSchema.safeParse(query.get("code_challenge"));
@@ -193,12 +199,14 @@ export async function completeWebSignIn(
   request: Request,
   config: AccountServiceConfig,
 ): Promise<Response> {
-  const target = new URL("/", webLanding(request, config));
-  target.searchParams.set("service", config.serviceOrigin);
   const headers = new Headers({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
   const cookies = await auth.cookies();
   // Clear session and OAuth state cookies on the service origin: on success the session has been handed off to Web, and on failure no residue remains.
   expireCookies(headers, [cookies.session, cookies.state]);
+  const landing = webLanding(request, config);
+  if (!landing) return new Response(null, { status: 404, headers });
+  const target = new URL("/", landing);
+  target.searchParams.set("service", config.serviceOrigin);
   const failed = new URL(request.url).searchParams.has("error");
   const account = failed ? undefined : await auth.sessionAccount(request.headers);
   if (account) {
@@ -235,14 +243,15 @@ function readDesktopCode(request: Request) {
 }
 
 /**
- * Landing point after OAuth callback: the electron plugin has written the authorization code cookie (base64url JSON {identifier,state})
- * on the service origin; puts it verbatim in the deep-link fragment for desktop and clears the session and intermediate cookies on the service origin.
- * The source session row stays valid until desktop redeems it (required by the plugin), while its cookie is gone from the browser.
- * Always lands on the fixed desktop callback URL.
+ * Landing point after OAuth callback: reads the authorization code cookie written by the electron plugin on the service origin
+ * and clears all service-origin cookies. When `config.webOrigin` is configured, also issues a one-time Web handoff token for the
+ * same account and redirects to `${webOrigin}/desktop/connected` with both credentials in the URL fragment (decision 0101);
+ * when no Web origin is configured (self-hosted without Web), falls back to the direct `sh.sigo.desktop:` deep link.
  */
 export async function completeDesktopSignIn(
   auth: AuthRuntime,
   request: Request,
+  config: AccountServiceConfig,
 ): Promise<Response> {
   const cookies = await auth.cookies();
   const headers = new Headers({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
@@ -255,9 +264,35 @@ export async function completeDesktopSignIn(
   const query = new URL(request.url).searchParams;
   const code = query.has("error") ? undefined : readDesktopCode(request);
   const provider = accountProviderSchema.safeParse(query.get("provider"));
-  const fragment = code
-    ? `token=${code}${provider.success ? `&provider=${provider.data}` : ""}`
-    : "error=sign_in_failed";
-  headers.set("Location", `${DESKTOP_CALLBACK_URL}#${fragment}`);
+  const errorCode = normalizeDesktopErrorCode(query.get("error"));
+
+  if (!config.webOrigin) {
+    const location = code
+      ? buildDesktopCallbackUrl(code, provider.success ? provider.data : undefined)
+      : buildDesktopCallbackErrorUrl(errorCode);
+    headers.set("Location", location);
+    return new Response(null, { status: 302, headers });
+  }
+
+  const target = new URL(DESKTOP_CONNECTED_PATH, config.webOrigin);
+  target.searchParams.set("service", config.serviceOrigin);
+  if (code) {
+    let webToken: string | undefined;
+    try {
+      if (await auth.sessionAccount(request.headers)) {
+        webToken = await auth.oneTimeToken(request.headers);
+      }
+    } catch {
+      // Still land on Connected to Sigo with the Desktop authorization code so Desktop can finish signing in (`webFailed` state).
+    }
+    const fragment = new URLSearchParams({ token: code });
+    if (webToken) fragment.set("handoff", webToken);
+    else fragment.set("web_error", "1");
+    if (provider.success) fragment.set("provider", provider.data);
+    target.hash = fragment.toString();
+  } else {
+    target.hash = new URLSearchParams({ error: errorCode }).toString();
+  }
+  headers.set("Location", target.href);
   return new Response(null, { status: 302, headers });
 }

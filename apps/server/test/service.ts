@@ -56,7 +56,8 @@ export interface ServiceOptions extends ServiceFaults {
   origin?: string;
   /** Public Relay origin advertised in discovery; defaults to a synthetic origin, or the Relay listen address with `relayPort`. */
   relayOrigin?: string;
-  webOrigin?: string;
+  /** Pass `null` to run a self-hosted Service without a configured `SIGO_WEB_ORIGIN`. */
+  webOrigin?: string | null;
   /** Fixed API listen port (needed for browser tests); omit to use dispatchFetch only. */
   port?: number;
   /** Fixed Relay listen port; browser tests pass it together with `port`. */
@@ -155,7 +156,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
   const relayOrigin = relayListenOrigin(options);
   if (relayOrigin.hostname === origin.hostname && options.relayPort === undefined)
     throw new Error("Without relayPort the Relay origin needs its own hostname for routing.");
-  const webOrigin = options.webOrigin ?? "https://web.test";
+  const webOrigin = options.webOrigin === null ? "" : (options.webOrigin ?? "https://web.test");
   const d1Databases = { DB: options.persistRoot ? "sigo" : randomUUID() };
   const r2Buckets = { CLOUD_STORAGE: options.persistRoot ? "sigo-cloud" : randomUUID() };
   const outbound = options.outbound;
@@ -179,7 +180,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       r2Buckets: faults.cloudStorageUnavailable ? {} : r2Buckets,
       bindings: {
         SIGO_SERVICE_ORIGIN: origin.origin,
-        SIGO_WEB_ORIGIN: webOrigin,
+        ...(webOrigin !== "" && { SIGO_WEB_ORIGIN: webOrigin }),
         SIGO_RELAY_ORIGIN: relayOrigin.origin,
         BETTER_AUTH_SECRET: TEST_AUTH_SECRET,
         ...TEST_PROVIDER_BINDINGS,
@@ -193,7 +194,10 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     const relay = {
       ...builtWorkerOptions("relay", RELAY),
       d1Databases,
-      bindings: { SIGO_SERVICE_ORIGIN: origin.origin, SIGO_WEB_ORIGIN: webOrigin },
+      bindings: {
+        SIGO_SERVICE_ORIGIN: origin.origin,
+        ...(webOrigin !== "" && { SIGO_WEB_ORIGIN: webOrigin }),
+      },
       // dispatchFetch reaches Relay by hostname; browser tests reach it on its own listen port.
       // With its own port both origins share the 127.0.0.1 hostname, so a hostname route would steal API requests.
       ...(options.relayPort === undefined

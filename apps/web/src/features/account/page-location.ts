@@ -13,9 +13,38 @@ export function leaveApp(href: string): void {
   window.location.assign(href);
 }
 
+/** Trigger the Desktop custom-scheme callback deep link (`sh.sigo.desktop:/...`) without leaving the confirmation page. */
+export function openDesktopDeepLink(href: string): void {
+  // Test builds (`pnpm build:test`) allow Playwright specs to capture outgoing custom-scheme links without launching the host Desktop app.
+  if (import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") {
+    const sink: unknown = Reflect.get(window, "__sigoDesktopDeepLinks");
+    if (Array.isArray(sink)) {
+      sink.push(href);
+      return;
+    }
+  }
+  window.location.assign(href);
+}
+
 /** Full page reload (after switching local core: all terminal streams, layouts, and directories start fresh for the new core). */
 export function reloadPage(): void {
   window.location.reload();
+}
+
+/**
+ * Remove a single key from `window.history.state` via `history.replaceState` while preserving TanStack Router's internal keys,
+ * so one-time credentials passed via in-app navigation state never persist in browser session history.
+ */
+export function clearHistoryStateKey(key: string): void {
+  const current: unknown = window.history.state;
+  if (!current || typeof current !== "object" || !(key in current)) return;
+  const next = { ...(current as Record<string, unknown>) };
+  delete next[key];
+  window.history.replaceState(
+    next,
+    "",
+    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  );
 }
 
 /**

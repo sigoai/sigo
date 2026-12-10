@@ -31,9 +31,9 @@ export interface CorsPreflight {
  * Clients always use Bearer tokens without cookies, so echoing the origin does not widen credential scope.
  */
 export class WebCors {
-  readonly #webOrigin: string;
+  readonly #webOrigin: string | undefined;
 
-  constructor(webOrigin: string) {
+  constructor(webOrigin: string | undefined) {
     this.#webOrigin = webOrigin;
   }
 

@@ -22,7 +22,7 @@ export interface RelayEnv {
   DB: D1Database;
   ENVIRONMENT_RELAY: DurableObjectNamespace<EnvironmentRelay>;
   /** The only browser origin (besides loopback workbenches and the native apps) allowed to open a browser socket. */
-  SIGO_WEB_ORIGIN: string;
+  SIGO_WEB_ORIGIN?: string;
   /** API origin: issuer and audience of the Account JWTs that browsers present. */
   SIGO_SERVICE_ORIGIN?: string;
   SIGO_RELEASE_SHA?: string;

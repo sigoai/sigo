@@ -5296,8 +5296,11 @@
         "state": "success|webFailed|oauthFailed"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/features/account/desktop-connected-page.tsx#DesktopConnectedPage"
+      },
+      "fixture": "e2e:tooling/tests/desktop-sign-in-web.spec.ts#Desktop sign-in lands on Connected to Sigo with account name and avatar, strips URL credentials, stays signed in on reload, and yields independent Desktop and Web sessions",
+      "status": "implemented",
       "deviations": []
     }
   ]
