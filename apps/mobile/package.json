@@ -9,7 +9,10 @@
     "bundle:check": "node scripts/check-bundle.mjs",
     "ios": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 node scripts/prepare-ghostty.mjs ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 expo run:ios",
     "android": "node scripts/prepare-ghostty.mjs android && expo run:android",
-    "types:check": "tsc --noEmit"
+    "types:check": "tsc --noEmit",
+    "eas-build-post-install": "node scripts/eas-post-install.mjs",
+    "ship:ios": "node scripts/ship-ios.mjs",
+    "asc": "node scripts/asc.mjs"
   },
   "dependencies": {
     "@better-auth/expo": "1.7.27",

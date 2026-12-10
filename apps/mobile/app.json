@@ -2,6 +2,8 @@
   "expo": {
     "name": "Sigo",
     "slug": "sigo",
+    "owner": "forsigner",
+    "version": "0.1.0",
     "scheme": "sigo",
     "platforms": ["ios", "android"],
     "orientation": "default",
@@ -13,6 +15,9 @@
     "ios": {
       "bundleIdentifier": "sh.sigo.app",
       "supportsTablet": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "Connect to Sigo computers on your local network."
       },
@@ -50,6 +55,33 @@
           "recordAudioAndroid": false
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "95eecd9b-f145-4d9c-b039-128711383f75",
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "SigoNotificationService",
+                  "bundleIdentifier": "sh.sigo.app.NotificationService",
+                  "entitlements": {
+                    "com.apple.security.application-groups": ["group.sh.sigo.app"]
+                  }
+                },
+                {
+                  "targetName": "SigoActivityWidget",
+                  "bundleIdentifier": "sh.sigo.app.LiveActivity",
+                  "entitlements": {
+                    "com.apple.security.application-groups": ["group.sh.sigo.app"]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
   }
 }
