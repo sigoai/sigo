@@ -30,8 +30,8 @@ The inline notice that appears where a plan limit blocks an action: creating a S
 
 ## Props mapping
 
-| Board  | Code | Notes                                                                  |
-| ------ | ---- | ---------------------------------------------------------------------- |
+| Board  | Code | Notes                                                                                                       |
+| ------ | ---- | ----------------------------------------------------------------------------------------------------------- |
 | `kind` | —    | Pending: limit key plus viewer role (Owner or member), from the server; `join` maps to `JOIN_LIMIT_REACHED` |
 
 ## Tokens

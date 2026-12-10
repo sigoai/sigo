@@ -52,6 +52,7 @@ Sigo is a consumer product, not team SaaS. Sigo charges people, never Spaces: ea
 ### Ownership transfer
 
 ADR-0046's lifecycle applies:
+
 - a single pending transfer per Space;
 - only Members (not Guests) can receive it;
 - the recipient's plan must fit;
@@ -76,13 +77,13 @@ ADR-0046's lifecycle applies:
 
 Contract-first oRPC procedures in the `spaces` contract ([ADR-0044](./0044-contract-first-orpc-for-space-apis.md)):
 
-| Group | Procedures |
-| --- | --- |
-| Members | `members.list`, `members.setRole`, `members.remove` (with optional `reassignTasksTo`), `leave` |
-| Invitations | `invitations.create` (many emails, one result per email), `invitations.list`, `invitations.revoke`, `invitations.resend`, `invitations.preview` (by token, without sign-in), `invitations.accept`, `invitations.decline` |
-| Invite link | `inviteLink.get`, `inviteLink.set`, `inviteLink.reset`, `inviteLink.preview`, `inviteLink.join` |
-| Access requests | `accessRequests.create`, `accessRequests.list`, `accessRequests.approve`, `accessRequests.decline` |
-| Transfer | `transfer.create`, `transfer.cancel`, `transfer.accept`, `transfer.decline` |
+| Group           | Procedures                                                                                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Members         | `members.list`, `members.setRole`, `members.remove` (with optional `reassignTasksTo`), `leave`                                                                                                                           |
+| Invitations     | `invitations.create` (many emails, one result per email), `invitations.list`, `invitations.revoke`, `invitations.resend`, `invitations.preview` (by token, without sign-in), `invitations.accept`, `invitations.decline` |
+| Invite link     | `inviteLink.get`, `inviteLink.set`, `inviteLink.reset`, `inviteLink.preview`, `inviteLink.join`                                                                                                                          |
+| Access requests | `accessRequests.create`, `accessRequests.list`, `accessRequests.approve`, `accessRequests.decline`                                                                                                                       |
+| Transfer        | `transfer.create`, `transfer.cancel`, `transfer.accept`, `transfer.decline`                                                                                                                                              |
 
 Non-members still get `NOT_FOUND` everywhere except the token previews.
 

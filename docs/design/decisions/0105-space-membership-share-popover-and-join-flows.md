@@ -66,8 +66,9 @@ The model is Figma and Linear: sharing happens where you are, and Settings is fo
   - `2 Bots leave and 1 in-progress attempt stops`;
   - `1 review request is canceled`;
   - `2 pending invitations Ken sent are revoked`.
-  
+
   Then `Ken's 4 open Tasks` with a select: `Leave without owner` (default) or a member. Buttons: `Cancel` and a danger `Remove`.
+
 - **Member and Guest view.** Read-only, with no emails. The footnote reads `Only Leen, the Owner, can change roles or remove people.`
 
 ### Invitation and Invite link preview (`WebSpaceJoin`; desktop opens the same page through the deep link)

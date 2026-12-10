@@ -15,13 +15,13 @@ The account-level or Space-level banner at the top of the main area, shown only 
 
 ## Variants
 
-| Variant        | Copy and actions                                                                                        | Dismissible |
-| -------------- | ------------------------------------------------------------------------------------------------------- | ----------- |
-| `pastDue`      | Stripe card declined. `Update payment` opens the Customer Portal. Shown through the 7-day grace period. | No          |
-| `pastDueApple` | Apple could not renew. `Open App Store`.                                                                | No          |
-| `ending`       | The plan was canceled. `Keep Pro`. Shown in the last 7 days.                                            | Yes         |
-| `frozenHolder` | Inside a read-only Space, seen by its Owner. `Choose what stays active` and `Upgrade`.                  | No          |
-| `frozenMember` | Inside a read-only Space, seen by members. `<Space> is read-only. Ask <Owner>, who owns it.` No plan or tier is named. | No          |
+| Variant        | Copy and actions                                                                                                                                   | Dismissible |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `pastDue`      | Stripe card declined. `Update payment` opens the Customer Portal. Shown through the 7-day grace period.                                            | No          |
+| `pastDueApple` | Apple could not renew. `Open App Store`.                                                                                                           | No          |
+| `ending`       | The plan was canceled. `Keep Pro`. Shown in the last 7 days.                                                                                       | Yes         |
+| `frozenHolder` | Inside a read-only Space, seen by its Owner. `Choose what stays active` and `Upgrade`.                                                             | No          |
+| `frozenMember` | Inside a read-only Space, seen by members. `<Space> is read-only. Ask <Owner>, who owns it.` No plan or tier is named.                             | No          |
 | `frozenJoin`   | Inside a Space the viewer joined beyond their own join quota (ADR-0052); read-only for that viewer only. `Choose what stays active` and `Upgrade`. | No          |
 
 ## States
