@@ -144,6 +144,52 @@ test("draws the conversation, its request card from the Inbox, and answers throu
   );
 });
 
+test("a Chat bridge's permission request brings its options and the tool it asks about", async () => {
+  const question = "Allow Write hello.txt?";
+  fake.inbox = {
+    entries: [entry(reference, { agent: "agy", kind: "permission", message: question })],
+    fallback: null,
+  };
+  const renderer = await screen();
+  await act(async () =>
+    setState({
+      status: "open",
+      conversationId: "c1",
+      entries: [
+        {
+          kind: "tool_call",
+          id: "t1",
+          toolUseId: "tc1",
+          tool: "edit",
+          name: "write_file",
+          text: "hello.txt",
+        },
+        {
+          kind: "permission",
+          id: "p1",
+          toolUseId: "tc1",
+          question,
+          options: [
+            { key: "1", text: "Allow" },
+            { key: "2", text: "Deny" },
+          ],
+          hunks: [{ oldStart: 0, newStart: 1, lines: ["+hello"] }],
+          added: 1,
+          removed: 0,
+        },
+      ],
+    }),
+  );
+  expect(thread(renderer).props.request).toMatchObject({
+    question,
+    options: [
+      { key: "1", text: "Allow" },
+      { key: "2", text: "Deny" },
+    ],
+    tool: { kind: "edit", summary: "hello.txt", defaultExpanded: true },
+  });
+});
+
 test("a message that did not go out explains why and goes back into the composer", async () => {
   fake.inbox = undefined;
   setState({

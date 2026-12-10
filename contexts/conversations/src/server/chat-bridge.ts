@@ -3,11 +3,20 @@ import { mkdir, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
+import { ReadStream } from "node:tty";
 
 import { z } from "zod";
 
-import type { ConversationEntry } from "../contract/entry.ts";
+import { PERMISSION_KEYS, type ConversationEntry } from "../contract/entry.ts";
 import { startAcpAgent } from "./acp-connection.ts";
+import {
+  mergeToolCall,
+  parseToolCall,
+  toolCallChange,
+  toolCallFields,
+  toolResultFields,
+  type AcpToolCall,
+} from "./acp-tools.ts";
 import {
   BRIDGE_AGENTS,
   parseBridgeRequest,
@@ -19,17 +28,27 @@ import {
 // its own with `session/new` (never one started elsewhere: agy has no lock, so a second writer silently loses turns),
 // shows a minimal text view, reports status over OSC 7501 so the terminal shows in Inbox, and serves the conversation
 // to Companion on `socketPath`. Messages come from Chat on any device or from the keyboard, and run one at a time.
+// A permission request waits for one key in the terminal, typed there or sent by Quick reply from any device (decision
+// 0104); while it waits the terminal reports `blocked`, so Inbox shows Needs you and settles the request everywhere.
 
 const notificationSchema = z.looseObject({
   update: z.looseObject({
     sessionUpdate: z.string(),
-    content: z.looseObject({ type: z.string(), text: z.string().optional() }).optional(),
-    title: z.string().optional(),
+    content: z.unknown().optional(),
   }),
 });
+const textSchema = z.looseObject({ type: z.literal("text"), text: z.string().min(1) });
 const permissionSchema = z.looseObject({
-  toolCall: z.looseObject({ title: z.string().optional() }).optional(),
-  options: z.array(z.looseObject({ optionId: z.string(), kind: z.string() })),
+  toolCall: z.unknown(),
+  options: z
+    .array(
+      z.looseObject({
+        optionId: z.string().min(1),
+        name: z.string().min(1).max(256),
+        kind: z.string(),
+      }),
+    )
+    .min(1),
 });
 const sessionSchema = z.looseObject({ sessionId: z.string().min(1).max(256) });
 
@@ -53,9 +72,16 @@ export async function runChatBridge(options: {
   readonly output: NodeJS.WritableStream;
 }): Promise<number> {
   const { agent, socketPath, cwd, input, output } = options;
+  // On a real terminal a permission key comes without Enter (raw mode), as Quick reply sends it; otherwise the terminal
+  // echoes and edits lines itself.
+  const tty = input instanceof ReadStream ? input : undefined;
   const write = (text: string) => output.write(text);
-  const status = (state: "working" | "idle") =>
-    write(`\x1b]7501;state=${state}:app=${agent.app}\x1b\\`);
+  const status = (state: "working" | "idle" | "blocked", question?: string) => {
+    const asked = question
+      ? `:kind=permission:msg=${Buffer.from(question).toString("base64")}`
+      : "";
+    write(`\x1b]7501;state=${state}${asked}:app=${agent.app}\x1b\\`);
+  };
   write(
     `${agent.name} · Sigo Chat\nMessages from Chat on any device show here. Type a message and press Enter.\n`,
   );
@@ -70,8 +96,36 @@ export async function runChatBridge(options: {
     for (const socket of subscribers) send(socket, { op: "entries", entries: [entry] });
   };
 
-  /** The next line typed answers a pending permission request instead of becoming a message. */
-  let answerPermission: ((line: string) => void) | undefined;
+  /** The next key typed answers a pending permission request instead of becoming part of a message. */
+  let answerKey: ((key: string) => void) | undefined;
+
+  // Each call's fields as they arrive; its row is added once, and its result once it ends.
+  const calls = new Map<string, AcpToolCall>();
+  const shown = new Set<string>();
+  const ended = new Set<string>();
+  const noteCall = (update: AcpToolCall): AcpToolCall => {
+    const call = mergeToolCall(calls.get(update.toolCallId), update);
+    calls.set(call.toolCallId, call);
+    streaming = undefined;
+    if (!shown.has(call.toolCallId)) {
+      shown.add(call.toolCallId);
+      add({ id: `tool-${++counter}`, kind: "tool_call", ...toolCallFields(call, cwd), ...stamp() });
+      write(`\n· ${call.title ?? call.name ?? "Tool call"}\n`);
+    }
+    const outcome =
+      call.status === "completed" ? "done" : call.status === "failed" ? "failed" : undefined;
+    if (outcome && !ended.has(call.toolCallId)) {
+      ended.add(call.toolCallId);
+      add({
+        id: `${call.toolCallId}:result`,
+        kind: "tool_result",
+        ...toolResultFields(call, outcome),
+        ...stamp(),
+      });
+      if (outcome === "failed") write("  failed\n");
+    }
+    return call;
+  };
 
   const acp = startAcpAgent(agent.command, {
     cwd,
@@ -79,36 +133,64 @@ export async function runChatBridge(options: {
       if (method !== "session/update") return;
       const notification = notificationSchema.safeParse(params);
       if (!notification.success) return;
-      const { sessionUpdate, content, title } = notification.data.update;
-      const kind = streamedKind(sessionUpdate);
-      if (kind && content?.type === "text" && content.text) {
+      const { update } = notification.data;
+      const kind = streamedKind(update.sessionUpdate);
+      const chunk = textSchema.safeParse(update.content).data?.text;
+      if (kind && chunk) {
         if (streaming !== kind) write(kind === "thinking" ? "\n(thinking) " : "\n");
         add({
           id: `${kind}-${++counter}`,
           kind,
-          text: content.text,
+          text: chunk,
           ...stamp(),
           ...(streaming === kind && { continues: true as const }),
         });
         streaming = kind;
-        write(content.text);
-      } else if (sessionUpdate === "tool_call") {
-        // shortcut: tool calls show only here, as a line; Chat draws them once tool rows land (SIGO-499).
-        streaming = undefined;
-        write(`\n· ${title ?? "Tool call"}\n`);
+        write(chunk);
+      } else if (
+        update.sessionUpdate === "tool_call" ||
+        update.sessionUpdate === "tool_call_update"
+      ) {
+        const call = parseToolCall(update);
+        if (call) noteCall(call);
       }
     },
     async onRequest(method, params) {
       if (method !== "session/request_permission") return undefined;
       const request = permissionSchema.safeParse(params);
-      if (!request.success) return { outcome: { outcome: "cancelled" } };
-      const pick = (family: string) =>
-        request.data.options.find((option) => option.kind === `${family}_once`) ??
-        request.data.options.find((option) => option.kind.startsWith(family));
-      // shortcut: answered in the terminal only; Chat's Allow/Deny card comes with SIGO-499.
-      write(`\nAllow ${request.data.toolCall?.title ?? "this action"}? [y/N] `);
-      const line = await new Promise<string>((resolve) => (answerPermission = resolve));
-      const option = pick(/^y(es)?$/i.test(line.trim()) ? "allow" : "reject");
+      const asked = parseToolCall(request.data?.toolCall);
+      if (!request.success || !asked) return { outcome: { outcome: "cancelled" } };
+      const call = noteCall(asked);
+      // The protocol's options in its order, one key each; Quick reply sends keys up to 9.
+      const options = request.data.options.slice(0, PERMISSION_KEYS.length);
+      const keyed = options.map((option, index) => ({
+        key: PERMISSION_KEYS[index] ?? "9",
+        text: option.name,
+      }));
+      const question = `Allow ${call.title ?? call.name ?? "this action"}?`;
+      add({
+        id: `permission-${++counter}`,
+        kind: "permission",
+        toolUseId: call.toolCallId,
+        question,
+        options: keyed,
+        ...toolCallChange(call),
+        ...stamp(),
+      });
+      write(`\n${question}\n${keyed.map(({ key, text }) => `  ${key}. ${text}`).join("\n")}\n`);
+      status("blocked", question);
+      tty?.setRawMode(true);
+      const chosen = await new Promise<number>((resolve) => {
+        answerKey = (key) => {
+          const index = keyed.findIndex((option) => option.key === key);
+          if (index < 0) return;
+          answerKey = undefined;
+          resolve(index);
+        };
+      });
+      write(`${keyed[chosen]?.text ?? ""}\n`);
+      status("working");
+      const option = options[chosen];
       return {
         outcome: option
           ? { outcome: "selected", optionId: option.optionId }
@@ -175,24 +257,34 @@ export async function runChatBridge(options: {
   await new Promise<void>((resolve) => server.listen(socketPath, resolve));
   status("idle");
 
-  const keyboard = createInterface({ input });
-  keyboard.on("line", (line) => {
-    const answer = answerPermission;
-    answerPermission = undefined;
-    if (answer) answer(line);
-    else if (line.trim() !== "") prompt(line, false);
+  // Lines from the terminal are messages; while a permission request waits, a single key answers it.
+  let typed = "";
+  const onData = (data: Buffer | string) => {
+    const text = data.toString();
+    if (answerKey) {
+      // Raw mode turns Ctrl+C into a byte; it still ends the bridge.
+      if (text.includes("\x03")) process.kill(process.pid, "SIGINT");
+      answerKey(text.trim().charAt(0));
+      if (!answerKey) tty?.setRawMode(false);
+      return;
+    }
+    const lines = (typed + text).split(/\r\n|\r|\n/);
+    typed = lines.pop() ?? "";
+    for (const line of lines) if (line.trim() !== "") prompt(line, false);
+  };
+  input.on("data", onData);
+  const closed = new Promise<"terminal">((resolve) => {
+    input.once("end", () => resolve("terminal"));
+    input.once("close", () => resolve("terminal"));
   });
-  const closed = new Promise<"terminal">((resolve) =>
-    keyboard.once("close", () => resolve("terminal")),
-  );
-  const ended = await Promise.race([acp.exited.then(() => "agent" as const), closed]);
-  if (ended === "agent") write(`\n${agent.name} exited.\n`);
-  keyboard.close();
+  const finished = await Promise.race([acp.exited.then(() => "agent" as const), closed]);
+  input.off("data", onData);
+  if (finished === "agent") write(`\n${agent.name} exited.\n`);
   server.close();
   for (const socket of subscribers) socket.destroy();
   acp.close();
   await rm(socketPath, { force: true });
-  return ended === "agent" ? 1 : 0;
+  return finished === "agent" ? 1 : 0;
 }
 
 /**

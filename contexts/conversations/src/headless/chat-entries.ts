@@ -78,6 +78,8 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
     turn.end = at;
   };
   entries.forEach((entry, index) => {
+    // A permission request shows as the request card while it waits; the tool row it asks about stays in the turn.
+    if (entry.kind === "permission") return;
     if (entry.kind === "tool_call" && entry.tool === "agent") {
       stamp(entry.at);
       tools = undefined;
@@ -174,7 +176,7 @@ export function workedFor(start: string | undefined, end: string | undefined): s
 function messageEntry(
   entry: Exclude<
     ConversationEntry,
-    { kind: "thinking" | "tool_call" | "tool_result" | "command_output" }
+    { kind: "thinking" | "tool_call" | "tool_result" | "command_output" | "permission" }
   >,
   agents: ReadonlyMap<string, ToolCall>,
 ): ChatEntry {

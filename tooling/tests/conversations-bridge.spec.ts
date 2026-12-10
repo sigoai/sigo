@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -76,7 +76,13 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
 
     // The bridge reports in like any agent, so its terminal shows in Inbox.
     type Inbox = {
-      entries: { reference: { environmentId: string; coreId: string; address: string } }[];
+      entries: {
+        reference: { environmentId: string; coreId: string; address: string };
+        state: string | null;
+        kind: string | null;
+        message: string | null;
+        request: unknown;
+      }[];
     };
     const inboxEntry = async () =>
       ((await (await owner("/api/inbox")).json()) as Inbox).entries.find(
@@ -101,7 +107,7 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
     const streamed = () =>
       channel.frames.flatMap((frame) => (frame.op === "entries" ? frame.entries : []));
     await expect.poll(() => streamed().length, { timeout: 10_000 }).toBe(6);
-    expect(streamed().map(({ kind, text }) => [kind, text])).toEqual([
+    expect(streamed().map((entry) => [entry.kind, "text" in entry && entry.text])).toEqual([
       ["user", "hello bridge"],
       ["thinking", "Reading "],
       ["thinking", "the prompt."],
@@ -111,6 +117,51 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
     ]);
     // Nothing was typed into the terminal for it: the bridge's own view shows the message as from Chat.
     await expect.poll(() => core("read", address), { timeout: 10_000 }).toContain("› hello bridge");
+
+    // An edit waits on permission: Inbox shows Needs you with the question, Chat gets the options, and the first
+    // Quick reply answers it; a second one, as from another device, finds it already handled and sends nothing.
+    const question = "Allow Write hello.txt?";
+    channel.send({ id: 1, op: "send", seq: 2, text: "please edit a file" });
+    await expect
+      .poll(
+        async () => {
+          const waiting = await inboxEntry();
+          return [waiting?.state, waiting?.kind, waiting?.message];
+        },
+        { timeout: 15_000 },
+      )
+      .toEqual(["blocked", "permission", question]);
+    expect(streamed()).toContainEqual(
+      expect.objectContaining({
+        kind: "permission",
+        question,
+        options: [
+          { key: "1", text: "Allow" },
+          { key: "2", text: "Deny" },
+        ],
+      }),
+    );
+    const blocked = (await inboxEntry())!.request;
+    const first = await owner("/api/inbox/reply", {
+      request: blocked,
+      input: { kind: "key", key: "1" },
+    });
+    expect(await first.json()).toMatchObject({ status: "sent" });
+    await expect
+      .poll(
+        () => streamed().some((entry) => entry.kind === "tool_result" && entry.status === "done"),
+        { timeout: 10_000 },
+      )
+      .toBe(true);
+    expect(readFileSync(join(root, "hello.txt"), "utf8")).toBe("hello\n");
+    const late = await owner("/api/inbox/reply", {
+      request: blocked,
+      input: { kind: "key", key: "2" },
+    });
+    expect(await late.json()).toMatchObject({ status: "handled" });
+    await expect
+      .poll(async () => (await inboxEntry())?.state, { timeout: 10_000 })
+      .not.toBe("blocked");
     channel.close();
   } finally {
     await local?.dispose();

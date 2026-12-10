@@ -62,6 +62,48 @@ describe("useChatRequest", () => {
     expect(previewRequest).not.toHaveBeenCalled();
   });
 
+  test("a Chat bridge's permission request offers its options and keeps them once settled", async () => {
+    const permission = {
+      options: [
+        { key: "1" as const, text: "Allow" },
+        { key: "2" as const, text: "Deny" },
+      ],
+    };
+    const hook = renderHook(
+      ({ current, asked }: { current: InboxEntry; asked: typeof permission | undefined }) =>
+        useChatRequest(client, current, attention, true, asked),
+      {
+        initialProps: {
+          current: entry("blocked"),
+          asked: undefined as typeof permission | undefined,
+        },
+      },
+    );
+    expect(hook.result.current.request?.options).toBeUndefined();
+    // The conversation brings the options a moment after Inbox reports the request.
+    hook.rerender({ current: entry("blocked"), asked: permission });
+    expect(hook.result.current.request).toMatchObject({
+      question: "Push now?",
+      options: permission.options,
+    });
+
+    vi.mocked(previewRequest).mockResolvedValue({
+      status: "handled",
+      agent: null,
+      handler: {
+        holder: { kind: "device", name: "iPhone" },
+        at: 9,
+        input: { kind: "key", key: "1" },
+      },
+    });
+    hook.rerender({ current: entry("working"), asked: undefined });
+    await waitFor(() => expect(hook.result.current.request?.settled).toBeDefined());
+    expect(hook.result.current.request).toMatchObject({
+      options: permission.options,
+      settled: { device: "iPhone", answer: { key: "1" } },
+    });
+  });
+
   test("a request answered elsewhere stays settled for a moment, then leaves", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.mocked(previewRequest).mockResolvedValue({

@@ -1,5 +1,6 @@
 import {
   CHAT_SEND_FAILURE_COPY,
+  chatPermission,
   chatViewStatus,
   toChatEntries,
   useConversation,
@@ -105,6 +106,9 @@ export function TerminalChat({
   const [notice, setNotice] = useState("");
   const now = useNow();
   const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
+  // A Chat bridge's permission request brings its options and the tool it asks about (decision 0104).
+  const permission =
+    request && state.status === "open" ? chatPermission(state.entries, entry?.message) : undefined;
   const { status, detail, retry } = chatViewStatus(state);
   const viewing = state.status === "open";
   const reportViewing = useEffectEvent((value: boolean) => onViewing?.(value));
@@ -166,6 +170,7 @@ export function TerminalChat({
             waitedSince: entry?.since ?? null,
             now,
             others,
+            ...(permission && { options: permission.options, tool: permission.tool }),
           }
         }
         loadingOlder={state.status === "open" && state.older === "loading"}

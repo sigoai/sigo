@@ -229,6 +229,45 @@ const noticeEntrySchema: z.ZodObject<{
   at: atSchema,
 });
 
+/** Keys a Chat bridge reads to answer a permission request, one per option in the protocol's order (Quick reply keys). */
+export const PERMISSION_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
+
+/**
+ * A Chat bridge's agent asks before it runs a tool (ACP `session/request_permission`, decision 0104). Chat draws it as
+ * the request card while the terminal's Inbox entry waits with `status.msg` equal to `question`; the answer is the
+ * option's key, typed into the terminal through Quick reply or at the keyboard. An edit carries its change, cut like a
+ * tool result's.
+ */
+const permissionEntrySchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"permission">;
+  toolUseId: z.ZodString;
+  question: z.ZodString;
+  options: z.ZodArray<
+    z.ZodObject<{
+      key: z.ZodEnum<{ [K in (typeof PERMISSION_KEYS)[number]]: K }>;
+      text: z.ZodString;
+    }>
+  >;
+  hunks: z.ZodOptional<z.ZodArray<typeof toolHunkSchema>>;
+  added: z.ZodOptional<z.ZodNumber>;
+  removed: z.ZodOptional<z.ZodNumber>;
+  at: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  id: idSchema,
+  kind: z.literal("permission"),
+  toolUseId: idSchema,
+  question: z.string().min(1).max(1024),
+  options: z
+    .array(z.object({ key: z.enum(PERMISSION_KEYS), text: z.string().min(1).max(256) }))
+    .min(1)
+    .max(PERMISSION_KEYS.length),
+  hunks: z.array(toolHunkSchema).optional(),
+  added: z.number().int().min(0).optional(),
+  removed: z.number().int().min(0).optional(),
+  at: atSchema,
+});
+
 export const conversationEntrySchema: z.ZodDiscriminatedUnion<
   [
     typeof messageEntrySchema,
@@ -238,6 +277,7 @@ export const conversationEntrySchema: z.ZodDiscriminatedUnion<
     typeof noticeEntrySchema,
     typeof commandEntrySchema,
     typeof commandOutputEntrySchema,
+    typeof permissionEntrySchema,
   ]
 > = z.discriminatedUnion("kind", [
   messageEntrySchema,
@@ -247,5 +287,6 @@ export const conversationEntrySchema: z.ZodDiscriminatedUnion<
   noticeEntrySchema,
   commandEntrySchema,
   commandOutputEntrySchema,
+  permissionEntrySchema,
 ]);
 export type ConversationEntry = z.infer<typeof conversationEntrySchema>;

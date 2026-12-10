@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // A stand-in ACP agent (JSON-RPC over stdio, protocolVersion 1) for Chat bridge tests. Each prompt streams two thought
-// chunks, then its reply in three message chunks; a prompt containing "edit" first asks permission to write a file,
-// as `agy acp` does in mode `default`.
+// chunks, then its reply in three message chunks; a prompt containing "edit" first asks permission to write hello.txt
+// in its folder, as `agy acp` does in mode `default`, and writes it only when allowed.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const send = (message) =>
@@ -36,11 +38,17 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     const { sessionId } = params;
     const said = params.prompt.map((part) => part.text ?? "").join("");
     if (said.includes("edit")) {
+      // The request shape `agy acp` sent in probing (trimmed): a write it holds until the client answers.
+      const path = join(process.cwd(), "hello.txt");
       const toolCall = {
         toolCallId: "tc1",
-        title: "Write hello.txt",
+        name: "write_file",
         kind: "edit",
+        title: "Write hello.txt",
         status: "pending",
+        locations: [{ path }],
+        rawInput: { path, content: "hello\n" },
+        content: [{ type: "diff", path, newText: "hello\n" }],
       };
       update(sessionId, { sessionUpdate: "tool_call", ...toolCall });
       const answer = await ask("session/request_permission", {
@@ -53,10 +61,21 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       });
       const allowed =
         answer?.outcome?.outcome === "selected" && answer.outcome.optionId === "allow";
+      if (allowed) {
+        update(sessionId, {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "tc1",
+          status: "in_progress",
+        });
+        writeFileSync(path, "hello\n");
+      }
       update(sessionId, {
         sessionUpdate: "tool_call_update",
         toolCallId: "tc1",
         status: allowed ? "completed" : "failed",
+        ...(!allowed && {
+          content: [{ type: "content", content: { type: "text", text: "Permission denied" } }],
+        }),
       });
       update(sessionId, text("agent_message_chunk", allowed ? "Wrote it." : "Not allowed."));
     } else {

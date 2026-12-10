@@ -1,7 +1,9 @@
 // iOS RequestCard (RequestCard board platform=ios, decisions 0031, 0034): pinned above the chat composer when a terminal is blocked;
 // amber background and thin border only indicate it needs attention. Keys and options all have 44pt hit targets; no mode infers or highlights an option.
+import type { ChatTool } from "@sigo/conversations/headless";
 import { Pressable, Text, View } from "react-native";
 
+import { ChatToolRow } from "../chat-thread/ChatToolRow.tsx";
 import { waitedLabel } from "./waitedLabel.ts";
 
 /** Request option provided by core: `key` is the key sent to the terminal (`1`, `2`, ...), and `text` is the option text. */
@@ -30,6 +32,8 @@ export interface RequestCardProps {
   readonly others: number;
   /** Options from core; renders option mode (full-width rows) when provided, or key mode (`1`-`3`, Enter, `esc`) otherwise. */
   readonly options?: readonly RequestOption[] | undefined;
+  /** The tool a permission request asks about, drawn as its Chat row opened to the change (decision 0104). */
+  readonly tool?: ChatTool | undefined;
   /** Called when a key or option is pressed with the key name to send to the terminal (`1`, `enter`, `escape`, or the option `key`). */
   readonly onKey: (key: string) => void;
   /** "Handle in terminal": switch to the terminal view. */
@@ -44,6 +48,7 @@ export function RequestCard({
   question,
   others,
   options,
+  tool,
   onKey,
   onTerminal,
   onInbox,
@@ -78,6 +83,7 @@ export function RequestCard({
         )}
       </View>
       <Text className="text-title font-semibold text-fg">{question}</Text>
+      {tool && <ChatToolRow tool={tool} />}
       {options ? (
         <View className="gap-[6px]">
           {options.map((option) => (

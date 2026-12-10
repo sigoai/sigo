@@ -1,3 +1,4 @@
+import { chatPermission } from "@sigo/conversations/headless";
 import type { RepositoryProjection } from "@sigo/environment/contract";
 import {
   isFilePane,
@@ -429,7 +430,15 @@ const WorkspacePane = memo(function WorkspacePane({
     entry?.chatHook === true,
     `${viewportKey}:view`,
   );
-  const chatRequest = useChatRequest(client, reported, attention, chat.view === "chat");
+  const chatRequest = useChatRequest(
+    client,
+    reported,
+    attention,
+    chat.view === "chat",
+    chat.conversation.status === "open"
+      ? chatPermission(chat.conversation.entries, reported?.message)
+      : undefined,
+  );
   const chatActivity = useChatActivity(
     reported,
     chat.conversation.status === "open" ? chat.conversation.entries : [],

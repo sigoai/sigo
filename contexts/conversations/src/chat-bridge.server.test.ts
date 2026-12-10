@@ -1,4 +1,5 @@
-import { mkdtemp } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -20,7 +21,8 @@ afterEach(() => {
 
 /** A bridge on a terminal made of two pipes, as `sigo chat agy` runs on a core terminal. */
 async function bridge() {
-  const dir = await mkdtemp(join(tmpdir(), "sigo-bridge-"));
+  // The agent reports real paths (macOS keeps temp folders behind a symlink).
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "sigo-bridge-")));
   const socketPath = join(dir, `${Math.floor(Math.random() * 1e6)}.sock`);
   const input = new PassThrough();
   const output = new PassThrough();
@@ -28,7 +30,7 @@ async function bridge() {
   output.on("data", (chunk: Buffer) => (screen += chunk.toString()));
   const exited = runChatBridge({ agent, socketPath, cwd: dir, input, output });
   cleanups.push(() => input.end());
-  return { socketPath, input, exited, screen: () => screen };
+  return { dir, socketPath, input, exited, screen: () => screen };
 }
 
 async function feedOf(socketPath: string) {
@@ -84,15 +86,69 @@ describe("Chat bridge (S1, fake ACP agent)", () => {
     expect(shape(second.feed.opening.entries)).toEqual(shape(first.received));
   });
 
-  it("asks in the terminal before the agent edits, and passes the answer on", async () => {
+  it("shows an edit as a tool row, asks with the protocol's options and its change, and runs it once allowed", async () => {
     const b = await bridge();
     const { feed, received } = await feedOf(b.socketPath);
     await feed.send?.("please edit a file");
-    await vi.waitFor(() => expect(b.screen()).toContain("Allow Write hello.txt? [y/N]"));
-    b.input.write("y\n");
+    await vi.waitFor(() =>
+      expect(received.some((entry) => entry.kind === "permission")).toBe(true),
+    );
+    const path = join(b.dir, "hello.txt");
+    expect(received.find((entry) => entry.kind === "tool_call")).toMatchObject({
+      toolUseId: "tc1",
+      tool: "edit",
+      name: "write_file",
+      text: "hello.txt",
+      file: path,
+    });
+    expect(received.find((entry) => entry.kind === "permission")).toMatchObject({
+      toolUseId: "tc1",
+      question: "Allow Write hello.txt?",
+      options: [
+        { key: "1", text: "Allow" },
+        { key: "2", text: "Deny" },
+      ],
+      hunks: [{ oldStart: 0, newStart: 1, lines: ["+hello"] }],
+      added: 1,
+      removed: 0,
+    });
+    // The terminal asks too, and reports it for Inbox: blocked on a permission, with the question.
+    expect(b.screen()).toContain("Allow Write hello.txt?\n  1. Allow\n  2. Deny");
+    const question = Buffer.from("Allow Write hello.txt?").toString("base64");
+    expect(b.screen()).toContain(
+      `\x1b]7501;state=blocked:kind=permission:msg=${question}:app=agy\x1b\\`,
+    );
+    expect(existsSync(path)).toBe(false);
+
+    // One key answers, as Quick reply sends it: no Enter.
+    b.input.write("1");
     await vi.waitFor(() =>
       expect(received.at(-1)).toMatchObject({ kind: "assistant", text: "Wrote it." }),
     );
+    expect(received.find((entry) => entry.kind === "tool_result")).toMatchObject({
+      toolUseId: "tc1",
+      status: "done",
+      hunks: [{ oldStart: 0, newStart: 1, lines: ["+hello"] }],
+    });
+    expect(readFileSync(path, "utf8")).toBe("hello\n");
+    expect(b.screen().split("state=blocked").at(-1)).toContain("state=working");
+  });
+
+  it("ends a denied edit as failed, with nothing changed", async () => {
+    const b = await bridge();
+    const { feed, received } = await feedOf(b.socketPath);
+    await feed.send?.("please edit a file");
+    await vi.waitFor(() => expect(b.screen()).toContain("2. Deny"));
+    b.input.write("2");
+    await vi.waitFor(() =>
+      expect(received.at(-1)).toMatchObject({ kind: "assistant", text: "Not allowed." }),
+    );
+    expect(received.find((entry) => entry.kind === "tool_result")).toMatchObject({
+      toolUseId: "tc1",
+      status: "failed",
+      text: "Permission denied",
+    });
+    expect(existsSync(join(b.dir, "hello.txt"))).toBe(false);
   });
 
   it("starts a conversation of its own: two bridges never share one", async () => {

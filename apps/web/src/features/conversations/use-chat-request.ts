@@ -1,3 +1,4 @@
+import type { ChatPermission } from "@sigo/conversations/headless";
 import type { InboxEntry, InboxRequest, QuickReplyInput } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
 
@@ -14,6 +15,8 @@ interface Card {
   readonly key: string;
   readonly request: InboxRequest;
   readonly question: string;
+  /** A Chat bridge's permission request: its options and tool, kept so a settled card still names the answer. */
+  readonly permission?: ChatPermission | undefined;
 }
 
 /** `live`: the current request. `checking`: it went away; the computer is asked who answered. `settled`: answered elsewhere. */
@@ -56,6 +59,8 @@ export function useChatRequest(
   entry: InboxEntry | undefined,
   attention: { readonly since: number | null; readonly others: number } | undefined,
   enabled: boolean,
+  /** The conversation's waiting permission request, from a Chat bridge (`chatPermission`). */
+  permission?: ChatPermission,
 ): ChatRequestState {
   const live: Card | undefined =
     enabled && entry?.state === "blocked" && entry.request
@@ -63,6 +68,7 @@ export function useChatRequest(
           key: requestKey(entry.request),
           request: entry.request,
           question: entry.message ?? entry.title,
+          ...(permission && { permission }),
         }
       : undefined;
   const [shown, setShown] = useState<Shown>();
@@ -79,7 +85,9 @@ export function useChatRequest(
     !settledHere &&
     (shown?.phase !== "live" ||
       shown.card.key !== live.key ||
-      shown.card.question !== live.question)
+      shown.card.question !== live.question ||
+      // The conversation can bring a bridge's options a moment after Inbox reports the request.
+      (shown.card.permission === undefined) !== (live.permission === undefined))
   ) {
     setShown({ phase: "live", card: live });
   } else if (!live && shown?.phase === "live") {
@@ -144,6 +152,10 @@ export function useChatRequest(
   return {
     request: shown && {
       question: shown.card.question,
+      ...(shown.card.permission && {
+        options: shown.card.permission.options,
+        tool: shown.card.permission.tool,
+      }),
       waitedSince: attention?.since ?? null,
       now,
       others: attention?.others ?? 0,
