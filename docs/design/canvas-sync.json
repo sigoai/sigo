@@ -1,6 +1,6 @@
 {
-  "$comment": "Written by `pnpm design:sync:record <version>` after publishing to the canvas artifact. Hashes of the files published, not of the artifact's live content.",
-  "version": "1796887294-72b0",
+  "$comment": "Written by `pnpm design:sync:record <version>` after publishing to the canvas artifact. `url` is the canvas artifact (hand-maintained configuration); hashes are of the files published, not of the artifact's live content.",
+  "version": "1796896357-0dff",
   "files": {
     "AndroidInbox.dc.html": "sha256:c7eb85c690ef7738",
     "BotDecisionCard.dc.html": "sha256:25528f92492aec63",
@@ -44,7 +44,7 @@
     "DeskStateEmptyWork.dc.html": "sha256:1cdcc10a468f1c65",
     "DeskStatePanes.dc.html": "sha256:777c2faa0a7d603d",
     "DeskTaskDetail.dc.html": "sha256:26689dbe1fc1816b",
-    "DeskTaskList.dc.html": "sha256:b0a4407b6f16ed07",
+    "DeskTaskList.dc.html": "sha256:4d4791c20535c6d4",
     "DeskWorktrees.dc.html": "sha256:8a2b6d0fde5fadba",
     "FilePeek.dc.html": "sha256:16d54951b1d67d4e",
     "FilePeekWide.dc.html": "sha256:365256d1e7c17d07",

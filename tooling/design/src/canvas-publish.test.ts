@@ -237,8 +237,29 @@ describe("design publish:compare", () => {
     expect(JSON.parse(result.stdout)).toEqual({
       status: "match",
       compared: ["project/IOSOne.dc.html", "project/canvas.json"],
+      alreadyPublished: [],
       conflicts: [],
     });
+  });
+
+  test("treats a live file equal to the local board as already published, not a conflict", () => {
+    const root = publishedRepo();
+    write(root, "docs/design/IOSOne.dc.html", board("Published elsewhere"));
+    generateDesign(root);
+    const live = liveCopy(root, ["IOSOne.dc.html"]);
+
+    const result = run(root, "publish:compare", live, "--json");
+
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+      status: "match",
+      compared: ["project/IOSOne.dc.html"],
+      alreadyPublished: ["project/IOSOne.dc.html"],
+      conflicts: [],
+    });
+    const human = run(root, "publish:compare", live);
+    expect(human.code).toBe(0);
+    expect(human.stdout).toMatch(/already published/i);
   });
 
   test("lists the files changed on the canvas since the record and exits non-zero", () => {

@@ -140,6 +140,11 @@ export function runCanvasCommand(
       console.log(
         `Live canvas matches the record for ${comparison.compared.length} file(s); safe to publish.`,
       );
+      if (comparison.alreadyPublished.length > 0) {
+        console.log(
+          `Already published (live equals the local file; skip them and run design:sync:record <live-version>): ${comparison.alreadyPublished.join(", ")}`,
+        );
+      }
     } else {
       console.log("Live canvas differs from the record; stop and report, do not publish:");
       for (const conflict of comparison.conflicts) {

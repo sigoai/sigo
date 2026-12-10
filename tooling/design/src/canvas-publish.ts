@@ -107,13 +107,25 @@ export type LiveComparison = {
   status: "match" | "conflict";
   /** Published paths found in the live directory, sorted. */
   compared: string[];
-  /** Live files whose hash differs from the record, or that the record has never published. */
+  /**
+   * Live files that differ from the record but already equal the local file: someone published this change without
+   * running sync:record. Nothing is overwritten by publishing them; record the live version instead.
+   */
+  alreadyPublished: string[];
+  /** Live files that differ from both the record and the local file, or that the record has never published. */
   conflicts: LiveConflict[];
 };
 
+/** Hash of the local design file behind a published path, or null when the repo has no such file. */
+function localHash(root: string, name: string): string | null {
+  const path = join(root, DESIGN_DIR, name);
+  return existsSync(path) ? hashSource(readFileSync(path)) : null;
+}
+
 /**
  * Compares live canvas files the agent read back (saved as `<dir>/project/<file>`, or flat in `<dir>`) with the hashes
- * recorded at the last publish. Any difference means the canvas changed outside this repo: stop and report.
+ * recorded at the last publish. A difference that is not already the local file means the canvas changed outside this
+ * repo: stop and report.
  */
 export function compareLive(root: string, liveDir: string): LiveComparison {
   const dir = existsSync(join(liveDir, "project")) ? join(liveDir, "project") : liveDir;
@@ -122,14 +134,19 @@ export function compareLive(root: string, liveDir: string): LiveComparison {
     .filter((entry) => entry.isFile())
     .map((entry) => entry.name)
     .sort();
-  const conflicts = names.flatMap((name): LiveConflict[] => {
+  const alreadyPublished: string[] = [];
+  const conflicts: LiveConflict[] = [];
+  for (const name of names) {
     const live = hashSource(readFileSync(join(dir, name)));
     const recorded = record.files[name] ?? null;
-    return live === recorded ? [] : [{ path: published(name), recorded, live }];
-  });
+    if (live === recorded) continue;
+    if (live === localHash(root, name)) alreadyPublished.push(published(name));
+    else conflicts.push({ path: published(name), recorded, live });
+  }
   return {
     status: conflicts.length === 0 ? "match" : "conflict",
     compared: names.map(published),
+    alreadyPublished,
     conflicts,
   };
 }
