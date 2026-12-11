@@ -1,0 +1,17 @@
+diff --git a/ios/RNSScreenStackHeaderConfig.mm b/ios/RNSScreenStackHeaderConfig.mm
+index 12f2272070030a771ca521140d99a3cfc854bf5f..5cce7481f795fde323278c17e6f85615f7f65575 100644
+--- a/ios/RNSScreenStackHeaderConfig.mm
++++ b/ios/RNSScreenStackHeaderConfig.mm
+@@ -633,10 +633,9 @@ RNS_IGNORE_SUPER_CALL_END
+ 
+ #if RNS_IPHONE_OS_VERSION_AVAILABLE(27_0)
+   if (@available(iOS 27.0, *)) {
+-    // Due to native limitations related to opaque header and minimization behavior, we disable it for opaque headers.
++    // Sigo (design decision 0125): navigation bars stay pinned, so never minimize them, translucent or opaque.
+     UIBarMinimization *minimization = [UIBarMinimization new];
+-    minimization.minimizationBehavior =
+-        config.translucent ? UIBarMinimizationBehaviorAutomatic : UIBarMinimizationBehaviorNever;
++    minimization.minimizationBehavior = UIBarMinimizationBehaviorNever;
+     navitem.navigationBarMinimization = minimization;
+   }
+ #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(27_0)
