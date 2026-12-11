@@ -190,6 +190,17 @@ Ensures at most one Host daemon runs per `SIGO_STATE_DIR` ([ADR-0006](../adr/000
 - The holder commits its `holder` row and holds an open `BEGIN IMMEDIATE` write transaction until `stop()`. Contenders still read the committed holder under WAL (`already_running` / `sigo status`).
 - On `stop()`, the holder deletes its row and commits, releasing the lock. On crash, the OS releases the lock and the next startup overwrites the stale row. Never delete `companion.lock*` manually unless no Host daemon process is running.
 
+### Host daemon service registration
+
+| Path                                                                                                | Owner and purpose                                                                                            |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `~/.sigo/runtime/versions/<version>/sigo`                                                           | Immutable executable staged by the Sigo updater.                                                             |
+| `~/.sigo/runtime/current`                                                                           | Updater-owned symlink to the selected version directory. The shim resolves it on every invocation.           |
+| `~/.sigo/daemon-registration.lock`                                                                  | SQLite lock serializing user service lifecycle mutations. The OS releases the lock when a CLI process exits. |
+| `~/Library/LaunchAgents/sh.sigo.daemon.<service-hash>.<state-hash>.plist`                           | macOS per-user registration using the normalized Service origin and canonical state directory.               |
+| `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/sh.sigo.daemon.<service-hash>.<state-hash>.service` | Linux user unit with the same identity. Installation enables the unit in the user manager's default target.  |
+| `$SIGO_STATE_DIR/logs/sh.sigo.daemon.<service-hash>.<state-hash>.log`                               | Owner-only foreground output from the registered daemon. Service uninstallation preserves the log.           |
+
 ### Host daemon compatibility
 
 - `POST /api/companion` reports the holder to Desktop and local Web. The route and holder fields are shared across versions.

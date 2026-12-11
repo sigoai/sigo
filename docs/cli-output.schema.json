@@ -549,6 +549,72 @@
         },
         "type": {
           "type": "string",
+          "const": "daemon_service"
+        },
+        "manager": {
+          "type": "string",
+          "enum": ["launchd", "systemd"]
+        },
+        "label": {
+          "type": "string"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["not_installed", "stopped", "starting", "running", "stopping", "failed"]
+        },
+        "pid": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["schemaVersion", "type", "manager", "label", "installed", "state", "pid"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "daemon_logs"
+        },
+        "manager": {
+          "type": "string",
+          "enum": ["launchd", "systemd"]
+        },
+        "label": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["schemaVersion", "type", "manager", "label", "text"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
           "const": "chat_output"
         },
         "text": {

@@ -70,6 +70,22 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     workbenchUrl: z.url(),
     core: coreReportSchema,
   }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("daemon_service"),
+    manager: z.enum(["launchd", "systemd"]),
+    label: z.string(),
+    installed: z.boolean(),
+    state: z.enum(["not_installed", "stopped", "starting", "running", "stopping", "failed"]),
+    pid: z.number().int().positive().nullable(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("daemon_logs"),
+    manager: z.enum(["launchd", "systemd"]),
+    label: z.string(),
+    text: z.string(),
+  }),
   z.strictObject({ ...envelope, type: z.literal("chat_output"), text: z.string() }),
   z.strictObject({ ...envelope, type: z.literal("chat_exit"), status: z.number().int() }),
 ]);

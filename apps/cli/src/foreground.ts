@@ -102,6 +102,10 @@ export async function foreground(context: CliContext): Promise<void> {
     const { hostDaemon } = result;
     const reportReady = async () => {
       if (shutdown.signal.aborted) return;
+      if (process.env.SIGO_DAEMON_MANAGED === "1") {
+        output.progress(describeCore(await hostDaemon.core()));
+        return;
+      }
       const url = hostDaemon.localWorkbenchUrl();
       if (!output.json)
         process.stdout.write(

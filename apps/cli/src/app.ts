@@ -17,6 +17,7 @@ import {
 } from "@stricli/core";
 
 import type { CliContext, CliRuntime } from "./context.ts";
+import type { DaemonAction } from "./daemon-service.ts";
 import { CliFailure, CliOutputWriter } from "./output.ts";
 
 type NoFlags = Record<string, never>;
@@ -57,6 +58,17 @@ const foreground = command<NoFlags>(
   () => import("./foreground.ts").then((module) => module.foreground),
   { flags: {} },
 );
+function daemonCommand(action: DaemonAction, brief: string): Command<CliContext> {
+  return command<NoFlags>(
+    brief,
+    async () => {
+      const { manageDaemon } = await import("./daemon-service.ts");
+      return (context) => manageDaemon(context, action);
+    },
+    { flags: {} },
+  );
+}
+
 const devices = buildRouteMap({
   docs: { brief: "Manage devices that can access this computer." },
   routes: {
@@ -165,7 +177,16 @@ const root = buildRouteMap({
     ),
     daemon: buildRouteMap({
       docs: { brief: "Manage the local Host daemon." },
-      routes: { run: foreground },
+      routes: {
+        run: foreground,
+        install: daemonCommand("install", "Register and start the Host daemon as a user service."),
+        uninstall: daemonCommand("uninstall", "Stop and remove the Host daemon user service."),
+        start: daemonCommand("start", "Start the installed Host daemon service."),
+        stop: daemonCommand("stop", "Stop the installed Host daemon service."),
+        restart: daemonCommand("restart", "Restart the installed Host daemon service."),
+        status: daemonCommand("status", "Show the Host daemon service status."),
+        logs: daemonCommand("logs", "Show the latest Host daemon service logs."),
+      },
     }),
     start: foreground,
     devices,

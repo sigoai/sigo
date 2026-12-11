@@ -1,0 +1,225 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { expect, test } from "@playwright/test";
+import { z } from "zod";
+
+import { compiledSigo, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
+
+const serviceOutput = z.object({
+  installed: z.boolean().optional(),
+  label: z.string(),
+  pid: z.number().nullable().optional(),
+  state: z.string().optional(),
+  text: z.string().optional(),
+});
+
+const shim = fileURLToPath(new URL("../../apps/cli/shim/sigo", import.meta.url));
+
+test("the installed shim follows current and preserves arguments and exit status", () => {
+  const home = mkdtempSync(join(tmpdir(), "sigo-shim-"));
+  try {
+    const root = join(home, ".sigo", "runtime");
+    for (const [version, code] of [
+      ["1.0.0", 0],
+      ["2.0.0", 7],
+    ] as const) {
+      const release = join(root, "versions", version);
+      mkdirSync(release, { recursive: true });
+      const executable = join(release, "sigo");
+      writeFileSync(executable, `#!/bin/sh\nprintf '%s\\n' '${version}' "$@"\nexit ${code}\n`);
+      chmodSync(executable, 0o755);
+    }
+    const current = join(root, "current");
+    const invoke = (...args: string[]) =>
+      spawnSync(shim, args, { env: { PATH: process.env.PATH, HOME: home }, encoding: "utf8" });
+
+    expect(invoke().status).toBe(1);
+    symlinkSync("versions/1.0.0", current);
+    expect(invoke("arg with spaces", "--json")).toMatchObject({
+      status: 0,
+      stdout: "1.0.0\narg with spaces\n--json\n",
+    });
+    rmSync(current);
+    symlinkSync("versions/2.0.0", current);
+    expect(invoke()).toMatchObject({ status: 7, stdout: "2.0.0\n" });
+    rmSync(current);
+    symlinkSync("../outside", current);
+    mkdirSync(join(home, ".sigo", "outside"));
+    expect(invoke()).toMatchObject({
+      status: 1,
+      stderr: expect.stringContaining("sigo update"),
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("daemon install reports how to recover an empty runtime store", () => {
+  const home = mkdtempSync(join(tmpdir(), "sigo-empty-runtime-"));
+  try {
+    const result = runSigoCapture({ HOME: home, PATH: process.env.PATH }, [
+      "daemon",
+      "install",
+      "--json",
+    ]);
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      type: "error",
+      error: { code: "failed", next: "sigo update" },
+    });
+    expect(existsSync(join(home, "Library", "LaunchAgents"))).toBe(false);
+    expect(existsSync(join(home, ".config", "systemd", "user"))).toBe(false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("native user manager runs, stops, and unregisters independent Host daemon services", async () => {
+  test.skip(
+    process.env.SIGO_TEST_USER_SERVICES !== "1",
+    "Requires a disposable launchd or systemd user session (SIGO_TEST_USER_SERVICES=1).",
+  );
+  test.setTimeout(90_000);
+
+  const root = mkdtempSync(join("/tmp", "sigo-svc-"));
+  const first = join(root, "a & %$");
+  const second = join(root, "b");
+  const alias = join(root, "alias");
+  const store = join(homedir(), ".sigo", "runtime");
+  const release = join(store, "versions", "0.0.0-ci");
+  const executable = join(release, "sigo");
+  const env = {
+    PATH: process.env.PATH,
+    HOME: homedir(),
+    DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
+    XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
+  };
+  const service = (state: string, action: string, serviceOrigin?: string) => {
+    const result = runSigoCapture(
+      { ...env, SIGO_STATE_DIR: state, SIGO_SERVICE_ORIGIN: serviceOrigin },
+      ["daemon", action, "--json"],
+    );
+    expect(result.code, result.output).toBe(0);
+    const output: unknown = JSON.parse(result.stdout);
+    return serviceOutput.parse(output);
+  };
+  const processFor = async (directory: string) => {
+    await expect
+      .poll(() => runSigo({ ...env, SIGO_STATE_DIR: directory }, "status").output, {
+        timeout: 20_000,
+      })
+      .toContain("Computer service is running");
+    const { pid, state } = service(directory, "status");
+    expect(state).toBe("running");
+    expect(pid).toBeGreaterThan(0);
+    return pid;
+  };
+  const gone = async (pid: number | null | undefined) => {
+    if (typeof pid !== "number") throw new Error("Expected a service PID.");
+    await expect
+      .poll(() => {
+        try {
+          process.kill(pid, 0);
+          return false;
+        } catch (error) {
+          return error instanceof Error && "code" in error && error.code === "ESRCH";
+        }
+      })
+      .toBe(true);
+  };
+
+  let ownsFixture = false;
+  try {
+    // An existing runtime store belongs to the caller, even in an explicitly disposable session.
+    mkdirSync(dirname(store), { recursive: true, mode: 0o700 });
+    mkdirSync(store, { mode: 0o700 });
+    ownsFixture = true;
+    mkdirSync(release, { recursive: true, mode: 0o700 });
+    copyFileSync(compiledSigo(), executable);
+    chmodSync(executable, 0o755);
+    if (process.platform === "darwin")
+      execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", executable]);
+    symlinkSync("versions/0.0.0-ci", join(store, "current"));
+
+    expect(service(first, "status")).toMatchObject({ installed: false, state: "not_installed" });
+    const a = service(first, "install");
+    const originalPid = await processFor(first);
+    if (process.platform === "darwin") {
+      const definition = join(env.HOME, "Library", "LaunchAgents", `${a.label}.plist`);
+      expect(
+        execFileSync("/usr/bin/plutil", ["-extract", "RunAtLoad", "raw", definition], {
+          encoding: "utf8",
+        }).trim(),
+      ).toBe("true");
+    } else {
+      expect(
+        execFileSync("/usr/bin/systemctl", ["--user", "is-enabled", `${a.label}.service`], {
+          env,
+          encoding: "utf8",
+        }).trim(),
+      ).toBe("enabled");
+    }
+    symlinkSync(first, alias);
+    expect(service(alias, "install")).toMatchObject({
+      installed: true,
+      label: a.label,
+      pid: originalPid,
+    });
+    expect(service(alias, "status", "https://api.staging.sigo.sh")).toMatchObject({
+      installed: false,
+      state: "not_installed",
+      label: expect.not.stringMatching(a.label),
+    });
+    const b = service(second, "install");
+    const otherPid = await processFor(second);
+    expect(a.label).not.toBe(b.label);
+    expect(originalPid).not.toBe(otherPid);
+
+    await expect.poll(() => service(first, "logs").text).toMatch(/core \(/);
+    expect(service(first, "logs").text).not.toContain("open within");
+
+    expect(service(alias, "stop")).toMatchObject({ installed: true, state: "stopped" });
+    await gone(originalPid);
+    expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
+    // The service keeps its originally registered executable when current changes.
+    rmSync(join(store, "current"));
+    symlinkSync("versions/not-present", join(store, "current"));
+    service(first, "start");
+    const restartedPid = await processFor(first);
+
+    service(first, "restart");
+    await gone(restartedPid);
+    const finalPid = await processFor(first);
+
+    expect(service(alias, "uninstall")).toMatchObject({ installed: false, state: "not_installed" });
+    await gone(finalPid);
+    expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
+    expect(service(second, "uninstall")).toMatchObject({
+      installed: false,
+      state: "not_installed",
+    });
+    await gone(otherPid);
+  } finally {
+    if (ownsFixture) {
+      try {
+        for (const directory of [first, second]) service(directory, "uninstall");
+      } finally {
+        rmSync(store, { recursive: true, force: true });
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});
