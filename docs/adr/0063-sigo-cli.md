@@ -1,0 +1,69 @@
+---
+status: accepted
+---
+
+# Account-Wide Sigo CLI
+
+The Sigo CLI is an account-wide client for people and coding agents. It reaches the account's Computers and Workspaces and installs or manages the local [Host daemon](./0062-os-managed-host-daemon.md). Both applications ship in one `sigo` executable. `sigo daemon run` enters the foreground Host daemon and replaces `sigo start`. `hc` remains the single-core terminal primitive.
+
+## Commands and references
+
+Use `sigo <noun> <verb>` with singular nouns and consistent verbs such as `list`, `view`, `create`, `edit`, `close`, and `delete`. Bare `sigo` prints the local Computer's status, agents in Needs you, and common commands from the daemon cache. Show the cache's age and return without waiting for remote data.
+
+| Phase | Commands                                                                                                          |
+| ----- | ----------------------------------------------------------------------------------------------------------------- |
+| P1    | `login`, `logout`, `whoami`, `status`, `doctor`, `daemon`, `update`, `computer`, `device`, `completion`, `config` |
+| P2    | `inbox`, `agent`, `terminal`, `space`                                                                             |
+| P3    | `workspace`, `task`, `document`, `project`                                                                        |
+| P4    | `bot`, `routine`, `api`, `--web`                                                                                  |
+
+Use `computer[:target]/space/tab.pane` to address a terminal. `target` names a Machine target linked through `hc machine`. Accept a unique name prefix or short ID. Infer omitted segments from the current `herdr-core` pane and repository directory where possible. An ambiguous prefix is a usage error and lists the matching candidates. A Task uses `<Workspace key>-<n>`. Workspace commands use the default selected by `sigo workspace use`, with `SIGO_WORKSPACE` overriding the stored default and `--workspace` overriding both.
+
+`terminal attach` starts in Observing and takes control on input per [ADR-0016](./0016-size-follows-attention.md). Use raw stdin and forward `SIGWINCH`. The user's terminal renders the byte stream. On reconnect, keep the session and resume the stream and input through [ADR-0062](./0062-os-managed-host-daemon.md). `terminal send` forwards input and `terminal exec` runs a command. `sigo api <procedure>` uses the same contract and authorization as the corresponding named command.
+
+## Output and interaction
+
+- **Structured output is explicit.** Human output uses readable, CJK-width-aware tables. Every command supports `--json` and includes `schemaVersion` in the structured output. Streaming JSON uses NDJSON. A pipe does not change the output format. Generate and publish JSON Schema from the Zod contracts. Keep progress and spinners on stderr, honor `NO_COLOR`, and paginate long output only when interactive.
+- **Exit codes are a stable interface.** Use `0` for success, `1` for a general error, and `2` for usage errors. Publish a fixed table of dedicated domain codes, including missing sign-in, linked account mismatch, Computer offline, and approval required. Return the Request ID in structured output when an operation is awaiting approval.
+- **Interaction is opt-in through a TTY.** Prompt with a fuzzy selector when a required resource is missing in a TTY, and return a usage error when non-interactive. Confirm destructive operations in a TTY and require `--yes` to proceed without that confirmation. `--yes` cannot approve an Inbox Request. Suggest corrections for unknown commands. Explain what happened, why, and which command to run next. Show applicable next commands on successful human output.
+- **Keep local commands responsive.** Measure cold-start p50 for `sigo status` and `sigo --help` on a fixed CI runner and require at most 100 ms. Dynamic completion uses local caches and targets p50 at most 50 ms. Report the executable size.
+
+## Account credentials and Environment trust
+
+Interactive `sigo login` uses browser PKCE and stores a CLI account credential in the system keychain. A Personal access token explicitly configured for persistent CLI login may also be stored in the keychain as an ongoing account credential. `SIGO_TOKEN` supplies a Personal access token for the calling process in automation and is never persisted. On headless Linux, use the fallback determined by SIGO-710. `sigo whoami` reports the effective Account. `sigo logout` clears the stored CLI credential and the local Workspace replica for that Account and Service. This revises the one-link-only CLI storage decision in [ADR-0050](./0050-personal-access-tokens-for-cli-and-automation.md), which still defines token scope and revocation.
+
+Account sign-in and `sigo computer link` are independent. After interactive sign-in, offer to link an unlinked local Computer. An Environment links to one account. If the CLI credential and local link disagree, report the mismatch and how to resolve it before using the local daemon on behalf of that account.
+
+Local Unix-socket callers are Local owner for their Environment. For remote Computers, the local Host daemon uses the existing Environment key as its device identity, obtains a Bootstrap grant, and enrolls as a Trusted device under the destination Environment's New-device approval policy. Once trusted, it proxies through the Relay under that destination's Access rules. A Personal access token grants account API authority. Remote terminal access still requires device trust. No additional kind of CLI device key is introduced.
+
+## Agent context
+
+The local daemon gets the connecting process's PID from the Unix-socket peer credentials and inspects its ancestry. It correlates that ancestry with `herdr-core`'s known pane and reported agent state. The daemon uses OS and core observations without a process name allowlist or a caller-supplied classification flag.
+
+Agent-context reads proceed with ordinary authorization. An agent-context call to write to another Computer, delete a resource, or approve a device creates an Inbox Request in Needs you. The Request identifies the agent, originating Computer, target, and requested action. The daemon executes the action after a person approves it on any client. Direct calls to the daemon socket pass through the same classification and approval. Cross-Computer writes stay behind a default-off feature flag until SIGO-707 delivers this enforcement.
+
+A human invoking a command inside an agent session, for example through Claude Code's `!` command, is treated as Agent context. Agent-driven input sent to another pane through `hc` can look like human input. Process ancestry cannot distinguish those cases.
+
+The policy adds friction against unintended writes caused by prompt injection. Its threat model excludes adversarial code running as the same OS user. Same-user code may have access to stored account credentials, its inherited `SIGO_TOKEN`, and Environment key material in the state directory. It can bypass the daemon and call the API or Relay directly with those credentials. Access remains responsible for real trust boundaries across users and Environments.
+
+## Workspace data and daemonless operation
+
+The daemon uses the SQLite replica, sequence cursor, outbox, and `mutationId` idempotency model of [ADR-0059](./0059-local-first-workspace-sync.md). Reads are local and work offline. Writes commit locally and wait up to two seconds for server acknowledgment by default. Return `queued: true` on timeout while sync continues. `--no-wait` skips the acknowledgment wait.
+
+Documents use Markdown at the CLI boundary. Editing uses `$EDITOR` or stdin. Capture a base revision, compute block-level changes, and apply only those changes as Yjs operations per [ADR-0060](./0060-yjs-collaborative-rich-text-in-room-objects.md). Preserve blocks Markdown cannot represent and offer **Keep mine** or **Keep theirs** when edits conflict. Workspace role enforcement applies across UI and CLI, including read-only Guest access.
+
+Without a daemon, account and Workspace commands call the HTTP API using the same contract. Operations that require local Environment state or remote Computer access through the daemon fail with guidance to start it.
+
+## Implementation and distribution
+
+Use lazy command loading with `@stricli/core`, `@clack/prompts` for prompts, `node:util` `styleText` for styles, `string-width` for table alignment, and `@orpc/client` with Zod v4 for protocol calls. Verify signed updates with WebCrypto Ed25519. Keep Node 26, Vitest, and tsdown for development. Share the storage contract between the existing Node SQLite driver and the Bun SQLite driver.
+
+The initial release approach is `bun build --compile --bytecode` for macOS and Linux on arm64 and x64, pending the runtime verification below. Distribute through Desktop's command installer, a Homebrew tap, and a standalone install script. The executable runs without a system Node installation. Distribution excludes npm. Code-sign and notarize the macOS executable using the existing Apple signing credentials. All end-to-end CLI tests run against the compiled binary with isolated state, core, Service, and Relay as needed.
+
+## Runtime verification (SIGO-682)
+
+SIGO-682 establishes whether to ship Bun or fall back to Node SEA. It verifies driver parity, oRPC over Unix WebSocket, system credential read/write through `Bun.secrets`, compiled CLI behavior against isolated core, and cold-start and executable-size measurements on macOS and Linux.
+
+## Platform verification (SIGO-710)
+
+SIGO-710 verifies the means of obtaining peer process credentials on macOS and Linux and the credential fallback on headless Linux. The fallback must document file permissions and the security trade-off relative to a working system keychain.
