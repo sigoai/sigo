@@ -11,7 +11,7 @@ const listResponseSchema = z.object({
   success: z.literal(true),
   result: z.array(z.object({ key: z.string() })),
 });
-const versionsSchema = z.object({
+export const versionsSchema = z.object({
   relay: z.string().min(1),
   server: z.string().min(1),
   web: z.string().min(1),

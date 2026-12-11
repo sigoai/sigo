@@ -294,6 +294,42 @@ it("allows staging only when the authenticated inventory and all probes confirm 
   expect(readEvents()).toContain("migrations staging");
 });
 
+it("waits for Cloudflare to report the deployed Worker versions before verifying staging", () => {
+  writeFileSync(join(directory, "stale-staging-new-web"), "");
+  const result = deployArtifact("staging", { authorization: authorizeArtifact() });
+  expect(result).toMatchObject({ status: 0, stderr: "" });
+  expect(result.stdout).toContain("web verified deployment: deployment-2 (version new-web)");
+  expect(readEvents()).not.toContain("rollback staging");
+});
+
+it("rejects an unexpected Worker version even when the public SHA matches", () => {
+  writeFileSync(join(directory, "replace-on-deploy-staging-web"), "");
+  const result = deployArtifact("staging", { authorization: authorizeArtifact() });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("web: expected version new-web, observed unexpected-web");
+  expect(result.stdout).not.toContain("web verified deployment:");
+});
+
+it("restores staging if Wrangler exits successfully without reporting the deployed version", () => {
+  writeFileSync(join(directory, "omit-deploy-output-staging-web"), "");
+  const result = deployArtifact("staging", { authorization: authorizeArtifact() });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    "Wrangler did not report an unambiguous deployment version for sigo-web-staging",
+  );
+  expect(result.stdout).toContain(`staging restoration verified at ${OLD_SHA}`);
+});
+
+it("detects a same-version redeployment during staging smoke checks", () => {
+  writeFileSync(join(directory, "redeploy-during-smoke-staging-new-web"), "");
+  const result = deployArtifact("staging", { authorization: authorizeArtifact() });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    "web: expected deployment deployment-2 (version new-web), observed deployment-3 (version new-web)",
+  );
+  expect(result.stdout).not.toContain("web verified deployment:");
+});
+
 it("restores all staging Workers after smoke failure and leaves production unrecorded", () => {
   const authorization = authorizeArtifact();
   writeFileSync(join(directory, "unhealthy-staging-new-web"), "");
@@ -311,9 +347,11 @@ it("restores all staging Workers after smoke failure and leaves production unrec
 it("records a verified automatic production restoration with fresh deployment IDs", () => {
   const options = stage();
   writeFileSync(join(directory, "unhealthy-production-new-web"), "");
+  writeFileSync(join(directory, "stale-production-old-relay"), "");
   const deploy = deployArtifact("production", options);
   expect(deploy.status).toBe(1);
   expect(deploy.stderr).toContain("Smoke check");
+  expect(deploy.stdout).toContain(`production restoration verified at ${OLD_SHA}`);
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "verified",
     sha: OLD_SHA,
@@ -483,6 +521,7 @@ it("blocks a production retry after staging's version is reactivated in a new de
 it("records a verified rollback, rejects an old plan for restored versions, and permits a fresh release", () => {
   const before = authorizeArtifact();
   expect(deployArtifact("production", stage()).status).toBe(0);
+  writeFileSync(join(directory, "stale-production-old-relay"), "");
   expect(runRelease("rollback")).toMatchObject({ status: 0, stderr: "" });
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "verified",

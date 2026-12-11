@@ -46,6 +46,13 @@ same version. Production also checks that the staged artifact is still serving
 in the same staging deployments. If either check fails, start a new dispatch or
 rerun all jobs to obtain fresh build and staging results.
 
+Forward releases capture exact Worker version IDs from Wrangler's structured
+output. After deploying or rolling back, verification polls Cloudflare until
+all three expected versions are active at 100% traffic. The public version
+probes and smoke checks must pass, and the deployment IDs and versions must
+still match afterward. A verification failure reports the affected Workers
+and their expected and observed IDs when those IDs differ.
+
 ## Cloudflare credentials and baseline recovery
 
 - Create the private, application-unbound R2 bucket `sigo-release-state` for
