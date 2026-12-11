@@ -116,9 +116,10 @@ export interface ViewerConnection {
      */
     guardedPaste(text: string, options?: GuardedPasteOptions): Promise<GuardedPasteResult>;
     /**
-     * Entry point for "Pane became visible" (SIGO-291, ADR-0016 revision): `true` means attention gained, so send Take control + RESIZE
-     * with this Pane's dimensions without waiting for a receipt; background mounts (`false`) do not take control or alter another holder's PTY size.
-     * Persistent mount and Tab switching (SIGO-290) call this when the Pane actually enters the screen.
+     * Entry point for "Pane became visible" (SIGO-291, ADR-0016): passive attention, so `true` only fills a vacant terminal no other viewer
+     * resized (Take control + RESIZE without waiting for a receipt); keyboard focus on the Pane is what claims a held terminal. Background
+     * mounts (`false`) do not take control or alter another holder's PTY size. Persistent mount and Tab switching (SIGO-290) call this when
+     * the Pane actually enters the screen.
      */
     visibilityChanged(visible: boolean): void;
     /** Font size or family changed: cell size changed while Pane size did not; reflow cols/rows to the new cell size (and resize PTY if holding control). */
@@ -227,9 +228,9 @@ export function cardSurface(container: HTMLElement | null) {
 }
 
 /**
- * This client currently has attention: page is in the foreground and window is focused. When gaining attention, Take control using this client's dimensions
- * (GLOSSARY "Take control", ADR-0016), matching tmux `window-size latest`: size follows the most recently viewed client so the active viewer has no dead space.
- * Caller separately checks whether the Pane itself is visible (background-mounted Tabs do not count).
+ * This client currently has attention: page is in the foreground and window is focused. A precondition for any Take control (GLOSSARY
+ * "Take control", ADR-0016); which events claim the grid is decided by the attention kind in `LocalVtAttention`. Caller separately checks
+ * whether the Pane itself is visible (background-mounted Tabs do not count).
  */
 export function hasAttention() {
   return document.visibilityState === "visible" && document.hasFocus();

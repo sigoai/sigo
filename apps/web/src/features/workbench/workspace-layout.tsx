@@ -591,6 +591,14 @@ function CoreWorkspace({
       };
       // While waiting, keep screen, selection, and URL on the current scene (switching Tabs within the same Space would switch Tab selection as soon as URL changes), then switch together once ready.
       const waitStage = stage;
+      // Focused Pane of the new scene (matching render-time selection): Inbox rows highlight against it on this frame, and it is the
+      // one Pane whose keyboard focus claims the grid (the switch is user attention only for it).
+      const nextPane =
+        nextTab &&
+        (target.paneId ??
+          (focusedPane && containsPane(nextTab.root, focusedPane)
+            ? focusedPane
+            : firstPane(nextTab.root)));
       // Remote Computer (SIGO-293): if any terminal in the target Tab lacks its first screen, mount ahead while keeping the old screen in main, then switch on the frame the first screen arrives.
       if (
         remoteMounts &&
@@ -609,18 +617,11 @@ function CoreWorkspace({
         (windowRole !== "active" || nextSpace.id !== space?.id || nextTab.id !== tab?.id) &&
         awaitTabRedraw(
           stores,
-          (signal) => waitStage.prepare(tabKey(nextSpace.id, nextTab.id), signal),
+          (signal) => waitStage.prepare(tabKey(nextSpace.id, nextTab.id), signal, nextPane),
           openWhenReady,
         )
       )
         return "holding";
-      // Focused Pane of the new scene (matching render-time selection): Inbox rows highlight against it on this frame.
-      const nextPane =
-        nextTab &&
-        (target.paneId ??
-          (focusedPane && containsPane(nextTab.root, focusedPane)
-            ? focusedPane
-            : firstPane(nextTab.root)));
       const nextNode = nextTab && nextPane ? findPane(nextTab.root, nextPane) : undefined;
       // Commit synchronously inside the input handler (ADR-0049 decision 1): only the shown Tab has DOM, so the target Tab's thin cards
       // mount and adopt their runtime sessions in this task, and the stage draws the complete new scene before the next frame;
