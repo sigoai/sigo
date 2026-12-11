@@ -12,7 +12,7 @@ import {
   type BotSummary,
   type BotTask,
 } from "@sigo/bots/contract";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
@@ -54,6 +54,10 @@ export interface BotHomePanelProps {
   readonly onTogglePause: () => Promise<void>;
   readonly onDeleteBot: () => Promise<void>;
   readonly inSheet?: boolean | undefined;
+  /** Open straight into Bot settings (for example from `Open model settings` on an `Error` card). */
+  readonly initialSettingsOpen?: boolean | undefined;
+  /** The `Bot model` section shown first in Bot settings (decision 0122). */
+  readonly modelSettings?: ReactNode;
 }
 
 export function BotHomeContent({
@@ -69,10 +73,12 @@ export function BotHomeContent({
   onTogglePause,
   onDeleteBot,
   inSheet = false,
+  initialSettingsOpen = false,
+  modelSettings,
 }: BotHomePanelProps) {
   const colors = useThemeColors();
   const [activeTab, setActiveTab] = useState<HomeTab>("tasks");
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [editingDoc, setEditingDoc] = useState<BotDocumentKind | null>(null);
   const [docDraft, setDocDraft] = useState("");
@@ -134,6 +140,7 @@ export function BotHomeContent({
 
       {settingsOpen ? (
         <View testID="bot-home-settings" className="gap-3">
+          {modelSettings}
           <View className="gap-2 rounded-card bg-surface-card p-3.5">
             <Text className="text-label font-semibold text-fg-muted">Autonomy level</Text>
             {BOT_AUTONOMY_LEVELS.map((level) => (
@@ -464,7 +471,7 @@ export function BotHomeSheet({
 }) {
   return (
     <Sheet controller={controller} size="two-detent" testID="bot-home-sheet">
-      <BotHomeContent {...props} inSheet />
+      <BotHomeContent key={props.initialSettingsOpen ? "settings" : "home"} {...props} inSheet />
     </Sheet>
   );
 }

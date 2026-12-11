@@ -11,7 +11,9 @@ import {
   type BotDeliveryProof,
   type BotProofMedia,
   type GetProofDiffResponse,
+  BOT_MODEL_NOT_READY_STATUS,
 } from "@sigo/bots/contract";
+import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useRef, useState, type ComponentRef } from "react";
 import {
@@ -24,6 +26,7 @@ import {
   type GestureResponderEvent,
 } from "react-native";
 
+import { EnvironmentError } from "../environment-api.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
@@ -38,6 +41,8 @@ import {
   useSheet,
 } from "../ui/index.ts";
 import { BotHomeContent, BotHomeSheet } from "./bot-home-sheet.tsx";
+import { BotModelFixCard, BotReadinessStatus } from "./bot-model-fix-card.tsx";
+import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import {
   LivePreviewModal,
   ProofDiffModal,
@@ -45,6 +50,7 @@ import {
   type ActiveLivePreviewGrant,
 } from "./live-preview-sheet.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
+import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import {
   formatRecordingElapsed,
   mergeDictatedDraft,
@@ -243,6 +249,8 @@ export function BotChatScreen({
 }) {
   const colors = useThemeColors();
   const homeSheet = useSheet();
+  // `Open model settings` remounts Bot home straight into Bot settings.
+  const [homeInSettings, setHomeInSettings] = useState(false);
   const [tabletHomeOpen, setTabletHomeOpen] = useState(false);
   const [draft, setDraft] = useBotDraft({
     serviceOrigin: service.origin,
@@ -288,6 +296,24 @@ export function BotChatScreen({
 
   const { state } = conv;
   const bot = state.bot;
+  // Model readiness stays current on its own: returning to the app refreshes discovery (ADR-0057).
+  useDiscoveryRefreshOnForeground(service, environmentId);
+  const codingPlanSignIn = useCodingPlanSignIn(
+    service,
+    environmentId,
+    botComputerName(bot?.runtime),
+    onOpenTerminal,
+  );
+  const modelSettings = bot && (
+    <BotModelSection
+      service={service}
+      environmentId={environmentId}
+      botId={bot.id}
+      computerLabel={botComputerName(bot.runtime)}
+      modelReadiness={state.modelReadiness}
+      onOpenTerminal={handleOpenTerminalFromHome}
+    />
+  );
   const cardsById = new Map<string, BotDecisionCardView>(
     state.decisionCards.map((card) => [card.id, card]),
   );
@@ -300,8 +326,10 @@ export function BotChatScreen({
     setDraft("");
     try {
       await conv.sendMessage(trimmed);
-    } catch {
+    } catch (error: unknown) {
       setDraft(trimmed);
+      // A send refused for a Bot model that is not Ready adds nothing; the fix card shows instead.
+      if (error instanceof EnvironmentError && error.status === BOT_MODEL_NOT_READY_STATUS) return;
       setNotice("Could not send message. Please check your connection and try again.");
     }
   }
@@ -367,8 +395,18 @@ export function BotChatScreen({
   }
 
   function toggleHome() {
+    setHomeInSettings(false);
     if (tablet) {
       setTabletHomeOpen((open) => !open);
+    } else {
+      void homeSheet.present();
+    }
+  }
+
+  function openModelSettings() {
+    setHomeInSettings(true);
+    if (tablet) {
+      setTabletHomeOpen(true);
     } else {
       void homeSheet.present();
     }
@@ -394,6 +432,11 @@ export function BotChatScreen({
   function handleSelectTaskFromHome(task: { readonly id: string }) {
     if (!tablet) homeSheet.cancel();
     scrollToTask(task.id);
+  }
+
+  function handleOpenTerminalFromHome(reference: TerminalReference, title?: string) {
+    if (!tablet) homeSheet.cancel();
+    onOpenTerminal(reference, title);
   }
 
   function handleOpenProofFromHome(proof: BotDeliveryProof) {
@@ -431,7 +474,11 @@ export function BotChatScreen({
   const readOnly = !online || conv.readOnlySource === "snapshot";
   const localOffline = !isQuotaExhausted && bot?.runtime === "local" && readOnly;
   const queuedEvents = conv.queuedEvents ?? 0;
-  const canSend = !readOnly && !isQuotaExhausted && !conv.sending && draft.trim().length > 0;
+  // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card.
+  const modelReadiness = isQuotaExhausted ? undefined : state.modelReadiness;
+  const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
+  const canSend =
+    !readOnly && !isQuotaExhausted && !modelNotReady && !conv.sending && draft.trim().length > 0;
 
   return (
     <View className="flex-1 flex-row bg-surface-grouped" testID="bot-chat-screen">
@@ -469,6 +516,7 @@ export function BotChatScreen({
                 <Text numberOfLines={1} className="text-body font-semibold text-fg">
                   {bot.name}
                 </Text>
+                {modelReadiness && <BotReadinessStatus readiness={modelReadiness} />}
                 <Icon accessible={false} name="chevron-down" size={12} color={colors.fgSubtle} />
               </Pressable>
             )}
@@ -571,6 +619,8 @@ export function BotChatScreen({
                       });
                     }}
                     onReply={(text) => void conv.replyCard(card.id, text)}
+                    {...(bot && { botName: bot.name })}
+                    onOpenModelSettings={openModelSettings}
                     {...(terminalRef && {
                       onOpenTerminal: () => onOpenTerminal(terminalRef, card.payload.title),
                     })}
@@ -674,6 +724,17 @@ export function BotChatScreen({
                     </View>
                   )}
                 </View>
+              )}
+
+              {bot && modelReadiness && (
+                <BotModelFixCard
+                  botName={bot.name}
+                  runtime={bot.runtime}
+                  readiness={modelReadiness}
+                  onOpenModelSettings={openModelSettings}
+                  onSignIn={(codingPlan) => codingPlanSignIn.start(codingPlan)}
+                  signingIn={codingPlanSignIn.pending}
+                />
               )}
 
               {voice.notice !== null && (
@@ -818,6 +879,9 @@ export function BotChatScreen({
           ]}
         >
           <BotHomeContent
+            key={homeInSettings ? "settings" : "home"}
+            initialSettingsOpen={homeInSettings}
+            modelSettings={modelSettings}
             bot={bot}
             tasks={state.tasks}
             documents={state.documents}
@@ -836,6 +900,8 @@ export function BotChatScreen({
       {/* Phone two-detent Bot home sheet */}
       {!tablet && bot && (
         <BotHomeSheet
+          initialSettingsOpen={homeInSettings}
+          modelSettings={modelSettings}
           controller={homeSheet}
           bot={bot}
           tasks={state.tasks}

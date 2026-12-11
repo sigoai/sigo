@@ -349,6 +349,26 @@ export const guardrailDecisionAnswerSchema: z.ZodType<GuardrailDecisionAnswer> =
     }),
   ]);
 
+/**
+ * Why an `Error` card opened (decision 0122): `task` = a task Run gave up; `model` = the Bot model failed
+ * mid-turn (exit, no first reply in time, or no output for too long); `interrupted` = the turn was cut off by a
+ * Companion or computer restart. Absent means `task`.
+ */
+export const ERROR_DECISION_CAUSES = ["task", "model", "interrupted"] as const;
+export type ErrorDecisionCause = (typeof ERROR_DECISION_CAUSES)[number];
+
+/** Machine-readable reason a Bot turn failed, shown as the card's cause sentence and recorded in the turn log. */
+export const BOT_TURN_FAILURE_CODES = [
+  "process_exit",
+  "first_event_timeout",
+  "idle_timeout",
+  "model_access",
+  "model_error",
+  "limit_reached",
+  "interrupted",
+] as const;
+export type BotTurnFailureCode = (typeof BOT_TURN_FAILURE_CODES)[number];
+
 export interface ErrorDecisionPayload {
   readonly taskId?: string | undefined;
   readonly taskNumber?: number | undefined;
@@ -359,6 +379,18 @@ export interface ErrorDecisionPayload {
   readonly logRef?: string | undefined;
   readonly terminalRef?: BotTerminalRef | undefined;
   readonly runId?: string | undefined;
+  readonly cause?: ErrorDecisionCause | undefined;
+  /** Bot turn that ended without an answer (`model` / `interrupted` causes). */
+  readonly turnId?: string | undefined;
+  /** `user_message` item Retry sends again. */
+  readonly retryItemId?: string | undefined;
+  /** Unanswered message text, quoted on `interrupted` cards. */
+  readonly quote?: string | undefined;
+  readonly failureCode?: BotTurnFailureCode | undefined;
+  /** Agent name shown above the last output (for example `codex`). */
+  readonly agentLabel?: string | undefined;
+  /** Last lines the agent printed before the turn ended. */
+  readonly outputTail?: readonly string[] | undefined;
 }
 
 export const errorDecisionPayloadSchema: z.ZodType<ErrorDecisionPayload> = z.object({
@@ -371,11 +403,20 @@ export const errorDecisionPayloadSchema: z.ZodType<ErrorDecisionPayload> = z.obj
   logRef: z.string().max(400).optional(),
   terminalRef: botTerminalRefSchema.optional(),
   runId: z.string().min(1).max(128).optional(),
+  cause: z.enum(ERROR_DECISION_CAUSES).optional(),
+  turnId: z.string().min(1).max(128).optional(),
+  retryItemId: z.string().min(1).max(128).optional(),
+  quote: z.string().max(4000).optional(),
+  failureCode: z.enum(BOT_TURN_FAILURE_CODES).optional(),
+  agentLabel: z.string().min(1).max(80).optional(),
+  outputTail: z.array(z.string().max(400)).max(20).optional(),
 });
 
 export type ErrorDecisionAnswer =
   | { readonly decision: "retry_direction"; readonly instruction: string }
-  | { readonly decision: "cancel_task" };
+  | { readonly decision: "cancel_task" }
+  | { readonly decision: "retry" }
+  | { readonly decision: "dismiss" };
 
 export const errorDecisionAnswerSchema: z.ZodType<ErrorDecisionAnswer> = z.discriminatedUnion(
   "decision",
@@ -385,8 +426,18 @@ export const errorDecisionAnswerSchema: z.ZodType<ErrorDecisionAnswer> = z.discr
       instruction: z.string().trim().min(1).max(4000),
     }),
     z.object({ decision: z.literal("cancel_task") }),
+    z.object({ decision: z.literal("retry") }),
+    z.object({ decision: z.literal("dismiss") }),
   ],
 );
+
+/** True for `Error` cards about a Bot turn (model failure or interrupted), not a task Run. */
+export function isTurnErrorCard(card: BotDecisionCardView): boolean {
+  return (
+    card.kind === "error" &&
+    (card.payload.cause === "model" || card.payload.cause === "interrupted")
+  );
+}
 
 /** Delivery payload rendered on the `Delivery` `DecisionCard` (SIGO-373, Decision 0050). */
 export interface DeliveryDecisionPayload {
@@ -915,6 +966,18 @@ export function formatDecisionResolvedLine(
       };
     }
     case "error": {
+      if (card.answer?.decision === "retry") {
+        return {
+          text: elsewhere && actor ? `Retried on ${actor}` : "You retried the message",
+          elsewhere,
+        };
+      }
+      if (card.answer?.decision === "dismiss") {
+        return {
+          text: elsewhere && actor ? `Dismissed on ${actor}` : "You dismissed it",
+          elsewhere,
+        };
+      }
       if (card.answer?.decision === "cancel_task") {
         return {
           text: elsewhere ? `Canceled the task${onDevice}` : "You canceled the task",

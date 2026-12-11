@@ -4007,7 +4007,8 @@
       "state": {
         "platform": "desk",
         "kind": "question|guardrail|delivery|failed|setting",
-        "state": "open"
+        "state": "open",
+        "cause": "task"
       },
       "platform": "desktop",
       "target": {
@@ -4086,7 +4087,8 @@
       "state": {
         "platform": "ios",
         "kind": "question|guardrail|delivery|failed|setting",
-        "state": "open"
+        "state": "open",
+        "cause": "task"
       },
       "platform": "ios",
       "target": {
@@ -4159,6 +4161,56 @@
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "failed",
+        "state": "open",
+        "cause": "model|interrupted"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-turn-errors.spec.ts#a failed coding plan turn shows an Error card and Retry resends the message",
+      "exceptions": [
+        {
+          "state": {
+            "cause": "model|interrupted"
+          },
+          "what": "An Error card about a Routine turn has no Retry: a model failure shows Open model settings and Dismiss, an interrupted Routine shows Dismiss only, and the footer drops the Retry sentence.",
+          "reason": "A Routine prompt is not stored, so it cannot be sent again; the board draws only user-message turns.",
+          "ticket": "SIGO-631"
+        }
+      ]
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "failed",
+        "state": "open",
+        "cause": "model|interrupted"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "cause": "model|interrupted"
+          },
+          "what": "An Error card about a Routine turn has no Retry: a model failure shows Open model settings and Dismiss, an interrupted Routine shows Dismiss only, and the footer drops the Retry sentence.",
+          "reason": "A Routine prompt is not stored, so it cannot be sent again; the board draws only user-message turns.",
+          "ticket": "SIGO-631"
+        }
+      ]
     },
     {
       "board": "DeskShell",
@@ -4243,7 +4295,9 @@
       "state": {
         "platform": "desktop",
         "panel": "closed|tasks|library",
-        "env": "online"
+        "env": "online",
+        "model": "ready",
+        "turn": "normal"
       },
       "platform": "desktop",
       "target": {
@@ -4298,6 +4352,83 @@
           "what": "Right-hand Bot home panel labels the second tab 'Materials' (per Decision 0051) instead of 'Library'",
           "reason": "Decision 0051 specifies 'Materials' as the canonical tab name for Delivery evidence, SOUL.md, and MEMORY.md",
           "ticket": "SIGO-373"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "env": "online",
+        "model": "noModel|notFound|signIn|limitReached|keyRejected"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "settings",
+        "env": "online",
+        "model": "ready|noModel|notFound|signIn|limitReached|keyRejected"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelSettingsSection"
+      },
+      "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "The Bot home panel keeps its avatar header instead of a `Settings` title, and Triggers and automations, Connected services, Delegated-answer level, and Guardrails follow the Bot model section; the board draws only Bot model and Runtime environment.",
+          "reason": "SIGO-637 only rebuilds the Bot model section; the rest of Bot settings predates this board state and is unchanged.",
+          "ticket": "SIGO-637"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "env": "online",
+        "turn": "modelError|interrupted"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "settings",
+        "env": "online",
+        "model": "signIn"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelSettingsSection"
+      },
+      "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "The Bot home panel keeps its avatar header instead of a `Settings` title, and Triggers and automations, Connected services, Delegated-answer level, and Guardrails follow the Bot model section; the board draws only Bot model and Runtime environment.",
+          "reason": "SIGO-637 only rebuilds the Bot model section; the rest of Bot settings predates this board state and is unchanged.",
+          "ticket": "SIGO-637"
         }
       ]
     },
@@ -4365,6 +4496,46 @@
       ]
     },
     {
+      "board": "DeskBotNew",
+      "state": {
+        "platform": "desktop",
+        "step": "dialog",
+        "env": "local",
+        "model": "autoPicked|noModel"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/new-bot-model-row.tsx#NewBotModelRow"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
+      "exceptions": [
+        {
+          "state": {
+            "model": "autoPicked"
+          },
+          "what": "`Change` expands an inline row of the three coding plans with their readiness; the board draws only the collapsed line.",
+          "reason": "The board does not draw the open state; the inline choice reuses the dialog's existing chip row.",
+          "ticket": "SIGO-638"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotNew",
+      "state": {
+        "platform": "desktop",
+        "step": "firstMessage",
+        "env": "local",
+        "model": "noModel"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-chat-view.tsx#BotChatView"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan"
+    },
+    {
       "board": "DeskSettingsNav",
       "state": {
         "page": "plan",
@@ -4423,7 +4594,9 @@
       "state": {
         "page": "chat",
         "sheet": "none|half|full",
-        "voice": "idle"
+        "voice": "idle",
+        "model": "ready",
+        "turn": "normal"
       },
       "platform": "ios",
       "target": {
@@ -4464,6 +4637,48 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "page": "chat",
+        "sheet": "none",
+        "voice": "idle",
+        "model": "noModel|notFound|signIn|limitReached|keyRejected"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-model-fix-card.tsx#BotModelFixCard"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "page": "chat",
+        "sheet": "settings",
+        "voice": "idle",
+        "model": "ready|noModel|signIn|keyRejected"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-model-section.tsx#BotModelSection"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "implemented"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "page": "chat",
+        "sheet": "none",
+        "voice": "idle",
+        "turn": "modelError|interrupted"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskTaskDetail",

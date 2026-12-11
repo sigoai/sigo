@@ -75,6 +75,7 @@ vi.mock("@expo/dom-webview", async () => {
     DomWebView: (props: Record<string, unknown>) => createElement("DomWebView", props),
   };
 });
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000001" }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: vi.fn(async () => null),
@@ -144,6 +145,16 @@ vi.mock("../ui/patterns/home-tab-bar/homeTabContext.ts", () => ({
 const mockConvState = vi.hoisted(() => ({
   current: undefined as unknown as BotConversationActions,
 }));
+vi.mock("./use-discovery-refresh.ts", () => ({
+  useDiscoveryRefreshOnForeground: () => undefined,
+}));
+vi.mock("./bot-model-section.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    BotModelSection: (props: Record<string, unknown>) => createElement("BotModelSection", props),
+    useCodingPlanSignIn: () => ({ pending: false, start: vi.fn() }),
+  };
+});
 vi.mock("./use-bot-conversation.ts", () => ({
   useBotConversation: () => mockConvState.current,
 }));

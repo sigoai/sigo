@@ -106,7 +106,11 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
-      localEnv = await startLocalEnvironment({ root, coreSocket: socket });
+      localEnv = await startLocalEnvironment({
+        root,
+        coreSocket: socket,
+        scriptedCodingAgent: true,
+      });
       await localEnv.signIn(page);
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import {
   BOT_API_PATHS,
+  BOT_MODEL_NOT_READY_STATUS,
   answerDecisionCardRequestSchema,
   botStreamRequestSchema,
   correctDelegatedAnswerRequestSchema,
@@ -18,10 +19,11 @@ import {
   updateBotPolicyRequestSchema,
   updateBotRequestSchema,
   updateBotTaskRequestSchema,
+  type BotModelNotReadyResponse,
   type BotStreamEvent,
 } from "@sigo/bots/contract";
-import { BotServiceError, type BotService } from "@sigo/bots/server";
-import { ModelAccessError } from "@sigo/model-access/server";
+import { BotModelNotReadyError, BotServiceError, type BotService } from "@sigo/bots/server";
+import { ModelAccessError, type ModelAccessService } from "@sigo/model-access/server";
 
 import type { ApiOptions, ApiRoute } from "./api-context.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
@@ -43,7 +45,22 @@ function encodeEvent(event: BotStreamEvent): Uint8Array {
   return encoder.encode(`${JSON.stringify(event)}\n`);
 }
 
-function handleBotError(response: ServerResponse, error: unknown): void {
+/** The typed `ModelAccessError` that keeps a Bot model from answering, for a 412 refusal body. */
+function refusalError(modelAccess: ModelAccessService, botId: string) {
+  const resolution = modelAccess.resolveBotModel({ botId, slot: "brain" });
+  return resolution.ok ? undefined : resolution.error.error;
+}
+
+function handleBotError(response: ServerResponse, options: ApiOptions, error: unknown): void {
+  if (error instanceof BotModelNotReadyError) {
+    const normalizedError = refusalError(options.modelAccess, error.botId);
+    return send(response, BOT_MODEL_NOT_READY_STATUS, {
+      error: "model_not_ready",
+      message: error.message,
+      modelReadiness: error.modelReadiness,
+      ...(normalizedError !== undefined && { normalizedError }),
+    } satisfies BotModelNotReadyResponse);
+  }
   if (error instanceof BotServiceError) {
     if (error.code === "bot_not_found" || error.code === "task_not_found") {
       return reject(response, 404, error.code);
@@ -148,7 +165,8 @@ function streamBotEvents(
                 event.kind === "task_updated" ||
                 event.kind === "decision_card_updated" ||
                 event.kind === "delegated_answer_updated" ||
-                event.kind === "proof_updated") &&
+                event.kind === "proof_updated" ||
+                event.kind === "model_readiness_updated") &&
               event.botId !== botId
             ) {
               return;
@@ -210,7 +228,7 @@ async function handleCreate(
     maybeOpenOnboardingConnectorsCard(options.bots, created.bot);
     return send(response, 200, created);
   } catch (error) {
-    return handleBotError(response, error);
+    return handleBotError(response, options, error);
   }
 }
 
@@ -237,7 +255,7 @@ async function handleMessage(
     const result = await options.bots.sendMessage(parsed.data);
     return send(response, 200, result);
   } catch (error) {
-    return handleBotError(response, error);
+    return handleBotError(response, options, error);
   }
 }
 
@@ -265,7 +283,7 @@ async function handleUpdate(
     if (!bot) return reject(response, 404, "bot_not_found");
     return send(response, 200, { bot });
   } catch (error) {
-    return handleBotError(response, error);
+    return handleBotError(response, options, error);
   }
 }
 
@@ -356,11 +374,15 @@ async function handleAnswerDecision(
 ): Promise<void> {
   const parsed = answerDecisionCardRequestSchema.safeParse(body);
   if (!parsed.success) return reject(response, 400, "invalid_request");
-  const settled = await options.bots.answerDecisionCard(parsed.data, actorLabel);
-  if (!settled.ok && settled.reason === "not_found") {
-    return reject(response, 404, "decision_not_found");
+  try {
+    const settled = await options.bots.answerDecisionCard(parsed.data, actorLabel);
+    if (!settled.ok && settled.reason === "not_found") {
+      return reject(response, 404, "decision_not_found");
+    }
+    return send(response, 200, settled);
+  } catch (error) {
+    return handleBotError(response, options, error);
   }
-  return send(response, 200, settled);
 }
 
 async function handleReplyDecision(
@@ -374,7 +396,7 @@ async function handleReplyDecision(
     const result = await options.bots.replyToDecisionCard(parsed.data);
     return send(response, 200, result);
   } catch (error) {
-    return handleBotError(response, error);
+    return handleBotError(response, options, error);
   }
 }
 

@@ -7,14 +7,12 @@ import {
   brainAdapterForCliKind,
   byokProviderIdSchema,
   cliSubscriptionKindSchema,
-  codingCliChoiceSchema,
+  hostRuntimeStatusSchema,
   maskApiKey,
   modelSlotTargetSchema,
   quotaWindowStatusSchema,
   type ByokProviderId,
-  type CliSubscriptionKind,
   type CoalescedQuotaEvent,
-  type CodingCliChoice,
   type DetectedCliAgent,
   type ModelCredentialSummary,
   type ModelSlotConfig,
@@ -39,11 +37,10 @@ const credentialRowSchema = z.object({
   updated_at: z.number().int(),
 });
 
-const slotRowSchema = z.object({
-  scope_id: z.string(),
+const botModelRowSchema = z.object({
+  bot_id: z.string(),
   brain_json: z.string(),
-  routine_cheap_json: z.string(),
-  default_coding_cli: codingCliChoiceSchema,
+  routine_cheap_json: z.string().nullable(),
   updated_at: z.number().int(),
 });
 
@@ -74,11 +71,11 @@ const quotaQueueRowSchema = z.object({
   last_seen_at: z.number().int(),
 });
 
-const cliDetectionRowSchema = z.object({
-  id: cliSubscriptionKindSchema,
+const hostRuntimeRowSchema = z.object({
+  agent_id: cliSubscriptionKindSchema,
   binary: z.string(),
   display_name: z.string(),
-  detected: z.number().int(),
+  status: hostRuntimeStatusSchema,
   executable_path: z.string().nullable(),
   version: z.string().nullable(),
   updated_at: z.number().int(),
@@ -86,17 +83,6 @@ const cliDetectionRowSchema = z.object({
 
 const stringArraySchema = z.array(z.string());
 const payloadObjectSchema = z.record(z.string(), z.unknown());
-
-function codingRunCommandForCli(id: CliSubscriptionKind): string {
-  switch (id) {
-    case "claude-code":
-      return "claude";
-    case "codex":
-      return "codex";
-    case "antigravity":
-      return "agy";
-  }
-}
 
 export interface UpsertCredentialStoreInput {
   readonly id?: string | undefined;
@@ -110,11 +96,11 @@ export interface UpsertCredentialStoreInput {
   readonly now: number;
 }
 
-export interface UpsertSlotsStoreInput {
-  readonly scopeId: string;
+export interface UpsertBotModelStoreInput {
+  readonly botId: string;
   readonly brain: ModelSlotTarget;
-  readonly routineCheap: ModelSlotTarget;
-  readonly defaultCodingCli: CodingCliChoice;
+  /** The Routine model the owner set on its own; omitted, Routines follow the Bot model. */
+  readonly routineCheap?: ModelSlotTarget | undefined;
   readonly now: number;
 }
 
@@ -154,9 +140,15 @@ export interface ModelAccessStore {
   deleteCredential(id: string, executor?: SqliteExecutor): boolean;
   readDecryptedSecret(id: string, executor?: SqliteExecutor): string | undefined;
 
-  getSlots(scopeId: string, executor?: SqliteExecutor): ModelSlotConfig | undefined;
-  listSlots(executor?: SqliteExecutor): ModelSlotConfig[];
-  upsertSlots(input: UpsertSlotsStoreInput, executor?: SqliteExecutor): ModelSlotConfig;
+  /** The Bot model, with `routineCheap` resolved to the Bot model when no Routine model was set. */
+  getBotModel(botId: string, executor?: SqliteExecutor): ModelSlotConfig | undefined;
+  /** The Routine model the owner set on its own, or `undefined` while Routines follow the Bot model. */
+  getRoutineModelOverride(botId: string, executor?: SqliteExecutor): ModelSlotTarget | undefined;
+  listBotModels(executor?: SqliteExecutor): ModelSlotConfig[];
+  upsertBotModel(input: UpsertBotModelStoreInput, executor?: SqliteExecutor): ModelSlotConfig;
+  deleteBotModel(botId: string, executor?: SqliteExecutor): boolean;
+  /** Mark a saved credential as rejected by its provider; saving it again clears the mark. */
+  markCredentialRejected(id: string, executor?: SqliteExecutor): boolean;
 
   listQuotaWindows(executor?: SqliteExecutor): QuotaWindowState[];
   getQuotaWindow(subscriptionKey: string, executor?: SqliteExecutor): QuotaWindowState | undefined;
@@ -197,15 +189,21 @@ function mapCredentialRow(row: unknown): ModelCredentialSummary {
   };
 }
 
-function mapSlotRow(row: unknown): ModelSlotConfig {
-  const parsed = slotRowSchema.parse(row);
+function mapBotModelRow(row: unknown): ModelSlotConfig {
+  const parsed = botModelRowSchema.parse(row);
+  const brain = modelSlotTargetSchema.parse(JSON.parse(parsed.brain_json));
   return {
-    scopeId: parsed.scope_id,
-    brain: modelSlotTargetSchema.parse(JSON.parse(parsed.brain_json)),
-    routineCheap: modelSlotTargetSchema.parse(JSON.parse(parsed.routine_cheap_json)),
-    defaultCodingCli: parsed.default_coding_cli,
+    botId: parsed.bot_id,
+    brain,
+    routineCheap: routineOverrideOf(parsed) ?? brain,
     updatedAt: parsed.updated_at,
   };
+}
+
+function routineOverrideOf(row: z.infer<typeof botModelRowSchema>): ModelSlotTarget | undefined {
+  return row.routine_cheap_json === null
+    ? undefined
+    : modelSlotTargetSchema.parse(JSON.parse(row.routine_cheap_json));
 }
 
 function countQueuedForSubscription(subscriptionKey: string, exec: SqliteExecutor): number {
@@ -252,17 +250,18 @@ function mapQuotaQueueRow(row: unknown): CoalescedQuotaEvent {
   };
 }
 
-function mapCliDetectionRow(row: unknown): DetectedCliAgent {
-  const parsed = cliDetectionRowSchema.parse(row);
+function mapHostRuntimeRow(row: unknown): DetectedCliAgent {
+  const parsed = hostRuntimeRowSchema.parse(row);
   return {
-    id: parsed.id,
+    id: parsed.agent_id,
     binary: parsed.binary,
     displayName: parsed.display_name,
-    detected: parsed.detected === 1,
+    detected: parsed.status !== "not_found",
+    status: parsed.status,
     ...(parsed.executable_path !== null && { executablePath: parsed.executable_path }),
     ...(parsed.version !== null && { version: parsed.version }),
-    brainAdapterKind: brainAdapterForCliKind(parsed.id),
-    codingRunCommand: codingRunCommandForCli(parsed.id),
+    brainAdapterKind: brainAdapterForCliKind(parsed.agent_id),
+    codingRunCommand: parsed.binary,
     updatedAt: parsed.updated_at,
   };
 }
@@ -363,36 +362,55 @@ export function createModelAccessStore(
       return openEnvelope(parsed.encrypted_key_json, masterKey, credentialAad(environmentId, id));
     },
 
-    getSlots(scopeId, executor) {
-      const row = execOf(executor).get("SELECT * FROM model_slots WHERE scope_id = ?", scopeId);
-      return row ? mapSlotRow(row) : undefined;
+    getBotModel(botId, executor) {
+      const row = execOf(executor).get("SELECT * FROM model_bot_models WHERE bot_id = ?", botId);
+      return row ? mapBotModelRow(row) : undefined;
     },
 
-    listSlots(executor) {
+    getRoutineModelOverride(botId, executor) {
+      const row = execOf(executor).get("SELECT * FROM model_bot_models WHERE bot_id = ?", botId);
+      return row ? routineOverrideOf(botModelRowSchema.parse(row)) : undefined;
+    },
+
+    listBotModels(executor) {
       return execOf(executor)
-        .all("SELECT * FROM model_slots ORDER BY scope_id ASC")
-        .map((row) => mapSlotRow(row));
+        .all("SELECT * FROM model_bot_models ORDER BY bot_id ASC")
+        .map((row) => mapBotModelRow(row));
     },
 
-    upsertSlots(input, executor) {
+    upsertBotModel(input, executor) {
       const exec = execOf(executor);
       exec.run(
-        `INSERT INTO model_slots (scope_id, brain_json, routine_cheap_json, default_coding_cli, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(scope_id) DO UPDATE SET
+        `INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(bot_id) DO UPDATE SET
            brain_json = excluded.brain_json,
            routine_cheap_json = excluded.routine_cheap_json,
-           default_coding_cli = excluded.default_coding_cli,
            updated_at = excluded.updated_at`,
-        input.scopeId,
+        input.botId,
         JSON.stringify(input.brain),
-        JSON.stringify(input.routineCheap),
-        input.defaultCodingCli,
+        input.routineCheap === undefined ? null : JSON.stringify(input.routineCheap),
         input.now,
       );
-      const row = exec.get("SELECT * FROM model_slots WHERE scope_id = ?", input.scopeId);
-      if (!row) throw new Error(`Failed to persist model slots for "${input.scopeId}".`);
-      return mapSlotRow(row);
+      const row = exec.get("SELECT * FROM model_bot_models WHERE bot_id = ?", input.botId);
+      if (!row) throw new Error(`Failed to persist the Bot model for "${input.botId}".`);
+      return mapBotModelRow(row);
+    },
+
+    deleteBotModel(botId, executor) {
+      return (
+        execOf(executor).run("DELETE FROM model_bot_models WHERE bot_id = ?", botId).changes > 0
+      );
+    },
+
+    markCredentialRejected(id, executor) {
+      return (
+        execOf(executor).run(
+          "UPDATE model_credentials SET verified_at = NULL WHERE id = ? AND environment_id = ?",
+          id,
+          environmentId,
+        ).changes > 0
+      );
     },
 
     listQuotaWindows(executor) {
@@ -506,28 +524,28 @@ export function createModelAccessStore(
 
     listCliDetections(executor) {
       return execOf(executor)
-        .all("SELECT * FROM model_cli_detections ORDER BY id ASC")
-        .map((row) => mapCliDetectionRow(row));
+        .all("SELECT * FROM model_host_runtimes ORDER BY agent_id ASC")
+        .map((row) => mapHostRuntimeRow(row));
     },
 
     saveCliDetections(agents, executor) {
       const exec = execOf(executor);
       for (const agent of agents) {
         exec.run(
-          `INSERT INTO model_cli_detections (
-            id, binary, display_name, detected, executable_path, version, updated_at
+          `INSERT INTO model_host_runtimes (
+            agent_id, binary, display_name, status, executable_path, version, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET
+          ON CONFLICT(agent_id) DO UPDATE SET
             binary = excluded.binary,
             display_name = excluded.display_name,
-            detected = excluded.detected,
+            status = excluded.status,
             executable_path = excluded.executable_path,
             version = excluded.version,
             updated_at = excluded.updated_at`,
           agent.id,
           agent.binary,
           agent.displayName,
-          agent.detected ? 1 : 0,
+          agent.status,
           agent.executablePath ?? null,
           agent.version ?? null,
           agent.updatedAt,

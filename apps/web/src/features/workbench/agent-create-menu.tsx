@@ -31,13 +31,11 @@ const names: Record<AgentPreset, string> = {
 export interface AgentCreateMenuTarget {
   client: EnvironmentClient | undefined;
   coreId: string;
-  spaceId: string;
-  terminal: string | null;
   launch: (preset: AgentPreset) => void;
 }
 
 export function AgentCreateMenu({
-  target: { client, coreId, spaceId, terminal, launch },
+  target: { client, coreId, launch },
   select,
 }: {
   target: AgentCreateMenuTarget;
@@ -51,30 +49,31 @@ export function AgentCreateMenu({
       client ? environmentKey(client.target) : "",
       "agent-availability",
       coreId,
-      spaceId,
-      terminal,
     ),
     enabled: Boolean(client),
-    // Installed commands can change between openings of the Create menu.
+    // Each opening asks again: Companion answers this computer from stored discovery (refreshing it in the
+    // background) and a remote machine from its last answer when the probe is slow.
     staleTime: 0,
     networkMode: "always",
     retry: false,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(6_000)]);
+      // Discovery checks each agent's version and sign-in, which takes longer than finding it.
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
       const { proof, lease } = await workbenchProof(client, "layout-edit", deadline);
       const reply = await lease.api
         .post(AGENT_AVAILABILITY_PATH, {
-          json: { ...proof, coreId, spaceId, terminal },
+          json: { ...proof, coreId },
           signal: deadline,
         })
         .json();
       return agentAvailabilitySchema.parse(reply);
     },
   });
-  const checking = query.isFetching;
-  const availability = checking || query.isError ? undefined : query.data;
+  // The last known answer stays on screen while a new one loads or when it fails.
+  const availability = query.data;
+  const checking = query.isFetching && availability === undefined;
   const presets = AGENT_PRESETS.toSorted(
     (left, right) =>
       Number(availability?.[right] === "available") - Number(availability?.[left] === "available"),

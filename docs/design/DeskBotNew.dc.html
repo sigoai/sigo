@@ -68,6 +68,19 @@ body{margin:0}
             </div>
           </div>
 
+          <!-- Bot model (ADR-0057, decision 0122): picked automatically as the best Ready coding plan on the chosen computer (Claude Code, then Codex, then Antigravity); one line with Change. With none ready, Create still works and the Bot opens on the No model fix card -->
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <span style="font-size: 12px; color: var(--fg-muted)">Bot model</span>
+            <div style="min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: var(--radius-card); background: var(--fill-regular)">
+              <span aria-hidden="true" style="{{modelDot}}"></span>
+              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                <span style="font-weight: 600; line-height: 18px">{{modelName}}</span>
+                <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{modelNote}}</span>
+              </span>
+              <button type="button" style="height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 500">{{modelAction}}</button>
+            </div>
+          </div>
+
         </div>
         <!-- Footer: Create only; Esc and the close button cancel. Importing SOUL.md / MEMORY.md / AGENTS.md moves to Bot settings (or drop the files onto this dialog); the agent row only appears when several agents are detected or none is -->
         <footer style="display: flex; align-items: center; justify-content: flex-end; padding: 4px 22px 18px">
@@ -85,6 +98,9 @@ body{margin:0}
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarSmall}}" style="fill: var(--fg-bot-5)"></path></svg>
           <span style="font-weight: 600">Nova</span>
           <span style="font-size: 12px; color: var(--fg-subtle)">{{pillNote}}</span>
+          <sc-if value="{{noModel}}" hint-placeholder-val="{{ false }}">
+            <span role="status" style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--fg-muted)"><span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span>No model</span>
+          </sc-if>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M10 2.5v11"></path></svg>
         </button>
       </header>
@@ -108,7 +124,24 @@ body{margin:0}
           </p>
         </div>
       </div>
-      <div style="width: 100%; max-width: 680px; margin: 0 auto; box-sizing: border-box; padding: 14px 32px 20px">
+      <div style="width: 100%; max-width: 680px; margin: 0 auto; box-sizing: border-box; padding: 14px 32px 20px; display: flex; flex-direction: column; gap: 10px">
+        <!-- Same No model fix card as DeskBotChat (decision 0122) -->
+        <sc-if value="{{noModel}}" hint-placeholder-val="{{ false }}">
+          <section role="status" aria-label="Nova has no model yet" style="display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+            <div style="display: flex; align-items: flex-start; gap: 12px">
+              <span aria-hidden="true" style="width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.8l1.6 3.6 3.6 1.6-3.6 1.6L8 12.2 6.4 8.6 2.8 7l3.6-1.6z"></path></svg>
+              </span>
+              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                <span style="font-size: 14px; font-weight: 600">Nova has no model yet</span>
+                <span style="font-size: 13px; line-height: 19px; color: var(--fg-muted)">No coding plan is ready on MacBook Pro. Sign in to one, or add an API key, and Nova can answer.</span>
+              </span>
+            </div>
+            <div style="display: flex; justify-content: flex-end">
+              <button type="button" style="height: 30px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 13px; font-weight: 600">Open model settings</button>
+            </div>
+          </section>
+        </sc-if>
         <div style="min-height: 48px; box-sizing: border-box; padding: 6px 6px 6px 10px; border-radius: var(--radius-bubble); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); display: flex; align-items: center; gap: 8px">
           <button type="button" aria-label="Add attachment" style="width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
@@ -120,7 +153,7 @@ body{margin:0}
           <button type="button" aria-label="Hold to talk" style="width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"></rect><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"></path></svg>
           </button>
-          <button type="button" aria-label="Send" style="width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary)">
+          <button type="button" aria-label="Send" disabled="{{sendDisabled}}" style="{{sendBtn}}">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
           </button>
         </div>
@@ -129,12 +162,13 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"step":{"editor":"enum","options":["dialog","firstMessage"],"default":"dialog"},"env":{"editor":"enum","options":["local","cloudTrial","cloudExhausted"],"default":"local"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"step":{"editor":"enum","options":["dialog","firstMessage"],"default":"dialog"},"env":{"editor":"enum","options":["local","cloudTrial","cloudExhausted"],"default":"local"},"model":{"editor":"enum","options":["autoPicked","noModel"],"default":"autoPicked"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const step = this.props.step ?? 'dialog';
     const env = this.props.env ?? 'local';
+    const noModel = (this.props.model ?? 'autoPicked') === 'noModel';
     const botDots = (seed, n) => {
       const R = 10, N = n || 7, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
       const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
@@ -155,14 +189,22 @@ class Component extends DCLogic {
     const card = (on, locked) => 'display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 0; border-radius: var(--radius-card); font: inherit; text-align: left; color: ' + (locked ? 'var(--fg-muted)' : 'var(--fg)') + '; background: ' + (on ? 'var(--fill-selected)' : 'var(--fill-regular)') + '; box-shadow: ' + (on ? '0 0 0 2px var(--accent)' : 'none') + ';';
     const envs = [
       { isLocal: true, isCloud: false, name: 'Local', on: !cloudDefault ? 'true' : 'false', locked: 'false', hasUpgrade: false,
-        desc: 'Pauses when the computer sleeps', note: env === 'cloudTrial' ? 'MacBook Pro offline · Claude Code' : 'MacBook Pro online · Claude Code',
+        desc: 'Pauses when the computer sleeps', note: env === 'cloudTrial' ? 'MacBook Pro offline' : 'MacBook Pro online',
         noteStyle: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);', style: card(!cloudDefault, false) },
       { isLocal: false, isCloud: true, name: 'Cloud computer', on: cloudDefault ? 'true' : 'false', locked: env === 'cloudExhausted' ? 'true' : 'false', hasUpgrade: env === 'cloudExhausted',
         desc: env === 'cloudExhausted' ? 'Keeps working while the computer sleeps' : 'Keeps working while the computer sleeps · 1 h a day', note: env === 'cloudExhausted' ? 'Not on Free' : 'Pro · 48 min left today',
         noteStyle: 'font-size: 12px; line-height: 16px; color: ' + (env === 'cloudExhausted' ? 'var(--fg-subtle)' : 'var(--fg-muted)') + ';', style: card(cloudDefault, env === 'cloudExhausted') }
     ];
     const cloud = env === 'cloudTrial';
+    const where = cloud ? 'the cloud computer' : 'MacBook Pro';
     return {
+      noModel,
+      modelName: noModel ? 'No model ready' : 'Claude Code',
+      modelNote: noModel ? 'Nothing is signed in on ' + where + '. You can connect one after Create.' : 'Coding plan · Ready · picked automatically',
+      modelAction: noModel ? 'Choose…' : 'Change',
+      modelDot: 'width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: ' + (noModel ? 'var(--status-attention)' : 'var(--status-done)') + ';',
+      sendDisabled: noModel ? 'true' : 'false',
+      sendBtn: 'width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); ' + (noModel ? 'background: var(--fill-faint); color: var(--fg-disabled);' : 'background: var(--fill-primary); color: var(--fg-on-primary);'),
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform: this.props.platform ?? 'desktop',
       plan: env === 'cloudExhausted' ? 'free' : 'trial',
@@ -176,7 +218,7 @@ class Component extends DCLogic {
       envs,
       avatar: botDots(5, 9), avatarSmall: botDots(5),
       pillNote: cloud ? 'Cloud computer' : 'Local',
-      createdNote: cloud ? 'Just created · running on the cloud computer' : 'Just created · running on MacBook Pro'
+      createdNote: (cloud ? 'Just created · running on the cloud computer' : 'Just created · running on MacBook Pro') + (noModel ? '' : ' · Claude Code')
     };
   }
 }

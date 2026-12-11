@@ -426,6 +426,20 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
   ],
 );
 
+/**
+ * Terminal states of a Bot turn (ADR-0057): every turn leaves `running` for one of these.
+ * `failed` = the Bot model could not answer; `interrupted` = Companion restarted mid-turn;
+ * `unanswered` = superseded by steering or nothing to answer; `aborted` = stopped on purpose.
+ */
+export const BOT_TURN_TERMINAL_STATUSES = [
+  "done",
+  "failed",
+  "interrupted",
+  "unanswered",
+  "aborted",
+] as const;
+export type BotTurnTerminalStatus = (typeof BOT_TURN_TERMINAL_STATUSES)[number];
+
 /** Editable Bot document (`SOUL.md` or `MEMORY.md`) stored on disk inside the Bot directory. */
 export interface BotDocument {
   readonly kind: BotDocumentKind;
@@ -494,13 +508,12 @@ export interface CreateBotResponse {
   readonly bot: BotSummary;
   readonly items: readonly BotConversationItem[];
   readonly documents: readonly BotDocument[];
+  /**
+   * Model readiness right after create, once Companion picked the first `Ready` coding plan (or
+   * none). Absent only when the Bot runtime has no Model readiness source.
+   */
+  readonly modelReadiness?: BotModelReadiness | undefined;
 }
-
-export const createBotResponseSchema: z.ZodType<CreateBotResponse> = z.object({
-  bot: botSummarySchema,
-  items: z.array(botConversationItemSchema),
-  documents: z.array(botDocumentSchema),
-});
 
 export interface ListBotsResponse {
   readonly environmentId: string;
@@ -522,6 +535,127 @@ export const getBotRequestSchema: z.ZodType<GetBotRequest> = z.object({
   botId: botIdSchema,
 });
 
+/**
+ * Model readiness of a Bot (ADR-0057, design decision 0122), computed by Companion and carried on
+ * the Bot view and stream. Mirrors `@sigo/model-access` `ModelReadiness`; the two contexts stay
+ * import-free of each other (ADR-0031) and Companion wires them.
+ */
+export const BOT_MODEL_READINESS_STATES = [
+  "ready",
+  "no_model",
+  "not_found",
+  "sign_in_required",
+  "limit_reached",
+  "credential_rejected",
+] as const;
+export type BotModelReadinessState = (typeof BOT_MODEL_READINESS_STATES)[number];
+
+export const BOT_CODING_PLANS = ["claude-code", "codex", "antigravity"] as const;
+export type BotCodingPlan = (typeof BOT_CODING_PLANS)[number];
+
+export type BotModelReadinessFix =
+  | { readonly kind: "open_model_settings" }
+  | {
+      readonly kind: "install";
+      readonly codingPlan: BotCodingPlan;
+      readonly command?: string | undefined;
+      readonly guideUrl: string;
+    }
+  | { readonly kind: "sign_in"; readonly codingPlan: BotCodingPlan; readonly command: string }
+  | { readonly kind: "wait_for_reset"; readonly resetsAt: number | null }
+  | { readonly kind: "replace_key"; readonly credentialId?: string | undefined };
+
+export interface BotModelReadiness {
+  readonly state: BotModelReadinessState;
+  readonly codingPlan?: BotCodingPlan | undefined;
+  readonly credentialId?: string | undefined;
+  readonly fix: BotModelReadinessFix | null;
+  readonly checkedAt: number | null;
+}
+
+const botCodingPlanSchema = z.enum(BOT_CODING_PLANS);
+
+export const botModelReadinessSchema: z.ZodType<BotModelReadiness> = z.object({
+  state: z.enum(BOT_MODEL_READINESS_STATES),
+  codingPlan: botCodingPlanSchema.optional(),
+  credentialId: z.string().min(1).max(128).optional(),
+  fix: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("open_model_settings") }),
+      z.object({
+        kind: z.literal("install"),
+        codingPlan: botCodingPlanSchema,
+        command: z.string().min(1).max(200).optional(),
+        guideUrl: z.string().url().max(400),
+      }),
+      z.object({
+        kind: z.literal("sign_in"),
+        codingPlan: botCodingPlanSchema,
+        command: z.string().min(1).max(200),
+      }),
+      z.object({ kind: z.literal("wait_for_reset"), resetsAt: z.number().int().nullable() }),
+      z.object({
+        kind: z.literal("replace_key"),
+        credentialId: z.string().min(1).max(128).optional(),
+      }),
+    ])
+    .nullable(),
+  checkedAt: z.number().int().nullable(),
+});
+
+export const createBotResponseSchema: z.ZodType<CreateBotResponse> = z.object({
+  bot: botSummarySchema,
+  items: z.array(botConversationItemSchema),
+  documents: z.array(botDocumentSchema),
+  modelReadiness: botModelReadinessSchema.optional(),
+});
+
+/** HTTP status of a send refused because the Bot model is not `Ready` (ADR-0057). */
+export const BOT_MODEL_NOT_READY_STATUS = 412;
+
+/**
+ * Body of a send refused because the Bot model is not `Ready`: no turn ran and nothing was added
+ * to the conversation; clients show the fix card for `modelReadiness` (decision 0122).
+ */
+export interface BotModelNotReadyResponse {
+  readonly error: "model_not_ready";
+  readonly message: string;
+  readonly modelReadiness: BotModelReadiness;
+  /** The typed `ModelAccessError` behind the refusal (for example `sign_in_required`). */
+  readonly normalizedError?: BotModelAccessError | undefined;
+}
+
+/**
+ * Normalized `ModelAccessError` of a refused send. Mirrors `@sigo/model-access`
+ * `NormalizedModelError` without importing it (ADR-0031); Companion fills it.
+ */
+export interface BotModelAccessError {
+  readonly kind: string;
+  readonly code: string;
+  readonly message: string;
+  readonly retryable: boolean;
+  readonly billingMode?: string | undefined;
+  readonly resetsAt?: number | undefined;
+  readonly detail?: string | undefined;
+}
+
+export const botModelAccessErrorSchema: z.ZodType<BotModelAccessError> = z.object({
+  kind: z.string().min(1).max(80),
+  code: z.string().min(1).max(80),
+  message: z.string().min(1).max(600),
+  retryable: z.boolean(),
+  billingMode: z.string().min(1).max(40).optional(),
+  resetsAt: z.number().int().positive().optional(),
+  detail: z.string().max(1000).optional(),
+});
+
+export const botModelNotReadyResponseSchema: z.ZodType<BotModelNotReadyResponse> = z.object({
+  error: z.literal("model_not_ready"),
+  message: z.string(),
+  modelReadiness: botModelReadinessSchema,
+  normalizedError: botModelAccessErrorSchema.optional(),
+});
+
 export interface GetBotResponse {
   readonly bot: BotSummary;
   readonly items: readonly BotConversationItem[];
@@ -531,6 +665,8 @@ export interface GetBotResponse {
   readonly delegatedAnswers: readonly BotDelegatedAnswer[];
   readonly proofs: readonly BotDeliveryProof[];
   readonly activeTurn: ActiveBotTurn | null;
+  /** Absent only when the Bot runtime has no Model readiness source (tests without model access). */
+  readonly modelReadiness?: BotModelReadiness | undefined;
 }
 
 export const getBotResponseSchema: z.ZodType<GetBotResponse> = z.object({
@@ -542,6 +678,7 @@ export const getBotResponseSchema: z.ZodType<GetBotResponse> = z.object({
   delegatedAnswers: z.array(botDelegatedAnswerSchema),
   proofs: z.array(botDeliveryProofSchema),
   activeTurn: activeBotTurnSchema.nullable(),
+  modelReadiness: botModelReadinessSchema.optional(),
 });
 
 export interface SendBotMessageRequest {
@@ -939,7 +1076,7 @@ export type BotStreamEvent =
       readonly revision: number;
       readonly botId: string;
       readonly turnId: string;
-      readonly status: "done" | "unanswered" | "aborted";
+      readonly status: BotTurnTerminalStatus;
       readonly bot: BotSummary;
     }
   | {
@@ -977,6 +1114,12 @@ export type BotStreamEvent =
       readonly botId: string;
       readonly proof: BotDeliveryProof;
       readonly bot: BotSummary;
+    }
+  | {
+      readonly kind: "model_readiness_updated";
+      readonly revision: number;
+      readonly botId: string;
+      readonly modelReadiness: BotModelReadiness;
     }
   | {
       readonly kind: "bot_deleted";
@@ -1020,7 +1163,7 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     revision: z.number().int().nonnegative(),
     botId: botIdSchema,
     turnId: z.string().min(1).max(128),
-    status: z.enum(["done", "unanswered", "aborted"]),
+    status: z.enum(BOT_TURN_TERMINAL_STATUSES),
     bot: botSummarySchema,
   }),
   z.object({
@@ -1058,6 +1201,12 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     botId: botIdSchema,
     proof: botDeliveryProofSchema,
     bot: botSummarySchema,
+  }),
+  z.object({
+    kind: z.literal("model_readiness_updated"),
+    revision: z.number().int().nonnegative(),
+    botId: botIdSchema,
+    modelReadiness: botModelReadinessSchema,
   }),
   z.object({
     kind: z.literal("bot_deleted"),

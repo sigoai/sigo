@@ -54,13 +54,15 @@ import { useWorkbench } from "../workbench/workbench-context.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
+import { BotModelFix, BotReadinessStatus } from "./bot-model-fix-card.tsx";
 import {
   BotProofDiffDialog,
   BotProofMediaDialog,
   type ProofDiffViewerData,
 } from "./bot-proof-viewers.tsx";
-import { useBotAvoidWake, useBotConversation } from "./bots-api.ts";
+import { isModelNotReadyRefusal, useBotAvoidWake, useBotConversation } from "./bots-api.ts";
 import { launchAuthenticatedPreview } from "./live-preview-launch.ts";
+import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 
 function DelegatedAnswerEntryRow({
   entry,
@@ -389,6 +391,8 @@ export function BotChatView({
   const desktopBridge = useDesktopBridge();
   const cloudUsage = useCloudUsage();
   const [homeOpen, setHomeOpen] = useState(false);
+  // `Open model settings` remounts the Home panel straight into Bot settings.
+  const [homeInSettings, setHomeInSettings] = useState(false);
   const [migrationDirection, setMigrationDirection] = useState<"to_cloud" | "to_local" | null>(
     null,
   );
@@ -453,6 +457,8 @@ export function BotChatView({
   } = useBotConversation(environmentId, botId, { avoidWake, active: !waitingForUsage });
 
   const canReadLive = !waitingForUsage && readOnlySource === "live";
+  // Model readiness stays current on its own: app focus refreshes host runtime discovery (ADR-0057).
+  useDiscoveryRefreshOnFocus(environmentId, canReadLive);
   const { skills } = useBotSkills(environmentId, botId, canReadLive);
   const { claimProposalUrl, invalidate: invalidateRoutines } = useBotRoutines(
     environmentId,
@@ -542,6 +548,15 @@ export function BotChatView({
     ? formatQuotaResetDate(cloudUsage.data.resetsAt)
     : undefined;
 
+  // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card instead.
+  const modelReadiness = isQuotaExhausted ? undefined : view.modelReadiness;
+  const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
+
+  function openModelSettings() {
+    setHomeInSettings(true);
+    setHomeOpen(true);
+  }
+
   function handleOpenTerminal(terminal: BotTerminalRef) {
     void openTerminal(terminal);
   }
@@ -561,7 +576,12 @@ export function BotChatView({
       return;
     }
     sendMessage.mutate(text, {
-      onError() {
+      onError(error) {
+        if (isModelNotReadyRefusal(error)) {
+          // Nothing was added; the fix card shows from the readiness the refusal streams (decision 0122).
+          setComposerDraft(text);
+          return;
+        }
         toast.error("Could not send message. Please try again.");
       },
     });
@@ -797,12 +817,16 @@ export function BotChatView({
             data-slot="bot-header-capsule"
             aria-expanded={homeOpen}
             aria-controls="bot-home"
-            onClick={() => setHomeOpen((open) => !open)}
+            onClick={() => {
+              setHomeInSettings(false);
+              setHomeOpen((open) => !open);
+            }}
             className="flex h-8.5 cursor-pointer items-center gap-2 rounded-capsule border-0 bg-surface-popover pr-3.5 pl-2 text-body-lg text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" muted={isPaused} />
             <span className="font-semibold">{bot.name}</span>
             <span className="text-label font-normal text-fg-subtle">{pillNote}</span>
+            {modelReadiness && <BotReadinessStatus readiness={modelReadiness} />}
           </button>
           <div className="absolute right-4 flex items-center gap-2">
             <button
@@ -810,7 +834,10 @@ export function BotChatView({
               aria-label="Home"
               aria-pressed={homeOpen}
               aria-controls="bot-home"
-              onClick={() => setHomeOpen((open) => !open)}
+              onClick={() => {
+                setHomeInSettings(false);
+                setHomeOpen((open) => !open);
+              }}
               className={cn(
                 "grid size-8.5 cursor-pointer place-items-center rounded-capsule border-0 shadow-rest ring-1 ring-line-hair transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
                 homeOpen
@@ -885,6 +912,8 @@ export function BotChatView({
                     pending={answerDecision.isPending}
                     previewBusy={proofId !== undefined && previewBusyProofId === proofId}
                     onAnswer={(answer) => handleAnswerCard(card, answer)}
+                    botName={bot.name}
+                    onOpenModelSettings={openModelSettings}
                     onStartReply={() => setReplyingToCard(card)}
                     onReply={(text) => replyDecision.mutate({ cardId: card.id, text })}
                     {...(terminal && { onOpenTerminal: () => handleOpenTerminal(terminal) })}
@@ -1085,6 +1114,16 @@ export function BotChatView({
                   onMoveToCloud={() => setMigrationDirection("to_cloud")}
                 />
               )}
+              {modelReadiness && (
+                <BotModelFix
+                  environmentId={environmentId}
+                  botId={bot.id}
+                  botName={bot.name}
+                  runtime={bot.runtime}
+                  readiness={modelReadiness}
+                  onOpenModelSettings={openModelSettings}
+                />
+              )}
               <SlashSkillMenu
                 suggestions={slashSuggestions}
                 onSelect={(skill) =>
@@ -1094,6 +1133,7 @@ export function BotChatView({
               <MessageComposer
                 label={`Message ${bot.name}`}
                 disabled={!canReadLive}
+                sendDisabled={modelNotReady && !replyingToCard}
                 value={composerDraft}
                 onValueChange={setComposerDraft}
                 placeholder={
@@ -1110,6 +1150,9 @@ export function BotChatView({
 
       {homeOpen && (
         <BotHomePanel
+          key={homeInSettings ? "settings" : "home"}
+          initialSettingsOpen={homeInSettings}
+          modelReadiness={view.modelReadiness}
           environmentId={environmentId}
           bot={bot}
           tasks={tasks}

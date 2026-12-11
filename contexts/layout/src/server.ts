@@ -2,15 +2,12 @@ import { isWriteOutcomeUnknown } from "@sigo/environment/server";
 import { HERDR_SEEN_LABEL } from "@sigo/terminals/contract";
 
 import {
-  AGENT_PRESETS,
-  agentAvailabilitySchema,
   applyMovePane,
   findFilePane,
   layoutIds,
   versionedLayoutSchema,
   layoutVersionSchema,
   paneTerminals,
-  type AgentAvailability,
   type AgentPreset,
   type LayoutSnapshot,
   type LayoutSpace,
@@ -459,40 +456,6 @@ export function targetLoginArgv(command: string): string[] {
     "sigo-agent",
     command,
   ];
-}
-
-const PROBE_MARKER = "sigo-agent-availability:";
-const AGENT_PROBE_ARGV = targetLoginArgv(
-  AGENT_PRESETS.map(
-    (preset) =>
-      `type ${AGENT_PROGRAMS[preset]} >/dev/null 2>&1 && printf '\\n${PROBE_MARKER}${preset}=available\\n' >&4 || printf '\\n${PROBE_MARKER}${preset}=missing\\n' >&4`,
-  ).join("\n"),
-);
-
-export async function probeTabAgents(
-  documents: CoreDocuments,
-  launcher: TerminalLauncher,
-  placement: Extract<CreateTerminal["placement"], { kind: "tab-current-directory" }>,
-  execute: (argv: readonly string[], cwd: string | null) => Promise<string | undefined>,
-): Promise<AgentAvailability | undefined> {
-  const snapshot = await readLayout(documents);
-  if (!snapshot.value) return undefined;
-  const target = placementTarget(snapshot.value, placement);
-  if (!target) return undefined;
-  const { cwd } = await currentDirectory(launcher, target.sourceTerminal, target.space);
-  if (cwd === undefined) return undefined;
-  const stdout = await execute(AGENT_PROBE_ARGV, cwd);
-  const lines = stdout?.split(/\r?\n/).filter((line) => line.startsWith(PROBE_MARKER));
-  if (lines?.length !== AGENT_PRESETS.length) return undefined;
-  const availability = agentAvailabilitySchema.safeParse(
-    Object.fromEntries(
-      lines.map((line) => {
-        const delimiter = line.indexOf("=", PROBE_MARKER.length);
-        return [line.slice(PROBE_MARKER.length, delimiter), line.slice(delimiter + 1)];
-      }),
-    ),
-  );
-  return availability.data;
 }
 
 async function currentDirectory(

@@ -3,8 +3,10 @@
 // Supports all 5 variants (question, guardrail, delivery, error, setting) and 4 visual states (open, resolved, resolvedElsewhere, stale).
 import {
   formatDecisionResolvedLine,
+  isTurnErrorCard,
   type BotDecisionAnswer,
   type BotDecisionCardView,
+  type ErrorDecisionPayload,
 } from "@sigo/bots/contract";
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -41,6 +43,10 @@ export interface BotDecisionCardProps {
   readonly onOpenMedia?: ((mediaId: string) => void) | undefined;
   /** Optional rich body for `setting` cards. */
   readonly settingContent?: ReactNode | undefined;
+  /** Bot name used in turn `Error` card copy (decision 0122). */
+  readonly botName?: string | undefined;
+  /** Open Bot settings at the Bot model section (`Open model settings` on a model `Error` card). */
+  readonly onOpenModelSettings?: (() => void) | undefined;
   readonly testID?: string | undefined;
 }
 
@@ -78,7 +84,11 @@ function kindMetaOf(
     case "delivery":
       return { label: "To review", icon: "cube-outline", tone: "attention" };
     case "error":
-      return { label: "Failed", icon: "warning-outline", tone: "danger" };
+      return {
+        label: isTurnErrorCard(card) ? "Error" : "Failed",
+        icon: "warning-outline",
+        tone: "danger",
+      };
     case "setting":
       return { label: "Setting", icon: "options-outline", tone: "muted" };
   }
@@ -316,6 +326,57 @@ function DeliveryEvidence({
   );
 }
 
+function TurnErrorBody({
+  payload,
+  botName,
+  stale,
+}: {
+  readonly payload: ErrorDecisionPayload;
+  readonly botName: string;
+  readonly stale: boolean;
+}) {
+  const colors = useThemeColors();
+  if (payload.cause === "interrupted") {
+    return (
+      <View className="gap-2.5">
+        <Text className="text-body text-fg">{payload.summary}</Text>
+        {payload.quote !== undefined && (
+          <View style={[styles.quote, { borderLeftColor: colors.lineControl }]}>
+            <Text className="text-body text-fg-muted">{payload.quote}</Text>
+          </View>
+        )}
+        <Text className="text-label text-fg-subtle">
+          {`${botName} does not rerun it on its own, because it may have already run tools.${payload.retryItemId !== undefined ? " Retry sends it again." : ""}`}
+        </Text>
+      </View>
+    );
+  }
+  const tail = payload.outputTail ?? [];
+  return (
+    <View className="gap-2.5">
+      <Text className="text-body text-fg">{payload.summary}</Text>
+      {tail.length > 0 && (
+        <View className="gap-2" accessibilityLabel="Last output">
+          <Text className="text-label font-semibold text-fg-muted">
+            {`Last output from ${payload.agentLabel ?? "the agent"}`}
+          </Text>
+          <View className="rounded-xl bg-surface-terminal px-3 py-2.5">
+            <Text
+              selectable
+              className={`font-mono text-label ${stale ? "text-fg-terminal-dim" : "text-fg-terminal"}`}
+            >
+              {tail.join("\n")}
+            </Text>
+          </View>
+        </View>
+      )}
+      <Text className="text-label text-fg-subtle">
+        {`${payload.retryItemId !== undefined ? "Retry sends your last message again. " : ""}If it keeps failing, switch ${botName} to another model.`}
+      </Text>
+    </View>
+  );
+}
+
 export function BotDecisionCard({
   card,
   currentDeviceLabel,
@@ -330,6 +391,8 @@ export function BotDecisionCard({
   onOpenFileDiff,
   onOpenMedia,
   settingContent,
+  botName,
+  onOpenModelSettings,
   testID = `bot-decision-card-${card.id}`,
 }: BotDecisionCardProps) {
   const colors = useThemeColors();
@@ -390,10 +453,11 @@ export function BotDecisionCard({
     setComposeMode(null);
   }
 
+  const turnError = card.kind === "error" && isTurnErrorCard(card) ? card.payload : undefined;
   const hasTerminal =
     onOpenTerminal !== undefined &&
     (card.kind === "guardrail" ||
-      card.kind === "error" ||
+      (card.kind === "error" && turnError === undefined) ||
       (card.kind === "delivery" && card.payload.terminalRef !== undefined) ||
       (card.kind === "question" && card.payload.terminalRef !== undefined));
 
@@ -523,8 +587,13 @@ export function BotDecisionCard({
         </View>
       )}
 
+      {/* Turn Error body: model failure or interrupted turn (decision 0122) */}
+      {turnError && (
+        <TurnErrorBody payload={turnError} botName={botName ?? "The Bot"} stale={isStale} />
+      )}
+
       {/* Error body */}
-      {card.kind === "error" && (
+      {card.kind === "error" && turnError === undefined && (
         <View className="gap-2.5">
           <Text className="text-body text-fg">{card.payload.summary}</Text>
           {card.payload.tried.length > 0 && (
@@ -674,7 +743,45 @@ export function BotDecisionCard({
           </>
         )}
 
-        {card.kind === "error" && (
+        {turnError && (
+          <>
+            {turnError.retryItemId !== undefined && (
+              <Button
+                variant="primary"
+                full
+                disabled={disabled}
+                testID={`${testID}-retry`}
+                onPress={() => onAnswer?.({ decision: "retry" })}
+              >
+                Retry
+              </Button>
+            )}
+            {turnError.cause === "model" && (
+              <Button
+                variant="secondary"
+                full
+                disabled={disabled}
+                testID={`${testID}-open-model-settings`}
+                onPress={onOpenModelSettings}
+              >
+                Open model settings
+              </Button>
+            )}
+            {(turnError.cause !== "model" || turnError.retryItemId === undefined) && (
+              <Button
+                variant="secondary"
+                full
+                disabled={disabled}
+                testID={`${testID}-dismiss`}
+                onPress={() => onAnswer?.({ decision: "dismiss" })}
+              >
+                Dismiss
+              </Button>
+            )}
+          </>
+        )}
+
+        {card.kind === "error" && turnError === undefined && (
           <>
             <Button
               variant="primary"
@@ -766,4 +873,5 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   dimmed: { opacity: 0.55 },
+  quote: { borderLeftWidth: 2, paddingLeft: 12, paddingVertical: 2 },
 });

@@ -1,13 +1,8 @@
-import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { BrainEnginePort, CapabilityGate } from "@sigo/bot-tooling";
 import type { BotSummary } from "@sigo/bots/contract";
-import type {
-  BotService,
-  DefaultBotResponderRequest,
-  DefaultBotResponderStep,
-} from "@sigo/bots/server";
+import type { BotService } from "@sigo/bots/server";
 import {
   approveMcpDriftRequestSchema,
   buildConnectServicesSettingPayload,
@@ -23,7 +18,6 @@ import {
   saveMcpServerRequestSchema,
   setConnectionGrantRequestSchema,
   startConnectorOAuthRequestSchema,
-  type FirstPartyConnectorId,
 } from "@sigo/connectors/contract";
 import { ConnectorServiceError, type OpenConnectorGuardrailInput } from "@sigo/connectors/server";
 
@@ -331,46 +325,5 @@ export function createConnectorGuardrailBridge(options: {
     openGuardrailDecision,
     wrapCapabilityGate,
     attachBotEvents,
-  };
-}
-
-/**
- * Wrap the default Bot responder so conversational prompts like `"connect github"` or
- * `"connect services"` invoke `connectors_open_settings_card` inline in the Bot conversation.
- */
-export function createConnectorAwareBotResponder(
-  baseResponder: (request: DefaultBotResponderRequest) => DefaultBotResponderStep,
-): (request: DefaultBotResponderRequest) => DefaultBotResponderStep {
-  return (request) => {
-    const lastMsg = request.messages[request.messages.length - 1];
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "connectors_open_settings_card") {
-      return {
-        kind: "text",
-        text: "I added a Connect services card above — authorize what you need and click Done when ready.",
-      };
-    }
-
-    if (lastMsg?.role === "user" && request.toolNames.includes("connectors_open_settings_card")) {
-      const text = lastMsg.text.trim();
-      if (
-        /\bconnect\b.*\b(github|linear|sentry|slack|service|services|connector|connectors)\b/i.test(
-          text,
-        )
-      ) {
-        const mentioned: FirstPartyConnectorId[] = [];
-        if (/\bgithub\b/i.test(text)) mentioned.push("github");
-        if (/\blinear\b/i.test(text)) mentioned.push("linear");
-        if (/\bsentry\b/i.test(text)) mentioned.push("sentry");
-        if (/\bslack\b/i.test(text)) mentioned.push("slack");
-        return {
-          kind: "tool_call",
-          id: `conn_card_${randomBytes(4).toString("hex")}`,
-          name: "connectors_open_settings_card",
-          args: mentioned.length > 0 ? { connectorIds: mentioned } : {},
-        };
-      }
-    }
-
-    return baseResponder(request);
   };
 }

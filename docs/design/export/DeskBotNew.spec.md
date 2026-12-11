@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:037b935ea9aa3074`
+- Source hash: `sha256:82b86e940fc4d09f`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -19,6 +19,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `platform` | enum | desktop / web | "desktop" |
 | `step` | enum | dialog / firstMessage | "dialog" |
 | `env` | enum | local / cloudTrial / cloudExhausted | "local" |
+| `model` | enum | autoPicked / noModel | "autoPicked" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -27,6 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, step=dialog, env=local / cloudTrial / cloudExhausted | desktop | partial | 0 |
 | platform=desktop, step=firstMessage, env=local / cloudTrial | desktop | partial | 0 |
 | platform=web, step=dialog, env=local | web | partial | 0 |
+| platform=desktop, step=dialog, env=local, model=autoPicked / noModel | desktop | implemented | 1 |
+| platform=desktop, step=firstMessage, env=local, model=noModel | desktop | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/DeskBotNew/`, 2×, not committed):
 
@@ -44,6 +47,12 @@ State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/
 | platform=desktop, step=firstMessage, env=cloudTrial | light | `DeskBotNew/platform-desktop__step-firstMessage__env-cloudTrial.light.png` |
 | platform=web, step=dialog, env=local | dark | `DeskBotNew/platform-web__step-dialog__env-local.dark.png` |
 | platform=web, step=dialog, env=local | light | `DeskBotNew/platform-web__step-dialog__env-local.light.png` |
+| platform=desktop, step=dialog, env=local, model=autoPicked | dark | `DeskBotNew/platform-desktop__step-dialog__env-local__model-autoPicked.dark.png` |
+| platform=desktop, step=dialog, env=local, model=autoPicked | light | `DeskBotNew/platform-desktop__step-dialog__env-local__model-autoPicked.light.png` |
+| platform=desktop, step=dialog, env=local, model=noModel | dark | `DeskBotNew/platform-desktop__step-dialog__env-local__model-noModel.dark.png` |
+| platform=desktop, step=dialog, env=local, model=noModel | light | `DeskBotNew/platform-desktop__step-dialog__env-local__model-noModel.light.png` |
+| platform=desktop, step=firstMessage, env=local, model=noModel | dark | `DeskBotNew/platform-desktop__step-firstMessage__env-local__model-noModel.dark.png` |
+| platform=desktop, step=firstMessage, env=local, model=noModel | light | `DeskBotNew/platform-desktop__step-firstMessage__env-local__model-noModel.light.png` |
 
 ## Shared components
 
@@ -51,7 +60,7 @@ State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--surface-card`, `--surface-float`, `--surface-ground`
+`--accent`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`
 
 ## Structure
 
@@ -83,6 +92,10 @@ Only semantic elements, control flow (if / each) and component references are ke
             - a → DeskPlans “Upgrade to Pro”
           - “{{e.desc}}”
           - “{{e.note}}”
+    - “Bot model”
+    - “{{modelName}}”
+    - “{{modelNote}}”
+    - button type=“button” “{{modelAction}}”
     - footer
       - button type=“button”
         - “Create”
@@ -94,6 +107,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
         - “Nova”
         - “{{pillNote}}”
+        - if `{{noModel}}`
+          - span role=“status” “No model”
         - svg
     - div role=“separator” aria-label=“New” “{{createdNote}}”
     - p “I am Nova. What should I take on? Pick a starter, or just tell me in your own words.”
@@ -104,6 +119,12 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.”
       - a “View”
+    - if `{{noModel}}`
+      - section role=“status” aria-label=“Nova has no model yet”
+        - svg
+        - “Nova has no model yet”
+        - “No coding plan is ready on MacBook Pro. Sign in to one, or add an API key, and Nova can answer.”
+        - button type=“button” “Open model settings”
     - button aria-label=“Add attachment” type=“button”
       - svg
     - label
@@ -124,15 +145,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Name”
 - “Runs on”
 - “Upgrade to Pro”
+- “Bot model”
 - “Create”
 - “⌘⏎”
 - “Nova session”
 - “Nova”
+- “No model”
 - “New”
 - “I am Nova. What should I take on? Pick a starter, or just tell me in your own words.”
 - “Starters”
 - “Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.”
 - “View”
+- “Nova has no model yet”
+- “No coding plan is ready on MacBook Pro. Sign in to one, or add an API key, and Nova can answer.”
+- “Open model settings”
 - “Add attachment”
 - “Message Nova”
 - “Hold to talk”
@@ -143,20 +169,29 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M”
 - “Local”
 - “Pauses when the computer sleeps”
-- “MacBook Pro offline · Claude Code”
-- “MacBook Pro online · Claude Code”
+- “MacBook Pro offline”
+- “MacBook Pro online”
 - “Cloud computer”
 - “Keeps working while the computer sleeps”
 - “Keeps working while the computer sleeps · 1 h a day”
 - “Not on Free”
 - “Pro · 48 min left today”
+- “the cloud computer”
+- “MacBook Pro”
+- “No model ready”
+- “Claude Code”
+- “Nothing is signed in on”
+- “. You can connect one after Create.”
+- “Coding plan · Ready · picked automatically”
+- “Choose…”
+- “Change”
 - “Nova”
 - “Two things left before starting”
 - “just now”
-- “MacBook Pro”
 - “offline 2 h”
 - “Take issues assigned to me and open PRs with evidence”
 - “Watch Sentry and fix new errors on a branch”
 - “Review PRs against their checklist”
 - “Just created · running on the cloud computer”
 - “Just created · running on MacBook Pro”
+- “· Claude Code”

@@ -6,6 +6,7 @@ import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store"
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ConsolidatedWakeBatch, QuotaWindowState } from "../contract.ts";
+import { BOTS_TABLE_STUB } from "../infrastructure/bots-table-stub.test-support.ts";
 import { MODEL_ACCESS_MIGRATIONS } from "../infrastructure/migrations.ts";
 import { createModelAccessService } from "./model-access-service.ts";
 
@@ -22,7 +23,7 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
     const dir = mkdtempSync(join(tmpdir(), "sigo-model-service-"));
     dirs.push(dir);
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
-    runNamespaceMigrations(sqlite, [MODEL_ACCESS_MIGRATIONS]);
+    runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
 
     let now = 1_700_000_000_000;
     const armedTimers: Array<{ delayMs: number; callback: () => void; cleared: boolean }> = [];
@@ -33,6 +34,7 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       sqlite,
       environmentId: "env-1",
       stateDirectory: dir,
+      loginShell: { run: async () => undefined },
       now: () => now,
       timerScheduler: {
         setTimeout(cb, delayMs) {
@@ -154,13 +156,14 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
     const dir = mkdtempSync(join(tmpdir(), "sigo-model-backoff-"));
     dirs.push(dir);
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
-    runNamespaceMigrations(sqlite, [MODEL_ACCESS_MIGRATIONS]);
+    runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
 
     const now = 1_700_000_000_000;
     const service = createModelAccessService({
       sqlite,
       environmentId: "env-2",
       stateDirectory: dir,
+      loginShell: { run: async () => undefined },
       now: () => now,
       timerScheduler: {
         setTimeout: () => ({}),
@@ -194,12 +197,13 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
     const dir = mkdtempSync(join(tmpdir(), "sigo-model-cred-"));
     dirs.push(dir);
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
-    runNamespaceMigrations(sqlite, [MODEL_ACCESS_MIGRATIONS]);
+    runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
 
     const service = createModelAccessService({
       sqlite,
       environmentId: "env-3",
       stateDirectory: dir,
+      loginShell: { run: async () => undefined },
       lookupHost: async () => [{ address: "93.184.216.34", family: 4 }],
       fetchFn: async () =>
         Response.json({
@@ -245,19 +249,113 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       expect(saved.keyHint).toBe("sk-c...9999");
       expect(saved.verifiedAt).not.toBeNull();
 
-      // Update environment routineCheap slot to use it.
-      const slots = service.updateSlots({
-        scopeId: "environment",
-        routineCheap: {
-          mode: "custom_https",
-          provider: "custom",
-          modelId: "my-tool-model",
-          credentialId: saved.id,
-        },
+      // A Bot's Routines follow its Bot model unless set on their own.
+      const endpoint = {
+        mode: "custom_https",
+        provider: "custom",
+        modelId: "my-tool-model",
+        credentialId: saved.id,
+      } as const;
+      const { slots, readiness } = service.updateSlots({ botId: "bot-1", brain: endpoint });
+      expect(slots.routineCheap).toEqual(endpoint);
+      expect(readiness).toMatchObject({ state: "ready", credentialId: saved.id });
+      const resolved = service.resolveBotModel({
+        botId: "bot-1",
+        slot: "routineCheap",
+        registeredProviders: new Set([`cred:${saved.id}`]),
       });
-      expect(slots.routineCheap.credentialId).toBe(saved.id);
-      const resolved = service.resolveSlot("routineCheap");
-      expect(resolved.ok).toBe(true);
+      expect(resolved).toEqual({
+        ok: true,
+        model: { provider: `cred:${saved.id}`, modelId: "my-tool-model" },
+      });
+
+      // Another Bot has no model of its own: no environment default stands in (ADR-0057).
+      expect(
+        service.resolveBotModel({
+          botId: "bot-2",
+          slot: "brain",
+          registeredProviders: new Set([`cred:${saved.id}`]),
+        }),
+      ).toMatchObject({ ok: false, error: { error: { kind: "no_model" } } });
+      expect(() => service.updateSlots({ botId: "bot-2", routineCheap: endpoint })).toThrow(
+        /Choose a Bot model/,
+      );
+
+      // A provider rejecting the key shows as a rejected credential until it is saved again.
+      service.markCredentialRejected(saved.id);
+      expect(service.botModelReadiness("bot-1")).toMatchObject({
+        state: "credential_rejected",
+        fix: { kind: "replace_key", credentialId: saved.id },
+      });
+    } finally {
+      service.close();
+      sqlite.close();
+    }
+  });
+
+  it("a Create menu refresh of host runtime discovery is what Bot settings read next", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sigo-model-runtimes-"));
+    dirs.push(dir);
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
+    runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
+    const service = createModelAccessService({
+      sqlite,
+      environmentId: "env-4",
+      stateDirectory: dir,
+      loginShell: {
+        run: async () =>
+          [
+            "sigo-host-runtime:codex\t/opt/bin/codex\tready\tcodex-cli 1.0",
+            "sigo-host-runtime:opencode\t/opt/bin/opencode\tready\t0.9",
+          ].join("\n"),
+      },
+    });
+
+    try {
+      const runtimes = await service.refreshHostRuntimes();
+
+      expect(runtimes?.find((runtime) => runtime.id === "opencode")).toEqual({
+        id: "opencode",
+        status: "ready",
+        executablePath: "/opt/bin/opencode",
+      });
+      expect(
+        service.getOverview().detectedClis.find((agent) => agent.id === "codex"),
+      ).toMatchObject({ status: "ready", executablePath: "/opt/bin/codex" });
+    } finally {
+      service.close();
+      sqlite.close();
+    }
+  });
+  it("a fresh refresh does not reuse a probe that read the agent before the caller's change", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sigo-model-fresh-"));
+    dirs.push(dir);
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
+    runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
+    let status = "sign_in_required";
+    const pending: Array<() => void> = [];
+    const service = createModelAccessService({
+      sqlite,
+      environmentId: "env-5",
+      stateDirectory: dir,
+      loginShell: {
+        run(): Promise<string> {
+          // The probe reads the login status when it starts, then waits like a slow login shell.
+          const line = `sigo-host-runtime:codex\t/opt/bin/codex\t${status}\tcodex-cli 1.0`;
+          return new Promise((resolve) => pending.push(() => resolve(line)));
+        },
+      },
+    });
+
+    try {
+      const stale = service.refreshHostRuntimes();
+      status = "ready";
+      const fresh = service.refreshHostRuntimes({ fresh: true });
+      pending.shift()?.();
+      expect((await stale)?.find(({ id }) => id === "codex")?.status).toBe("sign_in_required");
+      await expect.poll(() => pending.length).toBe(1);
+      pending.shift()?.();
+      expect((await fresh)?.find(({ id }) => id === "codex")?.status).toBe("ready");
     } finally {
       service.close();
       sqlite.close();

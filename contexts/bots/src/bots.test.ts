@@ -31,9 +31,9 @@ import {
   createBotFileStore,
   createBotService,
   createBotStore,
-  createDefaultBotResponder,
   BotServiceError,
 } from "./server.ts";
+import { createDefaultBotResponder } from "./testing/index.ts";
 
 const tempDirs: string[] = [];
 
@@ -524,7 +524,7 @@ describe("@sigo/bots server vertical slice", () => {
     );
   });
 
-  test("surfaces failed unanswered brain turns as a visible error message in the conversation", async () => {
+  test("ends a failed brain turn with an Error card instead of an assistant message", async () => {
     const dir = createTempDir();
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
     runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
@@ -583,15 +583,17 @@ describe("@sigo/bots server vertical slice", () => {
       });
       await expect
         .poll(() => {
-          const items = service.getBot(created.bot.id)?.items ?? [];
-          return items.some(
-            (i) =>
-              i.kind === "assistant_message" &&
-              i.text.includes("Could not generate a reply") &&
-              i.text.includes("/login"),
-          );
+          const card = service.getBot(created.bot.id)?.decisionCards[0];
+          return card?.kind === "error" ? card.payload : undefined;
         })
-        .toBe(true);
+        .toMatchObject({
+          cause: "model",
+          title: "The Bot model stopped before answering",
+          summary: "Not logged in · Please run /login",
+        });
+      const detail = service.getBot(created.bot.id);
+      expect(detail?.items.filter((i) => i.kind === "assistant_message")).toHaveLength(1);
+      expect(detail?.activeTurn).toBeNull();
     } finally {
       await service.close();
       sqlite.close();

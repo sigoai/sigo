@@ -18,6 +18,8 @@ type MessageComposerProps = {
   /** Shows the microphone button (hold to speak) only when provided. */
   onVoice?: () => void;
   disabled?: boolean;
+  /** Keeps the draft editable but disables Send (for example while the Bot model is not ready). */
+  sendDisabled?: boolean;
   className?: string;
 };
 
@@ -37,6 +39,7 @@ function MessageComposer({
   onAttach,
   onVoice,
   disabled = false,
+  sendDisabled = false,
   className,
 }: MessageComposerProps) {
   const [internalDraft, setInternalDraft] = useState("");
@@ -48,7 +51,7 @@ function MessageComposer({
   }
   function send() {
     const text = draft.trim();
-    if (!text || disabled) return;
+    if (!text || disabled || sendDisabled) return;
     onSend(text);
     updateDraft("");
   }
@@ -104,9 +107,14 @@ function MessageComposer({
       <button
         type="button"
         aria-label="Send"
-        disabled={disabled}
+        disabled={disabled || sendDisabled}
         onClick={send}
-        className="grid size-9 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-fill-primary text-fg-on-primary transition-colors outline-none hover:bg-fill-primary/90 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover disabled:cursor-not-allowed disabled:opacity-50"
+        className={cn(
+          "grid size-9 flex-none cursor-pointer place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover disabled:cursor-not-allowed",
+          sendDisabled
+            ? "bg-fill-faint text-fg-disabled"
+            : "bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:opacity-50",
+        )}
       >
         <ArrowUp aria-hidden="true" className="size-4" strokeWidth={2.25} />
       </button>

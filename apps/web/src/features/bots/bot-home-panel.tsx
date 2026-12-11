@@ -8,11 +8,13 @@ import {
   type BotDeliveryProof,
   type BotDocument,
   type BotDocumentKind,
+  type BotModelReadiness,
   type BotSummary,
   type BotTask,
 } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { remainingQuotaPercent } from "@sigo/cloud-environments/headless";
+import { botComputerName } from "@sigo/model-access/headless";
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -166,9 +168,13 @@ export function BotHomePanel({
   offlineInfo,
   triggersAndAutomationsSlot,
   connectedServicesSlot,
+  initialSettingsOpen = false,
+  modelReadiness,
 }: {
   environmentId: string;
   bot: BotSummary;
+  /** Model readiness pushed on the Bot stream (ADR-0057). */
+  modelReadiness?: BotModelReadiness | undefined;
   tasks: readonly BotTask[];
   decisionCards?: readonly BotDecisionCardView[];
   proofs?: readonly BotDeliveryProof[];
@@ -191,10 +197,12 @@ export function BotHomePanel({
   offlineInfo?: { readonly computerName: string; readonly queuedCount: number } | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectedServicesSlot?: ReactNode | undefined;
+  /** Open straight into Bot settings (for example from `Open model settings` on an `Error` card). */
+  initialSettingsOpen?: boolean | undefined;
 }) {
   const [tab, setTab] = useState<HomeTab>(() => (tasks.length > 0 ? "tasks" : "materials"));
   const [doneExpanded, setDoneExpanded] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
   const [editingKind, setEditingKind] = useState<BotDocumentKind | null>(null);
   const [draft, setDraft] = useState("");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -390,6 +398,13 @@ export function BotHomePanel({
       <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-auto px-4 pb-4">
         {settingsOpen ? (
           <div className="flex flex-col gap-4">
+            <BotModelSettingsSection
+              environmentId={environmentId}
+              botId={bot.id}
+              computerLabel={botComputerName(bot.runtime)}
+              modelReadiness={modelReadiness}
+            />
+
             {triggersAndAutomationsSlot}
             {connectedServicesSlot}
 
@@ -458,8 +473,6 @@ export function BotHomePanel({
                 ))}
               </div>
             </section>
-
-            <BotModelSettingsSection environmentId={environmentId} botId={bot.id} />
 
             {onOpenMigration && (
               <section

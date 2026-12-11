@@ -2,6 +2,7 @@ export { createPiBrainAdapter, type PiBrainAdapterOptions } from "./adapter.ts";
 export {
   createBrainProviderRegistry,
   type BrainProviderRegistryHandle,
+  type BrainProviderRegistryOptions,
   type BrainQuotaExhaustedEvent,
   type RegisterAnthropicByokProviderOptions,
   type RegisterCliSubscriptionProvidersOptions,
@@ -19,6 +20,9 @@ export {
   createNodeCliSubprocessPort,
   type CliBrainMessage,
   type CliBrainToolDefinition,
+  type CliLaunch,
+  type CliLaunchRequest,
+  type CliSubprocessErrorCode,
   type CliSubprocessEvent,
   type CliSubprocessPort,
   type CliSubprocessRequest,
@@ -27,6 +31,13 @@ export {
   type SubscriptionCliAdapterKind,
 } from "./cli-subprocess-port.ts";
 export {
+  DEFAULT_CLI_TURN_DEADLINES,
+  superviseCliTurns,
+  type CliTurnDeadlines,
+  type CliTurnReport,
+  type SuperviseCliTurnsOptions,
+} from "./cli-turn-supervision.ts";
+export {
   type ConstraintCandidate,
   type ConstraintCandidateExtractor,
   defaultExtractConstraintCandidates,
@@ -34,14 +45,6 @@ export {
   renderCompactionMirrorSection,
   verifyConstraintCandidates,
 } from "./compaction.ts";
-export {
-  type CreateFauxBrainProviderOptions,
-  createFauxBrainProvider,
-  type FauxBrainProviderHandle,
-  type FauxBrainStaticStep,
-  type FauxBrainStep,
-  type FauxRecordedMessage,
-  type FauxRecordedRequest,
-} from "./faux-provider.ts";
+export type { ModelTurnSupervision, ModelTurnTimeoutReport } from "./model-turn-supervision.ts";
 export type { CliQuotaExhaustedEvent, CliSessionCursor } from "./subscription-cli-provider.ts";
 export { type GateDecisionParkedInfo } from "./tool-bridge.ts";

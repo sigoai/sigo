@@ -36,7 +36,11 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
-      localEnv = await startLocalEnvironment({ root, coreSocket: socket });
+      localEnv = await startLocalEnvironment({
+        root,
+        coreSocket: socket,
+        scriptedCodingAgent: true,
+      });
       await localEnv.signIn(page);
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 

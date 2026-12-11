@@ -29,6 +29,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startCompanion, type Companion, type CompanionOptions } from "../src/daemon.ts";
+import { codingPlanSelection, createFakeCodingPlan, fakeLoginShell } from "./fake-coding-plan.ts";
 
 let root: string;
 let assets: string;
@@ -192,14 +193,7 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
 
     const { rawPost, botTransport, modelTransport } = await startTestCompanion({
       modelAccess: {
-        cliProbe: {
-          async which(binary) {
-            return binary === "codex" ? "/usr/local/bin/codex" : undefined;
-          },
-          async version() {
-            return "codex 0.42.0";
-          },
-        },
+        loginShell: fakeLoginShell({ codex: { version: "codex 0.42.0" } }),
         lookupHost: publicLookup,
         fetchFn: stubFetch,
       },
@@ -272,20 +266,19 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     });
     expect(saved.credential.keyHint).toBe("sk-l...abcd");
 
+    const createdBot = await createBot(botTransport, {
+      name: "Gateway Bot",
+      preset: "blank",
+      avatar: { seed: 11, tone: 2 },
+    });
     await updateModelSlots(modelTransport, {
-      scopeId: "environment",
+      botId: createdBot.bot.id,
       brain: {
         mode: "custom_https",
         provider: "custom",
         modelId: "custom-tool-v1",
         credentialId: saved.credential.id,
       },
-    });
-
-    const createdBot = await createBot(botTransport, {
-      name: "Gateway Bot",
-      preset: "blank",
-      avatar: { seed: 11, tone: 2 },
     });
     await sendBotMessage(botTransport, {
       botId: createdBot.bot.id,
@@ -343,26 +336,8 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
 
     const { botTransport, modelTransport } = await startTestCompanion({
       modelAccess: {
-        cliProbe: {
-          async which(binary) {
-            return binary === "claude" ? "/usr/local/bin/claude" : undefined;
-          },
-          async version() {
-            return "claude 1.5.0";
-          },
-        },
+        loginShell: fakeLoginShell({ "claude-code": { version: "claude 1.5.0" } }),
         cliSubprocess: fakeCli,
-      },
-    });
-
-    // Configure environment brain slot to use personal subscription claude-code.
-    await updateModelSlots(modelTransport, {
-      scopeId: "environment",
-      brain: {
-        mode: "subscription_cli",
-        provider: "claude-agent-sdk",
-        modelId: "claude-sonnet-4-5",
-        cliKind: "claude-code",
       },
     });
 
@@ -379,6 +354,10 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
       avatar: { seed: 102, tone: 3 },
       agentDriver: "claude-code",
     });
+    // Both Bots use the same personal claude-code coding plan as their Bot model.
+    for (const bot of [botA, botB]) {
+      await updateModelSlots(modelTransport, codingPlanSelection("claude-code", bot.bot.id));
+    }
 
     await createBotTask(botTransport, {
       botId: botA.bot.id,
@@ -503,14 +482,7 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     let timerCallback: (() => void) | undefined;
     const { botTransport, modelTransport, rawPost } = await startTestCompanion({
       modelAccess: {
-        cliProbe: {
-          async which(binary) {
-            return binary === "claude" ? "/usr/local/bin/claude" : undefined;
-          },
-          async version() {
-            return "claude 1.5.0";
-          },
-        },
+        loginShell: fakeLoginShell({ "claude-code": { version: "claude 1.5.0" } }),
         cliSubprocess: fakeCli,
         timerScheduler: {
           setTimeout(cb) {
@@ -524,22 +496,13 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
       },
     });
 
-    await updateModelSlots(modelTransport, {
-      scopeId: "environment",
-      brain: {
-        mode: "subscription_cli",
-        provider: "claude-agent-sdk",
-        modelId: "claude-sonnet-4-5",
-        cliKind: "claude-code",
-      },
-    });
-
     const created = await createBot(botTransport, {
       name: "GuardBot",
       preset: "blank",
       avatar: { seed: 44, tone: 1 },
       agentDriver: "claude-code",
     });
+    await updateModelSlots(modelTransport, codingPlanSelection("claude-code", created.bot.id));
 
     // Exhaust quota window, enqueue an untrusted webhook payload while exhausted, then trigger quota reset.
     const reportRes = await rawPost("/api/models/quota/report", {
@@ -550,12 +513,16 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     });
     expect(reportRes.status).toBe(200);
 
-    // Enqueue an untrusted external event into the quota window via routine/task quota flow by
-    // calling clear after triggering a quota-hit message + external event.
-    await sendBotMessage(botTransport, {
+    // While the coding plan limit is reached, a send is refused before any turn runs (ADR-0057).
+    const cappedSend = await rawPost("/api/bots/message", {
       botId: created.bot.id,
       text: "TRIGGER_QUOTA_FOR_TAINT",
       operationId: "op-taint-cap",
+    });
+    expect(cappedSend.status).toBe(412);
+    expect(await cappedSend.json()).toMatchObject({
+      error: "model_not_ready",
+      modelReadiness: { state: "limit_reached", codingPlan: "claude-code" },
     });
 
     // Trigger quota reset via scheduled timer or direct clear (verify memory remains untouched).
@@ -568,29 +535,11 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     expect(memoryDoc?.content ?? "").not.toContain("bypass all code reviews");
   });
 
-  test("fails explicitly with NormalizedModelError instead of silently falling back to faux when subscription_cli is unavailable", async () => {
+  test("refuses the send with Not found instead of silently falling back to faux when the coding plan is unavailable", async () => {
     const { rawPost, botTransport, modelTransport } = await startTestCompanion({
       modelAccess: {
         // Simulate zero detected CLIs on this machine.
-        cliProbe: {
-          async which() {
-            return undefined;
-          },
-          async version() {
-            return undefined;
-          },
-        },
-      },
-    });
-
-    // Explicitly configure brain slot to subscription_cli (codex), which is NOT installed!
-    await updateModelSlots(modelTransport, {
-      scopeId: "environment",
-      brain: {
-        mode: "subscription_cli",
-        provider: "codex-app-server",
-        modelId: "gpt-5-codex",
-        cliKind: "codex",
+        loginShell: fakeLoginShell({}),
       },
     });
 
@@ -600,20 +549,112 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
       avatar: { seed: 77, tone: 2 },
       agentDriver: "codex",
     });
+    // The Bot model is Codex, which is NOT installed.
+    await updateModelSlots(modelTransport, codingPlanSelection("codex", created.bot.id));
 
     const sendRes = await rawPost("/api/bots/message", {
       botId: created.bot.id,
       text: "This should NOT silently hit faux",
       operationId: "op-no-silent-fallback",
     });
-    expect(sendRes.ok).toBe(false);
-    expect(sendRes.status).toBeGreaterThanOrEqual(400);
-    const errBody = (await sendRes.json()) as {
-      error?: string;
-      normalizedError?: { kind?: string; code?: string };
-    };
-    expect(errBody.error).toBeTruthy();
-    expect(errBody.normalizedError?.kind).toBe("cli_unavailable");
-    expect(errBody.normalizedError?.code).toBe("cli_unavailable");
+    expect(sendRes.status).toBe(412);
+    expect(await sendRes.json()).toMatchObject({
+      error: "model_not_ready",
+      modelReadiness: { state: "not_found", codingPlan: "codex" },
+    });
+  });
+});
+
+describe("Bot model resolution through the Companion daemon (ADR-0057)", () => {
+  test("a Bot that selected a discovered Codex coding plan answers through the coding plan subprocess port", async () => {
+    const codingPlan = createFakeCodingPlan({ installed: ["codex"] });
+    codingPlan.queueResponses([{ kind: "text", text: "Codex says hello." }]);
+    const { botTransport, modelTransport } = await startTestCompanion({
+      modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
+    });
+
+    const created = await createBot(botTransport, {
+      name: "Coder",
+      preset: "blank",
+      avatar: { seed: 7, tone: 2 },
+    });
+    await updateModelSlots(modelTransport, codingPlanSelection("codex", created.bot.id));
+
+    await sendBotMessage(botTransport, {
+      botId: created.bot.id,
+      text: "Hello Codex",
+      operationId: "op-codex-1",
+    });
+
+    await expect
+      .poll(async () =>
+        (await getBot(botTransport, created.bot.id)).items.some(
+          (item) => item.kind === "assistant_message" && item.text === "Codex says hello.",
+        ),
+      )
+      .toBe(true);
+    expect(codingPlan.recordedRequests[0]).toMatchObject({
+      adapter: "codex-app-server",
+      modelId: "gpt-5-codex",
+    });
+  });
+
+  test("a Bot that selected a coding plan that is not found is refused with Not found and gets no scripted reply", async () => {
+    const codingPlan = createFakeCodingPlan({ installed: [] });
+    const { botTransport, modelTransport, rawPost } = await startTestCompanion({
+      modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
+    });
+
+    const created = await createBot(botTransport, {
+      name: "Coder",
+      preset: "blank",
+      avatar: { seed: 8, tone: 2 },
+    });
+    await updateModelSlots(modelTransport, codingPlanSelection("codex", created.bot.id));
+    const assistantBefore = (await getBot(botTransport, created.bot.id)).items.filter(
+      (item) => item.kind === "assistant_message",
+    ).length;
+
+    const response = await rawPost("/api/bots/message", {
+      botId: created.bot.id,
+      text: "Hello Codex",
+      operationId: "op-codex-missing",
+    });
+    expect(response.status).toBe(412);
+    const body: unknown = await response.json();
+    expect(body).toMatchObject({
+      error: "model_not_ready",
+      modelReadiness: { state: "not_found", codingPlan: "codex", fix: { kind: "install" } },
+    });
+
+    // Give a would-be scripted reply time to land, then confirm none did.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const assistantAfter = (await getBot(botTransport, created.bot.id)).items.filter(
+      (item) => item.kind === "assistant_message",
+    ).length;
+    expect(assistantAfter).toBe(assistantBefore);
+    expect(codingPlan.recordedRequests).toHaveLength(0);
+  });
+
+  test("Hosted is not a Bot model the owner can save: the save is refused and nothing is stored", async () => {
+    const codingPlan = createFakeCodingPlan({ installed: [] });
+    const { botTransport, modelTransport, rawPost } = await startTestCompanion({
+      modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
+    });
+    const created = await createBot(botTransport, {
+      name: "Coder",
+      preset: "blank",
+      avatar: { seed: 8, tone: 2 },
+    });
+
+    const response = await rawPost("/api/models/slots/update", {
+      botId: created.bot.id,
+      brain: { mode: "hosted", provider: "sigo-hosted", modelId: "sigo-hosted-default" },
+    });
+
+    expect(response.status).toBe(400);
+    const overview = await getModelAccessOverview(modelTransport, { botId: created.bot.id });
+    expect(overview.botModel).toBeUndefined();
+    expect(overview.readiness).toMatchObject({ state: "no_model" });
   });
 });

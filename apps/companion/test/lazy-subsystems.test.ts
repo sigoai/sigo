@@ -38,12 +38,11 @@ async function start(host: "desktop" | "cli", stateDirectory = join(root, "state
     port: 0,
     webAssets: assets,
     modelAccess: {
-      cliProbe: {
-        async which() {
+      loginShell: {
+        async run() {
           cliProbes += 1;
           return undefined;
         },
-        version: async () => undefined,
       },
     },
   });
