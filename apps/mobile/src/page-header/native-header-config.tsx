@@ -159,6 +159,8 @@ function headerChildren(header: PageHeader, env: NativeHeaderEnvironment) {
             onChangeText={(event) => header.search?.onChangeText(event.nativeEvent.text)}
             {...(header.search.onCancel !== undefined && {
               onCancelButtonPress: header.search.onCancel,
+              // Android: closing the toolbar search (back arrow) is the cancel gesture.
+              onClose: header.search.onCancel,
             })}
             placement="stacked"
             hideWhenScrolling={header.search.hideWhenScrolling ?? true}

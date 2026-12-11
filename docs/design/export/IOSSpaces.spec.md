@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | scroll=top | ios | partial | 0 |
-| scroll=scrolled | ios | not-started | 0 |
+| scroll=scrolled | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/IOSSpaces/`, 2×, not committed):
 

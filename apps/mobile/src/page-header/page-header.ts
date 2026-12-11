@@ -57,6 +57,7 @@ export type PageHeaderItem = PageHeaderButton | PageHeaderMenu;
 export interface PageHeaderSearch {
   readonly placeholder: string;
   readonly onChangeText: (text: string) => void;
+  /** iOS Cancel button / Android search close: the page should clear its query and restore the list. */
   readonly onCancel?: () => void;
   /** iOS: collapse the field together with the large title while scrolling. Defaults to true. */
   readonly hideWhenScrolling?: boolean;
