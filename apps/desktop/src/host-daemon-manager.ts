@@ -34,6 +34,7 @@ const PROBE_TIMEOUT_MS = 2_000;
 export class HostDaemonManager {
   readonly #entry: string;
   readonly #initialRestartDelay: number;
+  readonly #appVersion: string;
   #child: UtilityProcess | undefined;
   #stopping = false;
   #restartDelay: number;
@@ -54,6 +55,7 @@ export class HostDaemonManager {
   constructor(
     entry: string,
     options: {
+      appVersion?: string;
       /** Called when host state changes (main process forwards to renderer and tray). */
       onStateChange?: (state: HostDaemonState) => void;
       /** Structured redacted diagnostic callback for process exit/restart/recovery. */
@@ -65,6 +67,7 @@ export class HostDaemonManager {
     },
   ) {
     this.#entry = entry;
+    this.#appVersion = options.appVersion ?? "0.0.0";
     this.#initialRestartDelay = options.restartDelayMs ?? 1_000;
     this.#restartDelay = this.#initialRestartDelay;
     this.#onStateChange = options.onStateChange ?? (() => undefined);
@@ -152,7 +155,11 @@ export class HostDaemonManager {
       // `NODE_OPTIONS` does not reach a utility process; V8 flags must be passed here (SIGO-524 follow-up M2).
       execArgv: [V8_YOUNG_GENERATION_FLAG],
       stdio: "pipe",
-      env: { ...process.env, [ELECTRON_EXEC_ENV]: process.execPath },
+      env: {
+        ...process.env,
+        [ELECTRON_EXEC_ENV]: process.execPath,
+        SIGO_HOST_APP_VERSION: this.#appVersion,
+      },
     });
     child.stdout?.pipe(process.stdout, { end: false });
     child.stderr?.pipe(process.stderr, { end: false });

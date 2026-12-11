@@ -11,7 +11,10 @@ import type { EnvironmentConnection } from "../environment/connection.ts";
 import { useEnvironmentProjection } from "../environment/environment-projection.ts";
 import type { ComputerAccess } from "../environment/open-computer.ts";
 
-export type ComputerState = ComputerAccess | { kind: "loading" } | { kind: "failed" };
+export type ComputerState =
+  | ComputerAccess
+  | { kind: "loading" }
+  | { kind: "failed"; message?: string };
 
 export interface ComputerAccessSnapshot {
   readonly state: ComputerState;
@@ -39,7 +42,9 @@ export function useComputerAccess(
   const { state: storeState, retry } = useEnvironmentProjection(connection, enabled, networkEpoch);
 
   let state: ComputerState = { kind: "loading" };
-  if (storeState.phase === "ready" && storeState.projection) {
+  if (storeState.updateMessage) {
+    state = { kind: "failed", message: storeState.updateMessage };
+  } else if (storeState.phase === "ready" && storeState.projection) {
     state = { kind: "ready", directory: storeState.projection.directory };
   } else if (storeState.phase === "waiting" && storeState.waiting) {
     state = { kind: "waiting", waiting: storeState.waiting };

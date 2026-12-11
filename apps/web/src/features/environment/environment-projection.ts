@@ -1,5 +1,6 @@
 import {
   createEnvironmentProjectionStore,
+  EnvironmentUpdateRequired,
   createProjectionRegistry,
   INITIAL_ENVIRONMENT_PROJECTION,
   isLocalCoreDisconnected,
@@ -99,6 +100,10 @@ function toSharedLocalState(
     errorUpdatedAt: state.errorUpdatedAt,
     disconnectedAt: state.disconnectedAt,
     errorMessage: state.error instanceof Error ? state.error.message : null,
+    ...(state.error instanceof EnvironmentUpdateRequired && {
+      updateAction: state.error.action,
+      daemonVersion: state.error.daemonVersion,
+    }),
     streamDisconnected: state.streamDisconnected,
     retryAttempt: state.retryAttempt,
     nextRetryAt: state.nextRetryAt,
@@ -111,12 +116,16 @@ function coordinatorFor(client: EnvironmentClient): StreamCoordinatorPort {
     start(handlers) {
       const coordinator = startLocalStreamCoordinator(client.target.environmentId, {
         onBecomeLeader: (signal) => handlers.lead(signal),
-        onRemoteState({ errorMessage, projection, ...state }) {
+        onRemoteState({ errorMessage, updateAction, daemonVersion, projection, ...state }) {
           handlers.receive({
             ...INITIAL_ENVIRONMENT_PROJECTION,
             ...state,
             projection,
-            error: errorMessage ? new Error(errorMessage) : null,
+            error: updateAction
+              ? new EnvironmentUpdateRequired(updateAction, daemonVersion)
+              : errorMessage
+                ? new Error(errorMessage)
+                : null,
           });
         },
         onReconnectRequest: () => handlers.reconnect(),

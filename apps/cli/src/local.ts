@@ -9,11 +9,13 @@ import {
   localWorkbenchUrl,
   readLocalCredential,
 } from "@sigo/access/server";
-import { describeHostDaemonHolder } from "@sigo/environment/contract";
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { describeHostDaemonHolder, environmentHello } from "@sigo/environment/contract";
 import { checkAccountLink, loadAccountLink, type AccountLinkState } from "@sigo/environment/server";
 import { readInstanceHolder } from "@sigo/host-daemon/instance-lock";
 import { unlinkedNotice } from "@sigo/host-daemon/notices";
 
+import cli from "../package.json" with { type: "json" };
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 
@@ -36,7 +38,37 @@ function readTrustedDevices(stateDirectory: string): number {
 
 async function localStatus(context: CliContext, live: boolean): Promise<void> {
   const { stateDirectory, output } = context;
-  const holder = (await readInstanceHolder(stateDirectory)) ?? null;
+  let holder = (await readInstanceHolder(stateDirectory)) ?? null;
+  if (live && holder) {
+    try {
+      const { readNativeDaemonStatus } = await import("@sigo/host-daemon/protocol-client");
+      holder = await readNativeDaemonStatus(
+        stateDirectory,
+        environmentHello(cli.version),
+        AbortSignal.timeout(1500),
+      );
+    } catch (error: unknown) {
+      if (error instanceof EnvironmentUpdateRequired)
+        throw new CliFailure(
+          "failed",
+          error.message,
+          error.action === "update_client"
+            ? "Install the latest Sigo CLI."
+            : "Update Sigo on this computer and restart the Computer service.",
+        );
+      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+        throw new CliFailure(
+          "failed",
+          "The running Computer service does not support this Sigo CLI. Update the Computer service.",
+          "Update Sigo on this computer and restart the Computer service.",
+        );
+      throw new CliFailure(
+        "computer_offline",
+        "Could not reach the Computer service.",
+        "Check the Computer service and retry sigo status.",
+      );
+    }
+  }
   const state: AccountLinkState = !existsSync(join(stateDirectory, "environment.sqlite"))
     ? { kind: "not_linked" }
     : live

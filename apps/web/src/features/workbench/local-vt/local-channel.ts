@@ -13,6 +13,7 @@ import type { TerminalGrid } from "@sigo/terminals/contract";
 import { pageOrigin } from "../../account/page-location.ts";
 import { readDesktopBridge } from "../../desktop/desktop-workbench.ts";
 import { requestDesktopRecordLink } from "../../desktop/terminal-records.ts";
+import { localEnvironmentProtocol } from "../../environment/protocol-session.ts";
 import {
   fromChannelSchema,
   type FromChannel,
@@ -115,6 +116,7 @@ async function recordLink(): Promise<RecordLinkOffer> {
   const desktop = readDesktopBridge();
   const requested = desktop && requestDesktopRecordLink(desktop);
   if (requested) return requested;
+  await localEnvironmentProtocol.ready();
   const url = new URL(TERMINAL_RECORDS_PATH, pageOrigin());
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   return { kind: "websocket", url: url.href };

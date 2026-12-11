@@ -39,7 +39,12 @@ import {
   findFirstPartyConnectorTool,
   loadOrCreateVaultMasterKey,
 } from "@sigo/connectors/server";
-import type { HostDaemonHolder, HostDaemonLauncher } from "@sigo/environment/contract";
+import {
+  ENVIRONMENT_HELLO_PATH,
+  environmentHello,
+  type HostDaemonHolder,
+  type HostDaemonLauncher,
+} from "@sigo/environment/contract";
 import {
   checkAccountLink,
   CoreChoice,
@@ -167,6 +172,8 @@ import {
   syncCredentialsIntoBrainRegistry,
 } from "./model-access-runtime.ts";
 import { approvalRequestNotice, newDeviceNotice, unlinkedNotice } from "./notices.ts";
+import { serveProtocolHello } from "./protocol-http.ts";
+import { startProtocolSocket } from "./protocol-socket.ts";
 import { createRoutinesRuntime, type HostDaemonRoutinesTestOptions } from "./routines-runtime.ts";
 import { createSkillsBotBridge } from "./skills-api.ts";
 import { handleStreamUpgrade, type StreamChannelRegistration } from "./stream-socket.ts";
@@ -183,6 +190,7 @@ import type { WorkbenchTarget } from "./workbench.ts";
 export interface HostDaemonOptions {
   /** Host kind, recorded in the single-instance lock for `sigo status` and later callers to display; Host daemon does not alter behavior based on it. */
   host: HostDaemonLauncher;
+  appVersion?: string;
   /**
    * Build the Bot runtime (Bots, Pi engine, Skills sync, CLI agent detection, Live Preview listener) on first use instead of
    * during startup (ADR-0049 decision 8). Defaults to on for a Desktop-hosted Host daemon.
@@ -1175,6 +1183,7 @@ async function runHostDaemon(
       else coreLog.unreachable(sockets, result.error);
     }
   }
+  const protocol = environmentHello(options.appVersion ?? "0.0.0");
   let origin = new URL(`http://127.0.0.1:${options.port}`);
   // Local owner (ADR-0014): current round's credential is written to the state directory after listen starts; Relay tunnel requests are identified by the in-memory tunnel key.
   const localOwner = new LocalOwnerAuth(stateDirectory, options.localSecret);
@@ -1265,6 +1274,10 @@ async function runHostDaemon(
     if (!caller) {
       request.resume();
       return refuse(response, 403, "local_owner_required");
+    }
+    if (path === ENVIRONMENT_HELLO_PATH) {
+      track(serveProtocolHello(request, response, protocol), response);
+      return;
     }
     const apiCaller = caller;
     const handled = () =>
@@ -1402,7 +1415,9 @@ async function runHostDaemon(
       shutdown.signal,
     )
     .catch((error: unknown) => backgroundFailed("Push notifications", error));
+  let stopProtocolSocket: (() => Promise<void>) | undefined;
   const closed = new Promise<void>((resolve) => server.once("close", resolve)).then(async () => {
+    await stopProtocolSocket?.();
     // In-flight API calls may still inspect Access sessions after the socket closes.
     await Promise.allSettled([
       ...pendingApi,
@@ -1445,6 +1460,7 @@ async function runHostDaemon(
   try {
     port = await listenLoopback(server, options.port);
     if (!lazyBotRuntime) await loadBotRuntime();
+    stopProtocolSocket = await startProtocolSocket(stateDirectory, protocol, lock.holder);
   } catch (error) {
     await stop().catch(() => undefined);
     throw error;

@@ -4,11 +4,21 @@ Run `sigo --help` to see the commands, or `sigo COMMAND --help` for arguments an
 
 `sigo daemon run` serves the Local workbench in the foreground. It releases the state directory lock on SIGTERM or SIGINT. Existing service files using `sigo start` can continue to use that hidden alias. New service files should use `sigo daemon run`.
 
+## Manage the Host daemon
+
+The Host daemon supports macOS and Linux. `sigo daemon install` registers and starts a per-user service through launchd on macOS or `systemd --user` on Linux. The registration starts automatically at sign-in. On Linux, enable linger with `loginctl enable-linger "$USER"` where the Host daemon needs to start at boot and survive sign-out.
+
+Use `sigo daemon start`, `stop`, `restart`, `status`, and `logs` to manage an installed service. Stopping the service leaves sign-in startup enabled. `sigo daemon uninstall` stops the service and removes its OS registration. It preserves local state, account links, and the last service logs. `sigo daemon status` reports the manager's process state. Use `sigo status` to check the account link and daemon instance.
+
+The install selects a Service and a canonical state directory from `SIGO_SERVICE_ORIGIN` and `SIGO_STATE_DIR`. They default to `https://api.sigo.sh` and `~/.sigo`. Use the same values for later management commands. Use separate state directories to keep multiple Host daemons running. Relative paths or symlink aliases to the same state directory identify the same daemon for a given Service. The service uses the Computer's saved core selection or finds local core sockets when it starts in the user session.
+
+The standalone executable lives at `~/.sigo/runtime/versions/<version>/sigo`. The channel-independent shim at `apps/cli/shim/sigo` executes the version selected by the `~/.sigo/runtime/current` symlink. Runtime installation and recovery use `sigo update` from a trusted installer. Development can use the build output directly with `sigo daemon run`. See [SIGO-697](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for the signed store writer and [SIGO-692](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for supervisor-managed version selection. An installed service starts its pinned executable, so changing `current` alone affects new shim invocations. During development you can rebind a test service to a different staged runtime by uninstalling it and installing it again.
+
 ## Output contract
 
 Every command, including help, accepts `--json`. Standard output then contains an object with `schemaVersion: 1` and a `type` discriminator. See the [published JSON Schema](./cli-output.schema.json). Generate it from the Zod contract with `pnpm --filter @sigo/cli schema:generate`.
 
-`sigo daemon run --json` produces a `daemon_ready` record after checking core. The Host daemon then stays in the foreground. `sigo chat --json` emits newline-delimited `chat_output` records with terminal text, including any terminal control sequences, followed by `chat_exit` on normal completion. Usage and operational failures produce an `error` record with a code, a message, and next-step guidance. The `approval_required` code is reserved for operations awaiting Inbox approval. Their error records carry the Inbox Request ID.
+`sigo daemon run --json` produces a `daemon_ready` record after checking core. The Host daemon then stays in the foreground. `sigo chat --json` emits newline-delimited `chat_output` records with terminal text, including any terminal control sequences, followed by `chat_exit` on normal completion. `sigo daemon status` and the lifecycle mutations emit a `daemon_service` record. `sigo daemon logs` emits `daemon_logs` with the most recent 100 log lines. Usage and operational failures produce an `error` record with a code, a message, and next-step guidance. The `approval_required` code is reserved for operations awaiting Inbox approval. Their error records carry the Inbox Request ID.
 
 Prompts, warnings, and device-code progress go to stderr. Human output is the default for both terminals and pipes. Human output honors `NO_COLOR` and uses `PAGER` (default `less`) only when both stdin and stdout are terminals and the output exceeds a screen. Set `PAGER` to an empty value to disable paging.
 

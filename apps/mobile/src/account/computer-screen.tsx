@@ -115,7 +115,7 @@ export function ComputerScreen({
     return (
       <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <Callout tone="destructive" alert action={retryAction} testID="computer-failed">
-          Could not reach this computer. Please try again.
+          {state.message ?? "Could not reach this computer. Please try again."}
         </Callout>
       </FormScrollView>
     );

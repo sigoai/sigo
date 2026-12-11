@@ -268,6 +268,7 @@ async function start() {
   const hostDaemon = new HostDaemonManager(
     fileURLToPath(new URL("./host-daemon-process.js", import.meta.url)),
     {
+      appVersion: app.getVersion(),
       onStateChange: () => {
         window?.view.webContents.send(hostDaemonChangedChannel, hostDaemon.serving);
         void refreshTray();
@@ -276,7 +277,7 @@ async function start() {
       },
       onDiagnostic: (event) => processLog.recordHostDaemon(event),
       // CLI Host daemon already running: verify via local credentials in the state directory and connect directly without spawning a competing child process.
-      probe: (signal) => findServingHostDaemon(stateDirectory, signal),
+      probe: (signal) => findServingHostDaemon(stateDirectory, signal, app.getVersion()),
       ...(hostDaemonRestartDelayMs !== undefined && { restartDelayMs: hostDaemonRestartDelayMs }),
     },
   );
@@ -284,6 +285,7 @@ async function start() {
   // When a CLI Host daemon is already serving the same state directory, Desktop still connects to it via local credentials (external).
   const hostDaemonClient = new HostDaemonClient({
     stateDirectory,
+    appVersion: app.getVersion(),
     // In dev mode, `pnpm dev` runs Host daemon on this state directory: connect directly without waiting for host state.
     whenServing: (signal) => (dev ? Promise.resolve() : hostDaemon.whenServing(signal)),
   });
