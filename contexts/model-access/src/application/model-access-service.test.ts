@@ -256,8 +256,15 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
         },
       });
       expect(slots.routineCheap.credentialId).toBe(saved.id);
-      const resolved = service.resolveSlot("routineCheap");
-      expect(resolved.ok).toBe(true);
+      const resolved = service.resolveBotModel({
+        botId: "bot-without-own-selection",
+        slot: "routineCheap",
+        registeredProviders: new Set([`cred:${saved.id}`]),
+      });
+      expect(resolved).toEqual({
+        ok: true,
+        model: { provider: `cred:${saved.id}`, modelId: "my-tool-model" },
+      });
     } finally {
       service.close();
       sqlite.close();

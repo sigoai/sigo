@@ -24,7 +24,6 @@ import {
   updateModelSlots,
   type ModelAccessApiTransport,
 } from "@sigo/model-access/client";
-import { createFauxBrainProvider, type FauxBrainProviderHandle } from "@sigo/pi-brain-adapter";
 import {
   checkConditions,
   claimProposalWebhookUrl,
@@ -44,6 +43,11 @@ import {
   createRoutineAwareBotResponder,
   type CompanionRoutinesTestOptions,
 } from "../src/routines-runtime.ts";
+import {
+  createFakeCodingPlan,
+  selectEnvironmentCodingPlan,
+  type FakeCodingPlan,
+} from "./fake-coding-plan.ts";
 
 let root: string;
 let assets: string;
@@ -93,7 +97,7 @@ afterEach(async () => {
 
 async function startTestCompanion(options?: {
   stateDirectory?: string;
-  botBrainProvider?: FauxBrainProviderHandle;
+  codingPlan?: FakeCodingPlan;
   serviceOrigin?: URL;
   routines?: CompanionRoutinesTestOptions;
 }) {
@@ -105,7 +109,12 @@ async function startTestCompanion(options?: {
     port: 0,
     webAssets: assets,
     ...(options?.serviceOrigin && { serviceOrigin: options.serviceOrigin }),
-    ...(options?.botBrainProvider && { botBrainProvider: options.botBrainProvider }),
+    ...(options?.codingPlan && {
+      modelAccess: {
+        cliProbe: options.codingPlan.cliProbe,
+        cliSubprocess: options.codingPlan.cliSubprocess,
+      },
+    }),
     ...(options?.routines && { routines: options.routines }),
   });
   if (started.kind !== "started") throw new Error("Companion failed to start.");
@@ -125,6 +134,7 @@ async function startTestCompanion(options?: {
   const setCookie = exchange.headers.get("set-cookie");
   if (!setCookie) throw new Error("Expected local owner session cookie.");
   const cookie = setCookie.split(";")[0] ?? "";
+  if (options?.codingPlan) await selectEnvironmentCodingPlan({ origin, cookie });
 
   const transport: BotApiTransport & RoutineApiTransport & ModelAccessApiTransport = {
     async postJson(path, body, signal) {
@@ -165,13 +175,12 @@ describe("Companion Routines integration (SIGO-377)", () => {
   test("Schedule ticks execute with RoutineView, expose getNextScheduledWakeAt, and honor push Cooldown and Bot mute without suppressing conversation execution", async () => {
     let fakeNow = 1_750_000_000_000;
     const notifications: Array<{ botId: string; routineId: string; triggerSummary: string }> = [];
-    const provider = createFauxBrainProvider({
-      tokensPerSecond: 1000,
+    const provider = createFakeCodingPlan({
       defaultResponder: createRoutineAwareBotResponder(createDefaultBotResponder()),
     });
 
     const { companion, transport } = await startTestCompanion({
-      botBrainProvider: provider,
+      codingPlan: provider,
       routines: {
         now: () => fakeNow,
         tickIntervalMs: 60_000,
@@ -243,13 +252,12 @@ describe("Companion Routines integration (SIGO-377)", () => {
 
   test("Condition routine makes zero LLM calls on non-hitting checks, captures Armed baseline without firing, and enforces built-in hysteresis", async () => {
     let metricValue = 12; // Already above threshold 10 on creation!
-    const provider = createFauxBrainProvider({
-      tokensPerSecond: 1000,
+    const provider = createFakeCodingPlan({
       defaultResponder: createRoutineAwareBotResponder(createDefaultBotResponder()),
     });
 
     const { transport } = await startTestCompanion({
-      botBrainProvider: provider,
+      codingPlan: provider,
       routines: {
         tickIntervalMs: 60_000,
         repositoryConditions: {
@@ -345,13 +353,13 @@ describe("Companion Routines integration (SIGO-377)", () => {
       res.end(JSON.stringify({ error: "not_found" }));
     });
 
-    const provider = createFauxBrainProvider({
-      tokensPerSecond: 1000,
+    const provider = createFakeCodingPlan({
+      installed: ["codex", "claude-code"],
       defaultResponder: createRoutineAwareBotResponder(createDefaultBotResponder()),
     });
 
     const { stateDirectory, transport } = await startTestCompanion({
-      botBrainProvider: provider,
+      codingPlan: provider,
       serviceOrigin: new URL(relayStub.url),
       routines: {
         now: () => fakeNow,
@@ -515,13 +523,12 @@ describe("Companion Routines integration (SIGO-377)", () => {
   });
 
   test("Bot-proposed routine mutations open SettingsCard and reject stale edits when concurrently modified", async () => {
-    const provider = createFauxBrainProvider({
-      tokensPerSecond: 1000,
+    const provider = createFakeCodingPlan({
       defaultResponder: createRoutineAwareBotResponder(createDefaultBotResponder()),
     });
 
     const { transport } = await startTestCompanion({
-      botBrainProvider: provider,
+      codingPlan: provider,
       routines: { tickIntervalMs: 60_000 },
     });
 

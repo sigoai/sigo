@@ -82,6 +82,7 @@ export const NORMALIZED_MODEL_ERROR_KINDS = [
   "cli_unavailable",
   "transient",
   "invalid_request",
+  "no_model",
 ] as const;
 export type NormalizedModelErrorKind = (typeof NORMALIZED_MODEL_ERROR_KINDS)[number];
 export const normalizedModelErrorKindSchema: z.ZodType<NormalizedModelErrorKind> = z.enum(
@@ -93,7 +94,8 @@ export interface NormalizedModelError {
   readonly code: string;
   readonly message: string;
   readonly retryable: boolean;
-  readonly billingMode: ModelAccessMode;
+  /** Billing mode of the selection that failed; absent when no Bot model is selected (`no_model`). */
+  readonly billingMode?: ModelAccessMode | undefined;
   readonly resetsAt?: number | undefined;
   readonly httpStatus?: number | undefined;
   readonly detail?: string | undefined;
@@ -104,7 +106,7 @@ export const normalizedModelErrorSchema: z.ZodType<NormalizedModelError> = z.obj
   code: z.string().min(1).max(80),
   message: z.string().min(1).max(600),
   retryable: z.boolean(),
-  billingMode: modelAccessModeSchema,
+  billingMode: modelAccessModeSchema.optional(),
   resetsAt: z.number().int().positive().optional(),
   httpStatus: z.number().int().min(100).max(599).optional(),
   detail: z.string().max(1000).optional(),

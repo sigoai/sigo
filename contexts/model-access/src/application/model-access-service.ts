@@ -20,16 +20,14 @@ import {
   type UpdateModelSlotsRequest,
   type UpsertModelCredentialRequest,
 } from "../contract.ts";
+import { resolveBotModel, type BotModelResolution } from "../domain/bot-model-resolution.ts";
 import {
   createHostedCircuitBreaker,
   type HostedCircuitBreaker,
 } from "../domain/circuit-breaker.ts";
 import type { HostLookupFn } from "../domain/endpoint-guard.ts";
-import {
-  normalizeModelError,
-  resolveEffectiveSlotTarget,
-  type SlotResolutionResult,
-} from "../domain/error-normalization.ts";
+import { normalizeModelError } from "../domain/error-normalization.ts";
+import { ModelAccessError } from "../domain/model-access-error.ts";
 import { detectInstalledCliAgents, type CliProbePort } from "../infrastructure/cli-detector.ts";
 import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
 import { loadOrCreateMasterKey } from "../infrastructure/envelope-crypto.ts";
@@ -44,17 +42,6 @@ import {
   type QuotaTimerScheduler,
   type ReportQuotaExhaustedInput,
 } from "./quota-manager.ts";
-
-/** Typed domain error surfaced by `ModelAccessService` with normalized error payload. */
-export class ModelAccessError extends Error {
-  readonly error: NormalizedModelError;
-
-  constructor(error: NormalizedModelError) {
-    super(error.message);
-    this.name = "ModelAccessError";
-    this.error = error;
-  }
-}
 
 export interface ModelAccessServiceOptions {
   readonly sqlite: SqliteStore;
@@ -109,7 +96,15 @@ export interface ModelAccessService {
 
   getEffectiveSlots(botId?: string): ModelSlotConfig;
   updateSlots(request: UpdateModelSlotsRequest): ModelSlotConfig;
-  resolveSlot(slotKind: ModelSlotKind, botId?: string): SlotResolutionResult;
+  /**
+   * Resolve the model a Bot turn uses from the Bot's persisted selection (falling back to a persisted
+   * environment selection), the stored discovery result, and saved credentials (ADR-0057).
+   */
+  resolveBotModel(request: {
+    readonly botId: string;
+    readonly slot: ModelSlotKind;
+    readonly registeredProviders: ReadonlySet<string>;
+  }): BotModelResolution;
 
   getQuotaSnapshot(): GetQuotaResponse;
   reportQuotaExhausted(input: ReportQuotaExhaustedInput): QuotaWindowState;
@@ -406,15 +401,15 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
       });
     },
 
-    resolveSlot(slotKind: ModelSlotKind, botId?: string): SlotResolutionResult {
-      const effective = getEffectiveSlots(botId);
-      const target = slotKind === "brain" ? effective.brain : effective.routineCheap;
-      return resolveEffectiveSlotTarget(target, {
+    resolveBotModel({ botId, slot, registeredProviders }) {
+      return resolveBotModel({
+        selection: store.getSlots(botId) ?? store.getSlots("environment"),
+        slot,
+        discovery: store.listCliDetections(),
         credentials: store.listCredentials(),
-        detectedClis: currentDetectedClis(),
-        hostedConfigured,
-        hostedCircuitOpen: !hostedCircuit.canAttempt(),
         exhaustedSubscriptions: quota.exhaustedSubscriptionKeys(),
+        hosted: { configured: hostedConfigured, circuitOpen: !hostedCircuit.canAttempt() },
+        registeredProviders,
       });
     },
 

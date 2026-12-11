@@ -1,26 +1,19 @@
 import { wrapUntrustedContent, type BrainModelRef } from "@sigo/bot-tooling";
 import type { BotService } from "@sigo/bots/server";
 import {
-  brainAdapterForCliKind,
   subscriptionKeyForCli,
   type CliSubscriptionKind,
   type ConsolidatedWakeBatch,
   type QuotaWindowState,
 } from "@sigo/model-access/contract";
 import {
+  isCredentialProviderId,
   isQuotaExhaustionMessage,
-  ModelAccessError,
   parseQuotaResetTimestamp,
+  providerIdForCredential,
   type ModelAccessService,
 } from "@sigo/model-access/server";
 import type { BrainProviderRegistryHandle } from "@sigo/pi-brain-adapter";
-
-const CREDENTIAL_PROVIDER_PREFIX = "cred:";
-
-/** Build the registered provider ID for a stored environment credential inside `BrainProviderRegistry`. */
-export function providerIdForCredential(credentialId: string): string {
-  return `${CREDENTIAL_PROVIDER_PREFIX}${credentialId}`;
-}
 
 function defaultBaseUrlForByokProvider(provider: string): string {
   switch (provider) {
@@ -69,17 +62,16 @@ export function syncCredentialsIntoBrainRegistry(
   }
 
   for (const existing of registry.listProviderIds()) {
-    if (existing.startsWith(CREDENTIAL_PROVIDER_PREFIX) && !activeIds.has(existing)) {
+    if (isCredentialProviderId(existing) && !activeIds.has(existing)) {
       registry.unregisterProvider(existing);
     }
   }
 }
 
 /**
- * Resolve the effective `BrainModelRef` for a Bot from `@sigo/model-access` slots:
- * - Honors explicitly configured BYOK, custom HTTPS, and personal subscription CLI slots.
- * - Keeps the injected/default faux provider as explicit fallback only when no live slot is explicitly persisted.
- * - Never silently falls back across billing modes once a live credential or subscription slot is configured.
+ * Resolve the model for one Bot turn through the single `resolveBotModel` entry (ADR-0057).
+ * Any unavailable selection throws its typed `ModelAccessError`; there is no fallback across billing modes.
+ * Only a Bot with no model selected still gets `defaultModel` (transitional, removed by SIGO-640).
  */
 export function resolveBotBrainModelRef(options: {
   readonly botId: string;
@@ -87,80 +79,15 @@ export function resolveBotBrainModelRef(options: {
   readonly slot?: "brain" | "routineCheap" | undefined;
   readonly modelAccess: ModelAccessService;
   readonly registry: BrainProviderRegistryHandle;
-  readonly explicitTestProvider: boolean;
-  readonly hasLiveCliSubprocess: boolean;
 }): BrainModelRef {
-  const {
-    botId,
-    defaultModel,
-    slot = "brain",
-    modelAccess,
-    registry,
-    explicitTestProvider,
-    hasLiveCliSubprocess,
-  } = options;
-  const persistedBotSlot = modelAccess.store.getSlots(botId);
-  const persistedEnvSlot = modelAccess.store.getSlots("environment");
-  const activeSlot = persistedBotSlot ?? persistedEnvSlot;
-
-  // Keep deterministic faux responder when no explicit live slot has been configured yet.
-  if (!activeSlot) {
-    if (explicitTestProvider) return defaultModel;
-    return defaultModel;
-  }
-
-  const target = slot === "routineCheap" ? activeSlot.routineCheap : activeSlot.brain;
-  if (target.mode === "byok_api" || target.mode === "custom_https") {
-    const resolution = modelAccess.resolveSlot(slot, botId);
-    if (!resolution.ok) {
-      // Never silently fall back across billing modes: surface explicit NormalizedModelError.
-      throw new ModelAccessError(resolution.error);
-    }
-    const credId = resolution.credential?.id ?? target.credentialId;
-    if (credId) {
-      const providerId = providerIdForCredential(credId);
-      if (registry.hasProvider(providerId)) {
-        return { provider: providerId, modelId: resolution.credential?.modelId ?? target.modelId };
-      }
-    }
-    throw new ModelAccessError({
-      kind: "credential_missing",
-      code: "credential_provider_missing",
-      message: `Configured ${target.mode} credential is not registered in the live brain provider registry.`,
-      retryable: false,
-      billingMode: target.mode,
-      detail: "Re-save your model credential in Settings -> Model access.",
-    });
-  }
-
-  if (target.mode === "subscription_cli") {
-    const cliKind = target.cliKind ?? "claude-code";
-    const adapterId = brainAdapterForCliKind(cliKind);
-    if (hasLiveCliSubprocess && registry.hasProvider(adapterId)) {
-      return { provider: adapterId, modelId: target.modelId };
-    }
-    if (explicitTestProvider) {
-      return defaultModel;
-    }
-    const resolution = modelAccess.resolveSlot(slot, botId);
-    if (!resolution.ok) {
-      // Never silently fall back to faux/default when subscription_cli is explicitly configured.
-      throw new ModelAccessError(resolution.error);
-    }
-    if (registry.hasProvider(adapterId)) {
-      return { provider: adapterId, modelId: target.modelId };
-    }
-    throw new ModelAccessError({
-      kind: "cli_unavailable",
-      code: "cli_runner_unavailable",
-      message: `Subscription CLI adapter "${adapterId}" is not available to run "${target.modelId}".`,
-      retryable: false,
-      billingMode: "subscription_cli",
-      detail: `Verify that the ${cliKind} CLI is installed and signed in, or select another model access mode.`,
-    });
-  }
-
-  return defaultModel;
+  const resolution = options.modelAccess.resolveBotModel({
+    botId: options.botId,
+    slot: options.slot ?? "brain",
+    registeredProviders: new Set(options.registry.listProviderIds()),
+  });
+  if (resolution.ok) return resolution.model;
+  if (resolution.error.error.kind === "no_model") return options.defaultModel;
+  throw resolution.error;
 }
 
 /**

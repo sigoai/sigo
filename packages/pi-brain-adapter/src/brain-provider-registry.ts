@@ -4,11 +4,7 @@ import * as openaiCompletionsApi from "@earendil-works/pi-ai/api/openai-completi
 import { createModels, createProvider, hasApi } from "@earendil-works/pi-ai/models";
 
 import type { CliMcpToolExecutor } from "./cli-mcp-bridge.ts";
-import {
-  createNodeCliSubprocessPort,
-  type CliSubprocessPort,
-  type SubscriptionCliAdapterKind,
-} from "./cli-subprocess-port.ts";
+import type { CliSubprocessPort, SubscriptionCliAdapterKind } from "./cli-subprocess-port.ts";
 import { resolveFauxModels } from "./faux-models.ts";
 import type { FauxBrainProviderHandle } from "./faux-provider.ts";
 import {
@@ -28,7 +24,8 @@ export interface BrainQuotaExhaustedEvent {
 }
 
 export interface RegisterCliSubscriptionProvidersOptions {
-  readonly subprocess?: CliSubprocessPort | undefined;
+  /** Coding plan subprocess port, always injected by the composition root (Node in production, fake in tests). */
+  readonly subprocess: CliSubprocessPort;
   readonly mcpBridgeSocketPath?: string | undefined;
   readonly onQuotaExhausted?: ((event: BrainQuotaExhaustedEvent) => void) | undefined;
 }
@@ -60,7 +57,7 @@ export interface RegisterAnthropicByokProviderOptions {
  */
 export interface BrainProviderRegistryHandle {
   registerFauxProvider(handle: FauxBrainProviderHandle): void;
-  registerCliSubscriptionProviders(options?: RegisterCliSubscriptionProvidersOptions): void;
+  registerCliSubscriptionProviders(options: RegisterCliSubscriptionProvidersOptions): void;
   registerOpenAiCompatibleProvider(options: RegisterOpenAiCompatibleProviderOptions): void;
   registerAnthropicByokProvider(options: RegisterAnthropicByokProviderOptions): void;
   unregisterProvider(providerId: string): void;
@@ -139,8 +136,8 @@ export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
       }
     },
 
-    registerCliSubscriptionProviders(options: RegisterCliSubscriptionProvidersOptions = {}): void {
-      const subprocess = options.subprocess ?? createNodeCliSubprocessPort();
+    registerCliSubscriptionProviders(options: RegisterCliSubscriptionProvidersOptions): void {
+      const { subprocess } = options;
       const specs: readonly {
         readonly adapter: SubscriptionCliAdapterKind;
         readonly defaultModels: readonly { readonly id: string; readonly name: string }[];
