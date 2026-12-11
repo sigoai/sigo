@@ -460,7 +460,10 @@ describe("createTasksWorkspaceModule", () => {
         payload: { id: "task-1" },
       });
       expect(h.lifecycleEvents).toEqual(["deleted:task:task-1:member-1"]);
-      expect(h.getScheduledAlarm()).toBe(deletedAt + TASK_RESTORE_WINDOW_MS);
+      expect(
+        h.store.get("SELECT scheduled_at FROM ws_alarms WHERE owner = ?", "tasks:purge:task-1"),
+      ).toEqual({ scheduled_at: deletedAt + TASK_RESTORE_WINDOW_MS });
+      expect(h.getScheduledAlarm()).not.toBeNull();
 
       // Snapshot excludes deleted task.
       const snapAfterDel = await h.kernel.pull({ accountId: "owner-1", sinceSeq: 0 });
@@ -547,7 +550,9 @@ describe("createTasksWorkspaceModule", () => {
       expect(restoredByMei.task.number).toBe(1);
       expect(restoredByMei.task.identifier).toBe("PAY-1");
       expect(restoredByMei.task.deletedAt).toBeNull();
-      expect(h.getScheduledAlarm()).toBeNull();
+      expect(
+        h.store.get("SELECT scheduled_at FROM ws_alarms WHERE owner = ?", "tasks:purge:task-1"),
+      ).toBeUndefined();
       expect(h.lifecycleEvents).toContain("restored:task:task-1:member-1");
 
       // Delete again by Mei, then Owner restores -> also allowed!

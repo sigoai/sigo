@@ -6,6 +6,8 @@ import {
   createTaskOptimistically,
   deleteTaskOptimistically,
   tasksCollectionDescriptor,
+  taskStatusesCollectionDescriptor,
+  updateTaskOptimistically,
 } from "@sigo/tasks/client";
 import {
   createIndexedDbWorkspaceStorage,
@@ -217,13 +219,12 @@ async function createWorkspaceViaApi(
   return createdWorkspaceSchema.parse(await response.json());
 }
 
-async function joinMemberViaInviteLink(
+async function createInviteLinkToken(
   service: TestService,
   ownerToken: string,
-  memberToken: string,
   workspaceId: string,
   role: "member" | "guest" = "member",
-) {
+): Promise<string> {
   const setLink = await service.fetch(`/v1/workspaces/${workspaceId}/invite-link`, {
     method: "PUT",
     headers: {
@@ -233,17 +234,34 @@ async function joinMemberViaInviteLink(
     body: JSON.stringify({ enabled: true, role, expires: "7d" }),
   });
   expect(setLink.status).toBe(200);
-  const { token } = z.object({ token: z.string() }).parse(await setLink.json());
+  return z.object({ token: z.string() }).parse(await setLink.json()).token;
+}
 
+async function joinMemberWithToken(
+  service: TestService,
+  memberToken: string,
+  inviteToken: string,
+): Promise<void> {
   const join = await service.fetch("/v1/workspaces/invite-link/join", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${memberToken}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ token: inviteToken }),
   });
   expect(join.status).toBe(200);
+}
+
+async function joinMemberViaInviteLink(
+  service: TestService,
+  ownerToken: string,
+  memberToken: string,
+  workspaceId: string,
+  role: "member" | "guest" = "member",
+) {
+  const token = await createInviteLinkToken(service, ownerToken, workspaceId, role);
+  await joinMemberWithToken(service, memberToken, token);
 }
 
 describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () => {
@@ -416,24 +434,29 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
         .poll(() => memberSession.getCollection(tasksCollectionDescriptor).get(seeded.id))
         .toMatchObject({ identifier: "REJ-1" });
 
-      // 1. Member goes offline; Owner deletes REJ-1; Member also tries to delete REJ-1 -> NOT_FOUND rejection.
+      // 1. Member goes offline; Owner deletes REJ-1; Member edits REJ-1 while offline -> CONFLICT rollback with deleter name.
       netMember.setOnline(false);
       await expect.poll(() => memberSession.getStatus()).toBe("disconnected");
 
       await deleteTaskOptimistically(ownerSession, { id: seeded.id });
-      const offlineDelete = deleteTaskOptimistically(memberSession, {
+      const offlineEdit = updateTaskOptimistically(memberSession, {
         id: seeded.id,
-        mutationId: "mut-del-already-gone",
+        title: "Edited after owner deleted",
+        mutationId: "mut-edit-already-gone",
       });
+      expect(memberSession.getCollection(tasksCollectionDescriptor).get(seeded.id)?.title).toBe(
+        "Edited after owner deleted",
+      );
 
       netMember.setOnline(true);
       memberSession.reconnect();
-      await expect(offlineDelete).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(offlineEdit.confirmed).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(memberSession.getCollection(tasksCollectionDescriptor).get(seeded.id)).toBeUndefined();
       expect(rejections).toContainEqual(
         expect.objectContaining({
-          mutationId: "mut-del-already-gone",
-          code: "NOT_FOUND",
-          reason: "Task not found.",
+          mutationId: "mut-edit-already-gone",
+          code: "CONFLICT",
+          reason: "REJ-1 was deleted by Owner",
         }),
       );
 
@@ -498,13 +521,9 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
       name: "Shared",
       key: "SHR",
     });
-    await joinMemberViaInviteLink(service, owner.sessionToken, member.sessionToken, workspace.id);
-    await joinMemberViaInviteLink(
-      service,
-      owner.sessionToken,
-      offlineMember.sessionToken,
-      workspace.id,
-    );
+    const inviteToken = await createInviteLinkToken(service, owner.sessionToken, workspace.id);
+    await joinMemberWithToken(service, member.sessionToken, inviteToken);
+    await joinMemberWithToken(service, offlineMember.sessionToken, inviteToken);
 
     const netOwner = createControllableMiniflareNetwork(service);
     const netTabs = createControllableMiniflareNetwork(service);
@@ -549,7 +568,7 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
       workspaceId: workspace.id,
       serviceOrigin: service.origin.origin,
       getToken: () => member.sessionToken,
-      collections: [tasksCollectionDescriptor],
+      collections: [tasksCollectionDescriptor, taskStatusesCollectionDescriptor],
       indexedDB: sharedTabsIdb,
       dbName: sharedDbName,
       reconnectBaseDelayMs: 25,
@@ -561,7 +580,7 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
       workspaceId: workspace.id,
       serviceOrigin: service.origin.origin,
       getToken: () => member.sessionToken,
-      collections: [tasksCollectionDescriptor],
+      collections: [tasksCollectionDescriptor, taskStatusesCollectionDescriptor],
       indexedDB: sharedTabsIdb,
       dbName: sharedDbName,
       reconnectBaseDelayMs: 25,
@@ -573,8 +592,9 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
     try {
       await Promise.all([tabA.ready, tabB.ready]);
       expect(tabA.isLeader() !== tabB.isLeader()).toBe(true);
-      expect(progressLog).toContainEqual({ loaded: 0, total: 2 });
-      expect(progressLog).toContainEqual({ loaded: 2, total: 2 });
+      // Streamed snapshot includes 8 default statuses + 2 seeded Tasks = 10 items.
+      expect(progressLog).toContainEqual({ loaded: 0, total: 10 });
+      expect(progressLog).toContainEqual({ loaded: 10, total: 10 });
 
       // Both tabs see seeded Tasks.
       await expect.poll(() => tabA.getCollection(tasksCollectionDescriptor).size).toBe(2);
