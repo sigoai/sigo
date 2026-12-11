@@ -2,18 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import {
   deriveInviteLinkJoinState,
-  deriveSpaceJoinState,
+  deriveWorkspaceJoinState,
   invitationHeading,
   inviteLinkHeading,
   memberAvatarSlots,
   memberPresenceSummary,
 } from "./space-join-state.ts";
 
-const SPACE = { id: "s1", name: "Payments", color: "tile-1" as const, memberCount: 5 };
+const WORKSPACE = { id: "s1", name: "Payments", color: "tile-1" as const, memberCount: 5 };
 const BASE_PENDING = {
   status: "pending" as const,
   invitationId: "inv-1",
-  space: SPACE,
+  workspace: WORKSPACE,
   role: "member" as const,
   invitedEmail: "mei@example.com",
   inviterName: "Leen",
@@ -23,9 +23,9 @@ const BASE_PENDING = {
 
 describe("deriveSpaceJoinState", () => {
   it("maps every preview outcome to the 7 WebWorkspaceJoin states", () => {
-    expect(deriveSpaceJoinState(BASE_PENDING).kind).toBe("signedOut");
+    expect(deriveWorkspaceJoinState(BASE_PENDING).kind).toBe("signedOut");
     expect(
-      deriveSpaceJoinState({
+      deriveWorkspaceJoinState({
         ...BASE_PENDING,
         viewer: {
           email: "mei@example.com",
@@ -37,7 +37,7 @@ describe("deriveSpaceJoinState", () => {
       }).kind,
     ).toBe("ready");
     expect(
-      deriveSpaceJoinState({
+      deriveWorkspaceJoinState({
         ...BASE_PENDING,
         viewer: {
           email: "mei@example.com",
@@ -45,15 +45,15 @@ describe("deriveSpaceJoinState", () => {
           alreadyMember: false,
           emailMatches: true,
           canJoin: false,
-          joinedSpaceName: "Design Crit",
+          joinedWorkspaceName: "Design Crit",
         },
       }),
     ).toMatchObject({
       kind: "upgrade",
-      joinedSpaceName: "Design Crit",
+      joinedWorkspaceName: "Design Crit",
     });
     expect(
-      deriveSpaceJoinState({
+      deriveWorkspaceJoinState({
         ...BASE_PENDING,
         viewer: {
           email: "mei.w@gmail.com",
@@ -65,7 +65,7 @@ describe("deriveSpaceJoinState", () => {
       }).kind,
     ).toBe("otherAccount");
     expect(
-      deriveSpaceJoinState(
+      deriveWorkspaceJoinState(
         {
           ...BASE_PENDING,
           viewer: {
@@ -74,7 +74,7 @@ describe("deriveSpaceJoinState", () => {
             alreadyMember: false,
             emailMatches: false,
             canJoin: false,
-            joinedSpaceName: "Design Crit",
+            joinedWorkspaceName: "Design Crit",
           },
         },
         undefined,
@@ -82,19 +82,21 @@ describe("deriveSpaceJoinState", () => {
       ),
     ).toMatchObject({
       kind: "upgrade",
-      joinedSpaceName: "Design Crit",
+      joinedWorkspaceName: "Design Crit",
     });
-    expect(deriveSpaceJoinState({ status: "expired", inviterName: "Leen" }).kind).toBe("expired");
-    expect(deriveSpaceJoinState({ status: "revoked" }).kind).toBe("revoked");
+    expect(deriveWorkspaceJoinState({ status: "expired", inviterName: "Leen" }).kind).toBe(
+      "expired",
+    );
+    expect(deriveWorkspaceJoinState({ status: "revoked" }).kind).toBe("revoked");
     expect(
-      deriveSpaceJoinState({
+      deriveWorkspaceJoinState({
         status: "alreadyMember",
-        space: SPACE,
+        workspace: WORKSPACE,
         viewer: { email: "mei@example.com", name: "Mei" },
       }).kind,
     ).toBe("alreadyMember");
     expect(
-      deriveSpaceJoinState(
+      deriveWorkspaceJoinState(
         {
           ...BASE_PENDING,
           viewer: {
@@ -105,7 +107,7 @@ describe("deriveSpaceJoinState", () => {
             canJoin: true,
           },
         },
-        SPACE,
+        WORKSPACE,
       ).kind,
     ).toBe("joined");
   });
@@ -134,7 +136,7 @@ describe("deriveSpaceJoinState", () => {
   it("maps Invite link preview outcomes to WebWorkspaceJoin source=link states", () => {
     const activeLink = {
       status: "active" as const,
-      space: SPACE,
+      workspace: WORKSPACE,
       role: "member" as const,
       members: BASE_PENDING.members,
       expiresAt: null,
@@ -143,7 +145,7 @@ describe("deriveSpaceJoinState", () => {
     expect(deriveInviteLinkJoinState(activeLink)).toMatchObject({
       kind: "signedOut",
       source: "link",
-      space: SPACE,
+      workspace: WORKSPACE,
     });
 
     expect(
@@ -154,7 +156,7 @@ describe("deriveSpaceJoinState", () => {
     ).toMatchObject({
       kind: "ready",
       source: "link",
-      space: SPACE,
+      workspace: WORKSPACE,
     });
 
     expect(
@@ -165,20 +167,20 @@ describe("deriveSpaceJoinState", () => {
           name: "Mei",
           alreadyMember: false,
           canJoin: false,
-          joinedSpaceName: "Design Crit",
+          joinedWorkspaceName: "Design Crit",
         },
       }),
     ).toMatchObject({
       kind: "upgrade",
       source: "link",
-      space: SPACE,
-      joinedSpaceName: "Design Crit",
+      workspace: WORKSPACE,
+      joinedWorkspaceName: "Design Crit",
     });
 
     expect(
       deriveInviteLinkJoinState({
         status: "alreadyMember",
-        space: SPACE,
+        workspace: WORKSPACE,
         viewer: { email: "mei@example.com", name: "Mei" },
       }).kind,
     ).toBe("alreadyMember");
@@ -189,7 +191,7 @@ describe("deriveSpaceJoinState", () => {
           ...activeLink,
           viewer: { email: "mei@example.com", name: "Mei", alreadyMember: false, canJoin: true },
         },
-        SPACE,
+        WORKSPACE,
       ).kind,
     ).toBe("joined");
 

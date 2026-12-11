@@ -4,13 +4,13 @@
 // settings dialog (decision 0074) for the shown Space on its General or Members page.
 
 /** `spaces` value that opens the view without naming a Space. */
-export const SPACES_OPEN = "open";
+export const WORKSPACES_OPEN = "open";
 
 /** Space settings pages that can be opened; Statuses and Labels arrive with later tickets. */
-export const SPACE_SETTINGS_PAGES = ["general", "members"] as const;
-export type SpaceSettingsPage = (typeof SPACE_SETTINGS_PAGES)[number];
+export const WORKSPACE_SETTINGS_PAGES = ["general", "members"] as const;
+export type WorkspaceSettingsPage = (typeof WORKSPACE_SETTINGS_PAGES)[number];
 
-function withoutSpaceSettings(previous: Record<string, unknown>): Record<string, unknown> {
+function withoutWorkspaceSettings(previous: Record<string, unknown>): Record<string, unknown> {
   const {
     spaceSettings: _spaceSettings,
     task: _task,
@@ -22,18 +22,18 @@ function withoutSpaceSettings(previous: Record<string, unknown>): Record<string,
 }
 
 /** Opens the Spaces view on the current page, optionally on one Space; switching Spaces closes Space settings. */
-export function spacesLink(spaceId: string = SPACES_OPEN) {
+export function workspacesLink(workspaceId: string = WORKSPACES_OPEN) {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => ({
-      ...withoutSpaceSettings(previous),
-      spaces: spaceId,
+      ...withoutWorkspaceSettings(previous),
+      spaces: workspaceId,
     }),
   } as const;
 }
 
 /** Opens Space settings on `page` for the Space the view shows. */
-export function spaceSettingsLink(page: SpaceSettingsPage = "general") {
+export function workspaceSettingsLink(page: WorkspaceSettingsPage = "general") {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => ({ ...previous, spaceSettings: page }),
@@ -41,30 +41,30 @@ export function spaceSettingsLink(page: SpaceSettingsPage = "general") {
 }
 
 /** Closes Space settings and stays on the Spaces view. */
-export function closeSpaceSettingsLink() {
+export function closeWorkspaceSettingsLink() {
   return {
     to: ".",
-    search: (previous: Record<string, unknown>) => withoutSpaceSettings(previous),
+    search: (previous: Record<string, unknown>) => withoutWorkspaceSettings(previous),
   } as const;
 }
 
 /** Leaves the Spaces view and returns to the workbench underneath. */
-export function closeSpacesLink() {
+export function closeWorkspacesLink() {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => {
-      const { spaces: _spaces, ...rest } = withoutSpaceSettings(previous);
+      const { spaces: _spaces, ...rest } = withoutWorkspaceSettings(previous);
       return rest;
     },
   } as const;
 }
 
 /** Space id the view should show: the requested one when listed, otherwise the first (oldest) Space for `open`. */
-export function shownSpaceId(
+export function shownWorkspaceId(
   requested: string,
-  spaces: readonly { readonly id: string }[],
+  workspaces: readonly { readonly id: string }[],
 ): string | undefined {
-  const matched = spaces.find(({ id }) => id === requested)?.id;
+  const matched = workspaces.find(({ id }) => id === requested)?.id;
   if (matched) return matched;
-  return requested === SPACES_OPEN ? spaces[0]?.id : undefined;
+  return requested === WORKSPACES_OPEN ? workspaces[0]?.id : undefined;
 }

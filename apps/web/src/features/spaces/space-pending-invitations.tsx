@@ -1,19 +1,19 @@
 import {
-  SPACE_ERROR_CODES,
-  type Space,
-  type SpaceAccessRequest,
-  type SpaceInvitation,
-  type SpaceInviteRole,
-} from "@sigo/spaces/contract";
+  WORKSPACE_ERROR_CODES,
+  type Workspace,
+  type WorkspaceAccessRequest,
+  type WorkspaceInvitation,
+  type WorkspaceInviteRole,
+} from "@sigo/workspaces/contract";
 import {
-  spaceErrorCode,
+  workspaceErrorCode,
   useApproveAccessRequest,
   useCreateInvitations,
   useDeclineAccessRequest,
   useResendInvitation,
   useRevokeInvitation,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { ChevronDown, Mail } from "lucide-react";
 import { useState } from "react";
 
@@ -40,9 +40,9 @@ import { ROLE_LABEL } from "./space-members.ts";
 // Resend, and Revoke with Undo; Access requests show requester, role select, Decline, and Approve.
 
 function filterAccessRequests(
-  requests: readonly SpaceAccessRequest[],
+  requests: readonly WorkspaceAccessRequest[],
   query: string,
-): SpaceAccessRequest[] {
+): WorkspaceAccessRequest[] {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [...requests];
   return requests.filter((request) =>
@@ -52,18 +52,18 @@ function filterAccessRequests(
   );
 }
 
-export function SpacePendingInvitations({
+export function WorkspacePendingInvitations({
   api,
-  space,
+  workspace,
   invitations,
   accessRequests,
   query,
   now,
 }: {
-  api: SpacesApi;
-  space: Space;
-  invitations: readonly SpaceInvitation[];
-  accessRequests: readonly SpaceAccessRequest[];
+  api: WorkspacesApi;
+  workspace: Workspace;
+  invitations: readonly WorkspaceInvitation[];
+  accessRequests: readonly WorkspaceAccessRequest[];
   query: string;
   now: number;
 }) {
@@ -72,19 +72,19 @@ export function SpacePendingInvitations({
   const reinvite = useCreateInvitations(api);
   const approve = useApproveAccessRequest(api);
   const decline = useDeclineAccessRequest(api);
-  const [requestRoles, setRequestRoles] = useState<Record<string, SpaceInviteRole>>({});
+  const [requestRoles, setRequestRoles] = useState<Record<string, WorkspaceInviteRole>>({});
   const rows = filterInvitations(invitations, query);
   const requestRows = filterAccessRequests(accessRequests, query);
 
-  function handleResend(invitation: SpaceInvitation) {
+  function handleResend(invitation: WorkspaceInvitation) {
     resend.mutate(
-      { id: space.id, invitationId: invitation.id },
+      { id: workspace.id, invitationId: invitation.id },
       {
         onSuccess: () => {
           toast.success(`Resent invitation to ${invitation.email}`);
         },
         onError: (error) => {
-          if (spaceErrorCode(error) === SPACE_ERROR_CODES.invitationRateLimited) {
+          if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.invitationRateLimited) {
             toast.error("You've reached the daily invitation limit (50 per day).");
             return;
           }
@@ -96,9 +96,9 @@ export function SpacePendingInvitations({
     );
   }
 
-  function handleRevoke(invitation: SpaceInvitation) {
+  function handleRevoke(invitation: WorkspaceInvitation) {
     revoke.mutate(
-      { id: space.id, invitationId: invitation.id },
+      { id: workspace.id, invitationId: invitation.id },
       {
         onSuccess: (revoked) => {
           toast(`Revoked invitation for ${revoked.email}`, {
@@ -106,7 +106,7 @@ export function SpacePendingInvitations({
               label: "Undo",
               onClick: () => {
                 reinvite.mutate(
-                  { id: space.id, emails: [revoked.email], role: revoked.role },
+                  { id: workspace.id, emails: [revoked.email], role: revoked.role },
                   {
                     onSuccess: () => {
                       toast.success(`Restored invitation for ${revoked.email}`);
@@ -127,20 +127,20 @@ export function SpacePendingInvitations({
     );
   }
 
-  function handleApproveRequest(request: SpaceAccessRequest, role: SpaceInviteRole) {
+  function handleApproveRequest(request: WorkspaceAccessRequest, role: WorkspaceInviteRole) {
     approve.mutate(
-      { id: space.id, requestId: request.id, role },
+      { id: workspace.id, requestId: request.id, role },
       {
         onSuccess: () => {
-          toast.success(`Added ${request.requesterName} to ${space.name}`);
+          toast.success(`Added ${request.requesterName} to ${workspace.name}`);
         },
         onError: (error) => {
-          const code = spaceErrorCode(error);
-          if (code === SPACE_ERROR_CODES.accessRequestAlreadyDecided) {
+          const code = workspaceErrorCode(error);
+          if (code === WORKSPACE_ERROR_CODES.accessRequestAlreadyDecided) {
             toast("This request was already handled.");
             return;
           }
-          if (code === SPACE_ERROR_CODES.joinLimitReached) {
+          if (code === WORKSPACE_ERROR_CODES.joinLimitReached) {
             toast.error(`${request.requesterName} needs to upgrade to join as a Member.`);
             return;
           }
@@ -150,15 +150,15 @@ export function SpacePendingInvitations({
     );
   }
 
-  function handleDeclineRequest(request: SpaceAccessRequest) {
+  function handleDeclineRequest(request: WorkspaceAccessRequest) {
     decline.mutate(
-      { id: space.id, requestId: request.id },
+      { id: workspace.id, requestId: request.id },
       {
         onSuccess: () => {
           toast(`Declined ${request.requesterName}’s request`);
         },
         onError: (error) => {
-          if (spaceErrorCode(error) === SPACE_ERROR_CODES.accessRequestAlreadyDecided) {
+          if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.accessRequestAlreadyDecided) {
             toast("This request was already handled.");
             return;
           }

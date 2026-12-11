@@ -1,4 +1,4 @@
-import { useSpaceMemberEvents, type SpacesApi } from "@sigo/spaces/headless";
+import { useWorkspaceMemberEvents, type WorkspacesApi } from "@sigo/workspaces/headless";
 import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -8,10 +8,16 @@ import { formatMemberEvent } from "./space-members.ts";
 // Owner-only Membership history (board DeskWorkspaceMembers state `history`, decision 0105): collapsed by default,
 // expands to show the last 20 membership events newest first.
 
-export function MembershipHistory({ api, spaceId }: { api: SpacesApi; spaceId: string }) {
+export function MembershipHistory({
+  api,
+  workspaceId,
+}: {
+  api: WorkspacesApi;
+  workspaceId: string;
+}) {
   const [open, setOpen] = useState(false);
   const listId = useId();
-  const events = useSpaceMemberEvents(api, spaceId, { enabled: open });
+  const events = useWorkspaceMemberEvents(api, workspaceId, { enabled: open });
 
   return (
     <section aria-label="Membership history" className="flex flex-col gap-1.5">

@@ -1,11 +1,15 @@
 import {
-  defaultSpaceColor,
-  SPACE_ERROR_CODES,
-  suggestSpaceKey,
-  type Space,
-  type SpaceColor,
-} from "@sigo/spaces/contract";
-import { spaceErrorCode, useCreateSpace, type SpacesApi } from "@sigo/spaces/headless";
+  defaultWorkspaceColor,
+  WORKSPACE_ERROR_CODES,
+  suggestWorkspaceKey,
+  type Workspace,
+  type WorkspaceColor,
+} from "@sigo/workspaces/contract";
+import {
+  workspaceErrorCode,
+  useCreateWorkspace,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
@@ -23,38 +27,38 @@ import {
   Spinner,
 } from "../../ui/index.ts";
 import { settingsLink } from "../settings/settings-links.ts";
-import { SpaceColorRadios } from "./space-color-radios.tsx";
+import { WorkspaceColorRadios } from "./space-color-radios.tsx";
 import {
-  ownedSpaceKeys,
-  SPACE_KEY_RULE,
-  spaceFailureMessage,
-  spaceKeyProblem,
-  spaceKeyProblemMessage,
+  ownedWorkspaceKeys,
+  WORKSPACE_KEY_RULE,
+  workspaceFailureMessage,
+  workspaceKeyProblem,
+  workspaceKeyProblemMessage,
 } from "./space-copy.ts";
 
 // New Space dialog (board DeskNewWorkspace, decision 0087): Name, a Space key suggested from the name until edited, and the
 // first unused Space color. The server stays authoritative for key conflicts (deleted Spaces and former keys included).
 
-export function NewSpaceDialog({
+export function NewWorkspaceDialog({
   api,
-  spaces,
+  workspaces,
   open,
   onOpenChange,
   onCreated,
 }: {
-  api: SpacesApi;
+  api: WorkspacesApi;
   /** Spaces the Account already belongs to: drives the key suggestion, the local conflict check, and the default color. */
-  spaces: readonly Space[];
+  workspaces: readonly Workspace[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated: (space: Space) => void;
+  onCreated: (workspace: Workspace) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open && (
-        <NewSpaceForm
+        <NewWorkspaceForm
           api={api}
-          spaces={spaces}
+          workspaces={workspaces}
           onCancel={() => onOpenChange(false)}
           onCreated={onCreated}
         />
@@ -63,38 +67,38 @@ export function NewSpaceDialog({
   );
 }
 
-function NewSpaceForm({
+function NewWorkspaceForm({
   api,
-  spaces,
+  workspaces,
   onCancel,
   onCreated,
 }: {
-  api: SpacesApi;
-  spaces: readonly Space[];
+  api: WorkspacesApi;
+  workspaces: readonly Workspace[];
   onCancel: () => void;
-  onCreated: (space: Space) => void;
+  onCreated: (workspace: Workspace) => void;
 }) {
   const navigate = useNavigate();
-  const create = useCreateSpace(api);
+  const create = useCreateWorkspace(api);
   const nameInput = useRef<HTMLInputElement>(null);
-  const ownedKeys = ownedSpaceKeys(spaces);
-  const usedColors = spaces.map(({ color }) => color);
+  const ownedKeys = ownedWorkspaceKeys(workspaces);
+  const usedColors = workspaces.map(({ color }) => color);
   const [name, setName] = useState("");
   const [typedKey, setTypedKey] = useState<string | undefined>(undefined);
-  const [color, setColor] = useState<SpaceColor>(() => defaultSpaceColor(usedColors));
+  const [color, setColor] = useState<WorkspaceColor>(() => defaultWorkspaceColor(usedColors));
   const [serverTaken, setServerTaken] = useState<string | undefined>(undefined);
   const [limitReached, setLimitReached] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
-  const key = typedKey ?? suggestSpaceKey(name, ownedKeys);
+  const key = typedKey ?? suggestWorkspaceKey(name, ownedKeys);
   const submitting = create.isPending;
-  const keyProblem = spaceKeyProblem(key, ownedKeys, serverTaken);
+  const keyProblem = workspaceKeyProblem(key, ownedKeys, serverTaken);
   // An empty key is not an error yet; it only keeps Create disabled.
   const keyError = key !== "" && keyProblem !== undefined;
   const canCreate = name.trim() !== "" && !keyProblem && !submitting;
   const keyHelp =
     keyError && keyProblem
-      ? spaceKeyProblemMessage(keyProblem, key)
-      : `${SPACE_KEY_RULE} Unique among your Spaces. You can change it later.`;
+      ? workspaceKeyProblemMessage(keyProblem, key)
+      : `${WORKSPACE_KEY_RULE} Unique among your Spaces. You can change it later.`;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -104,10 +108,10 @@ function NewSpaceForm({
     try {
       onCreated(await create.mutateAsync({ name, key, color }));
     } catch (error) {
-      const code = spaceErrorCode(error);
-      if (code === SPACE_ERROR_CODES.keyTaken) setServerTaken(key);
-      else if (code === SPACE_ERROR_CODES.limitReached) setLimitReached(true);
-      else setFailure(spaceFailureMessage(error, "create"));
+      const code = workspaceErrorCode(error);
+      if (code === WORKSPACE_ERROR_CODES.keyTaken) setServerTaken(key);
+      else if (code === WORKSPACE_ERROR_CODES.limitReached) setLimitReached(true);
+      else setFailure(workspaceFailureMessage(error, "create"));
     }
   }
 
@@ -254,17 +258,17 @@ function ColorField({
   disabled,
   onChange,
 }: {
-  value: SpaceColor;
+  value: WorkspaceColor;
   used: readonly string[];
   disabled: boolean;
-  onChange: (color: SpaceColor) => void;
+  onChange: (color: WorkspaceColor) => void;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span id="new-space-color" className="text-body font-medium text-fg">
         Color
       </span>
-      <SpaceColorRadios
+      <WorkspaceColorRadios
         aria-labelledby="new-space-color"
         value={value}
         disabled={disabled}

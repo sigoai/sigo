@@ -1,7 +1,7 @@
 import { environmentLinks } from "@sigo/relay/schema";
 import { and, eq, ne, sql, type SQL } from "drizzle-orm";
 
-import { pushGatewayRegistrationSchema, type SpacePushPayload } from "../contract.ts";
+import { pushGatewayRegistrationSchema, type WorkspacePushPayload } from "../contract.ts";
 import { expo, failure, json, parse, sendResponseSchema } from "./expo.ts";
 import type { PushGatewayDatabase } from "./handler.ts";
 import { accountPushTokens, pushRegistrations } from "./schema.ts";
@@ -23,7 +23,7 @@ export interface AccountPushInput {
   readonly accountId: string;
   readonly title: string;
   readonly body: string;
-  readonly data: SpacePushPayload;
+  readonly data: WorkspacePushPayload;
   readonly collapseId?: string | undefined;
 }
 
@@ -40,7 +40,7 @@ export interface AccountPushRegistrationActor {
 
 /**
  * Registers (`PUT`) or removes (`DELETE`) a mobile device's Expo push token directly under an Account so
- * mobile-only accounts without linked computers receive Space pushes. Reassigning the same push token to another
+ * mobile-only accounts without linked computers receive Workspace pushes. Reassigning the same push token to another
  * Account on the same phone clears the previous Account's binding atomically.
  */
 export async function handleAccountPushDevice(
@@ -222,7 +222,7 @@ export async function sendAccountPush(
         failed += 1;
       }
     } catch {
-      // Best-effort account push: provider outages must not fail Space mutations.
+      // Best-effort account push: provider outages must not fail Workspace mutations.
       failed += 1;
     }
   }

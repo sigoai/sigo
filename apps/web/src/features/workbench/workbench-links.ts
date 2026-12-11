@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { SPACE_SETTINGS_PAGES } from "../spaces/spaces-links.ts";
+import { WORKSPACE_SETTINGS_PAGES } from "../spaces/spaces-links.ts";
 
 // Search schema and in-app links for the Environment workbench `/computers/$environmentId`. Sidebar Space selection, Inbox, Cmd+K,
 // and My computers all pass route params from here to router `Link` / `navigate`, while root retainSearchParams preserves `service`.
@@ -25,7 +25,7 @@ export const workbenchSearchSchema = z.object({
   space: searchId,
   core: searchId,
   spaces: searchId,
-  spaceSettings: z.enum(SPACE_SETTINGS_PAGES).optional().catch(undefined),
+  spaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
   task: searchId,
   page: searchId,
   design: searchId,

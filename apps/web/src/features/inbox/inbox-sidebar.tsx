@@ -1,5 +1,4 @@
 import type { BotTaskInboxEntry } from "@sigo/bots/contract";
-import type { SpaceInboxItem } from "@sigo/spaces/contract";
 import {
   arrangeInbox,
   nextAttention,
@@ -12,6 +11,7 @@ import {
   type InboxSection,
   type TerminalReference,
 } from "@sigo/terminals/contract";
+import type { WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
@@ -34,10 +34,10 @@ import { applyMark, InboxEntryMenu, MutedBadge } from "./inbox-entry-menu.tsx";
 import { inboxTerminalKey } from "./inbox-visible-order.ts";
 import {
   EMPTY_ACCOUNT_NOTIFICATIONS,
-  EMPTY_SPACE_INBOX_ITEMS,
-  SpaceInboxDoneRows,
-  SpaceInboxNeedsYouRows,
-  type AccountSpaceInboxState,
+  EMPTY_WORKSPACE_INBOX_ITEMS,
+  WorkspaceInboxDoneRows,
+  WorkspaceInboxNeedsYouRows,
+  type AccountWorkspaceInboxState,
 } from "./space-inbox-items.tsx";
 import { useInboxNavigation, useOpenWorkbenchTerminal } from "./use-inbox-navigation.ts";
 
@@ -383,11 +383,11 @@ function useNextAttention(
 export function InboxBadge({
   state,
   botTasks = EMPTY_BOT_TASKS,
-  spaceItems = EMPTY_SPACE_INBOX_ITEMS,
+  spaceItems = EMPTY_WORKSPACE_INBOX_ITEMS,
 }: {
   state: InboxState;
   botTasks?: readonly BotTaskInboxEntry[];
-  spaceItems?: readonly SpaceInboxItem[];
+  spaceItems?: readonly WorkspaceInboxItem[];
 }) {
   // Uses the same count definition as the Pane's "N more waiting" indicator (pane-status.ts), plus Bot and Space Needs you items.
   const botAttentionCount = botTasks.filter((task) => task.inboxGroup === "attention").length;
@@ -416,7 +416,7 @@ export function InboxPanel({
   /** Active BotTask rows projected into Inbox (Decision 0049). */
   botTasks?: readonly BotTaskInboxEntry[];
   /** Account-level Space Inbox items (`Needs you`) and unread informational notifications (`Done`). */
-  spaceInbox?: AccountSpaceInboxState;
+  spaceInbox?: AccountWorkspaceInboxState;
   sidebarCollapsed: boolean;
   /** Terminal -> Space name (F4); Inbox row subtitles prioritize Space name. */
   spaceNames: ReadonlyMap<string, string>;
@@ -447,8 +447,8 @@ export function InboxPanel({
   }
   const spaceApi = spaceInbox?.api;
   const spaceItems = spaceApi
-    ? (spaceInbox?.items ?? EMPTY_SPACE_INBOX_ITEMS)
-    : EMPTY_SPACE_INBOX_ITEMS;
+    ? (spaceInbox?.items ?? EMPTY_WORKSPACE_INBOX_ITEMS)
+    : EMPTY_WORKSPACE_INBOX_ITEMS;
   const spaceNotifications = spaceApi
     ? (spaceInbox?.notifications ?? EMPTY_ACCOUNT_NOTIFICATIONS)
     : EMPTY_ACCOUNT_NOTIFICATIONS;
@@ -530,9 +530,9 @@ export function InboxPanel({
               : 0;
         const leadingRows =
           spaceApi && section.group === "attention" && spaceItems.length > 0 ? (
-            <SpaceInboxNeedsYouRows api={spaceApi} items={spaceItems} now={now} />
+            <WorkspaceInboxNeedsYouRows api={spaceApi} items={spaceItems} now={now} />
           ) : spaceApi && section.group === "done" && spaceNotifications.length > 0 ? (
-            <SpaceInboxDoneRows api={spaceApi} notifications={spaceNotifications} now={now} />
+            <WorkspaceInboxDoneRows api={spaceApi} notifications={spaceNotifications} now={now} />
           ) : undefined;
         if (section.rows.length === 0 && groupBotRows.length === 0 && leadingCount === 0) {
           return null;

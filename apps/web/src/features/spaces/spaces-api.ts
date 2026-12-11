@@ -1,9 +1,9 @@
-import { createSpacesApi, type SpacesApi } from "@sigo/spaces/headless";
+import { createWorkspacesApi, type WorkspacesApi } from "@sigo/workspaces/headless";
 
 import { useAccountTransport } from "../account/account-transport.ts";
 
 /** Space API for the signed-in Account on the workbench Service, or undefined while signed out. */
-export function useSpacesApi(): SpacesApi | undefined {
+export function useWorkspacesApi(): WorkspacesApi | undefined {
   const transport = useAccountTransport();
-  return transport && createSpacesApi(transport);
+  return transport && createWorkspacesApi(transport);
 }

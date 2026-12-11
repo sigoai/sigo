@@ -1,12 +1,12 @@
-import { SPACE_ERROR_CODES, type AccessRequestTarget } from "@sigo/spaces/contract";
+import { WORKSPACE_ERROR_CODES, type AccessRequestTarget } from "@sigo/workspaces/contract";
 import {
-  spaceErrorCode,
-  spacesQueryKeys,
-  useDeletedSpaces,
-  useRestoreSpace,
-  useSpace,
-  useSpaces,
-} from "@sigo/spaces/headless";
+  workspaceErrorCode,
+  workspacesQueryKeys,
+  useDeletedWorkspaces,
+  useRestoreWorkspace,
+  useWorkspace,
+  useWorkspaces,
+} from "@sigo/workspaces/headless";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
@@ -14,82 +14,87 @@ import { useEffect, useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
 import { settingsLink } from "../settings/settings-links.ts";
-import { NewSpaceDialog } from "./new-space-dialog.tsx";
-import { spaceFailureMessage } from "./space-copy.ts";
-import { SpaceNoAccessRemoved, SpaceNoAccessRequest } from "./space-no-access.tsx";
-import { SpaceSettingsDialog } from "./space-settings-dialog.tsx";
-import { SpaceSharePopover } from "./space-share-popover.tsx";
-import { SpaceSwitcher } from "./space-switcher.tsx";
-import { useSpacesApi } from "./spaces-api.ts";
+import { NewWorkspaceDialog } from "./new-space-dialog.tsx";
+import { workspaceFailureMessage } from "./space-copy.ts";
+import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./space-no-access.tsx";
+import { WorkspaceSettingsDialog } from "./space-settings-dialog.tsx";
+import { WorkspaceSharePopover } from "./space-share-popover.tsx";
+import { WorkspaceSwitcher } from "./space-switcher.tsx";
+import { useWorkspacesApi } from "./spaces-api.ts";
 import {
-  closeSpacesLink,
-  shownSpaceId,
-  SPACES_OPEN,
-  spaceSettingsLink,
-  spacesLink,
-  type SpaceSettingsPage,
+  closeWorkspacesLink,
+  shownWorkspaceId,
+  WORKSPACES_OPEN,
+  workspaceSettingsLink,
+  workspacesLink,
+  type WorkspaceSettingsPage,
 } from "./spaces-links.ts";
 import {
-  spacesErrorStatus,
-  SpacesLoading,
-  SpacesStatus,
-  type SpacesStatusKind,
+  workspacesErrorStatus,
+  WorkspacesLoading,
+  WorkspacesStatus,
+  type WorkspacesStatusKind,
 } from "./spaces-status.tsx";
 
 // Spaces view over the workbench main area (decisions 0069 / 0076 / 0105): the Space top bar on the window ground and
 // the inset card below it. When the currently open Space loses access (`NOT_FOUND`), the view switches to
 // DeskWorkspaceNoAccess `removed` state without disclosing whether the member was removed or the Space was deleted.
 
-export interface LinkedSpaceResource {
+export interface LinkedWorkspaceResource {
   readonly kind: "task" | "page" | "design";
   readonly id: string;
 }
 
-export function SpacesView({
+export function WorkspacesView({
   requested,
   settings,
   resource,
 }: {
   requested: string;
   /** Space settings page open over the view, if any. */
-  settings: SpaceSettingsPage | undefined;
+  settings: WorkspaceSettingsPage | undefined;
   /** Linked Task, Page, or Design inside the requested Space, if any. */
-  resource?: LinkedSpaceResource | undefined;
+  resource?: LinkedWorkspaceResource | undefined;
 }) {
-  const api = useSpacesApi();
+  const api = useWorkspacesApi();
   if (!api) return null;
   return (
-    <SignedInSpacesView api={api} requested={requested} settings={settings} resource={resource} />
+    <SignedInWorkspacesView
+      api={api}
+      requested={requested}
+      settings={settings}
+      resource={resource}
+    />
   );
 }
 
-function SignedInSpacesView({
+function SignedInWorkspacesView({
   api,
   requested,
   settings,
   resource,
 }: {
-  api: NonNullable<ReturnType<typeof useSpacesApi>>;
+  api: NonNullable<ReturnType<typeof useWorkspacesApi>>;
   requested: string;
-  settings: SpaceSettingsPage | undefined;
-  resource: LinkedSpaceResource | undefined;
+  settings: WorkspaceSettingsPage | undefined;
+  resource: LinkedWorkspaceResource | undefined;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const spaces = useSpaces(api);
-  const deleted = useDeletedSpaces(api);
-  const restore = useRestoreSpace(api);
+  const workspaces = useWorkspaces(api);
+  const deleted = useDeletedWorkspaces(api);
+  const restore = useRestoreWorkspace(api);
   const [creating, setCreating] = useState(false);
   // Tracks the Space currently open in this view so a sudden removal (`NOT_FOUND`) still knows its name,
   // while voluntary delete/leave clears it so the view moves smoothly to the next Space.
   const [tracked, setTracked] = useState<
     { readonly id: string; readonly name: string } | undefined
   >(undefined);
-  const list = spaces.data ?? [];
-  const currentId = shownSpaceId(requested, list);
+  const list = workspaces.data ?? [];
+  const currentId = shownWorkspaceId(requested, list);
   const current = list.find(({ id }) => id === currentId);
   const isForeignLink =
-    requested !== SPACES_OPEN && spaces.isSuccess && !current && tracked?.id !== requested;
+    requested !== WORKSPACES_OPEN && workspaces.isSuccess && !current && tracked?.id !== requested;
 
   if (current && (tracked?.id !== current.id || tracked.name !== current.name)) {
     // Only follow `current` when we have not already been watching another Space that vanished from `list`.
@@ -100,7 +105,7 @@ function SignedInSpacesView({
   }
 
   const watchedId = isForeignLink ? undefined : (tracked?.id ?? current?.id);
-  const detail = useSpace(api, watchedId ?? "", { enabled: Boolean(watchedId) });
+  const detail = useWorkspace(api, watchedId ?? "", { enabled: Boolean(watchedId) });
 
   useEffect(() => {
     if (!watchedId) return;
@@ -114,17 +119,17 @@ function SignedInSpacesView({
 
   if (isForeignLink) {
     const target: AccessRequestTarget = resource
-      ? { kind: resource.kind, spaceId: requested, resourceId: resource.id }
-      : { kind: "space", spaceId: requested };
+      ? { kind: resource.kind, workspaceId: requested, resourceId: resource.id }
+      : { kind: "workspace", workspaceId: requested };
     return (
-      <SpaceNoAccessRequest
+      <WorkspaceNoAccessRequest
         api={api}
         target={target}
         onAccessGranted={() => {
           void Promise.all([
-            queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) }),
+            queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) }),
             queryClient.invalidateQueries({
-              queryKey: spacesQueryKeys.detail(api.origin, requested),
+              queryKey: workspacesQueryKeys.detail(api.origin, requested),
             }),
           ]);
         }}
@@ -133,115 +138,117 @@ function SignedInSpacesView({
   }
 
   const detailNotFound =
-    detail.isError && spaceErrorCode(detail.error) === SPACE_ERROR_CODES.notFound;
+    detail.isError && workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.notFound;
   const trackedVanished =
-    tracked !== undefined && spaces.isSuccess && !list.some(({ id }) => id === tracked.id);
+    tracked !== undefined && workspaces.isSuccess && !list.some(({ id }) => id === tracked.id);
 
   if (detailNotFound || trackedVanished) {
     return (
-      <SpaceNoAccessRemoved
-        spaceName={tracked?.name ?? detail.data?.name ?? current?.name}
+      <WorkspaceNoAccessRemoved
+        workspaceName={tracked?.name ?? detail.data?.name ?? current?.name}
         onGoToInbox={() => {
           setTracked(undefined);
-          void navigate(closeSpacesLink());
+          void navigate(closeWorkspacesLink());
         }}
       />
     );
   }
 
-  const activeSpace = detail.data && detail.data.id === current?.id ? detail.data : current;
-  const paused = spaces.fetchStatus === "paused";
-  const status: SpacesStatusKind | undefined = paused
+  const activeWorkspace = detail.data && detail.data.id === current?.id ? detail.data : current;
+  const paused = workspaces.fetchStatus === "paused";
+  const status: WorkspacesStatusKind | undefined = paused
     ? "offline"
-    : spaces.isError
-      ? spacesErrorStatus(spaces.error, onlineManager.isOnline())
-      : spaces.isSuccess && !activeSpace
-        ? "noSpaces"
+    : workspaces.isError
+      ? workspacesErrorStatus(workspaces.error, onlineManager.isOnline())
+      : workspaces.isSuccess && !activeWorkspace
+        ? "noWorkspaces"
         : undefined;
 
   return (
     <div data-slot="spaces-view" className="spaces-view">
       <header data-slot="space-top-bar" className="flex h-13 items-center gap-1.5 pr-2.5 pl-3">
-        {spaces.isSuccess ? (
-          <SpaceSwitcher
-            spaces={list}
-            current={activeSpace}
+        {workspaces.isSuccess ? (
+          <WorkspaceSwitcher
+            workspaces={list}
+            current={activeWorkspace}
             deleted={deleted.data ?? []}
             onSelect={(id) => {
               const next = list.find((item) => item.id === id);
               setTracked(next ? { id: next.id, name: next.name } : undefined);
-              void navigate(spacesLink(id));
+              void navigate(workspacesLink(id));
             }}
             onRestore={(id) => restore.mutate({ id })}
-            onNewSpace={() => setCreating(true)}
-            onOpenSettings={() => void navigate(spaceSettingsLink())}
+            onNewWorkspace={() => setCreating(true)}
+            onOpenSettings={() => void navigate(workspaceSettingsLink())}
           />
         ) : (
           // Until the list loads there is nothing to switch to, so the top bar shows a plain title instead.
           <h1 className="m-0 px-2 text-body-lg font-semibold text-fg">Spaces</h1>
         )}
-        {activeSpace?.memberCount === 1 && (
+        {activeWorkspace?.memberCount === 1 && (
           <span className="inline-flex flex-none items-center gap-1 pr-1.5 text-label text-fg-subtle">
             <Lock aria-hidden="true" className="size-3" />
             Only you
           </span>
         )}
-        {restore.isError && spaceErrorCode(restore.error) !== SPACE_ERROR_CODES.limitReached && (
-          <p role="alert" className="m-0 truncate text-label text-danger">
-            {spaceFailureMessage(restore.error, "restore")}
-          </p>
-        )}
-        {activeSpace && (
-          <SpaceSharePopover
-            key={activeSpace.id}
+        {restore.isError &&
+          workspaceErrorCode(restore.error) !== WORKSPACE_ERROR_CODES.limitReached && (
+            <p role="alert" className="m-0 truncate text-label text-danger">
+              {workspaceFailureMessage(restore.error, "restore")}
+            </p>
+          )}
+        {activeWorkspace && (
+          <WorkspaceSharePopover
+            key={activeWorkspace.id}
             api={api}
-            space={activeSpace}
-            onManageMembers={() => void navigate(spaceSettingsLink("members"))}
+            workspace={activeWorkspace}
+            onManageMembers={() => void navigate(workspaceSettingsLink("members"))}
           />
         )}
       </header>
-      {restore.isError && spaceErrorCode(restore.error) === SPACE_ERROR_CODES.limitReached && (
-        <div className="mr-2 mb-2 ml-3">
-          <LimitNotice
-            kind="spaces"
-            onComparePlans={() => void navigate(settingsLink("plan"))}
-            onUpgrade={() => void navigate(settingsLink("plan"))}
-          />
-        </div>
-      )}
+      {restore.isError &&
+        workspaceErrorCode(restore.error) === WORKSPACE_ERROR_CODES.limitReached && (
+          <div className="mr-2 mb-2 ml-3">
+            <LimitNotice
+              kind="spaces"
+              onComparePlans={() => void navigate(settingsLink("plan"))}
+              onUpgrade={() => void navigate(settingsLink("plan"))}
+            />
+          </div>
+        )}
       <section
-        aria-label={activeSpace ? `${activeSpace.name} Tasks` : "Spaces"}
+        aria-label={activeWorkspace ? `${activeWorkspace.name} Tasks` : "Spaces"}
         className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
-        {spaces.isPending && !paused && <SpacesLoading />}
+        {workspaces.isPending && !paused && <WorkspacesLoading />}
         {status && (
-          <SpacesStatus
+          <WorkspacesStatus
             kind={status}
-            retrying={spaces.isFetching}
-            onRetry={() => void spaces.refetch()}
-            onNewSpace={() => setCreating(true)}
+            retrying={workspaces.isFetching}
+            onRetry={() => void workspaces.refetch()}
+            onNewWorkspace={() => setCreating(true)}
           />
         )}
-        {activeSpace && <p>No tasks in {activeSpace.name} yet.</p>}
+        {activeWorkspace && <p>No tasks in {activeWorkspace.name} yet.</p>}
       </section>
-      {activeSpace && settings && (
-        <SpaceSettingsDialog
+      {activeWorkspace && settings && (
+        <WorkspaceSettingsDialog
           api={api}
-          space={activeSpace}
-          spaces={list}
+          workspace={activeWorkspace}
+          workspaces={list}
           page={settings}
-          onSpaceExit={() => setTracked(undefined)}
+          onWorkspaceExit={() => setTracked(undefined)}
         />
       )}
-      <NewSpaceDialog
+      <NewWorkspaceDialog
         api={api}
-        spaces={list}
+        workspaces={list}
         open={creating}
         onOpenChange={setCreating}
-        onCreated={(space) => {
+        onCreated={(workspace) => {
           setCreating(false);
-          setTracked({ id: space.id, name: space.name });
-          void navigate(spacesLink(space.id));
+          setTracked({ id: workspace.id, name: workspace.name });
+          void navigate(workspacesLink(workspace.id));
         }}
       />
     </div>

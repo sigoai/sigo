@@ -1,16 +1,16 @@
-import { createSpacesApi, type SpacesApi } from "@sigo/spaces/headless";
+import { createWorkspacesApi, type WorkspacesApi } from "@sigo/workspaces/headless";
 
 import { readBearer } from "../account/account-client.ts";
 
-// Mobile Space API client (ADR-0044, ADR-0052): wraps `@sigo/spaces/headless` with the mobile Account Bearer token.
+// Mobile Space API client (ADR-0044, ADR-0052): wraps `@sigo/workspaces/headless` with the mobile Account Bearer token.
 // Unauthenticated requests (such as public `/join/<token>` previews before sign-in) omit the Authorization header.
 
-const apis = new Map<string, SpacesApi>();
+const apis = new Map<string, WorkspacesApi>();
 
-export function mobileSpacesApi(service: URL): SpacesApi {
+export function mobileWorkspacesApi(service: URL): WorkspacesApi {
   const existing = apis.get(service.origin);
   if (existing) return existing;
-  const api = createSpacesApi({
+  const api = createWorkspacesApi({
     origin: service.origin,
     fetch: async (request) => {
       const bearer = await readBearer(service);

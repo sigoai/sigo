@@ -1,15 +1,15 @@
 import type {
-  SpaceAccessRequest,
-  SpaceCollaborator,
-  SpaceInvitation,
-  SpaceMember,
-} from "@sigo/spaces/contract";
+  WorkspaceAccessRequest,
+  WorkspaceCollaborator,
+  WorkspaceInvitation,
+  WorkspaceMember,
+} from "@sigo/workspaces/contract";
 
 import type { EmailChip } from "../../features/spaces/space-invitations.ts";
-import { SpaceInviteLinkFooter } from "../../features/spaces/space-invite-link.tsx";
+import { WorkspaceInviteLinkFooter } from "../../features/spaces/space-invite-link.tsx";
 import {
-  SpaceShareCard,
-  SpaceShareTopBarControls,
+  WorkspaceShareCard,
+  WorkspaceShareTopBarControls,
 } from "../../features/spaces/space-share-card.tsx";
 import { buildSharePeopleRows } from "../../features/spaces/space-share.ts";
 import type { GalleryGroup } from "../entry.ts";
@@ -25,10 +25,10 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const noop = () => undefined;
 
-const PENDING_REQUESTS: readonly SpaceAccessRequest[] = [
+const PENDING_REQUESTS: readonly WorkspaceAccessRequest[] = [
   {
     id: "req-raj",
-    spaceId: "s-pay",
+    workspaceId: "s-pay",
     accountId: "a-raj",
     requesterName: "Raj Patel",
     requesterEmail: "raj@example.com",
@@ -37,7 +37,7 @@ const PENDING_REQUESTS: readonly SpaceAccessRequest[] = [
   },
   {
     id: "req-nora",
-    spaceId: "s-pay",
+    workspaceId: "s-pay",
     accountId: "a-nora",
     requesterName: "Nora Kim",
     requesterEmail: "nora.kim@example.com",
@@ -46,7 +46,7 @@ const PENDING_REQUESTS: readonly SpaceAccessRequest[] = [
   },
 ];
 
-const OWNER_MEMBERS: readonly SpaceMember[] = [
+const OWNER_MEMBERS: readonly WorkspaceMember[] = [
   {
     accountId: "a-leen",
     name: "Leen",
@@ -94,17 +94,17 @@ const OWNER_MEMBERS: readonly SpaceMember[] = [
   },
 ];
 
-const MEMBER_VIEW_MEMBERS: readonly SpaceMember[] = OWNER_MEMBERS.map(
+const MEMBER_VIEW_MEMBERS: readonly WorkspaceMember[] = OWNER_MEMBERS.map(
   ({ email: _email, ...member }) => ({
     ...member,
     you: member.accountId === "a-mei",
   }),
 );
 
-const EXISTING_INVITATIONS: readonly SpaceInvitation[] = [
+const EXISTING_INVITATIONS: readonly WorkspaceInvitation[] = [
   {
     id: "inv-tom",
-    spaceId: "s-pay",
+    workspaceId: "s-pay",
     email: "tom@example.com",
     role: "member",
     invitedBy: { accountId: "a-leen", name: "Leen" },
@@ -114,10 +114,10 @@ const EXISTING_INVITATIONS: readonly SpaceInvitation[] = [
   },
 ];
 
-const SENT_INVITATIONS: readonly SpaceInvitation[] = [
+const SENT_INVITATIONS: readonly WorkspaceInvitation[] = [
   {
     id: "inv-jonas",
-    spaceId: "s-pay",
+    workspaceId: "s-pay",
     email: "jonas@example.com",
     role: "member",
     invitedBy: { accountId: "a-leen", name: "Leen" },
@@ -127,7 +127,7 @@ const SENT_INVITATIONS: readonly SpaceInvitation[] = [
   },
   {
     id: "inv-joy",
-    spaceId: "s-pay",
+    workspaceId: "s-pay",
     email: "joy.chen@example.com",
     role: "member",
     invitedBy: { accountId: "a-leen", name: "Leen" },
@@ -137,7 +137,7 @@ const SENT_INVITATIONS: readonly SpaceInvitation[] = [
   },
   {
     id: "inv-priya",
-    spaceId: "s-pay",
+    workspaceId: "s-pay",
     email: "priya@example.com",
     role: "member",
     invitedBy: { accountId: "a-leen", name: "Leen" },
@@ -148,7 +148,7 @@ const SENT_INVITATIONS: readonly SpaceInvitation[] = [
   ...EXISTING_INVITATIONS,
 ];
 
-const SUGGESTIONS: readonly SpaceCollaborator[] = [
+const SUGGESTIONS: readonly WorkspaceCollaborator[] = [
   { accountId: "c-joy", name: "Joy Chen", email: "joy.chen@example.com" },
   { accountId: "c-jordan", name: "Jordan Lee", email: "jordan@example.com" },
   { accountId: "c-jose", name: "José Ortiz", email: "jose.ortiz@example.com" },
@@ -184,7 +184,7 @@ const BASE_INVITE_HANDLERS = {
 };
 
 const INVITE_LINK_OFF = (
-  <SpaceInviteLinkFooter
+  <WorkspaceInviteLinkFooter
     enabled={false}
     role="member"
     expires="never"
@@ -197,7 +197,7 @@ const INVITE_LINK_OFF = (
 );
 
 const INVITE_LINK_ON = (
-  <SpaceInviteLinkFooter
+  <WorkspaceInviteLinkFooter
     enabled
     role="member"
     expires="never"
@@ -235,26 +235,26 @@ const FAILED_ROWS = buildSharePeopleRows({
   now: NOW,
 });
 
-function SpaceShareGallery() {
+function WorkspaceShareGallery() {
   return (
     <>
       <GalleryState title="Topbar controls" code="SpaceShareTopBarControls">
         <div className="flex items-center gap-4 rounded-card bg-surface-ground px-3 py-2">
-          <SpaceShareTopBarControls
+          <WorkspaceShareTopBarControls
             members={OWNER_MEMBERS}
             memberCount={OWNER_MEMBERS.length}
             canInvite
             open={false}
             onOpen={noop}
           />
-          <SpaceShareTopBarControls
+          <WorkspaceShareTopBarControls
             members={OWNER_MEMBERS}
             memberCount={OWNER_MEMBERS.length}
             canInvite
             open
             onOpen={noop}
           />
-          <SpaceShareTopBarControls
+          <WorkspaceShareTopBarControls
             members={MEMBER_VIEW_MEMBERS}
             memberCount={MEMBER_VIEW_MEMBERS.length}
             canInvite={false}
@@ -265,8 +265,8 @@ function SpaceShareGallery() {
       </GalleryState>
 
       <GalleryState title="Owner" code="state=owner">
-        <SpaceShareCard
-          spaceName="Payments"
+        <WorkspaceShareCard
+          workspaceName="Payments"
           isOwner
           canInvite
           inviteRow={{
@@ -286,8 +286,8 @@ function SpaceShareGallery() {
       </GalleryState>
 
       <GalleryState title="Invite link enabled" code="state=linkOn">
-        <SpaceShareCard
-          spaceName="Payments"
+        <WorkspaceShareCard
+          workspaceName="Payments"
           isOwner
           canInvite
           inviteRow={{
@@ -307,8 +307,8 @@ function SpaceShareGallery() {
       </GalleryState>
 
       <GalleryState title="Typing suggestions" code="state=typing">
-        <SpaceShareCard
-          spaceName="Payments"
+        <WorkspaceShareCard
+          workspaceName="Payments"
           isOwner
           canInvite
           inviteRow={{
@@ -329,8 +329,8 @@ function SpaceShareGallery() {
       </GalleryState>
 
       <GalleryState title="Chips validation and quota" code="state=chips">
-        <SpaceShareCard
-          spaceName="Payments"
+        <WorkspaceShareCard
+          workspaceName="Payments"
           isOwner
           canInvite
           inviteRow={{
@@ -351,8 +351,8 @@ function SpaceShareGallery() {
       </GalleryState>
 
       <GalleryState title="Pending access requests" code="state=requests">
-        <SpaceShareCard
-          spaceName="Payments"
+        <WorkspaceShareCard
+          workspaceName="Payments"
           isOwner
           canInvite
           inviteRow={{
@@ -374,8 +374,8 @@ function SpaceShareGallery() {
       </GalleryState>
 
       <GalleryState title="Member view" code="state=member">
-        <SpaceShareCard
-          spaceName="Payments"
+        <WorkspaceShareCard
+          workspaceName="Payments"
           isOwner={false}
           canInvite
           inviteRow={{
@@ -394,8 +394,8 @@ function SpaceShareGallery() {
       </GalleryState>
 
       <GalleryState title="Sent and collapsed" code="state=sent">
-        <SpaceShareCard
-          spaceName="Payments"
+        <WorkspaceShareCard
+          workspaceName="Payments"
           isOwner
           canInvite
           inviteRow={{
@@ -415,8 +415,8 @@ function SpaceShareGallery() {
       </GalleryState>
 
       <GalleryState title="Failed delivery retry" code="failed">
-        <SpaceShareCard
-          spaceName="Payments"
+        <WorkspaceShareCard
+          workspaceName="Payments"
           isOwner
           canInvite
           inviteRow={{
@@ -438,6 +438,6 @@ function SpaceShareGallery() {
   );
 }
 
-export const spaceShareEntries = {
-  "space-share": { covers: [], render: SpaceShareGallery },
+export const workspaceShareEntries = {
+  "space-share": { covers: [], render: WorkspaceShareGallery },
 } satisfies GalleryGroup;

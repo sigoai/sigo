@@ -1,17 +1,17 @@
 import {
-  SPACE_ERROR_CODES,
-  type SpaceCollaborator,
-  type SpaceInvitation,
-  type SpaceInviteRole,
-  type SpaceMember,
-} from "@sigo/spaces/contract";
+  WORKSPACE_ERROR_CODES,
+  type WorkspaceCollaborator,
+  type WorkspaceInvitation,
+  type WorkspaceInviteRole,
+  type WorkspaceMember,
+} from "@sigo/workspaces/contract";
 import {
-  spaceErrorCode,
-  spacesQueryKeys,
+  workspaceErrorCode,
+  workspacesQueryKeys,
   useCheckInvitations,
   useCreateInvitations,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ClipboardEvent, type KeyboardEvent } from "react";
 
@@ -23,7 +23,7 @@ import {
   isSendableEmailChip,
   type EmailChip,
 } from "./space-invitations.ts";
-import type { SpaceShareInviteRowProps } from "./space-share-invite-row.tsx";
+import type { WorkspaceShareInviteRowProps } from "./space-share-invite-row.tsx";
 import { filterCollaboratorSuggestions } from "./space-share.ts";
 
 // Manages the Share popover's invite draft state (board DeskWorkspaceShare, decision 0105, SIGO-587):
@@ -31,19 +31,19 @@ import { filterCollaboratorSuggestions } from "./space-share.ts";
 
 export interface OptimisticShareInvite {
   readonly email: string;
-  readonly role: SpaceInviteRole;
+  readonly role: WorkspaceInviteRole;
 }
 
 export interface FailedShareInvite {
   readonly email: string;
-  readonly role: SpaceInviteRole;
+  readonly role: WorkspaceInviteRole;
   readonly message: string;
 }
 
 interface InviteDraftState {
   readonly chips: readonly EmailChip[];
   readonly draft: string;
-  readonly role: SpaceInviteRole;
+  readonly role: WorkspaceInviteRole;
   readonly suggestionsOpen: boolean;
   readonly activeSuggestionIndex: number;
   readonly submitError: string | undefined;
@@ -59,28 +59,28 @@ const INITIAL_DRAFT: InviteDraftState = {
 };
 
 function inviteRequestErrorMessage(error: unknown): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.memberLimitReached:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.memberLimitReached:
       return "This Space has reached its limit of 200 people.";
-    case SPACE_ERROR_CODES.ownerOnly:
+    case WORKSPACE_ERROR_CODES.ownerOnly:
       return "Only the Space Owner can invite people right now.";
-    case SPACE_ERROR_CODES.guestReadOnly:
+    case WORKSPACE_ERROR_CODES.guestReadOnly:
       return "Guests can view, comment, and review, but can't invite people.";
     default:
       return "Could not send invitations. Try again.";
   }
 }
 
-export function useSpaceShareDraft({
+export function useWorkspaceShareDraft({
   api,
-  spaceId,
+  workspaceId,
   members,
   collaborators,
 }: {
-  readonly api: SpacesApi;
-  readonly spaceId: string;
-  readonly members: readonly SpaceMember[];
-  readonly collaborators: readonly SpaceCollaborator[];
+  readonly api: WorkspacesApi;
+  readonly workspaceId: string;
+  readonly members: readonly WorkspaceMember[];
+  readonly collaborators: readonly WorkspaceCollaborator[];
 }) {
   const queryClient = useQueryClient();
   const createInvitations = useCreateInvitations(api);
@@ -109,12 +109,12 @@ export function useSpaceShareDraft({
       : displayChips;
   const sendableEmails = candidateChips.filter(isSendableEmailChip).map((chip) => chip.normalized);
 
-  function checkQuotaForChips(chipsToCheck: readonly EmailChip[], inviteRole: SpaceInviteRole) {
+  function checkQuotaForChips(chipsToCheck: readonly EmailChip[], inviteRole: WorkspaceInviteRole) {
     if (inviteRole !== "member") return;
     const emails = chipsToCheck.filter(isSendableEmailChip).map((chip) => chip.normalized);
     if (emails.length === 0) return;
     checkInvitations.mutate(
-      { id: spaceId, emails, role: "member" },
+      { id: workspaceId, emails, role: "member" },
       {
         onSuccess: ({ results }) => {
           setQuotaEmails((prev) => {
@@ -153,7 +153,7 @@ export function useSpaceShareDraft({
     return next;
   }
 
-  function sendEmails(emails: readonly string[], inviteRole: SpaceInviteRole) {
+  function sendEmails(emails: readonly string[], inviteRole: WorkspaceInviteRole) {
     if (emails.length === 0) return;
     const normalizedSet = new Set(emails.map((email) => email.toLocaleLowerCase()));
 
@@ -167,13 +167,13 @@ export function useSpaceShareDraft({
     ]);
 
     createInvitations.mutate(
-      { id: spaceId, emails: [...emails], role: inviteRole },
+      { id: workspaceId, emails: [...emails], role: inviteRole },
       {
         onSuccess: ({ results }) => {
           setOptimisticInvites((prev) =>
             prev.filter((item) => !normalizedSet.has(item.email.toLocaleLowerCase())),
           );
-          const sentInvitations: SpaceInvitation[] = [];
+          const sentInvitations: WorkspaceInvitation[] = [];
           let sentCount = 0;
           const newFailed: FailedShareInvite[] = [];
           let rateLimited = false;
@@ -194,8 +194,8 @@ export function useSpaceShareDraft({
           }
 
           if (sentInvitations.length > 0) {
-            queryClient.setQueryData<SpaceInvitation[]>(
-              spacesQueryKeys.invitations(api.origin, spaceId),
+            queryClient.setQueryData<WorkspaceInvitation[]>(
+              workspacesQueryKeys.invitations(api.origin, workspaceId),
               (existing) => {
                 const byId = new Map((existing ?? []).map((inv) => [inv.id, inv]));
                 for (const inv of sentInvitations) byId.set(inv.id, inv);
@@ -238,7 +238,7 @@ export function useSpaceShareDraft({
           setOptimisticInvites((prev) =>
             prev.filter((item) => !normalizedSet.has(item.email.toLocaleLowerCase())),
           );
-          if (spaceErrorCode(error) === undefined) {
+          if (workspaceErrorCode(error) === undefined) {
             setFailedInvites((prev) => [
               ...emails.map((email) => ({
                 email,
@@ -324,7 +324,7 @@ export function useSpaceShareDraft({
     commitDraft(`${form.draft} ${pasted}`);
   }
 
-  const inviteRow: Omit<SpaceShareInviteRowProps, "spaceName"> = {
+  const inviteRow: Omit<WorkspaceShareInviteRowProps, "workspaceName"> = {
     chips: displayChips,
     draft: form.draft,
     role: form.role,

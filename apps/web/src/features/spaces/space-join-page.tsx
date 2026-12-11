@@ -1,19 +1,23 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import { clearServiceAccountQueries } from "@sigo/accounts/headless";
-import { isInviteLinkToken, SPACE_ERROR_CODES, type SpaceColor } from "@sigo/spaces/contract";
+import {
+  isInviteLinkToken,
+  WORKSPACE_ERROR_CODES,
+  type WorkspaceColor,
+} from "@sigo/workspaces/contract";
 import {
   clearSessionInviteLinkSecrets,
-  createSpacesApi,
-  spaceErrorCode,
-  spacesQueryKeys,
+  createWorkspacesApi,
+  workspaceErrorCode,
+  workspacesQueryKeys,
   useAcceptInvitation,
   useAccessRequestStatus,
   useCreateAccessRequest,
   useDeclineInvitation,
   useJoinByInviteLink,
   useWithdrawAccessRequest,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { Clock } from "lucide-react";
@@ -52,18 +56,18 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import {
   deriveInviteLinkJoinState,
-  deriveSpaceJoinState,
+  deriveWorkspaceJoinState,
   invitationHeading,
   inviteLinkHeading,
   memberAvatarSlots,
   memberPresenceSummary,
-  type SpaceJoinState,
+  type WorkspaceJoinState,
 } from "./space-join-state.ts";
 
 // Invitation preview and join flow (board WebWorkspaceJoin, decision 0105, ADR-0052).
 // Route `/join/$token`: works signed out or signed in on Web and Desktop (opened via deep link).
 
-const SPACE_TILE_TONE: Record<SpaceColor, SpaceTileTone> = {
+const WORKSPACE_TILE_TONE: Record<WorkspaceColor, SpaceTileTone> = {
   "tile-1": 1,
   "tile-2": 2,
   "tile-3": 3,
@@ -169,17 +173,17 @@ function NoticeIcon({ tone = "active" }: { readonly tone?: "active" | "accent" }
 }
 
 function acceptFailureMessage(error: unknown): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.invitationExpired:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.invitationExpired:
       return "This invitation has expired.";
-    case SPACE_ERROR_CODES.invitationRevoked:
-    case SPACE_ERROR_CODES.invitationAlreadyAccepted:
+    case WORKSPACE_ERROR_CODES.invitationRevoked:
+    case WORKSPACE_ERROR_CODES.invitationAlreadyAccepted:
       return "This invitation is no longer valid.";
-    case SPACE_ERROR_CODES.inviteLinkInvalid:
+    case WORKSPACE_ERROR_CODES.inviteLinkInvalid:
       return "This invite link no longer works.";
-    case SPACE_ERROR_CODES.memberLimitReached:
+    case WORKSPACE_ERROR_CODES.memberLimitReached:
       return "This Space has reached its limit of 200 people.";
-    case SPACE_ERROR_CODES.joinLimitReached:
+    case WORKSPACE_ERROR_CODES.joinLimitReached:
       return "You have reached your plan limit for joining Spaces as a Member.";
     default:
       return "Could not join this Space. Try again.";
@@ -187,26 +191,26 @@ function acceptFailureMessage(error: unknown): string {
 }
 
 function requestAccessFailureMessage(error: unknown): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.accessRequestRateLimited:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.accessRequestRateLimited:
       return "You can only request access to this Space once every 24 hours.";
-    case SPACE_ERROR_CODES.notFound:
+    case WORKSPACE_ERROR_CODES.notFound:
       return "This invitation is no longer valid.";
     default:
       return "Could not request access. Try again.";
   }
 }
 
-function joinHeading(state: SpaceJoinState): string {
+function joinHeading(state: WorkspaceJoinState): string {
   switch (state.kind) {
     case "signedOut":
     case "ready":
     case "upgrade":
       return state.source === "link"
-        ? inviteLinkHeading(state.space.name)
-        : invitationHeading(state.inviterName, state.space.name, state.role);
+        ? inviteLinkHeading(state.workspace.name)
+        : invitationHeading(state.inviterName, state.workspace.name, state.role);
     case "otherAccount":
-      return invitationHeading(state.inviterName, state.space.name, state.role);
+      return invitationHeading(state.inviterName, state.workspace.name, state.role);
     case "expired":
       return "This invitation expired";
     case "revoked":
@@ -214,14 +218,14 @@ function joinHeading(state: SpaceJoinState): string {
     case "linkOff":
       return "This invite link no longer works";
     case "alreadyMember":
-      return `You're already in ${state.space.name}`;
+      return `You're already in ${state.workspace.name}`;
     case "joined":
-      return `You joined ${state.space.name}`;
+      return `You joined ${state.workspace.name}`;
   }
 }
 
-export interface SpaceJoinViewProps {
-  readonly state: SpaceJoinState;
+export interface WorkspaceJoinViewProps {
+  readonly state: WorkspaceJoinState;
   readonly service: URL;
   readonly providers: readonly AccountProvider[];
   readonly providersPending: boolean;
@@ -232,7 +236,7 @@ export interface SpaceJoinViewProps {
   readonly onDecline: () => void;
   readonly onRequestAccess?: () => void;
   readonly onWithdrawAccessRequest?: () => void;
-  readonly onOpenSpace: (spaceId: string) => void;
+  readonly onOpenWorkspace: (workspaceId: string) => void;
   readonly onSignIn: (provider: AccountProvider) => void;
   readonly onUseAnotherAccount: () => void;
   readonly onUpgrade?: () => void;
@@ -240,7 +244,7 @@ export interface SpaceJoinViewProps {
 }
 
 /** Pure presentational view matching `WebWorkspaceJoin` (decision 0105) for email invitations and Invite links, including `upgrade`. */
-export function SpaceJoinView({
+export function WorkspaceJoinView({
   state,
   service,
   providers,
@@ -252,15 +256,15 @@ export function SpaceJoinView({
   onDecline,
   onRequestAccess,
   onWithdrawAccessRequest,
-  onOpenSpace,
+  onOpenWorkspace,
   onSignIn,
   onUseAnotherAccount,
   onUpgrade,
   onNotNow,
-}: SpaceJoinViewProps) {
+}: WorkspaceJoinViewProps) {
   const heading = joinHeading(state);
   const viewer = state.kind === "signedOut" ? undefined : state.viewer;
-  const showSpace =
+  const showWorkspace =
     state.kind === "signedOut" ||
     state.kind === "ready" ||
     state.kind === "otherAccount" ||
@@ -302,12 +306,12 @@ export function SpaceJoinView({
           className="ring-hairline box-border flex w-full max-w-105 flex-col items-center gap-6 rounded-panel bg-surface-card px-7 pt-8 pb-7 text-center shadow-rest ring-line-hair"
         >
           <div className="flex flex-col items-center gap-3.5">
-            {showSpace ? (
+            {showWorkspace ? (
               <div className="flex flex-col items-center gap-2">
                 <span className="relative inline-grid size-13 place-items-center">
                   <SpaceTile
-                    name={state.space.name}
-                    tone={SPACE_TILE_TONE[state.space.color]}
+                    name={state.workspace.name}
+                    tone={WORKSPACE_TILE_TONE[state.workspace.color]}
                     className="size-13 text-headline"
                   />
                   {state.kind === "joined" && (
@@ -319,7 +323,7 @@ export function SpaceJoinView({
                     </span>
                   )}
                 </span>
-                <span className="text-body-lg font-semibold text-fg">{state.space.name}</span>
+                <span className="text-body-lg font-semibold text-fg">{state.workspace.name}</span>
               </div>
             ) : (
               <span
@@ -351,21 +355,23 @@ export function SpaceJoinView({
           {showPeople && (
             <div className="flex items-center gap-2.5">
               <span aria-hidden="true" className="flex">
-                {memberAvatarSlots(state.members, state.space.memberCount).map((slot, index) => (
-                  <span
-                    key={slot.id}
-                    className={cn(
-                      "grid size-6.5 place-items-center rounded-capsule text-caption font-semibold ring-2 ring-surface-card",
-                      index > 0 && "-ml-1.5",
-                      slot.overflow ? "bg-fill-regular text-fg-muted" : "bg-fill-strong text-fg",
-                    )}
-                  >
-                    {slot.label}
-                  </span>
-                ))}
+                {memberAvatarSlots(state.members, state.workspace.memberCount).map(
+                  (slot, index) => (
+                    <span
+                      key={slot.id}
+                      className={cn(
+                        "grid size-6.5 place-items-center rounded-capsule text-caption font-semibold ring-2 ring-surface-card",
+                        index > 0 && "-ml-1.5",
+                        slot.overflow ? "bg-fill-regular text-fg-muted" : "bg-fill-strong text-fg",
+                      )}
+                    >
+                      {slot.label}
+                    </span>
+                  ),
+                )}
               </span>
               <span className="text-body text-fg-muted">
-                {memberPresenceSummary(state.members, state.space.memberCount)}
+                {memberPresenceSummary(state.members, state.workspace.memberCount)}
               </span>
             </div>
           )}
@@ -384,8 +390,8 @@ export function SpaceJoinView({
             <div role="status" className={UPGRADE_NOTICE_CLASS}>
               <NoticeIcon tone="accent" />
               <p className="m-0 text-body-sm text-fg">
-                {state.joinedSpaceName
-                  ? `You're already a member of ${state.joinedSpaceName}. On Free, you can join one other Space as a Member.`
+                {state.joinedWorkspaceName
+                  ? `You're already a member of ${state.joinedWorkspaceName}. On Free, you can join one other Space as a Member.`
                   : "On Free, you can join one other Space as a Member."}
               </p>
             </div>
@@ -441,7 +447,7 @@ export function SpaceJoinView({
                 className="text-body-lg font-semibold"
                 onClick={onJoin}
               >
-                Join {state.space.name}
+                Join {state.workspace.name}
               </Button>
               <Button
                 type="button"
@@ -544,9 +550,9 @@ export function SpaceJoinView({
                 variant="accent"
                 size="large"
                 className="text-body-lg font-semibold"
-                onClick={() => onOpenSpace(state.space.id)}
+                onClick={() => onOpenWorkspace(state.workspace.id)}
               >
-                Open {state.space.name}
+                Open {state.workspace.name}
               </Button>
             </div>
           )}
@@ -554,7 +560,7 @@ export function SpaceJoinView({
           {state.kind === "joined" && (
             <p role="status" className="m-0 flex items-center gap-2 text-body text-fg-muted">
               <Spinner className="size-3.5" />
-              Opening {state.space.name}…
+              Opening {state.workspace.name}…
             </p>
           )}
 
@@ -577,7 +583,7 @@ export function SpaceJoinView({
 const route = getRouteApi("/join/$token");
 
 /** Route container for `/join/$token`: works on both Web and Desktop (opened via deep link). */
-export function SpaceJoinPage() {
+export function WorkspaceJoinPage() {
   const { token } = route.useParams();
   const search = route.useSearch();
   const context = route.useRouteContext();
@@ -586,7 +592,7 @@ export function SpaceJoinPage() {
 
   if (!service) return <MissingService />;
   return (
-    <SpaceJoinWithService
+    <WorkspaceJoinWithService
       key={`${service.origin}:${token}`}
       service={service}
       token={token}
@@ -596,7 +602,7 @@ export function SpaceJoinPage() {
   );
 }
 
-function SpaceJoinWithService({
+function WorkspaceJoinWithService({
   service,
   token,
   isDesktop,
@@ -613,11 +619,11 @@ function SpaceJoinWithService({
   const bridge = useDesktopBridge();
   const desktopAccount = useDesktopAccount();
   const browserSession = useBrowserAccountSession(isDesktop ? undefined : service);
-  const [joinedSpace, setJoinedSpace] = useState<
+  const [joinedWorkspace, setJoinedWorkspace] = useState<
     | {
         readonly id: string;
         readonly name: string;
-        readonly color: SpaceColor;
+        readonly color: WorkspaceColor;
         readonly memberCount: number;
       }
     | undefined
@@ -631,10 +637,10 @@ function SpaceJoinWithService({
       : "signed-out"
     : (browserSession.data?.user.id ?? "signed-out");
 
-  const api: SpacesApi =
+  const api: WorkspacesApi =
     isDesktop && bridge?.cloud
-      ? createSpacesApi({ origin: service.origin, fetch: desktopProxyFetch(bridge.cloud) })
-      : createSpacesApi({
+      ? createWorkspacesApi({ origin: service.origin, fetch: desktopProxyFetch(bridge.cloud) })
+      : createWorkspacesApi({
           origin: service.origin,
           fetch: browserAuthFetch(readAccountBearerToken(service)),
         });
@@ -643,7 +649,7 @@ function SpaceJoinWithService({
   const invitationPreview = useQuery({
     ...api.utils.invitations.preview.queryOptions({
       input: { token },
-      queryKey: [...spacesQueryKeys.invitationPreview(api.origin, token), authRevision],
+      queryKey: [...workspacesQueryKeys.invitationPreview(api.origin, token), authRevision],
     }),
     enabled: !isLink && token.length > 0,
     refetchOnWindowFocus: "always",
@@ -652,7 +658,7 @@ function SpaceJoinWithService({
   const linkPreview = useQuery({
     ...api.utils.inviteLink.preview.queryOptions({
       input: { token },
-      queryKey: [...spacesQueryKeys.inviteLinkPreview(api.origin, token), authRevision],
+      queryKey: [...workspacesQueryKeys.inviteLinkPreview(api.origin, token), authRevision],
     }),
     enabled: isLink && token.length > 0,
     refetchOnWindowFocus: "always",
@@ -696,12 +702,12 @@ function SpaceJoinWithService({
     retry: false,
   });
 
-  async function openSpace(spaceId: string) {
+  async function openWorkspace(workspaceId: string) {
     if (localEnvironmentId) {
       await navigate({
         to: "/computers/$environmentId",
         params: { environmentId: localEnvironmentId },
-        search: { spaces: spaceId },
+        search: { spaces: workspaceId },
         replace: true,
       });
       return;
@@ -713,7 +719,7 @@ function SpaceJoinWithService({
         await navigate({
           to: "/computers/$environmentId",
           params: { environmentId: first.id },
-          search: { spaces: spaceId },
+          search: { spaces: workspaceId },
           replace: true,
         });
         return;
@@ -767,17 +773,17 @@ function SpaceJoinWithService({
 
   // After joining, display the brief `joined` confirmation state, then open the Space with a welcome toast.
   useEffect(() => {
-    if (!joinedSpace) return;
+    if (!joinedWorkspace) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       if (cancelled) return;
-      toast.success(`Welcome to ${joinedSpace.name}`);
+      toast.success(`Welcome to ${joinedWorkspace.name}`);
       void (async () => {
         if (localEnvironmentId) {
           await navigate({
             to: "/computers/$environmentId",
             params: { environmentId: localEnvironmentId },
-            search: { spaces: joinedSpace.id },
+            search: { spaces: joinedWorkspace.id },
             replace: true,
           });
           return;
@@ -790,7 +796,7 @@ function SpaceJoinWithService({
             await navigate({
               to: "/computers/$environmentId",
               params: { environmentId: first.id },
-              search: { spaces: joinedSpace.id },
+              search: { spaces: joinedWorkspace.id },
               replace: true,
             });
             return;
@@ -805,7 +811,7 @@ function SpaceJoinWithService({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [joinedSpace, localEnvironmentId, navigate, queryClient, service]);
+  }, [joinedWorkspace, localEnvironmentId, navigate, queryClient, service]);
 
   const previewPending = isLink ? linkPreview.isPending : invitationPreview.isPending;
   const previewError = isLink
@@ -840,10 +846,10 @@ function SpaceJoinWithService({
 
   const state = isLink
     ? linkPreview.data
-      ? deriveInviteLinkJoinState(linkPreview.data, joinedSpace, joinLimitHit)
+      ? deriveInviteLinkJoinState(linkPreview.data, joinedWorkspace, joinLimitHit)
       : undefined
     : invitationPreview.data
-      ? deriveSpaceJoinState(invitationPreview.data, joinedSpace, joinLimitHit)
+      ? deriveWorkspaceJoinState(invitationPreview.data, joinedWorkspace, joinLimitHit)
       : undefined;
 
   if (previewError || !state) {
@@ -883,25 +889,25 @@ function SpaceJoinWithService({
       : [];
 
   function handleJoinSuccess({
-    space,
+    workspace,
   }: {
-    readonly space: {
+    readonly workspace: {
       readonly id: string;
       readonly name: string;
-      readonly color: SpaceColor;
+      readonly color: WorkspaceColor;
       readonly memberCount: number;
     };
   }) {
-    setJoinedSpace({
-      id: space.id,
-      name: space.name,
-      color: space.color,
-      memberCount: space.memberCount,
+    setJoinedWorkspace({
+      id: workspace.id,
+      name: workspace.name,
+      color: workspace.color,
+      memberCount: workspace.memberCount,
     });
   }
 
   return (
-    <SpaceJoinView
+    <WorkspaceJoinView
       state={state}
       service={service}
       providers={providers}
@@ -934,12 +940,12 @@ function SpaceJoinWithService({
               setLocalRequestId(created.id);
             },
             onError: (error) => {
-              const code = spaceErrorCode(error);
-              if (code === SPACE_ERROR_CODES.alreadyMember) {
+              const code = workspaceErrorCode(error);
+              if (code === WORKSPACE_ERROR_CODES.alreadyMember) {
                 void refetchPreview();
                 return;
               }
-              if (code === SPACE_ERROR_CODES.accessRequestAlreadyPending) {
+              if (code === WORKSPACE_ERROR_CODES.accessRequestAlreadyPending) {
                 void requestStatus.refetch();
                 return;
               }
@@ -959,7 +965,7 @@ function SpaceJoinWithService({
               toast("Request withdrawn");
             },
             onError: (error) => {
-              if (spaceErrorCode(error) === SPACE_ERROR_CODES.accessRequestAlreadyDecided) {
+              if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.accessRequestAlreadyDecided) {
                 void requestStatus.refetch();
                 void refetchPreview();
                 return;
@@ -972,7 +978,7 @@ function SpaceJoinWithService({
       onJoin={() => {
         setActionError(undefined);
         const onError = (error: unknown) => {
-          if (spaceErrorCode(error) === SPACE_ERROR_CODES.joinLimitReached) {
+          if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.joinLimitReached) {
             setJoinLimitHit(true);
             void refetchPreview();
             return;
@@ -1002,7 +1008,7 @@ function SpaceJoinWithService({
           },
         );
       }}
-      onOpenSpace={(spaceId) => void openSpace(spaceId)}
+      onOpenWorkspace={(workspaceId) => void openWorkspace(workspaceId)}
       onSignIn={(provider) => {
         if (isDesktop) {
           void bridge?.signIn(provider);

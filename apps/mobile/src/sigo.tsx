@@ -1,12 +1,12 @@
 import type { AddDeviceCode } from "@sigo/access/contract";
 import { resetServiceAccountQueries } from "@sigo/accounts/headless";
-import { spacesQueryKeys } from "@sigo/spaces/headless";
 import { createSigoQueryClient, useStore } from "@sigo/state/react";
 import {
   sameTerminalReference,
   shownTitle,
   type TerminalReference,
 } from "@sigo/terminals/contract";
+import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 import {
   focusManager,
   onlineManager,
@@ -63,8 +63,11 @@ import {
   mobileAccess,
   restoreMobileAccessFences,
 } from "./security/access-scopes.ts";
-import { SpaceJoinSheet } from "./spaces/space-join-sheet.tsx";
-import type { MobileJoinViewerSummary, MobileSpaceJoinTarget } from "./spaces/space-join-state.ts";
+import { WorkspaceJoinSheet } from "./spaces/space-join-sheet.tsx";
+import type {
+  MobileJoinViewerSummary,
+  MobileWorkspaceJoinTarget,
+} from "./spaces/space-join-state.ts";
 import { SplitShell } from "./split/split-shell.tsx";
 import {
   NoTerminalSelected,
@@ -362,7 +365,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
   /** Expanded state of the Spaces section on wide windows (iPad); collapsing stops layout polling (SIGO-195 review A9). */
   const [spacesOpen, setSpacesOpen] = useState(true);
   const [verification, setVerification] = useState<InboxVerification>();
-  const [spaceJoin, setSpaceJoin] = useState<MobileSpaceJoinTarget | undefined>(
+  const [spaceJoin, setSpaceJoin] = useState<MobileWorkspaceJoinTarget | undefined>(
     destination?.kind === "space_join"
       ? { kind: "token", token: destination.token, source: destination.source }
       : undefined,
@@ -372,7 +375,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
   );
   /** Remembered token/target while switching accounts from IOSWorkspaceJoin `otherAccount` or `signedOut`. */
   const [pendingJoinAfterSignIn, setPendingJoinAfterSignIn] = useState<{
-    readonly target: MobileSpaceJoinTarget;
+    readonly target: MobileWorkspaceJoinTarget;
     readonly service?: URL;
   }>();
   const [activeSpace, setActiveSpace] = useState<{ readonly id: string; readonly name: string }>();
@@ -480,20 +483,22 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
   function openPush({ service: pushService, environmentId, target, reply, bot, space }: PushInbox) {
     if (service?.origin !== pushService.origin && !serviceChoice.choose(pushService)) return;
     if (space) {
-      if (space.kind === "space_invitation") {
+      if (space.kind === "workspace_invitation") {
         setSpaceJoinService(pushService);
         setSpaceJoin({
           kind: "invitationId",
           invitationId: space.invitationId,
-          spaceId: space.spaceId,
-          spaceName: space.spaceName,
+          workspaceId: space.workspaceId,
+          workspaceName: space.workspaceName,
         });
         return;
       }
       setActiveBot(undefined);
       setTab("inbox");
       setOverlay(true);
-      void accountCache.invalidateQueries({ queryKey: spacesQueryKeys.inbox(pushService.origin) });
+      void accountCache.invalidateQueries({
+        queryKey: workspacesQueryKeys.inbox(pushService.origin),
+      });
       return;
     }
     if (bot) {
@@ -618,7 +623,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
       onActiveSpaceRemoved={(spaceName) => {
         setActiveSpace(undefined);
         setSpaceJoinService(service);
-        setSpaceJoin({ kind: "removed", spaceName });
+        setSpaceJoin({ kind: "removed", workspaceName: spaceName });
       }}
       onOpenBot={selectBot}
       onOpenTerminal={(reference, viaInbox, title, place) =>
@@ -771,7 +776,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
           }
         />
         {joinService && (
-          <SpaceJoinSheet
+          <WorkspaceJoinSheet
             service={joinService}
             target={spaceJoin}
             viewer={viewerInfo?.viewer}

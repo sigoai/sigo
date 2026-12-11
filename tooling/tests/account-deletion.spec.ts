@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type WebSocket } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { addSpaceMember } from "../../apps/server/test/spaces.ts";
+import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { runCompanion, runDevices, runLogin, runStatus } from "./companion-fixture.ts";
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
@@ -179,16 +179,16 @@ test("account deletion requires resolving multi-member Spaces before deleting th
     "Content-Type": "application/json",
     Authorization: `Bearer ${owner.sessionToken}`,
   };
-  const payRes = await site.service.fetch("/v1/spaces", {
+  const payRes = await site.service.fetch("/v1/workspaces", {
     method: "POST",
     headers: spaceHeaders,
     body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
   });
   expect(payRes.status).toBe(201);
   const pay = (await payRes.json()) as { id: string };
-  await addSpaceMember(d1, pay.id, mei);
+  await addWorkspaceMember(d1, pay.id, mei);
 
-  const soloRes = await site.service.fetch("/v1/spaces", {
+  const soloRes = await site.service.fetch("/v1/workspaces", {
     method: "POST",
     headers: spaceHeaders,
     body: JSON.stringify({ name: "Notes", key: "NOTE", color: "tile-2" }),
@@ -236,7 +236,7 @@ test("account deletion requires resolving multi-member Spaces before deleting th
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Account deleted");
 
-  const meiView = await site.service.fetch(`/v1/spaces/${pay.id}`, {
+  const meiView = await site.service.fetch(`/v1/workspaces/${pay.id}`, {
     headers: {
       Origin: site.service.webOrigin,
       Authorization: `Bearer ${mei.sessionToken}`,

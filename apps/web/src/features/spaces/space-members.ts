@@ -1,24 +1,24 @@
 import {
   FORMER_MEMBER_LABEL,
-  type SpaceMember,
-  type SpaceMemberEvent,
-  type SpaceMemberImpact,
-  type SpaceMemberVia,
-  type SpaceRole,
-} from "@sigo/spaces/contract";
+  type WorkspaceMember,
+  type WorkspaceMemberEvent,
+  type WorkspaceMemberImpact,
+  type WorkspaceMemberVia,
+  type WorkspaceRole,
+} from "@sigo/workspaces/contract";
 
 // Members page logic (board DeskWorkspaceMembers, decision 0105): row order, the All / Members / Guests filter with its
 // counts, the name (and, for the Owner, email) search, removal/leave consequences, role-change copy, and history copy.
 
 export type MemberFilter = "all" | "members" | "guests";
 
-export const ROLE_LABEL: Record<SpaceRole, string> = {
+export const ROLE_LABEL: Record<WorkspaceRole, string> = {
   owner: "Owner",
   member: "Member",
   guest: "Guest",
 };
 
-const VIA_LABEL: Record<SpaceMemberVia, string> = {
+const VIA_LABEL: Record<WorkspaceMemberVia, string> = {
   created: "created the Space",
   invitation: "via invitation",
   link: "via invite link",
@@ -26,30 +26,30 @@ const VIA_LABEL: Record<SpaceMemberVia, string> = {
   transfer: "via ownership transfer",
 };
 
-function rank(member: SpaceMember): number {
+function rank(member: WorkspaceMember): number {
   if (member.role === "owner") return 0;
   return member.you ? 1 : 2;
 }
 
 /** The Owner first, then you, then everyone by name. */
-export function orderMembers(members: readonly SpaceMember[]): SpaceMember[] {
+export function orderMembers(members: readonly WorkspaceMember[]): WorkspaceMember[] {
   return members.toSorted(
     (left, right) => rank(left) - rank(right) || left.name.localeCompare(right.name),
   );
 }
 
 /** People per filter: Members counts everyone who edits (the Owner included), Guests the rest. */
-export function memberCounts(members: readonly SpaceMember[]): Record<MemberFilter, number> {
+export function memberCounts(members: readonly WorkspaceMember[]): Record<MemberFilter, number> {
   const guests = members.filter(({ role }) => role === "guest").length;
   return { all: members.length, members: members.length - guests, guests };
 }
 
 /** Rows matching the filter and the search; the search matches names, and emails where the viewer sees them. */
 export function filterMembers(
-  members: readonly SpaceMember[],
+  members: readonly WorkspaceMember[],
   filter: MemberFilter,
   query: string,
-): SpaceMember[] {
+): WorkspaceMember[] {
   const needle = query.trim().toLocaleLowerCase();
   return members.filter((member) => {
     if (filter === "members" && member.role === "guest") return false;
@@ -73,7 +73,7 @@ export function shortDateLabel(timestamp: number, now: number): string {
 }
 
 /** `Joined Oct 2 · created the Space`; the year shows only when it is not the current one. */
-export function joinedLabel(member: SpaceMember, now: number): string {
+export function joinedLabel(member: WorkspaceMember, now: number): string {
   return `Joined ${shortDateLabel(member.joinedAt, now)} · ${VIA_LABEL[member.via]}`;
 }
 
@@ -82,7 +82,7 @@ function plural(count: number, singular: string, many: string): string {
 }
 
 /** Consequences listed in the Remove confirmation dialog: only items that actually apply (decision 0105). */
-export function removalConsequences(memberName: string, impact: SpaceMemberImpact): string[] {
+export function removalConsequences(memberName: string, impact: WorkspaceMemberImpact): string[] {
   const lines = [
     `${memberName} loses access right away.`,
     `Past comments stay, marked ${FORMER_MEMBER_LABEL}.`,
@@ -108,9 +108,9 @@ export function removalConsequences(memberName: string, impact: SpaceMemberImpac
 }
 
 /** Consequences listed in the Leave Space confirmation dialog: only items that actually apply. */
-export function leaveConsequences(spaceName: string, impact: SpaceMemberImpact): string[] {
+export function leaveConsequences(workspaceName: string, impact: WorkspaceMemberImpact): string[] {
   const lines = [
-    `You lose access to ${spaceName} right away.`,
+    `You lose access to ${workspaceName} right away.`,
     `Past comments stay, marked ${FORMER_MEMBER_LABEL}.`,
   ];
   if (impact.bots > 0) {
@@ -146,9 +146,9 @@ export function demoteToGuestMessage(memberName: string, botCount: number): stri
 
 /** Active members who may receive a removed member's open Tasks (Owners and Members, never Guests or the target). */
 export function reassignCandidates(
-  members: readonly SpaceMember[],
+  members: readonly WorkspaceMember[],
   targetAccountId: string,
-): SpaceMember[] {
+): WorkspaceMember[] {
   return orderMembers(members).filter(
     (member) => member.accountId !== targetAccountId && member.role !== "guest",
   );
@@ -164,7 +164,11 @@ function initialOf(name: string): string {
   return name.slice(0, 1).toLocaleUpperCase() || "?";
 }
 
-function formatJoinedEvent(event: SpaceMemberEvent, subject: string, actor: string | null): string {
+function formatJoinedEvent(
+  event: WorkspaceMemberEvent,
+  subject: string,
+  actor: string | null,
+): string {
   if (event.via === "created") return `${subject} created the Space`;
   const asGuest = event.role === "guest" ? " as a Guest" : "";
   if (event.via === "link") return `${subject} joined${asGuest} via invite link`;
@@ -181,7 +185,7 @@ function formatJoinedEvent(event: SpaceMemberEvent, subject: string, actor: stri
 }
 
 /** Formats one membership history row to match board DeskWorkspaceMembers. */
-export function formatMemberEvent(event: SpaceMemberEvent, now: number): FormattedMemberEvent {
+export function formatMemberEvent(event: WorkspaceMemberEvent, now: number): FormattedMemberEvent {
   const subject = event.subjectName ?? event.subjectEmail ?? FORMER_MEMBER_LABEL;
   const actor = event.actorName;
   const date = shortDateLabel(event.createdAt, now);

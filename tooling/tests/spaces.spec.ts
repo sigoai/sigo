@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { addSpaceMember } from "../../apps/server/test/spaces.ts";
+import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -29,7 +29,7 @@ test.describe("Spaces: create and list", () => {
       disposeService = () => service.dispose();
       const account = await createTestAccount(await service.d1(), { name: "Zio" });
       // A Space created through the API, so the dialog must avoid its key and color.
-      const seeded = await service.fetch("/v1/spaces", {
+      const seeded = await service.fetch("/v1/workspaces", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${account.sessionToken}`,
@@ -108,7 +108,7 @@ test.describe("Spaces: create and list", () => {
       if (reviewOut) await page.screenshot({ path: join(reviewOut, "space-switcher.png") });
 
       // The API agrees: the creator is the Owner of both Spaces.
-      const listed = await service.fetch("/v1/spaces", {
+      const listed = await service.fetch("/v1/workspaces", {
         headers: { Authorization: `Bearer ${account.sessionToken}` },
       });
       const spaces: unknown = await listed.json();
@@ -138,7 +138,7 @@ test.describe("Spaces: create and list", () => {
       // A former key the client cannot see: only the server knows it is reserved.
       await d1
         .prepare(
-          "INSERT INTO space_key_aliases (space_id, owner_account_id, key, retired_at) VALUES ('gone', ?, 'OLD', ?)",
+          "INSERT INTO workspace_key_aliases (space_id, owner_account_id, key, retired_at) VALUES ('gone', ?, 'OLD', ?)",
         )
         .bind(account.accountId, Date.now())
         .run();
@@ -180,7 +180,7 @@ test.describe("Spaces: create and list", () => {
       disposeService = () => service.dispose();
       const account = await createTestAccount(await service.d1(), { name: "Zio" });
       const isList = (url: URL) =>
-        url.origin === service.origin.origin && url.pathname === "/v1/spaces";
+        url.origin === service.origin.origin && url.pathname === "/v1/workspaces";
       // An older or self-hosted Service has no Space API at all.
       await page.route(isList, (route) => route.fulfill({ status: 404, body: "" }));
 
@@ -276,17 +276,17 @@ test.describe("Spaces: settings General", () => {
       "space-general",
       async ({ service, open }) => {
         const owner = await createTestAccount(await service.d1(), { name: "Zio" });
-        const created = await api(service, owner.sessionToken, "/v1/spaces", {
+        const created = await api(service, owner.sessionToken, "/v1/workspaces", {
           method: "POST",
           body: { name: "Payments", key: "PAY", color: "tile-1" },
         });
         const space = (await created.json()) as { id: string };
-        await api(service, owner.sessionToken, "/v1/spaces", {
+        await api(service, owner.sessionToken, "/v1/workspaces", {
           method: "POST",
           body: { name: "Platform", key: "PLT", color: "tile-2" },
         });
         const current = async () =>
-          (await (await api(service, owner.sessionToken, `/v1/spaces/${space.id}`)).json()) as {
+          (await (await api(service, owner.sessionToken, `/v1/workspaces/${space.id}`)).json()) as {
             name: string;
             key: string;
             color: string;
@@ -345,7 +345,7 @@ test.describe("Spaces: settings General", () => {
 
         // Another device renames the Space; the next save from this page must not overwrite it.
         const latest = await current();
-        const elsewhere = await api(service, owner.sessionToken, `/v1/spaces/${space.id}`, {
+        const elsewhere = await api(service, owner.sessionToken, `/v1/workspaces/${space.id}`, {
           method: "PUT",
           body: { name: "Changed elsewhere", key: "PMT", color: "tile-3", version: latest.version },
         });
@@ -380,14 +380,14 @@ test.describe("Spaces: settings General", () => {
         const member = await createTestAccount(d1, { name: "Ada", email: "ada@example.com" });
         const post = async (body: unknown) =>
           (await (
-            await api(service, owner.sessionToken, "/v1/spaces", { method: "POST", body })
+            await api(service, owner.sessionToken, "/v1/workspaces", { method: "POST", body })
           ).json()) as { id: string; version: number };
         const space = await post({ name: "Payments", key: "PAY", color: "tile-2" });
         await post({ name: "Platform", key: "PLT", color: "tile-1" });
         const launch = await post({ name: "Launch", key: "LCH", color: "tile-3" });
-        await addSpaceMember(d1, space.id, member, { invitedBy: owner });
+        await addWorkspaceMember(d1, space.id, member, { invitedBy: owner });
         // Launch was deleted six and a half days ago, so it is in its last restorable day.
-        const removed = await api(service, owner.sessionToken, `/v1/spaces/${launch.id}`, {
+        const removed = await api(service, owner.sessionToken, `/v1/workspaces/${launch.id}`, {
           method: "DELETE",
           body: { version: launch.version },
         });
@@ -398,7 +398,7 @@ test.describe("Spaces: settings General", () => {
           .run();
         const memberSpaces = async () =>
           (
-            (await (await api(service, member.sessionToken, "/v1/spaces")).json()) as {
+            (await (await api(service, member.sessionToken, "/v1/workspaces")).json()) as {
               name: string;
             }[]
           ).map(({ name }) => name);
@@ -452,7 +452,7 @@ test.describe("Spaces: settings General", () => {
         await expect(recent.getByLabel(/^Payments, deleted/)).toHaveCount(0);
         await expect(urgent).toBeVisible();
         const restored = (await (
-          await api(service, owner.sessionToken, `/v1/spaces/${space.id}`)
+          await api(service, owner.sessionToken, `/v1/workspaces/${space.id}`)
         ).json()) as Record<string, unknown>;
         expect(restored).toMatchObject({
           name: "Payments",
@@ -473,12 +473,12 @@ test.describe("Spaces: settings General", () => {
         const d1 = await service.d1();
         const owner = await createTestAccount(d1, { name: "Owner", email: "owner@example.com" });
         const member = await createTestAccount(d1, { name: "Ada", email: "ada@example.com" });
-        const created = await api(service, owner.sessionToken, "/v1/spaces", {
+        const created = await api(service, owner.sessionToken, "/v1/workspaces", {
           method: "POST",
           body: { name: "Payments", key: "PAY", color: "tile-1" },
         });
         const space = (await created.json()) as { id: string };
-        await addSpaceMember(d1, space.id, member, { invitedBy: owner });
+        await addWorkspaceMember(d1, space.id, member, { invitedBy: owner });
 
         await open(member.sessionToken);
         await page.getByRole("button", { name: "Payments, switch Space" }).click();
@@ -521,13 +521,13 @@ test.describe("Spaces: settings General", () => {
         const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
         const member = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
         const guest = await createTestAccount(d1, { name: "Sam", email: "sam@studio.dev" });
-        const created = await api(service, owner.sessionToken, "/v1/spaces", {
+        const created = await api(service, owner.sessionToken, "/v1/workspaces", {
           method: "POST",
           body: { name: "Payments", key: "PAY", color: "tile-1" },
         });
         const space = (await created.json()) as { id: string };
-        await addSpaceMember(d1, space.id, member, { invitedBy: owner });
-        await addSpaceMember(d1, space.id, guest, { role: "guest", via: "link" });
+        await addWorkspaceMember(d1, space.id, member, { invitedBy: owner });
+        await addWorkspaceMember(d1, space.id, guest, { role: "guest", via: "link" });
 
         await open(owner.sessionToken);
         await page.getByRole("button", { name: "Payments, switch Space" }).click();
@@ -603,13 +603,16 @@ test.describe("Spaces: settings General", () => {
       const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
       const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
       const sam = await createTestAccount(d1, { name: "Sam", email: "sam@studio.dev" });
-      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+      const created = await api(service, owner.sessionToken, "/v1/workspaces", {
         method: "POST",
         body: { name: "Payments", key: "PAY", color: "tile-1" },
       });
       const space = (await created.json()) as { id: string };
-      await addSpaceMember(d1, space.id, mei, { invitedBy: owner, joinedAt: Date.now() - 10_000 });
-      await addSpaceMember(d1, space.id, sam, {
+      await addWorkspaceMember(d1, space.id, mei, {
+        invitedBy: owner,
+        joinedAt: Date.now() - 10_000,
+      });
+      await addWorkspaceMember(d1, space.id, sam, {
         role: "guest",
         via: "link",
         joinedAt: Date.now() - 5_000,
@@ -730,7 +733,7 @@ test.describe("Spaces: settings General", () => {
       await expect(
         memberPage.getByRole("heading", { name: "Create your first Space" }),
       ).toBeVisible();
-      const samAfter = await api(service, sam.sessionToken, `/v1/spaces/${space.id}`);
+      const samAfter = await api(service, sam.sessionToken, `/v1/workspaces/${space.id}`);
       expect(samAfter.status).toBe(404);
     } finally {
       await memberContext?.close();
@@ -761,7 +764,7 @@ test.describe("Spaces: settings General", () => {
       const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
       const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
       const other = await createTestAccount(d1, { name: "Alex", email: "alex@gmail.com" });
-      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+      const created = await api(service, owner.sessionToken, "/v1/workspaces", {
         method: "POST",
         body: { name: "Payments", key: "PAY", color: "tile-1" },
       });
@@ -804,7 +807,7 @@ test.describe("Spaces: settings General", () => {
 
       // Backdate tomas's expiry to 18 hours from now to verify the <24h attention highlight in Pending.
       await d1
-        .prepare("UPDATE space_invitations SET expires_at = ? WHERE email = ?")
+        .prepare("UPDATE workspace_invitations SET expires_at = ? WHERE email = ?")
         .bind(Date.now() + 18 * 60 * 60 * 1000, "tomas@example.com")
         .run();
       await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
@@ -962,7 +965,7 @@ test.describe("Spaces: settings General", () => {
       const tomasLink = tomasEmails[tomasEmails.length - 1]?.links[0] ?? "";
       await d1
         .prepare(
-          "UPDATE space_invitations SET expires_at = ? WHERE email = ? AND status = 'pending'",
+          "UPDATE workspace_invitations SET expires_at = ? WHERE email = ? AND status = 'pending'",
         )
         .bind(Date.now() - 1_000, "tomas@example.com")
         .run();
@@ -1020,7 +1023,7 @@ test.describe("Spaces: topbar Share popover and Members can invite", () => {
       const joy = await createTestAccount(d1, { name: "Joy Chen", email: "joy.chen@example.com" });
 
       // Primary Space with 5 members (Owner + 3 Members + 1 Guest) so avatar stack shows 4 + "+1".
-      const created = await service.fetch("/v1/spaces", {
+      const created = await service.fetch("/v1/workspaces", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${owner.sessionToken}`,
@@ -1030,13 +1033,13 @@ test.describe("Spaces: topbar Share popover and Members can invite", () => {
       });
       expect(created.status).toBe(201);
       const space = (await created.json()) as { id: string };
-      await addSpaceMember(d1, space.id, mei, { role: "member" });
-      await addSpaceMember(d1, space.id, ana, { role: "member" });
-      await addSpaceMember(d1, space.id, ken, { role: "member" });
-      await addSpaceMember(d1, space.id, sam, { role: "guest" });
+      await addWorkspaceMember(d1, space.id, mei, { role: "member" });
+      await addWorkspaceMember(d1, space.id, ana, { role: "member" });
+      await addWorkspaceMember(d1, space.id, ken, { role: "member" });
+      await addWorkspaceMember(d1, space.id, sam, { role: "guest" });
 
       // Secondary Space shared with Joy Chen so Joy appears as a collaborator suggestion in Payments.
-      const otherSpace = await service.fetch("/v1/spaces", {
+      const otherSpace = await service.fetch("/v1/workspaces", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${owner.sessionToken}`,
@@ -1046,7 +1049,7 @@ test.describe("Spaces: topbar Share popover and Members can invite", () => {
       });
       expect(otherSpace.status).toBe(201);
       const otherSpaceData = (await otherSpace.json()) as { id: string };
-      await addSpaceMember(d1, otherSpaceData.id, joy, { role: "member" });
+      await addWorkspaceMember(d1, otherSpaceData.id, joy, { role: "member" });
 
       // Owner opens Payments and sees avatar stack (+1) and Invite button.
       await localEnv.signIn(page);
@@ -1207,7 +1210,7 @@ test.describe("Spaces: Inbox items and notifications", () => {
       const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
       const alex = await createTestAccount(d1, { name: "Alex", email: "alex@example.com" });
 
-      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+      const created = await api(service, owner.sessionToken, "/v1/workspaces", {
         method: "POST",
         body: { name: "Payments", key: "PAY", color: "tile-1" },
       });
@@ -1215,10 +1218,15 @@ test.describe("Spaces: Inbox items and notifications", () => {
       const { id: spaceId } = (await created.json()) as { id: string };
 
       // Owner invites Mei (will Join from Inbox) and Alex (will Decline from Inbox).
-      const invited = await api(service, owner.sessionToken, `/v1/spaces/${spaceId}/invitations`, {
-        method: "POST",
-        body: { emails: ["mei@example.com", "alex@example.com"], role: "member" },
-      });
+      const invited = await api(
+        service,
+        owner.sessionToken,
+        `/v1/workspaces/${spaceId}/invitations`,
+        {
+          method: "POST",
+          body: { emails: ["mei@example.com", "alex@example.com"], role: "member" },
+        },
+      );
       expect(invited.ok).toBe(true);
 
       const workbenchUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}`;
@@ -1288,7 +1296,7 @@ test.describe("Spaces: Inbox items and notifications", () => {
       const removed = await api(
         service,
         owner.sessionToken,
-        `/v1/spaces/${spaceId}/members/${mei.accountId}`,
+        `/v1/workspaces/${spaceId}/members/${mei.accountId}`,
         { method: "DELETE", body: {} },
       );
       expect(removed.ok).toBe(true);
@@ -1357,7 +1365,7 @@ test.describe("Spaces: Inbox items and notifications", () => {
         email: "nora.kim@example.com",
       });
 
-      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+      const created = await api(service, owner.sessionToken, "/v1/workspaces", {
         method: "POST",
         body: { name: "Payments", key: "PAY", color: "tile-1" },
       });
@@ -1472,7 +1480,7 @@ test.describe("Spaces: Inbox items and notifications", () => {
       const noraInviteRes = await api(
         service,
         owner.sessionToken,
-        `/v1/spaces/${spaceId}/invitations`,
+        `/v1/workspaces/${spaceId}/invitations`,
         {
           method: "POST",
           body: { emails: [nora.email], role: "member" },
@@ -1488,7 +1496,7 @@ test.describe("Spaces: Inbox items and notifications", () => {
       const revokeRes = await api(
         service,
         owner.sessionToken,
-        `/v1/spaces/${spaceId}/invitations/${noraInvId}/revoke`,
+        `/v1/workspaces/${spaceId}/invitations/${noraInvId}/revoke`,
         { method: "POST" },
       );
       expect(revokeRes.ok).toBe(true);
@@ -1546,15 +1554,21 @@ test.describe("Spaces: Inbox items and notifications", () => {
       const ken = await createTestAccount(d1, { name: "Ken", email: "ken@example.com" });
       const sam = await createTestAccount(d1, { name: "Sam", email: "sam@studio.dev" });
 
-      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+      const created = await api(service, owner.sessionToken, "/v1/workspaces", {
         method: "POST",
         body: { name: "Payments", key: "PAY", color: "tile-1" },
       });
       expect(created.ok).toBe(true);
       const { id: spaceId } = (await created.json()) as { id: string };
-      await addSpaceMember(d1, spaceId, mei, { invitedBy: owner, joinedAt: Date.now() - 20_000 });
-      await addSpaceMember(d1, spaceId, ken, { invitedBy: owner, joinedAt: Date.now() - 15_000 });
-      await addSpaceMember(d1, spaceId, sam, {
+      await addWorkspaceMember(d1, spaceId, mei, {
+        invitedBy: owner,
+        joinedAt: Date.now() - 20_000,
+      });
+      await addWorkspaceMember(d1, spaceId, ken, {
+        invitedBy: owner,
+        joinedAt: Date.now() - 15_000,
+      });
+      await addWorkspaceMember(d1, spaceId, sam, {
         role: "guest",
         invitedBy: owner,
         joinedAt: Date.now() - 10_000,
@@ -1741,7 +1755,7 @@ test.describe("Spaces: Invite link", () => {
       const d1 = await service.d1();
       const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
       const ana = await createTestAccount(d1, { name: "Ana", email: "ana@example.com" });
-      const created = await api(service, owner.sessionToken, "/v1/spaces", {
+      const created = await api(service, owner.sessionToken, "/v1/workspaces", {
         method: "POST",
         body: { name: "Payments", key: "PAY", color: "tile-1" },
       });

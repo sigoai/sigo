@@ -1,4 +1,4 @@
-import { spacesLoadProblem } from "@sigo/spaces/headless";
+import { workspacesLoadProblem } from "@sigo/workspaces/headless";
 import { CircleAlert, Layers, WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -7,21 +7,21 @@ import { Button, Skeleton } from "../../ui/index.ts";
 // What the Spaces card shows while no Space is open (DeskTaskList states noSpaces / loading / unavailable / offline /
 // loadError): skeleton rows while the list loads, otherwise one icon, a title, a sentence and at most one action.
 
-export type SpacesStatusKind = "noSpaces" | "unavailable" | "offline" | "loadError";
+export type WorkspacesStatusKind = "noWorkspaces" | "unavailable" | "offline" | "loadError";
 
 /**
  * Status for a failed Space list: offline when the request failed while the browser was offline, otherwise by what the
  * Service answered. (A list requested while offline never fails: React Query pauses it, which the view also shows as
  * offline.)
  */
-export function spacesErrorStatus(error: unknown, online: boolean): SpacesStatusKind {
-  const problem = spacesLoadProblem(error);
+export function workspacesErrorStatus(error: unknown, online: boolean): WorkspacesStatusKind {
+  const problem = workspacesLoadProblem(error);
   if (problem === "unavailable") return "unavailable";
   return problem === "unreachable" && !online ? "offline" : "loadError";
 }
 
-const COPY: Record<SpacesStatusKind, { title: string; hint: string; icon: ReactNode }> = {
-  noSpaces: {
+const COPY: Record<WorkspacesStatusKind, { title: string; hint: string; icon: ReactNode }> = {
+  noWorkspaces: {
     title: "Create your first Space",
     hint: "A Space holds the Tasks, Pages and Designs you share with people and Bots. Only you can see it until you invite someone.",
     icon: <Layers />,
@@ -43,16 +43,16 @@ const COPY: Record<SpacesStatusKind, { title: string; hint: string; icon: ReactN
   },
 };
 
-export function SpacesStatus({
+export function WorkspacesStatus({
   kind,
   retrying,
   onRetry,
-  onNewSpace,
+  onNewWorkspace,
 }: {
-  kind: SpacesStatusKind;
+  kind: WorkspacesStatusKind;
   retrying: boolean;
   onRetry: () => void;
-  onNewSpace: () => void;
+  onNewWorkspace: () => void;
 }) {
   const { title, hint, icon } = COPY[kind];
   return (
@@ -69,12 +69,15 @@ export function SpacesStatus({
       </span>
       <div className="flex max-w-100 flex-col gap-1.5">
         <h2 className="m-0 text-title-lg font-semibold text-fg">{title}</h2>
-        <p role={kind === "noSpaces" ? undefined : "alert"} className="m-0 text-body text-fg-muted">
+        <p
+          role={kind === "noWorkspaces" ? undefined : "alert"}
+          className="m-0 text-body text-fg-muted"
+        >
           {hint}
         </p>
       </div>
-      {kind === "noSpaces" && (
-        <Button type="button" variant="accent" className="mt-1" onClick={onNewSpace}>
+      {kind === "noWorkspaces" && (
+        <Button type="button" variant="accent" className="mt-1" onClick={onNewWorkspace}>
           New Space
         </Button>
       )}
@@ -90,7 +93,7 @@ export function SpacesStatus({
 const SKELETON_WIDTHS = ["w-[62%]", "w-[48%]", "w-[70%]", "w-[40%]", "w-[56%]", "w-[44%]"];
 
 /** Skeleton rows in the shape of the Task list, so the card does not jump when the list arrives. */
-export function SpacesLoading() {
+export function WorkspacesLoading() {
   return (
     <section
       aria-label="Loading Spaces"

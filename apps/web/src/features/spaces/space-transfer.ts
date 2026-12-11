@@ -1,10 +1,10 @@
-import { SPACE_ERROR_CODES, type SpaceMember } from "@sigo/spaces/contract";
-import { spaceErrorCode } from "@sigo/spaces/headless";
+import { WORKSPACE_ERROR_CODES, type WorkspaceMember } from "@sigo/workspaces/contract";
+import { workspaceErrorCode } from "@sigo/workspaces/headless";
 
 // Pure view helpers for Space ownership transfer dialogs (board DeskWorkspaceTransfer, ADR-0046, ADR-0052).
 
 /** Non-owner Space members ordered for the transfer recipient picker: eligible Members first, then disabled Guests. */
-export function orderTransferCandidates(members: readonly SpaceMember[]): SpaceMember[] {
+export function orderTransferCandidates(members: readonly WorkspaceMember[]): WorkspaceMember[] {
   return members
     .filter((member) => member.role !== "owner")
     .toSorted((left, right) => {
@@ -26,14 +26,14 @@ export function memberSinceLabel(joinedAt: number, now: number): string {
 }
 
 /** Subtitle shown under each candidate in the transfer picker (Guests are disabled with the ADR-0052 explanation). */
-export function transferCandidateSubtitle(member: SpaceMember, now: number): string {
+export function transferCandidateSubtitle(member: WorkspaceMember, now: number): string {
   if (member.role === "guest") return "Guest · Guests can’t become the Owner";
   return memberSinceLabel(member.joinedAt, now);
 }
 
 /** Resolves the initial eligible recipient account id for the transfer picker. */
 export function initialTransferTargetId(
-  candidates: readonly SpaceMember[],
+  candidates: readonly WorkspaceMember[],
   preferredAccountId?: string,
 ): string | undefined {
   if (
@@ -46,22 +46,22 @@ export function initialTransferTargetId(
 }
 
 /** Body copy for the over-quota transfer screen (`DeskWorkspaceTransfer` follow-up state). */
-export function transferPlanLimitBody(ownedSpaceCount: number): string {
-  const unit = ownedSpaceCount === 1 ? "Space" : "Spaces";
-  return `You already own ${ownedSpaceCount} ${unit}, and Free owns 1. Upgrade first, or decline.`;
+export function transferPlanLimitBody(ownedWorkspaceCount: number): string {
+  const unit = ownedWorkspaceCount === 1 ? "Space" : "Spaces";
+  return `You already own ${ownedWorkspaceCount} ${unit}, and Free owns 1. Upgrade first, or decline.`;
 }
 
 /** User-facing error message for accepting or declining a Space ownership transfer. */
 export function transferResponseError(error: unknown, action: "accept" | "decline"): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.limitReached:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.limitReached:
       return "Your plan does not have room to own another Space. Upgrade first, or decline.";
-    case SPACE_ERROR_CODES.keyTaken:
+    case WORKSPACE_ERROR_CODES.keyTaken:
       return "You already use this Space’s key for another Space. Rename one of the keys before accepting.";
-    case SPACE_ERROR_CODES.transferNotPending:
-    case SPACE_ERROR_CODES.notFound:
+    case WORKSPACE_ERROR_CODES.transferNotPending:
+    case WORKSPACE_ERROR_CODES.notFound:
       return "This transfer request is no longer active.";
-    case SPACE_ERROR_CODES.invalidTransferTarget:
+    case WORKSPACE_ERROR_CODES.invalidTransferTarget:
       return "Only an active Member can become the Owner.";
     default:
       return action === "accept"
@@ -71,11 +71,11 @@ export function transferResponseError(error: unknown, action: "accept" | "declin
 }
 
 export function isStaleTransferError(error: unknown): boolean {
-  const code = spaceErrorCode(error);
+  const code = workspaceErrorCode(error);
   return (
-    code === SPACE_ERROR_CODES.transferNotPending ||
-    code === SPACE_ERROR_CODES.notFound ||
-    code === SPACE_ERROR_CODES.invalidTransferTarget ||
-    code === SPACE_ERROR_CODES.limitReached
+    code === WORKSPACE_ERROR_CODES.transferNotPending ||
+    code === WORKSPACE_ERROR_CODES.notFound ||
+    code === WORKSPACE_ERROR_CODES.invalidTransferTarget ||
+    code === WORKSPACE_ERROR_CODES.limitReached
   );
 }

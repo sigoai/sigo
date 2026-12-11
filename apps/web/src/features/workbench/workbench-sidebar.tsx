@@ -11,7 +11,7 @@ import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { useInboxes } from "../inbox/inbox-api.ts";
 import { InboxBadge, InboxPanel } from "../inbox/inbox-sidebar.tsx";
 import { QueueModeDialog } from "../inbox/queue-mode-dialog.tsx";
-import { useAccountSpaceInbox } from "../inbox/space-inbox-items.tsx";
+import { useAccountWorkspaceInbox } from "../inbox/space-inbox-items.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { TERMINAL_ROUTE, terminalFromParams } from "../terminals/terminal-links.ts";
 import { CommandPalette } from "./command-palette.tsx";
@@ -168,7 +168,7 @@ export function WorkbenchSidebar({
     setNewBotOpen(true);
   };
   const inbox = mergeInboxes(visible, inboxes);
-  const spaceInbox = useAccountSpaceInbox(true);
+  const spaceInbox = useAccountWorkspaceInbox(true);
   const hasQueueItems =
     botInboxTasks.some((entry) => entry.inboxGroup === "attention" && entry.pendingCard) ||
     (inbox.inbox?.entries ?? []).some((entry) => entry.group === "attention" && !entry.mark.muted);

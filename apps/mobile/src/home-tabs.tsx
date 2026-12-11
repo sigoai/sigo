@@ -1,18 +1,18 @@
 import { getProofDiff, openLivePreview, wakeLivePreview } from "@sigo/bots/client";
 import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
-import type { AccountNotification, Space, SpaceInboxItem } from "@sigo/spaces/contract";
+import { viewedTurnKey, type TerminalReference } from "@sigo/terminals/contract";
+import type { AccountNotification, Workspace, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import {
   useAcceptInvitation,
-  useAcceptSpaceTransfer,
+  useAcceptWorkspaceTransfer,
   useApproveAccessRequest,
   useDeclineAccessRequest,
   useDeclineInvitation,
-  useDeclineSpaceTransfer,
+  useDeclineWorkspaceTransfer,
   useMarkNotificationRead,
-  useSpaceInbox,
-  useSpaces,
-} from "@sigo/spaces/headless";
-import { viewedTurnKey, type TerminalReference } from "@sigo/terminals/contract";
+  useWorkspaceInbox,
+  useWorkspaces,
+} from "@sigo/workspaces/headless";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -36,7 +36,7 @@ import {
   type InboxVerification,
   type InlineQuickReply,
 } from "./inbox/inbox-screen.tsx";
-import type { SpaceInboxHandlers } from "./inbox/inbox-space-rows.tsx";
+import type { WorkspaceInboxHandlers } from "./inbox/inbox-space-rows.tsx";
 import { accountInboxView, inboxEntryForReference } from "./inbox/inbox-view.ts";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 import { useAccountInbox } from "./inbox/use-account-inbox.ts";
@@ -45,8 +45,8 @@ import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import { useAccountPushSync } from "./push-notifications.ts";
 import { SettingsScreen } from "./settings/settings-screen.tsx";
 import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
-import type { MobileSpaceJoinTarget } from "./spaces/space-join-state.ts";
-import { mobileSpacesApi } from "./spaces/spaces-api.ts";
+import type { MobileWorkspaceJoinTarget } from "./spaces/space-join-state.ts";
+import { mobileWorkspacesApi } from "./spaces/spaces-api.ts";
 import { SidebarSearchResults } from "./split/sidebar-search-results.tsx";
 import { searchSidebar } from "./split/sidebar-search.ts";
 import type { TerminalPlace } from "./terminal-link.ts";
@@ -57,7 +57,7 @@ import { HomeTabBar, Icon, SearchField, type TabBarItem } from "./ui/index.ts";
 
 export type HomeTab = "inbox" | "bots" | "spaces";
 
-const EMPTY_SPACE_ITEMS: readonly SpaceInboxItem[] = [];
+const EMPTY_SPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
 const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 function tabItems(attention: number): TabBarItem<HomeTab>[] {
@@ -139,8 +139,8 @@ export function HomeTabs({
   onExpired: () => void;
   /** Currently active Space in this mobile session; triggers removed state when access is revoked. */
   activeSpace?: { readonly id: string; readonly name: string } | undefined;
-  onSpaceJoined?: ((space: Space) => void) | undefined;
-  onOpenSpaceJoin?: ((target: MobileSpaceJoinTarget) => void) | undefined;
+  onSpaceJoined?: ((space: Workspace) => void) | undefined;
+  onOpenSpaceJoin?: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
   onActiveSpaceRemoved?: ((spaceName: string) => void) | undefined;
 }) {
   const {
@@ -153,15 +153,15 @@ export function HomeTabs({
   useAccountPushSync(service);
   const { feed, inboxes, retry } = useAccountInbox(service, computers?.environments, active);
   const accountBots = useAccountBots(service, computers?.environments, active);
-  const spacesApi = mobileSpacesApi(service);
-  const spaceInbox = useSpaceInbox(spacesApi, { enabled: active });
-  const spacesQuery = useSpaces(spacesApi);
+  const spacesApi = mobileWorkspacesApi(service);
+  const spaceInbox = useWorkspaceInbox(spacesApi, { enabled: active });
+  const spacesQuery = useWorkspaces(spacesApi);
   const acceptInvitation = useAcceptInvitation(spacesApi);
   const declineInvitation = useDeclineInvitation(spacesApi);
   const approveAccessRequest = useApproveAccessRequest(spacesApi);
   const declineAccessRequest = useDeclineAccessRequest(spacesApi);
-  const acceptTransfer = useAcceptSpaceTransfer(spacesApi);
-  const declineTransfer = useDeclineSpaceTransfer(spacesApi);
+  const acceptTransfer = useAcceptWorkspaceTransfer(spacesApi);
+  const declineTransfer = useDeclineWorkspaceTransfer(spacesApi);
   const markNotificationRead = useMarkNotificationRead(spacesApi);
   const spaceItems = spaceInbox.data?.items ?? EMPTY_SPACE_ITEMS;
   const spaceNotifications = spaceInbox.data?.notifications ?? EMPTY_SPACE_NOTIFICATIONS;
@@ -173,10 +173,10 @@ export function HomeTabs({
   useEffect(() => {
     if (!activeSpace) return;
     const removedNotification = spaceNotifications.find(
-      (item) => item.kind === "removed_from_space" && item.space.id === activeSpace.id,
+      (item) => item.kind === "removed_from_workspace" && item.workspace.id === activeSpace.id,
     );
     if (removedNotification) {
-      reportSpaceRemoved(removedNotification.space.name);
+      reportSpaceRemoved(removedNotification.workspace.name);
       return;
     }
     if (
@@ -271,46 +271,46 @@ export function HomeTabs({
     };
   }
 
-  const spaceHandlers: SpaceInboxHandlers = {
+  const spaceHandlers: WorkspaceInboxHandlers = {
     now,
     onOpenInvitation: (item) =>
       onOpenSpaceJoin?.({
         kind: "invitationId",
         invitationId: item.id,
-        spaceId: item.space.id,
-        spaceName: item.space.name,
+        workspaceId: item.workspace.id,
+        workspaceName: item.workspace.name,
         fallback: item,
       }),
     onAcceptInvitation: async (item) => {
       const result = await acceptInvitation.mutateAsync({ invitationId: item.id });
-      onSpaceJoined?.(result.space);
+      onSpaceJoined?.(result.workspace);
     },
     onDeclineInvitation: async (item) => {
       await declineInvitation.mutateAsync({ invitationId: item.id });
     },
     onApproveAccessRequest: async (item, role) => {
       await approveAccessRequest.mutateAsync({
-        id: item.space.id,
+        id: item.workspace.id,
         requestId: item.id,
         role,
       });
     },
     onDeclineAccessRequest: async (item) => {
       await declineAccessRequest.mutateAsync({
-        id: item.space.id,
+        id: item.workspace.id,
         requestId: item.id,
       });
     },
     onAcceptTransfer: async (item) => {
       const result = await acceptTransfer.mutateAsync({
-        id: item.space.id,
+        id: item.workspace.id,
         transferId: item.id,
       });
-      onSpaceJoined?.(result.space);
+      onSpaceJoined?.(result.workspace);
     },
     onDeclineTransfer: async (item) => {
       await declineTransfer.mutateAsync({
-        id: item.space.id,
+        id: item.workspace.id,
         transferId: item.id,
       });
     },
@@ -318,7 +318,7 @@ export function HomeTabs({
       markNotificationRead.mutate({ notificationId: notification.id });
     },
     onOpenRemoved: (spaceName) => {
-      onOpenSpaceJoin?.({ kind: "removed", spaceName });
+      onOpenSpaceJoin?.({ kind: "removed", workspaceName: spaceName });
     },
   };
 

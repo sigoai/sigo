@@ -1,4 +1,8 @@
-import type { SpaceInvitation, SpaceInviteRole, SpaceMember } from "@sigo/spaces/contract";
+import type {
+  WorkspaceInvitation,
+  WorkspaceInviteRole,
+  WorkspaceMember,
+} from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 // Pure logic for Space email invitations UI (boards DeskWorkspaceMembers & DeskWorkspaceShare, decision 0105, SIGO-583):
@@ -18,23 +22,23 @@ export interface EmailChip {
 }
 
 /** Type guard narrowing string values from Select/Radio controls to an assignable invite role. */
-export function isInviteRole(value: string): value is SpaceInviteRole {
+export function isInviteRole(value: string): value is WorkspaceInviteRole {
   return value === "member" || value === "guest";
 }
 
 /** Visible label inside an email chip (`name · Already in <Space>` for existing members, raw email otherwise). */
-export function emailChipLabel(chip: EmailChip, spaceName: string): string {
+export function emailChipLabel(chip: EmailChip, workspaceName: string): string {
   if (chip.kind === "alreadyMember") {
-    return `${chip.memberName ?? chip.raw} · Already in ${spaceName}`;
+    return `${chip.memberName ?? chip.raw} · Already in ${workspaceName}`;
   }
   return chip.raw;
 }
 
 /** Accessible label describing an email chip's validation or quota state. */
-export function emailChipAriaLabel(chip: EmailChip, spaceName: string): string {
+export function emailChipAriaLabel(chip: EmailChip, workspaceName: string): string {
   if (chip.kind === "malformed") return `${chip.raw}, not a valid email`;
   if (chip.kind === "quota") return `${chip.raw}, needs to upgrade to join as a Member`;
-  return emailChipLabel(chip, spaceName);
+  return emailChipLabel(chip, workspaceName);
 }
 
 /** True when clicking Invite sends an invitation for this chip (over-quota chips still send, decision 0105). */
@@ -49,7 +53,7 @@ export function isSendableEmailChip(chip: EmailChip): boolean {
 export function applyQuotaToEmailChips(
   chips: readonly EmailChip[],
   quotaEmails: ReadonlySet<string>,
-  role: SpaceInviteRole,
+  role: WorkspaceInviteRole,
 ): EmailChip[] {
   return chips.map((chip) => {
     if (!isSendableEmailChip(chip)) return chip;
@@ -68,7 +72,7 @@ export function splitEmailTokens(raw: string): string[] {
 }
 
 /** Classifies a single email token against the Space's known members (when emails are visible to the Owner). */
-export function classifyEmailChip(raw: string, members: readonly SpaceMember[]): EmailChip {
+export function classifyEmailChip(raw: string, members: readonly WorkspaceMember[]): EmailChip {
   const trimmed = raw.trim();
   const normalized = trimmed.toLowerCase();
   if (!emailSchema.safeParse(normalized).success) {
@@ -87,7 +91,7 @@ export function classifyEmailChip(raw: string, members: readonly SpaceMember[]):
 export function appendEmailChips(
   current: readonly EmailChip[],
   rawText: string,
-  members: readonly SpaceMember[],
+  members: readonly WorkspaceMember[],
 ): EmailChip[] {
   const tokens = splitEmailTokens(rawText);
   if (tokens.length === 0) return [...current];
@@ -121,9 +125,9 @@ export function invitationExpiryLabel(expiresAt: number, now: number): string {
 
 /** Filters pending invitations by invitee email or inviter name. */
 export function filterInvitations(
-  invitations: readonly SpaceInvitation[],
+  invitations: readonly WorkspaceInvitation[],
   query: string,
-): SpaceInvitation[] {
+): WorkspaceInvitation[] {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [...invitations];
   return invitations.filter((invitation) =>

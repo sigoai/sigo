@@ -267,9 +267,9 @@ importers:
       '@sigo/relay':
         specifier: workspace:*
         version: link:../../contexts/relay
-      '@sigo/spaces':
+      '@sigo/workspaces':
         specifier: workspace:*
-        version: link:../../contexts/spaces
+        version: link:../../contexts/workspaces
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -510,9 +510,9 @@ importers:
       '@sigo/relay':
         specifier: workspace:*
         version: link:../../contexts/relay
-      '@sigo/spaces':
+      '@sigo/workspaces':
         specifier: workspace:*
-        version: link:../../contexts/spaces
+        version: link:../../contexts/workspaces
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
@@ -638,9 +638,9 @@ importers:
       '@sigo/skills':
         specifier: workspace:*
         version: link:../../contexts/skills
-      '@sigo/spaces':
+      '@sigo/workspaces':
         specifier: workspace:*
-        version: link:../../contexts/spaces
+        version: link:../../contexts/workspaces
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -1199,7 +1199,7 @@ importers:
         specifier: 19.3.0
         version: 19.3.0
 
-  contexts/spaces:
+  contexts/workspaces:
     dependencies:
       '@orpc/client':
         specifier: 1.17.3

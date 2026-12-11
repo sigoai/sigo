@@ -11,6 +11,6 @@ export type UpgradePurchaseOutcome =
 
 export type PurchaseUpgrade = () => Promise<UpgradePurchaseOutcome>;
 
-export function purchaseSpaceJoinUpgrade(): Promise<UpgradePurchaseOutcome> {
+export function purchaseWorkspaceJoinUpgrade(): Promise<UpgradePurchaseOutcome> {
   return Promise.resolve({ kind: "unavailable" });
 }

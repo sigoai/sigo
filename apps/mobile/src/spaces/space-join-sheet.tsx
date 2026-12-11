@@ -1,11 +1,11 @@
 import {
-  SPACE_ERROR_CODES,
+  WORKSPACE_ERROR_CODES,
   type AccessRequestTarget,
-  type Space,
-  type SpaceColor,
-} from "@sigo/spaces/contract";
+  type Workspace,
+  type WorkspaceColor,
+} from "@sigo/workspaces/contract";
 import {
-  spaceErrorCode,
+  workspaceErrorCode,
   useAcceptInvitation,
   useCreateAccessRequest,
   useDeclineInvitation,
@@ -14,7 +14,7 @@ import {
   useInviteLinkPreview,
   useJoinByInviteLink,
   useWithdrawAccessRequest,
-} from "@sigo/spaces/headless";
+} from "@sigo/workspaces/headless";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -28,13 +28,13 @@ import {
   mobileAvatarSlots,
   mobileJoinHeading,
   mobilePresenceSummary,
-  spaceInitial,
+  workspaceInitial,
   type MobileJoinViewerSummary,
-  type MobileSpaceJoinState,
-  type MobileSpaceJoinTarget,
+  type MobileWorkspaceJoinState,
+  type MobileWorkspaceJoinTarget,
 } from "./space-join-state.ts";
-import { mobileSpacesApi } from "./spaces-api.ts";
-import { purchaseSpaceJoinUpgrade, type PurchaseUpgrade } from "./storekit-upgrade.ts";
+import { mobileWorkspacesApi } from "./spaces-api.ts";
+import { purchaseWorkspaceJoinUpgrade, type PurchaseUpgrade } from "./storekit-upgrade.ts";
 
 // iOS Join a Space sheet (board IOSWorkspaceJoin, decision 0105, ADR-0052):
 // opened from push notification, universal/deep link (`/join/<token>` or invite link), or Inbox.
@@ -44,7 +44,7 @@ const DISCLOSURE_COPY =
   "You'll see every Task, Page, Design, and published evidence here, including what already exists.";
 
 function tilePalette(
-  color: SpaceColor,
+  color: WorkspaceColor,
   colors: ReturnType<typeof useThemeColors>,
 ): { readonly bg: string; readonly fg: string } {
   switch (color) {
@@ -60,17 +60,17 @@ function tilePalette(
 }
 
 function joinFailureMessage(error: unknown): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.invitationExpired:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.invitationExpired:
       return "This invitation has expired.";
-    case SPACE_ERROR_CODES.invitationRevoked:
-    case SPACE_ERROR_CODES.invitationAlreadyAccepted:
+    case WORKSPACE_ERROR_CODES.invitationRevoked:
+    case WORKSPACE_ERROR_CODES.invitationAlreadyAccepted:
       return "This invitation is no longer valid.";
-    case SPACE_ERROR_CODES.inviteLinkInvalid:
+    case WORKSPACE_ERROR_CODES.inviteLinkInvalid:
       return "This invite link no longer works.";
-    case SPACE_ERROR_CODES.memberLimitReached:
+    case WORKSPACE_ERROR_CODES.memberLimitReached:
       return "This Space has reached its limit of 200 people.";
-    case SPACE_ERROR_CODES.joinLimitReached:
+    case WORKSPACE_ERROR_CODES.joinLimitReached:
       return "On Free, you can join one other Space as a Member.";
     default:
       return "Could not join this Space. Please try again.";
@@ -78,20 +78,20 @@ function joinFailureMessage(error: unknown): string {
 }
 
 function requestAccessErrorMessage(error: unknown): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.accessRequestRateLimited:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.accessRequestRateLimited:
       return "You can only request access to this Space once every 24 hours.";
-    case SPACE_ERROR_CODES.accessRequestAlreadyPending:
+    case WORKSPACE_ERROR_CODES.accessRequestAlreadyPending:
       return "Your access request is already pending.";
-    case SPACE_ERROR_CODES.notFound:
+    case WORKSPACE_ERROR_CODES.notFound:
       return "This Space is no longer available.";
     default:
       return "Could not request access. Please try again.";
   }
 }
 
-export interface SpaceJoinSheetViewProps {
-  readonly state: MobileSpaceJoinState;
+export interface WorkspaceJoinSheetViewProps {
+  readonly state: MobileWorkspaceJoinState;
   readonly busy: boolean;
   readonly feedback?: string | null;
   readonly requestSentId?: string | null;
@@ -107,7 +107,7 @@ export interface SpaceJoinSheetViewProps {
   readonly onSignIn: () => void;
 }
 
-export function SpaceJoinSheetView({
+export function WorkspaceJoinSheetView({
   state,
   busy,
   feedback,
@@ -122,7 +122,7 @@ export function SpaceJoinSheetView({
   onWithdrawRequest,
   onGoToInbox,
   onSignIn,
-}: SpaceJoinSheetViewProps) {
+}: WorkspaceJoinSheetViewProps) {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const heading = mobileJoinHeading(state);
@@ -131,8 +131,8 @@ export function SpaceJoinSheetView({
     state.kind === "otherAccount" ||
     state.kind === "upgrade" ||
     state.kind === "signedOut";
-  const showSpace = live || state.kind === "alreadyMember" || state.kind === "joined";
-  const showGlyph = !showSpace;
+  const showWorkspace = live || state.kind === "alreadyMember" || state.kind === "joined";
+  const showGlyph = !showWorkspace;
   const glyphName: IconName =
     state.kind === "expired"
       ? "time-outline"
@@ -149,8 +149,8 @@ export function SpaceJoinSheetView({
       : state.kind === "upgrade"
         ? {
             kind: "upgrade" as const,
-            text: state.joinedSpaceName
-              ? `You're already a member of ${state.joinedSpaceName}. On Free, you can join one other Space as a Member.`
+            text: state.joinedWorkspaceName
+              ? `You're already a member of ${state.joinedWorkspaceName}. On Free, you can join one other Space as a Member.`
               : "On Free, you can join one other Space as a Member.",
           }
         : undefined;
@@ -165,7 +165,11 @@ export function SpaceJoinSheetView({
   const primary = (() => {
     switch (state.kind) {
       case "ready":
-        return { label: `Join ${state.space.name}`, onPress: onJoin, testID: "space-join-primary" };
+        return {
+          label: `Join ${state.workspace.name}`,
+          onPress: onJoin,
+          testID: "space-join-primary",
+        };
       case "otherAccount":
         return {
           label: `Join as ${state.viewer.email}`,
@@ -252,19 +256,19 @@ export function SpaceJoinSheetView({
         bounces={false}
       >
         <View style={styles.heroGroup}>
-          {showSpace && (
-            <View style={styles.spaceIdentity}>
+          {showWorkspace && (
+            <View style={styles.workspaceIdentity}>
               {(() => {
-                const tone = tilePalette(state.space.color, colors);
+                const tone = tilePalette(state.workspace.color, colors);
                 return (
                   <View accessible={false} style={[styles.spaceTile, { backgroundColor: tone.bg }]}>
                     <Text className="text-display-sm font-bold" style={{ color: tone.fg }}>
-                      {spaceInitial(state.space.name)}
+                      {workspaceInitial(state.workspace.name)}
                     </Text>
                   </View>
                 );
               })()}
-              <Text className="text-body font-semibold text-fg">{state.space.name}</Text>
+              <Text className="text-body font-semibold text-fg">{state.workspace.name}</Text>
             </View>
           )}
 
@@ -296,7 +300,7 @@ export function SpaceJoinSheetView({
         {live && (
           <View style={styles.peopleRow} testID="space-join-people">
             <View accessible={false} style={styles.avatarStack}>
-              {mobileAvatarSlots(state.members, state.space.memberCount).map((slot, index) => (
+              {mobileAvatarSlots(state.members, state.workspace.memberCount).map((slot, index) => (
                 <View
                   key={slot.id}
                   style={[
@@ -317,7 +321,7 @@ export function SpaceJoinSheetView({
               ))}
             </View>
             <Text className="shrink text-body text-fg-muted">
-              {mobilePresenceSummary(state.members, state.space.memberCount)}
+              {mobilePresenceSummary(state.members, state.workspace.memberCount)}
             </Text>
           </View>
         )}
@@ -391,39 +395,39 @@ export function SpaceJoinSheetView({
   );
 }
 
-export interface SpaceJoinSheetProps {
+export interface WorkspaceJoinSheetProps {
   readonly service: URL;
-  readonly target: MobileSpaceJoinTarget | undefined;
+  readonly target: MobileWorkspaceJoinTarget | undefined;
   readonly viewer?: MobileJoinViewerSummary | undefined;
   readonly purchaseUpgrade?: PurchaseUpgrade | undefined;
   readonly onClose: () => void;
-  readonly onJoined?: ((space: Space) => void) | undefined;
+  readonly onJoined?: ((workspace: Workspace) => void) | undefined;
   readonly onUseAnotherAccount: () => Promise<void> | void;
   readonly onGoToInbox: () => void;
   readonly onRequestSignIn: () => void;
 }
 
-export function SpaceJoinSheet({
+export function WorkspaceJoinSheet({
   service,
   target,
   viewer,
-  purchaseUpgrade = purchaseSpaceJoinUpgrade,
+  purchaseUpgrade = purchaseWorkspaceJoinUpgrade,
   onClose,
   onJoined,
   onUseAnotherAccount,
   onGoToInbox,
   onRequestSignIn,
-}: SpaceJoinSheetProps) {
+}: WorkspaceJoinSheetProps) {
   if (!target) return null;
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SpaceJoinSheetContent
+      <WorkspaceJoinSheetContent
         key={
           target.kind === "token"
             ? `token:${target.token}`
             : target.kind === "invitationId"
               ? `id:${target.invitationId}`
-              : `removed:${target.spaceName}`
+              : `removed:${target.workspaceName}`
         }
         service={service}
         target={target}
@@ -439,7 +443,7 @@ export function SpaceJoinSheet({
   );
 }
 
-function SpaceJoinSheetContent({
+function WorkspaceJoinSheetContent({
   service,
   target,
   viewer,
@@ -449,14 +453,14 @@ function SpaceJoinSheetContent({
   onUseAnotherAccount,
   onGoToInbox,
   onRequestSignIn,
-}: Omit<SpaceJoinSheetProps, "target" | "purchaseUpgrade"> & {
-  readonly target: MobileSpaceJoinTarget;
+}: Omit<WorkspaceJoinSheetProps, "target" | "purchaseUpgrade"> & {
+  readonly target: MobileWorkspaceJoinTarget;
   readonly purchaseUpgrade: PurchaseUpgrade;
 }) {
-  const api = mobileSpacesApi(service);
+  const api = mobileWorkspacesApi(service);
   const colors = useThemeColors();
   const [forceUpgrade, setForceUpgrade] = useState(false);
-  const [joinedSpace, setJoinedSpace] = useState<Space>();
+  const [joinedWorkspace, setJoinedWorkspace] = useState<Workspace>();
   const [feedback, setFeedback] = useState<string | null>(null);
   const [upgrading, setUpgrading] = useState(false);
   const [requestSentId, setRequestSentId] = useState<string | null>(null);
@@ -502,23 +506,23 @@ function SpaceJoinSheetContent({
     try {
       if (target.kind === "token" && target.source === "link") {
         const result = await joinInviteLink.mutateAsync({ token: target.token });
-        setJoinedSpace(result.space);
-        onJoined?.(result.space);
+        setJoinedWorkspace(result.workspace);
+        onJoined?.(result.workspace);
         return;
       }
       if (target.kind === "token") {
         const result = await acceptInvitation.mutateAsync({ token: target.token });
-        setJoinedSpace(result.space);
-        onJoined?.(result.space);
+        setJoinedWorkspace(result.workspace);
+        onJoined?.(result.workspace);
         return;
       }
       if (target.kind === "invitationId") {
         const result = await acceptInvitation.mutateAsync({ invitationId: target.invitationId });
-        setJoinedSpace(result.space);
-        onJoined?.(result.space);
+        setJoinedWorkspace(result.workspace);
+        onJoined?.(result.workspace);
       }
     } catch (error) {
-      if (spaceErrorCode(error) === SPACE_ERROR_CODES.joinLimitReached) {
+      if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.joinLimitReached) {
         setForceUpgrade(true);
         await refetchPreview();
         return;
@@ -567,8 +571,8 @@ function SpaceJoinSheetContent({
         ? { kind: "inviteLink", token: target.token }
         : { kind: "invitation", token: target.token };
     }
-    if (target.kind === "invitationId" && target.spaceId) {
-      return { kind: "space", spaceId: target.spaceId };
+    if (target.kind === "invitationId" && target.workspaceId) {
+      return { kind: "workspace", workspaceId: target.workspaceId };
     }
     return undefined;
   }
@@ -601,18 +605,18 @@ function SpaceJoinSheetContent({
     await onUseAnotherAccount();
   }
 
-  const resolvedState: MobileSpaceJoinState | "loading" | "error" = (() => {
+  const resolvedState: MobileWorkspaceJoinState | "loading" | "error" = (() => {
     if (target.kind === "removed") {
-      return { kind: "removed", spaceName: target.spaceName };
+      return { kind: "removed", workspaceName: target.workspaceName };
     }
-    if (joinedSpace) {
+    if (joinedWorkspace) {
       return {
         kind: "joined",
-        space: {
-          id: joinedSpace.id,
-          name: joinedSpace.name,
-          color: joinedSpace.color,
-          memberCount: joinedSpace.memberCount,
+        workspace: {
+          id: joinedWorkspace.id,
+          name: joinedWorkspace.name,
+          color: joinedWorkspace.color,
+          memberCount: joinedWorkspace.memberCount,
         },
       };
     }
@@ -638,9 +642,9 @@ function SpaceJoinSheetContent({
         return deriveInboxFallbackJoinState(target.fallback, viewer, forceUpgrade);
       }
       if (idInvitationPreview.isPending) return "loading";
-      if (spaceErrorCode(idInvitationPreview.error) === SPACE_ERROR_CODES.notFound) {
-        return target.spaceName
-          ? { kind: "removed", spaceName: target.spaceName }
+      if (workspaceErrorCode(idInvitationPreview.error) === WORKSPACE_ERROR_CODES.notFound) {
+        return target.workspaceName
+          ? { kind: "removed", workspaceName: target.workspaceName }
           : { kind: "revoked" };
       }
     }
@@ -685,7 +689,7 @@ function SpaceJoinSheetContent({
   }
 
   return (
-    <SpaceJoinSheetView
+    <WorkspaceJoinSheetView
       state={resolvedState}
       busy={busy}
       feedback={feedback}
@@ -750,7 +754,7 @@ const styles = StyleSheet.create({
     gap: 14,
     width: "100%",
   },
-  spaceIdentity: {
+  workspaceIdentity: {
     alignItems: "center",
     gap: 8,
   },

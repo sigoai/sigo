@@ -1,20 +1,20 @@
 import type { SpaceTileTone } from "@sigo/design-tokens";
 import {
-  SPACE_ERROR_CODES,
+  WORKSPACE_ERROR_CODES,
   type AccountNotification,
-  type SpaceColor,
-  type SpaceInboxAccessRequestItem,
-  type SpaceInboxInvitationItem,
-  type SpaceInboxItem,
-  type SpaceInboxOwnershipTransferItem,
-  type SpaceInviteRole,
-} from "@sigo/spaces/contract";
-import { spaceErrorCode } from "@sigo/spaces/headless";
+  type WorkspaceColor,
+  type WorkspaceInboxAccessRequestItem,
+  type WorkspaceInboxInvitationItem,
+  type WorkspaceInboxItem,
+  type WorkspaceInboxOwnershipTransferItem,
+  type WorkspaceInviteRole,
+} from "@sigo/workspaces/contract";
+import { workspaceErrorCode } from "@sigo/workspaces/headless";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { roleLabel, spaceInitial } from "../spaces/space-join-state.ts";
+import { roleLabel, workspaceInitial } from "../spaces/space-join-state.ts";
 import { Callout, Icon, Menu, SpaceTile, type MenuOption } from "../ui/index.ts";
 import { elapsed } from "./inbox-view.ts";
 
@@ -22,12 +22,12 @@ import { elapsed } from "./inbox-view.ts";
 // Renders invitation, Access request, and ownership transfer cards under Needs you, plus unread
 // informational notifications under Done. Acting on an item resolves it on every device.
 
-const ROLE_OPTIONS: readonly MenuOption<SpaceInviteRole>[] = [
+const ROLE_OPTIONS: readonly MenuOption<WorkspaceInviteRole>[] = [
   { value: "member", label: "Member", testID: "space-request-role-member" },
   { value: "guest", label: "Guest", testID: "space-request-role-guest" },
 ];
 
-export function spaceColorToTileTone(color: SpaceColor): SpaceTileTone {
+export function workspaceColorToTileTone(color: WorkspaceColor): SpaceTileTone {
   switch (color) {
     case "tile-1":
       return 1;
@@ -40,23 +40,23 @@ export function spaceColorToTileTone(color: SpaceColor): SpaceTileTone {
   }
 }
 
-export interface SpaceInboxHandlers {
+export interface WorkspaceInboxHandlers {
   readonly now: number;
-  readonly onOpenInvitation: (item: SpaceInboxInvitationItem) => void;
-  readonly onAcceptInvitation: (item: SpaceInboxInvitationItem) => Promise<void>;
-  readonly onDeclineInvitation: (item: SpaceInboxInvitationItem) => Promise<void>;
+  readonly onOpenInvitation: (item: WorkspaceInboxInvitationItem) => void;
+  readonly onAcceptInvitation: (item: WorkspaceInboxInvitationItem) => Promise<void>;
+  readonly onDeclineInvitation: (item: WorkspaceInboxInvitationItem) => Promise<void>;
   readonly onApproveAccessRequest: (
-    item: SpaceInboxAccessRequestItem,
-    role: SpaceInviteRole,
+    item: WorkspaceInboxAccessRequestItem,
+    role: WorkspaceInviteRole,
   ) => Promise<void>;
-  readonly onDeclineAccessRequest: (item: SpaceInboxAccessRequestItem) => Promise<void>;
-  readonly onAcceptTransfer: (item: SpaceInboxOwnershipTransferItem) => Promise<void>;
-  readonly onDeclineTransfer: (item: SpaceInboxOwnershipTransferItem) => Promise<void>;
+  readonly onDeclineAccessRequest: (item: WorkspaceInboxAccessRequestItem) => Promise<void>;
+  readonly onAcceptTransfer: (item: WorkspaceInboxOwnershipTransferItem) => Promise<void>;
+  readonly onDeclineTransfer: (item: WorkspaceInboxOwnershipTransferItem) => Promise<void>;
   readonly onMarkNotificationRead: (notification: AccountNotification) => void;
-  readonly onOpenRemoved: (spaceName: string) => void;
+  readonly onOpenRemoved: (workspaceName: string) => void;
 }
 
-function SpaceActionPill({
+function WorkspaceActionPill({
   label,
   primary = false,
   disabled,
@@ -100,13 +100,13 @@ function InvitationCard({
   item,
   handlers,
 }: {
-  readonly item: SpaceInboxInvitationItem;
-  readonly handlers: SpaceInboxHandlers;
+  readonly item: WorkspaceInboxInvitationItem;
+  readonly handlers: WorkspaceInboxHandlers;
 }) {
   const colors = useThemeColors();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const title = `${item.inviterName} invited you to ${item.space.name}`;
+  const title = `${item.inviterName} invited you to ${item.workspace.name}`;
   const meta = `Space invitation · ${roleLabel(item.role)}`;
 
   async function accept() {
@@ -120,7 +120,7 @@ function InvitationCard({
     try {
       await handlers.onAcceptInvitation(item);
     } catch (caught) {
-      if (spaceErrorCode(caught) === SPACE_ERROR_CODES.joinLimitReached) {
+      if (workspaceErrorCode(caught) === WORKSPACE_ERROR_CODES.joinLimitReached) {
         handlers.onOpenInvitation(item);
       } else {
         setError("Could not join this Space. Please try again.");
@@ -162,8 +162,8 @@ function InvitationCard({
         style={styles.headerRow}
       >
         <SpaceTile
-          letter={spaceInitial(item.space.name)}
-          tone={spaceColorToTileTone(item.space.color)}
+          letter={workspaceInitial(item.workspace.name)}
+          tone={workspaceColorToTileTone(item.workspace.color)}
         />
         <View style={styles.headerText}>
           <Text className="text-title font-bold text-fg">{title}</Text>
@@ -183,14 +183,14 @@ function InvitationCard({
       )}
 
       <View accessibilityLabel={`Actions for ${title}`} style={styles.actionsRow}>
-        <SpaceActionPill
+        <WorkspaceActionPill
           label={item.canJoin ? "Join" : "Upgrade to join"}
           primary
           disabled={busy}
           testID={`inbox-space-join-${item.id}`}
           onPress={() => void accept()}
         />
-        <SpaceActionPill
+        <WorkspaceActionPill
           label="Decline"
           disabled={busy}
           testID={`inbox-space-decline-${item.id}`}
@@ -205,14 +205,14 @@ function AccessRequestCard({
   item,
   handlers,
 }: {
-  readonly item: SpaceInboxAccessRequestItem;
-  readonly handlers: SpaceInboxHandlers;
+  readonly item: WorkspaceInboxAccessRequestItem;
+  readonly handlers: WorkspaceInboxHandlers;
 }) {
   const colors = useThemeColors();
-  const [role, setRole] = useState<SpaceInviteRole>("member");
+  const [role, setRole] = useState<WorkspaceInviteRole>("member");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const title = `${item.requester.name} asked to join ${item.space.name}`;
+  const title = `${item.requester.name} asked to join ${item.workspace.name}`;
   const currentRoleLabel = roleLabel(role);
 
   async function approve() {
@@ -222,7 +222,7 @@ function AccessRequestCard({
     try {
       await handlers.onApproveAccessRequest(item, role);
     } catch (caught) {
-      if (spaceErrorCode(caught) === SPACE_ERROR_CODES.joinLimitReached) {
+      if (workspaceErrorCode(caught) === WORKSPACE_ERROR_CODES.joinLimitReached) {
         setError(
           `${item.requester.name} needs to upgrade to join as a Member. You can approve as Guest instead.`,
         );
@@ -260,8 +260,8 @@ function AccessRequestCard({
     >
       <View style={styles.headerRow}>
         <SpaceTile
-          letter={spaceInitial(item.space.name)}
-          tone={spaceColorToTileTone(item.space.color)}
+          letter={workspaceInitial(item.workspace.name)}
+          tone={workspaceColorToTileTone(item.workspace.color)}
         />
         <View style={styles.headerText}>
           <Text className="text-title font-bold text-fg">{title}</Text>
@@ -300,14 +300,14 @@ function AccessRequestCard({
             <Icon accessible={false} name="chevron-down" size={12} color={colors.fg} />
           </View>
         </Menu>
-        <SpaceActionPill
+        <WorkspaceActionPill
           label="Approve"
           primary
           disabled={busy}
           testID={`inbox-space-approve-${item.id}`}
           onPress={() => void approve()}
         />
-        <SpaceActionPill
+        <WorkspaceActionPill
           label="Decline"
           disabled={busy}
           testID={`inbox-space-decline-${item.id}`}
@@ -322,13 +322,13 @@ function TransferCard({
   item,
   handlers,
 }: {
-  readonly item: SpaceInboxOwnershipTransferItem;
-  readonly handlers: SpaceInboxHandlers;
+  readonly item: WorkspaceInboxOwnershipTransferItem;
+  readonly handlers: WorkspaceInboxHandlers;
 }) {
   const colors = useThemeColors();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const title = `${item.fromName} wants you to own ${item.space.name}`;
+  const title = `${item.fromName} wants you to own ${item.workspace.name}`;
 
   async function accept() {
     if (busy) return;
@@ -341,7 +341,7 @@ function TransferCard({
     try {
       await handlers.onAcceptTransfer(item);
     } catch (caught) {
-      if (spaceErrorCode(caught) === SPACE_ERROR_CODES.limitReached) {
+      if (workspaceErrorCode(caught) === WORKSPACE_ERROR_CODES.limitReached) {
         setError("On Free, you can own one Space. Upgrade to accept ownership.");
       } else {
         setError("Could not accept ownership transfer. Please try again.");
@@ -377,8 +377,8 @@ function TransferCard({
     >
       <View style={styles.headerRow}>
         <SpaceTile
-          letter={spaceInitial(item.space.name)}
-          tone={spaceColorToTileTone(item.space.color)}
+          letter={workspaceInitial(item.workspace.name)}
+          tone={workspaceColorToTileTone(item.workspace.color)}
         />
         <View style={styles.headerText}>
           <Text className="text-title font-bold text-fg">{title}</Text>
@@ -398,14 +398,14 @@ function TransferCard({
       )}
 
       <View accessibilityLabel={`Actions for ${title}`} style={styles.actionsRow}>
-        <SpaceActionPill
+        <WorkspaceActionPill
           label={item.canOwn ? "Accept" : "Upgrade to accept"}
           primary
           disabled={busy}
           testID={`inbox-space-accept-transfer-${item.id}`}
           onPress={() => void accept()}
         />
-        <SpaceActionPill
+        <WorkspaceActionPill
           label="Decline"
           disabled={busy}
           testID={`inbox-space-decline-${item.id}`}
@@ -417,12 +417,12 @@ function TransferCard({
 }
 
 /** Space invitation, Access request, and ownership transfer cards inside Inbox `Needs you`. */
-export function SpaceInboxNeedsYouCards({
+export function WorkspaceInboxNeedsYouCards({
   items,
   handlers,
 }: {
-  readonly items: readonly SpaceInboxItem[];
-  readonly handlers: SpaceInboxHandlers;
+  readonly items: readonly WorkspaceInboxItem[];
+  readonly handlers: WorkspaceInboxHandlers;
 }) {
   if (items.length === 0) return null;
   return (
@@ -441,30 +441,30 @@ export function SpaceInboxNeedsYouCards({
   );
 }
 
-export function spaceNotificationSummary(notification: AccountNotification): string {
+export function workspaceNotificationSummary(notification: AccountNotification): string {
   switch (notification.kind) {
     case "invitation_accepted":
-      return `${notification.actorName} joined ${notification.space.name}`;
-    case "removed_from_space":
-      return `You were removed from ${notification.space.name}`;
+      return `${notification.actorName} joined ${notification.workspace.name}`;
+    case "removed_from_workspace":
+      return `You were removed from ${notification.workspace.name}`;
     case "access_request_approved":
-      return `${notification.actorName} approved your request to join ${notification.space.name}`;
+      return `${notification.actorName} approved your request to join ${notification.workspace.name}`;
     case "access_request_declined":
-      return `${notification.actorName} declined your request to join ${notification.space.name}`;
+      return `${notification.actorName} declined your request to join ${notification.workspace.name}`;
     case "transfer_accepted":
-      return `${notification.actorName} accepted ownership of ${notification.space.name}`;
+      return `${notification.actorName} accepted ownership of ${notification.workspace.name}`;
     case "transfer_declined":
-      return `${notification.actorName} declined ownership of ${notification.space.name}`;
+      return `${notification.actorName} declined ownership of ${notification.workspace.name}`;
   }
 }
 
 /** Compact informational Space notifications shown in Inbox `Done`; tapping clears when read. */
-export function SpaceInboxDoneRows({
+export function WorkspaceInboxDoneRows({
   notifications,
   handlers,
 }: {
   readonly notifications: readonly AccountNotification[];
-  readonly handlers: SpaceInboxHandlers;
+  readonly handlers: WorkspaceInboxHandlers;
 }) {
   const colors = useThemeColors();
   if (notifications.length === 0) return null;
@@ -474,7 +474,7 @@ export function SpaceInboxDoneRows({
       style={[styles.doneGroup, { backgroundColor: colors.surfaceCard }]}
     >
       {notifications.map((notification, index) => {
-        const text = spaceNotificationSummary(notification);
+        const text = workspaceNotificationSummary(notification);
         return (
           <Pressable
             key={notification.id}
@@ -483,8 +483,8 @@ export function SpaceInboxDoneRows({
             accessibilityLabel={text}
             onPress={() => {
               handlers.onMarkNotificationRead(notification);
-              if (notification.kind === "removed_from_space") {
-                handlers.onOpenRemoved(notification.space.name);
+              if (notification.kind === "removed_from_workspace") {
+                handlers.onOpenRemoved(notification.workspace.name);
               }
             }}
             style={[
@@ -496,8 +496,8 @@ export function SpaceInboxDoneRows({
             ]}
           >
             <SpaceTile
-              letter={spaceInitial(notification.space.name)}
-              tone={spaceColorToTileTone(notification.space.color)}
+              letter={workspaceInitial(notification.workspace.name)}
+              tone={workspaceColorToTileTone(notification.workspace.color)}
             />
             <Text numberOfLines={2} className="min-w-0 flex-1 text-callout font-medium text-fg">
               {text}

@@ -1,4 +1,8 @@
-import type { BotPushTarget, InboxTarget, SpacePushPayload } from "@sigo/notifications/contract";
+import type {
+  BotPushTarget,
+  InboxTarget,
+  WorkspacePushPayload,
+} from "@sigo/notifications/contract";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import type { InboxRequest } from "@sigo/terminals/contract";
@@ -136,7 +140,7 @@ export interface PushInbox {
   /** Bot DecisionCard carried by a Bot push notification (opens full-screen Decision card or Bot conversation). */
   bot?: BotPushTarget;
   /** Account-level Space invitation or ownership transfer notification (ADR-0052, SIGO-593). */
-  space?: SpacePushPayload;
+  space?: WorkspacePushPayload;
 }
 
 /**

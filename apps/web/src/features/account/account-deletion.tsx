@@ -1,13 +1,13 @@
 import { useEndAccountSession } from "@sigo/accounts/headless";
-import type { Space } from "@sigo/spaces/contract";
+import type { Workspace } from "@sigo/workspaces/contract";
 import {
-  createSpacesApi,
-  spacesLoadProblem,
-  useCancelSpaceTransfer,
-  useSpaces,
-  useSpaceTransfer,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  createWorkspacesApi,
+  workspacesLoadProblem,
+  useCancelWorkspaceTransfer,
+  useWorkspaces,
+  useWorkspaceTransfer,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -26,14 +26,14 @@ import {
   Skeleton,
   SpaceTile,
 } from "../../ui/index.ts";
-import { spaceFailureMessage } from "../spaces/space-copy.ts";
-import { DeleteSpaceDialog } from "../spaces/space-delete-dialog.tsx";
-import { spaceTone } from "../spaces/space-switcher.tsx";
+import { workspaceFailureMessage } from "../spaces/space-copy.ts";
+import { DeleteWorkspaceDialog } from "../spaces/space-delete-dialog.tsx";
+import { workspaceTone } from "../spaces/space-switcher.tsx";
 import { TransferOwnershipDialog } from "../spaces/space-transfer-dialog.tsx";
 import {
   AppleRevokeError,
   deleteAccount,
-  OwnedSpacesRequireActionError,
+  OwnedWorkspacesRequireActionError,
   readAccountBearerToken,
   StaleSessionError,
 } from "./account-api.ts";
@@ -50,15 +50,15 @@ function consequence(environments: number | undefined) {
     : `${environments} computers will be unlinked`;
 }
 
-function soloSpacesNote(soloCount: number) {
+function soloWorkspacesNote(soloCount: number) {
   if (soloCount === 0) return "";
   return soloCount === 1
     ? " Your 1 solo Space will also be permanently deleted."
     : ` Your ${soloCount} solo Spaces will also be permanently deleted.`;
 }
 
-function browserSpacesApi(service: URL): SpacesApi {
-  return createSpacesApi({
+function browserWorkspacesApi(service: URL): WorkspacesApi {
+  return createWorkspacesApi({
     origin: service.origin,
     fetch: (request) => {
       const token = readAccountBearerToken(service);
@@ -70,7 +70,7 @@ function browserSpacesApi(service: URL): SpacesApi {
 }
 
 function deletionErrorMessage(error: unknown): string {
-  if (error instanceof OwnedSpacesRequireActionError) {
+  if (error instanceof OwnedWorkspacesRequireActionError) {
     return "Transfer or delete every multi-member Space you own before deleting your account.";
   }
   if (error instanceof StaleSessionError) {
@@ -82,29 +82,29 @@ function deletionErrorMessage(error: unknown): string {
   return "Failed to delete account. Please try again.";
 }
 
-function BlockingSpaceRow({
+function BlockingWorkspaceRow({
   api,
-  space,
+  workspace,
   onTransfer,
 }: {
-  api: SpacesApi;
-  space: Space;
+  api: WorkspacesApi;
+  workspace: Workspace;
   onTransfer: () => void;
 }) {
-  const transferQuery = useSpaceTransfer(api, space.id);
-  const cancelTransfer = useCancelSpaceTransfer(api);
+  const transferQuery = useWorkspaceTransfer(api, workspace.id);
+  const cancelTransfer = useCancelWorkspaceTransfer(api);
   const pendingTransfer = transferQuery.data ?? null;
   const cancelFailure = cancelTransfer.isError
-    ? spaceFailureMessage(cancelTransfer.error, "transfer")
+    ? workspaceFailureMessage(cancelTransfer.error, "transfer")
     : undefined;
 
   return (
     <li className="flex flex-col gap-2 px-3.5 py-3 not-first:border-t not-first:border-line-hair">
       <div className="flex items-center gap-2.5">
-        <SpaceTile name={space.name} tone={spaceTone(space.color)} size="sm" />
+        <SpaceTile name={workspace.name} tone={workspaceTone(workspace.color)} size="sm" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-body font-medium text-fg">{space.name}</span>
-          <span className="text-label text-fg-muted">{space.memberCount} members</span>
+          <span className="truncate text-body font-medium text-fg">{workspace.name}</span>
+          <span className="text-label text-fg-muted">{workspace.memberCount} members</span>
         </div>
         {!pendingTransfer && (
           <div className="flex flex-none items-center gap-1.5">
@@ -112,22 +112,22 @@ function BlockingSpaceRow({
               type="button"
               variant="secondary"
               size="small"
-              aria-label={`Transfer ${space.name}`}
+              aria-label={`Transfer ${workspace.name}`}
               onClick={onTransfer}
             >
               Transfer…
             </Button>
-            <DeleteSpaceDialog api={api} space={space} onDeleted={() => undefined}>
+            <DeleteWorkspaceDialog api={api} workspace={workspace} onDeleted={() => undefined}>
               <Button
                 type="button"
                 variant="outline"
                 size="small"
                 className="text-danger"
-                aria-label={`Delete ${space.name}`}
+                aria-label={`Delete ${workspace.name}`}
               >
                 Delete…
               </Button>
-            </DeleteSpaceDialog>
+            </DeleteWorkspaceDialog>
           </div>
         )}
       </div>
@@ -153,7 +153,7 @@ function BlockingSpaceRow({
               variant="secondary"
               size="small"
               loading={cancelTransfer.isPending}
-              onClick={() => cancelTransfer.mutate({ id: space.id })}
+              onClick={() => cancelTransfer.mutate({ id: workspace.id })}
             >
               Cancel transfer
             </Button>
@@ -168,36 +168,37 @@ export function DeleteAccountSection({
   service,
   name,
   environments,
-  spacesApi: providedSpacesApi,
+  workspacesApi: providedWorkspacesApi,
 }: {
   service: URL;
   name: string;
   /** Number of computers on the account; undefined before loaded. */
   environments: number | undefined;
   /** Optional Space API override (used in tests); defaults to browser bearer fetch against `service`. */
-  spacesApi?: SpacesApi | undefined;
+  workspacesApi?: WorkspacesApi | undefined;
 }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [transferSpace, setTransferSpace] = useState<Space | undefined>(undefined);
-  const spacesApi = providedSpacesApi ?? browserSpacesApi(service);
-  const spacesQuery = useSpaces(spacesApi, { enabled: open });
-  const spacesUnavailable =
-    spacesQuery.isError && spacesLoadProblem(spacesQuery.error) === "unavailable";
-  const spacesFailed = spacesQuery.isError && !spacesUnavailable;
-  const liveSpaces = spacesUnavailable ? [] : (spacesQuery.data ?? []);
-  const blockingSpaces = liveSpaces.filter(
-    (space) => space.role === "owner" && space.memberCount > 1,
+  const [transferWorkspace, setTransferWorkspace] = useState<Workspace | undefined>(undefined);
+  const workspacesApi = providedWorkspacesApi ?? browserWorkspacesApi(service);
+  const workspacesQuery = useWorkspaces(workspacesApi, { enabled: open });
+  const workspacesUnavailable =
+    workspacesQuery.isError && workspacesLoadProblem(workspacesQuery.error) === "unavailable";
+  const workspacesFailed = workspacesQuery.isError && !workspacesUnavailable;
+  const liveWorkspaces = workspacesUnavailable ? [] : (workspacesQuery.data ?? []);
+  const blockingWorkspaces = liveWorkspaces.filter(
+    (workspace) => workspace.role === "owner" && workspace.memberCount > 1,
   );
-  const soloSpacesCount = liveSpaces.filter(
-    (space) => space.role === "owner" && space.memberCount === 1,
+  const soloWorkspacesCount = liveWorkspaces.filter(
+    (workspace) => workspace.role === "owner" && workspace.memberCount === 1,
   ).length;
   const removal = useEndAccountSession(
     service.origin,
     () => deleteAccount(service),
     () => navigate({ to: "/login", state: { accountNotice: "account-deleted" } }),
   );
-  const canDelete = !spacesQuery.isPending && !spacesFailed && blockingSpaces.length === 0;
+  const canDelete =
+    !workspacesQuery.isPending && !workspacesFailed && blockingWorkspaces.length === 0;
 
   return (
     <section
@@ -216,7 +217,7 @@ export function DeleteAccountSection({
         onOpenChange={(next) => {
           setOpen(next);
           if (!next) {
-            setTransferSpace(undefined);
+            setTransferWorkspace(undefined);
             removal.reset();
           }
         }}
@@ -230,13 +231,13 @@ export function DeleteAccountSection({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete account {name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {blockingSpaces.length > 0
+              {blockingWorkspaces.length > 0
                 ? "Before deleting your account, transfer or delete each Space you own that has other members. Spaces with only you are deleted automatically."
-                : `${consequence(environments)}, and no device will be able to open them through this account. Trusted devices on your computers can still access them, and those computers will show "Account unlinked".${soloSpacesNote(soloSpacesCount)} This cannot be undone.`}
+                : `${consequence(environments)}, and no device will be able to open them through this account. Trusted devices on your computers can still access them, and those computers will show "Account unlinked".${soloWorkspacesNote(soloWorkspacesCount)} This cannot be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {spacesQuery.isPending && <Skeleton className="h-14 w-full" />}
-          {spacesFailed && (
+          {workspacesQuery.isPending && <Skeleton className="h-14 w-full" />}
+          {workspacesFailed && (
             <div className="flex flex-col items-start gap-2">
               <Alert variant="destructive">
                 <AlertDescription>
@@ -247,23 +248,23 @@ export function DeleteAccountSection({
                 type="button"
                 variant="secondary"
                 size="small"
-                onClick={() => void spacesQuery.refetch()}
+                onClick={() => void workspacesQuery.refetch()}
               >
                 Retry
               </Button>
             </div>
           )}
-          {!spacesQuery.isPending && !spacesFailed && blockingSpaces.length > 0 && (
+          {!workspacesQuery.isPending && !workspacesFailed && blockingWorkspaces.length > 0 && (
             <ul
               aria-label="Spaces to resolve"
               className="ring-hairline m-0 flex list-none flex-col overflow-hidden rounded-card bg-fill-regular p-0 ring-line-hair"
             >
-              {blockingSpaces.map((space) => (
-                <BlockingSpaceRow
-                  key={space.id}
-                  api={spacesApi}
-                  space={space}
-                  onTransfer={() => setTransferSpace(space)}
+              {blockingWorkspaces.map((workspace) => (
+                <BlockingWorkspaceRow
+                  key={workspace.id}
+                  api={workspacesApi}
+                  workspace={workspace}
+                  onTransfer={() => setTransferWorkspace(workspace)}
                 />
               ))}
             </ul>
@@ -283,7 +284,8 @@ export function DeleteAccountSection({
               onClick={() =>
                 removal.mutate(undefined, {
                   onError: (error) => {
-                    if (error instanceof OwnedSpacesRequireActionError) void spacesQuery.refetch();
+                    if (error instanceof OwnedWorkspacesRequireActionError)
+                      void workspacesQuery.refetch();
                   },
                 })
               }
@@ -293,13 +295,13 @@ export function DeleteAccountSection({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {transferSpace && (
+      {transferWorkspace && (
         <TransferOwnershipDialog
-          api={spacesApi}
-          space={transferSpace}
+          api={workspacesApi}
+          workspace={transferWorkspace}
           open
           onOpenChange={(next) => {
-            if (!next) setTransferSpace(undefined);
+            if (!next) setTransferWorkspace(undefined);
           }}
         />
       )}

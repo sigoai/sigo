@@ -1,5 +1,5 @@
-import { spaceRestoreUntil, type Space } from "@sigo/spaces/contract";
-import { useDeleteSpace, type SpacesApi } from "@sigo/spaces/headless";
+import { workspaceRestoreUntil, type Workspace } from "@sigo/workspaces/contract";
+import { useDeleteWorkspace, type WorkspacesApi } from "@sigo/workspaces/headless";
 import { useState, type ReactElement } from "react";
 
 import {
@@ -15,7 +15,7 @@ import {
   AlertDialogTrigger,
   Button,
 } from "../../ui/index.ts";
-import { spaceFailureMessage } from "./space-copy.ts";
+import { workspaceFailureMessage } from "./space-copy.ts";
 
 // Delete Space confirmation (board DeskWorkspaceGeneral state `delete`, decision 0074, ADR-0045). Deleting is reversible for
 // 7 days, so there is no type-the-name step; the dialog names the restore deadline instead.
@@ -25,29 +25,29 @@ export function restoreDeadlineLabel(restoreUntil: number): string {
   return new Date(restoreUntil).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-export function DeleteSpaceDialog({
+export function DeleteWorkspaceDialog({
   api,
-  space,
+  workspace,
   onDeleted,
   children,
 }: {
-  api: SpacesApi;
-  space: Space;
+  api: WorkspacesApi;
+  workspace: Workspace;
   /** Runs after the server deleted the Space, to move the view off it. */
   onDeleted: () => void;
   /** The `Delete Space…` button that opens the dialog. */
   children: ReactElement;
 }) {
-  const remove = useDeleteSpace(api);
+  const remove = useDeleteWorkspace(api);
   // The deadline is fixed when the dialog opens, so the copy does not change while it is read.
   const [restoreUntil, setRestoreUntil] = useState<number | undefined>(undefined);
-  const failure = remove.isError ? spaceFailureMessage(remove.error, "delete") : undefined;
+  const failure = remove.isError ? workspaceFailureMessage(remove.error, "delete") : undefined;
   return (
     <AlertDialog
       open={restoreUntil !== undefined}
       onOpenChange={(open) => {
         if (open) {
-          setRestoreUntil(spaceRestoreUntil(Date.now()));
+          setRestoreUntil(workspaceRestoreUntil(Date.now()));
           return;
         }
         setRestoreUntil(undefined);
@@ -57,17 +57,17 @@ export function DeleteSpaceDialog({
       <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
       <AlertDialogContent className="bg-surface-card sm:max-w-105">
         <AlertDialogHeader className="gap-3">
-          <AlertDialogTitle>Delete {space.name}?</AlertDialogTitle>
+          <AlertDialogTitle>Delete {workspace.name}?</AlertDialogTitle>
           <AlertDialogDescription className="flex flex-col gap-3">
             <span>
-              {space.memberCount > 1
-                ? `${space.name} disappears for all ${space.memberCount} members right away.`
-                : `${space.name} disappears right away.`}
+              {workspace.memberCount > 1
+                ? `${workspace.name} disappears for all ${workspace.memberCount} members right away.`
+                : `${workspace.name} disappears right away.`}
             </span>
             <span>
               You can restore it from Recently deleted in the Space switcher until{" "}
-              {restoreDeadlineLabel(restoreUntil ?? spaceRestoreUntil(space.updatedAt))}. After
-              that, its Tasks, comments, and published evidence are permanently deleted.
+              {restoreDeadlineLabel(restoreUntil ?? workspaceRestoreUntil(workspace.updatedAt))}.
+              After that, its Tasks, comments, and published evidence are permanently deleted.
             </span>
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -87,7 +87,10 @@ export function DeleteSpaceDialog({
             className="font-semibold"
             loading={remove.isPending}
             onClick={() =>
-              remove.mutate({ id: space.id, version: space.version }, { onSuccess: onDeleted })
+              remove.mutate(
+                { id: workspace.id, version: workspace.version },
+                { onSuccess: onDeleted },
+              )
             }
           >
             Delete Space

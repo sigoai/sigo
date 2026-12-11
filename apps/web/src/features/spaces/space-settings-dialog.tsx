@@ -1,16 +1,16 @@
-import type { Space } from "@sigo/spaces/contract";
-import type { SpacesApi } from "@sigo/spaces/headless";
+import type { Workspace } from "@sigo/workspaces/contract";
+import type { WorkspacesApi } from "@sigo/workspaces/headless";
 import { Link, useNavigate } from "@tanstack/react-router";
 
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "../../ui/index.ts";
-import { SPACE_SWATCH } from "./space-color-radios.tsx";
-import { SpaceGeneralSettings } from "./space-general-settings.tsx";
-import { SpaceMembersSettings } from "./space-members-settings.tsx";
+import { WORKSPACE_SWATCH } from "./space-color-radios.tsx";
+import { WorkspaceGeneralSettings } from "./space-general-settings.tsx";
+import { WorkspaceMembersSettings } from "./space-members-settings.tsx";
 import {
-  closeSpaceSettingsLink,
-  spaceSettingsLink,
-  spacesLink,
-  type SpaceSettingsPage,
+  closeWorkspaceSettingsLink,
+  workspaceSettingsLink,
+  workspacesLink,
+  type WorkspaceSettingsPage,
 } from "./spaces-links.ts";
 
 // Space settings (board DeskWorkspaceGeneral, decision 0074): the same modal frame as account Settings, over the Spaces
@@ -22,9 +22,12 @@ const PAGES = [
   { page: "members", label: "Members" },
   { page: undefined, label: "Statuses" },
   { page: undefined, label: "Labels" },
-] as const satisfies readonly { page: SpaceSettingsPage | undefined; label: string }[];
+] as const satisfies readonly { page: WorkspaceSettingsPage | undefined; label: string }[];
 
-const PAGE_TITLE: Record<SpaceSettingsPage, string> = { general: "General", members: "Members" };
+const PAGE_TITLE: Record<WorkspaceSettingsPage, string> = {
+  general: "General",
+  members: "Members",
+};
 
 function CloseIcon() {
   return (
@@ -43,20 +46,20 @@ function CloseIcon() {
   );
 }
 
-export function SpaceSettingsDialog({
+export function WorkspaceSettingsDialog({
   api,
-  space,
-  spaces,
+  workspace,
+  workspaces,
   page,
-  onSpaceExit,
+  onWorkspaceExit,
 }: {
-  api: SpacesApi;
-  space: Space;
+  api: WorkspacesApi;
+  workspace: Workspace;
   /** Every Space the Account belongs to, for the local key conflict check. */
-  spaces: readonly Space[];
-  page: SpaceSettingsPage;
+  workspaces: readonly Workspace[];
+  page: WorkspaceSettingsPage;
   /** Runs after the user voluntarily deleted or left this Space. */
-  onSpaceExit: () => void;
+  onWorkspaceExit: () => void;
 }) {
   const navigate = useNavigate();
   return (
@@ -64,7 +67,7 @@ export function SpaceSettingsDialog({
       open
       closeOnRouteChange={false}
       onOpenChange={(open) => {
-        if (!open) void navigate(closeSpaceSettingsLink());
+        if (!open) void navigate(closeWorkspaceSettingsLink());
       }}
     >
       <DialogContent
@@ -78,15 +81,15 @@ export function SpaceSettingsDialog({
           "sm:h-209 sm:max-h-[calc(100dvh-4rem)] sm:max-w-240 sm:rounded-panel",
         )}
       >
-        <DialogTitle className="sr-only">Space settings: {space.name}</DialogTitle>
+        <DialogTitle className="sr-only">Space settings: {workspace.name}</DialogTitle>
         <aside className="flex flex-none flex-col gap-3 bg-surface-card-dim max-sm:pt-4 sm:w-52 sm:py-4">
           <div className="flex items-center gap-2.5 px-4.5">
             <span
               aria-hidden="true"
-              className={cn("size-3.5 flex-none rounded-tile", SPACE_SWATCH[space.color])}
+              className={cn("size-3.5 flex-none rounded-tile", WORKSPACE_SWATCH[workspace.color])}
             />
             <span className="flex min-w-0 flex-col">
-              <span className="truncate text-body-lg font-semibold text-fg">{space.name}</span>
+              <span className="truncate text-body-lg font-semibold text-fg">{workspace.name}</span>
               <span className="text-caption text-fg-subtle">Space settings</span>
             </span>
           </div>
@@ -106,7 +109,7 @@ export function SpaceSettingsDialog({
               ) : item.page ? (
                 <Link
                   key={item.label}
-                  {...spaceSettingsLink(item.page)}
+                  {...workspaceSettingsLink(item.page)}
                   className="flex h-7.5 flex-none items-center rounded-row px-2.5 text-body text-fg no-underline hover:bg-fill-regular"
                 >
                   {item.label}
@@ -145,19 +148,19 @@ export function SpaceSettingsDialog({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex max-w-180 flex-col gap-4.5 px-8 pt-1 pb-6 max-sm:px-4">
               {page === "members" ? (
-                <SpaceMembersSettings key={space.id} api={api} space={space} />
+                <WorkspaceMembersSettings key={workspace.id} api={api} workspace={workspace} />
               ) : (
-                <SpaceGeneralSettings
+                <WorkspaceGeneralSettings
                   api={api}
-                  space={space}
-                  spaces={spaces}
+                  workspace={workspace}
+                  workspaces={workspaces}
                   onDeleted={() => {
-                    onSpaceExit();
-                    void navigate(spacesLink());
+                    onWorkspaceExit();
+                    void navigate(workspacesLink());
                   }}
                   onLeft={() => {
-                    onSpaceExit();
-                    void navigate(spacesLink());
+                    onWorkspaceExit();
+                    void navigate(workspacesLink());
                   }}
                 />
               )}

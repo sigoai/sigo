@@ -10,10 +10,10 @@ describe("isAccountProxyPath", () => {
     expect(isAccountProxyPath("/v1/cloud/environments")).toBe(true);
     expect(isAccountProxyPath("/v1/environments/abc/snapshot")).toBe(true);
     expect(isAccountProxyPath("/v1/webhooks/routes/x")).toBe(true);
-    expect(isAccountProxyPath("/v1/spaces")).toBe(true);
-    expect(isAccountProxyPath("/v1/spaces/s1/members")).toBe(true);
-    expect(isAccountProxyPath("/v1/spaces/inbox")).toBe(true);
-    expect(isAccountProxyPath("/v1/spaces/inbox/notifications/n1/read")).toBe(true);
+    expect(isAccountProxyPath("/v1/workspaces")).toBe(true);
+    expect(isAccountProxyPath("/v1/workspaces/s1/members")).toBe(true);
+    expect(isAccountProxyPath("/v1/workspaces/inbox")).toBe(true);
+    expect(isAccountProxyPath("/v1/workspaces/inbox/notifications/n1/read")).toBe(true);
   });
 
   test("allows exactly the three Personal access token management routes", () => {
@@ -28,22 +28,22 @@ describe("isAccountProxyPath", () => {
     expect(isAccountProxyPath("/api/auth/personal-access-token/list/extra")).toBe(false);
     expect(isAccountProxyPath("/api/auth/personal-access-token/list?x=1")).toBe(false);
     expect(isAccountProxyPath("/api/auth/personal-access-token")).toBe(false);
-    expect(isAccountProxyPath("/v1/spacesx")).toBe(false);
+    expect(isAccountProxyPath("/v1/workspacesx")).toBe(false);
     expect(isAccountProxyPath("/v1/account/environments")).toBe(false);
   });
 });
 
 describe("isPublicAccountProxyPath", () => {
   test("allows only public Space preview endpoints while signed out", () => {
-    expect(isPublicAccountProxyPath("/v1/spaces/invitations/preview")).toBe(true);
-    expect(isPublicAccountProxyPath("/v1/spaces/invite-link/preview")).toBe(true);
+    expect(isPublicAccountProxyPath("/v1/workspaces/invitations/preview")).toBe(true);
+    expect(isPublicAccountProxyPath("/v1/workspaces/invite-link/preview")).toBe(true);
   });
 
   test("refuses authenticated Space mutations and non-preview paths", () => {
-    expect(isPublicAccountProxyPath("/v1/spaces")).toBe(false);
-    expect(isPublicAccountProxyPath("/v1/spaces/invitations/accept")).toBe(false);
-    expect(isPublicAccountProxyPath("/v1/spaces/invite-link/join")).toBe(false);
-    expect(isPublicAccountProxyPath("/v1/spaces/invite-link/preview/extra")).toBe(false);
-    expect(isPublicAccountProxyPath("/v1/spaces/invite-link/preview?token=x")).toBe(false);
+    expect(isPublicAccountProxyPath("/v1/workspaces")).toBe(false);
+    expect(isPublicAccountProxyPath("/v1/workspaces/invitations/accept")).toBe(false);
+    expect(isPublicAccountProxyPath("/v1/workspaces/invite-link/join")).toBe(false);
+    expect(isPublicAccountProxyPath("/v1/workspaces/invite-link/preview/extra")).toBe(false);
+    expect(isPublicAccountProxyPath("/v1/workspaces/invite-link/preview?token=x")).toBe(false);
   });
 });

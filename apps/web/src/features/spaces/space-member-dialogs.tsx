@@ -1,12 +1,12 @@
-import type { Space, SpaceMember } from "@sigo/spaces/contract";
+import type { Workspace, WorkspaceMember } from "@sigo/workspaces/contract";
 import {
-  useLeaveSpace,
-  useRemoveSpaceMember,
-  useSetSpaceMemberRole,
-  useSpaceMemberImpact,
-  useSpaceMembers,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  useLeaveWorkspace,
+  useRemoveWorkspaceMember,
+  useSetWorkspaceMemberRole,
+  useWorkspaceMemberImpact,
+  useWorkspaceMembers,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { ChevronDown } from "lucide-react";
 import { useState, type ReactElement } from "react";
 
@@ -31,7 +31,7 @@ import {
   PopoverAnchor,
   PopoverContent,
 } from "../../ui/index.ts";
-import { spaceFailureMessage } from "./space-copy.ts";
+import { workspaceFailureMessage } from "./space-copy.ts";
 import {
   demoteToGuestMessage,
   leaveConsequences,
@@ -54,28 +54,30 @@ const UNASSIGNED_VALUE = "__none__";
 
 export function RemoveMemberDialog({
   api,
-  space,
+  workspace,
   member,
   members,
   open,
   onOpenChange,
 }: {
-  api: SpacesApi;
-  space: Space;
-  member: SpaceMember;
-  members: readonly SpaceMember[];
+  api: WorkspacesApi;
+  workspace: Workspace;
+  member: WorkspaceMember;
+  members: readonly WorkspaceMember[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const remove = useRemoveSpaceMember(api);
-  const impactQuery = useSpaceMemberImpact(api, space.id, member.accountId, { enabled: open });
+  const remove = useRemoveWorkspaceMember(api);
+  const impactQuery = useWorkspaceMemberImpact(api, workspace.id, member.accountId, {
+    enabled: open,
+  });
   const impact = impactQuery.data ?? ZERO_IMPACT;
   const consequences = removalConsequences(member.name, impact);
   const candidates = reassignCandidates(members, member.accountId);
   const [reassignTo, setReassignTo] = useState<string>(UNASSIGNED_VALUE);
   const selectedCandidate = candidates.find(({ accountId }) => accountId === reassignTo);
   const reassignLabel = selectedCandidate ? selectedCandidate.name : "Leave without owner";
-  const failure = remove.isError ? spaceFailureMessage(remove.error, "remove") : undefined;
+  const failure = remove.isError ? workspaceFailureMessage(remove.error, "remove") : undefined;
 
   return (
     <AlertDialog
@@ -91,7 +93,7 @@ export function RemoveMemberDialog({
       <AlertDialogContent className="gap-3.5 bg-surface-card p-5 sm:max-w-110">
         <AlertDialogHeader className="gap-3">
           <AlertDialogTitle>
-            Remove {member.name} from {space.name}?
+            Remove {member.name} from {workspace.name}?
           </AlertDialogTitle>
           <AlertDialogDescription asChild>
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-body text-fg-muted">
@@ -160,7 +162,7 @@ export function RemoveMemberDialog({
             onClick={() =>
               remove.mutate(
                 {
-                  id: space.id,
+                  id: workspace.id,
                   accountId: member.accountId,
                   ...(reassignTo !== UNASSIGNED_VALUE && { reassignTasksTo: reassignTo }),
                 },
@@ -178,24 +180,26 @@ export function RemoveMemberDialog({
 
 export function DemoteGuestPopover({
   api,
-  spaceId,
+  workspaceId,
   member,
   open,
   onOpenChange,
   children,
 }: {
-  api: SpacesApi;
-  spaceId: string;
-  member: SpaceMember;
+  api: WorkspacesApi;
+  workspaceId: string;
+  member: WorkspaceMember;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The role button this confirmation popover anchors to. */
   children: ReactElement;
 }) {
-  const setRole = useSetSpaceMemberRole(api);
-  const impactQuery = useSpaceMemberImpact(api, spaceId, member.accountId, { enabled: open });
+  const setRole = useSetWorkspaceMemberRole(api);
+  const impactQuery = useWorkspaceMemberImpact(api, workspaceId, member.accountId, {
+    enabled: open,
+  });
   const botCount = impactQuery.data?.bots ?? 0;
-  const failure = setRole.isError ? spaceFailureMessage(setRole.error, "role") : undefined;
+  const failure = setRole.isError ? workspaceFailureMessage(setRole.error, "role") : undefined;
 
   return (
     <Popover
@@ -244,7 +248,7 @@ export function DemoteGuestPopover({
             className="h-7 rounded-capsule px-3 text-label font-semibold"
             onClick={() =>
               setRole.mutate(
-                { id: spaceId, accountId: member.accountId, role: "guest" },
+                { id: workspaceId, accountId: member.accountId, role: "guest" },
                 { onSuccess: () => onOpenChange(false) },
               )
             }
@@ -257,27 +261,27 @@ export function DemoteGuestPopover({
   );
 }
 
-export function LeaveSpaceDialog({
+export function LeaveWorkspaceDialog({
   api,
-  space,
+  workspace,
   onLeft,
   children,
 }: {
-  api: SpacesApi;
-  space: Space;
+  api: WorkspacesApi;
+  workspace: Workspace;
   /** Runs after leaving succeeds so the view moves off this Space cleanly. */
   onLeft: () => void;
   children: ReactElement;
 }) {
-  const leave = useLeaveSpace(api);
+  const leave = useLeaveWorkspace(api);
   const [open, setOpen] = useState(false);
-  const membersQuery = useSpaceMembers(api, space.id, { enabled: open });
+  const membersQuery = useWorkspaceMembers(api, workspace.id, { enabled: open });
   const myAccountId = membersQuery.data?.find(({ you }) => you)?.accountId;
-  const impactQuery = useSpaceMemberImpact(api, space.id, myAccountId ?? "", {
+  const impactQuery = useWorkspaceMemberImpact(api, workspace.id, myAccountId ?? "", {
     enabled: open && Boolean(myAccountId),
   });
-  const consequences = leaveConsequences(space.name, impactQuery.data ?? ZERO_IMPACT);
-  const failure = leave.isError ? spaceFailureMessage(leave.error, "leave") : undefined;
+  const consequences = leaveConsequences(workspace.name, impactQuery.data ?? ZERO_IMPACT);
+  const failure = leave.isError ? workspaceFailureMessage(leave.error, "leave") : undefined;
 
   return (
     <AlertDialog
@@ -290,7 +294,7 @@ export function LeaveSpaceDialog({
       <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
       <AlertDialogContent className="gap-3.5 bg-surface-card p-5 sm:max-w-110">
         <AlertDialogHeader className="gap-3">
-          <AlertDialogTitle>Leave {space.name}?</AlertDialogTitle>
+          <AlertDialogTitle>Leave {workspace.name}?</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-body text-fg-muted">
               {consequences.map((line) => (
@@ -321,7 +325,7 @@ export function LeaveSpaceDialog({
             loading={leave.isPending}
             onClick={() =>
               leave.mutate(
-                { id: space.id },
+                { id: workspace.id },
                 {
                   onSuccess: () => {
                     setOpen(false);

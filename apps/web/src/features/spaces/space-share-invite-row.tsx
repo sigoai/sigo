@@ -1,4 +1,4 @@
-import type { SpaceCollaborator, SpaceInviteRole } from "@sigo/spaces/contract";
+import type { WorkspaceCollaborator, WorkspaceInviteRole } from "@sigo/workspaces/contract";
 import { X } from "lucide-react";
 import type { ClipboardEvent, KeyboardEvent } from "react";
 
@@ -23,12 +23,12 @@ import {
 // email chip field (valid, malformed, over-quota, alreadyMember), collaborator suggestions dropdown while typing,
 // role select (Member / Guest), primary Invite button, over-quota note with Guest alternative, and disclosure line.
 
-export interface SpaceShareInviteRowProps {
-  readonly spaceName: string;
+export interface WorkspaceShareInviteRowProps {
+  readonly workspaceName: string;
   readonly chips: readonly EmailChip[];
   readonly draft: string;
-  readonly role: SpaceInviteRole;
-  readonly suggestions: readonly SpaceCollaborator[];
+  readonly role: WorkspaceInviteRole;
+  readonly suggestions: readonly WorkspaceCollaborator[];
   readonly activeSuggestionIndex: number;
   readonly showSuggestions: boolean;
   readonly focusedVisual?: boolean;
@@ -41,14 +41,14 @@ export interface SpaceShareInviteRowProps {
   readonly onDraftKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   readonly onDraftPaste: (event: ClipboardEvent<HTMLInputElement>) => void;
   readonly onRemoveChip: (normalized: string) => void;
-  readonly onPickSuggestion: (collaborator: SpaceCollaborator) => void;
-  readonly onRoleChange: (role: SpaceInviteRole) => void;
+  readonly onPickSuggestion: (collaborator: WorkspaceCollaborator) => void;
+  readonly onRoleChange: (role: WorkspaceInviteRole) => void;
   readonly onInviteAsGuest?: () => void;
   readonly onSubmit: () => void;
 }
 
-export function SpaceShareInviteRow({
-  spaceName,
+export function WorkspaceShareInviteRow({
+  workspaceName,
   chips,
   draft,
   role,
@@ -69,7 +69,7 @@ export function SpaceShareInviteRow({
   onRoleChange,
   onInviteAsGuest,
   onSubmit,
-}: SpaceShareInviteRowProps) {
+}: WorkspaceShareInviteRowProps) {
   const quotaChips = role === "member" ? chips.filter((chip) => chip.kind === "quota") : [];
   const hasSendable = canSubmit || chips.some(isSendableEmailChip);
 
@@ -85,11 +85,11 @@ export function SpaceShareInviteRow({
           )}
         >
           {chips.map((chip) => {
-            const text = emailChipLabel(chip, spaceName);
+            const text = emailChipLabel(chip, workspaceName);
             return (
               <span
                 key={chip.normalized}
-                aria-label={emailChipAriaLabel(chip, spaceName)}
+                aria-label={emailChipAriaLabel(chip, workspaceName)}
                 className={cn(
                   "inline-flex h-5.5 items-center gap-1.25 rounded-capsule pr-1 pl-2 text-label",
                   (chip.kind === "valid" || chip.kind === "quota") &&

@@ -1,69 +1,69 @@
 import {
-  SPACE_ERROR_CODES,
-  type AssignableSpaceRole,
-  type Space,
-  type SpaceAccessRequest,
-  type SpaceInviteRole,
-  type SpaceMember,
-} from "@sigo/spaces/contract";
+  WORKSPACE_ERROR_CODES,
+  type AssignableWorkspaceRole,
+  type Workspace,
+  type WorkspaceAccessRequest,
+  type WorkspaceInviteRole,
+  type WorkspaceMember,
+} from "@sigo/workspaces/contract";
 import {
-  spaceErrorCode,
+  workspaceErrorCode,
   useApproveAccessRequest,
   useDeclineAccessRequest,
   useResendInvitation,
   useRevokeInvitation,
-  useSetSpaceMemberRole,
-  useSpaceAccessRequests,
-  useSpaceCollaborators,
-  useSpaceInvitations,
-  useSpaceMembers,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  useSetWorkspaceMemberRole,
+  useWorkspaceAccessRequests,
+  useWorkspaceCollaborators,
+  useWorkspaceInvitations,
+  useWorkspaceMembers,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useRef, useState } from "react";
 
 import { Popover, PopoverAnchor, PopoverContent, toast } from "../../ui/index.ts";
-import { spaceFailureMessage } from "./space-copy.ts";
-import { SpaceInviteLinkControl } from "./space-invite-link.tsx";
+import { workspaceFailureMessage } from "./space-copy.ts";
+import { WorkspaceInviteLinkControl } from "./space-invite-link.tsx";
 import { DemoteGuestPopover, RemoveMemberDialog } from "./space-member-dialogs.tsx";
-import { SpaceShareCard, SpaceShareTopBarControls } from "./space-share-card.tsx";
+import { WorkspaceShareCard, WorkspaceShareTopBarControls } from "./space-share-card.tsx";
 import { buildSharePeopleRows, type PendingShareInvite } from "./space-share.ts";
-import { useSpaceShareDraft } from "./use-space-share-draft.ts";
+import { useWorkspaceShareDraft } from "./use-space-share-draft.ts";
 
 // Stateful Space topbar Share popover (board DeskWorkspaceShare, decision 0105, SIGO-587).
 // Hosts the topbar avatar stack + Invite button, invite draft hook, Owner role changes & removal,
 // pending invitation Resend/Revoke with Undo, and Manage members navigation.
 
-export function SpaceSharePopover({
+export function WorkspaceSharePopover({
   api,
-  space,
+  workspace,
   onManageMembers,
 }: {
-  readonly api: SpacesApi;
-  readonly space: Space;
+  readonly api: WorkspacesApi;
+  readonly workspace: Workspace;
   readonly onManageMembers: () => void;
 }) {
   const anchorRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [removing, setRemoving] = useState<SpaceMember | undefined>(undefined);
+  const [removing, setRemoving] = useState<WorkspaceMember | undefined>(undefined);
   const [demotingAccountId, setDemotingAccountId] = useState<string | undefined>(undefined);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
-  const [requestRoles, setRequestRoles] = useState<Record<string, SpaceInviteRole>>({});
+  const [requestRoles, setRequestRoles] = useState<Record<string, WorkspaceInviteRole>>({});
 
-  const membersQuery = useSpaceMembers(api, space.id);
-  const invitationsQuery = useSpaceInvitations(api, space.id, {
-    enabled: open && space.canInvite,
+  const membersQuery = useWorkspaceMembers(api, workspace.id);
+  const invitationsQuery = useWorkspaceInvitations(api, workspace.id, {
+    enabled: open && workspace.canInvite,
   });
-  const accessRequestsQuery = useSpaceAccessRequests(api, space.id, {
-    enabled: open && space.canInvite,
+  const accessRequestsQuery = useWorkspaceAccessRequests(api, workspace.id, {
+    enabled: open && workspace.canInvite,
   });
-  const collaboratorsQuery = useSpaceCollaborators(api, {
-    enabled: open && space.canInvite,
+  const collaboratorsQuery = useWorkspaceCollaborators(api, {
+    enabled: open && workspace.canInvite,
   });
 
   const resendInvitation = useResendInvitation(api);
   const revokeInvitation = useRevokeInvitation(api);
-  const setMemberRole = useSetSpaceMemberRole(api);
+  const setMemberRole = useSetWorkspaceMemberRole(api);
   const approveRequest = useApproveAccessRequest(api);
   const declineRequest = useDeclineAccessRequest(api);
 
@@ -71,11 +71,11 @@ export function SpaceSharePopover({
   const invitations = invitationsQuery.data ?? [];
   const accessRequests = accessRequestsQuery.data ?? [];
   const collaborators = collaboratorsQuery.data ?? [];
-  const isOwner = space.role === "owner";
+  const isOwner = workspace.role === "owner";
 
-  const shareDraft = useSpaceShareDraft({
+  const shareDraft = useWorkspaceShareDraft({
     api,
-    spaceId: space.id,
+    workspaceId: workspace.id,
     members,
     collaborators,
   });
@@ -90,23 +90,23 @@ export function SpaceSharePopover({
     setOpen(next);
   }
 
-  function handleChangeMemberRole(member: SpaceMember, nextRole: AssignableSpaceRole) {
+  function handleChangeMemberRole(member: WorkspaceMember, nextRole: AssignableWorkspaceRole) {
     if (nextRole === "guest") {
       setDemotingAccountId(member.accountId);
       return;
     }
-    setMemberRole.mutate({ id: space.id, accountId: member.accountId, role: nextRole });
+    setMemberRole.mutate({ id: workspace.id, accountId: member.accountId, role: nextRole });
   }
 
   function handleResend(pending: PendingShareInvite) {
     const invitation = pending.invitation;
     if (!invitation) return;
     resendInvitation.mutate(
-      { id: space.id, invitationId: invitation.id },
+      { id: workspace.id, invitationId: invitation.id },
       {
         onSuccess: () => toast.success(`Resent invitation to ${invitation.email}`),
         onError: (error) => {
-          if (spaceErrorCode(error) === SPACE_ERROR_CODES.invitationRateLimited) {
+          if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.invitationRateLimited) {
             toast.error("You've reached the daily invitation limit (50 per day).");
             return;
           }
@@ -122,7 +122,7 @@ export function SpaceSharePopover({
     const invitation = pending.invitation;
     if (!invitation) return;
     revokeInvitation.mutate(
-      { id: space.id, invitationId: invitation.id },
+      { id: workspace.id, invitationId: invitation.id },
       {
         onSuccess: (revoked) => {
           toast(`Revoked invitation for ${revoked.email}`, {
@@ -130,7 +130,7 @@ export function SpaceSharePopover({
               label: "Undo",
               onClick: () => {
                 shareDraft.reinvite.mutate(
-                  { id: space.id, emails: [revoked.email], role: revoked.role },
+                  { id: workspace.id, emails: [revoked.email], role: revoked.role },
                   {
                     onSuccess: () => toast.success(`Restored invitation for ${revoked.email}`),
                     onError: () =>
@@ -153,7 +153,7 @@ export function SpaceSharePopover({
   );
   const rows = buildSharePeopleRows({
     members,
-    invitations: space.canInvite ? invitations : [],
+    invitations: workspace.canInvite ? invitations : [],
     optimistic: shareDraft.optimisticInvites,
     failed: shareDraft.failedInvites,
     freshEmails: shareDraft.freshEmails,
@@ -166,19 +166,19 @@ export function SpaceSharePopover({
       ? declineRequest.variables.requestId
       : undefined;
 
-  function handleApproveRequest(request: SpaceAccessRequest, role: SpaceInviteRole) {
+  function handleApproveRequest(request: WorkspaceAccessRequest, role: WorkspaceInviteRole) {
     approveRequest.mutate(
-      { id: space.id, requestId: request.id, role },
+      { id: workspace.id, requestId: request.id, role },
       {
-        onSuccess: () => toast.success(`Added ${request.requesterName} to ${space.name}`),
+        onSuccess: () => toast.success(`Added ${request.requesterName} to ${workspace.name}`),
         onError: (error) => {
-          const code = spaceErrorCode(error);
-          if (code === SPACE_ERROR_CODES.accessRequestAlreadyDecided) {
+          const code = workspaceErrorCode(error);
+          if (code === WORKSPACE_ERROR_CODES.accessRequestAlreadyDecided) {
             void accessRequestsQuery.refetch();
             toast("This request was already handled.");
             return;
           }
-          if (code === SPACE_ERROR_CODES.joinLimitReached) {
+          if (code === WORKSPACE_ERROR_CODES.joinLimitReached) {
             toast.error(`${request.requesterName} needs to upgrade to join as a Member.`);
             return;
           }
@@ -188,13 +188,13 @@ export function SpaceSharePopover({
     );
   }
 
-  function handleDeclineRequest(request: SpaceAccessRequest) {
+  function handleDeclineRequest(request: WorkspaceAccessRequest) {
     declineRequest.mutate(
-      { id: space.id, requestId: request.id },
+      { id: workspace.id, requestId: request.id },
       {
         onSuccess: () => toast(`Declined ${request.requesterName}’s request`),
         onError: (error) => {
-          if (spaceErrorCode(error) === SPACE_ERROR_CODES.accessRequestAlreadyDecided) {
+          if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.accessRequestAlreadyDecided) {
             void accessRequestsQuery.refetch();
             toast("This request was already handled.");
             return;
@@ -211,7 +211,7 @@ export function SpaceSharePopover({
       ? revokeInvitation.variables.invitationId
       : undefined;
   const roleFailure = setMemberRole.isError
-    ? spaceFailureMessage(setMemberRole.error, "role")
+    ? workspaceFailureMessage(setMemberRole.error, "role")
     : undefined;
 
   return (
@@ -219,10 +219,10 @@ export function SpaceSharePopover({
       <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverAnchor asChild>
           <div ref={anchorRef} className="ml-auto flex flex-none items-center gap-1.5">
-            <SpaceShareTopBarControls
+            <WorkspaceShareTopBarControls
               members={members}
-              memberCount={space.memberCount}
-              canInvite={space.canInvite}
+              memberCount={workspace.memberCount}
+              canInvite={workspace.canInvite}
               open={open}
               onOpen={() => handleOpenChange(!open)}
             />
@@ -245,12 +245,12 @@ export function SpaceSharePopover({
           }}
           className="w-auto border-0 bg-transparent p-0 shadow-none ring-0"
         >
-          <SpaceShareCard
-            spaceName={space.name}
+          <WorkspaceShareCard
+            workspaceName={workspace.name}
             isOwner={isOwner}
-            canInvite={space.canInvite}
+            canInvite={workspace.canInvite}
             inviteRow={shareDraft.inviteRow}
-            requests={space.canInvite ? accessRequests : []}
+            requests={workspace.canInvite ? accessRequests : []}
             requestRoles={requestRoles}
             {...(requestBusyId !== undefined && { requestBusyId })}
             now={now}
@@ -261,9 +261,9 @@ export function SpaceSharePopover({
             {...(roleFailure !== undefined && { roleFailure })}
             {...(isOwner && {
               inviteLinkFooter: (
-                <SpaceInviteLinkControl
+                <WorkspaceInviteLinkControl
                   api={api}
-                  spaceId={space.id}
+                  workspaceId={workspace.id}
                   variant="popover"
                   enabled={open}
                   onDialogOpenChange={setResetDialogOpen}
@@ -273,7 +273,7 @@ export function SpaceSharePopover({
             renderMemberRoleWrapper={(member, trigger) => (
               <DemoteGuestPopover
                 api={api}
-                spaceId={space.id}
+                workspaceId={workspace.id}
                 member={member}
                 open={demotingAccountId === member.accountId}
                 onOpenChange={(next) => {
@@ -308,7 +308,7 @@ export function SpaceSharePopover({
       {removing && (
         <RemoveMemberDialog
           api={api}
-          space={space}
+          workspace={workspace}
           member={removing}
           members={members}
           open

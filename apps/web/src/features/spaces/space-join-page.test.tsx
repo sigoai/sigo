@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
 
-import { SpaceJoinView } from "./space-join-page.tsx";
+import { WorkspaceJoinView } from "./space-join-page.tsx";
 
 vi.mock("@tanstack/react-router", async () => {
   const actual =
@@ -25,16 +25,16 @@ describe("SpaceJoinView upgrade state", () => {
     const onNotNow = vi.fn();
 
     render(
-      <SpaceJoinView
+      <WorkspaceJoinView
         state={{
           kind: "upgrade",
-          space: { id: "s1", name: "Payments", color: "tile-1", memberCount: 5 },
+          workspace: { id: "s1", name: "Payments", color: "tile-1", memberCount: 5 },
           role: "member",
           inviterName: "Leen",
           invitedEmail: "mei@example.com",
           members: [{ name: "Leen" }, { name: "Ken" }, { name: "Ana" }, { name: "Sam" }],
           viewer: { email: "mei@example.com", name: "Mei" },
-          joinedSpaceName: "Design Crit",
+          joinedWorkspaceName: "Design Crit",
         }}
         service={new URL("https://api.sigo.sh")}
         providers={[]}
@@ -43,7 +43,7 @@ describe("SpaceJoinView upgrade state", () => {
         actionError={undefined}
         onJoin={vi.fn()}
         onDecline={vi.fn()}
-        onOpenSpace={vi.fn()}
+        onOpenWorkspace={vi.fn()}
         onSignIn={vi.fn()}
         onUseAnotherAccount={vi.fn()}
         onUpgrade={onUpgrade}

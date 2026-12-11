@@ -1,20 +1,20 @@
 import {
-  SPACE_ERROR_CODES,
-  type Space,
-  type SpaceAccessRequest,
-  type SpaceInvitation,
-  type SpaceMember,
-} from "@sigo/spaces/contract";
+  WORKSPACE_ERROR_CODES,
+  type Workspace,
+  type WorkspaceAccessRequest,
+  type WorkspaceInvitation,
+  type WorkspaceMember,
+} from "@sigo/workspaces/contract";
 import {
-  spaceErrorCode,
-  spacesQueryKeys,
-  useSetSpaceMemberRole,
-  useSpaceAccessRequests,
-  useSpaceInvitations,
-  useSpaceMembers,
-  useUpdateSpace,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  workspaceErrorCode,
+  workspacesQueryKeys,
+  useSetWorkspaceMemberRole,
+  useWorkspaceAccessRequests,
+  useWorkspaceInvitations,
+  useWorkspaceMembers,
+  useUpdateWorkspace,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Ellipsis, Lock, Plus, Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -33,9 +33,9 @@ import {
   SegmentedToggleGroupItem,
   Switch,
 } from "../../ui/index.ts";
-import { spaceFailureMessage } from "./space-copy.ts";
-import { SpaceInviteDialog } from "./space-invite-dialog.tsx";
-import { SpaceInviteLinkControl } from "./space-invite-link.tsx";
+import { workspaceFailureMessage } from "./space-copy.ts";
+import { WorkspaceInviteDialog } from "./space-invite-dialog.tsx";
+import { WorkspaceInviteLinkControl } from "./space-invite-link.tsx";
 import { DemoteGuestPopover, RemoveMemberDialog } from "./space-member-dialogs.tsx";
 import { MembershipHistory } from "./space-member-history.tsx";
 import {
@@ -46,7 +46,7 @@ import {
   orderMembers,
   ROLE_LABEL,
 } from "./space-members.ts";
-import { SpacePendingInvitations } from "./space-pending-invitations.tsx";
+import { WorkspacePendingInvitations } from "./space-pending-invitations.tsx";
 import { TransferOwnershipDialog } from "./space-transfer-dialog.tsx";
 
 // Space settings > Members (board DeskWorkspaceMembers, decision 0105): member list with All / Members / Guests / Pending
@@ -67,20 +67,30 @@ function isMembersTab(value: string, allowPending: boolean): value is MembersTab
   return BASE_FILTERS.some((item) => item.value === value) || (allowPending && value === "pending");
 }
 
-export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Space }) {
+export function WorkspaceMembersSettings({
+  api,
+  workspace,
+}: {
+  api: WorkspacesApi;
+  workspace: Workspace;
+}) {
   const queryClient = useQueryClient();
-  const members = useSpaceMembers(api, space.id);
-  const invitations = useSpaceInvitations(api, space.id, { enabled: space.canInvite });
-  const accessRequests = useSpaceAccessRequests(api, space.id, { enabled: space.canInvite });
-  const owner = space.role === "owner";
+  const members = useWorkspaceMembers(api, workspace.id);
+  const invitations = useWorkspaceInvitations(api, workspace.id, { enabled: workspace.canInvite });
+  const accessRequests = useWorkspaceAccessRequests(api, workspace.id, {
+    enabled: workspace.canInvite,
+  });
+  const owner = workspace.role === "owner";
   const accessLost =
-    members.isError && spaceErrorCode(members.error) === SPACE_ERROR_CODES.notFound;
+    members.isError && workspaceErrorCode(members.error) === WORKSPACE_ERROR_CODES.notFound;
 
   useEffect(() => {
     if (!accessLost) return;
     // Propagate membership loss to the Spaces view's detail query so it transitions to DeskWorkspaceNoAccess.
-    void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.detail(api.origin, space.id) });
-  }, [accessLost, api.origin, queryClient, space.id]);
+    void queryClient.invalidateQueries({
+      queryKey: workspacesQueryKeys.detail(api.origin, workspace.id),
+    });
+  }, [accessLost, api.origin, queryClient, workspace.id]);
 
   if (accessLost) return null;
   return (
@@ -91,7 +101,7 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
       {members.data ? (
         <MemberList
           api={api}
-          space={space}
+          workspace={workspace}
           members={members.data}
           invitations={invitations.data ?? []}
           accessRequests={accessRequests.data ?? []}
@@ -104,7 +114,7 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
         />
       ) : members.isError ? (
         <div role="alert" className="flex items-center gap-3 text-label text-fg-muted">
-          Could not load the members of {space.name}.
+          Could not load the members of {workspace.name}.
           <Button
             type="button"
             size="small"
@@ -120,15 +130,15 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
           Loading members…
         </p>
       )}
-      {owner && <InvitationsSettings api={api} space={space} />}
-      {owner && <MembershipHistory api={api} spaceId={space.id} />}
+      {owner && <InvitationsSettings api={api} workspace={workspace} />}
+      {owner && <MembershipHistory api={api} workspaceId={workspace.id} />}
     </>
   );
 }
 
-function InvitationsSettings({ api, space }: { api: SpacesApi; space: Space }) {
-  const update = useUpdateSpace(api);
-  const failure = update.isError ? spaceFailureMessage(update.error, "change") : undefined;
+function InvitationsSettings({ api, workspace }: { api: WorkspacesApi; workspace: Workspace }) {
+  const update = useUpdateWorkspace(api);
+  const failure = update.isError ? workspaceFailureMessage(update.error, "change") : undefined;
 
   return (
     <section aria-label="Invitations" className="flex flex-col gap-1.5">
@@ -144,18 +154,18 @@ function InvitationsSettings({ api, space }: { api: SpacesApi; space: Space }) {
           <Switch
             size="md"
             aria-label="Members can invite"
-            checked={space.membersCanInvite}
+            checked={workspace.membersCanInvite}
             disabled={update.isPending}
             onCheckedChange={(checked) => {
               update.mutate({
-                id: space.id,
-                version: space.version,
+                id: workspace.id,
+                version: workspace.version,
                 membersCanInvite: checked,
               });
             }}
           />
         </div>
-        <SpaceInviteLinkControl api={api} spaceId={space.id} variant="settings" />
+        <WorkspaceInviteLinkControl api={api} workspaceId={workspace.id} variant="settings" />
       </div>
       {failure && (
         <p role="alert" className="m-0 text-label text-danger">
@@ -168,28 +178,28 @@ function InvitationsSettings({ api, space }: { api: SpacesApi; space: Space }) {
 
 function MemberList({
   api,
-  space,
+  workspace,
   members,
   invitations,
   accessRequests,
   owner,
   now,
 }: {
-  api: SpacesApi;
-  space: Space;
-  members: readonly SpaceMember[];
-  invitations: readonly SpaceInvitation[];
-  accessRequests: readonly SpaceAccessRequest[];
+  api: WorkspacesApi;
+  workspace: Workspace;
+  members: readonly WorkspaceMember[];
+  invitations: readonly WorkspaceInvitation[];
+  accessRequests: readonly WorkspaceAccessRequest[];
   owner: boolean;
   now: number;
 }) {
   const [filter, setFilter] = useState<MembersTab>("all");
   const [query, setQuery] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [removing, setRemoving] = useState<SpaceMember | undefined>(undefined);
-  const [transferTarget, setTransferTarget] = useState<SpaceMember | undefined>(undefined);
+  const [removing, setRemoving] = useState<WorkspaceMember | undefined>(undefined);
+  const [transferTarget, setTransferTarget] = useState<WorkspaceMember | undefined>(undefined);
   const searchId = useId();
-  const activeFilter: MembersTab = filter === "pending" && !space.canInvite ? "all" : filter;
+  const activeFilter: MembersTab = filter === "pending" && !workspace.canInvite ? "all" : filter;
   const counts = memberCounts(members);
   const rows =
     activeFilter === "pending" ? [] : filterMembers(orderMembers(members), activeFilter, query);
@@ -201,7 +211,7 @@ function MemberList({
       label: item.label,
       count: counts[item.value],
     })),
-    ...(space.canInvite
+    ...(workspace.canInvite
       ? [
           {
             value: "pending" as const,
@@ -211,8 +221,8 @@ function MemberList({
         ]
       : []),
   ];
-  const setRole = useSetSpaceMemberRole(api);
-  const roleFailure = setRole.isError ? spaceFailureMessage(setRole.error, "role") : undefined;
+  const setRole = useSetWorkspaceMemberRole(api);
+  const roleFailure = setRole.isError ? workspaceFailureMessage(setRole.error, "role") : undefined;
 
   return (
     <section aria-label="People" className="flex flex-col gap-3">
@@ -238,7 +248,7 @@ function MemberList({
           aria-label="Show"
           value={activeFilter}
           onValueChange={(next) => {
-            if (isMembersTab(next, space.canInvite)) setFilter(next);
+            if (isMembersTab(next, workspace.canInvite)) setFilter(next);
           }}
         >
           {filters.map((item) => (
@@ -253,7 +263,7 @@ function MemberList({
             </SegmentedToggleGroupItem>
           ))}
         </SegmentedToggleGroup>
-        {space.canInvite && (
+        {workspace.canInvite && (
           <Button
             type="button"
             variant="accent"
@@ -273,9 +283,9 @@ function MemberList({
         </p>
       )}
       {activeFilter === "pending" ? (
-        <SpacePendingInvitations
+        <WorkspacePendingInvitations
           api={api}
-          space={space}
+          workspace={workspace}
           invitations={invitations}
           accessRequests={accessRequests}
           query={query}
@@ -287,13 +297,13 @@ function MemberList({
             <MemberRow
               key={member.accountId}
               api={api}
-              spaceId={space.id}
+              workspaceId={workspace.id}
               member={member}
               owner={owner}
               now={now}
               rolePending={setRole.isPending}
               onPromoteToMember={() =>
-                setRole.mutate({ id: space.id, accountId: member.accountId, role: "member" })
+                setRole.mutate({ id: workspace.id, accountId: member.accountId, role: "member" })
               }
               onMakeOwner={() => setTransferTarget(member)}
               onRemove={() => setRemoving(member)}
@@ -311,10 +321,10 @@ function MemberList({
           Only {ownerName}, the Owner, can change roles or remove people.
         </p>
       )}
-      {space.canInvite && (
-        <SpaceInviteDialog
+      {workspace.canInvite && (
+        <WorkspaceInviteDialog
           api={api}
-          space={space}
+          workspace={workspace}
           members={members}
           open={inviteOpen}
           onOpenChange={setInviteOpen}
@@ -323,7 +333,7 @@ function MemberList({
       {removing && (
         <RemoveMemberDialog
           api={api}
-          space={space}
+          workspace={workspace}
           member={removing}
           members={members}
           open
@@ -335,7 +345,7 @@ function MemberList({
       {transferTarget && (
         <TransferOwnershipDialog
           api={api}
-          space={space}
+          workspace={workspace}
           members={members}
           initialTargetAccountId={transferTarget.accountId}
           open
@@ -350,7 +360,7 @@ function MemberList({
 
 function MemberRow({
   api,
-  spaceId,
+  workspaceId,
   member,
   owner,
   now,
@@ -359,9 +369,9 @@ function MemberRow({
   onMakeOwner,
   onRemove,
 }: {
-  api: SpacesApi;
-  spaceId: string;
-  member: SpaceMember;
+  api: WorkspacesApi;
+  workspaceId: string;
+  member: WorkspaceMember;
   owner: boolean;
   now: number;
   rolePending: boolean;
@@ -404,7 +414,7 @@ function MemberRow({
       {editable ? (
         <DemoteGuestPopover
           api={api}
-          spaceId={spaceId}
+          workspaceId={workspaceId}
           member={member}
           open={confirmDemote}
           onOpenChange={setConfirmDemote}

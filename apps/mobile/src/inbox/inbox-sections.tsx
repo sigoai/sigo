@@ -1,16 +1,16 @@
-import type { AccountNotification, SpaceInboxItem } from "@sigo/spaces/contract";
+import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import { Text, View } from "react-native";
 
 import { Inset } from "../ui/index.ts";
 import { GroupSection, InboxRows, type RowContext } from "./inbox-rows.tsx";
 import {
-  SpaceInboxDoneRows,
-  SpaceInboxNeedsYouCards,
-  type SpaceInboxHandlers,
+  WorkspaceInboxDoneRows,
+  WorkspaceInboxNeedsYouCards,
+  type WorkspaceInboxHandlers,
 } from "./inbox-space-rows.tsx";
 import type { AccountInboxView } from "./inbox-view.ts";
 
-const EMPTY_SPACE_ITEMS: readonly SpaceInboxItem[] = [];
+const EMPTY_SPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
 const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 export function InboxSections({
@@ -22,9 +22,9 @@ export function InboxSections({
 }: {
   view: AccountInboxView;
   context: RowContext;
-  spaceItems?: readonly SpaceInboxItem[] | undefined;
+  spaceItems?: readonly WorkspaceInboxItem[] | undefined;
   spaceNotifications?: readonly AccountNotification[] | undefined;
-  spaceHandlers?: SpaceInboxHandlers | undefined;
+  spaceHandlers?: WorkspaceInboxHandlers | undefined;
 }) {
   const later = view.snoozed.length
     ? {
@@ -47,9 +47,9 @@ export function InboxSections({
           if (section.rows.length === 0 && extraCount === 0) return null;
           const beforeRows =
             isAttention && spaceItems.length > 0 && spaceHandlers ? (
-              <SpaceInboxNeedsYouCards items={spaceItems} handlers={spaceHandlers} />
+              <WorkspaceInboxNeedsYouCards items={spaceItems} handlers={spaceHandlers} />
             ) : isDone && spaceNotifications.length > 0 && spaceHandlers ? (
-              <SpaceInboxDoneRows notifications={spaceNotifications} handlers={spaceHandlers} />
+              <WorkspaceInboxDoneRows notifications={spaceNotifications} handlers={spaceHandlers} />
             ) : undefined;
           return (
             <GroupSection

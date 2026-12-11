@@ -1,16 +1,16 @@
 import {
-  SPACE_ERROR_CODES,
+  WORKSPACE_ERROR_CODES,
   type InvitationCreateItem,
-  type Space,
-  type SpaceInviteRole,
-  type SpaceMember,
-} from "@sigo/spaces/contract";
+  type Workspace,
+  type WorkspaceInviteRole,
+  type WorkspaceMember,
+} from "@sigo/workspaces/contract";
 import {
-  spaceErrorCode,
+  workspaceErrorCode,
   useCheckInvitations,
   useCreateInvitations,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { X } from "lucide-react";
 import { useState, type ClipboardEvent, type KeyboardEvent } from "react";
 
@@ -44,28 +44,28 @@ import {
 // Email chip input (paste splits commas/spaces/newlines), role select (Member / Guest), and disclosure line.
 
 function inviteRequestErrorMessage(error: unknown): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.memberLimitReached:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.memberLimitReached:
       return "This Space has reached its limit of 200 people.";
-    case SPACE_ERROR_CODES.ownerOnly:
+    case WORKSPACE_ERROR_CODES.ownerOnly:
       return "Only the Space Owner can invite people right now.";
-    case SPACE_ERROR_CODES.guestReadOnly:
+    case WORKSPACE_ERROR_CODES.guestReadOnly:
       return "Guests can view, comment, and review, but can't invite people.";
     default:
       return "Could not send invitations. Try again.";
   }
 }
 
-export function SpaceInviteDialog({
+export function WorkspaceInviteDialog({
   api,
-  space,
+  workspace,
   members,
   open,
   onOpenChange,
 }: {
-  api: SpacesApi;
-  space: Space;
-  members: readonly SpaceMember[];
+  api: WorkspacesApi;
+  workspace: Workspace;
+  members: readonly WorkspaceMember[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -74,16 +74,16 @@ export function SpaceInviteDialog({
   const [chips, setChips] = useState<EmailChip[]>([]);
   const [quotaEmails, setQuotaEmails] = useState<Set<string>>(() => new Set());
   const [draft, setDraft] = useState("");
-  const [role, setRole] = useState<SpaceInviteRole>("member");
+  const [role, setRole] = useState<WorkspaceInviteRole>("member");
   const [issues, setIssues] = useState<readonly InvitationCreateItem[]>([]);
   const [submitError, setSubmitError] = useState<string | undefined>(undefined);
 
-  function checkQuotaForChips(chipsToCheck: readonly EmailChip[], inviteRole: SpaceInviteRole) {
+  function checkQuotaForChips(chipsToCheck: readonly EmailChip[], inviteRole: WorkspaceInviteRole) {
     if (inviteRole !== "member") return;
     const emails = chipsToCheck.filter(isSendableEmailChip).map((chip) => chip.normalized);
     if (emails.length === 0) return;
     checkInvitations.mutate(
-      { id: space.id, emails, role: "member" },
+      { id: workspace.id, emails, role: "member" },
       {
         onSuccess: ({ results }) => {
           setQuotaEmails((prev) => {
@@ -167,7 +167,7 @@ export function SpaceInviteDialog({
     setSubmitError(undefined);
     setIssues([]);
     createInvitations.mutate(
-      { id: space.id, emails, role },
+      { id: workspace.id, emails, role },
       {
         onSuccess: ({ results }) => {
           const sentCount = results.filter((item) => item.status === "sent").length;
@@ -204,7 +204,7 @@ export function SpaceInviteDialog({
         className="flex flex-col gap-3 rounded-panel border-0 bg-surface-popover p-4 text-fg-on-popover shadow-overlay ring-1 ring-line-overlay sm:max-w-110"
       >
         <DialogTitle className="m-0 text-body-lg font-semibold text-fg-on-popover">
-          Invite to {space.name}
+          Invite to {workspace.name}
         </DialogTitle>
 
         <div className="flex items-start gap-1.5">
@@ -214,11 +214,11 @@ export function SpaceInviteDialog({
             className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-inner bg-surface-card px-1.5 py-1 ring-1 ring-line-input ring-inset focus-within:ring-line-focus"
           >
             {displayChips.map((chip) => {
-              const label = emailChipLabel(chip, space.name);
+              const label = emailChipLabel(chip, workspace.name);
               return (
                 <span
                   key={chip.normalized}
-                  aria-label={emailChipAriaLabel(chip, space.name)}
+                  aria-label={emailChipAriaLabel(chip, workspace.name)}
                   className={cn(
                     "inline-flex h-5.5 items-center gap-1.25 rounded-capsule pr-1 pl-2 text-label",
                     (chip.kind === "valid" || chip.kind === "quota") &&
@@ -341,7 +341,8 @@ export function SpaceInviteDialog({
             <AlertDescription className="flex flex-col gap-1.5">
               {issues.map((item) => (
                 <span key={`${item.email}-${item.status}`}>
-                  {item.status === "alreadyMember" && `${item.email} is already in ${space.name}.`}
+                  {item.status === "alreadyMember" &&
+                    `${item.email} is already in ${workspace.name}.`}
                   {item.status === "invalidEmail" && `${item.email} is not a valid email address.`}
                   {item.status === "rateLimited" &&
                     `Daily invitation limit reached (50 per day); ${item.email} was not sent.`}

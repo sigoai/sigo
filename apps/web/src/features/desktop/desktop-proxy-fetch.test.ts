@@ -12,14 +12,14 @@ describe("desktopProxyFetch", () => {
       },
     });
     const response = await fetch(
-      new Request("https://service.test/v1/spaces?x=1", {
+      new Request("https://service.test/v1/workspaces?x=1", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: '{"name":"Payments"}',
       }),
     );
     expect(calls).toEqual([
-      { method: "POST", path: "/v1/spaces?x=1", body: '{"name":"Payments"}' },
+      { method: "POST", path: "/v1/workspaces?x=1", body: '{"name":"Payments"}' },
     ]);
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ id: "s1" });
@@ -27,7 +27,7 @@ describe("desktopProxyFetch", () => {
 
   it("answers 401 when the Desktop has no Account session", async () => {
     const fetch = desktopProxyFetch({ request: () => Promise.resolve(undefined) });
-    const response = await fetch(new Request("https://service.test/v1/spaces"));
+    const response = await fetch(new Request("https://service.test/v1/workspaces"));
     expect(response.status).toBe(401);
   });
 
@@ -35,7 +35,7 @@ describe("desktopProxyFetch", () => {
     const fetch = desktopProxyFetch({
       request: () => Promise.resolve({ status: "200", body: 42 }),
     });
-    const response = await fetch(new Request("https://service.test/v1/spaces"));
+    const response = await fetch(new Request("https://service.test/v1/workspaces"));
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: "invalid_proxy_reply" });
   });
@@ -45,7 +45,7 @@ describe("desktopProxyFetch", () => {
       request: () => Promise.reject(new Error("must not be called")),
     });
     const response = await fetch(
-      new Request("https://service.test/v1/spaces", { method: "PATCH" }),
+      new Request("https://service.test/v1/workspaces", { method: "PATCH" }),
     );
     expect(response.status).toBe(405);
   });

@@ -1,7 +1,7 @@
 import { readAddDeviceLink, type AddDeviceCode } from "@sigo/access/contract";
 
 import { parseInboxLink } from "./inbox/inbox-link.ts";
-import { parseSpaceJoinLink } from "./spaces/space-join-link.ts";
+import { parseWorkspaceJoinLink } from "./spaces/space-join-link.ts";
 import { openTerminalLink, type TerminalLink } from "./terminal-link.ts";
 
 export type MobileDestination =
@@ -15,7 +15,7 @@ export function readMobileLink(
   service: URL | undefined,
 ): MobileDestination | undefined {
   if (parseInboxLink(input) !== null) return { kind: "inbox" };
-  const spaceJoin = parseSpaceJoinLink(input);
+  const spaceJoin = parseWorkspaceJoinLink(input);
   if (spaceJoin) {
     return {
       kind: "space_join",

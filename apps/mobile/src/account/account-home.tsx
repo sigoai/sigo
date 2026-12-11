@@ -1,12 +1,15 @@
-import type { Space } from "@sigo/spaces/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
+import type { Workspace } from "@sigo/workspaces/contract";
 import { useEffect, useEffectEvent, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { HomeTabs, type HomeTab } from "../home-tabs.tsx";
 import type { InboxVerification, InlineQuickReply } from "../inbox/inbox-screen.tsx";
-import type { MobileJoinViewerSummary, MobileSpaceJoinTarget } from "../spaces/space-join-state.ts";
+import type {
+  MobileJoinViewerSummary,
+  MobileWorkspaceJoinTarget,
+} from "../spaces/space-join-state.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Button, Callout, FormScrollView, LoadingPanel } from "../ui/index.ts";
 import { ComputersScreen } from "./account-screens.tsx";
@@ -98,8 +101,8 @@ export function AccountHome({
     | ((info: { viewer?: MobileJoinViewerSummary; signOut: () => Promise<void> }) => void)
     | undefined;
   activeSpace?: { readonly id: string; readonly name: string } | undefined;
-  onSpaceJoined?: ((space: Space) => void) | undefined;
-  onOpenSpaceJoin?: ((target: MobileSpaceJoinTarget) => void) | undefined;
+  onSpaceJoined?: ((space: Workspace) => void) | undefined;
+  onOpenSpaceJoin?: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
   onActiveSpaceRemoved?: ((spaceName: string) => void) | undefined;
 }) {
   const account = useAccount(service);

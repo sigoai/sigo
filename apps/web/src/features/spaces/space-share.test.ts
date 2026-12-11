@@ -1,4 +1,8 @@
-import type { SpaceCollaborator, SpaceInvitation, SpaceMember } from "@sigo/spaces/contract";
+import type {
+  WorkspaceCollaborator,
+  WorkspaceInvitation,
+  WorkspaceMember,
+} from "@sigo/workspaces/contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -12,7 +16,7 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const NOW = 1_700_000_000_000;
 
-const MEMBERS: SpaceMember[] = [
+const MEMBERS: WorkspaceMember[] = [
   {
     accountId: "a-sam",
     name: "Sam",
@@ -69,7 +73,7 @@ describe("space-share helpers", () => {
   });
 
   it("filters collaborator suggestions by query while excluding current members and existing chips", () => {
-    const collaborators: SpaceCollaborator[] = [
+    const collaborators: WorkspaceCollaborator[] = [
       { accountId: "a-ken", name: "Ken", email: "ken@example.com" },
       { accountId: "c-joy", name: "Joy Chen", email: "joy.chen@example.com" },
       { accountId: "c-jordan", name: "Jordan Lee", email: "jordan@example.com" },
@@ -92,10 +96,10 @@ describe("space-share helpers", () => {
   });
 
   it("places freshly invited and failed rows right under Owner and formats expiry copy", () => {
-    const invitations: SpaceInvitation[] = [
+    const invitations: WorkspaceInvitation[] = [
       {
         id: "inv-old",
-        spaceId: "s1",
+        workspaceId: "s1",
         email: "tom@example.com",
         role: "member",
         invitedBy: { accountId: "a-leen", name: "Leen" },
@@ -105,7 +109,7 @@ describe("space-share helpers", () => {
       },
       {
         id: "inv-new",
-        spaceId: "s1",
+        workspaceId: "s1",
         email: "jonas@example.com",
         role: "member",
         invitedBy: { accountId: "a-leen", name: "Leen" },

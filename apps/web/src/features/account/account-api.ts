@@ -25,7 +25,7 @@ export {
   AccountSessionExpired,
   AppleRevokeError,
   GrantRefused,
-  OwnedSpacesRequireActionError,
+  OwnedWorkspacesRequireActionError,
   ServiceDiscoveryUnavailable,
   StaleSessionError,
 } from "@sigo/accounts/client";

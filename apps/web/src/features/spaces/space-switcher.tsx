@@ -1,4 +1,4 @@
-import type { DeletedSpace, Space, SpaceColor } from "@sigo/spaces/contract";
+import type { DeletedWorkspace, Workspace, WorkspaceColor } from "@sigo/workspaces/contract";
 import { ChevronDown, Lock } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -34,7 +34,7 @@ export function restoreTimeLeft(
 }
 
 const TONE = { "tile-1": 1, "tile-2": 2, "tile-3": 3, "tile-4": 4 } as const satisfies Record<
-  SpaceColor,
+  WorkspaceColor,
   1 | 2 | 3 | 4
 >;
 
@@ -43,29 +43,29 @@ const MENU_TILE = {
   "tile-2": "bg-fg-on-tile-2",
   "tile-3": "bg-fg-on-tile-3",
   "tile-4": "bg-fg-on-tile-4",
-} satisfies Record<SpaceColor, string>;
+} satisfies Record<WorkspaceColor, string>;
 
-export function spaceTone(color: SpaceColor): 1 | 2 | 3 | 4 {
+export function workspaceTone(color: WorkspaceColor): 1 | 2 | 3 | 4 {
   return TONE[color];
 }
 
-export function SpaceSwitcher({
-  spaces,
+export function WorkspaceSwitcher({
+  workspaces,
   current,
   deleted,
   onSelect,
-  onNewSpace,
+  onNewWorkspace,
   onOpenSettings,
   onRestore,
 }: {
-  spaces: readonly Space[];
-  current: Space | undefined;
+  workspaces: readonly Workspace[];
+  current: Workspace | undefined;
   /** Spaces the Account owns and deleted that can still be restored; empty for everyone else. */
-  deleted: readonly DeletedSpace[];
-  onSelect: (spaceId: string) => void;
-  onNewSpace: () => void;
+  deleted: readonly DeletedWorkspace[];
+  onSelect: (workspaceId: string) => void;
+  onNewWorkspace: () => void;
   onOpenSettings: () => void;
-  onRestore: (spaceId: string) => void;
+  onRestore: (workspaceId: string) => void;
 }) {
   // `New Space…` opens a dialog that takes focus; the menu must not pull focus back to its trigger as it closes.
   const handingOff = useRef(false);
@@ -78,7 +78,7 @@ export function SpaceSwitcher({
         data-slot="space-switcher"
         className="inline-flex h-8.5 flex-none cursor-pointer items-center gap-2 rounded-capsule border-0 bg-transparent pr-2 pl-1 text-body-lg font-semibold text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
       >
-        {current && <SpaceTile name={current.name} tone={spaceTone(current.color)} size="sm" />}
+        {current && <SpaceTile name={current.name} tone={workspaceTone(current.color)} size="sm" />}
         <span className="max-w-60 truncate">{current?.name ?? "Spaces"}</span>
         <ChevronDown aria-hidden="true" className="size-2.5 text-fg-subtle" />
       </DropdownMenuTrigger>
@@ -93,28 +93,31 @@ export function SpaceSwitcher({
           handingOff.current = false;
         }}
       >
-        {spaces.length > 0 && (
+        {workspaces.length > 0 && (
           <>
             <DropdownMenuRadioGroup value={current?.id ?? ""} onValueChange={onSelect}>
-              {spaces.map((space) => {
-                const only = space.memberCount === 1;
+              {workspaces.map((workspace) => {
+                const only = workspace.memberCount === 1;
                 return (
                   <DropdownMenuRadioItem
-                    key={space.id}
-                    value={space.id}
-                    aria-label={`${space.name}${only ? ", private" : ""}`}
+                    key={workspace.id}
+                    value={workspace.id}
+                    aria-label={`${workspace.name}${only ? ", private" : ""}`}
                     className="h-8 gap-2.5 rounded-inner pl-2 text-body data-[state=checked]:bg-fill-selected data-[state=checked]:font-normal data-[state=checked]:text-fg-on-popover [&_[data-slot=dropdown-menu-radio-item-indicator]_svg]:text-accent"
                   >
                     <span
                       aria-hidden="true"
-                      className={cn("mx-0.5 size-3 flex-none rounded-tile", MENU_TILE[space.color])}
+                      className={cn(
+                        "mx-0.5 size-3 flex-none rounded-tile",
+                        MENU_TILE[workspace.color],
+                      )}
                     />
-                    <span className="min-w-0 flex-1 truncate">{space.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
                     {only && (
                       <Lock aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
                     )}
                     <span className="flex-none font-mono text-caption text-fg-subtle">
-                      {space.key}
+                      {workspace.key}
                     </span>
                   </DropdownMenuRadioItem>
                 );
@@ -133,7 +136,7 @@ export function SpaceSwitcher({
           className="h-7.5 rounded-inner px-2 text-body"
           onSelect={() => {
             handingOff.current = true;
-            onNewSpace();
+            onNewWorkspace();
           }}
         >
           New Space…
@@ -158,9 +161,9 @@ function RecentlyDeleted({
   now,
   onRestore,
 }: {
-  deleted: readonly DeletedSpace[];
+  deleted: readonly DeletedWorkspace[];
   now: number;
-  onRestore: (spaceId: string) => void;
+  onRestore: (workspaceId: string) => void;
 }) {
   return (
     <DropdownMenuGroup aria-labelledby="recently-deleted-heading">
@@ -170,23 +173,23 @@ function RecentlyDeleted({
       >
         Recently deleted
       </DropdownMenuLabel>
-      {deleted.map((space) => {
-        const left = restoreTimeLeft(space.restoreUntil, now);
+      {deleted.map((workspace) => {
+        const left = restoreTimeLeft(workspace.restoreUntil, now);
         return (
           <div
-            key={space.id}
-            aria-label={`${space.name}, deleted, ${left.label}`}
+            key={workspace.id}
+            aria-label={`${workspace.name}, deleted, ${left.label}`}
             className="flex h-9 items-center gap-2.5 rounded-inner pr-1 pl-2 text-body"
           >
             <span
               aria-hidden="true"
               className={cn(
                 "mx-0.5 size-3 flex-none rounded-tile opacity-45",
-                MENU_TILE[space.color],
+                MENU_TILE[workspace.color],
               )}
             />
             <span className="flex min-w-0 flex-1 flex-col leading-4">
-              <span className="truncate text-fg-muted">{space.name}</span>
+              <span className="truncate text-fg-muted">{workspace.name}</span>
               <span
                 className={cn(
                   "text-caption",
@@ -198,11 +201,11 @@ function RecentlyDeleted({
             </span>
             {/* A menu item, not a bare button, so arrow keys reach it; the menu stays open as the Space moves up. */}
             <DropdownMenuItem
-              aria-label={`Restore ${space.name}`}
+              aria-label={`Restore ${workspace.name}`}
               className="h-6 flex-none rounded-capsule bg-fill-strong px-2.5 py-0 text-label font-medium"
               onSelect={(event) => {
                 event.preventDefault();
-                onRestore(space.id);
+                onRestore(workspace.id);
               }}
             >
               Restore

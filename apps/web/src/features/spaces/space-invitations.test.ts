@@ -1,4 +1,4 @@
-import type { SpaceInvitation, SpaceMember } from "@sigo/spaces/contract";
+import type { WorkspaceInvitation, WorkspaceMember } from "@sigo/workspaces/contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,7 +14,7 @@ import {
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
-const MEMBERS: SpaceMember[] = [
+const MEMBERS: WorkspaceMember[] = [
   {
     accountId: "a1",
     name: "Leen",
@@ -74,10 +74,10 @@ describe("space-invitations helpers", () => {
   });
 
   it("filters pending invitations by email and inviter name", () => {
-    const list: SpaceInvitation[] = [
+    const list: WorkspaceInvitation[] = [
       {
         id: "i1",
-        spaceId: "s1",
+        workspaceId: "s1",
         email: "dana@example.com",
         role: "member",
         invitedBy: { accountId: "a2", name: "Ken" },
@@ -87,7 +87,7 @@ describe("space-invitations helpers", () => {
       },
       {
         id: "i2",
-        spaceId: "s1",
+        workspaceId: "s1",
         email: "tomas@example.com",
         role: "guest",
         invitedBy: { accountId: "a1", name: "Leen" },

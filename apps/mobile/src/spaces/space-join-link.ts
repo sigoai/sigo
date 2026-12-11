@@ -1,10 +1,10 @@
 import { readRelayOrigin } from "@sigo/relay/contract";
-import { isInviteLinkToken } from "@sigo/spaces/contract";
+import { isInviteLinkToken } from "@sigo/workspaces/contract";
 
 // Parses Universal Links (`https://<host>/join/<token>`, local dev `http://127.0.0.1:<port>/join/<token>`)
 // and custom scheme deep links (`sigo://join/<token>`) for both email invitations and `lnk_`-prefixed Invite links.
 
-export interface ParsedSpaceJoinLink {
+export interface ParsedWorkspaceJoinLink {
   readonly token: string;
   readonly source: "invitation" | "link";
   readonly service?: URL;
@@ -31,7 +31,7 @@ function readOptionalService(url: URL): URL | undefined | "invalid" {
   return parsed ?? "invalid";
 }
 
-export function parseSpaceJoinLink(input: string): ParsedSpaceJoinLink | null {
+export function parseWorkspaceJoinLink(input: string): ParsedWorkspaceJoinLink | null {
   let url: URL;
   try {
     url = new URL(input.trim());

@@ -59,7 +59,7 @@ export const pushRegistrations: Table<
 
 /**
  * Account-scoped mobile push tokens (ADR-0052): registered directly by signed-in mobile devices so accounts
- * without any linked computers still receive Space invitation and ownership transfer pushes.
+ * without any linked computers still receive Workspace invitation and ownership transfer pushes.
  * Cleaned up by the accounts delete hook (`forgetAccountPushTokens`) on account deletion.
  */
 export const accountPushTokens: Table<

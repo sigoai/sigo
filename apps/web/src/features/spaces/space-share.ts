@@ -1,9 +1,9 @@
 import type {
-  SpaceCollaborator,
-  SpaceInvitation,
-  SpaceInviteRole,
-  SpaceMember,
-} from "@sigo/spaces/contract";
+  WorkspaceCollaborator,
+  WorkspaceInvitation,
+  WorkspaceInviteRole,
+  WorkspaceMember,
+} from "@sigo/workspaces/contract";
 
 import { invitationExpiryLabel, type EmailChip } from "./space-invitations.ts";
 import { orderMembers } from "./space-members.ts";
@@ -17,14 +17,14 @@ export const SHARE_PEOPLE_COLLAPSE_LIMIT = 6;
 const MAX_SUGGESTIONS = 6;
 
 export interface ShareAvatarStack {
-  readonly visible: readonly SpaceMember[];
+  readonly visible: readonly WorkspaceMember[];
   readonly overflow: number;
   readonly total: number;
 }
 
 /** Up to 4 ordered members (Owner first, then you, then by name) plus overflow count for `+N`. */
 export function buildAvatarStack(
-  members: readonly SpaceMember[],
+  members: readonly WorkspaceMember[],
   limit: number = SHARE_AVATAR_STACK_LIMIT,
 ): ShareAvatarStack {
   const ordered = orderMembers(members);
@@ -40,11 +40,11 @@ export function buildAvatarStack(
  * Returns empty when the query is blank so suggestions only open while typing (decision 0105).
  */
 export function filterCollaboratorSuggestions(
-  collaborators: readonly SpaceCollaborator[],
-  members: readonly SpaceMember[],
+  collaborators: readonly WorkspaceCollaborator[],
+  members: readonly WorkspaceMember[],
   chips: readonly EmailChip[],
   query: string,
-): SpaceCollaborator[] {
+): WorkspaceCollaborator[] {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [];
 
@@ -54,7 +54,7 @@ export function filterCollaboratorSuggestions(
     if (member.email) excludedEmails.add(member.email.toLocaleLowerCase());
   }
 
-  const matched: SpaceCollaborator[] = [];
+  const matched: WorkspaceCollaborator[] = [];
   for (const collaborator of collaborators) {
     if (memberIds.has(collaborator.accountId)) continue;
     if (excludedEmails.has(collaborator.email.toLocaleLowerCase())) continue;
@@ -72,16 +72,16 @@ export function filterCollaboratorSuggestions(
 export interface PendingShareInvite {
   readonly id: string;
   readonly email: string;
-  readonly role: SpaceInviteRole;
+  readonly role: WorkspaceInviteRole;
   readonly sub: string;
   readonly fresh: boolean;
   readonly failed?: boolean;
   readonly errorMessage?: string;
-  readonly invitation?: SpaceInvitation;
+  readonly invitation?: WorkspaceInvitation;
 }
 
 export type SharePersonRow =
-  | { readonly kind: "member"; readonly key: string; readonly member: SpaceMember }
+  | { readonly kind: "member"; readonly key: string; readonly member: WorkspaceMember }
   | { readonly kind: "pending"; readonly key: string; readonly pending: PendingShareInvite };
 
 /**
@@ -110,12 +110,12 @@ export function buildSharePeopleRows({
   freshEmails,
   now,
 }: {
-  readonly members: readonly SpaceMember[];
-  readonly invitations: readonly SpaceInvitation[];
-  readonly optimistic?: readonly { readonly email: string; readonly role: SpaceInviteRole }[];
+  readonly members: readonly WorkspaceMember[];
+  readonly invitations: readonly WorkspaceInvitation[];
+  readonly optimistic?: readonly { readonly email: string; readonly role: WorkspaceInviteRole }[];
   readonly failed?: readonly {
     readonly email: string;
-    readonly role: SpaceInviteRole;
+    readonly role: WorkspaceInviteRole;
     readonly message: string;
   }[];
   readonly freshEmails?: ReadonlySet<string>;

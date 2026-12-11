@@ -4,7 +4,6 @@ import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
 import type { InboxSnapshotCache } from "@sigo/environment/client";
 import { readRelayOrigin } from "@sigo/relay/contract";
-import { spacesCleanup } from "@sigo/spaces/headless";
 import {
   createAccessLifecycle,
   createAccessScopeCoordinator,
@@ -15,6 +14,7 @@ import {
   remoteAccessStorageKey,
 } from "@sigo/state/react";
 import type { TerminalInbox } from "@sigo/terminals/contract";
+import { workspacesCleanup } from "@sigo/workspaces/headless";
 import type { QueryClient } from "@tanstack/react-query";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import SQLiteStorage from "expo-sqlite/kv-store";
@@ -235,7 +235,7 @@ const accessCleanupParticipants = [
   accountSessionCleanup,
   cloudStatusCleanup,
   botCleanup,
-  spacesCleanup,
+  workspacesCleanup,
 ];
 
 export function bindMobileAccessQueries(client: QueryClient): () => void {

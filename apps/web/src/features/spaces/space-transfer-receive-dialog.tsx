@@ -1,16 +1,16 @@
 import {
-  SPACE_ERROR_CODES,
-  type Space,
-  type SpaceInboxOwnershipTransferItem,
+  WORKSPACE_ERROR_CODES,
+  type Workspace,
+  type WorkspaceInboxOwnershipTransferItem,
   type TransferAcceptedNotification,
   type TransferDeclinedNotification,
-} from "@sigo/spaces/contract";
+} from "@sigo/workspaces/contract";
 import {
-  spaceErrorCode,
-  useAcceptSpaceTransfer,
-  useDeclineSpaceTransfer,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  workspaceErrorCode,
+  useAcceptWorkspaceTransfer,
+  useDeclineWorkspaceTransfer,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useState } from "react";
 
 import {
@@ -37,17 +37,17 @@ const RECEIVE_CONTENT_CLASS = "gap-3.5 bg-surface-card p-5 sm:max-w-100";
 const STATUS_CONTENT_CLASS = "gap-2.5 bg-surface-card px-4 py-3.5 sm:max-w-90";
 
 async function runTransferAccept(options: {
-  readonly accept: () => Promise<{ readonly space: Space }>;
-  readonly onAccepted: (space: Space) => void;
+  readonly accept: () => Promise<{ readonly workspace: Workspace }>;
+  readonly onAccepted: (workspace: Workspace) => void;
   readonly onLimitReached: () => void;
   readonly onStale: () => void;
 }): Promise<void> {
   try {
-    const { space } = await options.accept();
-    toast.success(`You’re now the Owner of ${space.name}`);
-    options.onAccepted(space);
+    const { workspace } = await options.accept();
+    toast.success(`You’re now the Owner of ${workspace.name}`);
+    options.onAccepted(workspace);
   } catch (error) {
-    if (spaceErrorCode(error) === SPACE_ERROR_CODES.limitReached) {
+    if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.limitReached) {
       options.onLimitReached();
       options.onStale();
     } else if (isStaleTransferError(error)) {
@@ -81,16 +81,16 @@ export function ReceiveTransferDialog({
   onUpgrade,
   onStale,
 }: {
-  readonly api: SpacesApi;
-  readonly item: SpaceInboxOwnershipTransferItem;
+  readonly api: WorkspacesApi;
+  readonly item: WorkspaceInboxOwnershipTransferItem;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onAccepted: (space: Space) => void;
+  readonly onAccepted: (workspace: Workspace) => void;
   readonly onUpgrade: () => void;
   readonly onStale: () => void;
 }) {
-  const acceptTransfer = useAcceptSpaceTransfer(api);
-  const declineTransfer = useDeclineSpaceTransfer(api);
+  const acceptTransfer = useAcceptWorkspaceTransfer(api);
+  const declineTransfer = useDeclineWorkspaceTransfer(api);
   const [limitHit, setLimitHit] = useState(false);
   const planBlocked = !item.canOwn || limitHit;
   const busy = acceptTransfer.isPending || declineTransfer.isPending;
@@ -113,10 +113,10 @@ export function ReceiveTransferDialog({
 
   function handleAccept() {
     void runTransferAccept({
-      accept: () => acceptTransfer.mutateAsync({ id: item.space.id, transferId: item.id }),
-      onAccepted: (space) => {
+      accept: () => acceptTransfer.mutateAsync({ id: item.workspace.id, transferId: item.id }),
+      onAccepted: (workspace) => {
         handleOpenChange(false);
-        onAccepted(space);
+        onAccepted(workspace);
       },
       onLimitReached: () => setLimitHit(true),
       onStale,
@@ -125,7 +125,7 @@ export function ReceiveTransferDialog({
 
   function handleDecline() {
     void runTransferDecline({
-      decline: () => declineTransfer.mutateAsync({ id: item.space.id, transferId: item.id }),
+      decline: () => declineTransfer.mutateAsync({ id: item.workspace.id, transferId: item.id }),
       onDeclined: () => handleOpenChange(false),
       onStale,
     });
@@ -142,10 +142,10 @@ export function ReceiveTransferDialog({
           <>
             <DialogHeader className="gap-1">
               <DialogTitle className="text-body font-semibold">
-                {item.space.name} doesn’t fit your plan
+                {item.workspace.name} doesn’t fit your plan
               </DialogTitle>
               <DialogDescription className="text-label text-fg-muted">
-                {transferPlanLimitBody(item.ownedSpaceCount)}
+                {transferPlanLimitBody(item.ownedWorkspaceCount)}
               </DialogDescription>
             </DialogHeader>
             {failure && (
@@ -183,9 +183,9 @@ export function ReceiveTransferDialog({
         ) : (
           <>
             <DialogHeader className="gap-1.5">
-              <DialogTitle>Become the Owner of {item.space.name}?</DialogTitle>
+              <DialogTitle>Become the Owner of {item.workspace.name}?</DialogTitle>
               <DialogDescription className="text-body text-fg-muted">
-                {item.fromName} wants to make you the Owner. {item.space.name} will run on your
+                {item.fromName} wants to make you the Owner. {item.workspace.name} will run on your
                 plan, and {item.fromName} stays on as a Member.
               </DialogDescription>
             </DialogHeader>
@@ -194,7 +194,7 @@ export function ReceiveTransferDialog({
               <li className="flex min-h-9 items-center gap-3 px-3.5 text-body">
                 <span className="flex-1 text-fg-muted">Spaces you own</span>
                 <span className="font-medium text-fg tabular-nums">
-                  {item.ownedSpaceCount} → {item.ownedSpaceCount + 1}
+                  {item.ownedWorkspaceCount} → {item.ownedWorkspaceCount + 1}
                 </span>
               </li>
             </ul>
@@ -254,11 +254,11 @@ export function TransferOutcomeDialog({
 }) {
   const accepted = notification.kind === "transfer_accepted";
   const title = accepted
-    ? `${notification.actorName} is now the Owner of ${notification.space.name}`
+    ? `${notification.actorName} is now the Owner of ${notification.workspace.name}`
     : `${notification.actorName} declined`;
   const body = accepted
-    ? `${notification.space.name} runs on ${notification.actorName}’s plan. You’re a Member and keep your access.`
-    : `You’re still the Owner of ${notification.space.name}. You can ask another member any time.`;
+    ? `${notification.workspace.name} runs on ${notification.actorName}’s plan. You’re a Member and keep your access.`
+    : `You’re still the Owner of ${notification.workspace.name}. You can ask another member any time.`;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

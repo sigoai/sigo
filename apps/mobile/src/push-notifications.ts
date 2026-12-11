@@ -1,6 +1,6 @@
 import {
   accountPushDevicePath,
-  findSpacePushPayload,
+  findWorkspacePushPayload,
   PUSH_BOT_QUESTION_CATEGORY,
   PUSH_REQUEST_CATEGORY,
   PUSH_UNREADABLE,
@@ -8,7 +8,7 @@ import {
   pushAssociatedData,
   pushContentSchema,
   pushEnvelopeSchema,
-  type SpacePushPayload,
+  type WorkspacePushPayload,
 } from "@sigo/notifications/contract";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
@@ -296,8 +296,8 @@ export async function decryptPush(data: unknown) {
 
 export function decodeSpacePush(
   data: unknown,
-): { readonly service: URL; readonly payload: SpacePushPayload } | undefined {
-  const payload = findSpacePushPayload(data);
+): { readonly service: URL; readonly payload: WorkspacePushPayload } | undefined {
+  const payload = findWorkspacePushPayload(data);
   if (!payload) return undefined;
   const service = readRelayOrigin(payload.service);
   if (!service) return undefined;

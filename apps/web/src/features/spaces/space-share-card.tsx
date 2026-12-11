@@ -1,9 +1,9 @@
 import type {
-  AssignableSpaceRole,
-  SpaceAccessRequest,
-  SpaceInviteRole,
-  SpaceMember,
-} from "@sigo/spaces/contract";
+  AssignableWorkspaceRole,
+  WorkspaceAccessRequest,
+  WorkspaceInviteRole,
+  WorkspaceMember,
+} from "@sigo/workspaces/contract";
 import { ChevronDown, Ellipsis, Settings, UserPlus } from "lucide-react";
 import { useId, type ReactElement, type ReactNode } from "react";
 
@@ -20,7 +20,10 @@ import {
 } from "../../ui/index.ts";
 import { compactTimeAgo } from "./space-invitations.ts";
 import { ROLE_LABEL } from "./space-members.ts";
-import { SpaceShareInviteRow, type SpaceShareInviteRowProps } from "./space-share-invite-row.tsx";
+import {
+  WorkspaceShareInviteRow,
+  type WorkspaceShareInviteRowProps,
+} from "./space-share-invite-row.tsx";
 import {
   buildAvatarStack,
   SHARE_PEOPLE_COLLAPSE_LIMIT,
@@ -32,14 +35,14 @@ import {
 // (board DeskWorkspaceShare, decision 0105, SIGO-587). Zero network or query dependencies so Gallery renders every state
 // directly from fixtures.
 
-export function SpaceShareTopBarControls({
+export function WorkspaceShareTopBarControls({
   members,
   memberCount,
   canInvite,
   open,
   onOpen,
 }: {
-  readonly members: readonly SpaceMember[];
+  readonly members: readonly WorkspaceMember[];
   readonly memberCount: number;
   readonly canInvite: boolean;
   readonly open: boolean;
@@ -100,13 +103,13 @@ export function SpaceShareTopBarControls({
   );
 }
 
-export interface SpaceShareCardProps {
-  readonly spaceName: string;
+export interface WorkspaceShareCardProps {
+  readonly workspaceName: string;
   readonly isOwner: boolean;
   readonly canInvite: boolean;
-  readonly inviteRow?: Omit<SpaceShareInviteRowProps, "spaceName">;
-  readonly requests?: readonly SpaceAccessRequest[];
-  readonly requestRoles?: Readonly<Record<string, SpaceInviteRole>>;
+  readonly inviteRow?: Omit<WorkspaceShareInviteRowProps, "workspaceName">;
+  readonly requests?: readonly WorkspaceAccessRequest[];
+  readonly requestRoles?: Readonly<Record<string, WorkspaceInviteRole>>;
   readonly requestBusyId?: string;
   readonly now?: number;
   readonly rows: readonly SharePersonRow[];
@@ -115,21 +118,21 @@ export interface SpaceShareCardProps {
   readonly pendingBusyId?: string;
   readonly roleFailure?: string;
   readonly inviteLinkFooter?: ReactNode;
-  readonly renderMemberRoleWrapper?: (member: SpaceMember, trigger: ReactElement) => ReactNode;
+  readonly renderMemberRoleWrapper?: (member: WorkspaceMember, trigger: ReactElement) => ReactNode;
   readonly onExpandAll: () => void;
-  readonly onChangeRequestRole?: (requestId: string, role: SpaceInviteRole) => void;
-  readonly onApproveRequest?: (request: SpaceAccessRequest, role: SpaceInviteRole) => void;
-  readonly onDeclineRequest?: (request: SpaceAccessRequest) => void;
-  readonly onChangeMemberRole?: (member: SpaceMember, role: AssignableSpaceRole) => void;
-  readonly onRemoveMember?: (member: SpaceMember) => void;
+  readonly onChangeRequestRole?: (requestId: string, role: WorkspaceInviteRole) => void;
+  readonly onApproveRequest?: (request: WorkspaceAccessRequest, role: WorkspaceInviteRole) => void;
+  readonly onDeclineRequest?: (request: WorkspaceAccessRequest) => void;
+  readonly onChangeMemberRole?: (member: WorkspaceMember, role: AssignableWorkspaceRole) => void;
+  readonly onRemoveMember?: (member: WorkspaceMember) => void;
   readonly onResendInvitation?: (pending: PendingShareInvite) => void;
   readonly onRevokeInvitation?: (pending: PendingShareInvite) => void;
   readonly onRetryInvitation?: (pending: PendingShareInvite) => void;
   readonly onManageMembers: () => void;
 }
 
-export function SpaceShareCard({
-  spaceName,
+export function WorkspaceShareCard({
+  workspaceName,
   isOwner,
   canInvite,
   inviteRow,
@@ -154,7 +157,7 @@ export function SpaceShareCard({
   onRevokeInvitation,
   onRetryInvitation,
   onManageMembers,
-}: SpaceShareCardProps) {
+}: WorkspaceShareCardProps) {
   const titleId = useId();
   const requestsHeadingId = useId();
   const peopleHeadingId = useId();
@@ -169,10 +172,12 @@ export function SpaceShareCard({
       className="flex w-110 max-w-[calc(100vw-2rem)] flex-col rounded-card bg-surface-popover text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay [--line:var(--line-overlay-divider)]"
     >
       <h2 id={titleId} className="m-0 px-4 pt-3.5 pb-2.5 text-body-lg font-semibold">
-        Invite to {spaceName}
+        Invite to {workspaceName}
       </h2>
 
-      {canInvite && inviteRow && <SpaceShareInviteRow spaceName={spaceName} {...inviteRow} />}
+      {canInvite && inviteRow && (
+        <WorkspaceShareInviteRow workspaceName={workspaceName} {...inviteRow} />
+      )}
 
       <div role="separator" className="h-px bg-line" />
 
@@ -287,12 +292,12 @@ function ShareAccessRequestRow({
   onApprove,
   onDecline,
 }: {
-  readonly request: SpaceAccessRequest;
-  readonly role: SpaceInviteRole;
+  readonly request: WorkspaceAccessRequest;
+  readonly role: WorkspaceInviteRole;
   readonly busy: boolean;
   readonly now: number;
-  readonly onChangeRole: (role: SpaceInviteRole) => void;
-  readonly onApprove: (role: SpaceInviteRole) => void;
+  readonly onChangeRole: (role: WorkspaceInviteRole) => void;
+  readonly onApprove: (role: WorkspaceInviteRole) => void;
   readonly onDecline: () => void;
 }) {
   const roleLabel = ROLE_LABEL[role];
@@ -375,14 +380,16 @@ function ShareMemberRow({
   onChangeRole,
   onRemove,
 }: {
-  readonly member: SpaceMember;
+  readonly member: WorkspaceMember;
   readonly isOwner: boolean;
   readonly rolePending: boolean;
   readonly renderRoleWrapper?:
-    | ((member: SpaceMember, trigger: ReactElement) => ReactNode)
+    | ((member: WorkspaceMember, trigger: ReactElement) => ReactNode)
     | undefined;
-  readonly onChangeRole?: ((member: SpaceMember, role: AssignableSpaceRole) => void) | undefined;
-  readonly onRemove?: ((member: SpaceMember) => void) | undefined;
+  readonly onChangeRole?:
+    | ((member: WorkspaceMember, role: AssignableWorkspaceRole) => void)
+    | undefined;
+  readonly onRemove?: ((member: WorkspaceMember) => void) | undefined;
 }) {
   const roleLabel = ROLE_LABEL[member.role];
   const editable = isOwner && member.role !== "owner";

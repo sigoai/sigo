@@ -67,7 +67,7 @@ import { FilesRail, FilesRailToggleButton } from "../files/files-rail.tsx";
 import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
 import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
-import { SpacesView } from "../spaces/spaces-view.tsx";
+import { WorkspacesView } from "../spaces/spaces-view.tsx";
 import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
 import { computerSpaces } from "./computer-spaces.ts";
 import { RemoteCoreLostBanner, TransportLostBanner } from "./connection-banners.tsx";
@@ -522,7 +522,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
           );
         })}
         {search.spaces && (
-          <SpacesView
+          <WorkspacesView
             requested={search.spaces}
             settings={search.spaceSettings}
             resource={

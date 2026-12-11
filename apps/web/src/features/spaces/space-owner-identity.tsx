@@ -1,15 +1,19 @@
-import { SPACE_ERROR_CODES, type Space } from "@sigo/spaces/contract";
-import { spaceErrorCode, useUpdateSpace, type SpacesApi } from "@sigo/spaces/headless";
+import { WORKSPACE_ERROR_CODES, type Workspace } from "@sigo/workspaces/contract";
+import {
+  workspaceErrorCode,
+  useUpdateWorkspace,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useState, type KeyboardEvent } from "react";
 
 import { Input, SettingsGroup, SettingsRow, SettingsSection } from "../../ui/index.ts";
-import { SpaceColorRadios } from "./space-color-radios.tsx";
+import { WorkspaceColorRadios } from "./space-color-radios.tsx";
 import {
-  ownedSpaceKeys,
-  SPACE_KEY_HELP,
-  spaceFailureMessage,
-  spaceKeyProblem,
-  spaceKeyProblemMessage,
+  ownedWorkspaceKeys,
+  WORKSPACE_KEY_HELP,
+  workspaceFailureMessage,
+  workspaceKeyProblem,
+  workspaceKeyProblemMessage,
 } from "./space-copy.ts";
 
 // The Owner's editable name, Space key, and color in Space settings > General (board DeskWorkspaceGeneral). Text fields
@@ -18,41 +22,41 @@ import {
 // overwriting them.
 
 type Notice = { kind: "conflict" } | { kind: "failure"; message: string };
-type Change = Partial<Pick<Space, "name" | "key" | "color">>;
+type Change = Partial<Pick<Workspace, "name" | "key" | "color">>;
 
 /** Drafts for the text fields, reset to the server's values whenever a new version of the Space arrives. */
-function useDrafts(space: Space) {
-  const [synced, setSynced] = useState(space.version);
-  const [name, setName] = useState(space.name);
-  const [key, setKey] = useState(space.key);
-  if (synced !== space.version) {
-    setSynced(space.version);
-    setName(space.name);
-    setKey(space.key);
+function useDrafts(workspace: Workspace) {
+  const [synced, setSynced] = useState(workspace.version);
+  const [name, setName] = useState(workspace.name);
+  const [key, setKey] = useState(workspace.key);
+  if (synced !== workspace.version) {
+    setSynced(workspace.version);
+    setName(workspace.name);
+    setKey(workspace.key);
   }
   return { name, setName, key, setKey };
 }
 
 /** Saves one change at the version last seen and tracks what the page should say about the outcome. */
-function useSaveSpace(api: SpacesApi, space: Space) {
-  const update = useUpdateSpace(api);
+function useSaveWorkspace(api: WorkspacesApi, workspace: Workspace) {
+  const update = useUpdateWorkspace(api);
   const [serverTaken, setServerTaken] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
 
   async function save(change: Change) {
     const unchanged =
-      (change.name ?? space.name) === space.name &&
-      (change.key ?? space.key) === space.key &&
-      (change.color ?? space.color) === space.color;
+      (change.name ?? workspace.name) === workspace.name &&
+      (change.key ?? workspace.key) === workspace.key &&
+      (change.color ?? workspace.color) === workspace.color;
     if (unchanged) return;
     setNotice(undefined);
     try {
-      await update.mutateAsync({ id: space.id, version: space.version, ...change });
+      await update.mutateAsync({ id: workspace.id, version: workspace.version, ...change });
     } catch (error) {
-      const code = spaceErrorCode(error);
-      if (code === SPACE_ERROR_CODES.keyTaken && change.key) setServerTaken(change.key);
-      else if (code === SPACE_ERROR_CODES.versionConflict) setNotice({ kind: "conflict" });
-      else setNotice({ kind: "failure", message: spaceFailureMessage(error, "change") });
+      const code = workspaceErrorCode(error);
+      if (code === WORKSPACE_ERROR_CODES.keyTaken && change.key) setServerTaken(change.key);
+      else if (code === WORKSPACE_ERROR_CODES.versionConflict) setNotice({ kind: "conflict" });
+      else setNotice({ kind: "failure", message: workspaceFailureMessage(error, "change") });
     }
   }
 
@@ -70,24 +74,24 @@ function onEnter(commit: () => void) {
 
 export function OwnerIdentity({
   api,
-  space,
-  spaces,
+  workspace,
+  workspaces,
 }: {
-  api: SpacesApi;
-  space: Space;
-  spaces: readonly Space[];
+  api: WorkspacesApi;
+  workspace: Workspace;
+  workspaces: readonly Workspace[];
 }) {
-  const { save, saving, serverTaken, setServerTaken, notice } = useSaveSpace(api, space);
-  const drafts = useDrafts(space);
+  const { save, saving, serverTaken, setServerTaken, notice } = useSaveWorkspace(api, workspace);
+  const drafts = useDrafts(workspace);
   const key = drafts.key;
   const keyProblem =
-    key === space.key
+    key === workspace.key
       ? undefined
-      : spaceKeyProblem(key, ownedSpaceKeys(spaces, space.id), serverTaken);
+      : workspaceKeyProblem(key, ownedWorkspaceKeys(workspaces, workspace.id), serverTaken);
 
   function commitName() {
     const name = drafts.name.trim();
-    if (name === "") drafts.setName(space.name);
+    if (name === "") drafts.setName(workspace.name);
     else void save({ name });
   }
 
@@ -118,9 +122,9 @@ export function OwnerIdentity({
             className="h-7 w-60 rounded-capsule bg-surface-card px-2.5 text-body"
           />
         </SettingsRow>
-        <SpaceKeyRow
+        <WorkspaceKeyRow
           value={key}
-          error={keyProblem && spaceKeyProblemMessage(keyProblem, key)}
+          error={keyProblem && workspaceKeyProblemMessage(keyProblem, key)}
           saving={saving}
           onChange={(next) => {
             drafts.setKey(next);
@@ -129,9 +133,9 @@ export function OwnerIdentity({
           onCommit={commitKey}
         />
         <SettingsRow label="Color">
-          <SpaceColorRadios
+          <WorkspaceColorRadios
             aria-label="Space color"
-            value={space.color}
+            value={workspace.color}
             disabled={saving}
             onChange={(color) => void save({ color })}
           />
@@ -141,7 +145,7 @@ export function OwnerIdentity({
   );
 }
 
-function SpaceKeyRow({
+function WorkspaceKeyRow({
   value,
   error,
   saving,
@@ -161,7 +165,7 @@ function SpaceKeyRow({
       className="min-h-16.5 items-start"
       description={
         <>
-          <span className="block">{SPACE_KEY_HELP}</span>
+          <span className="block">{WORKSPACE_KEY_HELP}</span>
           {error && (
             <span role="alert" className="block text-danger">
               {error}

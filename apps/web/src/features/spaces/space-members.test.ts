@@ -1,4 +1,4 @@
-import type { SpaceMember, SpaceMemberEvent } from "@sigo/spaces/contract";
+import type { WorkspaceMember, WorkspaceMemberEvent } from "@sigo/workspaces/contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,7 +15,9 @@ import {
 
 // Expected order, counts, and copy come from board DeskWorkspaceMembers and decision 0105.
 
-function member(overrides: Partial<SpaceMember> & Pick<SpaceMember, "name">): SpaceMember {
+function member(
+  overrides: Partial<WorkspaceMember> & Pick<WorkspaceMember, "name">,
+): WorkspaceMember {
   return {
     accountId: overrides.name.toLowerCase(),
     role: "member",
@@ -162,7 +164,7 @@ describe("removalConsequences, leaveConsequences, and demoteToGuestMessage", () 
 
 describe("formatMemberEvent", () => {
   const now = Date.UTC(2026, 11, 10, 12);
-  const baseEvent = (overrides: Partial<SpaceMemberEvent>): SpaceMemberEvent => ({
+  const baseEvent = (overrides: Partial<WorkspaceMemberEvent>): WorkspaceMemberEvent => ({
     id: "e1",
     kind: "joined",
     actorAccountId: "leen",

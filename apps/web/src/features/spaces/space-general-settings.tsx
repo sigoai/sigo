@@ -1,48 +1,52 @@
-import type { Space, SpaceColor } from "@sigo/spaces/contract";
-import { useCancelSpaceTransfer, useSpaceTransfer, type SpacesApi } from "@sigo/spaces/headless";
+import type { Workspace, WorkspaceColor } from "@sigo/workspaces/contract";
+import {
+  useCancelWorkspaceTransfer,
+  useWorkspaceTransfer,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock, Users } from "lucide-react";
 import { useState, type ComponentProps } from "react";
 
 import { Button, cn, SettingsGroup, SettingsRow, SettingsSection } from "../../ui/index.ts";
-import { SPACE_SWATCH } from "./space-color-radios.tsx";
-import { SPACE_KEY_HELP, spaceFailureMessage } from "./space-copy.ts";
-import { DeleteSpaceDialog } from "./space-delete-dialog.tsx";
-import { LeaveSpaceDialog } from "./space-member-dialogs.tsx";
+import { WORKSPACE_SWATCH } from "./space-color-radios.tsx";
+import { WORKSPACE_KEY_HELP, workspaceFailureMessage } from "./space-copy.ts";
+import { DeleteWorkspaceDialog } from "./space-delete-dialog.tsx";
+import { LeaveWorkspaceDialog } from "./space-member-dialogs.tsx";
 import { OwnerIdentity } from "./space-owner-identity.tsx";
 import { TransferOwnershipDialog, WaitingForTransferCard } from "./space-transfer-dialog.tsx";
-import { spaceSettingsLink } from "./spaces-links.ts";
+import { workspaceSettingsLink } from "./spaces-links.ts";
 
 // Space settings > General (board DeskWorkspaceGeneral, decision 0074 / 0105). The Owner edits the name, Space key, and
 // color in place (`space-owner-identity.tsx`), initiates ownership transfer (`Transfer ownership…`), and deletes the
 // Space from the Danger zone. Members read the same page without edit controls and can leave via `Leave Space…`.
 
-function colorName(color: SpaceColor): string {
+function colorName(color: WorkspaceColor): string {
   return `Color ${color.slice("tile-".length)}`;
 }
 
-export function SpaceGeneralSettings({
+export function WorkspaceGeneralSettings({
   api,
-  space,
-  spaces,
+  workspace,
+  workspaces,
   onDeleted,
   onLeft,
 }: {
-  api: SpacesApi;
-  space: Space;
-  spaces: readonly Space[];
+  api: WorkspacesApi;
+  workspace: Workspace;
+  workspaces: readonly Workspace[];
   /** Runs after the Owner deleted this Space. */
   onDeleted: () => void;
   /** Runs after a Member or Guest left this Space. */
   onLeft: () => void;
 }) {
-  const owner = space.role === "owner";
+  const owner = workspace.role === "owner";
   const [transferOpen, setTransferOpen] = useState(false);
-  const transferQuery = useSpaceTransfer(api, space.id, { enabled: owner });
-  const cancelTransfer = useCancelSpaceTransfer(api);
+  const transferQuery = useWorkspaceTransfer(api, workspace.id, { enabled: owner });
+  const cancelTransfer = useCancelWorkspaceTransfer(api);
   const pendingTransfer = owner ? (transferQuery.data ?? null) : null;
   const cancelFailure = cancelTransfer.isError
-    ? spaceFailureMessage(cancelTransfer.error, "transfer")
+    ? workspaceFailureMessage(cancelTransfer.error, "transfer")
     : undefined;
   const navigate = useNavigate();
   return (
@@ -54,15 +58,19 @@ export function SpaceGeneralSettings({
         </p>
       )}
       {owner ? (
-        <OwnerIdentity api={api} space={space} spaces={spaces} />
+        <OwnerIdentity api={api} workspace={workspace} workspaces={workspaces} />
       ) : (
-        <MemberIdentity space={space} />
+        <MemberIdentity workspace={workspace} />
       )}
 
       <SettingsSection title="Visibility" aria-label="Visibility">
         <SettingsGroup>
           <SettingsRow
-            label={space.memberCount > 1 ? `Shared with ${space.memberCount} members` : "Only you"}
+            label={
+              workspace.memberCount > 1
+                ? `Shared with ${workspace.memberCount} members`
+                : "Only you"
+            }
             description="Every member sees every Task and its published evidence. A Space whose only member is you is private."
             leading={
               <span
@@ -73,7 +81,7 @@ export function SpaceGeneralSettings({
               </span>
             }
           >
-            <CapsuleButton onClick={() => void navigate(spaceSettingsLink("members"))}>
+            <CapsuleButton onClick={() => void navigate(workspaceSettingsLink("members"))}>
               {owner ? "Manage members" : "View members"}
             </CapsuleButton>
           </SettingsRow>
@@ -95,19 +103,19 @@ export function SpaceGeneralSettings({
                 Transfer ownership…
               </CapsuleButton>
             ) : (
-              <LeaveSpaceDialog api={api} space={space} onLeft={onLeft}>
+              <LeaveWorkspaceDialog api={api} workspace={workspace} onLeft={onLeft}>
                 <CapsuleButton className="text-danger">Leave Space…</CapsuleButton>
-              </LeaveSpaceDialog>
+              </LeaveWorkspaceDialog>
             )}
           </SettingsRow>
         </SettingsGroup>
         {pendingTransfer && (
           <WaitingForTransferCard
-            spaceName={space.name}
+            workspaceName={workspace.name}
             transfer={pendingTransfer}
             canceling={cancelTransfer.isPending}
             error={cancelFailure}
-            onCancel={() => cancelTransfer.mutate({ id: space.id })}
+            onCancel={() => cancelTransfer.mutate({ id: workspace.id })}
           />
         )}
       </SettingsSection>
@@ -115,7 +123,7 @@ export function SpaceGeneralSettings({
       {owner && (
         <TransferOwnershipDialog
           api={api}
-          space={space}
+          workspace={workspace}
           open={transferOpen}
           onOpenChange={setTransferOpen}
         />
@@ -126,11 +134,11 @@ export function SpaceGeneralSettings({
           <SettingsGroup className="ring-hairline ring-danger ring-inset">
             <SettingsRow
               label="Delete Space"
-              description={`Hides ${space.name} from every member at once. You can restore it for 7 days.`}
+              description={`Hides ${workspace.name} from every member at once. You can restore it for 7 days.`}
             >
-              <DeleteSpaceDialog api={api} space={space} onDeleted={onDeleted}>
+              <DeleteWorkspaceDialog api={api} workspace={workspace} onDeleted={onDeleted}>
                 <CapsuleButton variant="destructive">Delete Space…</CapsuleButton>
-              </DeleteSpaceDialog>
+              </DeleteWorkspaceDialog>
             </SettingsRow>
           </SettingsGroup>
         </SettingsSection>
@@ -159,21 +167,23 @@ function CapsuleButton({
   );
 }
 
-function MemberIdentity({ space }: { space: Space }) {
+function MemberIdentity({ workspace }: { workspace: Workspace }) {
   return (
     <SettingsSection title="Space" aria-label="Space">
       <SettingsGroup>
-        <SettingsRow label="Name">{space.name}</SettingsRow>
-        <SettingsRow label="Space key" description={SPACE_KEY_HELP} className="items-start">
-          <span className="font-mono text-label">{space.key}</span>
+        <SettingsRow label="Name">{workspace.name}</SettingsRow>
+        <SettingsRow label="Space key" description={WORKSPACE_KEY_HELP} className="items-start">
+          <span className="font-mono text-label">{workspace.key}</span>
         </SettingsRow>
         <SettingsRow label="Color">
           <span
             role="img"
-            aria-label={colorName(space.color)}
+            aria-label={colorName(workspace.color)}
             className="grid size-7 place-items-center"
           >
-            <span className={cn("block size-3.5 rounded-tile", SPACE_SWATCH[space.color])} />
+            <span
+              className={cn("block size-3.5 rounded-tile", WORKSPACE_SWATCH[workspace.color])}
+            />
           </span>
         </SettingsRow>
       </SettingsGroup>

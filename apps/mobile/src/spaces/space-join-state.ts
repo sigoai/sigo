@@ -1,17 +1,17 @@
 import type {
   PreviewInvitationOutput,
   PreviewInviteLinkOutput,
-  SpaceColor,
-  SpaceInboxInvitationItem,
-  SpaceInviteRole,
-} from "@sigo/spaces/contract";
+  WorkspaceColor,
+  WorkspaceInboxInvitationItem,
+  WorkspaceInviteRole,
+} from "@sigo/workspaces/contract";
 
 // Pure view-state derivation for IOSWorkspaceJoin (board IOSWorkspaceJoin, decision 0105, ADR-0052).
 
-export interface MobileJoinSpaceSummary {
+export interface MobileJoinWorkspaceSummary {
   readonly id: string;
   readonly name: string;
-  readonly color: SpaceColor;
+  readonly color: WorkspaceColor;
   readonly memberCount: number;
 }
 
@@ -20,23 +20,23 @@ export interface MobileJoinViewerSummary {
   readonly name: string;
 }
 
-export type MobileSpaceJoinTarget =
+export type MobileWorkspaceJoinTarget =
   | { readonly kind: "token"; readonly token: string; readonly source: "invitation" | "link" }
   | {
       readonly kind: "invitationId";
       readonly invitationId: string;
-      readonly spaceId?: string;
-      readonly spaceName?: string;
-      readonly fallback?: SpaceInboxInvitationItem;
+      readonly workspaceId?: string;
+      readonly workspaceName?: string;
+      readonly fallback?: WorkspaceInboxInvitationItem;
     }
-  | { readonly kind: "removed"; readonly spaceName: string };
+  | { readonly kind: "removed"; readonly workspaceName: string };
 
-export type MobileSpaceJoinState =
+export type MobileWorkspaceJoinState =
   | {
       readonly kind: "signedOut";
       readonly source: "invitation";
-      readonly space: MobileJoinSpaceSummary;
-      readonly role: SpaceInviteRole;
+      readonly workspace: MobileJoinWorkspaceSummary;
+      readonly role: WorkspaceInviteRole;
       readonly inviterName: string;
       readonly invitedEmail: string;
       readonly members: readonly { readonly name: string }[];
@@ -44,15 +44,15 @@ export type MobileSpaceJoinState =
   | {
       readonly kind: "signedOut";
       readonly source: "link";
-      readonly space: MobileJoinSpaceSummary;
-      readonly role: SpaceInviteRole;
+      readonly workspace: MobileJoinWorkspaceSummary;
+      readonly role: WorkspaceInviteRole;
       readonly members: readonly { readonly name: string }[];
     }
   | {
       readonly kind: "ready";
       readonly source: "invitation";
-      readonly space: MobileJoinSpaceSummary;
-      readonly role: SpaceInviteRole;
+      readonly workspace: MobileJoinWorkspaceSummary;
+      readonly role: WorkspaceInviteRole;
       readonly inviterName: string;
       readonly invitedEmail: string;
       readonly members: readonly { readonly name: string }[];
@@ -61,15 +61,15 @@ export type MobileSpaceJoinState =
   | {
       readonly kind: "ready";
       readonly source: "link";
-      readonly space: MobileJoinSpaceSummary;
-      readonly role: SpaceInviteRole;
+      readonly workspace: MobileJoinWorkspaceSummary;
+      readonly role: WorkspaceInviteRole;
       readonly members: readonly { readonly name: string }[];
       readonly viewer: MobileJoinViewerSummary;
     }
   | {
       readonly kind: "otherAccount";
-      readonly space: MobileJoinSpaceSummary;
-      readonly role: SpaceInviteRole;
+      readonly workspace: MobileJoinWorkspaceSummary;
+      readonly role: WorkspaceInviteRole;
       readonly inviterName: string;
       readonly invitedEmail: string;
       readonly members: readonly { readonly name: string }[];
@@ -78,22 +78,22 @@ export type MobileSpaceJoinState =
   | {
       readonly kind: "upgrade";
       readonly source: "invitation";
-      readonly space: MobileJoinSpaceSummary;
-      readonly role: SpaceInviteRole;
+      readonly workspace: MobileJoinWorkspaceSummary;
+      readonly role: WorkspaceInviteRole;
       readonly inviterName: string;
       readonly invitedEmail: string;
       readonly members: readonly { readonly name: string }[];
       readonly viewer: MobileJoinViewerSummary;
-      readonly joinedSpaceName?: string;
+      readonly joinedWorkspaceName?: string;
     }
   | {
       readonly kind: "upgrade";
       readonly source: "link";
-      readonly space: MobileJoinSpaceSummary;
-      readonly role: SpaceInviteRole;
+      readonly workspace: MobileJoinWorkspaceSummary;
+      readonly role: WorkspaceInviteRole;
       readonly members: readonly { readonly name: string }[];
       readonly viewer: MobileJoinViewerSummary;
-      readonly joinedSpaceName?: string;
+      readonly joinedWorkspaceName?: string;
     }
   | {
       readonly kind: "expired";
@@ -110,26 +110,26 @@ export type MobileSpaceJoinState =
     }
   | {
       readonly kind: "removed";
-      readonly spaceName: string;
+      readonly workspaceName: string;
     }
   | {
       readonly kind: "alreadyMember";
-      readonly space: MobileJoinSpaceSummary;
+      readonly workspace: MobileJoinWorkspaceSummary;
       readonly viewer: MobileJoinViewerSummary;
     }
   | {
       readonly kind: "joined";
-      readonly space: MobileJoinSpaceSummary;
+      readonly workspace: MobileJoinWorkspaceSummary;
     };
 
-export function roleLabel(role: SpaceInviteRole): "Member" | "Guest" {
+export function roleLabel(role: WorkspaceInviteRole): "Member" | "Guest" {
   return role === "guest" ? "Guest" : "Member";
 }
 
 export function deriveMobileInvitationState(
   preview: PreviewInvitationOutput,
   options: { readonly forceUpgrade?: boolean } = {},
-): MobileSpaceJoinState {
+): MobileWorkspaceJoinState {
   switch (preview.status) {
     case "expired":
       return {
@@ -145,7 +145,7 @@ export function deriveMobileInvitationState(
     case "alreadyMember":
       return {
         kind: "alreadyMember",
-        space: preview.space,
+        workspace: preview.workspace,
         viewer: preview.viewer,
       };
     case "pending": {
@@ -153,7 +153,7 @@ export function deriveMobileInvitationState(
         return {
           kind: "signedOut",
           source: "invitation",
-          space: preview.space,
+          workspace: preview.workspace,
           role: preview.role,
           inviterName: preview.inviterName,
           invitedEmail: preview.invitedEmail,
@@ -163,7 +163,7 @@ export function deriveMobileInvitationState(
       if (preview.viewer.alreadyMember) {
         return {
           kind: "alreadyMember",
-          space: preview.space,
+          workspace: preview.workspace,
           viewer: { email: preview.viewer.email, name: preview.viewer.name },
         };
       }
@@ -171,21 +171,21 @@ export function deriveMobileInvitationState(
         return {
           kind: "upgrade",
           source: "invitation",
-          space: preview.space,
+          workspace: preview.workspace,
           role: preview.role,
           inviterName: preview.inviterName,
           invitedEmail: preview.invitedEmail,
           members: preview.members,
           viewer: { email: preview.viewer.email, name: preview.viewer.name },
-          ...(preview.viewer.joinedSpaceName !== undefined && {
-            joinedSpaceName: preview.viewer.joinedSpaceName,
+          ...(preview.viewer.joinedWorkspaceName !== undefined && {
+            joinedWorkspaceName: preview.viewer.joinedWorkspaceName,
           }),
         };
       }
       if (!preview.viewer.emailMatches) {
         return {
           kind: "otherAccount",
-          space: preview.space,
+          workspace: preview.workspace,
           role: preview.role,
           inviterName: preview.inviterName,
           invitedEmail: preview.invitedEmail,
@@ -197,21 +197,21 @@ export function deriveMobileInvitationState(
         return {
           kind: "upgrade",
           source: "invitation",
-          space: preview.space,
+          workspace: preview.workspace,
           role: preview.role,
           inviterName: preview.inviterName,
           invitedEmail: preview.invitedEmail,
           members: preview.members,
           viewer: { email: preview.viewer.email, name: preview.viewer.name },
-          ...(preview.viewer.joinedSpaceName !== undefined && {
-            joinedSpaceName: preview.viewer.joinedSpaceName,
+          ...(preview.viewer.joinedWorkspaceName !== undefined && {
+            joinedWorkspaceName: preview.viewer.joinedWorkspaceName,
           }),
         };
       }
       return {
         kind: "ready",
         source: "invitation",
-        space: preview.space,
+        workspace: preview.workspace,
         role: preview.role,
         inviterName: preview.inviterName,
         invitedEmail: preview.invitedEmail,
@@ -225,7 +225,7 @@ export function deriveMobileInvitationState(
 export function deriveMobileInviteLinkState(
   preview: PreviewInviteLinkOutput,
   options: { readonly forceUpgrade?: boolean } = {},
-): MobileSpaceJoinState {
+): MobileWorkspaceJoinState {
   switch (preview.status) {
     case "linkOff":
       return {
@@ -235,7 +235,7 @@ export function deriveMobileInviteLinkState(
     case "alreadyMember":
       return {
         kind: "alreadyMember",
-        space: preview.space,
+        workspace: preview.workspace,
         viewer: preview.viewer,
       };
     case "active": {
@@ -243,7 +243,7 @@ export function deriveMobileInviteLinkState(
         return {
           kind: "signedOut",
           source: "link",
-          space: preview.space,
+          workspace: preview.workspace,
           role: preview.role,
           members: preview.members,
         };
@@ -251,7 +251,7 @@ export function deriveMobileInviteLinkState(
       if (preview.viewer.alreadyMember) {
         return {
           kind: "alreadyMember",
-          space: preview.space,
+          workspace: preview.workspace,
           viewer: { email: preview.viewer.email, name: preview.viewer.name },
         };
       }
@@ -259,19 +259,19 @@ export function deriveMobileInviteLinkState(
         return {
           kind: "upgrade",
           source: "link",
-          space: preview.space,
+          workspace: preview.workspace,
           role: preview.role,
           members: preview.members,
           viewer: { email: preview.viewer.email, name: preview.viewer.name },
-          ...(preview.viewer.joinedSpaceName !== undefined && {
-            joinedSpaceName: preview.viewer.joinedSpaceName,
+          ...(preview.viewer.joinedWorkspaceName !== undefined && {
+            joinedWorkspaceName: preview.viewer.joinedWorkspaceName,
           }),
         };
       }
       return {
         kind: "ready",
         source: "link",
-        space: preview.space,
+        workspace: preview.workspace,
         role: preview.role,
         members: preview.members,
         viewer: { email: preview.viewer.email, name: preview.viewer.name },
@@ -281,19 +281,19 @@ export function deriveMobileInviteLinkState(
 }
 
 export function deriveInboxFallbackJoinState(
-  item: SpaceInboxInvitationItem,
+  item: WorkspaceInboxInvitationItem,
   viewer: MobileJoinViewerSummary,
   forceUpgrade = false,
-): MobileSpaceJoinState {
-  const space: MobileJoinSpaceSummary = {
-    id: item.space.id,
-    name: item.space.name,
-    color: item.space.color,
+): MobileWorkspaceJoinState {
+  const workspace: MobileJoinWorkspaceSummary = {
+    id: item.workspace.id,
+    name: item.workspace.name,
+    color: item.workspace.color,
     memberCount: 1,
   };
   const common = {
     source: "invitation" as const,
-    space,
+    workspace,
     role: item.role,
     inviterName: item.inviterName,
     invitedEmail: viewer.email,
@@ -304,20 +304,20 @@ export function deriveInboxFallbackJoinState(
   return { kind: "ready", ...common };
 }
 
-export function spaceInitial(name: string): string {
+export function workspaceInitial(name: string): string {
   return name.trim().slice(0, 1).toLocaleUpperCase() || "S";
 }
 
-export function mobileJoinHeading(state: MobileSpaceJoinState): string {
+export function mobileJoinHeading(state: MobileWorkspaceJoinState): string {
   switch (state.kind) {
     case "signedOut":
     case "ready":
     case "upgrade":
       return state.source === "link"
-        ? `You're invited to join ${state.space.name}`
-        : `${state.inviterName} invited you to join ${state.space.name} as a ${roleLabel(state.role)}`;
+        ? `You're invited to join ${state.workspace.name}`
+        : `${state.inviterName} invited you to join ${state.workspace.name} as a ${roleLabel(state.role)}`;
     case "otherAccount":
-      return `${state.inviterName} invited you to join ${state.space.name} as a ${roleLabel(state.role)}`;
+      return `${state.inviterName} invited you to join ${state.workspace.name} as a ${roleLabel(state.role)}`;
     case "expired":
       return "This invitation expired";
     case "revoked":
@@ -325,11 +325,11 @@ export function mobileJoinHeading(state: MobileSpaceJoinState): string {
     case "linkOff":
       return "This invite link no longer works";
     case "removed":
-      return `You no longer have access to ${state.spaceName}`;
+      return `You no longer have access to ${state.workspaceName}`;
     case "alreadyMember":
-      return `You're already in ${state.space.name}`;
+      return `You're already in ${state.workspace.name}`;
     case "joined":
-      return `Welcome to ${state.space.name}`;
+      return `Welcome to ${state.workspace.name}`;
   }
 }
 

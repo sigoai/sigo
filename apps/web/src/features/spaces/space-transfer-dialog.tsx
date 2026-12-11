@@ -1,11 +1,15 @@
-import type { Space, SpaceMember, SpaceOwnershipTransfer } from "@sigo/spaces/contract";
+import type {
+  Workspace,
+  WorkspaceMember,
+  WorkspaceOwnershipTransfer,
+} from "@sigo/workspaces/contract";
 import {
-  useCancelSpaceTransfer,
-  useCreateSpaceTransfer,
-  useSpaceMembers,
-  useSpaceTransfer,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  useCancelWorkspaceTransfer,
+  useCreateWorkspaceTransfer,
+  useWorkspaceMembers,
+  useWorkspaceTransfer,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useState, type KeyboardEvent } from "react";
 
 import {
@@ -20,7 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../ui/index.ts";
-import { spaceFailureMessage } from "./space-copy.ts";
+import { workspaceFailureMessage } from "./space-copy.ts";
 import {
   initialTransferTargetId,
   orderTransferCandidates,
@@ -33,14 +37,14 @@ const MODAL_CONTENT_CLASS = "gap-3.5 bg-surface-card p-5 sm:max-w-105";
 const STATUS_CONTENT_CLASS = "gap-2.5 bg-surface-card px-4 py-3.5 sm:max-w-90";
 
 export function WaitingForTransferCard({
-  spaceName,
+  workspaceName,
   transfer,
   canceling,
   error,
   onCancel,
 }: {
-  readonly spaceName: string;
-  readonly transfer: SpaceOwnershipTransfer;
+  readonly workspaceName: string;
+  readonly transfer: WorkspaceOwnershipTransfer;
   readonly canceling: boolean;
   readonly error?: string | undefined;
   readonly onCancel: () => void;
@@ -54,7 +58,8 @@ export function WaitingForTransferCard({
       <div className="flex flex-col gap-1">
         <span className="text-body font-semibold text-fg">Waiting for {transfer.toName}</span>
         <span className="text-label text-fg-muted">
-          You asked {transfer.toName} to take over {spaceName}. Nothing changes until they accept.
+          You asked {transfer.toName} to take over {workspaceName}. Nothing changes until they
+          accept.
         </span>
       </div>
       {error && (
@@ -83,27 +88,27 @@ export function WaitingForTransferCard({
  */
 export function TransferOwnershipDialog({
   api,
-  space,
+  workspace,
   members: providedMembers,
   initialTargetAccountId,
   open,
   onOpenChange,
 }: {
-  readonly api: SpacesApi;
-  readonly space: Space;
+  readonly api: WorkspacesApi;
+  readonly workspace: Workspace;
   /** Existing member list when already loaded (e.g. from Members settings); fetched on demand otherwise. */
-  readonly members?: readonly SpaceMember[] | undefined;
+  readonly members?: readonly WorkspaceMember[] | undefined;
   /** Member pre-selected when opened from a Member row's `Make Owner…` action. */
   readonly initialTargetAccountId?: string | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const membersQuery = useSpaceMembers(api, space.id, {
+  const membersQuery = useWorkspaceMembers(api, workspace.id, {
     enabled: open && providedMembers === undefined,
   });
-  const transferQuery = useSpaceTransfer(api, space.id, { enabled: open });
-  const createTransfer = useCreateSpaceTransfer(api);
-  const cancelTransfer = useCancelSpaceTransfer(api);
+  const transferQuery = useWorkspaceTransfer(api, workspace.id, { enabled: open });
+  const createTransfer = useCreateWorkspaceTransfer(api);
+  const cancelTransfer = useCancelWorkspaceTransfer(api);
 
   const members = providedMembers ?? membersQuery.data ?? [];
   const candidates = orderTransferCandidates(members);
@@ -118,10 +123,10 @@ export function TransferOwnershipDialog({
   const now = Math.max(membersQuery.dataUpdatedAt, transferQuery.dataUpdatedAt, 1);
 
   const createFailure = createTransfer.isError
-    ? spaceFailureMessage(createTransfer.error, "transfer")
+    ? workspaceFailureMessage(createTransfer.error, "transfer")
     : undefined;
   const cancelFailure = cancelTransfer.isError
-    ? spaceFailureMessage(cancelTransfer.error, "transfer")
+    ? workspaceFailureMessage(cancelTransfer.error, "transfer")
     : undefined;
 
   function moveSelection(delta: 1 | -1) {
@@ -165,8 +170,8 @@ export function TransferOwnershipDialog({
                 Waiting for {pendingTransfer.toName}
               </DialogTitle>
               <DialogDescription className="text-label text-fg-muted">
-                You asked {pendingTransfer.toName} to take over {space.name}. Nothing changes until
-                they accept.
+                You asked {pendingTransfer.toName} to take over {workspace.name}. Nothing changes
+                until they accept.
               </DialogDescription>
             </DialogHeader>
             {cancelFailure && (
@@ -183,7 +188,7 @@ export function TransferOwnershipDialog({
                 className="h-7 rounded-capsule bg-fill-strong px-3 text-label font-medium text-fg"
                 onClick={() =>
                   cancelTransfer.mutate(
-                    { id: space.id },
+                    { id: workspace.id },
                     { onSuccess: () => handleOpenChange(false) },
                   )
                 }
@@ -205,10 +210,10 @@ export function TransferOwnershipDialog({
         ) : (
           <>
             <DialogHeader className="gap-1.5">
-              <DialogTitle>Transfer {space.name}</DialogTitle>
+              <DialogTitle>Transfer {workspace.name}</DialogTitle>
               <DialogDescription className="text-body text-fg-muted">
-                Pick the member who becomes its Owner. {space.name} will run on their plan, and you
-                stay on as a Member.
+                Pick the member who becomes its Owner. {workspace.name} will run on their plan, and
+                you stay on as a Member.
               </DialogDescription>
             </DialogHeader>
 
@@ -221,7 +226,7 @@ export function TransferOwnershipDialog({
                 role="status"
                 className="m-0 rounded-card bg-fill-regular p-3.5 text-label text-fg-muted"
               >
-                Invite a Member to {space.name} before transferring ownership.
+                Invite a Member to {workspace.name} before transferring ownership.
               </p>
             ) : (
               <div
@@ -317,7 +322,7 @@ export function TransferOwnershipDialog({
                 className="h-7.5 rounded-capsule px-3.5 text-body font-semibold"
                 onClick={() => {
                   if (!selected) return;
-                  createTransfer.mutate({ id: space.id, toAccountId: selected.accountId });
+                  createTransfer.mutate({ id: workspace.id, toAccountId: selected.accountId });
                 }}
               >
                 Send request

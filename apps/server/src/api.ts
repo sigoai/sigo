@@ -46,14 +46,14 @@ import {
 import { sweepLiveActivities } from "@sigo/notifications/gateway";
 import { ENVIRONMENT_LINK_STATUS_PATH, readBootstrapGrantPath } from "@sigo/relay/contract";
 import { readEnvironmentQuota, unlinkAccountEnvironments } from "@sigo/relay/server";
-import { isSpacesPath } from "@sigo/spaces/contract";
+import { isWorkspacesPath } from "@sigo/workspaces/contract";
 import {
-  alwaysAllowSpaceEntitlement,
-  listAccountDeletionBlockingSpaces,
-  purgeAccountSpaces,
-  purgeExpiredSpaces,
-  type SpaceEntitlement,
-} from "@sigo/spaces/server";
+  alwaysAllowWorkspaceEntitlement,
+  listAccountDeletionBlockingWorkspaces,
+  purgeAccountWorkspaces,
+  purgeExpiredWorkspaces,
+  type WorkspaceEntitlement,
+} from "@sigo/workspaces/server";
 
 import { forgetAccountServiceState } from "./account-cleanup.ts";
 import { handleEnvironmentLinkStatus } from "./account-environments.ts";
@@ -85,7 +85,6 @@ import {
 } from "./push-gateway.ts";
 import type { RelayControlPort } from "./relay-control.ts";
 import { versionResponse, withResourcePolicy } from "./responses.ts";
-import { handleSpacesApi } from "./spaces-api.ts";
 import {
   handleEnvironmentWebhookMailbox,
   handleOAuthCallback,
@@ -93,6 +92,7 @@ import {
   handleWebhookIngress,
   handleWebhookRouteAction,
 } from "./webhook-api.ts";
+import { handleWorkspacesApi } from "./workspaces-api.ts";
 
 export { CloudEnvironmentDO } from "./cloud-environment.ts";
 export type { RelayControlPort } from "./relay-control.ts";
@@ -130,8 +130,8 @@ export interface ApiEnv extends ApnsBindings, EmailEnv {
 
 /** Ports the Worker entry injects; production entries pass only `waitUntil` and get the defaults otherwise. */
 export interface ApiOptions {
-  /** Space write entitlement (ADR-0045); the official Service and self-hosting always allow until subscriptions exist. */
-  spaceEntitlement?: SpaceEntitlement;
+  /** Workspace write entitlement (ADR-0045); the official Service and self-hosting always allow until subscriptions exist. */
+  workspaceEntitlement?: WorkspaceEntitlement;
   /** The request's `ExecutionContext.waitUntil`, for writes that may finish after the response (token lastUsedAt). */
   waitUntil?: (promise: Promise<unknown>) => void;
   /** Outgoing email channel; defaults to the sender the Worker configuration selects (ADR-0052). */
@@ -146,7 +146,7 @@ interface ApiContext {
   cloud: CloudApiDeps;
   accounts: AccountService | undefined;
   config: AccountServiceConfig | undefined;
-  spaceEntitlement: SpaceEntitlement;
+  workspaceEntitlement: WorkspaceEntitlement;
   email: EmailSender;
 }
 
@@ -169,7 +169,7 @@ async function rateLimited(
 
 /** Account, Environment link, and BootstrapGrant routes plus the Account-session-only routes. */
 async function routeAccount(
-  { request, url, env, db, cloud, accounts, config, spaceEntitlement, email }: ApiContext,
+  { request, url, env, db, cloud, accounts, config, workspaceEntitlement, email }: ApiContext,
   relay: RelayControlPort,
 ): Promise<Response | undefined> {
   if (!accounts || !config) return;
@@ -186,12 +186,12 @@ async function routeAccount(
   }
   if (url.pathname === ENVIRONMENT_LINK_STATUS_PATH)
     return handleEnvironmentLinkStatus(request, db);
-  if (isSpacesPath(url.pathname)) {
-    return handleSpacesApi(request, {
+  if (isWorkspacesPath(url.pathname)) {
+    return handleWorkspacesApi(request, {
       db,
       accounts,
       config,
-      entitlement: spaceEntitlement,
+      entitlement: workspaceEntitlement,
       email,
       expoAccessToken: env.EXPO_ACCESS_TOKEN,
     });
@@ -330,14 +330,18 @@ async function route(
         db,
         config,
         {
-          blockingSpacesBeforeDelete: (accountId) =>
-            listAccountDeletionBlockingSpaces(db, (ids) => readAccountProfiles(db, ids), accountId),
+          blockingWorkspacesBeforeDelete: (accountId) =>
+            listAccountDeletionBlockingWorkspaces(
+              db,
+              (ids) => readAccountProfiles(db, ids),
+              accountId,
+            ),
           beforeDeleteAccount: async (accountId) => {
             await forgetAccountServiceState(db, env.CLOUD_STORAGE, accountId);
             await unlinkAccountEnvironments(db, accountId, (id, generation) =>
               relay.disconnectLink(id, generation),
             );
-            await purgeAccountSpaces(db, accountId);
+            await purgeAccountWorkspaces(db, accountId);
           },
         },
         { waitUntil: options.waitUntil },
@@ -351,7 +355,7 @@ async function route(
     cloud,
     accounts,
     config,
-    spaceEntitlement: options.spaceEntitlement ?? alwaysAllowSpaceEntitlement,
+    workspaceEntitlement: options.workspaceEntitlement ?? alwaysAllowWorkspaceEntitlement,
     email: rateLimitEmails(options.emailSender ?? selectEmailSender(env), env.EMAIL_RATE_LIMITER),
   };
   try {
@@ -403,14 +407,14 @@ async function logFailure(job: string, run: Promise<void>): Promise<void> {
 
 /**
  * Periodic sweep: zeroed Live Activities ending after 30 minutes, 8-hour expirations, and stale reports do not generate
- * requests on their own, and Spaces past their 7-day restore window are purged for good (ADR-0045).
+ * requests on their own, and Workspaces past their 7-day restore window are purged for good (ADR-0045).
  */
 export async function sweepApi(env: ApiEnv): Promise<void> {
   const db = openDatabase(env.DB);
   // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
   const results = await Promise.allSettled([
     logFailure("Live Activity sweep", sweepLiveActivities({ db, apns: readApns(env) })),
-    logFailure("Space purge", purgeExpiredSpaces(db, Date.now())),
+    logFailure("Workspace purge", purgeExpiredWorkspaces(db, Date.now())),
   ]);
   const failures = results.flatMap((result) =>
     result.status === "rejected" ? [result.reason] : [],

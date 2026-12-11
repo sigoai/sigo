@@ -1,27 +1,27 @@
 import {
-  SPACE_ERROR_CODES,
+  WORKSPACE_ERROR_CODES,
   type AcceptInvitationOutput,
   type AccountNotification,
-  type Space,
-  type SpaceColor,
-  type SpaceInboxAccessRequestItem,
-  type SpaceInboxItem,
-  type SpaceInboxOwnershipTransferItem,
-  type SpaceInviteRole,
+  type Workspace,
+  type WorkspaceColor,
+  type WorkspaceInboxAccessRequestItem,
+  type WorkspaceInboxItem,
+  type WorkspaceInboxOwnershipTransferItem,
+  type WorkspaceInviteRole,
   type TransferAcceptedNotification,
   type TransferDeclinedNotification,
-} from "@sigo/spaces/contract";
+} from "@sigo/workspaces/contract";
 import {
-  spaceErrorCode,
-  spacesQueryKeys,
+  workspaceErrorCode,
+  workspacesQueryKeys,
   useAcceptInvitation,
   useApproveAccessRequest,
   useDeclineAccessRequest,
   useDeclineInvitation,
   useMarkNotificationRead,
-  useSpaceInbox,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  useWorkspaceInbox,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
@@ -45,25 +45,25 @@ import {
   ReceiveTransferDialog,
   TransferOutcomeDialog,
 } from "../spaces/space-transfer-receive-dialog.tsx";
-import { useSpacesApi } from "../spaces/spaces-api.ts";
-import { spacesLink } from "../spaces/spaces-links.ts";
+import { useWorkspacesApi } from "../spaces/spaces-api.ts";
+import { workspacesLink } from "../spaces/spaces-links.ts";
 
 // Account-level Space Inbox items (`DeskInboxWorkspaceItems`, decision 0105, ADR-0052, SIGO-586, SIGO-589, SIGO-591).
 // Actionable items render in Inbox `Needs you` (invitations, access requests, and ownership transfers).
 // Informational notifications render as single lines in Inbox `Done` and clear when read.
 
-export const EMPTY_SPACE_INBOX_ITEMS: readonly SpaceInboxItem[] = [];
+export const EMPTY_WORKSPACE_INBOX_ITEMS: readonly WorkspaceInboxItem[] = [];
 export const EMPTY_ACCOUNT_NOTIFICATIONS: readonly AccountNotification[] = [];
 
-const SPACE_COLOR_TONE: Record<SpaceColor, SpaceTileTone> = {
+const WORKSPACE_COLOR_TONE: Record<WorkspaceColor, SpaceTileTone> = {
   "tile-1": 1,
   "tile-2": 2,
   "tile-3": 3,
   "tile-4": 4,
 };
 
-function spaceColorTone(color: SpaceColor): SpaceTileTone {
-  return SPACE_COLOR_TONE[color];
+function workspaceColorTone(color: WorkspaceColor): SpaceTileTone {
+  return WORKSPACE_COLOR_TONE[color];
 }
 
 function elapsed(since: number, now: number): string {
@@ -74,31 +74,31 @@ function elapsed(since: number, now: number): string {
   return `${Math.floor(minutes / (24 * 60))}d`;
 }
 
-export function spaceInboxItemTitle(item: SpaceInboxItem): string {
+export function workspaceInboxItemTitle(item: WorkspaceInboxItem): string {
   switch (item.kind) {
     case "invitation":
-      return `${item.inviterName} invited you to ${item.space.name}`;
+      return `${item.inviterName} invited you to ${item.workspace.name}`;
     case "access_request":
-      return `${item.requester.name} asked to join ${item.space.name}`;
+      return `${item.requester.name} asked to join ${item.workspace.name}`;
     case "ownership_transfer":
-      return `${item.fromName} wants you to own ${item.space.name}`;
+      return `${item.fromName} wants you to own ${item.workspace.name}`;
   }
 }
 
-export function spaceNotificationTitle(notification: AccountNotification): string {
+export function workspaceNotificationTitle(notification: AccountNotification): string {
   switch (notification.kind) {
     case "invitation_accepted":
-      return `${notification.actorName} joined ${notification.space.name}`;
-    case "removed_from_space":
-      return `You were removed from ${notification.space.name}`;
+      return `${notification.actorName} joined ${notification.workspace.name}`;
+    case "removed_from_workspace":
+      return `You were removed from ${notification.workspace.name}`;
     case "access_request_approved":
       return `${notification.actorName} approved your request`;
     case "access_request_declined":
       return `${notification.actorName} declined your request`;
     case "transfer_accepted":
-      return `${notification.actorName} is now the Owner of ${notification.space.name}`;
+      return `${notification.actorName} is now the Owner of ${notification.workspace.name}`;
     case "transfer_declined":
-      return `${notification.actorName} declined ownership of ${notification.space.name}`;
+      return `${notification.actorName} declined ownership of ${notification.workspace.name}`;
   }
 }
 
@@ -107,14 +107,14 @@ function accessRequestActionError(
   action: "approve" | "decline",
   requesterName: string,
 ): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.accessRequestAlreadyDecided:
-    case SPACE_ERROR_CODES.notFound:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.accessRequestAlreadyDecided:
+    case WORKSPACE_ERROR_CODES.notFound:
       return "This request was already handled.";
-    case SPACE_ERROR_CODES.ownerOnly:
-    case SPACE_ERROR_CODES.guestReadOnly:
+    case WORKSPACE_ERROR_CODES.ownerOnly:
+    case WORKSPACE_ERROR_CODES.guestReadOnly:
       return "You no longer have permission to handle requests for this Space.";
-    case SPACE_ERROR_CODES.joinLimitReached:
+    case WORKSPACE_ERROR_CODES.joinLimitReached:
       return `${requesterName} needs to upgrade to join as a Member.`;
     default:
       return action === "approve"
@@ -124,24 +124,24 @@ function accessRequestActionError(
 }
 
 function isStaleAccessRequestError(error: unknown): boolean {
-  const code = spaceErrorCode(error);
+  const code = workspaceErrorCode(error);
   return (
-    code === SPACE_ERROR_CODES.accessRequestAlreadyDecided ||
-    code === SPACE_ERROR_CODES.notFound ||
-    code === SPACE_ERROR_CODES.ownerOnly ||
-    code === SPACE_ERROR_CODES.guestReadOnly
+    code === WORKSPACE_ERROR_CODES.accessRequestAlreadyDecided ||
+    code === WORKSPACE_ERROR_CODES.notFound ||
+    code === WORKSPACE_ERROR_CODES.ownerOnly ||
+    code === WORKSPACE_ERROR_CODES.guestReadOnly
   );
 }
 
 function invitationActionError(error: unknown, action: "join" | "decline"): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.joinLimitReached:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.joinLimitReached:
       return "You have reached your plan limit for joining Spaces as a Member.";
-    case SPACE_ERROR_CODES.invitationExpired:
+    case WORKSPACE_ERROR_CODES.invitationExpired:
       return "This invitation expired.";
-    case SPACE_ERROR_CODES.invitationRevoked:
-    case SPACE_ERROR_CODES.invitationAlreadyAccepted:
-    case SPACE_ERROR_CODES.notFound:
+    case WORKSPACE_ERROR_CODES.invitationRevoked:
+    case WORKSPACE_ERROR_CODES.invitationAlreadyAccepted:
+    case WORKSPACE_ERROR_CODES.notFound:
       return "This invitation is no longer valid.";
     default:
       return action === "join"
@@ -151,19 +151,19 @@ function invitationActionError(error: unknown, action: "join" | "decline"): stri
 }
 
 function isStaleInvitationError(error: unknown): boolean {
-  const code = spaceErrorCode(error);
+  const code = workspaceErrorCode(error);
   return (
-    code === SPACE_ERROR_CODES.invitationExpired ||
-    code === SPACE_ERROR_CODES.invitationRevoked ||
-    code === SPACE_ERROR_CODES.invitationAlreadyAccepted ||
-    code === SPACE_ERROR_CODES.notFound ||
-    code === SPACE_ERROR_CODES.joinLimitReached
+    code === WORKSPACE_ERROR_CODES.invitationExpired ||
+    code === WORKSPACE_ERROR_CODES.invitationRevoked ||
+    code === WORKSPACE_ERROR_CODES.invitationAlreadyAccepted ||
+    code === WORKSPACE_ERROR_CODES.notFound ||
+    code === WORKSPACE_ERROR_CODES.joinLimitReached
   );
 }
 
-export interface AccountSpaceInboxState {
-  readonly api: SpacesApi | undefined;
-  readonly items: readonly SpaceInboxItem[];
+export interface AccountWorkspaceInboxState {
+  readonly api: WorkspacesApi | undefined;
+  readonly items: readonly WorkspaceInboxItem[];
   readonly notifications: readonly AccountNotification[];
 }
 
@@ -171,15 +171,15 @@ export interface AccountSpaceInboxState {
  * Loads account-level Space Inbox items and unread informational notifications while signed in.
  * Refreshes on window focus (including Desktop and multi-window focus) and polls every 60 seconds (ADR-0052).
  */
-export function useAccountSpaceInbox(enabled = true): AccountSpaceInboxState {
-  const api = useSpacesApi();
+export function useAccountWorkspaceInbox(enabled = true): AccountWorkspaceInboxState {
+  const api = useWorkspacesApi();
   const queryClient = useQueryClient();
   const origin = api?.origin;
-  const query = useSpaceInbox(api, { enabled });
+  const query = useWorkspaceInbox(api, { enabled });
 
   useEffect(() => {
     if (!enabled || !origin || typeof window === "undefined") return;
-    const key = spacesQueryKeys.inbox(origin);
+    const key = workspacesQueryKeys.inbox(origin);
     function onFocus() {
       if (document.visibilityState !== "visible") return;
       if (queryClient.isFetching({ queryKey: key }) > 0) return;
@@ -191,27 +191,30 @@ export function useAccountSpaceInbox(enabled = true): AccountSpaceInboxState {
 
   return {
     api,
-    items: query.data?.items ?? EMPTY_SPACE_INBOX_ITEMS,
+    items: query.data?.items ?? EMPTY_WORKSPACE_INBOX_ITEMS,
     notifications: query.data?.notifications ?? EMPTY_ACCOUNT_NOTIFICATIONS,
   };
 }
 
-export interface SpaceInboxItemRowProps {
-  readonly item: SpaceInboxItem;
+export interface WorkspaceInboxItemRowProps {
+  readonly item: WorkspaceInboxItem;
   readonly now: number;
   readonly pending: boolean;
-  readonly requestRole?: SpaceInviteRole;
+  readonly requestRole?: WorkspaceInviteRole;
   readonly onJoin: (invitationId: string) => void;
   readonly onDecline: (invitationId: string) => void;
   readonly onUpgrade: () => void;
-  readonly onChangeRequestRole?: (requestId: string, role: SpaceInviteRole) => void;
-  readonly onApproveRequest?: (item: SpaceInboxAccessRequestItem, role: SpaceInviteRole) => void;
-  readonly onDeclineRequest?: (item: SpaceInboxAccessRequestItem) => void;
-  readonly onOpenTransfer?: (item: SpaceInboxOwnershipTransferItem) => void;
+  readonly onChangeRequestRole?: (requestId: string, role: WorkspaceInviteRole) => void;
+  readonly onApproveRequest?: (
+    item: WorkspaceInboxAccessRequestItem,
+    role: WorkspaceInviteRole,
+  ) => void;
+  readonly onDeclineRequest?: (item: WorkspaceInboxAccessRequestItem) => void;
+  readonly onOpenTransfer?: (item: WorkspaceInboxOwnershipTransferItem) => void;
 }
 
 /** Pure presentational row for an actionable Space item in Inbox `Needs you` (`DeskInboxWorkspaceItems`). */
-export function SpaceInboxItemRow({
+export function WorkspaceInboxItemRow({
   item,
   now,
   pending,
@@ -223,8 +226,8 @@ export function SpaceInboxItemRow({
   onApproveRequest,
   onDeclineRequest,
   onOpenTransfer,
-}: SpaceInboxItemRowProps) {
-  const title = spaceInboxItemTitle(item);
+}: WorkspaceInboxItemRowProps) {
+  const title = workspaceInboxItemTitle(item);
   const time = elapsed(item.createdAt, now);
 
   switch (item.kind) {
@@ -234,7 +237,7 @@ export function SpaceInboxItemRow({
           aria-label={title}
           data-slot="inbox-space-item"
           data-kind={item.kind}
-          data-space-id={item.space.id}
+          data-workspace-id={item.workspace.id}
           data-transfer-id={item.id}
           className="flex flex-col rounded-row"
         >
@@ -246,8 +249,8 @@ export function SpaceInboxItemRow({
             className="flex min-h-7.5 w-full min-w-0 cursor-pointer items-start gap-2 rounded-row border-0 bg-transparent px-2 py-1.5 text-left text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
           >
             <SpaceTile
-              name={item.space.name}
-              tone={spaceColorTone(item.space.color)}
+              name={item.workspace.name}
+              tone={workspaceColorTone(item.workspace.color)}
               size="xs"
               className="mt-px"
             />
@@ -271,14 +274,14 @@ export function SpaceInboxItemRow({
           aria-label={title}
           data-slot="inbox-space-item"
           data-kind={item.kind}
-          data-space-id={item.space.id}
+          data-workspace-id={item.workspace.id}
           data-invitation-id={item.id}
           className="flex flex-col rounded-row"
         >
           <div className="flex min-h-7.5 items-start gap-2 rounded-row px-2 py-1.5 text-body text-fg">
             <SpaceTile
-              name={item.space.name}
-              tone={spaceColorTone(item.space.color)}
+              name={item.workspace.name}
+              tone={workspaceColorTone(item.workspace.color)}
               size="xs"
               className="mt-px"
             />
@@ -333,14 +336,14 @@ export function SpaceInboxItemRow({
           aria-label={title}
           data-slot="inbox-space-item"
           data-kind={item.kind}
-          data-space-id={item.space.id}
+          data-workspace-id={item.workspace.id}
           data-access-request-id={item.id}
           className="flex flex-col rounded-row"
         >
           <div className="flex min-h-7.5 items-start gap-2 rounded-row px-2 py-1.5 text-body text-fg">
             <SpaceTile
-              name={item.space.name}
-              tone={spaceColorTone(item.space.color)}
+              name={item.workspace.name}
+              tone={workspaceColorTone(item.workspace.color)}
               size="xs"
               className="mt-px"
             />
@@ -412,15 +415,19 @@ export function SpaceInboxItemRow({
   }
 }
 
-export interface SpaceNotificationRowProps {
+export interface WorkspaceNotificationRowProps {
   readonly notification: AccountNotification;
   readonly now: number;
   readonly onRead: (notification: AccountNotification) => void;
 }
 
 /** Pure presentational single-line row for an informational Space notification in Inbox `Done`. */
-export function SpaceNotificationRow({ notification, now, onRead }: SpaceNotificationRowProps) {
-  const title = spaceNotificationTitle(notification);
+export function WorkspaceNotificationRow({
+  notification,
+  now,
+  onRead,
+}: WorkspaceNotificationRowProps) {
+  const title = workspaceNotificationTitle(notification);
   const time = elapsed(notification.createdAt, now);
 
   return (
@@ -438,8 +445,8 @@ export function SpaceNotificationRow({ notification, now, onRead }: SpaceNotific
         className="flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-left text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
       >
         <SpaceTile
-          name={notification.space.name}
-          tone={spaceColorTone(notification.space.color)}
+          name={notification.workspace.name}
+          tone={workspaceColorTone(notification.workspace.color)}
           size="xs"
         />
         <UnreadTitle data-slot="inbox-title" unread={true} className="min-w-0 flex-1 text-fg">
@@ -455,14 +462,14 @@ export function SpaceNotificationRow({ notification, now, onRead }: SpaceNotific
 async function runInvitationJoin(options: {
   readonly invitationId: string;
   readonly accept: (input: { invitationId: string }) => Promise<AcceptInvitationOutput>;
-  readonly onJoined: (space: Space) => void;
+  readonly onJoined: (workspace: Workspace) => void;
   readonly onStale: () => void;
   readonly onDone: () => void;
 }): Promise<void> {
   try {
-    const { space } = await options.accept({ invitationId: options.invitationId });
-    toast.success(`Welcome to ${space.name}`);
-    options.onJoined(space);
+    const { workspace } = await options.accept({ invitationId: options.invitationId });
+    toast.success(`Welcome to ${workspace.name}`);
+    options.onJoined(workspace);
   } catch (error) {
     toast.error(invitationActionError(error, "join"));
     if (isStaleInvitationError(error)) options.onStale();
@@ -488,23 +495,23 @@ async function runInvitationDecline(options: {
 }
 
 async function runAccessRequestApprove(options: {
-  readonly item: SpaceInboxAccessRequestItem;
-  readonly role: SpaceInviteRole;
+  readonly item: WorkspaceInboxAccessRequestItem;
+  readonly role: WorkspaceInviteRole;
   readonly approve: (input: {
     id: string;
     requestId: string;
-    role: SpaceInviteRole;
+    role: WorkspaceInviteRole;
   }) => Promise<unknown>;
   readonly onStale: () => void;
   readonly onDone: () => void;
 }): Promise<void> {
   try {
     await options.approve({
-      id: options.item.space.id,
+      id: options.item.workspace.id,
       requestId: options.item.id,
       role: options.role,
     });
-    toast.success(`Added ${options.item.requester.name} to ${options.item.space.name}`);
+    toast.success(`Added ${options.item.requester.name} to ${options.item.workspace.name}`);
   } catch (error) {
     toast.error(accessRequestActionError(error, "approve", options.item.requester.name));
     if (isStaleAccessRequestError(error)) options.onStale();
@@ -514,13 +521,13 @@ async function runAccessRequestApprove(options: {
 }
 
 async function runAccessRequestDecline(options: {
-  readonly item: SpaceInboxAccessRequestItem;
+  readonly item: WorkspaceInboxAccessRequestItem;
   readonly decline: (input: { id: string; requestId: string }) => Promise<unknown>;
   readonly onStale: () => void;
   readonly onDone: () => void;
 }): Promise<void> {
   try {
-    await options.decline({ id: options.item.space.id, requestId: options.item.id });
+    await options.decline({ id: options.item.workspace.id, requestId: options.item.id });
     toast(`Declined ${options.item.requester.name}’s request`);
   } catch (error) {
     toast.error(accessRequestActionError(error, "decline", options.item.requester.name));
@@ -531,13 +538,13 @@ async function runAccessRequestDecline(options: {
 }
 
 /** Actionable Space items in Inbox `Needs you`, wired to the Space API mutations. */
-export function SpaceInboxNeedsYouRows({
+export function WorkspaceInboxNeedsYouRows({
   api,
   items,
   now,
 }: {
-  readonly api: SpacesApi;
-  readonly items: readonly SpaceInboxItem[];
+  readonly api: WorkspacesApi;
+  readonly items: readonly WorkspaceInboxItem[];
   readonly now: number;
 }) {
   const navigate = useNavigate();
@@ -547,13 +554,13 @@ export function SpaceInboxNeedsYouRows({
   const approveAccessRequest = useApproveAccessRequest(api);
   const declineAccessRequest = useDeclineAccessRequest(api);
   const [pendingId, setPendingId] = useState<string | undefined>(undefined);
-  const [requestRoles, setRequestRoles] = useState<Record<string, SpaceInviteRole>>({});
-  const [activeTransfer, setActiveTransfer] = useState<SpaceInboxOwnershipTransferItem | undefined>(
-    undefined,
-  );
+  const [requestRoles, setRequestRoles] = useState<Record<string, WorkspaceInviteRole>>({});
+  const [activeTransfer, setActiveTransfer] = useState<
+    WorkspaceInboxOwnershipTransferItem | undefined
+  >(undefined);
 
   function refreshInbox() {
-    void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.inbox(api.origin) });
+    void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.inbox(api.origin) });
   }
 
   function handleJoin(invitationId: string) {
@@ -562,8 +569,8 @@ export function SpaceInboxNeedsYouRows({
     void runInvitationJoin({
       invitationId,
       accept: (input) => acceptInvitation.mutateAsync(input),
-      onJoined: (space) => {
-        void navigate(spacesLink(space.id));
+      onJoined: (workspace) => {
+        void navigate(workspacesLink(workspace.id));
       },
       onStale: refreshInbox,
       onDone: () => {
@@ -585,7 +592,7 @@ export function SpaceInboxNeedsYouRows({
     });
   }
 
-  function handleApproveRequest(item: SpaceInboxAccessRequestItem, role: SpaceInviteRole) {
+  function handleApproveRequest(item: WorkspaceInboxAccessRequestItem, role: WorkspaceInviteRole) {
     if (pendingId !== undefined) return;
     setPendingId(item.id);
     void runAccessRequestApprove({
@@ -599,7 +606,7 @@ export function SpaceInboxNeedsYouRows({
     });
   }
 
-  function handleDeclineRequest(item: SpaceInboxAccessRequestItem) {
+  function handleDeclineRequest(item: WorkspaceInboxAccessRequestItem) {
     if (pendingId !== undefined) return;
     setPendingId(item.id);
     void runAccessRequestDecline({
@@ -619,7 +626,7 @@ export function SpaceInboxNeedsYouRows({
   return (
     <>
       {items.map((item) => (
-        <SpaceInboxItemRow
+        <WorkspaceInboxItemRow
           key={`space-item:${item.kind}:${item.id}`}
           item={item}
           now={now}
@@ -644,8 +651,8 @@ export function SpaceInboxNeedsYouRows({
           onOpenChange={(open) => {
             if (!open) setActiveTransfer(undefined);
           }}
-          onAccepted={(space) => {
-            void navigate(spacesLink(space.id));
+          onAccepted={(workspace) => {
+            void navigate(workspacesLink(workspace.id));
           }}
           onUpgrade={handleUpgrade}
           onStale={refreshInbox}
@@ -656,12 +663,12 @@ export function SpaceInboxNeedsYouRows({
 }
 
 /** Informational Space notifications in Inbox `Done`, cleared immediately when read. */
-export function SpaceInboxDoneRows({
+export function WorkspaceInboxDoneRows({
   api,
   notifications,
   now,
 }: {
-  readonly api: SpacesApi;
+  readonly api: WorkspacesApi;
   readonly notifications: readonly AccountNotification[];
   readonly now: number;
 }) {
@@ -693,15 +700,15 @@ export function SpaceInboxDoneRows({
       notification.kind === "invitation_accepted" ||
       notification.kind === "access_request_approved"
     ) {
-      void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.list(api.origin) });
-      void navigate(spacesLink(notification.space.id));
+      void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
+      void navigate(workspacesLink(notification.workspace.id));
     }
   }
 
   return (
     <>
       {notifications.map((notification) => (
-        <SpaceNotificationRow
+        <WorkspaceNotificationRow
           key={`space-notification:${notification.id}`}
           notification={notification}
           now={now}

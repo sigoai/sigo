@@ -1,4 +1,4 @@
-import type { AccountNotification, SpaceInboxItem } from "@sigo/spaces/contract";
+import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import { act } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
@@ -43,9 +43,9 @@ vi.mock("../ui/index.ts", async () => {
 });
 
 import {
-  SpaceInboxDoneRows,
-  SpaceInboxNeedsYouCards,
-  type SpaceInboxHandlers,
+  WorkspaceInboxDoneRows,
+  WorkspaceInboxNeedsYouCards,
+  type WorkspaceInboxHandlers,
 } from "./inbox-space-rows.tsx";
 
 function allText(root: ReturnType<typeof createRoot>): string {
@@ -61,7 +61,7 @@ function byTestId(root: ReturnType<typeof createRoot>, id: string) {
   return node;
 }
 
-function makeHandlers(): SpaceInboxHandlers {
+function makeHandlers(): WorkspaceInboxHandlers {
   return {
     now: 10 * 60_000,
     onOpenInvitation: vi.fn(),
@@ -79,11 +79,11 @@ function makeHandlers(): SpaceInboxHandlers {
 describe("IOSInbox Space items (spaceItems=true)", () => {
   it("renders invitation (Join/Decline) and access request (role + Approve/Decline) cards", async () => {
     const handlers = makeHandlers();
-    const items: SpaceInboxItem[] = [
+    const items: WorkspaceInboxItem[] = [
       {
         kind: "invitation",
         id: "inv-1",
-        space: { id: "sp-1", name: "Payments", color: "tile-1" },
+        workspace: { id: "sp-1", name: "Payments", color: "tile-1" },
         inviterName: "Leen",
         role: "member",
         canJoin: true,
@@ -93,7 +93,7 @@ describe("IOSInbox Space items (spaceItems=true)", () => {
       {
         kind: "access_request",
         id: "req-1",
-        space: { id: "sp-2", name: "Design Crit", color: "tile-3" },
+        workspace: { id: "sp-2", name: "Design Crit", color: "tile-3" },
         requester: { accountId: "acc-ken", name: "Ken", email: "ken@example.com" },
         message: null,
         createdAt: 1 * 60_000,
@@ -102,7 +102,7 @@ describe("IOSInbox Space items (spaceItems=true)", () => {
 
     const root = createRoot();
     act(() => {
-      root.render(<SpaceInboxNeedsYouCards items={items} handlers={handlers} />);
+      root.render(<WorkspaceInboxNeedsYouCards items={items} handlers={handlers} />);
     });
 
     const text = allText(root);
@@ -136,10 +136,10 @@ describe("IOSInbox Space items (spaceItems=true)", () => {
 
   it("shows Upgrade to join for over-quota invitations and opens IOSWorkspaceJoin sheet", async () => {
     const handlers = makeHandlers();
-    const item: SpaceInboxItem = {
+    const item: WorkspaceInboxItem = {
       kind: "invitation",
       id: "inv-quota",
-      space: { id: "sp-1", name: "Payments", color: "tile-1" },
+      workspace: { id: "sp-1", name: "Payments", color: "tile-1" },
       inviterName: "Leen",
       role: "member",
       canJoin: false,
@@ -149,7 +149,7 @@ describe("IOSInbox Space items (spaceItems=true)", () => {
 
     const root = createRoot();
     act(() => {
-      root.render(<SpaceInboxNeedsYouCards items={[item]} handlers={handlers} />);
+      root.render(<WorkspaceInboxNeedsYouCards items={[item]} handlers={handlers} />);
     });
     expect(allText(root)).toContain("Upgrade to join");
 
@@ -161,19 +161,19 @@ describe("IOSInbox Space items (spaceItems=true)", () => {
     act(() => root.unmount());
   });
 
-  it("renders removed_from_space in Done, marks read and opens removed state on tap", () => {
+  it("renders removed_from_workspace in Done, marks read and opens removed state on tap", () => {
     const handlers = makeHandlers();
     const notifications: AccountNotification[] = [
       {
         id: "notif-1",
-        kind: "removed_from_space",
-        space: { id: "sp-1", name: "Payments", color: "tile-1" },
+        kind: "removed_from_workspace",
+        workspace: { id: "sp-1", name: "Payments", color: "tile-1" },
         createdAt: 9 * 60_000,
       },
     ];
     const root = createRoot();
     act(() => {
-      root.render(<SpaceInboxDoneRows notifications={notifications} handlers={handlers} />);
+      root.render(<WorkspaceInboxDoneRows notifications={notifications} handlers={handlers} />);
     });
     expect(allText(root)).toContain("You were removed from Payments");
 

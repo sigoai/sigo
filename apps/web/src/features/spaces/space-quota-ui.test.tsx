@@ -1,15 +1,15 @@
-import type { Space, SpaceMember } from "@sigo/spaces/contract";
-import { createSpacesApi } from "@sigo/spaces/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
+import type { Workspace, WorkspaceMember } from "@sigo/workspaces/contract";
+import { createWorkspacesApi } from "@sigo/workspaces/headless";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
-import { SpaceInviteDialog } from "./space-invite-dialog.tsx";
-import { SpaceMembersSettings } from "./space-members-settings.tsx";
+import { WorkspaceInviteDialog } from "./space-invite-dialog.tsx";
+import { WorkspaceMembersSettings } from "./space-members-settings.tsx";
 
-const SPACE: Space = {
+const WORKSPACE: Workspace = {
   id: "s-pay",
   name: "Payments",
   key: "PAY",
@@ -23,7 +23,7 @@ const SPACE: Space = {
   updatedAt: 1_700_000_000_000,
 };
 
-const MEMBERS: SpaceMember[] = [
+const MEMBERS: WorkspaceMember[] = [
   {
     accountId: "a-leen",
     name: "Leen",
@@ -49,16 +49,16 @@ describe("Space quota UI in Invite dialog and Members page (SIGO-590)", () => {
   test("SpaceInviteDialog flags over-quota chips with attention dot, note, and Invite as Guest instead", async () => {
     const user = userEvent.setup();
     const sentBodies: unknown[] = [];
-    const api = createSpacesApi({
+    const api = createWorkspacesApi({
       origin: "https://api.test",
       fetch: async (request) => {
         const url = new URL(request.url);
-        if (url.pathname === "/v1/spaces/s-pay/invitations/check") {
+        if (url.pathname === "/v1/workspaces/s-pay/invitations/check") {
           return Response.json({
             results: [{ email: "priya@example.com", needsUpgrade: true }],
           });
         }
-        if (url.pathname === "/v1/spaces/s-pay/invitations" && request.method === "POST") {
+        if (url.pathname === "/v1/workspaces/s-pay/invitations" && request.method === "POST") {
           sentBodies.push(await request.json());
           return Response.json({
             results: [
@@ -68,7 +68,7 @@ describe("Space quota UI in Invite dialog and Members page (SIGO-590)", () => {
                 needsUpgrade: false,
                 invitation: {
                   id: "inv-1",
-                  spaceId: "s-pay",
+                  workspaceId: "s-pay",
                   email: "priya@example.com",
                   role: "guest",
                   invitedBy: { accountId: "a-leen", name: "Leen" },
@@ -88,9 +88,9 @@ describe("Space quota UI in Invite dialog and Members page (SIGO-590)", () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <SpaceInviteDialog
+        <WorkspaceInviteDialog
           api={api}
-          space={SPACE}
+          workspace={WORKSPACE}
           members={MEMBERS}
           open
           onOpenChange={onOpenChange}
@@ -121,17 +121,17 @@ describe("Space quota UI in Invite dialog and Members page (SIGO-590)", () => {
 
   test("SpaceMembersSettings disables Guest -> Member when needsUpgradeForMember is true and explains why", async () => {
     const user = userEvent.setup();
-    const api = createSpacesApi({
+    const api = createWorkspacesApi({
       origin: "https://api.test",
       fetch: async (request) => {
         const url = new URL(request.url);
-        if (url.pathname === "/v1/spaces/s-pay/members") {
+        if (url.pathname === "/v1/workspaces/s-pay/members") {
           return Response.json(MEMBERS);
         }
-        if (url.pathname === "/v1/spaces/s-pay/invitations") {
+        if (url.pathname === "/v1/workspaces/s-pay/invitations") {
           return Response.json([]);
         }
-        if (url.pathname === "/v1/spaces/s-pay/members/events") {
+        if (url.pathname === "/v1/workspaces/s-pay/members/events") {
           return Response.json([]);
         }
         return Response.json([]);
@@ -141,7 +141,7 @@ describe("Space quota UI in Invite dialog and Members page (SIGO-590)", () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <SpaceMembersSettings api={api} space={SPACE} />
+        <WorkspaceMembersSettings api={api} workspace={WORKSPACE} />
       </QueryClientProvider>,
     );
 

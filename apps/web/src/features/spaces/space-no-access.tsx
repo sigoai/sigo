@@ -1,17 +1,17 @@
 import { clearServiceAccountQueries } from "@sigo/accounts/headless";
 import {
   ACCESS_REQUEST_MESSAGE_MAX_LENGTH,
-  SPACE_ERROR_CODES,
+  WORKSPACE_ERROR_CODES,
   type AccessRequestTarget,
-} from "@sigo/spaces/contract";
+} from "@sigo/workspaces/contract";
 import {
   clearSessionInviteLinkSecrets,
-  spaceErrorCode,
+  workspaceErrorCode,
   useAccessRequestStatus,
   useCreateAccessRequest,
   useWithdrawAccessRequest,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Lock, Mail } from "lucide-react";
@@ -30,27 +30,27 @@ import { useWorkbench } from "../workbench/workbench-context.ts";
 // - `removed`: membership ended while the Space was open; does not disclose removal vs Space deletion.
 
 function requestAccessErrorMessage(error: unknown): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.accessRequestRateLimited:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.accessRequestRateLimited:
       return "You can only request access to this Space once every 24 hours.";
-    case SPACE_ERROR_CODES.notFound:
+    case WORKSPACE_ERROR_CODES.notFound:
       return "This link is no longer valid.";
     default:
       return "Could not send your request. Try again.";
   }
 }
 
-export function SpaceNoAccessRemoved({
-  spaceName,
+export function WorkspaceNoAccessRemoved({
+  workspaceName,
   onGoToInbox,
 }: {
-  spaceName: string | undefined;
+  workspaceName: string | undefined;
   onGoToInbox: () => void;
 }) {
-  const title = spaceName
-    ? `You no longer have access to ${spaceName}`
+  const title = workspaceName
+    ? `You no longer have access to ${workspaceName}`
     : "You no longer have access";
-  const mainLabel = spaceName ? `No access to ${spaceName}` : "No access";
+  const mainLabel = workspaceName ? `No access to ${workspaceName}` : "No access";
   return (
     <div data-slot="spaces-view" className="spaces-view">
       {/* Empty top-bar spacer matching DeskWorkspaceNoAccess: no Space top bar once access ends. */}
@@ -86,7 +86,7 @@ export function SpaceNoAccessRemoved({
   );
 }
 
-export interface SpaceNoAccessRequestCardProps {
+export interface WorkspaceNoAccessRequestCardProps {
   readonly state: "request" | "pending";
   readonly viewerEmail: string | undefined;
   readonly message: string;
@@ -100,7 +100,7 @@ export interface SpaceNoAccessRequestCardProps {
 }
 
 /** Pure presentational card matching `DeskWorkspaceNoAccess` `request` and `pending` states (decision 0105). */
-export function SpaceNoAccessRequestCard({
+export function WorkspaceNoAccessRequestCard({
   state,
   viewerEmail,
   message,
@@ -111,7 +111,7 @@ export function SpaceNoAccessRequestCard({
   onSubmit,
   onWithdraw,
   onSwitchAccount,
-}: SpaceNoAccessRequestCardProps) {
+}: WorkspaceNoAccessRequestCardProps) {
   const titleId = useId();
   const messageId = useId();
   const pending = state === "pending";
@@ -220,12 +220,12 @@ export function SpaceNoAccessRequestCard({
 }
 
 /** Stateful `DeskWorkspaceNoAccess` container for non-member resource links (`request` and `pending` states). */
-export function SpaceNoAccessRequest({
+export function WorkspaceNoAccessRequest({
   api,
   target,
   onAccessGranted,
 }: {
-  readonly api: SpacesApi;
+  readonly api: WorkspacesApi;
   readonly target: AccessRequestTarget;
   readonly onAccessGranted: () => void;
 }) {
@@ -282,12 +282,12 @@ export function SpaceNoAccessRequest({
           setLocalPendingId(created.id);
         },
         onError: (err) => {
-          const code = spaceErrorCode(err);
-          if (code === SPACE_ERROR_CODES.alreadyMember) {
+          const code = workspaceErrorCode(err);
+          if (code === WORKSPACE_ERROR_CODES.alreadyMember) {
             onAccessGranted();
             return;
           }
-          if (code === SPACE_ERROR_CODES.accessRequestAlreadyPending) {
+          if (code === WORKSPACE_ERROR_CODES.accessRequestAlreadyPending) {
             void status.refetch();
             return;
           }
@@ -308,7 +308,7 @@ export function SpaceNoAccessRequest({
           toast("Request withdrawn");
         },
         onError: (err) => {
-          if (spaceErrorCode(err) === SPACE_ERROR_CODES.accessRequestAlreadyDecided) {
+          if (workspaceErrorCode(err) === WORKSPACE_ERROR_CODES.accessRequestAlreadyDecided) {
             void status.refetch();
             onAccessGranted();
             return;
@@ -340,7 +340,7 @@ export function SpaceNoAccessRequest({
   }
 
   return (
-    <SpaceNoAccessRequestCard
+    <WorkspaceNoAccessRequestCard
       state={pendingRequestId ? "pending" : "request"}
       viewerEmail={viewerEmail}
       message={message}

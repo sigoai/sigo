@@ -11,7 +11,7 @@ import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { AddPhoneFooterButton } from "../devices/desktop-add-phone.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
-import { spacesLink } from "../spaces/spaces-links.ts";
+import { workspacesLink } from "../spaces/spaces-links.ts";
 import { rememberSidebarCollapsed } from "./chrome-preferences.ts";
 import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
 import { runShortcut, useShortcutHint, useShortcutTargets } from "./shortcuts.ts";
@@ -158,7 +158,7 @@ function SpacesFooterButton() {
   const open = useSearch({ strict: false, select: (search) => Boolean(search.spaces) });
   return (
     <Link
-      {...spacesLink()}
+      {...workspacesLink()}
       aria-label="Spaces"
       aria-current={open ? "page" : undefined}
       title="Spaces"

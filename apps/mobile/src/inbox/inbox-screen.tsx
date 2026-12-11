@@ -1,11 +1,11 @@
 import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
-import type { AccountNotification, SpaceInboxItem } from "@sigo/spaces/contract";
 import type {
   InboxEntry,
   InboxMarkAction,
   InboxRequest,
   TerminalReference,
 } from "@sigo/terminals/contract";
+import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
@@ -30,7 +30,7 @@ import { InboxHeader } from "./inbox-header.tsx";
 import { InboxPushRegistration } from "./inbox-push-registration.tsx";
 import type { RowContext } from "./inbox-rows.tsx";
 import { InboxSections } from "./inbox-sections.tsx";
-import type { SpaceInboxHandlers } from "./inbox-space-rows.tsx";
+import type { WorkspaceInboxHandlers } from "./inbox-space-rows.tsx";
 import {
   accountInboxView,
   connectionMessage,
@@ -78,7 +78,7 @@ export function useNow(): number {
 }
 
 const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
-const EMPTY_SPACE_ITEMS: readonly SpaceInboxItem[] = [];
+const EMPTY_SPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
 const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 /** Account computer list loading and onboarding state for InboxScreen. */
@@ -148,9 +148,9 @@ export function InboxScreen({
   onToggleMuteBot?: ((environmentId: string, botId: string) => void) | undefined;
   onOpenQueue?: (() => void) | undefined;
   /** Account-level Space invitations, Access requests, and ownership transfers (ADR-0052, IOSInbox spaceItems=true). */
-  spaceItems?: readonly SpaceInboxItem[] | undefined;
+  spaceItems?: readonly WorkspaceInboxItem[] | undefined;
   spaceNotifications?: readonly AccountNotification[] | undefined;
-  spaceHandlers?: SpaceInboxHandlers | undefined;
+  spaceHandlers?: WorkspaceInboxHandlers | undefined;
 }) {
   const tabInset = useHomeTabBottomInset();
   const [chosen, setFilter] = useState<ComputerFilter>({ kind: "all" });

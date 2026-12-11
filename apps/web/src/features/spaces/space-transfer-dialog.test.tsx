@@ -1,11 +1,11 @@
-import type {
-  Space,
-  SpaceInboxOwnershipTransferItem,
-  SpaceMember,
-  SpaceOwnershipTransfer,
-} from "@sigo/spaces/contract";
-import { createSpacesApi } from "@sigo/spaces/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
+import type {
+  Workspace,
+  WorkspaceInboxOwnershipTransferItem,
+  WorkspaceMember,
+  WorkspaceOwnershipTransfer,
+} from "@sigo/workspaces/contract";
+import { createWorkspacesApi } from "@sigo/workspaces/headless";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -18,7 +18,7 @@ const ORIGIN = "https://service.test";
 const OCT = Date.UTC(2026, 9, 3);
 const NOV = Date.UTC(2026, 10, 12);
 
-const SPACE: Space = {
+const WORKSPACE: Workspace = {
   id: "space-1",
   name: "Payments",
   key: "PAY",
@@ -32,7 +32,7 @@ const SPACE: Space = {
   updatedAt: OCT,
 };
 
-const MEMBERS: readonly SpaceMember[] = [
+const MEMBERS: readonly WorkspaceMember[] = [
   {
     accountId: "leen",
     name: "Leen",
@@ -71,13 +71,13 @@ const MEMBERS: readonly SpaceMember[] = [
   },
 ];
 
-const TRANSFER_ITEM: SpaceInboxOwnershipTransferItem = {
+const TRANSFER_ITEM: WorkspaceInboxOwnershipTransferItem = {
   kind: "ownership_transfer",
   id: "tr-1",
-  space: { id: SPACE.id, name: "Payments", color: "tile-1" },
+  workspace: { id: WORKSPACE.id, name: "Payments", color: "tile-1" },
   fromName: "Leen",
   canOwn: true,
-  ownedSpaceCount: 4,
+  ownedWorkspaceCount: 4,
   createdAt: NOV,
 };
 
@@ -88,23 +88,29 @@ function renderWithQuery(ui: ReactNode) {
 
 describe("DeskWorkspaceTransfer dialogs", () => {
   it("lists Members as selectable radios, disables Guests with explanation, and transitions to Waiting on send", async () => {
-    const pending: SpaceOwnershipTransfer = {
+    const pending: WorkspaceOwnershipTransfer = {
       id: "tr-1",
-      spaceId: SPACE.id,
+      workspaceId: WORKSPACE.id,
       fromAccountId: "leen",
       fromName: "Leen",
       toAccountId: "mei",
       toName: "Mei",
       createdAt: NOV,
     };
-    let currentTransfer: SpaceOwnershipTransfer | null = null;
-    const api = createSpacesApi({
+    let currentTransfer: WorkspaceOwnershipTransfer | null = null;
+    const api = createWorkspacesApi({
       origin: ORIGIN,
       fetch: (request) => {
-        if (request.method === "GET" && request.url.endsWith(`/v1/spaces/${SPACE.id}/transfer`)) {
+        if (
+          request.method === "GET" &&
+          request.url.endsWith(`/v1/workspaces/${WORKSPACE.id}/transfer`)
+        ) {
           return Promise.resolve(Response.json(currentTransfer));
         }
-        if (request.method === "POST" && request.url.endsWith(`/v1/spaces/${SPACE.id}/transfer`)) {
+        if (
+          request.method === "POST" &&
+          request.url.endsWith(`/v1/workspaces/${WORKSPACE.id}/transfer`)
+        ) {
           currentTransfer = pending;
           return Promise.resolve(Response.json(pending, { status: 201 }));
         }
@@ -115,7 +121,7 @@ describe("DeskWorkspaceTransfer dialogs", () => {
     renderWithQuery(
       <TransferOwnershipDialog
         api={api}
-        space={SPACE}
+        workspace={WORKSPACE}
         members={MEMBERS}
         initialTargetAccountId="mei"
         open
@@ -154,14 +160,14 @@ describe("DeskWorkspaceTransfer dialogs", () => {
 
   it("shows plan impact and accepts in ReceiveTransferDialog when canOwn is true", async () => {
     const onAccepted = vi.fn();
-    const api = createSpacesApi({
+    const api = createWorkspacesApi({
       origin: ORIGIN,
       fetch: (request) => {
         if (
           request.method === "POST" &&
-          request.url.endsWith(`/v1/spaces/${SPACE.id}/transfer/accept`)
+          request.url.endsWith(`/v1/workspaces/${WORKSPACE.id}/transfer/accept`)
         ) {
-          return Promise.resolve(Response.json({ space: { ...SPACE, role: "owner" } }));
+          return Promise.resolve(Response.json({ workspace: { ...WORKSPACE, role: "owner" } }));
         }
         return Promise.resolve(Response.error());
       },
@@ -196,7 +202,7 @@ describe("DeskWorkspaceTransfer dialogs", () => {
 
   it("shows Upgrade to accept when the recipient's plan cannot own another Space", () => {
     const onUpgrade = vi.fn();
-    const api = createSpacesApi({
+    const api = createWorkspacesApi({
       origin: ORIGIN,
       fetch: () => Promise.resolve(Response.error()),
     });
@@ -204,7 +210,7 @@ describe("DeskWorkspaceTransfer dialogs", () => {
     renderWithQuery(
       <ReceiveTransferDialog
         api={api}
-        item={{ ...TRANSFER_ITEM, canOwn: false, ownedSpaceCount: 1 }}
+        item={{ ...TRANSFER_ITEM, canOwn: false, ownedWorkspaceCount: 1 }}
         open
         onOpenChange={vi.fn()}
         onAccepted={vi.fn()}
@@ -226,10 +232,10 @@ describe("DeskWorkspaceTransfer dialogs", () => {
     const onCancel = vi.fn();
     const { rerender } = render(
       <WaitingForTransferCard
-        spaceName="Payments"
+        workspaceName="Payments"
         transfer={{
           id: "tr-1",
-          spaceId: SPACE.id,
+          workspaceId: WORKSPACE.id,
           fromAccountId: "leen",
           fromName: "Leen",
           toAccountId: "mei",
@@ -249,7 +255,7 @@ describe("DeskWorkspaceTransfer dialogs", () => {
         notification={{
           id: "n1",
           kind: "transfer_declined",
-          space: { id: SPACE.id, name: "Payments", color: "tile-1" },
+          workspace: { id: WORKSPACE.id, name: "Payments", color: "tile-1" },
           actorName: "Mei",
           createdAt: NOV,
         }}
@@ -267,7 +273,7 @@ describe("DeskWorkspaceTransfer dialogs", () => {
         notification={{
           id: "n2",
           kind: "transfer_accepted",
-          space: { id: SPACE.id, name: "Payments", color: "tile-1" },
+          workspace: { id: WORKSPACE.id, name: "Payments", color: "tile-1" },
           actorName: "Mei",
           createdAt: NOV,
         }}

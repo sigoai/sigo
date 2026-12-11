@@ -65,14 +65,14 @@ vi.mock("../ui/primitives/icon/Icon.tsx", async () => {
   return { Icon: (props: Record<string, unknown>) => createElement("Icon", props) };
 });
 vi.mock("./spaces-api.ts", () => ({
-  mobileSpacesApi: vi.fn(),
+  mobileWorkspacesApi: vi.fn(),
 }));
 
-import { SpaceJoinSheetView } from "./space-join-sheet.tsx";
+import { WorkspaceJoinSheetView } from "./space-join-sheet.tsx";
 import {
   deriveMobileInvitationState,
   deriveMobileInviteLinkState,
-  type MobileSpaceJoinState,
+  type MobileWorkspaceJoinState,
 } from "./space-join-state.ts";
 
 function allText(root: ReturnType<typeof createRoot>): string {
@@ -88,7 +88,7 @@ function byTestId(root: ReturnType<typeof createRoot>, id: string) {
   return node;
 }
 
-function renderView(state: MobileSpaceJoinState, overrides: Record<string, unknown> = {}) {
+function renderView(state: MobileWorkspaceJoinState, overrides: Record<string, unknown> = {}) {
   const handlers = {
     onClose: vi.fn(),
     onJoin: vi.fn(),
@@ -102,7 +102,7 @@ function renderView(state: MobileSpaceJoinState, overrides: Record<string, unkno
   };
   const root = createRoot();
   act(() => {
-    root.render(<SpaceJoinSheetView state={state} busy={false} {...handlers} {...overrides} />);
+    root.render(<WorkspaceJoinSheetView state={state} busy={false} {...handlers} {...overrides} />);
   });
   return { root, handlers };
 }
@@ -111,7 +111,7 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
   const basePending = {
     status: "pending" as const,
     invitationId: "inv-1",
-    space: { id: "sp-1", name: "Payments", color: "tile-1" as const, memberCount: 5 },
+    workspace: { id: "sp-1", name: "Payments", color: "tile-1" as const, memberCount: 5 },
     role: "member" as const,
     invitedEmail: "mei@example.com",
     inviterName: "Leen",
@@ -187,7 +187,7 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
         alreadyMember: false,
         emailMatches: true,
         canJoin: false,
-        joinedSpaceName: "Design Crit",
+        joinedWorkspaceName: "Design Crit",
       },
     });
     expect(state.kind).toBe("upgrade");
@@ -230,7 +230,7 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
     // After sending access request, Withdraw request is shown.
     act(() => {
       root.render(
-        <SpaceJoinSheetView state={state} busy={false} requestSentId="req-1" {...handlers} />,
+        <WorkspaceJoinSheetView state={state} busy={false} requestSentId="req-1" {...handlers} />,
       );
     });
     expect(allText(root)).toContain("Withdraw request");
@@ -242,7 +242,7 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
   });
 
   it("renders removed state without disclosing whether removed or deleted", () => {
-    const { root, handlers } = renderView({ kind: "removed", spaceName: "Payments" });
+    const { root, handlers } = renderView({ kind: "removed", workspaceName: "Payments" });
     const text = allText(root);
     expect(text).toContain("You no longer have access to Payments");
     expect(text).toContain("Go to Inbox");
@@ -259,7 +259,7 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
   it("derives Invite link ready and upgrade states accurately", () => {
     const ready = deriveMobileInviteLinkState({
       status: "active",
-      space: basePending.space,
+      workspace: basePending.workspace,
       role: "member",
       members: basePending.members,
       expiresAt: null,

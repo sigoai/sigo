@@ -1,16 +1,16 @@
 import {
-  SPACE_ERROR_CODES,
+  WORKSPACE_ERROR_CODES,
   type InviteLinkExpiry,
-  type SpaceInviteLink,
-  type SpaceInviteRole,
-} from "@sigo/spaces/contract";
+  type WorkspaceInviteLink,
+  type WorkspaceInviteRole,
+} from "@sigo/workspaces/contract";
 import {
-  spaceErrorCode,
-  useResetSpaceInviteLink,
-  useSetSpaceInviteLink,
-  useSpaceInviteLink,
-  type SpacesApi,
-} from "@sigo/spaces/headless";
+  workspaceErrorCode,
+  useResetWorkspaceInviteLink,
+  useSetWorkspaceInviteLink,
+  useWorkspaceInviteLink,
+  type WorkspacesApi,
+} from "@sigo/workspaces/headless";
 import { Check, ChevronDown, Copy, Ellipsis, Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -79,13 +79,13 @@ export function inviteLinkExpirySummary(
 }
 
 function inviteLinkFailureMessage(error: unknown): string {
-  switch (spaceErrorCode(error)) {
-    case SPACE_ERROR_CODES.ownerOnly:
-    case SPACE_ERROR_CODES.guestReadOnly:
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.ownerOnly:
+    case WORKSPACE_ERROR_CODES.guestReadOnly:
       return "Only the Space Owner can manage the invite link.";
-    case SPACE_ERROR_CODES.inviteLinkInvalid:
+    case WORKSPACE_ERROR_CODES.inviteLinkInvalid:
       return "This invite link is no longer active.";
-    case SPACE_ERROR_CODES.notFound:
+    case WORKSPACE_ERROR_CODES.notFound:
       return "This Space no longer exists.";
     default:
       return "Could not update the invite link. Try again.";
@@ -93,7 +93,7 @@ function inviteLinkFailureMessage(error: unknown): string {
 }
 
 function buildShareableInviteUrl(
-  link: Extract<SpaceInviteLink, { enabled: true }>,
+  link: Extract<WorkspaceInviteLink, { enabled: true }>,
   apiOrigin: string,
 ): string | undefined {
   if (link.url) return link.url;
@@ -104,9 +104,9 @@ function buildShareableInviteUrl(
   return url.href;
 }
 
-export interface SpaceInviteLinkPresentationalProps {
+export interface WorkspaceInviteLinkPresentationalProps {
   readonly enabled: boolean;
-  readonly role: SpaceInviteRole;
+  readonly role: WorkspaceInviteRole;
   readonly expires: InviteLinkExpiry;
   readonly expiresAt?: number | null;
   readonly now?: number;
@@ -114,7 +114,7 @@ export interface SpaceInviteLinkPresentationalProps {
   readonly copied?: boolean;
   readonly error?: string;
   readonly onToggle: (enabled: boolean) => void;
-  readonly onChangeRole: (role: SpaceInviteRole) => void;
+  readonly onChangeRole: (role: WorkspaceInviteRole) => void;
   readonly onChangeExpiry: (expires: InviteLinkExpiry) => void;
   readonly onCopyLink: () => void;
   readonly onRequestReset: () => void;
@@ -126,10 +126,10 @@ function InviteLinkRoleDropdown({
   variant,
   onChangeRole,
 }: {
-  readonly role: SpaceInviteRole;
+  readonly role: WorkspaceInviteRole;
   readonly busy: boolean;
   readonly variant: "popover" | "settings";
-  readonly onChangeRole: (role: SpaceInviteRole) => void;
+  readonly onChangeRole: (role: WorkspaceInviteRole) => void;
 }) {
   const roleLabel = ROLE_LABEL[role];
   return (
@@ -220,7 +220,7 @@ function InviteLinkOptionsMenu({
 }
 
 /** Pure presentational Invite link footer for the topbar Share popover (board DeskWorkspaceShare). */
-export function SpaceInviteLinkFooter({
+export function WorkspaceInviteLinkFooter({
   enabled,
   role,
   expires,
@@ -232,7 +232,7 @@ export function SpaceInviteLinkFooter({
   onChangeExpiry,
   onCopyLink,
   onRequestReset,
-}: SpaceInviteLinkPresentationalProps) {
+}: WorkspaceInviteLinkPresentationalProps) {
   return (
     <div className="flex flex-col gap-1.5 px-4 py-2.5">
       <div className="flex items-center gap-2.5">
@@ -299,7 +299,7 @@ export function SpaceInviteLinkFooter({
 }
 
 /** Pure presentational Invite link row for Space settings > Members > Invitations (board DeskWorkspaceMembers). */
-export function SpaceInviteLinkSettingsRow({
+export function WorkspaceInviteLinkSettingsRow({
   enabled,
   role,
   expires,
@@ -313,7 +313,7 @@ export function SpaceInviteLinkSettingsRow({
   onChangeExpiry,
   onCopyLink,
   onRequestReset,
-}: SpaceInviteLinkPresentationalProps) {
+}: WorkspaceInviteLinkPresentationalProps) {
   return (
     <div className="flex flex-col border-t border-line-hair">
       <div className="flex min-h-14 items-center gap-3 py-2.5">
@@ -378,22 +378,22 @@ export function SpaceInviteLinkSettingsRow({
 }
 
 /** Stateful Owner-only Invite link manager wired to the Space API, clipboard, and reset confirmation dialog. */
-export function SpaceInviteLinkControl({
+export function WorkspaceInviteLinkControl({
   api,
-  spaceId,
+  workspaceId,
   variant,
   enabled = true,
   onDialogOpenChange,
 }: {
-  readonly api: SpacesApi;
-  readonly spaceId: string;
+  readonly api: WorkspacesApi;
+  readonly workspaceId: string;
   readonly variant: "popover" | "settings";
   readonly enabled?: boolean;
   readonly onDialogOpenChange?: (open: boolean) => void;
 }) {
-  const linkQuery = useSpaceInviteLink(api, spaceId, { enabled });
-  const setLink = useSetSpaceInviteLink(api);
-  const resetLink = useResetSpaceInviteLink(api);
+  const linkQuery = useWorkspaceInviteLink(api, workspaceId, { enabled });
+  const setLink = useSetWorkspaceInviteLink(api);
+  const resetLink = useResetWorkspaceInviteLink(api);
   const [copied, setCopied] = useState(false);
   const [resetMode, setResetMode] = useState<"manual" | "copy_unavailable" | undefined>(undefined);
 
@@ -424,7 +424,7 @@ export function SpaceInviteLinkControl({
 
   const link = linkQuery.data;
   const isOn = link?.enabled === true;
-  const role: SpaceInviteRole = isOn ? link.role : "member";
+  const role: WorkspaceInviteRole = isOn ? link.role : "member";
   const expires: InviteLinkExpiry = isOn ? link.expires : "never";
   const expiresAt = isOn ? link.expiresAt : null;
   const busy = linkQuery.isPending || setLink.isPending || resetLink.isPending;
@@ -433,15 +433,15 @@ export function SpaceInviteLinkControl({
 
   function handleToggle(next: boolean) {
     setCopied(false);
-    setLink.mutate({ id: spaceId, enabled: next });
+    setLink.mutate({ id: workspaceId, enabled: next });
   }
 
-  function handleChangeRole(nextRole: SpaceInviteRole) {
-    setLink.mutate({ id: spaceId, enabled: true, role: nextRole });
+  function handleChangeRole(nextRole: WorkspaceInviteRole) {
+    setLink.mutate({ id: workspaceId, enabled: true, role: nextRole });
   }
 
   function handleChangeExpiry(nextExpires: InviteLinkExpiry) {
-    setLink.mutate({ id: spaceId, enabled: true, expires: nextExpires });
+    setLink.mutate({ id: workspaceId, enabled: true, expires: nextExpires });
   }
 
   function handleCopyLink() {
@@ -457,7 +457,7 @@ export function SpaceInviteLinkControl({
   function handleConfirmReset() {
     const shouldCopy = resetMode === "copy_unavailable";
     resetLink.mutate(
-      { id: spaceId },
+      { id: workspaceId },
       {
         onSuccess: (updated) => {
           closeResetDialog();
@@ -475,7 +475,7 @@ export function SpaceInviteLinkControl({
     );
   }
 
-  const rowProps: SpaceInviteLinkPresentationalProps = {
+  const rowProps: WorkspaceInviteLinkPresentationalProps = {
     enabled: isOn,
     role,
     expires,
@@ -494,9 +494,9 @@ export function SpaceInviteLinkControl({
   return (
     <>
       {variant === "popover" ? (
-        <SpaceInviteLinkFooter {...rowProps} />
+        <WorkspaceInviteLinkFooter {...rowProps} />
       ) : (
-        <SpaceInviteLinkSettingsRow {...rowProps} />
+        <WorkspaceInviteLinkSettingsRow {...rowProps} />
       )}
 
       <AlertDialog

@@ -6,7 +6,7 @@ import {
   deviceReviewQueryOptions,
   resetServiceAccountQueries,
 } from "@sigo/accounts/headless";
-import { clearSessionInviteLinkSecrets } from "@sigo/spaces/headless";
+import { clearSessionInviteLinkSecrets } from "@sigo/workspaces/headless";
 import { isCancelledError, useQuery, type QueryClient } from "@tanstack/react-query";
 import { redirect, type ParsedLocation } from "@tanstack/react-router";
 import { z } from "zod";
