@@ -143,7 +143,7 @@ test("unlinking through the CLI removes the computer and preserves its running t
     await expect(
       confirmation.getByRole("listitem", { name: normalizeComputerName(hostname()) }),
     ).toHaveCount(0);
-    expect(runSigo(env, "unlink")).toMatchObject({ code: 0 });
+    expect(runSigo(env, "unlink", "--yes")).toMatchObject({ code: 0 });
     if (core.monitor && before) {
       const after = await readProbe(core.monitor);
       expect(after).toMatchObject({ pid: before.pid, keys: "" });

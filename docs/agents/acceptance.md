@@ -45,12 +45,12 @@ Append platform-specific setup only after this shared block:
 
 ## Starting Account Service, Web, and Host daemon
 
-Mobile clients and the hosted Web app reach computers via an account service and relay; Host daemon's loopback listener also serves the local workbench (`sigo start` prints its URL, and `sigo open` issues a one-time local-owner token without requiring an account; see [ADR-0014](../adr/0014-one-environment-service-per-computer.md)).
+Mobile clients and the hosted Web app reach computers via an account service and relay; Host daemon's loopback listener also serves the local workbench (`sigo daemon run` prints its URL, and `sigo open` issues a one-time local-owner token without requiring an account; see [ADR-0014](../adr/0014-one-environment-service-per-computer.md)).
 
 For local acceptance testing, one script launches the full account path—local Worker (account service + relay), standalone static Web server, and a local GitHub OAuth stub—and links the real Host daemon via `sigo login`. Capture `SITE_PID` directly from the background job:
 
 ```sh
-pnpm build
+pnpm build:e2e
 MOBILE_SERVICE_PORT=0 WEB_PORT=0 node tooling/tests/mobile-account-site.ts > "$ROOT/site.log" 2>&1 &
 SITE_PID=$!
 
@@ -91,7 +91,7 @@ Per the root `package.json`:
 - When changing UI or protocol behavior, also run targeted Playwright specs:
 
   ```sh
-  pnpm build:test && SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
+  pnpm build:e2e && SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
     --config tooling/tests/playwright.config.ts <spec>
   ```
 

@@ -24,7 +24,7 @@ These runs establish local measurements. The release budget still uses the fixed
 
 1. The CLI uses top-level await, so the bytecode build uses ESM format explicitly. A raw ESM compilation produced an executable but failed at launch because the bundler could not resolve `@parcel/watcher`'s platform-dependent native require. The spike selects and embeds the actual platform `watcher.node` and uses Parcel's own wrapper. [Bun bytecode](https://bun.com/docs/compiler/bytecode) and [standalone native add-ons](https://bun.com/docs/compiler/executables)
 2. After fixing the watcher, the raw daemon still attempted to resolve `@sigo/web/assets` from the bundle's virtual filesystem. Bun can embed the files but its virtual filesystem failed the `realpath` checks in the current Web asset server. The prototype embeds a compressed archive and extracts it into a private temporary directory on `start`. The existing server reads those files and the process removes them on normal exit.
-3. The prototype wires `@sigo/sqlite-store/bun` into the existing merged Bot database. The other existing daemon stores still run through Bun's `node:sqlite` compatibility API. Node remains the development and test runtime. The spike build lives in acceptance tooling and leaves the existing Node packaging path in use. Use it as evidence for P1 packaging, including a dedicated check for any side process that re-invokes the executable.
+3. The prototype wires `@sigo/sqlite-store/bun` into the existing merged Bot database. The other existing daemon stores still run through Bun's `node:sqlite` compatibility API. Node remains the development and test runtime. The shipping build uses the same integration points with the separate CLI application. The Node development path is available alongside the compiled binary.
 
 ## Reproduce
 
@@ -32,19 +32,15 @@ Use Bun 1.4.5, Node 26, and the repository's `hc` release. Run the build and sto
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm build:test --filter @sigo/host-daemon...
+pnpm build:e2e
 pnpm exec vitest run --project sqlite-store
 bun node_modules/vitest/vitest.mjs run --project sqlite-store --pool threads
 
-mkdir -p .scratch/sigo-bun
-bun tooling/accept/build-sigo-bun-spike.mjs .scratch/sigo-bun/sigo
-node tooling/accept/measure-sigo-bun-spike.mjs .scratch/sigo-bun/sigo
-SIGO_TEST_CLI="$PWD/.scratch/sigo-bun/sigo" SIGO_TEST_HC="$(command -v hc)" \
-  pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=web \
-  tooling/tests/sigo-cli.spec.ts --workers=1
+node tooling/check/measure-cli-startup.mjs
+SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=web tooling/tests/sigo-cli.spec.ts --workers=1
 ```
 
-For a Linux arm64 build on macOS, provide `bun-linux-arm64` and the absolute path to the extracted `watcher.node` from `@parcel/watcher-linux-arm64-glibc@2.6.0` as the last two build arguments. Run timing and Playwright on Linux. To reproduce in Docker, mount the checkout read-only, copy the executable to the container filesystem, and pass a writable Playwright `--output` path. Use the Linux `hc` binary and Python 3 inside that container.
+For a Linux arm64 build on macOS, run `pnpm build:cli OUTPUT bun-linux-arm64 WATCHER_NODE` with the absolute path to `watcher.node` from `@parcel/watcher-linux-arm64-glibc@2.6.0`. Run timing and Playwright on Linux. To reproduce in Docker, mount the checkout read-only, copy the executable to the container filesystem, and pass a writable Playwright `--output` path. Use the Linux `hc` binary and Python 3 inside that container.
 
 The separate probe resolves oRPC through the existing Workspace package's dependency installation.
 

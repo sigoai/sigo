@@ -11,6 +11,7 @@
   "dependencies": {
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
+    "@sigo/cli": "workspace:*",
     "@sigo/environment": "workspace:*",
     "@sigo/host-daemon": "workspace:*",
     "vite": "8.3.8",

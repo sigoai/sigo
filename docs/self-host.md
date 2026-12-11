@@ -18,7 +18,7 @@ See [apps/self-host/bundle/README.md](../apps/self-host/bundle/README.md) (distr
 
 Which Web client to use: a service allows a single `SIGO_WEB_ORIGIN` (used for CORS and device-code verification URLs). Self-hosters can point `SIGO_WEB_ORIGIN` at the official Web origin to use the hosted frontend, or host `apps/web/dist` themselves (see the `deploy` skill).
 
-Linking a computer to a self-hosted service: install the `sigo` CLI (see `README.md` [Installation](../README.md#installation)), run `SIGO_SERVICE_ORIGIN=https://<self-hosted-service> sigo login`, approve in the browser, and run `sigo start`. Host daemon automatically connects to the linked service. On servers, run `sigo start` under systemd or launchd (see `README.md` [Running as a daemon](../README.md#running-as-a-daemon)).
+Linking a computer to a self-hosted service: install the `sigo` CLI (see `README.md` [Installation](../README.md#installation)), run `SIGO_SERVICE_ORIGIN=https://<self-hosted-service> sigo login`, approve in the browser, and run `sigo daemon run`. Host daemon automatically connects to the linked service. On servers, run `sigo daemon run` under systemd or launchd (see `README.md` [Running as a daemon](../README.md#running-as-a-daemon)).
 
 ## Lock-screen notifications and Live Activities via the official gateway
 
@@ -87,7 +87,7 @@ Conclusion: **deferred**, keeping [ADR-0002](./adr/0002-accounts-and-relay-repla
 Run the browser tests against the packaged Worker with an isolated `herdr-core`:
 
 ```sh
-pnpm build:test
+pnpm build:e2e
 SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
   --config tooling/tests/playwright.config.ts --project=web tooling/tests/self-host.spec.ts
 ```

@@ -71,6 +71,7 @@
         "@sigo/self-host#build",
         "@sigo/turbo-cache#build",
         "@sigo/host-daemon#build",
+        "@sigo/cli#build",
         "@sigo/desktop#build"
       ],
       "inputs": ["$TURBO_DEFAULT$", "pnpm-lock.yaml"],

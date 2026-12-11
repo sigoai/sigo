@@ -35,10 +35,10 @@ Do not use for:
 
   ```sh
   pnpm install --frozen-lockfile
-  pnpm build
+  pnpm build:e2e
   ```
 
-- Rebuild (`pnpm build`) and reload after Web edits; restart the site script after Host daemon or Worker edits. Never point `SIGO_STATE_DIR` at `~/.sigo`.
+- Rebuild (`pnpm build:e2e`) and reload after Web edits; restart the site script after Host daemon or Worker edits. Never point `SIGO_STATE_DIR` at `~/.sigo`.
 
 ## 1. Launch Isolated Environment
 
@@ -142,6 +142,6 @@ unset HOME HC_SESSION HC_SOCKET XDG_RUNTIME_DIR XDG_CONFIG_HOME \
 ## 7. Failure Diagnosis & Unverified Scope
 
 - **No terminals shown**: verify `HC_SOCKET` was exported and `hc server` is running in `$ROOT`.
-- **`site.log` missing `READY`**: run `pnpm build` first; check `HC_SOCKET` and writable temp `SIGO_STATE_DIR`.
+- **`site.log` missing `READY`**: run `pnpm build:e2e` first; check `HC_SOCKET` and writable temp `SIGO_STATE_DIR`.
 - **`keys` unchanged after typing**: verify terminal input mode is active and check for takeover error alerts and probe `pid`.
 - Explicitly mark unverified: live Cloudflare deployment, OS IME candidate composition (unless tested interactively with a real IME), desktop/mobile surfaces, and GUI-less environments.

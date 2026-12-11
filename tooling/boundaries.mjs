@@ -200,6 +200,7 @@ export function checkBoundary(root, file, specifier) {
 
 const clientApps = new Set(["web", "mobile"]);
 const serverApps = new Set([
+  "cli",
   "host-daemon",
   "desktop",
   "server",

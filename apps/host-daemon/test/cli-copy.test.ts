@@ -6,17 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Access } from "@sigo/access/server";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import { startHostDaemon, unlinkedNotice, type HostDaemonStart } from "../src/daemon.ts";
-import {
-  approvalRequestNotice,
-  newDeviceNotice,
-  runDevicesCommand,
-} from "../src/devices-command.ts";
+import { startHostDaemon, type HostDaemonStart } from "../src/daemon.ts";
+import { approvalRequestNotice, newDeviceNotice, unlinkedNotice } from "../src/notices.ts";
 
-const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 const HAN = /\p{Script=Han}/u;
 
 let root: string;
@@ -74,23 +69,6 @@ function runMain(args: string[], env: NodeJS.ProcessEnv = {}) {
   return { code: result.status, output: result.stdout + result.stderr };
 }
 
-function captureDevicesCommand(stateDirectory: string, args: string[]) {
-  const lines: string[] = [];
-  const log = vi.spyOn(console, "log").mockImplementation((...parts: unknown[]) => {
-    lines.push(parts.map(String).join(" "));
-  });
-  const error = vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
-    lines.push(parts.map(String).join(" "));
-  });
-  try {
-    const code = runDevicesCommand(stateDirectory, args);
-    return { code, output: lines.join("\n") };
-  } finally {
-    log.mockRestore();
-    error.mockRestore();
-  }
-}
-
 async function drain(request: IncomingMessage) {
   for await (const chunk of request) void chunk;
 }
@@ -146,16 +124,16 @@ describe("Host daemon CLI English copy", () => {
   test("help, missing command, unknown command, status, and open output English only", () => {
     const help = runMain(["help"]);
     expect(help.code).toBe(0);
-    expect(help.output).toContain("Usage: sigo <command>");
+    expect(help.output).toContain("USAGE\n  sigo login");
     expect(help.output).not.toMatch(HAN);
 
     const noArgs = runMain([]);
-    expect(noArgs.code).toBe(1);
-    expect(noArgs.output).toContain("Usage: sigo <command>");
+    expect(noArgs.code).toBe(0);
+    expect(noArgs.output).toContain("Computer service is not running.");
     expect(noArgs.output).not.toMatch(HAN);
 
     const unknown = runMain(["bogus"]);
-    expect(unknown.code).toBe(1);
+    expect(unknown.code).toBe(2);
     expect(unknown.output).toContain("Unknown command: bogus");
     expect(unknown.output).not.toMatch(HAN);
 
@@ -166,7 +144,7 @@ describe("Host daemon CLI English copy", () => {
     expect(status.output).not.toMatch(HAN);
 
     const open = runMain(["open", "--print"]);
-    expect(open.code).toBe(1);
+    expect(open.code).toBe(5);
     expect(open.output).toContain("Computer service is not running.");
     expect(open.output).not.toMatch(HAN);
   });
@@ -208,6 +186,17 @@ describe("Host daemon CLI English copy", () => {
     expect(linked.output).not.toContain("Verification code");
     expect(linked.output).toContain("This computer is linked to account Ada Lovelace");
     expect(linked.output).not.toMatch(HAN);
+  });
+
+  test("a conflicting account link uses the stable mismatch code and recovery command", async () => {
+    const origin = await startFakeLoginService(
+      { status: 200, body: { access_token: "tok-1", token_type: "Bearer" } },
+      { status: 409, body: { error: "environment_taken", reason: "other_account" } },
+    );
+    const result = await runMainAsync(["login", "--json"], { SIGO_SERVICE_ORIGIN: origin });
+    expect(result.code).toBe(4);
+    expect(result.output).toContain('"code":"account_mismatch"');
+    expect(result.output).toContain('"next":"sigo unlink"');
   });
 
   test("sigo login expired and denied report English Device code errors", async () => {
@@ -268,34 +257,30 @@ describe("Host daemon CLI English copy", () => {
     expect(unlinked).toContain("2 trusted devices");
     expect(unlinked).not.toMatch(HAN);
 
-    const stateDirectory = join(root, "devices-state");
-    const emptyList = captureDevicesCommand(stateDirectory, []);
+    const emptyList = runMain(["devices"]);
     expect(emptyList.code).toBe(0);
     expect(emptyList.output).toContain("New-device approval: off");
     expect(emptyList.output).toContain("No devices can access this computer yet.");
     expect(emptyList.output).not.toMatch(HAN);
 
-    const on = captureDevicesCommand(stateDirectory, ["approval", "on"]);
+    const on = runMain(["devices", "approval", "on"]);
     expect(on.code).toBe(0);
     expect(on.output).toContain("New-device approval enabled");
     expect(on.output).not.toMatch(HAN);
 
-    const off = captureDevicesCommand(stateDirectory, ["approval", "off"]);
+    const off = runMain(["devices", "approval", "off", "--yes"]);
     expect(off.code).toBe(0);
     expect(off.output).toContain("New-device approval disabled");
     expect(off.output).not.toMatch(HAN);
 
-    const badUsage = captureDevicesCommand(stateDirectory, ["unknown"]);
-    expect(badUsage.code).toBe(1);
-    expect(badUsage.output).toContain("Usage: sigo devices");
+    const badUsage = runMain(["devices", "unknown"]);
+    expect(badUsage.code).toBe(2);
+    expect(badUsage.output).toContain("Unknown command: unknown");
     expect(badUsage.output).not.toMatch(HAN);
 
-    const notFound = captureDevicesCommand(stateDirectory, ["revoke", "123456"]);
+    const notFound = runMain(["devices", "revoke", "123456", "--yes"]);
     expect(notFound.code).toBe(1);
     expect(notFound.output).toContain("No device matching 123456");
     expect(notFound.output).not.toMatch(HAN);
-
-    const access = new Access(stateDirectory);
-    access.close();
   });
 });

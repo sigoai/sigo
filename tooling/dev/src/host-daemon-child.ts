@@ -9,10 +9,8 @@ import { hostDaemonConfigSchema, type HostDaemonReport } from "./host-daemon-pro
 // Waits for configuration over IPC from the parent, starts Host daemon, and reports the bound port plus the Local workbench URL with a single-use token;
 // stops and exits on SIGTERM or parent disconnect. The parent restarts this process whenever source files change.
 
-/** The Host daemon CLI (`sigo`) next to the daemon entry, as resolved here: source under the dev hooks. */
-const HOST_DAEMON_CLI = fileURLToPath(
-  import.meta.resolve("@sigo/host-daemon/daemon").replace(/daemon\.(ts|js)$/, "main.$1"),
-);
+/** The Host daemon CLI (`sigo`) resolved against source under the development hooks. */
+const HOST_DAEMON_CLI = fileURLToPath(import.meta.resolve("@sigo/cli/entry"));
 
 function report(message: HostDaemonReport) {
   process.send?.(message);
@@ -24,7 +22,7 @@ let stopping = false;
 function stop() {
   if (stopping) return;
   stopping = true;
-  // Same as `sigo start`: exit immediately once stop() finishes so lingering connections do not keep the process alive.
+  // Same as `sigo daemon run`: exit immediately once stop() finishes so lingering connections do not keep the process alive.
   void (hostDaemon?.stop() ?? Promise.resolve()).then(() => process.exit());
 }
 
@@ -39,7 +37,7 @@ process.once("message", (raw: unknown) => {
   void startHostDaemon({
     host: "cli",
     stateDirectory: config.stateDirectory,
-    // As `sigo start` does: the create menu's Antigravity runs the CLI's `chat agy` (the Chat bridge); without it, agy
+    // As `sigo daemon run` does: the create menu's Antigravity runs the CLI's `chat agy` (the Chat bridge); without it, agy
     // starts plain and has no Chat. Run from source, with this process's source hooks.
     chatBridgeCommand: [process.execPath, ...process.execArgv, HOST_DAEMON_CLI, "chat"],
     coreSockets: [config.coreSocket],

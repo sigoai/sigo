@@ -2,9 +2,6 @@
   "name": "@sigo/host-daemon",
   "version": "0.0.0",
   "private": true,
-  "bin": {
-    "sigo": "./dist/main.js"
-  },
   "type": "module",
   "exports": {
     "./daemon": {
@@ -16,17 +13,23 @@
       "@sigo/source": "./src/web-assets.ts",
       "types": "./src/web-assets.ts",
       "import": "./dist/web-assets.js"
+    },
+    "./instance-lock": {
+      "@sigo/source": "./src/instance-lock.ts",
+      "types": "./src/instance-lock.ts",
+      "import": "./dist/instance-lock.js"
+    },
+    "./notices": {
+      "@sigo/source": "./src/notices.ts",
+      "types": "./src/notices.ts",
+      "import": "./dist/notices.js"
     }
   },
   "scripts": {
     "test": "vitest run",
     "build": "tsdown",
     "build:static": "node ../../tooling/check/build-static-exports.mjs",
-    "types:check": "tsc --noEmit",
-    "start": "node dist/main.js start",
-    "login": "node dist/main.js login",
-    "status": "node dist/main.js status",
-    "devices": "node dist/main.js devices"
+    "types:check": "tsc --noEmit"
   },
   "dependencies": {
     "@sigo/access": "workspace:*",

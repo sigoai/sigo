@@ -18,7 +18,7 @@ const result = await startHostDaemon({
     chatBridgeCommand: [
       process.execPath,
       "--conditions=@sigo/source",
-      fileURLToPath(new URL("../src/main.ts", import.meta.url)),
+      fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url)),
       "chat",
     ],
   }),

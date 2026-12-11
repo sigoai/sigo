@@ -129,7 +129,6 @@ import {
   ConversationsChannels,
   conversationsRecordTransport,
 } from "./conversations-channel.ts";
-import { approvalRequestNotice, newDeviceNotice } from "./devices-command.ts";
 import {
   filesChannelRegistration,
   FilesChannels,
@@ -167,6 +166,7 @@ import {
   suspendTasksForQuotaWindow,
   syncCredentialsIntoBrainRegistry,
 } from "./model-access-runtime.ts";
+import { approvalRequestNotice, newDeviceNotice, unlinkedNotice } from "./notices.ts";
 import { createRoutinesRuntime, type HostDaemonRoutinesTestOptions } from "./routines-runtime.ts";
 import { createSkillsBotBridge } from "./skills-api.ts";
 import { handleStreamUpgrade, type StreamChannelRegistration } from "./stream-socket.ts";
@@ -201,6 +201,10 @@ export interface HostDaemonOptions {
   coreSockets?: readonly string[];
   /** Local loopback listening port (Local workbench page, APIs, and Relay tunnel); 0 lets the OS assign one. Binds to 127.0.0.1 only. */
   port: number;
+  /** Foreground diagnostics, including listener readiness and local device notices. */
+  log?: (message: string) => void;
+  /** Open the shared Bot store with the SQLite driver selected by the host runtime. */
+  openBotStore?: typeof openNodeSqliteStore;
   /** Web build assets directory; defaults to the `@sigo/web/assets` package directory. */
   webAssets?: string;
   /**
@@ -269,7 +273,7 @@ export interface HostDaemon {
   port: number;
   /** Isolated loopback origin serving authenticated Live Previews (`http://127.0.0.1:<ephemeralPort>`); unset until first use. */
   livePreviewOrigin(): string | undefined;
-  /** Local workbench URL with a freshly signed single-use token (same as printed by `sigo start` and used by `sigo open`). */
+  /** Local workbench URL with a freshly signed single-use token (same as printed by `sigo daemon run` and used by `sigo open`). */
   localWorkbenchUrl(): URL;
   /** Which core source is active and whether it is reachable; reports unreachable without falling back to scan if a saved core is missing. */
   core(signal?: AbortSignal): Promise<CoreReport>;
@@ -344,15 +348,6 @@ async function signEnvironmentMessage(
   return Buffer.from(signature).toString("base64url");
 }
 
-/** Notice shown when this computer is unlinked from its account; trusted devices remain local. */
-export function unlinkedNotice(service: string, trustedDevices: number): string {
-  const deviceCount = `${trustedDevices} trusted ${trustedDevices === 1 ? "device" : "devices"}`;
-  return [
-    `Account unlinked: this computer is no longer linked to an account on ${service}, and the account will no longer issue access grants.`,
-    `${deviceCount} can still access this computer; revoke them in the device list if no longer needed, or run sigo login to link a new account.`,
-  ].join("\n");
-}
-
 /**
  * Start the Host daemon: local HTTP server, push loop, and outbound Relay connection based on account link.
  * Acquires the state directory's single-instance lock first, releasing it in `stop()` after closing local storage or on startup failure.
@@ -407,7 +402,9 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
   const { stateDirectory } = options;
   const sharedProjection = deps.projection;
   // Shared authoritative `bots.sqlite` + disposable `pi-engine.sqlite`.
-  const botsSqlite = openNodeSqliteStore(botsSqlitePath(stateDirectory), { privateDir: true });
+  const botsSqlite = (options.openBotStore ?? openNodeSqliteStore)(botsSqlitePath(stateDirectory), {
+    privateDir: true,
+  });
   runNamespaceMigrations(botsSqlite, [
     BOT_MIGRATIONS,
     SKILL_MIGRATIONS,
@@ -848,6 +845,7 @@ async function runHostDaemon(
   environmentId: string,
   lock: InstanceLock,
 ): Promise<HostDaemon> {
+  const log = options.log ?? console.log;
   const { stateDirectory } = options;
   // Where the hook Sigo adds to Codex says which conversation it is in (ADR-0012); private to this user.
   const codexReports = join(stateDirectory, "codex-chat");
@@ -886,10 +884,10 @@ async function runHostDaemon(
       },
       readLinkStatus: (link, signal) => readAccountLinkStatus(link, environmentId, signal),
       onNewDevice(device) {
-        console.log(newDeviceNotice(device));
+        log(newDeviceNotice(device));
       },
       onApprovalRequest(request) {
-        console.log(approvalRequestNotice(request));
+        log(approvalRequestNotice(request));
       },
       // Push registrations are deleted upon revocation; trigger the push loop to remove the device token from the gateway immediately.
       onDeviceRevoked: () => notifications.sync(),
@@ -1453,7 +1451,7 @@ async function runHostDaemon(
   }
   origin = new URL(`http://127.0.0.1:${port}`);
   const credential = localOwner.publish(origin);
-  console.log(`Listening at ${origin.origin}`);
+  log(`Listening at ${origin.origin}`);
   if (lazyBotRuntime && botRuntimeNeededAtBoot(stateDirectory)) {
     // An earlier run left an enabled Bot or Routine that must run: build it now, after the first screen is served.
     void loadBotRuntime().catch((error: unknown) => backgroundFailed("Bot runtime", error));
@@ -1536,7 +1534,7 @@ async function runHostDaemon(
   void checkAccountLink(stateDirectory, { signal: shutdown.signal })
     .then((state) => {
       if (state.kind === "unlinked")
-        console.log(unlinkedNotice(state.link.service, access.trustedDeviceIds().length));
+        log(unlinkedNotice(state.link.service, access.trustedDeviceIds().length));
     })
     .catch((error: unknown) => {
       if (!shutdown.signal.aborted) console.error(error);

@@ -64,13 +64,13 @@ const K2P_CLI = resolve(HERE, "../key-to-pixel/cli.ts");
 function verifyBuiltArtifacts(): void {
   const required = [
     "apps/desktop/dist/main.js",
-    "apps/host-daemon/dist/main.js",
+    "apps/cli/dist-bin/sigo",
     "apps/web/dist/index.html",
   ];
   const missing = required.filter((rel) => !existsSync(join(REPO_DIR, rel)));
   if (missing.length > 0) {
     throw new Error(
-      `Missing built artifacts (${missing.join(", ")}). Run \`pnpm build:test\` in this checkout first.`,
+      `Missing built artifacts (${missing.join(", ")}). Run \`pnpm build:e2e\` in this checkout first.`,
     );
   }
   // Ensure Electron's first-run binary extraction completes before `launchDesktop` captures stdout of `require("electron")`.
@@ -247,7 +247,7 @@ async function main(): Promise<void> {
     });
     if (!verifiedDom.hasScreenHook || !verifiedDom.hasPanelCommitHook) {
       throw new Error(
-        "Test hooks (`window.sigoTerminalScreen` / `window.sigoPanelCommits`) are missing. Rebuild with `pnpm build:test`.",
+        "Test hooks (`window.sigoTerminalScreen` / `window.sigoPanelCommits`) are missing. Rebuild with `pnpm build:e2e`.",
       );
     }
 

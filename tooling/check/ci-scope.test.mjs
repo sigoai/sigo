@@ -19,6 +19,7 @@ const requiredJobs = [
   "test-discovery",
   "test-web",
   "test-integration",
+  "cli-binary",
   "mobile-bundle",
 ];
 const planner = fileURLToPath(new URL("./ci-scope.mjs", import.meta.url));

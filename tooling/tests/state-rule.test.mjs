@@ -13,7 +13,8 @@ it("allows client stores and rejects client state dependencies in server and Rea
   for (const path of [
     "contexts/access/src/contract.ts",
     "contexts/access/src/server.ts",
-    "apps/host-daemon/src/main.ts",
+    "apps/host-daemon/src/daemon.ts",
+    "apps/cli/src/main.ts",
     "apps/desktop/src/main.ts",
     "apps/server/src/index.ts",
     "apps/relay/src/index.ts",

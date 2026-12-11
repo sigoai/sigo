@@ -16,7 +16,7 @@ import {
 import { normalizeComputerName } from "../../contexts/environment/src/contract.ts";
 import { accountEnvironmentsSchema } from "../../contexts/relay/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
-import { runSigo, runSigoWithInput } from "./host-daemon-fixture.ts";
+import { runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
 // `sigo login --token` / `SIGO_TOKEN` (ADR-0050) against a local Service (Miniflare + applied migrations): the real
 // Host daemon CLI links this computer with a Personal access token created over HTTP by a fake-GitHub OAuth session,
@@ -92,7 +92,7 @@ test("--token links this computer without a Device code; the computer is listed 
   expect(result.output).toContain("This computer is linked to account");
   expect(result.output).not.toContain("Device code");
   expect(result.output).not.toContain(token.token);
-  expect(result.output).not.toContain("Warning");
+  expect(result.output).not.toContain("Warning: this personal access token expires");
   const listed = await computers(target, session);
   expect(listed.map(({ name }) => name)).toEqual([normalizeComputerName(hostname())]);
 
@@ -119,13 +119,18 @@ test("SIGO_TOKEN links a computer, and --token from stdin takes precedence over 
   expect(fromEnv.code, fromEnv.output).toBe(0);
 
   // A malformed SIGO_TOKEN would fail locally, so success proves the stdin token was used.
-  const fromStdin = runSigoWithInput(
+  const fromStdin = runSigoCapture(
     loginEnv(target.origin.origin, "stdin-state", { SIGO_TOKEN: "sigo_pat_wrong" }),
+    ["login", "--token", "--json"],
     `${token.token}\n`,
-    "login",
-    "--token",
   );
   expect(fromStdin.code, fromStdin.output).toBe(0);
+  expect(fromStdin.output).not.toContain(token.token);
+  expect(JSON.parse(fromStdin.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "login",
+    account: { name: "Ada Lovelace" },
+  });
   expect(await computers(target, session)).toHaveLength(2);
 });
 
@@ -173,7 +178,7 @@ test("a revoked token is rejected by the Service with a prompt to create a new t
 
   const result = runSigo(loginEnv(target.origin.origin, "state"), "login", "--token", token.token);
 
-  expect(result.code).toBe(1);
+  expect(result.code).toBe(3);
   expect(result.output).toContain("expired, revoked, or was not issued by this service");
   expect(result.output).toContain("Create a new token");
   expect(await computers(target, session)).toEqual([]);

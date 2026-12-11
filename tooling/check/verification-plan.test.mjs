@@ -90,7 +90,7 @@ test.each([
     checks: {
       "e2e-real-core": {
         reasons: [file],
-        prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
+        prerequisites: ["build:e2e", "playwright:chromium", "herdr-core"],
       },
     },
     releaseRisk: ["e2e-real-core"],
@@ -111,6 +111,7 @@ test("reports failures outside the plan when the full matrix executed", () => {
     "test-discovery": { result: "success" },
     "test-web": { result: "success" },
     "test-integration": { result: "success" },
+    "cli-binary": { result: "success" },
     "test-browser": { result: "success" },
     "mobile-bundle": { result: "success" },
     "gallery-linux": { result: "success" },
@@ -272,11 +273,11 @@ test("recomputes release risk for the exact baseline and each candidate without 
       checks: {
         e2e: {
           reasons: expect.arrayContaining([relay]),
-          prerequisites: ["build:test", "playwright:chromium"],
+          prerequisites: ["build:e2e", "playwright:chromium"],
         },
         "e2e-real-core": {
           reasons: [relay],
-          prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
+          prerequisites: ["build:e2e", "playwright:chromium", "herdr-core"],
         },
       },
       releaseRisk: ["e2e-real-core"],
@@ -293,6 +294,7 @@ const matrix = [
   "test-discovery",
   "test-web",
   "test-integration",
+  "cli-binary",
   "mobile-bundle",
   "test-browser",
   "gallery-linux",

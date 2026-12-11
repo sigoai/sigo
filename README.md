@@ -11,14 +11,16 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-On a computer or server running core, install the Host daemon `sigo` command into your `PATH` (run `pnpm setup` once if this is your first global pnpm command):
+To use the Node development command on a computer running core, link `sigo` onto your `PATH` (run `pnpm setup` once if this is your first global pnpm command):
 
 ```sh
-pnpm --dir apps/host-daemon link --global
-sigo help
+pnpm --dir apps/cli link --global
+sigo --help
 ```
 
-`sigo` points to the build output in this repository; after pulling updates, run `pnpm build` again. Subcommands: `sigo login` links the computer to an account, `sigo start` runs Host daemon, `sigo status` shows the account link and whether Host daemon is running, and `sigo devices` manages devices. Running `sigo` with no arguments prints usage without starting Host daemon.
+With Bun 1.4.5 on macOS or Linux, `pnpm build:cli` produces the standalone executable at `apps/cli/dist-bin/sigo` after the Web build. The executable includes the Host daemon and local workbench and runs without Node or Bun installed. See [CLI output and exit codes](./docs/cli.md).
+
+`sigo login` links the computer to an account, `sigo daemon run` runs the Host daemon, `sigo status` verifies the account link and shows the Host daemon status, and `sigo devices` manages devices. Bare `sigo` shows a local overview.
 
 ## Starting Host daemon
 
@@ -26,10 +28,10 @@ sigo help
 2. Start Host daemon on the machine running core. It makes an outbound connection to your account service's relay and never listens on external interfaces. Core discovery follows the same order as the desktop workbench: `HC_SOCKET` → the core selection saved in desktop → local scan. Set `HC_SOCKET` to an absolute path when targeting a specific socket.
 
    ```sh
-   sigo start
+   sigo daemon run
    ```
 
-   On startup it prints a core status line such as `Connected to core (local scan).`. If another Host daemon (the desktop app or another `sigo start`) already holds the same state directory, `sigo start` prints the current holder and exits with code 1. To keep Host daemon running continuously, see [Running as a daemon](#running-as-a-daemon).
+   On startup it prints a core status line such as `Connected to core (local scan).`. If another Host daemon (the desktop app or another `sigo daemon run`) already holds the same state directory, `sigo daemon run` prints the current holder and exits with code 1. To keep Host daemon running continuously, see [Running as a daemon](#running-as-a-daemon).
 
 3. Sign in to the same account in a browser or on your phone and open this computer from **My computers** (see [Opening from a browser](#opening-from-a-browser) and [Viewing and typing on mobile](#viewing-and-typing-on-mobile)). There are no invite codes or manual pairing; other devices connect through your account and the relay. On the same computer (or via `ssh -L` port forwarding), you can open the local workbench directly without an account (see `sigo open` below).
 4. Click a running terminal name to enter the live view. The URL uses the path route `/computers/<environment-id>/terminals/<core-id>/<terminal-address>` (with `?service=`) identifying the computer, core instance, and terminal address. Refreshing the same URL in a trusted browser reloads the live screen from core. Opening a terminal or refocusing the window takes control at the current pane size so the view fills the pane; when another device takes control, Sigo does not automatically steal it back until you return to this page ([ADR-0016](./docs/adr/0016-size-follows-attention.md)). Scrolling never resizes the PTY on the computer.
@@ -40,13 +42,13 @@ sigo help
 
 In the workbench, select a terminal and give it a name to create a space or open a new tab in the current space. Use **Split right** or **Split down** to add the selected terminal to the current tab. In multi-core environments, select spaces by core in the sidebar; the URL records the selection with `?core=` and `?space=`. Layout updates for each core sync to other connected browsers. On narrow screens you can expand a single pane; font size and scroll position are stored locally in the browser. After closing a pane, you can still reopen the running program from **Terminals**.
 
-`SIGO_STATE_DIR` defaults to `~/.sigo`. When customized, pass the same directory to `login`, `devices`, and `start`, and keep it readable only by the current user. Host daemon listens only on loopback on an OS-assigned port: it serves the local workbench (as the local owner, without requiring an account) and receives API requests forwarded from the relay tunnel. Set `SIGO_PORT` if you need a fixed port. `sigo start` prints a local URL with a one-time token (valid for 5 minutes, single-use); afterwards, run `sigo open` to mint a fresh URL and open your browser (`--print` prints the URL only, useful with `ssh -L` on a server).
+`SIGO_STATE_DIR` defaults to `~/.sigo`. When customized, pass the same directory to `login`, `devices`, and `start`, and keep it readable only by the current user. Host daemon listens only on loopback on an OS-assigned port: it serves the local workbench (as the local owner, without requiring an account) and receives API requests forwarded from the relay tunnel. Set `SIGO_PORT` if you need a fixed port. `sigo daemon run` prints a local URL with a one-time token (valid for 5 minutes, single-use); afterwards, run `sigo open` to mint a fresh URL and open your browser (`--print` prints the URL only, useful with `ssh -L` on a server).
 
 A single Host daemon can serve multiple local cores in the same environment. Point `HC_SOCKET` at the first socket and pass extra absolute paths as a JSON array in `SIGO_CORE_SOCKETS`, e.g. `SIGO_CORE_SOCKETS='["/path/to/second.sock"]'`. Observing terminals requires a core supporting framed attach and resize notifications (verified with `hc` 0.1.21).
 
 ### Running as a daemon
 
-`sigo start` runs in the foreground, stopping cleanly and releasing the state directory lock on `SIGTERM` or `SIGINT`. To keep it running continuously, hand it to your OS service manager. Run the commands below as the user who installed `sigo` and completed `sigo login`, writing the absolute paths to `sigo` and `node` into the unit file (service managers use a minimal `PATH` and will not find Node installed via nvm or Homebrew). When `HC_SOCKET` is unset, core discovery uses saved selection → local scan; to pin a core or customize `SIGO_STATE_DIR`, add them to `Environment=` (systemd) or `EnvironmentVariables` (launchd). If the desktop app is already hosting Host daemon for the same state directory, the service's `sigo start` logs the current holder and exits with code 1 while the service manager retries on its interval.
+`sigo daemon run` runs in the foreground, stopping cleanly and releasing the state directory lock on `SIGTERM` or `SIGINT`. To keep it running continuously, hand it to your OS service manager. Run the commands below as the user who installed `sigo` and completed `sigo login`, using the absolute path to the standalone `sigo` executable. Set a service `PATH` that includes any agent executables it will start. When `HC_SOCKET` is unset, core discovery uses saved selection → local scan; to pin a core or customize `SIGO_STATE_DIR`, add them to `Environment=` (systemd) or `EnvironmentVariables` (launchd). If the desktop app is already hosting Host daemon for the same state directory, the service's `sigo daemon run` logs the current holder and exits with code 1 while the service manager retries on its interval.
 
 **Linux (systemd user unit)**
 
@@ -58,8 +60,8 @@ Description=Sigo Host daemon
 After=network-online.target
 
 [Service]
-ExecStart=$(command -v sigo) start
-Environment=PATH=$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin
+ExecStart=$(command -v sigo) daemon run
+Environment=PATH=$PATH
 Restart=on-failure
 RestartSec=10
 
@@ -89,12 +91,13 @@ cat > ~/Library/LaunchAgents/sh.sigo.companion.plist <<EOF
   <key>ProgramArguments</key>
   <array>
     <string>$(command -v sigo)</string>
-    <string>start</string>
+    <string>daemon</string>
+    <string>run</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin</string>
+    <string>$PATH</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -142,7 +145,7 @@ On headless servers, link the environment to your account using a device code:
 SIGO_SERVICE_ORIGIN=https://<Worker> sigo login
 ```
 
-The terminal prints a device code and verification URL (`https://<Web site>/device?service=…&user_code=…`). Open it on your phone or browser while signed into the same account, confirm the code matches, and approve sign-in. Host daemon registers the `EnvironmentLink` using the environment identity key and then signs out of that temporary account session, storing only which service and account the environment is linked to. Each account can link up to 3 computers by default (configurable via the Worker variable `SIGO_ENVIRONMENT_QUOTA`); phones and browsers do not count toward the quota, and both the CLI and confirmation page explain when the quota is full. Afterwards, run `sigo start` (see [Starting Host daemon](#starting-host-daemon) and [Running as a daemon](#running-as-a-daemon))—it automatically connects to the Relay advertised by the linked service's `/.well-known/sigo`.
+The terminal prints a device code and verification URL (`https://<Web site>/device?service=…&user_code=…`). Open it on your phone or browser while signed into the same account, confirm the code matches, and approve sign-in. Host daemon registers the `EnvironmentLink` using the environment identity key and then signs out of that temporary account session, storing only which service and account the environment is linked to. Each account can link up to 3 computers by default (configurable via the Worker variable `SIGO_ENVIRONMENT_QUOTA`); phones and browsers do not count toward the quota, and both the CLI and confirmation page explain when the quota is full. Afterwards, run `sigo daemon run` (see [Starting Host daemon](#starting-host-daemon) and [Running as a daemon](#running-as-a-daemon))—it automatically connects to the Relay advertised by the linked service's `/.well-known/sigo`.
 
 For unattended setup (CI, provisioning scripts), skip the device code with a Personal access token created in Settings → **Personal access tokens** ([ADR-0050](./docs/adr/0050-personal-access-tokens-for-cli-and-automation.md)):
 
@@ -214,7 +217,7 @@ Desktop and Web share the same core layout. Select a terminal to create a tab or
 
 Closing a pane, closing a window, or quitting Sigo only disconnects the corresponding viewer—core keeps the program running so you can reopen it from the terminal list later. To stop a program inside core, run `hc kill <terminal-address>`.
 
-Desktop hosts Host daemon in the background as an Electron utility process. It discovers the same local cores, uses `SIGO_STATE_DIR` (default `~/.sigo`), and binds an OS-assigned loopback port. When `SIGO_SERVICE_ORIGIN` is configured, the workbench shows sign-in buttons such as **Continue with GitHub**: signing in via the system browser returns to Desktop over the `sh.sigo.desktop:` deep link, Desktop links the computer to the account with the environment key, Host daemon connects to the relay, and the computer appears online in Web **My computers**. The desktop window accesses the local core through this Host daemon as well (the main process forwards requests over loopback as the local owner), so it continues working without signing in or when offline; if Host daemon exits unexpectedly, the view briefly disconnects and reconnects automatically after Desktop restarts it. Closing all windows keeps Sigo and Host daemon running: all platforms show a tray icon (menu bar on macOS) whose first row displays Host daemon status along with open/quit actions, and macOS also restores windows from the Dock. Quitting Sigo stops the hosted Host daemon too; when online, quitting from the tray, app menu, Dock, or Cmd+Q prompts for confirmation (OS shutdown/logout skips the prompt). You cannot start a second `sigo start` against the same state directory—the later process reports the holder and exits. Conversely, if `sigo start` is already running when you launch Desktop, Desktop connects directly to that Host daemon, displays that Host daemon is managed by the CLI in the tray and settings, and leaves it running when Desktop quits; if the CLI Host daemon stops later, Desktop takes over hosting and the page reconnects automatically.
+Desktop hosts Host daemon in the background as an Electron utility process. It discovers the same local cores, uses `SIGO_STATE_DIR` (default `~/.sigo`), and binds an OS-assigned loopback port. When `SIGO_SERVICE_ORIGIN` is configured, the workbench shows sign-in buttons such as **Continue with GitHub**: signing in via the system browser returns to Desktop over the `sh.sigo.desktop:` deep link, Desktop links the computer to the account with the environment key, Host daemon connects to the relay, and the computer appears online in Web **My computers**. The desktop window accesses the local core through this Host daemon as well (the main process forwards requests over loopback as the local owner), so it continues working without signing in or when offline; if Host daemon exits unexpectedly, the view briefly disconnects and reconnects automatically after Desktop restarts it. Closing all windows keeps Sigo and Host daemon running: all platforms show a tray icon (menu bar on macOS) whose first row displays Host daemon status along with open/quit actions, and macOS also restores windows from the Dock. Quitting Sigo stops the hosted Host daemon too; when online, quitting from the tray, app menu, Dock, or Cmd+Q prompts for confirmation (OS shutdown/logout skips the prompt). You cannot start a second `sigo daemon run` against the same state directory—the later process reports the holder and exits. Conversely, if `sigo daemon run` is already running when you launch Desktop, Desktop connects directly to that Host daemon, displays that Host daemon is managed by the CLI in the tray and settings, and leaves it running when Desktop quits; if the CLI Host daemon stops later, Desktop takes over hosting and the page reconnects automatically.
 
 The desktop main process holds no environment state. It owns only native shell responsibilities—window chrome, title bar, menu shortcuts, tray, launch-at-login, deep links, OS notifications, Host daemon lifecycle, and the desktop account session—while terminals, Inbox, device management, and core selection all come from Host daemon so desktop windows and local browsers see the exact same state ([ADR-0014](./docs/adr/0014-one-environment-service-per-computer.md)).
 

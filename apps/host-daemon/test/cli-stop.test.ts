@@ -18,7 +18,7 @@ import { afterEach, expect, test } from "vitest";
 // The Host daemon is linked to a Service stub whose discovery document advertises a separate Relay origin (ADR-0040),
 // so this also proves `sigo start` reads the Relay origin from discovery instead of connecting to the Service.
 
-const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 let root: string | undefined;
 const servers: Server[] = [];
 const openSockets = new Set<Socket>();

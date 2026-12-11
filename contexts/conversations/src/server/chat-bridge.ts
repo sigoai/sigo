@@ -131,7 +131,7 @@ export async function runChatBridge(options: {
   readonly socketPath: string;
   readonly cwd: string;
   readonly input: NodeJS.ReadableStream;
-  readonly output: NodeJS.WritableStream;
+  readonly output: Pick<NodeJS.WritableStream, "write">;
   /** Where the bridge records the conversation it creates, so a later run in this terminal reopens it. */
   readonly conversationFile?: string | undefined;
 }): Promise<number> {
@@ -644,12 +644,14 @@ function bridgeArgs(args: readonly string[]) {
 export async function chatBridgeMain(
   args: readonly string[],
   defaultBridges: string,
+  options: { output?: Pick<NodeJS.WritableStream, "write">; reportUsage?: boolean } = {},
 ): Promise<number> {
   const parsed = bridgeArgs(args);
   if (!parsed) {
-    process.stderr.write(
-      `Usage: sigo chat <${Object.keys(BRIDGE_AGENTS).join("|")}> --executable <path> [--bridges <folder>] [--conversation <id>]\n`,
-    );
+    if (options.reportUsage !== false)
+      process.stderr.write(
+        `Usage: sigo chat <${Object.keys(BRIDGE_AGENTS).join("|")}> --executable <path> [--bridges <folder>] [--conversation <id>]\n`,
+      );
     return 2;
   }
   const { agent, bridges: folder = defaultBridges, conversation } = parsed;
@@ -668,7 +670,7 @@ export async function chatBridgeMain(
     socketPath,
     cwd: process.cwd(),
     input: process.stdin,
-    output: process.stdout,
+    output: options.output ?? process.stdout,
     conversationFile,
   });
 }

@@ -26,7 +26,7 @@ Reproducible same-machine desktop benchmark reproducing Sigo's heavy multi-proje
 
 1. Build desktop, Host daemon, and Web bundles with acceptance/test hooks enabled:
    ```sh
-   pnpm build:test
+   pnpm build:e2e
    ```
 2. For ScreenCaptureKit `key-to-pixel` latency capture, run from a terminal granted macOS **Screen & System Audio Recording** permission (`--k2p-driver window`, default: captures the Electron window independently via `SCContentFilter(desktopIndependentWindow:)` + focus-emulated CDP key dispatch without stealing macOS frontmost focus or switching global IME; pass `--k2p-driver hid` for frontmost OS `CGEvent` HID injection via `tooling/bench/key-to-pixel/cli.ts`):
    ```sh

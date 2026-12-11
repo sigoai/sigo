@@ -26,3 +26,5 @@ docs/design/export/*/
 # macOS Finder metadata and stray local pnpm stores
 .DS_Store
 .pnpm-store/
+
+/apps/cli/dist-bin/

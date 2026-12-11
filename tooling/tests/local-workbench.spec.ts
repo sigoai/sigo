@@ -206,7 +206,7 @@ test("Host daemon restart invalidates the old cookie and token and sigo open iss
     // After stopping Host daemon, `sigo open` reports it is not running.
     await hostDaemon.stop();
     const stopped = runSigo(env, "open", "--print");
-    expect(stopped.code).toBe(1);
+    expect(stopped.code).toBe(5);
     expect(stopped.output).toContain("Computer service is not running");
 
     // Restart with the same state directory (different port): old cookie is no longer recognized.

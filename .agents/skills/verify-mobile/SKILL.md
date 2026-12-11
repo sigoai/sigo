@@ -38,7 +38,7 @@ export EVIDENCE=<abs-path-under-primary-checkout-.scratch>
 mkdir -p "$EVIDENCE"
 ```
 
-In the isolated-core shell (after `pnpm build` at repo root):
+In the isolated-core shell (after `pnpm build:e2e` at repo root):
 
 ```sh
 ROOT=$(bash tooling/accept/isolated-core.sh up) && . "$ROOT/env.sh"

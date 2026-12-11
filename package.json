@@ -39,7 +39,7 @@
     "design:sync:record": "node tooling/design/src/cli.ts sync:record",
     "design:publish:prepare": "node tooling/design/src/cli.ts publish:prepare",
     "design:publish:compare": "node tooling/design/src/cli.ts publish:compare",
-    "test": "pnpm test:unit && pnpm test:e2e && pnpm test:gallery",
+    "test": "pnpm test:unit && pnpm build:cli && pnpm test:e2e && pnpm test:gallery",
     "test:unit": "pnpm tokens:check && pnpm design:check && pnpm email:check && pnpm static:prepare && pnpm db:check && pnpm --filter @sigo/mobile bundle:check && pnpm test:unit:run",
     "test:unit:run": "node tooling/check/run-unit-tests.mjs",
     "test:artifacts": "vitest run --project artifacts",
@@ -56,7 +56,7 @@
     "rust:check": "pnpm --filter @sigo/terminal-renderer rust:check",
     "terms:check": "node tooling/check/terminology.mjs",
     "check:full": "node tooling/check/check.mjs",
-    "check:full:run": "pnpm check && pnpm test:e2e && PLAYWRIGHT_JSON_OUTPUT_FILE=\"$SIGO_CHECK_GALLERY_REPORT\" pnpm test:gallery",
+    "check:full:run": "pnpm check && pnpm build:cli && pnpm test:e2e && PLAYWRIGHT_JSON_OUTPUT_FILE=\"$SIGO_CHECK_GALLERY_REPORT\" pnpm test:gallery",
     "ticket": "node tooling/ticket/cli.mjs",
     "harness": "node tooling/harness/cli.mjs",
     "dev": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts",
@@ -64,8 +64,10 @@
     "dev:open": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/inspect-cli.ts open",
     "dev:api": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/inspect-cli.ts api",
     "dev:core": "node tooling/dev/src/core-cli.ts",
-    "start": "pnpm --filter @sigo/host-daemon start",
-    "db:check": "pnpm --filter @sigo/server db:check"
+    "start": "pnpm --filter @sigo/cli start",
+    "db:check": "pnpm --filter @sigo/server db:check",
+    "build:cli": "pnpm --filter @sigo/cli build:binary",
+    "build:e2e": "pnpm build:test && pnpm build:cli"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",

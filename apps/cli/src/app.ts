@@ -1,0 +1,265 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import {
+  buildApplication,
+  buildCommand,
+  buildChoiceParser,
+  buildRouteMap,
+  ExitCode,
+  run,
+  text_en,
+  type BaseArgs,
+  type BaseFlags,
+  type Command,
+  type StricliProcess,
+  type TypedCommandParameters,
+} from "@stricli/core";
+
+import type { CliContext, CliRuntime } from "./context.ts";
+import { CliFailure, CliOutputWriter } from "./output.ts";
+
+type NoFlags = Record<string, never>;
+
+function command<F extends BaseFlags, A extends BaseArgs = []>(
+  brief: string,
+  load: () => Promise<(context: CliContext, flags: F, ...args: A) => Promise<void>>,
+  parameters: TypedCommandParameters<F, A, CliContext>,
+): Command<CliContext> {
+  return buildCommand({
+    docs: { brief },
+    parameters,
+    async loader() {
+      const action = await load();
+      return async function (this: CliContext, flags: F, ...args: A) {
+        try {
+          await action(this, flags, ...args);
+        } catch (error) {
+          const failure =
+            error instanceof CliFailure
+              ? error
+              : new CliFailure("failed", "Could not complete the command.", "sigo --help");
+          this.process.exitCode = this.output.failure(failure.error);
+        }
+      };
+    },
+  });
+}
+
+const textFlag = (brief: string) => ({ kind: "parsed", parse: String, brief }) as const;
+const yes = {
+  kind: "boolean",
+  default: false,
+  brief: "Confirm this operation when prompted or running without a terminal.",
+} as const;
+const foreground = command<NoFlags>(
+  "Start the Host daemon in the foreground.",
+  () => import("./foreground.ts").then((module) => module.foreground),
+  { flags: {} },
+);
+const devices = buildRouteMap({
+  docs: { brief: "Manage devices that can access this computer." },
+  routes: {
+    list: command<NoFlags>(
+      "List trusted devices, pending requests, and revoked devices.",
+      () => import("./devices.ts").then((module) => module.listDevices),
+      { flags: {} },
+    ),
+    confirm: deviceCommand("confirm", "Confirm a trusted device."),
+    revoke: deviceCommand("revoke", "End this device's access and active sessions."),
+    restore: deviceCommand("restore", "Allow a revoked or denied device to connect again."),
+    approve: deviceCommand(
+      "approve",
+      "Approve a pending device after matching its verification code.",
+    ),
+    deny: deviceCommand("deny", "Deny a pending device and prevent it from connecting again."),
+    approval: command<{ yes: boolean }, ["on" | "off"]>(
+      "Set whether new devices require approval.",
+      () => import("./devices.ts").then((module) => module.changePolicy),
+      {
+        flags: { yes },
+        positional: {
+          kind: "tuple",
+          parameters: [{ parse: buildChoiceParser(["on", "off"]), brief: "Approval policy." }],
+        },
+      },
+    ),
+  },
+});
+
+function deviceCommand(
+  action: "confirm" | "revoke" | "restore" | "approve" | "deny",
+  brief: string,
+): Command<CliContext> {
+  return command<{ yes: boolean }, [string?]>(
+    brief,
+    async () => {
+      const { changeDevice } = await import("./devices.ts");
+      return (context, flags, target) => changeDevice(context, action, target, flags.yes);
+    },
+    {
+      flags: { yes },
+      positional: {
+        kind: "tuple",
+        parameters: [
+          { ...textFlag("Device ID or unique prefix."), placeholder: "device", optional: true },
+        ],
+      },
+    },
+  );
+}
+
+const root = buildRouteMap({
+  docs: {
+    brief: "Sigo CLI",
+    fullDescription:
+      "Run any command with --json to get versioned output. Run sigo without arguments for a local overview.",
+    hideRoute: { start: true, overview: true },
+  },
+  routes: {
+    login: command<{ token: string | undefined; tokenStdin: boolean }>(
+      "Link this computer to an account.",
+      () => import("./account.ts").then((module) => module.login),
+      {
+        flags: {
+          token: {
+            ...textFlag("Personal access token. Pass --token without a value to read stdin."),
+            optional: true,
+          },
+          tokenStdin: {
+            kind: "boolean",
+            default: false,
+            hidden: true,
+            brief: "Read a token from stdin.",
+          },
+        },
+      },
+    ),
+    unlink: command<{ yes: boolean }>(
+      "Unlink this computer from its account.",
+      () => import("./account.ts").then((module) => module.unlink),
+      { flags: { yes } },
+    ),
+    status: command<NoFlags>(
+      "Show the computer's account link and Host daemon status.",
+      () => import("./local.ts").then((module) => module.status),
+      { flags: {} },
+    ),
+    overview: command<NoFlags>(
+      "Show the local computer using cached state.",
+      () => import("./local.ts").then((module) => module.overview),
+      { flags: {} },
+    ),
+    open: command<{ print: boolean }>(
+      "Open the local workbench in a browser.",
+      () => import("./local.ts").then((module) => module.open),
+      {
+        flags: {
+          print: {
+            kind: "boolean",
+            default: false,
+            brief: "Print the link without opening a browser.",
+          },
+        },
+      },
+    ),
+    daemon: buildRouteMap({
+      docs: { brief: "Manage the local Host daemon." },
+      routes: { run: foreground },
+    }),
+    start: foreground,
+    devices,
+    chat: command<
+      { executable: string; bridges: string | undefined; conversation: string | undefined },
+      [string]
+    >(
+      "Start a terminal agent with Sigo Chat.",
+      () => import("./chat.ts").then((module) => module.chat),
+      {
+        flags: {
+          executable: textFlag("Absolute provider executable path."),
+          bridges: { ...textFlag("Chat bridge socket directory."), optional: true },
+          conversation: { ...textFlag("Existing conversation ID."), optional: true },
+        },
+        positional: {
+          kind: "tuple",
+          parameters: [{ ...textFlag("Agent name."), placeholder: "agent" }],
+        },
+      },
+    ),
+  },
+});
+
+const app = buildApplication(root, {
+  name: "sigo",
+  scanner: { caseStyle: "allow-kebab-for-camel" },
+  localization: {
+    text: {
+      ...text_en,
+      noCommandRegisteredForInput({ input, corrections }) {
+        const names = corrections.map((name) => name.replaceAll("`", ""));
+        return `Unknown command: ${input}.${names.length ? ` Did you mean ${names.join(" or ")}?` : ""}`;
+      },
+    },
+  },
+});
+
+export async function runCli(args: readonly string[], runtime: CliRuntime): Promise<number> {
+  if (process.env.NO_COLOR !== undefined) delete process.env.FORCE_COLOR;
+  const output = new CliOutputWriter(args.includes("--json"));
+  const inputs = args.filter((arg) => arg !== "--json");
+  if (!inputs.length) inputs.push("overview");
+  else if (inputs[0] === "help") inputs.splice(0, 1, "--help");
+  else if (inputs.length === 1 && inputs[0] === "devices") inputs.push("list");
+  else if (inputs[0] === "login") {
+    // Stricli options take a value or are Boolean. Preserve the valueless --token spelling for stdin.
+    for (let index = 1; index < inputs.length; index++) {
+      const flag = inputs[index];
+      const next = inputs[index + 1];
+      if (flag === "--token=" || (flag === "--token" && (!next || next.startsWith("-"))))
+        inputs[index] = "--token-stdin";
+    }
+  }
+
+  let help = "";
+  let errors = "";
+  const streams: StricliProcess = {
+    // Framework output is buffered so its help and usage messages use the same envelope as commands.
+    stdout: {
+      write: (chunk) => {
+        help += chunk;
+      },
+    },
+    stderr: {
+      write: (chunk) => {
+        errors += chunk;
+      },
+    },
+    env: process.env,
+  };
+  await run(app, inputs, {
+    process: streams,
+    output,
+    stateDirectory: process.env.SIGO_STATE_DIR || join(homedir(), ".sigo"),
+    runtime,
+  });
+  if (streams.exitCode === ExitCode.Success && help) {
+    await output.result({ type: "help", text: help.trimEnd() }, help, true);
+  } else if (
+    streams.exitCode === ExitCode.UnknownCommand ||
+    streams.exitCode === ExitCode.InvalidArgument
+  ) {
+    const message =
+      inputs[0] === "login"
+        ? "Invalid sign-in arguments. Use --token with a value or on its own to read stdin."
+        : errors.trim();
+    return output.failure({ code: "usage", message, next: "sigo --help" });
+  } else if (typeof streams.exitCode !== "number" || streams.exitCode < 0) {
+    return output.failure({
+      code: "failed",
+      message: "Could not load the command.",
+      next: "sigo --help",
+    });
+  }
+  return streams.exitCode;
+}

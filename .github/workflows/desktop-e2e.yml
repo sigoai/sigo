@@ -41,7 +41,8 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # Pre-install Electron runtime so first path resolution does not interleave download logs.
       - run: pnpm --filter @sigo/desktop exec install-electron
-      - run: pnpm build:test
+      - uses: ./.github/actions/setup-sigo-bun
+      - run: pnpm build:e2e
       - run: xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-fixture
         env:
           SIGO_TEST_DESKTOP: "1"

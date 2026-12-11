@@ -1,0 +1,9 @@
+export const exitCodes = {
+  success: 0,
+  failed: 1,
+  usage: 2,
+  sign_in_required: 3,
+  account_mismatch: 4,
+  computer_offline: 5,
+  approval_required: 6,
+} as const;

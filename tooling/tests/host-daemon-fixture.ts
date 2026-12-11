@@ -1,22 +1,17 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// Resolve entrypoint via `@sigo/host-daemon`'s declared `bin.sigo` so tests invoke the packaged `sigo` command.
-const hostDaemonPackage = new URL("../../apps/host-daemon/package.json", import.meta.url);
-const declared: unknown = JSON.parse(readFileSync(hostDaemonPackage, "utf8"));
-const bin =
-  typeof declared === "object" && declared !== null && "bin" in declared ? declared.bin : undefined;
-const entry =
-  typeof bin === "object" && bin !== null && "sigo" in bin && typeof bin.sigo === "string"
-    ? bin.sigo
-    : undefined;
-if (!entry) throw new Error("@sigo/host-daemon must declare bin.sigo.");
-const executable = process.env.SIGO_TEST_CLI ?? process.execPath;
-const entryArgs = process.env.SIGO_TEST_CLI
-  ? []
-  : [fileURLToPath(new URL(entry, hostDaemonPackage))];
+/** Resolve lazily so Playwright discovery works before the executable is built. */
+export function compiledSigo(): string {
+  const executable =
+    process.env.SIGO_TEST_CLI ??
+    fileURLToPath(new URL("../../apps/cli/dist-bin/sigo", import.meta.url));
+  if (!existsSync(executable))
+    throw new Error("Run pnpm build:e2e before launching the compiled Sigo CLI.");
+  return executable;
+}
 
 /** Run `sigo ...` synchronously and return exit code plus combined stdout and stderr. */
 export function runSigo(env: NodeJS.ProcessEnv, ...args: string[]) {
@@ -25,18 +20,29 @@ export function runSigo(env: NodeJS.ProcessEnv, ...args: string[]) {
 
 /** Like `runSigo`, writing `input` to stdin (e.g. a token for `sigo login --token`). */
 export function runSigoWithInput(env: NodeJS.ProcessEnv, input: string, ...args: string[]) {
-  const result = spawnSync(executable, [...entryArgs, ...args], {
+  const { code, output } = runSigoCapture(env, args, input);
+  return { code, output };
+}
+
+/** Capture independent streams for callers verifying versioned stdout. */
+export function runSigoCapture(env: NodeJS.ProcessEnv, args: readonly string[], input = "") {
+  const result = spawnSync(compiledSigo(), args, {
     env,
     input,
     encoding: "utf8",
     timeout: 15_000,
   });
-  return { code: result.status, output: result.stdout + result.stderr };
+  return {
+    code: result.status,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    output: result.stdout + result.stderr,
+  };
 }
 
-/** Run `sigo start` and wait for it to print its local listening origin. */
-export function runHostDaemon(env: NodeJS.ProcessEnv, startupTimeoutMs?: number) {
-  const child = spawn(executable, [...entryArgs, "start"], {
+/** Run `sigo daemon run` and wait for it to print its local listening origin. */
+export function runHostDaemon(env: NodeJS.ProcessEnv, startupTimeoutMs?: number, json = false) {
+  const child = spawn(compiledSigo(), ["daemon", "run", ...(json ? ["--json"] : [])], {
     env,
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -57,7 +63,9 @@ export function runHostDaemon(env: NodeJS.ProcessEnv, startupTimeoutMs?: number)
     let output = "";
     child.stdout.on("data", (chunk: string) => {
       output += chunk;
-      const match = /Listening at (http:\/\/127\.0\.0\.1:\d+)\n/.exec(output);
+      const match = json
+        ? /"type":"daemon_ready","origin":"(http:\/\/127\.0\.0\.1:\d+)".*\n/.exec(output)
+        : /Listening at (http:\/\/127\.0\.0\.1:\d+)\n/.exec(output);
       if (match?.[1]) resolve(match[1]);
     });
   }).finally(() => clearTimeout(startupTimer));
@@ -89,7 +97,7 @@ export function runLogin(
   command: "login" | "unlink" = "login",
   timeout?: number,
 ) {
-  const child = spawn(executable, [...entryArgs, command], {
+  const child = spawn(compiledSigo(), command === "unlink" ? [command, "--yes"] : [command], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
     timeout,
@@ -117,9 +125,9 @@ export function runLogin(
   };
 }
 
-/** Run `sigo start` and wait for it to exit on its own (e.g. when Host daemon is already running). */
+/** Run `sigo daemon run` and wait for it to exit on its own (e.g. when Host daemon is already running). */
 export function runHostDaemonToExit(env: NodeJS.ProcessEnv) {
-  return runSigo(env, "start");
+  return runSigo(env, "daemon", "run");
 }
 
 /** Run `sigo status`. */
@@ -129,5 +137,8 @@ export function runStatus(env: NodeJS.ProcessEnv) {
 
 /** Run `sigo devices ...`. */
 export function runDevices(env: NodeJS.ProcessEnv, ...args: string[]) {
-  return runSigo(env, "devices", ...args);
+  const [action, setting] = args;
+  const destructive =
+    action === "revoke" || action === "deny" || (action === "approval" && setting === "off");
+  return runSigo(env, "devices", ...args, ...(destructive ? ["--yes"] : []));
 }

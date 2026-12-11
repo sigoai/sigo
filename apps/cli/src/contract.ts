@@ -1,0 +1,79 @@
+import {
+  accessPolicySchema,
+  pendingApprovalSchema,
+  revokedDeviceSchema,
+  trustedDeviceSchema,
+} from "@sigo/access/contract";
+import { coreReportSchema, hostDaemonHolderSchema } from "@sigo/environment/contract";
+import { z } from "zod";
+
+const envelope = { schemaVersion: z.literal(1) };
+const status = {
+  holder: hostDaemonHolderSchema.nullable(),
+  link: z.enum(["not_linked", "linked", "unlinked", "unknown"]),
+  service: z.url().nullable(),
+  trustedDevices: z.number().int().nonnegative(),
+};
+
+export const cliOutputSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    ...envelope,
+    type: z.literal("error"),
+    error: z.strictObject({
+      code: z.enum([
+        "failed",
+        "usage",
+        "sign_in_required",
+        "account_mismatch",
+        "computer_offline",
+        "approval_required",
+      ]),
+      message: z.string(),
+      next: z.string(),
+      requestId: z.string().optional(),
+    }),
+  }),
+  z.strictObject({ ...envelope, type: z.literal("help"), text: z.string() }),
+  z.strictObject({ ...envelope, type: z.literal("status"), ...status }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("overview"),
+    ...status,
+    cacheAgeMs: z.number().int().nonnegative().nullable(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("login"),
+    account: z.strictObject({ id: z.string(), name: z.string(), email: z.string() }),
+  }),
+  z.strictObject({ ...envelope, type: z.literal("unlink") }),
+  z.strictObject({ ...envelope, type: z.literal("open"), url: z.url() }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("devices"),
+    policy: accessPolicySchema,
+    devices: z.array(trustedDeviceSchema.omit({ online: true })),
+    pending: z.array(pendingApprovalSchema),
+    revoked: z.array(revokedDeviceSchema),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("device_action"),
+    action: z.enum(["approve", "confirm", "deny", "restore", "revoke"]),
+    deviceId: z.string(),
+  }),
+  z.strictObject({ ...envelope, type: z.literal("device_policy"), policy: accessPolicySchema }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("daemon_ready"),
+    origin: z.url(),
+    workbenchUrl: z.url(),
+    core: coreReportSchema,
+  }),
+  z.strictObject({ ...envelope, type: z.literal("chat_output"), text: z.string() }),
+  z.strictObject({ ...envelope, type: z.literal("chat_exit"), status: z.number().int() }),
+]);
+export type CliOutput = z.infer<typeof cliOutputSchema>;
+type WithoutVersion<T> = T extends unknown ? Omit<T, "schemaVersion"> : never;
+export type CliResult = WithoutVersion<Exclude<CliOutput, { type: "error" }>>;
+export type CliError = Extract<CliOutput, { type: "error" }>["error"];

@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 // handling (flag, env, stdin, precedence) and its no-network guarantee for malformed tokens are visible from outside.
 // The Miniflare seam for the same command lives in tooling/tests/token-login.spec.ts.
 
-const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 let root: string;
@@ -181,7 +181,7 @@ test("malformed and checksum-failing tokens fail locally with a clear error and 
   expect(mistyped.stderr).toContain("This personal access token is mistyped");
 
   const empty = await runLogin(service, ["--token"], { stdin: "\n" });
-  expect(empty.code).toBe(1);
+  expect(empty.code).toBe(2);
   expect(empty.stderr).toContain("No token on stdin.");
 
   expect(requests).toEqual([]);
@@ -192,7 +192,7 @@ test("a token the Service rejects (401) asks the user to create a new token and 
 
   const result = await runLogin(service, ["--token", generatePersonalAccessToken()]);
 
-  expect(result.code).toBe(1);
+  expect(result.code).toBe(3);
   expect(result.stderr).toContain(
     "This personal access token is expired, revoked, or was not issued by this service.",
   );

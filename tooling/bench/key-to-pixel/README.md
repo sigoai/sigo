@@ -69,7 +69,7 @@ SIGO-346。合成按键送到 DOM 焦点所在的元素，Sigo 只从窗格的�
 4. Run `cli.ts run --terminal sigo|sigo-flood --pid <Chromium>` for each round. Each round reports DOM focus, hit count, and p50/p95/p99. Flood rounds also report measured MB/s. Close the browser, stop the Host daemon and core, and delete the temporary directory when finished.
 
 ```sh
-pnpm build                                                        # Production build for the Host daemon and Web
+pnpm build && pnpm build:cli                                                        # Production build for the Host daemon and Web
 node tooling/bench/key-to-pixel/sigo-target.ts --check             # 无头自检：隔离 core、焦点、CDP 回显、刷屏速率，不注入系统按键
 node tooling/bench/key-to-pixel/sigo-target.ts --select-input-source com.apple.keylayout.ABC
 # 输出 .scratch/key-to-pixel/runs/sigo-idle.json 与 sigo-flood.json

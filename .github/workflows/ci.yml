@@ -73,6 +73,7 @@ jobs:
           terminal-vt: "false"
           playwright-cache: "false"
       - run: pnpm format:check
+      - run: pnpm --filter @sigo/cli schema:check
       - if: env.DOCS_CHECK == 'true'
         run: pnpm exec vitest run tooling/tests/docs.test.mjs
       - if: env.DOCS_CHECK != 'true'
@@ -279,6 +280,28 @@ jobs:
       - uses: ./.github/actions/setup-playwright-image
       - run: pnpm build:test --filter=@sigo/terminal-renderer... --filter=@sigo/terminal-view...
       - run: node tooling/check/run-ci-test-suite.mjs test-browser
+  cli-binary:
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'cli-binary')
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - uses: ./.github/actions/setup-sigo-bun
+      - run: pnpm build:e2e
+      - name: Require startup medians of at most 100 ms
+        run: node tooling/check/measure-cli-startup.mjs
+      - run: pnpm exec playwright install --with-deps chromium
+      - uses: ./.github/actions/setup-herdr-core
+      - name: Verify the standalone binary against isolated core and Service
+        run: pnpm test:e2e --project=web --workers=1 tooling/tests/sigo-cli.spec.ts tooling/tests/token-login.spec.ts tooling/tests/conversations-bridge.spec.ts tooling/tests/conversations-bridge-controls.spec.ts
   e2e:
     # Web E2E against protocol fixtures, sharded so each runner stays near five minutes.
     # e2e-real-core runs the Web project against an isolated core when selected.
@@ -299,7 +322,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm build:test
+      - uses: ./.github/actions/setup-sigo-bun
+      - run: pnpm build:e2e
       - name: Run fixture Web shard
         env:
           SHARD: ${{ matrix.shard }}
@@ -436,7 +460,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install chromium
-      - run: pnpm build:test
+      - uses: ./.github/actions/setup-sigo-bun
+      - run: pnpm build:e2e
       - uses: ./.github/actions/setup-herdr-core
       - name: Run Web specs against the isolated core
         env:
@@ -497,6 +522,7 @@ jobs:
         test-browser,
         mobile-bundle,
         e2e,
+        cli-binary,
         gallery-linux,
         renderer-gpu,
         e2e-real-core,
@@ -546,6 +572,7 @@ jobs:
         test-browser,
         mobile-bundle,
         e2e,
+        cli-binary,
         gallery-linux,
         renderer-gpu,
         e2e-real-core,
