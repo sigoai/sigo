@@ -531,7 +531,7 @@
           "alpha": 0.16,
           "hex": "#45c07f"
         },
-        "$description": "Project initial square fill, green."
+        "$description": "Space and Workspace initial square fill, green."
       },
       "fg-on-tile-1": {
         "$value": {
@@ -544,7 +544,7 @@
           "alpha": 1,
           "hex": "#86d9ad"
         },
-        "$description": "Project initial letter on tile-1."
+        "$description": "Space and Workspace initial letter on tile-1."
       },
       "tile-2": {
         "$value": {
@@ -557,7 +557,7 @@
           "alpha": 0.14,
           "hex": "#22d3ee"
         },
-        "$description": "Project initial square fill, cyan."
+        "$description": "Space and Workspace initial square fill, cyan."
       },
       "fg-on-tile-2": {
         "$value": {
@@ -570,7 +570,7 @@
           "alpha": 1,
           "hex": "#7dd8e8"
         },
-        "$description": "Project initial letter on tile-2."
+        "$description": "Space and Workspace initial letter on tile-2."
       },
       "tile-3": {
         "$value": {
@@ -583,7 +583,7 @@
           "alpha": 0.16,
           "hex": "#e879a9"
         },
-        "$description": "Project initial square fill, pink."
+        "$description": "Space and Workspace initial square fill, pink."
       },
       "fg-on-tile-3": {
         "$value": {
@@ -596,7 +596,7 @@
           "alpha": 1,
           "hex": "#f0a6c6"
         },
-        "$description": "Project initial letter on tile-3."
+        "$description": "Space and Workspace initial letter on tile-3."
       },
       "tile-4": {
         "$value": {
@@ -609,7 +609,7 @@
           "alpha": 0.16,
           "hex": "#f2a33a"
         },
-        "$description": "Project initial square fill, amber."
+        "$description": "Space and Workspace initial square fill, amber."
       },
       "fg-on-tile-4": {
         "$value": {
@@ -622,7 +622,7 @@
           "alpha": 1,
           "hex": "#f5c27d"
         },
-        "$description": "Project initial letter on tile-4."
+        "$description": "Space and Workspace initial letter on tile-4."
       },
       "fg-bot-1": {
         "$value": {
@@ -2049,7 +2049,7 @@
           "alpha": 0.12,
           "hex": "#15803d"
         },
-        "$description": "Project initial square fill, green."
+        "$description": "Space and Workspace initial square fill, green."
       },
       "fg-on-tile-1": {
         "$value": {
@@ -2062,7 +2062,7 @@
           "alpha": 1,
           "hex": "#166534"
         },
-        "$description": "Project initial letter on tile-1."
+        "$description": "Space and Workspace initial letter on tile-1."
       },
       "tile-2": {
         "$value": {
@@ -2075,7 +2075,7 @@
           "alpha": 0.12,
           "hex": "#0e7490"
         },
-        "$description": "Project initial square fill, cyan."
+        "$description": "Space and Workspace initial square fill, cyan."
       },
       "fg-on-tile-2": {
         "$value": {
@@ -2088,7 +2088,7 @@
           "alpha": 1,
           "hex": "#155e75"
         },
-        "$description": "Project initial letter on tile-2."
+        "$description": "Space and Workspace initial letter on tile-2."
       },
       "tile-3": {
         "$value": {
@@ -2101,7 +2101,7 @@
           "alpha": 0.1,
           "hex": "#be185d"
         },
-        "$description": "Project initial square fill, pink."
+        "$description": "Space and Workspace initial square fill, pink."
       },
       "fg-on-tile-3": {
         "$value": {
@@ -2114,7 +2114,7 @@
           "alpha": 1,
           "hex": "#9d174d"
         },
-        "$description": "Project initial letter on tile-3."
+        "$description": "Space and Workspace initial letter on tile-3."
       },
       "tile-4": {
         "$value": {
@@ -2127,7 +2127,7 @@
           "alpha": 0.12,
           "hex": "#b45309"
         },
-        "$description": "Project initial square fill, amber."
+        "$description": "Space and Workspace initial square fill, amber."
       },
       "fg-on-tile-4": {
         "$value": {
@@ -2140,7 +2140,7 @@
           "alpha": 1,
           "hex": "#92400e"
         },
-        "$description": "Project initial letter on tile-4."
+        "$description": "Space and Workspace initial letter on tile-4."
       },
       "fg-bot-1": {
         "$value": {
@@ -3591,7 +3591,7 @@
           "alpha": 0.18,
           "hex": "#30d158"
         },
-        "$description": "Project initial square fill, green."
+        "$description": "Space and Workspace initial square fill, green."
       },
       "fg-on-tile-1": {
         "$value": {
@@ -3604,7 +3604,7 @@
           "alpha": 1,
           "hex": "#7ee29a"
         },
-        "$description": "Project initial letter on tile-1."
+        "$description": "Space and Workspace initial letter on tile-1."
       },
       "tile-2": {
         "$value": {
@@ -3617,7 +3617,7 @@
           "alpha": 0.18,
           "hex": "#64d2ff"
         },
-        "$description": "Project initial square fill, cyan."
+        "$description": "Space and Workspace initial square fill, cyan."
       },
       "fg-on-tile-2": {
         "$value": {
@@ -3630,7 +3630,7 @@
           "alpha": 1,
           "hex": "#9ce3ff"
         },
-        "$description": "Project initial letter on tile-2."
+        "$description": "Space and Workspace initial letter on tile-2."
       },
       "tile-3": {
         "$value": {
@@ -3643,7 +3643,7 @@
           "alpha": 0.18,
           "hex": "#ff375f"
         },
-        "$description": "Project initial square fill, pink."
+        "$description": "Space and Workspace initial square fill, pink."
       },
       "fg-on-tile-3": {
         "$value": {
@@ -3656,7 +3656,7 @@
           "alpha": 1,
           "hex": "#ff8fa6"
         },
-        "$description": "Project initial letter on tile-3."
+        "$description": "Space and Workspace initial letter on tile-3."
       },
       "tile-4": {
         "$value": {
@@ -3669,7 +3669,7 @@
           "alpha": 0.18,
           "hex": "#ff9f0a"
         },
-        "$description": "Project initial square fill, amber."
+        "$description": "Space and Workspace initial square fill, amber."
       },
       "fg-on-tile-4": {
         "$value": {
@@ -3682,7 +3682,7 @@
           "alpha": 1,
           "hex": "#ffc66b"
         },
-        "$description": "Project initial letter on tile-4."
+        "$description": "Space and Workspace initial letter on tile-4."
       },
       "fg-bot-1": {
         "$value": {
@@ -4978,7 +4978,7 @@
           "alpha": 0.12,
           "hex": "#248a3d"
         },
-        "$description": "Project initial square fill, green."
+        "$description": "Space and Workspace initial square fill, green."
       },
       "fg-on-tile-1": {
         "$value": {
@@ -4991,7 +4991,7 @@
           "alpha": 1,
           "hex": "#1b6b2f"
         },
-        "$description": "Project initial letter on tile-1."
+        "$description": "Space and Workspace initial letter on tile-1."
       },
       "tile-2": {
         "$value": {
@@ -5004,7 +5004,7 @@
           "alpha": 0.12,
           "hex": "#008299"
         },
-        "$description": "Project initial square fill, cyan."
+        "$description": "Space and Workspace initial square fill, cyan."
       },
       "fg-on-tile-2": {
         "$value": {
@@ -5017,7 +5017,7 @@
           "alpha": 1,
           "hex": "#00606f"
         },
-        "$description": "Project initial letter on tile-2."
+        "$description": "Space and Workspace initial letter on tile-2."
       },
       "tile-3": {
         "$value": {
@@ -5030,7 +5030,7 @@
           "alpha": 0.1,
           "hex": "#d70048"
         },
-        "$description": "Project initial square fill, pink."
+        "$description": "Space and Workspace initial square fill, pink."
       },
       "fg-on-tile-3": {
         "$value": {
@@ -5043,7 +5043,7 @@
           "alpha": 1,
           "hex": "#a0003a"
         },
-        "$description": "Project initial letter on tile-3."
+        "$description": "Space and Workspace initial letter on tile-3."
       },
       "tile-4": {
         "$value": {
@@ -5056,7 +5056,7 @@
           "alpha": 0.12,
           "hex": "#c2410c"
         },
-        "$description": "Project initial square fill, amber."
+        "$description": "Space and Workspace initial square fill, amber."
       },
       "fg-on-tile-4": {
         "$value": {
@@ -5069,7 +5069,7 @@
           "alpha": 1,
           "hex": "#9a3412"
         },
-        "$description": "Project initial letter on tile-4."
+        "$description": "Space and Workspace initial letter on tile-4."
       },
       "fg-bot-1": {
         "$value": {
@@ -6304,7 +6304,7 @@
           "alpha": 1,
           "hex": "#1f3a28"
         },
-        "$description": "Project initial square fill, green."
+        "$description": "Space and Workspace initial square fill, green."
       },
       "fg-on-tile-1": {
         "$value": {
@@ -6317,7 +6317,7 @@
           "alpha": 1,
           "hex": "#9ee6b3"
         },
-        "$description": "Project initial letter on tile-1."
+        "$description": "Space and Workspace initial letter on tile-1."
       },
       "tile-2": {
         "$value": {
@@ -6330,7 +6330,7 @@
           "alpha": 1,
           "hex": "#00363f"
         },
-        "$description": "Project initial square fill, cyan."
+        "$description": "Space and Workspace initial square fill, cyan."
       },
       "fg-on-tile-2": {
         "$value": {
@@ -6343,7 +6343,7 @@
           "alpha": 1,
           "hex": "#9eeffd"
         },
-        "$description": "Project initial letter on tile-2."
+        "$description": "Space and Workspace initial letter on tile-2."
       },
       "tile-3": {
         "$value": {
@@ -6356,7 +6356,7 @@
           "alpha": 1,
           "hex": "#5b1134"
         },
-        "$description": "Project initial square fill, pink."
+        "$description": "Space and Workspace initial square fill, pink."
       },
       "fg-on-tile-3": {
         "$value": {
@@ -6369,7 +6369,7 @@
           "alpha": 1,
           "hex": "#ffb0cb"
         },
-        "$description": "Project initial letter on tile-3."
+        "$description": "Space and Workspace initial letter on tile-3."
       },
       "tile-4": {
         "$value": {
@@ -6382,7 +6382,7 @@
           "alpha": 1,
           "hex": "#40300f"
         },
-        "$description": "Project initial square fill, amber."
+        "$description": "Space and Workspace initial square fill, amber."
       },
       "fg-on-tile-4": {
         "$value": {
@@ -6395,7 +6395,7 @@
           "alpha": 1,
           "hex": "#ffcf8a"
         },
-        "$description": "Project initial letter on tile-4."
+        "$description": "Space and Workspace initial letter on tile-4."
       },
       "fg-bot-1": {
         "$value": {
@@ -7560,7 +7560,7 @@
           "alpha": 1,
           "hex": "#c9f0d3"
         },
-        "$description": "Project initial square fill, green."
+        "$description": "Space and Workspace initial square fill, green."
       },
       "fg-on-tile-1": {
         "$value": {
@@ -7573,7 +7573,7 @@
           "alpha": 1,
           "hex": "#0f4a22"
         },
-        "$description": "Project initial letter on tile-1."
+        "$description": "Space and Workspace initial letter on tile-1."
       },
       "tile-2": {
         "$value": {
@@ -7586,7 +7586,7 @@
           "alpha": 1,
           "hex": "#beeff8"
         },
-        "$description": "Project initial square fill, cyan."
+        "$description": "Space and Workspace initial square fill, cyan."
       },
       "fg-on-tile-2": {
         "$value": {
@@ -7599,7 +7599,7 @@
           "alpha": 1,
           "hex": "#00363f"
         },
-        "$description": "Project initial letter on tile-2."
+        "$description": "Space and Workspace initial letter on tile-2."
       },
       "tile-3": {
         "$value": {
@@ -7612,7 +7612,7 @@
           "alpha": 1,
           "hex": "#ffd9e3"
         },
-        "$description": "Project initial square fill, pink."
+        "$description": "Space and Workspace initial square fill, pink."
       },
       "fg-on-tile-3": {
         "$value": {
@@ -7625,7 +7625,7 @@
           "alpha": 1,
           "hex": "#5b1134"
         },
-        "$description": "Project initial letter on tile-3."
+        "$description": "Space and Workspace initial letter on tile-3."
       },
       "tile-4": {
         "$value": {
@@ -7638,7 +7638,7 @@
           "alpha": 1,
           "hex": "#ffddb7"
         },
-        "$description": "Project initial square fill, amber."
+        "$description": "Space and Workspace initial square fill, amber."
       },
       "fg-on-tile-4": {
         "$value": {
@@ -7651,7 +7651,7 @@
           "alpha": 1,
           "hex": "#5a3500"
         },
-        "$description": "Project initial letter on tile-4."
+        "$description": "Space and Workspace initial letter on tile-4."
       },
       "fg-bot-1": {
         "$value": {

@@ -1,6 +1,6 @@
 // The shared Workspaces view (ADR-0033, decision 0069) opens over the workbench main area through the `workspaces` search param,
 // so the sidebar and the open computer stay mounted. `?workspaces=open` shows the first Workspace; `?workspaces=<id>` a given one.
-// Kept apart from `space`, which still names the layout Project in workbench code. `workspaceSettings` opens the Workspace
+// Kept apart from `space`, which names the local Space in the workbench. `workspaceSettings` opens the Workspace
 // settings dialog (decision 0074) for the shown Workspace on its General or Members page.
 
 /** `workspaces` value that opens the view without naming a Workspace. */

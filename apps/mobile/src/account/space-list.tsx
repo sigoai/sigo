@@ -94,7 +94,7 @@ export function SpaceList({
       ) : (
         reconnecting && (
           <Callout tone="neutral" testID="computer-reconnecting">
-            Connection to computer lost, reconnecting. Projects and terminals will update
+            Connection to computer lost, reconnecting. Spaces and terminals will update
             automatically once restored.
           </Callout>
         )
@@ -107,7 +107,7 @@ export function SpaceList({
       {loading && cards.length === 0 && (
         <SkeletonList
           count={3}
-          accessibilityLabel="Loading Projects"
+          accessibilityLabel="Loading Spaces"
           itemClassName="h-[52px] w-full rounded-card"
           className="gap-2"
         />
@@ -142,7 +142,7 @@ export function SpaceList({
         >
           <View className="h-[7px] w-[7px] rounded-full bg-status-done" />
           <Text className="text-label text-fg-subtle" numberOfLines={1}>
-            {core.machine?.name} · Online · No Projects yet
+            {core.machine?.name} · Online · No Spaces yet
           </Text>
         </View>
       ))}
@@ -165,7 +165,7 @@ export function SpaceList({
         </View>
       )}
       {unplaced.length > 0 && (
-        <SettingsGroup caption="Terminals not in a Project">
+        <SettingsGroup caption="Terminals not in a Space">
           {unplaced.map(({ coreId, coreName, terminal }) => {
             const label = terminalLabel(terminal);
             return (
@@ -200,8 +200,8 @@ export function SpaceList({
         emptyMachines.length === 0 && (
           <EmptyState
             icon="browsers-outline"
-            title="No Projects yet"
-            text="Projects opened on your computer will appear here."
+            title="No Spaces yet"
+            text="Spaces opened on your computer will appear here."
           />
         )}
     </FormScrollView>

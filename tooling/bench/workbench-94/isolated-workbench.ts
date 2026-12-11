@@ -81,7 +81,7 @@ export interface IsolatedWorkbench94 {
   readTerminalScreen(address: string): string;
   /**
    * Marginal-memory probe (SIGO-531): spawn `count` more idle background shells and append them to the local layout as one more
-   * Project of 2-pane Tabs (never shown), returning their addresses.
+   * Space of 2-pane Tabs (never shown), returning their addresses.
    */
   addBackgroundPanes(count: number): Promise<string[]>;
   dispose(): Promise<void>;

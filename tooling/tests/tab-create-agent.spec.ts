@@ -20,11 +20,11 @@ import { startLocalEnvironment } from "./local-environment.ts";
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 
-async function readProjects(socket: string, on = {}) {
+async function readSpaces(socket: string, on = {}) {
   const pane = z.object({ id: z.string(), content: z.object({ terminal: z.string() }) });
   const tab = z.object({ id: z.string(), root: z.object({ children: z.array(pane) }) });
-  const project = z.object({ id: z.string(), tabs: z.array(tab) });
-  const snapshot = z.object({ value: z.object({ spaces: z.array(project) }).nullable() });
+  const space = z.object({ id: z.string(), tabs: z.array(tab) });
+  const snapshot = z.object({ value: z.object({ spaces: z.array(space) }).nullable() });
   return snapshot.parse((await layoutRpc(socket, "doc.get", on)).result).value?.spaces;
 }
 
@@ -110,8 +110,8 @@ exec /bin/sleep 60
 
     const socket = source.socketPath;
     for (const target of [
-      { name: "Host Project", root: host, on: {} },
-      { name: "Remote Project", root: remote, on: { on: "remote" } },
+      { name: "Host Space", root: host, on: {} },
+      { name: "Remote Space", root: remote, on: { on: "remote" } },
     ]) {
       const cwd = join(target.root, "focused");
       mkdirSync(cwd);
@@ -132,7 +132,7 @@ exec /bin/sleep 60
             value: {
               spaces: [
                 {
-                  id: "project",
+                  id: "space",
                   name: target.name,
                   folder: target.root,
                   tabs: [
@@ -173,7 +173,7 @@ exec /bin/sleep 60
 
     for (const target of [
       {
-        name: "Host Project",
+        name: "Host Space",
         marker: "host",
         cwd: join(host, "focused"),
         missing: "Codex",
@@ -181,7 +181,7 @@ exec /bin/sleep 60
         programs: ["claude", "opencode"],
       },
       {
-        name: "Remote Project",
+        name: "Remote Space",
         marker: "remote",
         cwd: join(remote, "focused"),
         missing: "Claude Code",
@@ -189,9 +189,9 @@ exec /bin/sleep 60
         programs: ["codex", "agy"],
       },
     ]) {
-      const projectRow = page.getByRole("button", { name: target.name });
-      await projectRow.click();
-      await expect(projectRow).toHaveAttribute("aria-pressed", "true");
+      const spaceRow = page.getByRole("button", { name: target.name });
+      await spaceRow.click();
+      await expect(spaceRow).toHaveAttribute("aria-pressed", "true");
       await expect(page.getByRole("tab", { name: "Source", exact: true })).toBeVisible();
       await create.click();
       await expect(group).toBeVisible();
@@ -214,10 +214,10 @@ exec /bin/sleep 60
           .poll(() => (existsSync(log) ? readFileSync(log, "utf8") : undefined))
           .toBe(`${target.marker}\n${target.cwd}\n`);
         await expect
-          .poll(async () => (await readProjects(socket, on))?.[0]?.tabs.length)
+          .poll(async () => (await readSpaces(socket, on))?.[0]?.tabs.length)
           .toBe(index + 2);
-        const projects = await readProjects(socket, on);
-        const tab = projects?.[0]?.tabs[index + 1];
+        const spaces = await readSpaces(socket, on);
+        const tab = spaces?.[0]?.tabs[index + 1];
         const pane = tab?.root.children[0];
         if (!tab || !pane) throw new Error("Missing new agent tab or pane");
         await expect(page.locator(`[data-workbench-tab="${tab.id}"]`)).toHaveAttribute(
@@ -233,21 +233,21 @@ exec /bin/sleep 60
           .toBe(true);
       }
     }
-    const hostProjects = await readProjects(socket);
-    const remoteProjects = await readProjects(socket, { on: "remote" });
-    expect(hostProjects).toHaveLength(1);
-    expect(remoteProjects).toHaveLength(1);
-    expect(hostProjects?.[0]?.tabs).toHaveLength(3);
-    expect(remoteProjects?.[0]?.tabs).toHaveLength(3);
+    const hostSpaces = await readSpaces(socket);
+    const remoteSpaces = await readSpaces(socket, { on: "remote" });
+    expect(hostSpaces).toHaveLength(1);
+    expect(remoteSpaces).toHaveLength(1);
+    expect(hostSpaces?.[0]?.tabs).toHaveLength(3);
+    expect(remoteSpaces?.[0]?.tabs).toHaveLength(3);
 
     await create.click();
-    await page.getByRole("menuitem", { name: "New project", exact: true }).click();
+    await page.getByRole("menuitem", { name: "New Space", exact: true }).click();
     const shellLog = join(root, "default-shell.log");
     await expect
       .poll(() => (existsSync(shellLog) ? readFileSync(shellLog, "utf8") : undefined))
       .toBe(`remote\n${join(remote, "focused")}\n`);
-    await expect.poll(async () => (await readProjects(socket, { on: "remote" }))?.length).toBe(2);
-    expect(await readProjects(socket)).toHaveLength(1);
+    await expect.poll(async () => (await readSpaces(socket, { on: "remote" }))?.length).toBe(2);
+    expect(await readSpaces(socket)).toHaveLength(1);
   } finally {
     await cleanUp(
       () => workbench?.dispose(),
@@ -265,7 +265,7 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
   const root = mkdtempSync("/tmp/s442-fixture-");
   const availabilityPath = "/api/layout/agent-availability";
   let timedOut = false;
-  function project(id: string, name: string, cwd: string) {
+  function space(id: string, name: string, cwd: string) {
     return {
       id,
       name,
@@ -301,7 +301,7 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
           terminals: [{ address: "t7", name: "remote-probe", cwd }],
           document: {
             version: 1,
-            value: { spaces: [project("remote-project", "Remote Project", cwd)] },
+            value: { spaces: [space("remote-space", "Remote Space", cwd)] },
           },
           exec({ argv }) {
             if (argv[0] === "test") return { code: 0 };
@@ -327,12 +327,12 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
       (
         await layoutRpc(socket, "doc.set", {
           version: 0,
-          value: { spaces: [project("host-project", "Host Project", root)] },
+          value: { spaces: [space("host-space", "Host Space", root)] },
         })
       ).result,
     ).toEqual({ version: 1 });
     await page.route(`**${availabilityPath}`, (route) => {
-      if (route.request().postDataJSON().spaceId !== "host-project") return route.fallback();
+      if (route.request().postDataJSON().spaceId !== "host-space") return route.fallback();
       return route.fulfill({
         json: {
           claude: "available",
@@ -349,16 +349,16 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
     const create = page.getByRole("button", { name: "Create", exact: true });
     const group = page.getByRole("group", { name: "Start an agent" });
     const terminal = page.getByRole("menuitem", { name: "Terminal", exact: true });
-    await page.getByRole("button", { name: "Host Project", exact: true }).click();
+    await page.getByRole("button", { name: "Host Space", exact: true }).click();
 
-    await api.holdReply(availabilityPath, "host-project");
+    await api.holdReply(availabilityPath, "host-space");
     await create.press("Enter");
     await expect(terminal).toBeFocused();
     await expect(group.getByText("Checking…", { exact: true })).toHaveCount(4);
     await expect.poll(api.held).toBe(1);
     await page.keyboard.press("Enter");
-    await expect.poll(async () => (await readProjects(socket))?.[0]?.tabs.length).toBe(2);
-    const shellTab = (await readProjects(socket))?.[0]?.tabs[1];
+    await expect.poll(async () => (await readSpaces(socket))?.[0]?.tabs.length).toBe(2);
+    const shellTab = (await readSpaces(socket))?.[0]?.tabs[1];
     if (!shellTab) throw new Error("Missing new shell tab");
     await expect(page.locator(`[data-workbench-tab="${shellTab.id}"]`)).toHaveAttribute(
       "aria-selected",
@@ -367,15 +367,15 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
     await expect(create).toBeEnabled();
     await api.release();
 
-    await api.holdReply(availabilityPath, "host-project");
+    await api.holdReply(availabilityPath, "host-space");
     await create.press("Enter");
     await expect.poll(api.held).toBe(1);
     await page.keyboard.press("Escape");
-    const remoteProject = page.getByRole("button", { name: "Remote Project" });
-    await remoteProject.click();
-    await expect(remoteProject).toHaveAttribute("aria-pressed", "true");
+    const remoteSpace = page.getByRole("button", { name: "Remote Space" });
+    await remoteSpace.click();
+    await expect(remoteSpace).toHaveAttribute("aria-pressed", "true");
     await expect(create).toBeEnabled();
-    await api.holdReply(availabilityPath, "remote-project");
+    await api.holdReply(availabilityPath, "remote-space");
     await create.press("Enter");
     await expect(terminal).toBeFocused();
     await page.keyboard.press("ArrowDown");
@@ -394,7 +394,7 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
     await expect(claude).toHaveAttribute("aria-disabled", "true");
     await page.keyboard.press("Enter");
     await expect(group).toBeVisible();
-    expect((await readProjects(socket, { on: "remote" }))?.[0]?.tabs).toHaveLength(1);
+    expect((await readSpaces(socket, { on: "remote" }))?.[0]?.tabs).toHaveLength(1);
     await page.keyboard.press("Escape");
 
     timedOut = true;
@@ -403,9 +403,9 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
     await expect(unknown).toBeEnabled();
     await unknown.press("Enter");
     await expect
-      .poll(async () => (await readProjects(socket, { on: "remote" }))?.[0]?.tabs.length)
+      .poll(async () => (await readSpaces(socket, { on: "remote" }))?.[0]?.tabs.length)
       .toBe(2);
-    const address = (await readProjects(socket, { on: "remote" }))?.[0]?.tabs[1]?.root.children[0]
+    const address = (await readSpaces(socket, { on: "remote" }))?.[0]?.tabs[1]?.root.children[0]
       ?.content.terminal;
     expect(address).toBeDefined();
     expect(await coreRpc(socket, "terminal.get", { terminal: `remote/${address}` })).toMatchObject({
@@ -453,8 +453,8 @@ test("Desktop Create menu starts an agent through the local Companion @desktop",
           value: {
             spaces: [
               {
-                id: "desktop-project",
-                name: "Desktop Project",
+                id: "desktop-space",
+                name: "Desktop Space",
                 folder: root,
                 tabs: [
                   {
@@ -486,8 +486,8 @@ test("Desktop Create menu starts an agent through the local Companion @desktop",
     await expect
       .poll(() => (existsSync(log) ? readFileSync(log, "utf8") : undefined))
       .toBe(coreRoot + "\n");
-    await expect.poll(async () => (await readProjects(socket))?.[0]?.tabs.length).toBe(2);
-    const tab = (await readProjects(socket))?.[0]?.tabs[1];
+    await expect.poll(async () => (await readSpaces(socket))?.[0]?.tabs.length).toBe(2);
+    const tab = (await readSpaces(socket))?.[0]?.tabs[1];
     if (!tab) throw new Error("Desktop agent tab was not placed");
     await expect(page.locator(`[data-workbench-tab="${tab.id}"]`)).toHaveAttribute(
       "aria-selected",

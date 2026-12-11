@@ -28,7 +28,7 @@ const COPY: Record<WorkspacesStatusKind, { title: string; hint: string; icon: Re
   },
   unavailable: {
     title: "Workspaces are not available on this Service",
-    hint: "This Service does not offer Workspaces yet. Bots, Projects and Inbox work as usual.",
+    hint: "This Service does not offer Workspaces yet. Bots, Spaces and Inbox work as usual.",
     icon: <Layers />,
   },
   offline: {

@@ -619,7 +619,7 @@ describe("TerminalObserver 断线保帧", () => {
       renderer.container.queryAll((element) => element.props.testID === "terminal-composer"),
     ).toHaveLength(0);
     expect(byTestID(renderer, "terminal-no-frame").props.message).toContain(
-      "Return to Projects to reopen it.",
+      "Return to Spaces to reopen it.",
     );
   });
 
@@ -636,7 +636,7 @@ describe("TerminalObserver 断线保帧", () => {
 
     const notice = textOf(byTestID(renderer, "terminal-draft-notice"));
     expect(notice).toContain("This terminal is no longer available");
-    expect(notice).toContain("return to Projects");
+    expect(notice).toContain("return to Spaces");
     expect(notice).not.toContain("After reconnecting");
     expect(notice).not.toContain("Unsent");
   });
@@ -1295,10 +1295,10 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
       "Remote machine identity changed",
     );
     expect(byTestID(renderer, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
-      "Back to Projects",
+      "Back to Spaces",
     );
     const mismatchNotice = textOf(byTestID(renderer, "terminal-draft-notice"));
-    expect(mismatchNotice).toContain("return to Projects");
+    expect(mismatchNotice).toContain("return to Spaces");
     expect(mismatchNotice).not.toContain("Unsent");
     const mismatchComposer = byTestID(renderer, "terminal-composer");
     expect(mismatchComposer.props.readOnly).toBe(true);

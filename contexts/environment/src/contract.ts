@@ -232,7 +232,7 @@ const checkoutScopeSchema: z.ZodObject<{
   checkout: z.ZodString;
 }> = z.object({ commonDir: repositoryPath, checkout: repositoryPath });
 export type WorktreeSource = z.infer<typeof checkoutScopeSchema>;
-const worktreeProjectSchema = z.object({
+const worktreeSpaceSchema = z.object({
   coreId: z.string().min(1).max(256),
   spaceId: z.string().min(1).max(256),
 });
@@ -267,7 +267,7 @@ export const worktreeCatalogRequestSchema: z.ZodType<{
   spaceId: string;
   source?: WorktreeSource | undefined;
   branch?: string | undefined;
-}> = worktreeProjectSchema.extend({
+}> = worktreeSpaceSchema.extend({
   source: checkoutScopeSchema.optional(),
   branch: worktreeBranchSchema.optional(),
 });
@@ -277,7 +277,7 @@ export const worktreeEnterRequestSchema: z.ZodType<{
   spaceId: string;
   source: WorktreeSource;
   choice: WorktreeChoice;
-}> = worktreeProjectSchema.extend({
+}> = worktreeSpaceSchema.extend({
   source: checkoutScopeSchema,
   choice: worktreeChoiceSchema,
 });
@@ -294,9 +294,9 @@ const worktreeIntentSchema: z.ZodType<
 export type WorktreeIntent = z.infer<typeof worktreeIntentSchema>;
 
 const catalogCheckoutSchema: z.ZodType<
-  RepositoryWorktree & { project?: { id: string; name: string } | undefined }
+  RepositoryWorktree & { space?: { id: string; name: string } | undefined }
 > = repositoryWorktreeSchema.extend({
-  project: z.object({ id: z.string(), name: z.string() }).optional(),
+  space: z.object({ id: z.string(), name: z.string() }).optional(),
 });
 export type WorktreeCatalog =
   | { kind: "not-git" }

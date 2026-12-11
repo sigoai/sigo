@@ -1061,7 +1061,7 @@ function CoreWorkbenchArea({
       );
     };
   }
-  function createNewProject() {
+  function createNewSpace() {
     if (createBlocked || submitting.current) return false;
     return createSpace.create(
       {
@@ -1070,10 +1070,10 @@ function CoreWorkbenchArea({
         coreId: core.coreId,
         cwd: focusedTerminalCwd(stores, environmentId, core.coreId),
       },
-      { label: "Project", onCreated: refreshTerminals, shouldOpen: captureCreationOrigin() },
+      { label: "Space", onCreated: refreshTerminals, shouldOpen: captureCreationOrigin() },
     );
   }
-  function enterWorktreeProject({ spaceId, snapshot }: WorktreeReceipt) {
+  function enterWorktreeSpace({ spaceId, snapshot }: WorktreeReceipt) {
     refreshTerminals();
     const position = workbenchPosition(stores);
     if (
@@ -1103,7 +1103,7 @@ function CoreWorkbenchArea({
   }
   const sourceTerminal =
     focusedNode?.type === "block" ? (focusedNode.content?.terminal ?? null) : null;
-  /** Create a Tab in the focused terminal's directory, falling back to the Project checkout/folder, then home. */
+  /** Create a Tab in the focused terminal's directory, falling back to the Space checkout/folder, then home. */
   function createTab(run: TerminalLaunch): void | false {
     if (createBlocked || !space || submitting.current || createSpace.isPending) return false;
     const shouldOpen = captureCreationOrigin();
@@ -1154,7 +1154,7 @@ function CoreWorkbenchArea({
   useShortcut("new-tab", createNewTab, {
     ...spaceActionTarget,
     available: !createBlocked && !createSpace.isPending,
-    ...(createSpace.isPending && { unavailableReason: "Creating Project" }),
+    ...(createSpace.isPending && { unavailableReason: "Creating Space" }),
   });
   useShortcut("new-terminal", openNewTerminal, spaceActionTarget);
   const splitTarget = { available: canSplit, ...(paneTarget && { target: paneTarget }) };
@@ -1384,19 +1384,19 @@ function CoreWorkbenchArea({
       onMove={moveTab}
       onStartMove={(tabId) => adjustment.move(tabId, namedTabs)}
       onNewTab={createNewTab}
-      onNewProject={createNewProject}
+      onNewSpace={createNewSpace}
       worktrees={{
         client,
         coreId: core.coreId,
         spaceId: space.id,
-        project: spaceName,
+        spaceName,
         computer: core.machine?.name ?? (directory.name || "this computer"),
         source: repository && {
           commonDir: repository.commonDir,
           checkout: repository.checkout.path,
         },
       }}
-      onWorktreeEntered={enterWorktreeProject}
+      onWorktreeEntered={enterWorktreeSpace}
       agents={{
         client,
         coreId: core.coreId,

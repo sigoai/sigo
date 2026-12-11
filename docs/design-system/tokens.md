@@ -43,10 +43,10 @@ Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in
 | `fg-diff-removed` | → `danger` | → `danger` | → `danger` | → `danger` | → `danger` | → `danger` | Removed lines and the −N count in the read-only changes view. Follows danger, but a removed line is not an error. | Not for fills, borders or dividers. |
 | `fg-terminal` | `#D4D4D9` | `#27272A` | `#D4D4D9` | `#27272A` | `#D4D4D9` | `#27272A` | Terminal default text. | Not for fills, borders or dividers. |
 | `fg-terminal-dim` | `#8A8A93` | `#6B6B75` | `#8A8A93` | `#6B6B75` | `#8A8A93` | `#6B6B75` | Terminal dim text (prompts, faint output). | Not for fills, borders or dividers. |
-| `fg-on-tile-1` | `#86D9AD` | `#166534` | `#7EE29A` | `#1B6B2F` | `#9EE6B3` | `#0F4A22` | Project initial letter on tile-1. | Not on any fill other than tile-1. |
-| `fg-on-tile-2` | `#7DD8E8` | `#155E75` | `#9CE3FF` | `#00606F` | `#9EEFFD` | `#00363F` | Project initial letter on tile-2. | Not on any fill other than tile-2. |
-| `fg-on-tile-3` | `#F0A6C6` | `#9D174D` | `#FF8FA6` | `#A0003A` | `#FFB0CB` | `#5B1134` | Project initial letter on tile-3. | Not on any fill other than tile-3. |
-| `fg-on-tile-4` | `#F5C27D` | `#92400E` | `#FFC66B` | `#9A3412` | `#FFCF8A` | `#5A3500` | Project initial letter on tile-4. | Not on any fill other than tile-4. |
+| `fg-on-tile-1` | `#86D9AD` | `#166534` | `#7EE29A` | `#1B6B2F` | `#9EE6B3` | `#0F4A22` | Space and Workspace initial letter on tile-1. | Not on any fill other than tile-1. |
+| `fg-on-tile-2` | `#7DD8E8` | `#155E75` | `#9CE3FF` | `#00606F` | `#9EEFFD` | `#00363F` | Space and Workspace initial letter on tile-2. | Not on any fill other than tile-2. |
+| `fg-on-tile-3` | `#F0A6C6` | `#9D174D` | `#FF8FA6` | `#A0003A` | `#FFB0CB` | `#5B1134` | Space and Workspace initial letter on tile-3. | Not on any fill other than tile-3. |
+| `fg-on-tile-4` | `#F5C27D` | `#92400E` | `#FFC66B` | `#9A3412` | `#FFCF8A` | `#5A3500` | Space and Workspace initial letter on tile-4. | Not on any fill other than tile-4. |
 | `fg-bot-1` | `#B39DFF` | `#6D4ED8` | `#B39DFF` | `#6D4ED8` | `#B39DFF` | `#6D4ED8` | Bot avatar halftone dots, violet accent (decision 0052). | Not for agent or task status, links or selection; only the dots of a Bot avatar. |
 | `fg-bot-2` | `#4FD1C5` | `#0F766E` | `#4FD1C5` | `#0F766E` | `#4FD1C5` | `#0F766E` | Bot avatar halftone dots, teal accent (decision 0052). | Not for agent or task status, links or selection; only the dots of a Bot avatar. |
 | `fg-bot-3` | `#F472B6` | `#BE185D` | `#F472B6` | `#BE185D` | `#F472B6` | `#BE185D` | Bot avatar halftone dots, rose accent (decision 0052). | Not for agent or task status, links or selection; only the dots of a Bot avatar. |
@@ -113,10 +113,10 @@ Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in
 | `status-idle` | → `fg-subtle` | → `fg-subtle` | → `fg-subtle` | → `fg-subtle` | → `fg-subtle` | → `fg-subtle` | Idle: the tertiary text colour. | Not for links, focus, selection or decoration. |
 | `status-attention-ring` | `rgba(248,113,113,0.45)` | `rgba(220,38,38,0.32)` | `rgba(255,69,58,0.38)` | `rgba(215,0,21,0.28)` | `rgba(248,113,113,0.45)` | `rgba(220,38,38,0.32)` | Low-saturation red ring around a pane card that needs you, focused or not. iOS follows the system red. | Not for links, focus, selection or decoration. |
 | `danger` | `#F87171` | `#DC2626` | `#FF453A` | `#D70015` | `#FFB4AB` | `#BA1A1A` | Danger: destructive actions and error states. | Not for emphasis that is not destructive or an error. |
-| `tile-1` | `rgba(69,192,127,0.16)` | `rgba(21,128,61,0.12)` | `rgba(48,209,88,0.18)` | `rgba(36,138,61,0.12)` | `#1F3A28` | `#C9F0D3` | Project initial square fill, green. | Not outside Project initial squares. |
-| `tile-2` | `rgba(34,211,238,0.14)` | `rgba(14,116,144,0.12)` | `rgba(100,210,255,0.18)` | `rgba(0,130,153,0.12)` | `#00363F` | `#BEEFF8` | Project initial square fill, cyan. | Not outside Project initial squares. |
-| `tile-3` | `rgba(232,121,169,0.16)` | `rgba(190,24,93,0.1)` | `rgba(255,55,95,0.18)` | `rgba(215,0,72,0.1)` | `#5B1134` | `#FFD9E3` | Project initial square fill, pink. | Not outside Project initial squares. |
-| `tile-4` | `rgba(242,163,58,0.16)` | `rgba(180,83,9,0.12)` | `rgba(255,159,10,0.18)` | `rgba(194,65,12,0.12)` | `#40300F` | `#FFDDB7` | Project initial square fill, amber. | Not outside Project initial squares. |
+| `tile-1` | `rgba(69,192,127,0.16)` | `rgba(21,128,61,0.12)` | `rgba(48,209,88,0.18)` | `rgba(36,138,61,0.12)` | `#1F3A28` | `#C9F0D3` | Space and Workspace initial square fill, green. | Not outside Space and Workspace initial squares. |
+| `tile-2` | `rgba(34,211,238,0.14)` | `rgba(14,116,144,0.12)` | `rgba(100,210,255,0.18)` | `rgba(0,130,153,0.12)` | `#00363F` | `#BEEFF8` | Space and Workspace initial square fill, cyan. | Not outside Space and Workspace initial squares. |
+| `tile-3` | `rgba(232,121,169,0.16)` | `rgba(190,24,93,0.1)` | `rgba(255,55,95,0.18)` | `rgba(215,0,72,0.1)` | `#5B1134` | `#FFD9E3` | Space and Workspace initial square fill, pink. | Not outside Space and Workspace initial squares. |
+| `tile-4` | `rgba(242,163,58,0.16)` | `rgba(180,83,9,0.12)` | `rgba(255,159,10,0.18)` | `rgba(194,65,12,0.12)` | `#40300F` | `#FFDDB7` | Space and Workspace initial square fill, amber. | Not outside Space and Workspace initial squares. |
 
 ## Elevations `elevation-*` (7)
 

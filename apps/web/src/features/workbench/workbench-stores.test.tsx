@@ -8,7 +8,7 @@ import { useNow } from "./use-now.ts";
 import { useSpaceChosen, useTabChosen } from "./use-workbench-selection.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 
-const space = { environmentId: "computer", coreId: "core", spaceId: "project" };
+const space = { environmentId: "computer", coreId: "core", spaceId: "space" };
 const terminal = { environmentId: "computer", coreId: "core", address: "%1", cwd: null };
 
 it("isolates concurrent Workbenches and leaves navigation rows idle during clock and drag updates", () => {

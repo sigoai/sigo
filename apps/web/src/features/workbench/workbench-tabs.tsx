@@ -27,7 +27,7 @@ import {
 } from "../../ui/index.ts";
 import { m, SlidingThumb, SlidingThumbGroup } from "../../ui/motion/index.ts";
 import type { AgentCreateMenuTarget } from "./agent-create-menu.tsx";
-import type { CompactWorktreeProject } from "./compact-worktree.ts";
+import type { CompactWorktreeSpace } from "./compact-worktree.ts";
 import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
 import { returnFocus } from "./focus-return.ts";
 import { usePendingTabId } from "./pending-choice.ts";
@@ -78,7 +78,7 @@ export function WorkbenchTabBar({
   onMove,
   onStartMove,
   onNewTab,
-  onNewProject,
+  onNewSpace,
   worktrees,
   onWorktreeEntered,
   agents,
@@ -101,8 +101,8 @@ export function WorkbenchTabBar({
   onMove: (tabId: string, index: number) => void;
   onStartMove: (tabId: string) => void;
   onNewTab: () => void;
-  onNewProject: () => void;
-  worktrees: CompactWorktreeProject;
+  onNewSpace: () => void;
+  worktrees: CompactWorktreeSpace;
   onWorktreeEntered: (receipt: WorktreeReceipt) => void;
   agents: AgentCreateMenuTarget;
   createPending: boolean;
@@ -274,7 +274,7 @@ export function WorkbenchTabBar({
       <TabCreateMenu
         disabled={disabled || createPending}
         onTerminal={onNewTab}
-        onNewProject={onNewProject}
+        onNewSpace={onNewSpace}
         worktrees={worktrees}
         onWorktreeEntered={onWorktreeEntered}
         agents={agents}

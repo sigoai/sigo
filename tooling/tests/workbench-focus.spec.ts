@@ -141,11 +141,11 @@ const paneByTitle = (page: Page, title: string) =>
     has: page.locator('[data-slot="pane-title"]', { hasText: title }),
   });
 
-test("Create menu opens a Project in the focused terminal directory and keeps later navigation", async ({
+test("Create menu opens a Space in the focused terminal directory and keeps later navigation", async ({
   page,
 }) => {
   test.skip(!hc, "Requires an isolated real hc");
-  const root = mkdtempSync("/tmp/sigo-create-project-");
+  const root = mkdtempSync("/tmp/sigo-create-space-");
   const socket = join(root, "hc.sock");
   const { start, stop } = isolatedCore(root, socket);
   let local: LocalEnvironment | undefined;
@@ -167,7 +167,7 @@ test("Create menu opens a Project in the focused terminal directory and keeps la
       exact: true,
     });
     const menu = page.getByRole("menu", { name: "Create" });
-    const newProject = menu.getByRole("menuitem", { name: "New project", exact: true });
+    const newSpace = menu.getByRole("menuitem", { name: "New Space", exact: true });
     const rightPane = paneByTitle(page, "focus-right");
     await rightPane.getByRole("region", { name: "Terminal screen" }).click();
     await expect(rightPane).toHaveAttribute("data-focused", "true");
@@ -177,7 +177,7 @@ test("Create menu opens a Project in the focused terminal directory and keeps la
     await expect(create).toBeVisible();
     await create.focus();
     await create.press("Enter");
-    await expect(newProject).toBeVisible();
+    await expect(newSpace).toBeVisible();
     if (process.env.SIGO_EVIDENCE_DIR) {
       await page.screenshot({ path: join(process.env.SIGO_EVIDENCE_DIR, "create-menu.png") });
       await menu.screenshot({
@@ -185,7 +185,7 @@ test("Create menu opens a Project in the focused terminal directory and keeps la
       });
     }
     await page.keyboard.press("n");
-    await expect(newProject).toBeFocused();
+    await expect(newSpace).toBeFocused();
     await page.keyboard.press("Enter");
     await expect.poll(api.held).toBe(1);
     await expect(create).toBeDisabled();
@@ -201,14 +201,14 @@ test("Create menu opens a Project in the focused terminal directory and keeps la
     expect(spaces[0]?.tabs).toHaveLength(1);
     const tab = spaces.find(({ id }) => id !== "sp-focus")?.tabs[0];
     const address = tab && blocks(tab.root)[0]?.content?.terminal;
-    if (!address) throw new Error("Project is missing its shell");
+    if (!address) throw new Error("Space is missing its shell");
     await expect
       .poll(() => coreRpc(socket, "terminal.get", { terminal: address }))
       .toMatchObject({ result: { state: "live", cwd, argv: [expect.any(String), "-l"] } });
 
     await api.holdReply(editPath, '"kind":"space"');
     await create.click();
-    await newProject.click();
+    await newSpace.click();
     await expect.poll(api.held).toBe(1);
     await page.getByRole("button", { name: "Focus Space", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Main", exact: true })).toBeVisible();

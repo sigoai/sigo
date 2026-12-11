@@ -405,7 +405,7 @@
       "target": {
         "component": "apps/web/src/features/workbench/tab-create-menu.tsx#TabCreateMenu"
       },
-      "fixture": "e2e:tooling/tests/workbench-focus.spec.ts#Create menu opens a Project in the focused terminal directory and keeps later navigation",
+      "fixture": "e2e:tooling/tests/workbench-focus.spec.ts#Create menu opens a Space in the focused terminal directory and keeps later navigation",
       "status": "implemented"
     },
     {

@@ -16,7 +16,7 @@ export const searchId = z
   .catch(undefined);
 
 /**
- * `space` + `core`: active Project ("Space" in legacy layout code) in the main area and its core. `workspaces` opens the shared
+ * `space` + `core`: active Space in the main area and its core. `workspaces` opens the shared
  * Workspaces view over the main area: a Workspace id, or `open` for the first Workspace, and `workspaceSettings` the
  * Workspace settings page open over it (see ../workspaces/workspaces-links.ts).
  * Drop invalid values and fall back to the default workbench view instead of blanking.

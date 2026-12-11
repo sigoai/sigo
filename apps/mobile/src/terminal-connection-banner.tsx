@@ -137,7 +137,7 @@ export function TerminalConnectionBanner({
   /** Terminal unavailability was already re-checked once: do not offer another retry to avoid futile actions. */
   retryExhausted?: boolean | undefined;
   onRetry: () => void;
-  /** Prefer returning to Projects when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
+  /** Prefer returning to Spaces when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
 }) {
   const colors = useThemeColors();
@@ -146,7 +146,7 @@ export function TerminalConnectionBanner({
   const busy = reconnecting && !identityMismatch;
   const returnToSpaces = (kind === "unavailable" || identityMismatch) && onSpaces !== undefined;
   const action = returnToSpaces
-    ? { label: "Back to Projects", onPress: onSpaces }
+    ? { label: "Back to Spaces", onPress: onSpaces }
     : identityMismatch || (kind === "unavailable" && retryExhausted)
       ? undefined
       : { label: copy.retry, onPress: onRetry };

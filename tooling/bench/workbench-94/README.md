@@ -6,14 +6,14 @@ Reproducible same-machine desktop benchmark reproducing Sigo's heavy multi-proje
 
 - **Window**: `1440x900` pt on a `2x` Retina display (`2880x1800` physical pixels).
 - **Local `default` isolated core**:
-  - `9` Projects, `40` Tabs, `90` mounted local panes (`84` live + `6` mounted finished).
+  - `9` Spaces, `40` Tabs, `90` mounted local panes (`84` live + `6` mounted finished).
   - `90` live local terminals + `60` finished local terminals (`150` local directory entries).
-  - Foreground Tab (`Project 1 / Tab 1`): `2`-pane horizontal split (`left`: controllable workload pane; `right`: interactive echo pane).
+  - Foreground Tab (`Space 1 / Tab 1`): `2`-pane horizontal split (`left`: controllable workload pane; `right`: interactive echo pane).
   - `5` background `In progress` (`OSC 7501` `state=working`) sessions distributed across hidden background Tabs.
 - **Loopback `Machine target` (`bench-remote`)**:
   - Second isolated `herdr-core` wired via a local `--via` wrapper (no SSH or external host needed).
-  - `1` Project, `4` Tabs, `4` mounted live panes.
-- **Total mounted across workbench**: **`10` Projects, `44` Tabs, `94` Panes** (`88` live surface canvases + `6` mounted finished exit bars).
+  - `1` Space, `4` Tabs, `4` mounted live panes.
+- **Total mounted across workbench**: **`10` Spaces, `44` Tabs, `94` Panes** (`88` live surface canvases + `6` mounted finished exit bars).
 
 ## Four Standard Workloads
 

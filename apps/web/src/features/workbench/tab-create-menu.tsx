@@ -14,7 +14,7 @@ import {
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { AgentCreateMenu, type AgentCreateMenuTarget } from "./agent-create-menu.tsx";
 import { CompactWorktreeDialog, type WorktreeDialogMode } from "./compact-worktree-dialog.tsx";
-import { worktreeCatalogQuery, type CompactWorktreeProject } from "./compact-worktree.ts";
+import { worktreeCatalogQuery, type CompactWorktreeSpace } from "./compact-worktree.ts";
 import { useShortcutHint } from "./shortcuts.ts";
 import { useWindowScene } from "./window-scene.ts";
 import { subscribeWorkbenchPosition, workbenchPosition } from "./workbench-position.ts";
@@ -23,15 +23,15 @@ import { useWorkbenchStores } from "./workbench-stores.tsx";
 export function TabCreateMenu({
   disabled,
   onTerminal,
-  onNewProject,
+  onNewSpace,
   worktrees,
   onWorktreeEntered,
   agents,
 }: {
   disabled: boolean;
   onTerminal: () => void;
-  onNewProject: () => void;
-  worktrees: CompactWorktreeProject;
+  onNewSpace: () => void;
+  worktrees: CompactWorktreeSpace;
   onWorktreeEntered: (receipt: WorktreeReceipt) => void;
   agents: AgentCreateMenuTarget;
 }) {
@@ -42,7 +42,7 @@ export function TabCreateMenu({
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<{
     mode: WorktreeDialogMode;
-    project: CompactWorktreeProject;
+    space: CompactWorktreeSpace;
     stillOrigin: () => boolean;
   }>();
   const gesture = useRef(dialog);
@@ -63,7 +63,7 @@ export function TabCreateMenu({
     const state = scene.snapshot();
     const next = {
       mode,
-      project: {
+      space: {
         ...worktrees,
         source: catalog.data?.kind === "repository" ? catalog.data.source : worktrees.source,
       },
@@ -154,9 +154,9 @@ export function TabCreateMenu({
           <DropdownMenuSeparator />
           <AgentCreateMenu target={agents} select={select} />
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => select(onNewProject)}>
+          <DropdownMenuItem onSelect={() => select(onNewSpace)}>
             <FolderPlus aria-hidden="true" />
-            New project
+            New Space
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={noRepository}
@@ -179,7 +179,7 @@ export function TabCreateMenu({
       {dialog && (
         <CompactWorktreeDialog
           mode={dialog.mode}
-          project={dialog.project}
+          space={dialog.space}
           onClose={() => finishWorktree()}
           onEntered={finishWorktree}
         />

@@ -424,8 +424,8 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
     expect(md).toContain("`1d4f394c3`");
     expect(md).toContain("`c4ce8ef9b`");
     expect(md).toContain("44 mounted Tabs / 94 mounted Panes");
-    expect(md).toContain("9 local Projects");
-    expect(md).not.toContain("Spaces");
+    expect(md).toContain("9 local Spaces");
+    expect(md).not.toContain("Project");
     expect(md).toContain("key-to-pixel Driver");
     expect(md).toContain("IME preedit verified: `true`");
     expect(md).toContain("Post-Optimization Summary & Attribution");

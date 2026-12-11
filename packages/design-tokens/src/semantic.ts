@@ -11,7 +11,7 @@
  * - `line` / `line-*`: borders, dividers, strokes, and focus rings (`line-hair`, `line-focus`, `line-well`).
  * - `fill-*`: control fills, selection and hover, translucent fills, scrims (`fill-regular`, `fill-selected`, `fill-scrim`).
  * - Role color families, where the family name is the purpose: `accent` (brand and interaction), `status-<attention|active|done|idle>` (agent states),
- *   `danger` (destructive actions and errors), `tile-<n>` (Project initial squares). `-dim` is a tinted wash of the color; `-ring` is its outline stroke.
+ *   `danger` (destructive actions and errors), `tile-<n>` (Space and Workspace initial squares). `-dim` is a tinted wash of the color; `-ring` is its outline stroke.
  * Classify new tokens before naming them; the naming gate in `tokens.test.ts` blocks non-conforming and retired names.
  */
 import type { ContrastRequirement } from "./contrast.ts";
@@ -103,7 +103,7 @@ const TILE_NAMES = ["green", "cyan", "pink", "amber"] as const;
 
 function tileFill(index: 0 | 1 | 2 | 3): ColorToken {
   return {
-    usage: `Project initial square fill, ${TILE_NAMES[index]}.`,
+    usage: `Space and Workspace initial square fill, ${TILE_NAMES[index]}.`,
     values: tile(index, "fill"),
   };
 }
@@ -111,7 +111,7 @@ function tileFill(index: 0 | 1 | 2 | 3): ColorToken {
 function tileForeground(index: 0 | 1 | 2 | 3): ColorToken {
   const fill = `tile-${index + 1}`;
   return {
-    usage: `Project initial letter on ${fill}.`,
+    usage: `Space and Workspace initial letter on ${fill}.`,
     values: tile(index, "foreground"),
     contrast: {
       on: [
@@ -613,7 +613,7 @@ export const COLOR_TOKENS: Readonly<Record<ColorTokenName, ColorToken>> = {
     contrast: { on: ["surface-terminal"], role: "text" },
   },
 
-  // -- Project initial squares --
+  // -- Space and Workspace initial squares --
   "tile-1": tileFill(0),
   "fg-on-tile-1": tileForeground(0),
   "tile-2": tileFill(1),

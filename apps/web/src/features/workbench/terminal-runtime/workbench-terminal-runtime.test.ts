@@ -63,7 +63,7 @@ function harness() {
   return { runtime, sessions, live };
 }
 
-/** 10 Projects (Spaces), 4 Tabs each, 2-3 panes per Tab: 94 terminals. */
+/** 10 Spaces, 4 Tabs each, 2-3 panes per Tab: 94 terminals. */
 function workbench() {
   const spaces = Array.from({ length: 10 }, (_, s) => ({
     id: `space-${s}`,
@@ -84,7 +84,7 @@ function workbench() {
 }
 
 describe("WorkbenchTerminalRuntime", () => {
-  test("mounts every live terminal of a 10-Project, 40-Tab, 94-pane layout without React, sized from layout prediction", () => {
+  test("mounts every live terminal of a 10-Space, 40-Tab, 94-pane layout without React, sized from layout prediction", () => {
     const { runtime, sessions, live } = harness();
     const scope = runtime.scope({ environmentId: "env", coreId: "core", relay: false });
     const layout = new FakeLayout();

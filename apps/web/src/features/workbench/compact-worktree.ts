@@ -19,17 +19,17 @@ import {
 } from "../environment/environment-api.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
-export interface CompactWorktreeProject {
+export interface CompactWorktreeSpace {
   client: EnvironmentClient;
   coreId: string;
   spaceId: string;
-  project: string;
+  spaceName: string;
   computer: string;
   source: WorktreeSource | undefined;
 }
 
 export function worktreeCatalogQuery(
-  { client, coreId, spaceId, source }: CompactWorktreeProject,
+  { client, coreId, spaceId, source }: CompactWorktreeSpace,
   enabled: boolean,
   branch?: string,
 ) {
@@ -65,7 +65,7 @@ export function worktreeCatalogQuery(
 }
 
 export async function enterWorktree(
-  { client, coreId, spaceId }: CompactWorktreeProject,
+  { client, coreId, spaceId }: CompactWorktreeSpace,
   source: WorktreeSource,
   choice: WorktreeChoice,
 ) {
@@ -106,20 +106,20 @@ export async function worktreeEntryProblem(error: unknown) {
   }
 }
 
-type CheckoutScope = Pick<CompactWorktreeProject, "coreId" | "spaceId"> & { environmentId: string };
+type CheckoutScope = Pick<CompactWorktreeSpace, "coreId" | "spaceId"> & { environmentId: string };
 
 const MAX_VISITS = 64;
 const visitId = z.string().min(1).max(256);
 const visitTarget = z.object({ environmentId: visitId, coreId: visitId });
 const visitHistorySchema = z.object({
-  projects: z.array(visitTarget.extend({ spaceId: visitId, tabId: visitId })).max(MAX_VISITS),
+  spaces: z.array(visitTarget.extend({ spaceId: visitId, tabId: visitId })).max(MAX_VISITS),
   checkouts: z.array(visitTarget.extend({ path: z.string().min(1).max(4096) })).max(MAX_VISITS),
 });
 const worktreeVisitStore = createPersistedStore({
   key: { name: "sigo:worktree-visits", medium: "localStorage", retention: "device" },
   schema: visitHistorySchema,
   storage: localPreferenceStorage,
-  defaultValue: { projects: [], checkouts: [] },
+  defaultValue: { spaces: [], checkouts: [] },
   register: true,
 });
 
@@ -137,17 +137,17 @@ export function rememberWorktreeVisit(
 ) {
   const current = worktreeVisitStore.getState();
   const { coreId, environmentId, spaceId } = scope;
-  const project = { coreId, environmentId, spaceId, tabId };
+  const space = { coreId, environmentId, spaceId, tabId };
   const checkout = { coreId, environmentId, path };
   const next = {
-    projects: tabId
+    spaces: tabId
       ? [
-          { ...project, tabId },
-          ...current.projects.filter(
+          { ...space, tabId },
+          ...current.spaces.filter(
             (entry) => !(sameTarget(entry, scope) && entry.spaceId === spaceId),
           ),
         ].slice(0, MAX_VISITS)
-      : current.projects,
+      : current.spaces,
     checkouts: path
       ? [
           { ...checkout, path },
@@ -167,10 +167,10 @@ export function rememberWorktreeVisit(
 export function rememberedWorktreeTab(scope: CheckoutScope) {
   return worktreeVisitStore
     .getState()
-    .projects.find((entry) => sameTarget(entry, scope) && entry.spaceId === scope.spaceId)?.tabId;
+    .spaces.find((entry) => sameTarget(entry, scope) && entry.spaceId === scope.spaceId)?.tabId;
 }
 
-export function checkoutVisitOrder({ client, coreId }: CompactWorktreeProject) {
+export function checkoutVisitOrder({ client, coreId }: CompactWorktreeSpace) {
   const scope = { coreId, environmentId: client.target.environmentId };
   const { checkouts } = worktreeVisitStore.getState();
   return new Map(

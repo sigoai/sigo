@@ -792,11 +792,11 @@ async function layout(
   }
 }
 
-type Project = LayoutSnapshot["spaces"][number];
+type LayoutSpace = LayoutSnapshot["spaces"][number];
 
 const worktreeEntries = new WeakMap<CoreSessions, Map<string, Promise<unknown>>>();
 
-/** Keep checkout creation and Project entry together across callers on the same target core. */
+/** Keep checkout creation and Space entry together across callers on the same target core. */
 function enterInOrder(
   sessions: CoreSessions,
   coreId: string,
@@ -819,37 +819,37 @@ type WorktreeTarget = {
   signal: AbortSignal;
 };
 
-function worktreeProjectLookup(
+function worktreeSpaceLookup(
   { core, git, repositories, signal }: WorktreeTarget,
   spaceId: string,
 ) {
-  const place = (project: Project) => spacePlace(project, repositories.cwds(core.coreId));
-  const sourceProject = (snapshot: VersionedLayout) =>
+  const place = (space: LayoutSpace) => spacePlace(space, repositories.cwds(core.coreId));
+  const sourceSpace = (snapshot: VersionedLayout) =>
     snapshot.value?.spaces.find(({ id }) => id === spaceId);
   return {
     documents: core.documents(signal),
-    sourceProject,
+    sourceSpace,
     async sourceCheckout(snapshot: VersionedLayout) {
-      const project = sourceProject(snapshot);
-      const cwd = project && place(project);
-      if (!cwd) throw new Error("Project checkout unavailable.");
+      const space = sourceSpace(snapshot);
+      const cwd = space && place(space);
+      if (!cwd) throw new Error("Space checkout unavailable.");
       return git.location(cwd);
     },
-    async findProjects(snapshot: VersionedLayout, commonDir: string, paths: Set<string>) {
-      const projects = new Map<string, Project>();
-      for (const project of snapshot.value?.spaces ?? []) {
+    async findSpaces(snapshot: VersionedLayout, commonDir: string, paths: Set<string>) {
+      const spaces = new Map<string, LayoutSpace>();
+      for (const space of snapshot.value?.spaces ?? []) {
         signal.throwIfAborted();
-        const cwd = place(project);
+        const cwd = place(space);
         if (!cwd) continue;
         const location = await git.location(cwd).catch(() => undefined);
         if (
           location?.commonDir === commonDir &&
           paths.has(location.checkout) &&
-          !projects.has(location.checkout)
+          !spaces.has(location.checkout)
         )
-          projects.set(location.checkout, project);
+          spaces.set(location.checkout, space);
       }
-      return projects;
+      return spaces;
     },
   };
 }
@@ -864,9 +864,9 @@ async function readWorktreeCatalog(
   access: WorkbenchAccess,
 ) {
   const { git, signal } = target;
-  const projects = worktreeProjectLookup(target, spaceId);
-  const snapshot = await readLayout(projects.documents);
-  const source = await projects.sourceCheckout(snapshot);
+  const spaces = worktreeSpaceLookup(target, spaceId);
+  const snapshot = await readLayout(spaces.documents);
+  const source = await spaces.sourceCheckout(snapshot);
   if (worktreeAccessEnded(access, signal)) return reject(401, "session_required");
   if (
     expected &&
@@ -880,7 +880,7 @@ async function readWorktreeCatalog(
     // Preview calls only consume the intent.
     branch
       ? undefined
-      : projects.findProjects(
+      : spaces.findSpaces(
           snapshot,
           source.commonDir,
           new Set(catalog.checkouts.map(({ path }) => path)),
@@ -892,12 +892,12 @@ async function readWorktreeCatalog(
     kind: "repository",
     intent,
     checkouts: catalog.checkouts.map(({ branch, head, path }) => {
-      const project = existing?.get(path);
+      const space = existing?.get(path);
       return {
         branch,
         head,
         path,
-        project: project && { id: project.id, name: project.name?.trim() || posix.basename(path) },
+        space: space && { id: space.id, name: space.name?.trim() || posix.basename(path) },
       };
     }),
   });
@@ -945,21 +945,21 @@ async function recoverWorktreeTerminal(
 // If a launch may still be in flight, an empty directory response cannot justify a second launch.
 const uncertainWorktreeLaunches = new WeakMap<CoreSessions, Set<string>>();
 
-async function enterWorktreeProject(
+async function enterWorktreeSpace(
   target: WorktreeTarget,
   { source, choice, spaceId }: z.infer<typeof worktreeEnterRequestSchema>,
   { coreSessions, layoutWatches }: WorkbenchOptions,
   access: WorkbenchAccess,
 ) {
   const { core, git, repositories, signal } = target;
-  const projects = worktreeProjectLookup(target, spaceId);
-  const { documents } = projects;
+  const spaces = worktreeSpaceLookup(target, spaceId);
+  const { documents } = spaces;
   function admit() {
     signal.throwIfAborted();
     if (!access.active() || !access.mayControl()) throw new WorktreeControlDenied();
   }
   if (worktreeAccessEnded(access, signal)) return reject(401, "session_required");
-  const current = await projects.sourceCheckout(await readLayout(documents));
+  const current = await spaces.sourceCheckout(await readLayout(documents));
   if (current?.commonDir !== source.commonDir || current.checkout !== source.checkout)
     return reject(422, "worktree_source_changed");
   const catalog = await git.catalog(source);
@@ -990,14 +990,14 @@ async function enterWorktreeProject(
   for (let attempt = 0; attempt < 5; attempt += 1) {
     if (worktreeAccessEnded(access, signal)) return reject(401, "session_required");
     const snapshot = await readLayout(documents);
-    const existing = (await projects.findProjects(snapshot, source.commonDir, new Set([path]))).get(
+    const existing = (await spaces.findSpaces(snapshot, source.commonDir, new Set([path]))).get(
       path,
     );
     const verified = await git.verify(source, path);
     if (worktreeAccessEnded(access, signal)) return reject(401, "session_required");
     if (!verified) return reject(422, "invalid_worktree");
-    const project = (path === source.checkout && projects.sourceProject(snapshot)) || existing;
-    if (project) return receipt(project.id, snapshot);
+    const space = (path === source.checkout && spaces.sourceSpace(snapshot)) || existing;
+    if (space) return receipt(space.id, snapshot);
     if (!access.mayControl()) return reject(403, "control_denied");
     let adopted = false;
     const result = await createTerminal(
@@ -1075,7 +1075,7 @@ async function worktrees(
     const target = { core, git, repositories, signal };
     if (entry?.success)
       return await enterInOrder(options.coreSessions, core.coreId, () =>
-        enterWorktreeProject(target, entry.data, options, access),
+        enterWorktreeSpace(target, entry.data, options, access),
       );
     return await readWorktreeCatalog(
       target,

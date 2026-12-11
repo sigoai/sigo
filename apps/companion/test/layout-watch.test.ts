@@ -780,20 +780,20 @@ test("挂载共享 EnvironmentProjection.onDocInvalidated：零独立 watchCoreD
   }
 });
 
-test("Worktree entry checks session access after verifying an existing Project checkout", async () => {
+test("Worktree entry checks session access after verifying an existing Space checkout", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sigo-worktree-access-")));
   const projector = new RepositoryProjector();
   try {
     execFileSync("git", ["init", "-q"], { cwd: root });
     const layout = fakeLayoutContext();
-    await layout.replace({ spaces: [{ id: "project", folder: root, tabs: [] }] });
+    await layout.replace({ spaces: [{ id: "space", folder: root, tabs: [] }] });
     const { options, access, close } = workbench(() => layout.documents, layout.sharedEvents);
     const target = projector.worktreeTarget();
     const verify = target.verify.bind(target);
     let verifications = 0;
     target.verify = async (source, path) => {
       const found = await verify(source, path);
-      // The catalog verifies first, and the Project entry rechecks before sending its receipt.
+      // The catalog verifies first, and the Space entry rechecks before sending its receipt.
       if (++verifications === 2) close();
       return found;
     };
@@ -803,7 +803,7 @@ test("Worktree entry checks session access after verifying an existing Project c
         path: WORKTREE_ENTER_PATH,
         json: async () => ({
           coreId: "core-1",
-          spaceId: "project",
+          spaceId: "space",
           source: { checkout: root, commonDir: join(root, ".git") },
           choice: { kind: "open", path: root },
         }),

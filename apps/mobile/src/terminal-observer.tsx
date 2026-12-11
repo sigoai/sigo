@@ -212,7 +212,7 @@ export function TerminalObserver({
   reconnectToken?: number | undefined;
   /** Phone header "Back to Inbox": covers the terminal with Home while keeping the terminal mounted. */
   onInbox?: (() => void) | undefined;
-  /** Phone "More" menu action "Back to Projects"; omitted on iPad where the sidebar stays visible. */
+  /** Phone "More" menu action "Back to Spaces"; omitted on iPad where the sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
   /** iPad right pane: left-aligned header with no back button. */
   tablet?: boolean;
@@ -998,9 +998,9 @@ export function TerminalObserver({
     <View testID="terminal-draft-notice" className="px-1">
       <Text className="text-label text-fg-muted">
         {status === "unavailable"
-          ? "Draft kept here. This terminal is no longer available—return to Projects to reopen it and check the screen. The draft will not be replayed automatically."
+          ? "Draft kept here. This terminal is no longer available—return to Spaces to reopen it and check the screen. The draft will not be replayed automatically."
           : identityMismatch
-            ? "Draft kept here. This remote machine's identity changed—return to Projects to check the target before continuing. The draft will not be replayed automatically."
+            ? "Draft kept here. This remote machine's identity changed—return to Spaces to check the target before continuing. The draft will not be replayed automatically."
             : "Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically."}
       </Text>
     </View>
@@ -1236,7 +1236,7 @@ export function TerminalObserver({
                 title="No terminal frame yet"
                 message={
                   status === "unavailable"
-                    ? "This terminal link is no longer available and there is no previous frame to show. Return to Projects to reopen it."
+                    ? "This terminal link is no longer available and there is no previous frame to show. Return to Spaces to reopen it."
                     : "Initial connection failed and there is no previous frame to show. Check the computer and network, then reconnect."
                 }
               />

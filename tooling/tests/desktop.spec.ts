@@ -414,7 +414,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
     await tabs.getByRole("tab", { name: "Main" }).press("Enter");
     await expect(outputs).toHaveCount(1);
 
-    // The Project breadcrumb stays hidden with the sidebar expanded. Idle tabs omit the status badge.
+    // The Space breadcrumb stays hidden with the sidebar expanded. Idle tabs omit the status badge.
     await expect(tabBar.locator('[data-slot="space-breadcrumb"]')).toHaveCount(0);
     await expect(tabs).toBeVisible();
     await expect(tabs.getByRole("tab", { name: "Main" })).toHaveAttribute("data-status", "idle");

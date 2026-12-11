@@ -11,7 +11,7 @@ import {
   type LocalEnvironment,
 } from "./local-environment.ts";
 
-// SIGO-530 (ADR-0049 decision 1): with 10 Projects, 40 Tabs, and 84 live terminals on the local core, every terminal stays mounted in
+// SIGO-530 (ADR-0049 decision 1): with 10 Spaces, 40 Tabs, and 84 live terminals on the local core, every terminal stays mounted in
 // the WorkbenchTerminalRuntime while the document holds only the shown Tab's cards. The page DOM stays bounded (about 2,000 nodes)
 // and does not grow with background Tabs; switching Tabs swaps the cards without leaving any behind.
 
@@ -33,7 +33,7 @@ const domNodes = (page: Page) => page.evaluate(() => document.getElementsByTagNa
 const mounted = (page: Page) =>
   page.evaluate(() => (Reflect.get(window, "sigoTerminalRuntime") as RuntimeHook).mounted().length);
 
-test("10 Projects / 40 Tabs / 84 terminals: all stay mounted in the runtime while the DOM holds only the shown Tab", async ({
+test("10 Spaces / 40 Tabs / 84 terminals: all stay mounted in the runtime while the DOM holds only the shown Tab", async ({
   page,
 }) => {
   test.skip(!hc, "需要 SIGO_TEST_HC：百级真实终端");
@@ -61,7 +61,7 @@ test("10 Projects / 40 Tabs / 84 terminals: all stay mounted in the runtime whil
     let next = 0;
     const spaces = Array.from({ length: SPACES }, (_, s) => ({
       id: `sp-${s}`,
-      name: `Project ${s}`,
+      name: `Space ${s}`,
       folder: "",
       tabs: Array.from({ length: TABS }, (_, t) => ({
         id: `tb-${s}-${t}`,
@@ -87,7 +87,7 @@ test("10 Projects / 40 Tabs / 84 terminals: all stay mounted in the runtime whil
     await page.goto(local.href);
     await page
       .locator('[data-slot="sidebar-spaces"] [data-slot="space-row"]')
-      .filter({ hasText: "Project 0" })
+      .filter({ hasText: "Space 0" })
       .click();
     await expect(page.locator(".workbench-stage")).toHaveAttribute("data-canvas-stage", "");
 
@@ -121,10 +121,10 @@ test("10 Projects / 40 Tabs / 84 terminals: all stay mounted in the runtime whil
         },
       )
       .toBeGreaterThanOrEqual(total - 3);
-    // Visit another Project and a 2-pane Tab: the outgoing cards leave, the DOM stays within budget.
+    // Visit another Space and a 2-pane Tab: the outgoing cards leave, the DOM stays within budget.
     await page
       .locator('[data-slot="sidebar-spaces"] [data-slot="space-row"]')
-      .filter({ hasText: "Project 7" })
+      .filter({ hasText: "Space 7" })
       .click();
     const tabs = page.getByRole("region", { name: "Tab bar" });
     // Keyboard focus lands in the target Tab's pane on the click's own frame (same-frame commit, ADR-0049).
