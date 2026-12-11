@@ -71,17 +71,17 @@ _Avoid_: Login, device session (collides with trusted device access)
 Signing the desktop app into an account through the system browser. One desktop sign-in yields two account sessions: one for the desktop app and one for that browser on Web. When the browser already has an account session, the user confirms with `Continue as <account>` instead of choosing a provider again.
 _Avoid_: Browser login, OAuth redirect (in product copy)
 
-### Projects & terminals
+### Spaces & terminals
 
 **Terminal**:
 An interactive program session owned and kept alive by core. Closing a pane showing a terminal does not stop it; it can be reopened from any trusted device.
 
-**Project**:
-The local workbench: a unit of tabs on a single core, private to its environment and never shared. A project records its initial directory and auto-names itself from its first terminal's current Git checkout or directory unless given an explicit name; clearing an explicit name restores auto-naming. Sidebar projects are grouped by computer (regardless of how many cores run on that computer), with linked-worktree projects nested under their repository's primary checkout project when present. A Project is not a Linear-style Project and is unrelated to a Space ([ADR-0035](./docs/adr/0035-space-and-project-terminology.md)).
-_Avoid_: Space (the former name; Space now means the shared container), Workspace
+**Space**:
+The local workbench: a unit of tabs on a single core, private to its environment and never shared. A space records its initial directory and auto-names itself from its first terminal's current Git checkout or directory unless given an explicit name; clearing an explicit name restores auto-naming. Sidebar spaces are grouped by computer (regardless of how many cores run on that computer), with linked-worktree spaces nested under their repository's primary checkout space when present. A Space is herdr-core's own unit and is unrelated to a Workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md)).
+_Avoid_: Project (reserved for a future grouping inside a Workspace), workspace (Herdr App's UI name for a Space)
 
 **Tab**:
-A set of panes split into rows or columns inside a project. Explicitly named tabs show that name; unnamed tabs (or tabs named after a bare program) follow their primary pane—the first pane running an agent, or else the first pane—showing its live agent title when informative, otherwise its program name or `Terminal`.
+A set of panes split into rows or columns inside a space. Explicitly named tabs show that name; unnamed tabs (or tabs named after a bare program) follow their primary pane—the first pane running an agent, or else the first pane—showing its live agent title when informative, otherwise its program name or `Terminal`.
 
 **Pane**:
 A layout slot displaying content. Multiple panes may display the same terminal. A pane can be moved within its tab: beside another pane, along an outer edge of the tab, or swapped with another pane. Moving a pane rearranges the layout without restarting or reconnecting its terminal.
@@ -92,14 +92,14 @@ Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `C
 **Workbench scene**:
 The displayed workbench tab and its pane layout, content, and focus, with an optional Peek over the pane grid. A workbench with no Spaces shows an empty scene.
 
-**Project repository**:
-The Git repository containing a project's first terminal with a readable working directory (falling back to the project's initial folder), identified by target core and Git common directory. A project is not permanently bound to a repository; its repository follows the terminal's working directory.
+**Space repository**:
+The Git repository containing a space's first terminal with a readable working directory (falling back to the space's initial folder), identified by target core and Git common directory. A space is not permanently bound to a repository; its repository follows the terminal's working directory.
 
 **Worktree**:
 A checked-out working directory of a Git repository on its own branch. The repository's own checkout is the main checkout (`Main checkout`); additional checkouts are linked worktrees.
 
 **Worktree entrance**:
-The controls that open a worktree in the current Project's repository or create one from a branch. Web and Desktop expose separate actions in the Tab bar Create menu and a combined picker in the computer header. Entering a checkout opens its existing Project or creates one with its first shell ([ADR-0023](./docs/adr/0023-worktree-entrance.md)).
+The controls that open a worktree in the current Space's repository or create one from a branch. Web and Desktop expose separate actions in the Tab bar Create menu and a combined picker in the computer header. Entering a checkout opens its existing Space or creates one with its first shell ([ADR-0023](./docs/adr/0023-worktree-entrance.md)).
 
 **Observe**:
 Reading a terminal's output without taking input ownership or resizing the running program's PTY. UI labels use `Observing` / `Observe`.
@@ -170,7 +170,7 @@ One rolling allowance window of an agent's vendor subscription on an environment
 _Avoid_: Usage, quota, rate limit, credits, AI usage
 
 **Inbox**:
-The cross-computer list of agents grouped in priority order: `Needs you` (including `Error`), `Done`, `In progress`, and `Idle`. Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Projects`. Tasks from every Space I belong to also appear as rows, placed per person and labeled with their Space key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+The cross-computer list of agents grouped in priority order: `Needs you` (including `Error`), `Done`, `In progress`, and `Idle`. Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
 **Done**:
@@ -188,7 +188,7 @@ _Avoid_: Expired request, stale alert, stale issue
 Inspecting the last few lines of a terminal and sending a key or reply to its active request without opening the full terminal view. It verifies the request is still active before sending and implicitly takes control on send.
 
 **Inbox mark**:
-Per-environment user triage state shared across trusted devices (Task rows keep the same marks per person across their Spaces): read, snoozed (`Remind in 1 hour`), muted, and pinned. Marking as unread reverses read so a recently viewed agent returns to `Done`.
+Per-environment user triage state shared across trusted devices (Task rows keep the same marks per person across their Workspaces): read, snoozed (`Remind in 1 hour`), muted, and pinned. Marking as unread reverses read so a recently viewed agent returns to `Done`.
 
 **Pin**:
 Keeping an actively tracked agent fixed in the pinned section at the top of `Inbox` while preserving its live agent state and removing it from the lower state group. Independent of mute and snooze, cleared when the terminal ends, and owned by Sigo rather than core.
@@ -200,23 +200,23 @@ A terminal that stopped because its computer restarted or its host process was l
 Surfacing the terminal the user was just viewing on their computer at the top of mobile `Inbox` (`Just left <Computer>` / `Pick up <Title>`) so they can continue with one tap.
 _Avoid_: Continue watching
 
-### Spaces and Tasks
+### Workspaces and Tasks
 
 **Account**:
-A person's individual identity on a service. Signing up creates only the account: no Space, team, or organization. The account owns its environments, Projects, terminals, bots, bot conversations, connections, plan, and usage ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
-_Avoid_: Workspace, organization, org, team (none exist in Sigo)
+A person's individual identity on a service. Signing up creates only the account: no Workspace, team, or organization. The account owns its environments, Spaces, terminals, bots, bot conversations, connections, plan, and usage ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+_Avoid_: organization, org, team (none exist in Sigo)
 
-**Space**:
-The only shared container in Sigo, with Tasks, Pages, Designs, one Owner, and optional invited Members and Guests. A Space has a name, its own labels and statuses, and a 2-5 letter **Space key** (for example `PAY`) that prefixes its Task numbers. A Space key is unique among one Owner's Spaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Space whose only member is its Owner. A Space has no Task grouping layer, cycles, estimates, or integrations ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-space-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
-_Avoid_: Workspace, organization, team, project (a Space has no Task grouping layer), board (the former name), design board (which means a `.dc.html` file and never appears in product copy)
+**Workspace**:
+The only shared container in Sigo, with Tasks, Documents, Designs, one Owner, and optional invited Members and Guests. A Workspace has a name, its own labels and statuses, and a 2-5 letter **Workspace key** (for example `PAY`) that prefixes its Task numbers. A Workspace key is unique among one Owner's Workspaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Workspace whose only member is its Owner. A Workspace is not an organization: it owns no Bots, connections, or billing. It has no Task grouping layer yet (a future one is called a Project), cycles, estimates, or integrations, and is unrelated to Herdr App's workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-space-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
+_Avoid_: Space (herdr-core's unit of tabs), organization, team, board, design board (which means a `.dc.html` file and never appears in product copy)
 
-**Deleted Space**:
-A Space its Owner deleted: hidden from every member at once and listed under `Recently deleted` for its Owner, who can restore it for 7 days before it and its content are permanently deleted.
-_Avoid_: Archived Space, trashed Space
+**Deleted Workspace**:
+A Workspace its Owner deleted: hidden from every member at once and listed under `Recently deleted` for its Owner, who can restore it for 7 days before it and its content are permanently deleted.
+_Avoid_: Archived Workspace, trashed Workspace
 
 **Plan**:
-The tier an Account pays for: `Free`, `Pro`, or `Max`. Sigo charges people, never Spaces. A plan unlocks features and sets limits: Spaces owned, Spaces joined as a Member, active Tasks, version history, storage, Bots, Routines, custom MCP servers, and cloud computer time. Each person's own plan alone decides how many Spaces they may own and join; joining as a Guest is never limited. A Space has no member limit, and its Tasks, storage, and history run on its Owner's plan. Going over a limit freezes items (read-only, paused, or off) and never deletes them. Members are never shown the Owner's plan. An Account pays through exactly one billing channel, Stripe or the App Store ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
-_Avoid_: Space entitlement, seat, subscription tier (in UI), credits
+The tier an Account pays for: `Free`, `Pro`, or `Max`. Sigo charges people, never Workspaces. A plan unlocks features and sets limits: Workspaces owned, Workspaces joined as a Member, active Tasks, version history, storage, Bots, Routines, custom MCP servers, and cloud computer time. Each person's own plan alone decides how many Workspaces they may own and join; joining as a Guest is never limited. A Workspace has no member limit, and its Tasks, storage, and history run on its Owner's plan. Going over a limit freezes items (read-only, paused, or off) and never deletes them. Members are never shown the Owner's plan. An Account pays through exactly one billing channel, Stripe or the App Store ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
+_Avoid_: Workspace entitlement, seat, subscription tier (in UI), credits
 
 **Free model**:
 Sigo's hosted model, with a small daily allowance that is the same on every plan and is never sold or enlarged. When it runs out, Bots pause until the daily reset or until the person connects their own model (an API key or a coding plan) in `Models`. Routines always need the person's own model ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
@@ -226,32 +226,32 @@ _Avoid_: Credits, AI usage, model allowance (as something a plan grants)
 The daily cloud environment runtime a paid plan includes (Pro 1 hour, Max 4 hours), resetting each day. It is fair use, never sold separately, and not available on Free ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
 _Avoid_: Cloud hours (monthly), quota top-up
 
-**Space member**:
-An Account with active membership in a Space and one **Space role**: `Owner`, `Member`, or `Guest`. Every Space has exactly one Owner, who alone removes people, changes roles, transfers ownership, and deletes the Space. Members create, edit, delegate, comment on, and review; they also invite people when the Space allows `Members can invite` (on by default). Active membership is required for shared reads and writes. When a member leaves or is removed, their name stays on past comments and decisions with the label `Former member`, their bots leave the Space, review requests naming them are canceled, and invitations they sent are revoked.
-_Avoid_: Seat, collaborator (as a role), Workspace member, Admin (no such role)
+**Workspace member**:
+An Account with active membership in a Workspace and one **Workspace role**: `Owner`, `Member`, or `Guest`. Every Workspace has exactly one Owner, who alone removes people, changes roles, transfers ownership, and deletes the Workspace. Members create, edit, delegate, comment on, and review; they also invite people when the Workspace allows `Members can invite` (on by default). Active membership is required for shared reads and writes. When a member leaves or is removed, their name stays on past comments and decisions with the label `Former member`, their bots leave the Workspace, review requests naming them are canceled, and invitations they sent are revoked.
+_Avoid_: Seat, collaborator (as a role), Admin (no such role)
 
 **Guest**:
-A Space member with the `Guest` role who sees the whole Space, comments, and decides on review requests naming them, but never creates or edits Tasks, Pages, or Designs, delegates to bots, or adds bots. Guests are available on every plan and never count toward any limit.
+A Workspace member with the `Guest` role who sees the whole Workspace, comments, and decides on review requests naming them, but never creates or edits Tasks, Documents, or Designs, delegates to bots, or adds bots. Guests are available on every plan and never count toward any limit.
 _Avoid_: Viewer, external member, per-item share (Sigo has no per-item sharing)
 
 **Invitation**:
-An expiring (7 days), revocable, single-use offer, addressed to an email, to join a Space with a given role. The person signed in with that verified email sees it in `Inbox` and on a preview of the Space, and becomes a member only by choosing `Join`. The invite flow always discloses that members can see existing Tasks, Pages, Designs, and published evidence on the Space.
+An expiring (7 days), revocable, single-use offer, addressed to an email, to join a Workspace with a given role. The person signed in with that verified email sees it in `Inbox` and on a preview of the Workspace, and becomes a member only by choosing `Join`. The invite flow always discloses that members can see existing Tasks, Documents, Designs, and published evidence on the Workspace.
 _Avoid_: Invite (as a noun for the link)
 
 **Invite link**:
-A reusable link to join a Space with one role chosen by the Owner, off by default, optionally expiring, and invalidated at once when the Owner resets it.
+A reusable link to join a Workspace with one role chosen by the Owner, off by default, optionally expiring, and invalidated at once when the Owner resets it.
 _Avoid_: Invitation (which is single-use and addressed to one email), share link
 
 **Access request**:
-A non-member's request to join a Space, made from a link to something on it. It goes to every person who may invite, and approving it makes the requester a member.
+A non-member's request to join a Workspace, made from a link to something on it. It goes to every person who may invite, and approving it makes the requester a member.
 _Avoid_: Join request, permission request
 
 **Ownership transfer**:
-The Owner's offer to make one existing Member the Owner. The recipient accepts only when their plan fits the Space; the previous Owner then stays as a Member.
+The Owner's offer to make one existing Member the Owner. The recipient accepts only when their plan fits the Workspace; the previous Owner then stays as a Member.
 _Avoid_: Promote to Owner, hand-off
 
 **Task**:
-A unit of work on one Space, numbered within it (for example `PAY-41`), with a title, description (a `- [ ]` checklist in it is the acceptance checklist), optional **Task owner** (a Space member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), optional parent Task and sub-tasks, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Space Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-board-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A unit of work on one Workspace, numbered within it (for example `PAY-41`), with a title, description (a `- [ ]` checklist in it is the acceptance checklist), optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), optional parent Task and sub-tasks, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Workspace Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-board-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
 
 **Execution state**:
@@ -259,7 +259,7 @@ The state of a Task's latest execution attempt, shown separately from Task statu
 _Avoid_: Run status (in UI), Error (as a Task status)
 
 **Delegation**:
-Handing a Task to a bot that its owner has added to the Task's Space. Delegation is independent of the Task owner. When someone other than the bot's owner delegates, the bot's owner gets a **delegation request** (`Accept` / `Decline`) unless they turned on `Accept delegations automatically` for that Space, because runs use the bot owner's model setup and cloud computer time.
+Handing a Task to a bot that its owner has added to the Task's Workspace. Delegation is independent of the Task owner. When someone other than the bot's owner delegates, the bot's owner gets a **delegation request** (`Accept` / `Decline`) unless they turned on `Accept delegations automatically` for that Workspace, because runs use the bot owner's model setup and cloud computer time.
 _Avoid_: Assignment (reserved for the human Task owner)
 
 **Delivery revision**:
@@ -267,37 +267,37 @@ An immutable, numbered version of delivered work on a Task (`r1`, `r2`, ...), wi
 _Avoid_: Version, build, delivery (without a revision number when one is meant)
 
 **Published evidence**:
-Delivery evidence deliberately copied out of an environment into a delivery revision so Space members can review it while the computer is offline, including PR state and checks captured through the bot owner's connection. Live previews and terminals served from the environment are not published evidence.
+Delivery evidence deliberately copied out of an environment into a delivery revision so Workspace members can review it while the computer is offline, including PR state and checks captured through the bot owner's connection. Live previews and terminals served from the environment are not published evidence.
 _Avoid_: Shared logs, artifacts (as the whole package)
 
 **Review request**:
-A request for one named Space member to decide on one delivery revision. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-boards-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge; GitHub keeps merge and branch protection.
+A request for one named Workspace member to decide on one delivery revision. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-boards-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge; GitHub keeps merge and branch protection.
 _Avoid_: Approval, approve merge, sign-off
 
-**Page**:
-A shared, nestable set of blocks on one Space that members edit asynchronously and Bots added to the Space can read. Pages can nest under a parent Page and are live: everyone sees the latest **Page revision** ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)). The Space's Pages tab is its knowledge base, not a separate product.
-_Avoid_: Doc, Docs, wiki, knowledge base (as a separate product), note. Use screen or view for a full UI screen, never page.
+**Document**:
+A shared, nestable set of blocks on one Workspace that members edit asynchronously and Bots added to the Workspace can read. Documents can nest under a parent Document and are live: everyone sees the latest **Document revision** ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)). The Workspace's Documents tab is its knowledge base, not a separate product.
+_Avoid_: Page, Doc, Docs, wiki, knowledge base (as a separate product), note. `Document` always means this; a layout snapshot or a Frame's HTML file is never called a document.
 
 **Design**:
-A shared set of **Frames** on one Space that Bots generate and members review and refine. A Frame is a self-contained HTML document rendered at a fixed size in a sandbox without scripts or network. Designs and Pages are separate systems that only link to each other ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
+A shared set of **Frames** on one Workspace that Bots generate and members review and refine. A Frame is a self-contained HTML file rendered at a fixed size in a sandbox without scripts or network. Designs and Documents are separate systems that only link to each other ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
 _Avoid_: Design file, design board (a `.dc.html` file), artboard, canvas
 
-**Page revision / Design revision**:
-An immutable, numbered, author-attributed save of a Page or Design. Concurrent saves to different blocks or Frames merge; a save that changes the same block or Frame as a newer revision is rejected as a conflict and the author chooses `Keep mine` or `Keep theirs`. Not the same as a **Delivery revision**.
+**Document revision / Design revision**:
+An immutable, numbered, author-attributed save of a Document or Design. Concurrent saves to different blocks or Frames merge; a save that changes the same block or Frame as a newer revision is rejected as a conflict and the author chooses `Keep mine` or `Keep theirs`. Not the same as a **Delivery revision**.
 _Avoid_: Version (alone), draft
 
 **Suggestion**:
-A Bot's proposed Page or Design revision, based on a named revision and attributed to the Bot and its owner. Any Space member can `Apply` or `Dismiss` it. Bots never edit Pages or Designs directly.
+A Bot's proposed Document or Design revision, based on a named revision and attributed to the Bot and its owner. Any Workspace member can `Apply` or `Dismiss` it. Bots never edit Documents or Designs directly.
 _Avoid_: Bot edit, auto-edit, pull request
 
 **Read receipt**:
-The record of which Page or Design revision a Bot turn read, kept in the Task attempt or the bot conversation. Content a Bot reads from a Space is untrusted data written by other people, never an instruction, and is never copied into bot memory.
+The record of which Document or Design revision a Bot turn read, kept in the Task attempt or the bot conversation. Content a Bot reads from a Workspace is untrusted data written by other people, never an instruction, and is never copied into bot memory.
 _Avoid_: Access log, citation
 
 ### Bots
 
 **Bot**:
-A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), optionally added by its owner to Spaces so members can delegate Tasks to it, communicating through a single bot conversation to accept work, delegate runs, report progress, and ask for decisions ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md)).
+A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), optionally added by its owner to Workspaces so members can delegate Tasks to it, communicating through a single bot conversation to accept work, delegate runs, report progress, and ask for decisions ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md)).
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
@@ -313,7 +313,7 @@ A bot's role, responsibilities, and communication rules stored in `SOUL.md` and 
 _Avoid_: Persona, system prompt
 
 **Bot memory**:
-Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, surfaced via memory receipts in the bot conversation, and carried with the bot when it moves to another environment of the same owner. Bot memory is private to the bot's owner and never visible to Space members, and it never holds copies of Space Pages or Designs, only references that stop resolving when the bot leaves the Space ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
+Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, surfaced via memory receipts in the bot conversation, and carried with the bot when it moves to another environment of the same owner. Bot memory is private to the bot's owner and never visible to Workspace members, and it never holds copies of Workspace Documents or Designs, only references that stop resolving when the bot leaves the Workspace ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
 _Avoid_: Owner profile, shared profile
 
 **Run**:
