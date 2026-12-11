@@ -55,6 +55,7 @@ function plist(registration: DaemonRegistration, executable: string): string {
 <plist version="1.0">
 <dict>
 <key>Label</key><string>${label}</string>
+<key>AssociatedBundleIdentifiers</key><array><string>sh.sigo.desktop</string></array>
 <key>ProgramArguments</key><array><string>${xml(executable)}</string><string>daemon</string><string>run</string></array>
 <key>RunAtLoad</key><true/>
 <key>ExitTimeOut</key><integer>10</integer>

@@ -60,6 +60,8 @@ Use lazy command loading with `@stricli/core`, `@clack/prompts` for prompts, `no
 
 Build releases with `bun build --compile --bytecode --format=esm` for macOS and Linux on arm64 and x64. Distribute through Desktop's command installer, a Homebrew tap, and a standalone install script. The executable runs without a system Node installation. Distribution excludes npm. Code-sign and notarize the macOS executable using the existing Apple signing credentials. All end-to-end CLI tests run against the compiled binary with isolated state, core, Service, and Relay as needed.
 
+The protected Desktop release workflow builds the macOS CLI on native arm64 and x64 runners using the Desktop signing environment. Each job uploads a `cli-darwin-<arch>` workflow artifact containing `sigo-darwin-<arch>.zip` with one executable named `sigo`. The binary has the `sh.sigo.cli` Developer ID signing identifier. The embedded filesystem watcher is signed by the same team so the executable can use Hardened Runtime library validation. CI checks the Developer ID signature and Apple's online notarization ticket on the unpacked Mach-O, then runs the CLI and foreground daemon tests from that staging path. The ticket is fetched online for the bare executable.
+
 ## Runtime verification (SIGO-682)
 
 Use Bun 1.4.5 for P1. The [runtime spike](../research/sigo-bun-runtime.md) passed SQLite driver parity, Unix-socket oRPC, credential-store operations, and compiled CLI tests with an isolated core on macOS arm64 and Linux arm64. Package the platform-specific native watcher and the Local workbench assets explicitly. The fixed-runner startup budget, x64 testing, release signing, and platform service checks still apply.

@@ -164,6 +164,13 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
           encoding: "utf8",
         }).trim(),
       ).toBe("true");
+      expect(
+        execFileSync(
+          "/usr/bin/plutil",
+          ["-extract", "AssociatedBundleIdentifiers.0", "raw", definition],
+          { encoding: "utf8" },
+        ).trim(),
+      ).toBe("sh.sigo.desktop");
     } else {
       expect(
         execFileSync("/usr/bin/systemctl", ["--user", "is-enabled", `${a.label}.service`], {
