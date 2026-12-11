@@ -1,5 +1,6 @@
 import {
   formatBotRelativeTime,
+  isBotFirstMessageState,
   type BotAutonomyLevel,
   type BotConversationItem,
   type BotDecisionAnswer,
@@ -52,6 +53,7 @@ import { SlashSkillMenu } from "../skills/slash-skill-menu.tsx";
 import { useNow } from "../workbench/use-now.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
+import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
 import {
@@ -389,6 +391,7 @@ export function BotChatView({
   const desktopBridge = useDesktopBridge();
   const cloudUsage = useCloudUsage();
   const [homeOpen, setHomeOpen] = useState(false);
+  const [homeSettingsOpen, setHomeSettingsOpen] = useState(false);
   const [migrationDirection, setMigrationDirection] = useState<"to_cloud" | "to_local" | null>(
     null,
   );
@@ -527,20 +530,31 @@ export function BotChatView({
     !isQuotaExhausted && cloudEnv !== undefined && cloudEnv.state === "hibernated";
   const isPaused = bot.status === "paused";
   const pillNote = isQuotaExhausted
-    ? "Cloud environment · paused"
+    ? "Cloud computer · paused"
     : isLocalOffline
       ? "Local · offline"
       : isCloudHibernated
-        ? "Cloud environment · hibernated"
+        ? "Cloud computer · hibernated"
         : isPaused
           ? "Paused"
           : bot.runtime === "cloud"
-            ? "Cloud environment"
+            ? "Cloud computer"
             : "Local";
+  const isFirstMessage = isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
   const computerName = offlineComputerName || cloudEnv?.name || "This computer";
   const resetDateLabel = cloudUsage.data
     ? formatQuotaResetDate(cloudUsage.data.resetsAt)
     : undefined;
+
+  function handleToggleHome() {
+    setHomeSettingsOpen(false);
+    setHomeOpen((open) => !open);
+  }
+
+  function handleViewGuardrails() {
+    setHomeSettingsOpen(true);
+    setHomeOpen(true);
+  }
 
   function handleOpenTerminal(terminal: BotTerminalRef) {
     void openTerminal(terminal);
@@ -797,7 +811,7 @@ export function BotChatView({
             data-slot="bot-header-capsule"
             aria-expanded={homeOpen}
             aria-controls="bot-home"
-            onClick={() => setHomeOpen((open) => !open)}
+            onClick={handleToggleHome}
             className="flex h-8.5 cursor-pointer items-center gap-2 rounded-capsule border-0 bg-surface-popover pr-3.5 pl-2 text-body-lg text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" muted={isPaused} />
@@ -810,7 +824,7 @@ export function BotChatView({
               aria-label="Home"
               aria-pressed={homeOpen}
               aria-controls="bot-home"
-              onClick={() => setHomeOpen((open) => !open)}
+              onClick={handleToggleHome}
               className={cn(
                 "grid size-8.5 cursor-pointer place-items-center rounded-capsule border-0 shadow-rest ring-1 ring-line-hair transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
                 homeOpen
@@ -846,7 +860,7 @@ export function BotChatView({
                   <div
                     key={item.id}
                     role="separator"
-                    aria-label="Notice"
+                    aria-label={item.code === "created" ? "New" : "Notice"}
                     className="flex items-center gap-2.5 text-caption text-fg-subtle"
                   >
                     <span className="h-px flex-1 bg-line-hair" />
@@ -949,6 +963,14 @@ export function BotChatView({
                 </p>
               );
             })}
+
+            {isFirstMessage && (
+              <BotFirstMessagePrompts
+                disabled={!canReadLive || isPaused || isQuotaExhausted || sendMessage.isPending}
+                onSelectStarter={handleSend}
+                onViewGuardrails={handleViewGuardrails}
+              />
+            )}
 
             {activeTurn && (
               <div
@@ -1099,7 +1121,9 @@ export function BotChatView({
                 placeholder={
                   replyingToCard
                     ? `Reply to ${replyingToCard.payload.title}…`
-                    : "Assign work, type / to invoke a skill, or say a settings change"
+                    : isFirstMessage
+                      ? `Message ${bot.name}`
+                      : "Assign work, type / to invoke a skill, or say a settings change"
                 }
                 onSend={handleSend}
               />
@@ -1120,7 +1144,12 @@ export function BotChatView({
           updatingBot={updateBot.isPending}
           updatingPolicy={updatePolicy.isPending}
           deletingBot={deleteBot.isPending}
-          onClose={() => setHomeOpen(false)}
+          onClose={() => {
+            setHomeOpen(false);
+            setHomeSettingsOpen(false);
+          }}
+          settingsOpen={homeSettingsOpen}
+          onSettingsOpenChange={setHomeSettingsOpen}
           onSelectTask={handleSelectTask}
           onOpenProofDiff={(proof) => handleOpenDiff(proof.id)}
           onOpenProofMedia={(proof) => setMediaViewer({ title: proof.title, media: proof.media })}

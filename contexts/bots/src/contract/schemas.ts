@@ -1387,3 +1387,36 @@ export const importBotMigrationResponseSchema: z.ZodType<ImportBotMigrationRespo
   importedRoutinesCount: z.number().int().nonnegative(),
   importedTasksCount: z.number().int().nonnegative(),
 });
+
+/**
+ * Whether a Bot conversation is still in its freshly created first-message state (DeskBotNew board):
+ * created notice present, no earlier archived pages, no active turn, at most the opening greeting,
+ * and no user message, decision card, or activity summary yet.
+ */
+export function isBotFirstMessageState(options: {
+  readonly items: readonly BotConversationItem[];
+  readonly activeTurn?: ActiveBotTurn | null | undefined;
+  readonly hasEarlierMessages?: boolean | undefined;
+}): boolean {
+  if (options.hasEarlierMessages) return false;
+  if (options.activeTurn != null) return false;
+  let hasCreatedNotice = false;
+  let assistantMessages = 0;
+  for (const item of options.items) {
+    if (item.kind === "system_notice") {
+      if (item.code === "created") hasCreatedNotice = true;
+      continue;
+    }
+    if (item.kind === "assistant_message") {
+      assistantMessages += 1;
+      if (assistantMessages > 1) return false;
+      continue;
+    }
+    if (item.kind === "decision_card") {
+      // Onboarding setting cards (such as Connect services for preset bots) may appear before the user's first message.
+      continue;
+    }
+    return false;
+  }
+  return hasCreatedNotice;
+}
