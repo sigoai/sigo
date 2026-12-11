@@ -65,6 +65,8 @@ export interface ScratchSheetLayout {
 export interface ScratchSheetActions {
   readonly onClose: (restoreFocus: boolean) => void;
   readonly onExited: (reference: TerminalReference) => void;
+  /** The Scratch terminal became a layout pane, so it is no longer this root's Scratch. */
+  readonly onPromoted: (reference: TerminalReference) => void;
   readonly onToggleZoom: () => void;
   readonly onRetry: () => void;
   readonly onConnectionEnd: () => void;
@@ -122,6 +124,9 @@ export function ScratchSheet({
       )
     : undefined;
   const finished = terminal?.state === "finished";
+  // A remembered session is mounted while summon confirms it; an exit or end seen before then belongs to a stale
+  // record that the receipt replaces, so it must not close the sheet.
+  const confirming = state.loading;
   const recoveries =
     useMachineTargetRecovery(session?.reference.coreId ?? "", core?.machine) + coreLink.recoveries;
   const sessionKey = session
@@ -150,26 +155,29 @@ export function ScratchSheet({
   );
 
   const reportExited = useEffectEvent((reference: TerminalReference) => {
-    if (!pinning) actions.onExited(reference);
+    if (!pinning && !confirming) actions.onExited(reference);
   });
   useEffect(() => {
-    if (finished && session && active && isPresent && !pinning) {
+    if (finished && session && active && isPresent && !pinning && !confirming) {
       reportExited(session.reference);
     }
-  }, [finished, session, active, isPresent, pinning]);
+  }, [finished, session, active, isPresent, pinning, confirming]);
 
   function openAsPane(): void {
     if (!canPin || !pinTarget || !session || sheetRef.current?.closest("[inert]")) return;
     const bounds = sheetRef.current?.getBoundingClientRect();
+    const reference = session.reference;
     setPinning(true);
     const started = pinTarget.split(session.reference.address, {
       direction: "right",
       onExisting() {
         setPinning(false);
+        actions.onPromoted(reference);
         actions.onClose(false);
       },
       onPinned(paneId) {
         setPinning(false);
+        actions.onPromoted(reference);
         actions.onClose(false);
         if (bounds) animateTerminalPin(bounds, paneId);
       },
@@ -315,8 +323,8 @@ export function ScratchSheet({
             onToggleZoom={actions.onToggleZoom}
             onHide={() => actions.onClose(true)}
           />
-          <div className="scratch-sheet-body">
-            {state.error || state.loading || !session ? (
+          <div className="scratch-sheet-body" data-terminal-surface="">
+            {state.error || !session ? (
               <ScratchSheetFallback error={state.error} onRetry={actions.onRetry} />
             ) : (
               <SingleTerminalStage
@@ -357,7 +365,7 @@ export function ScratchSheet({
                     takeControlOnOpen: true,
                     onOwnership: () => {},
                     onEnd: () => {
-                      if (session && !pinning) actions.onExited(session.reference);
+                      if (session && !pinning && !confirming) actions.onExited(session.reference);
                     },
                     ready,
                     onReady: () => {

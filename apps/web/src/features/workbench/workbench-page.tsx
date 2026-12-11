@@ -567,6 +567,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
                         actions={{
                           onClose: scratch.close,
                           onExited: scratch.handleExited,
+                          onPromoted: scratch.forget,
                           onToggleZoom: scratch.toggleZoom,
                           onRetry: scratch.retry,
                           onConnectionEnd: environment.probe,

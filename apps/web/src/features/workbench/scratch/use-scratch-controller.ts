@@ -16,7 +16,7 @@ import {
 import { usePeekFocusRestore } from "../peek/use-peek-focus-restore.ts";
 import { useShortcut } from "../shortcuts.ts";
 import { useWorkbench } from "../workbench-context.ts";
-import { INITIAL_SCRATCH_STATE, type ScratchState } from "./scratch-state.ts";
+import { INITIAL_SCRATCH_STATE, type ScratchSession, type ScratchState } from "./scratch-state.ts";
 
 export interface ScratchControllerOptions {
   readonly shownEnvironmentId: string;
@@ -29,6 +29,8 @@ export interface ScratchController {
   readonly open: () => void;
   readonly close: (restoreFocus?: boolean) => void;
   readonly handleExited: (reference: TerminalReference) => void;
+  /** Stop reusing a terminal that left Scratch (Open as pane), so the next open waits for a fresh summon. */
+  readonly forget: (reference: TerminalReference) => void;
   readonly toggle: () => void;
   readonly toggleZoom: () => void;
   readonly retry: () => void;
@@ -43,16 +45,19 @@ function beginSummonState(
   current: ScratchState,
   envId: string,
   preserveSession: boolean,
+  remembered: ScratchSession | null,
 ): ScratchState {
   if (preserveSession && current.open && current.session) {
     return { ...current, environmentId: envId, loading: false, error: null };
   }
+  // Reopening the root it last showed mounts that Scratch at once while summon confirms it in the background,
+  // so a reopen skips the summon round trip; a different receipt swaps the session in.
   return {
     open: true,
     zoomed: false,
     environmentId: envId,
     loading: true,
-    session: null,
+    session: remembered,
     error: null,
   };
 }
@@ -117,6 +122,9 @@ export function useScratchController({
   const lastTargetRef = useRef<ScratchSummonTarget | null>(null);
   const activeTargetKeyRef = useRef<string | null>(null);
   const lastRemovedKeyRef = useRef<string | null>(null);
+  const rememberedRef = useRef<{ readonly key: string; readonly session: ScratchSession } | null>(
+    null,
+  );
 
   const visible = state.open && state.environmentId === shownEnvironmentId && !disabled;
   const focusRestore = usePeekFocusRestore(visible, restoreFocusOnClose);
@@ -188,17 +196,33 @@ export function useScratchController({
     lastRemovedKeyRef.current = null;
     if (options.key !== undefined) activeTargetKeyRef.current = options.key;
     const envId = targetEnvironmentId(target);
+    const remembered = rememberedRef.current;
+    const reuse =
+      remembered &&
+      options.key &&
+      remembered.key === options.key &&
+      remembered.session.reference.environmentId === envId
+        ? remembered.session
+        : null;
 
-    setState((current) => beginSummonState(current, envId, options.preserveSession));
+    setState((current) => beginSummonState(current, envId, options.preserveSession, reuse));
 
     const targetClient = computerClient(workbench, envId);
+    const key = options.key;
     void summonScratch(targetClient, target, controller.signal).then(
       (receipt) => {
         if (controller.signal.aborted || requestIdRef.current !== requestId) return;
+        if (key) {
+          rememberedRef.current = {
+            key,
+            session: { reference: receipt.reference, root: receipt.root, name: receipt.name },
+          };
+        }
         setState((current) => applySummonReceipt(current, receipt));
       },
       (error: unknown) => {
         if (controller.signal.aborted || requestIdRef.current !== requestId) return;
+        rememberedRef.current = null;
         setState((current) => applySummonError(current, error));
       },
     );
@@ -234,7 +258,17 @@ export function useScratchController({
     setState(INITIAL_SCRATCH_STATE);
   }
 
+  function forget(reference: TerminalReference): void {
+    if (
+      rememberedRef.current &&
+      sameTerminalReference(rememberedRef.current.session.reference, reference)
+    ) {
+      rememberedRef.current = null;
+    }
+  }
+
   function handleExited(reference: TerminalReference): void {
+    forget(reference);
     if (state.open && state.session && sameTerminalReference(state.session.reference, reference)) {
       close(true);
     }
@@ -271,6 +305,7 @@ export function useScratchController({
     open,
     close,
     handleExited,
+    forget,
     toggle,
     toggleZoom,
     retry,

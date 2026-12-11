@@ -226,7 +226,8 @@ export class TerminalPresentationUnavailable extends Error {
 
 /** Current surface of the outer Pane card (decision 0023); returns empty string outside a card (standalone terminal page). */
 export function cardSurface(container: HTMLElement | null) {
-  const card = container?.closest<HTMLElement>('[data-slot="pane-card"]');
+  // Overlay hosts without a pane card (Scratch) opt in with `data-terminal-surface` and set `--pane-card-surface`.
+  const card = container?.closest<HTMLElement>('[data-slot="pane-card"], [data-terminal-surface]');
   return card ? getComputedStyle(card).getPropertyValue("--pane-card-surface").trim() : "";
 }
 

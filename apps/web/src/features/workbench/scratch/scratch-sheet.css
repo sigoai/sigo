@@ -90,6 +90,8 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  /* The terminal paints on the sheet body color, so no darker inner frame shows around it (ScratchTerminal board). */
+  --pane-card-surface: var(--surface-card);
   background: var(--surface-card);
 }
 
