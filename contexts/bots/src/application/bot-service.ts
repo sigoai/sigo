@@ -103,6 +103,7 @@ import {
 export { BotModelNotReadyError, BotServiceError, type BotServiceErrorCode };
 
 const CLOSE_SETTLEMENT_GRACE_MS = 1_000;
+const RETRY_OPERATION_PREFIX = "retry_";
 export type {
   BotTurnFailureDescription,
   BotTurnFailureInput,
@@ -213,6 +214,8 @@ export interface BotService {
   readonly taskStore: BotTaskStore;
   /** Authoritative `bot_delivery_proofs` store. */
   readonly proofStore: BotProofStore;
+  /** Wait for startup reconciliation before publishing conversation snapshots. */
+  ready(): Promise<void>;
   getRevision(): number;
   listBots(): BotSummary[];
   getBot(botId: string): GetBotResponse | undefined;
@@ -477,6 +480,14 @@ export function createBotService(options: BotServiceOptions): BotService {
     return item?.kind === "user_message" ? item : undefined;
   }
 
+  function retryUserItem(card: BotDecisionCardView | undefined) {
+    if (card?.kind !== "error" || !card.payload.retryItemId) return undefined;
+    const item = options.store
+      .listItems(card.botId)
+      .find((candidate) => candidate.id === card.payload.retryItemId);
+    return item?.kind === "user_message" ? item : undefined;
+  }
+
   /**
    * End a turn whose Bot model could not answer (ADR-0057): settle it `failed` and open an `Error`
    * card with the cause and Retry. The error never becomes an assistant message.
@@ -524,54 +535,61 @@ export function createBotService(options: BotServiceOptions): BotService {
     }
   }
 
-  /**
-   * Restart reconciliation (ADR-0057): a turn still `running` in `bots.sqlite` was cut off by a
-   * Companion or computer restart. Mark it `interrupted`, open an `Error` card with Retry for user
-   * turns, and abort the engine's leftover work so nothing reruns on its own.
-   */
-  function reconcileInterruptedTurns(): Promise<void> {
-    const interruptedBots = new Set<string>();
-    for (const turn of options.store.listRunningTurns()) {
-      const finishedAt = clock();
-      options.store.settleTurn(turn.id, "interrupted", finishedAt);
-      interruptedBots.add(turn.botId);
+  /** Recover the last durable reply before aborting work left by a Companion restart. */
+  async function reconcileInterruptedTurns(): Promise<void> {
+    const turns = options.store.listRunningTurns();
+    if (turns.length === 0) return;
+    const finishedAt = clock();
+    for (const turn of turns) {
       const bot = options.store.getBot(turn.botId);
-      const userItem = userItemOfTurn(turn.botId, turn.id);
-      const computerName = options.environmentName || "this computer";
-      const payload =
-        turn.kind === "system"
-          ? interruptedRoutineTurnCardPayload({
-              turnId: turn.id,
-              botName: bot?.name ?? "",
-              computerName,
-            })
-          : userItem
-            ? interruptedTurnCardPayload({
-                turnId: turn.id,
-                botName: bot?.name ?? "",
-                computerName,
-                userItem,
-              })
-            : undefined;
-      if (bot && payload) {
-        orchestrator.openDecisionCard({
-          botId: turn.botId,
-          kind: "error",
-          intentKey: `turn_interrupted:${turn.id}`,
-          payload,
-        });
+      if (!bot) continue;
+      const text = await options.engine.readLiveReply?.(turn.botId, turn.operationId);
+      // A second restart can occur after this write but before the engine abort or turn settlement.
+      if (text && !options.store.findItemByTurnAndKind(turn.botId, turn.id, "assistant_message")) {
+        options.store.appendItem(
+          turn.botId,
+          {
+            kind: "assistant_message",
+            id: `item_${randomUUID().slice(0, 12)}`,
+            turnId: turn.id,
+            parts: [{ id: "reply", kind: "text", text }],
+            durationMs: Math.max(0, finishedAt - turn.startedAt),
+            createdAt: finishedAt,
+          },
+          { preview: truncatePreview(text), activityAt: finishedAt },
+        );
       }
+      const retryCard = turn.operationId.startsWith(RETRY_OPERATION_PREFIX)
+        ? orchestrator
+            .listDecisionCards(turn.botId)
+            .find((card) => card.id === turn.operationId.slice(RETRY_OPERATION_PREFIX.length))
+        : undefined;
+      const userItem = userItemOfTurn(turn.botId, turn.id) ?? retryUserItem(retryCard);
+      const cardContext = {
+        turnId: turn.id,
+        botName: bot.name,
+        computerName: options.environmentName || "this computer",
+      };
+      orchestrator.openDecisionCard({
+        botId: turn.botId,
+        kind: "error",
+        intentKey: `turn_interrupted:${turn.id}`,
+        payload:
+          turn.kind === "system"
+            ? interruptedRoutineTurnCardPayload(cardContext)
+            : interruptedTurnCardPayload({ ...cardContext, userItem }),
+      });
+    }
+
+    await options.engine.abortBotTurns?.([...new Set(turns.map((turn) => turn.botId))]);
+    for (const turn of turns) {
+      options.store.settleTurn(turn.id, "interrupted", finishedAt);
       turnMeta.set(turn.id, { kind: turn.kind, modelSlot: "brain", startedAt: turn.startedAt });
       recordTurnSettled(turn.botId, turn.id, "interrupted", finishedAt, {
         failureCode: "interrupted",
         summary: "Companion restarted while the turn was running.",
       });
     }
-    const abortBotTurns = options.engine.abortBotTurns?.bind(options.engine);
-    if (!abortBotTurns || interruptedBots.size === 0) return Promise.resolve();
-    return Promise.allSettled([...interruptedBots].map((botId) => abortBotTurns(botId))).then(
-      () => undefined,
-    );
   }
   const reconciled = reconcileInterruptedTurns();
 
@@ -1084,11 +1102,9 @@ export function createBotService(options: BotServiceOptions): BotService {
     await reconciled;
     const bot = options.store.getBot(card.botId);
     if (!bot || bot.status !== "active") return;
-    const item = options.store
-      .listItems(card.botId)
-      .find((candidate) => candidate.id === card.payload.retryItemId);
-    if (item?.kind !== "user_message") return;
-    const operationId = `retry_${card.id}`;
+    const item = retryUserItem(card);
+    if (!item) return;
+    const operationId = `${RETRY_OPERATION_PREFIX}${card.id}`;
     if (options.store.getTurnByOperationId(operationId)) return;
     const timestamp = clock();
     const turnId = `turn_${randomUUID().slice(0, 12)}`;
@@ -1575,6 +1591,7 @@ export function createBotService(options: BotServiceOptions): BotService {
   }
 
   async function waitForTurnIdle(botId?: string): Promise<void> {
+    await reconciled;
     if (pendingSettlements.size > 0) {
       await Promise.allSettled(pendingSettlements);
     }
@@ -1928,6 +1945,7 @@ export function createBotService(options: BotServiceOptions): BotService {
     decisionStore,
     taskStore,
     proofStore,
+    ready: () => reconciled,
     getRevision: () => revision,
     listBots,
     getBot,
