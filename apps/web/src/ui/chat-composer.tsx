@@ -53,6 +53,12 @@ const SLOT =
   "grid size-8 flex-none place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover";
 
 /** What the composer can do beyond typing; each part is left out when its callback is missing. */
+/** A sent message the agent put back into its input: the stream's entry for it, and its text. */
+interface ChatHandBack {
+  readonly id: string;
+  readonly text: string;
+}
+
 interface ChatComposerOptions {
   /** The agent the draft goes to, named in the box (default `claude`, as the board draws it). */
   agentName?: string | undefined;
@@ -64,8 +70,12 @@ interface ChatComposerOptions {
   imagesRefused?: string | undefined;
   /** The agent's commands for the `/` menu; without it, `/` is plain text. */
   listCommands?: ListChatCommands | undefined;
-  /** Stops the agent's turn; given while it works, an empty draft shows Stop in the Send slot (decision 0108). */
-  onStop?: (() => Promise<void>) | undefined;
+  /**
+   * Stops the agent's turn; given while it works, an empty draft shows Stop in the Send slot (decision 0108). Resolves
+   * with the message the agent handed back when Stop came before its answer, which goes back into the draft (decision
+   * 0119 §8).
+   */
+  onStop?: (() => Promise<ChatHandBack | undefined>) | undefined;
   /** The agent's settings, one selector each in the toolbar (decision 0109); with `onSetting` to switch them. */
   settings?: readonly ChatSetting[] | undefined;
   onSetting?: SetChatSetting | undefined;
@@ -191,7 +201,12 @@ function ChatComposer({
   function stop() {
     if (!onStop || stopping) return;
     setStopping(true);
-    void onStop().finally(() => setStopping(false));
+    void onStop()
+      .then((back) => {
+        // Ahead of anything typed since, on its own line, as the agent holds it.
+        if (back) setDraft((current) => (current ? `${back.text}\n${current}` : back.text));
+      })
+      .finally(() => setStopping(false));
   }
 
   /** Enter on a command runs it at once, like Claude Code; one that opens a dialog brings the terminal up for it. */
@@ -452,4 +467,4 @@ function ChatComposer({
 }
 
 export { ChatComposer };
-export type { ChatComposerOptions };
+export type { ChatComposerOptions, ChatHandBack };

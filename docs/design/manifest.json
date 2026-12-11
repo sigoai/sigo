@@ -107,6 +107,48 @@
     {
       "board": "ChatThread",
       "state": {
+        "status": "sent"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "status": "sent"
+          },
+          "what": "Until core reports the agent working, the working line under the sent message reads Working without the time since sending (the board shows 0s)",
+          "reason": "The time comes from core's working report, like every other working line; a timer of Chat's own for the first second would count from a different start and jump when the report arrives"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "status": "sent"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "status": "sent"
+          },
+          "what": "Until core reports the agent working, the working line under the sent message reads Working without the time since sending (the board shows 0s)",
+          "reason": "The time comes from core's working report, like every other working line; a timer of Chat's own for the first second would count from a different start and jump when the report arrives"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
         "jumpToLatest": "true|false"
       },
       "platform": "desktop",
@@ -818,6 +860,19 @@
       "status": "not-started"
     },
     {
+      "board": "RequestCard",
+      "state": {
+        "platform": "desk",
+        "requestMode": "question",
+        "settled": "false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/request-card.tsx#RequestCard"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "ChatToolRow",
       "state": {
         "kind": "command|file|edit|search|thinking|other",
@@ -1103,7 +1158,19 @@
     {
       "board": "ChatBlocks",
       "state": {
-        "block": "attachments|messages"
+        "block": "attachments"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "implemented"
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "messages"
       },
       "platform": "desktop",
       "target": {},
@@ -1191,7 +1258,19 @@
     {
       "board": "ChatBlocks",
       "state": {
-        "block": "attachments|messages"
+        "block": "attachments"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-blocks",
+      "status": "implemented"
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "messages"
       },
       "platform": "web",
       "target": {},
@@ -1368,6 +1447,50 @@
         }
       ],
       "fixture": "e2e:tooling/tests/conversations-claude-ui.spec.ts#Pane menu switches a Claude terminal to Chat and back; other terminals keep it disabled"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "command|skill"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "command|skill"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "usage"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "usage"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "not-started"
     },
     {
       "board": "ChatAgentSettings",

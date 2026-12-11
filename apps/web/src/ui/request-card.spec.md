@@ -23,7 +23,7 @@ The question an agent is blocked on, shown inside the Chat composer above its te
 ## States
 
 - `platform`: desk / ios
-- `requestMode`: options / terminal
+- `requestMode`: options / question / terminal (`question`: options with descriptions from Claude Code's question tool, decision 0119)
 - `settled`: true / false
 
 A Chat bridge's permission request ([0106](../../../../docs/design/decisions/0106-bridge-permission-card.md)) uses `options` mode with the protocol's options and draws the tool it asks about as its [ChatToolRow](./chat-tool-group.spec.md) between the question and the options: open to an edit's change, with no status mark and no `Open diff`.

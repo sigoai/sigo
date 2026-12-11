@@ -1,6 +1,13 @@
+import type { TerminalReference } from "@sigo/terminals/contract";
 import { describe, expect, test } from "vitest";
 
-import { chatFileMatch, chatListedFolder, chatMention } from "./client/chat-mentions.ts";
+import {
+  chatFileMatch,
+  chatImageRead,
+  chatListedFolder,
+  chatMention,
+} from "./client/chat-mentions.ts";
+import type { FilesChannelClient } from "./client/files-channel-client.ts";
 
 describe("chatMention", () => {
   test("is relative to the agent's folder when the file is inside it", () => {
@@ -69,5 +76,39 @@ describe("folders", () => {
     expect(chatListedFolder("/etc/", "/w/repo", "/w/repo")).toBeUndefined();
     expect(chatListedFolder("~/", "/w/repo", "/w/repo")).toBeUndefined();
     expect(chatListedFolder("../", "/w/repo", "/w/repo/apps")).toBeUndefined();
+  });
+});
+
+describe("chatImageRead", () => {
+  const reference: TerminalReference = { environmentId: "e", coreId: "c", address: "t70" };
+  const root = { handle: "r1", name: "files", rootPath: "/state/files", revision: 1 };
+  const files = (kind: "image" | "text", partial = false) =>
+    ({
+      resolveTerminalPath: async () => ({ found: true, root, relativePath: "t70/sigo-chat.png" }),
+      readFile: async (handle: string, path: string) => ({
+        meta: { root: handle, path, kind, mime: kind === "image" ? "image/png" : "text/plain" },
+        bytes: new Uint8Array([137, 80, 78, 71]),
+        partial,
+      }),
+    }) as unknown as FilesChannelClient;
+  const signal = new AbortController().signal;
+
+  test("reads the image Chat saved, where the terminal resolves its path", async () => {
+    const blob = await chatImageRead(files("image"), reference)(
+      "/state/files/t70/sigo-chat.png",
+      signal,
+    );
+    expect(blob?.type).toBe("image/png");
+    expect(blob?.size).toBe(4);
+  });
+
+  test("gives nothing for a file that is not a whole image", async () => {
+    const read = (client: FilesChannelClient) => chatImageRead(client, reference)("/x.png", signal);
+    expect(await read(files("text"))).toBeNull();
+    expect(await read(files("image", true))).toBeNull();
+    const missing = {
+      resolveTerminalPath: async () => ({ found: false }),
+    } as unknown as FilesChannelClient;
+    expect(await read(missing)).toBeNull();
   });
 });

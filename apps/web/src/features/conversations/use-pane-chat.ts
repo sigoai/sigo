@@ -39,6 +39,11 @@ export interface PaneChat {
   readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
   /** Stops the agent's turn with its own stop key while its Chat shows (SIGO-511). */
   readonly stop: () => Promise<"stopped" | ConversationStopFailure>;
+  /**
+   * The agent puts a message stopped before its answer back into its input: Claude Code does (checked on 2.1.345),
+   * Codex keeps it (0.177), and a Chat bridge has no input of its own (decision 0119 §8).
+   */
+  readonly handsBack: boolean;
   /** Saves an image pasted into the composer next to the terminal; resolves with its quoted path. */
   readonly uploadImage: ChatImageUpload;
   /** The agent's slash commands for the composer's `/` menu. */
@@ -134,6 +139,7 @@ export function usePaneChat(
     retry: () => conversations?.retry(reference),
     send: (text) => conversations?.send(reference, text) ?? Promise.resolve("not_open"),
     stop: () => conversations?.stop(reference) ?? Promise.resolve("not_open"),
+    handsBack: app === CLAUDE_CODE_APP,
     uploadImage: (image, signal) =>
       conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
     commands: () => conversations?.commands(reference) ?? Promise.resolve([]),

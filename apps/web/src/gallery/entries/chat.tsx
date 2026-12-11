@@ -23,6 +23,7 @@ import {
   GALLERY_CHAT_BLOCKS_SUBAGENT,
   GALLERY_CHAT_BLOCKS_BACKGROUND,
   GALLERY_CHAT_BLOCKS_TURN,
+  GALLERY_CHAT_BLOCKS_ATTACHMENTS,
   GALLERY_CHAT_COMPOSER,
   GALLERY_CHAT_ENTRIES,
   GALLERY_CHAT_TOOL_ENTRIES,
@@ -390,6 +391,7 @@ const CHAT_STATUSES = [
 // ChatBlocks board (decision 0089), sized to its 640 x 580 preview, with Markdown drawn by the real Chat renderer.
 const CHAT_BLOCKS = [
   { block: "markdown", entries: GALLERY_CHAT_BLOCKS_MARKDOWN },
+  { block: "attachments", entries: GALLERY_CHAT_BLOCKS_ATTACHMENTS },
   { block: "notices", entries: GALLERY_CHAT_BLOCKS_NOTICES },
   { block: "subagent", entries: GALLERY_CHAT_BLOCKS_SUBAGENT },
   { block: "background", entries: GALLERY_CHAT_BLOCKS_BACKGROUND },
@@ -404,6 +406,8 @@ function ChatBlocksGallery() {
         <ChatThread
           entries={entries}
           onCopy={block === "turn" ? noop : undefined}
+          onOpenFile={block === "attachments" ? noop : undefined}
+          renderImage={(path) => <GalleryScreenshot wide={path.endsWith("2.png")} />}
           renderMarkdown={(text) => (
             <MarkdownContent path="" text={text} variant="chat" onCopyCode={noop} />
           )}
@@ -413,6 +417,18 @@ function ChatBlocksGallery() {
       </div>
     </GalleryState>
   ));
+}
+
+/** A sent image as the ChatBlocks board draws it: a screenshot of a page in outline. */
+function GalleryScreenshot({ wide }: { wide: boolean }) {
+  return (
+    <svg viewBox="0 0 152 96" aria-hidden="true" className="block size-full bg-surface-ground">
+      <rect x="10" y="12" width="132" height="12" rx="4" fill="var(--fill-strong)" />
+      <rect x="10" y="32" width={wide ? 110 : 96} height="8" rx="3" fill="var(--fill-regular)" />
+      <rect x="10" y="46" width={wide ? 58 : 70} height="8" rx="3" fill="var(--fill-regular)" />
+      <rect x="10" y="62" width="132" height="22" rx="6" fill="var(--fill-faint)" />
+    </svg>
+  );
 }
 
 /** The request as it shows: inside the composer, above its text field (decision 0117). */

@@ -3,10 +3,10 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:009524f1fd80cbb3`
+- Source hash: `sha256:88e87985421c4dd2`
 - Page title: Component · Chat composer
 - Group: Shared components
-- Preview size: 640 × 300
+- Preview size: 640 × 380
 - Theme: dark / light
 
 ## State table
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | idle / typing / mention / image | "idle" |
+| `state` | enum | idle / typing / mention / image / command / skill / usage | "idle" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -30,6 +30,10 @@ Manifest records (`docs/design/manifest.json`):
 | state=mention | web | implemented | 0 |
 | state=typing | web | implemented | 0 |
 | state=image | web | implemented | 0 |
+| state=command / skill | desktop | not-started | 0 |
+| state=command / skill | web | not-started | 0 |
+| state=usage | desktop | not-started | 0 |
+| state=usage | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatComposer` into `docs/design/export/ChatComposer/`, 2×, not committed):
 
@@ -43,6 +47,12 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | state=typing | light | `ChatComposer/state-typing.light.png` |
 | state=image | dark | `ChatComposer/state-image.dark.png` |
 | state=image | light | `ChatComposer/state-image.light.png` |
+| state=command | dark | `ChatComposer/state-command.dark.png` |
+| state=command | light | `ChatComposer/state-command.light.png` |
+| state=skill | dark | `ChatComposer/state-skill.dark.png` |
+| state=skill | light | `ChatComposer/state-skill.light.png` |
+| state=usage | dark | `ChatComposer/state-usage.dark.png` |
+| state=usage | light | `ChatComposer/state-usage.light.png` |
 
 ## Shared components
 
@@ -50,7 +60,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -65,6 +75,23 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{f.rest}}”
         - “{{f.dir}}”
   - “↑↓ Select · ⏎ Insert · esc Close”
+- if `{{hasMenu}}`
+  - div role=“listbox” aria-label=“{{menu.label}}”
+    - each `{{menu.items}}` as `c`
+      - div role=“option” aria-selected=“{{c.selected}}”
+        - “{{c.name}}”
+        - “{{c.description}}”
+        - if `{{c.terminal}}`
+          - svg role=“img” aria-label=“Opens in Terminal”
+  - “{{menu.hint}}”
+- if `{{isUsage}}`
+  - div role=“tooltip”
+    - “Usage”
+    - “Updated 2 min ago”
+    - each `{{windows}}` as `w`
+      - “{{w.name}}”
+      - “{{w.used}}”
+      - “{{w.resets}}”
 - if `{{isImage}}`
   - div role=“group” aria-label=“2 images attached”
     - svg role=“img” aria-label=“Pasted image 1, uploading”
@@ -72,29 +99,38 @@ Only semantic elements, control flow (if / each) and component references are ke
     - svg role=“img” aria-label=“Pasted image 2”
     - button aria-label=“Remove image 2” type=“button”
       - svg
+- button aria-label=“Add image or file” type=“button”
+  - svg
 - if `{{isIdle}}`
   - label
-    - “Message Claude Code”
-    - textarea placeholder=“Message Claude Code”
+    - “Message {{agentName}}”
+    - textarea placeholder=“Message {{agentName}}”
 - if `{{isTyping}}`
-  - div role=“textbox” aria-label=“Message Claude Code”
+  - div role=“textbox” aria-label=“Message {{agentName}}”
     - “Keep the failed dot in danger.”
     - “Interrupted rows use the hollow idle ring, and both say why at the end of the summary.”
     - “Then run pnpm check and tell me what still fails.”
 - if `{{isMention}}`
-  - div role=“combobox” aria-label=“Message Claude Code” aria-expanded=“true”
+  - div role=“combobox” aria-label=“Message {{agentName}}” aria-expanded=“true”
     - “Compare”
     - “@chat-”
+- if `{{hasMenu}}`
+  - div role=“combobox” aria-label=“Message {{agentName}}” aria-expanded=“true” “{{menu.typed}}”
 - if `{{isImage}}`
-  - div role=“textbox” aria-label=“Message Claude Code”
+  - div role=“textbox” aria-label=“Message {{agentName}}”
     - “Fix the clipping in”
     - svg
     - “chat-thread.tsx”
     - “, see screenshots”
-- button aria-label=“Add image or file” type=“button”
-  - svg
-- span role=“status” “{{status}}”
 - button aria-label=“Send” type=“button” title=“Send (⏎) · New line (⇧⏎)”
+  - svg
+- div role=“group” aria-label=“{{agentName}} settings”
+  - each `{{controls}}` as `c`
+    - button aria-label=“{{c.aria}}” aria-expanded=“false” type=“button” title=“{{c.title}}”
+      - “{{c.label}}”
+      - svg
+- span role=“status” “{{status}}”
+- button aria-label=“Usage: 5-hour 34%, weekly 12%” type=“button”
   - svg
 
 ## Copy
@@ -104,11 +140,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Files matching chat-”
 - “chat-”
 - “↑↓ Select · ⏎ Insert · esc Close”
+- “Opens in Terminal”
+- “Usage”
+- “Updated 2 min ago”
 - “2 images attached”
 - “Pasted image 1, uploading”
 - “Pasted image 2”
 - “Remove image 2”
-- “Message Claude Code”
+- “Add image or file”
+- “Message {{agentName}}”
 - “Keep the failed dot in danger.”
 - “Interrupted rows use the hollow idle ring, and both say why at the end of the summary.”
 - “Then run pnpm check and tell me what still fails.”
@@ -117,10 +157,37 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Fix the clipping in”
 - “chat-thread.tsx”
 - “, see screenshots”
-- “Add image or file”
 - “Send”
 - “Send (⏎) · New line (⇧⏎)”
+- “{{agentName}} settings”
+- “Usage: 5-hour 34%, weekly 12%”
 
 ### Script (default data and state-switched copy)
 
+- “Codex commands”
+- “↑↓ Select · ⏎ Run · ⇥ Complete · esc Close”
+- “choose what model and reasoning effort to use”
+- “choose what Codex is allowed to do”
+- “review my current changes and find issues”
+- “start a new chat during a conversation”
+- “create an AGENTS.md file with instructions for Codex”
+- “summarize conversation to prevent hitting the context limit”
+- “show git diff (including untracked files)”
+- “Codex skills matching pl”
+- “↑↓ Select · ⏎ Insert · esc Close”
+- “Drive a real browser to test and screenshot web pages”
+- “Check an implementation plan against the codebase before work starts”
+- “Ship the current branch through staging to production”
+- “Codex”
+- “Claude Code”
+- “Model”
+- “GPT-6.1 Terra”
+- “Effort”
+- “Permissions”
+- “Default”
+- “Opus 5.5”
+- “High”
 - “Uploading 1 image · sends when it finishes”
+- “Resets 3:40 PM”
+- “Weekly limit”
+- “Resets Mon 9:00 AM”

@@ -1,6 +1,6 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type { ConversationSendFailure } from "@sigo/conversations/contract";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
@@ -26,6 +26,7 @@ function renderBody(
       agent={{
         send,
         stop: vi.fn(),
+        handsBack: false,
         uploadImage: vi.fn(),
         commands: vi.fn(async () => []),
         setConfig: vi.fn(),
@@ -49,6 +50,7 @@ describe("PaneChatBody", () => {
         agent={{
           send: vi.fn(),
           stop: vi.fn(),
+          handsBack: false,
           uploadImage: vi.fn(),
           commands: vi.fn(async () => []),
           setConfig: vi.fn(),
@@ -107,6 +109,7 @@ describe("PaneChatBody", () => {
         agent={{
           send: vi.fn(),
           stop: vi.fn(),
+          handsBack: false,
           uploadImage,
           commands: vi.fn(async () => []),
           setConfig: vi.fn(),
@@ -138,6 +141,7 @@ describe("PaneChatBody", () => {
       agent: {
         send: vi.fn(),
         stop,
+        handsBack: false,
         uploadImage: vi.fn(),
         commands: vi.fn(async () => []),
         setConfig: vi.fn(),
@@ -171,6 +175,45 @@ describe("PaneChatBody", () => {
     expect(onTerminal).toHaveBeenCalled();
   });
 
+  test.each([
+    { agent: "Claude Code", handsBack: true, draft: "fix the build" },
+    { agent: "Codex", handsBack: false, draft: "" },
+  ])(
+    "$agent: Stop before the answer puts the message back in the field only if the agent hands it back (decision 0119)",
+    async ({ handsBack, draft }) => {
+      render(
+        <PaneChatBody
+          state={{
+            status: "open",
+            conversationId: "c1",
+            entries: [{ id: "u1", kind: "user", text: "fix the build" }],
+          }}
+          request={{ request: undefined, onKey: vi.fn() }}
+          activity={{ detail: "1 s" }}
+          agent={{
+            send: vi.fn(),
+            stop: vi.fn(async () => "stopped" as const),
+            handsBack,
+            uploadImage: vi.fn(),
+            commands: vi.fn(async () => []),
+            setConfig: vi.fn(),
+            loadOlder: vi.fn(),
+            tasksFolded: undefined,
+            setTasksFolded: vi.fn(),
+          }}
+          onTerminal={vi.fn()}
+          onRetry={vi.fn()}
+        />,
+      );
+      await userEvent.setup().click(screen.getByRole("button", { name: "Stop" }));
+      await vi.waitFor(() =>
+        expect(screen.getByRole("textbox", { name: /^Message/ })).toHaveValue(draft),
+      );
+      const stream = screen.getByRole("region", { name: "Conversation" });
+      expect(within(stream).queryAllByText("fix the build")).toHaveLength(handsBack ? 0 : 1);
+    },
+  );
+
   test("shows a bridge agent's settings in the composer and says why one did not change (decision 0109)", async () => {
     const setConfig = vi.fn(async () => "failed" as const);
     render(
@@ -196,6 +239,7 @@ describe("PaneChatBody", () => {
           agent={{
             send: vi.fn(),
             stop: vi.fn(),
+            handsBack: false,
             uploadImage: vi.fn(),
             commands: vi.fn(async () => []),
             setConfig,
@@ -315,6 +359,7 @@ describe("PaneChatBody", () => {
         agent={{
           send: vi.fn(async () => "sent" as const),
           stop: vi.fn(),
+          handsBack: false,
           uploadImage: vi.fn(),
           commands: vi.fn(async () => []),
           setConfig: vi.fn(),

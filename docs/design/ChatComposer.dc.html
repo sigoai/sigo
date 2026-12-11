@@ -15,9 +15,9 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Chat composer at the bottom of ChatThread (decisions 0032, 0055, 0090, 0097): a two-row floating box, text on top and a toolbar below, like desktop chat apps -->
+<!-- Chat composer at the bottom of ChatThread (decisions 0090, 0097, 0099, 0119): a one-row floating box (+, text, Send) like Claude Code's input, and under it an unframed row with the agent's settings on the left and its usage on the right -->
 <div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
-  <div style="margin: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px">
+  <div style="margin: 10px 12px 6px; display: flex; flex-direction: column; gap: 6px">
 
     <!-- @ file picker: opens above the composer at the caret; arrows move, Enter inserts a chip, esc closes -->
     <sc-if value="{{isMention}}" hint-placeholder-val="{{ false }}">
@@ -35,10 +35,42 @@ body{margin:0}
       </div>
     </sc-if>
 
+    <!-- / and $ menus span the composer so descriptions fit (decisions 0099, 0119). Codex: / lists its own built-ins in its words, $ lists its skills; a command that opens a picker in the terminal carries the terminal mark -->
+    <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
+      <div style="padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-hair)">
+        <div role="listbox" id="chat-menu" aria-label="{{menu.label}}" style="display: flex; flex-direction: column">
+          <sc-for list="{{menu.items}}" as="c" hint-placeholder-count="6">
+            <div role="option" aria-selected="{{c.selected}}" style="{{c.row}}">
+              <span style="flex: none; font-family: var(--font-mono); font-size: 12px; color: var(--fg)">{{c.name}}</span>
+              <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--fg-subtle)">{{c.description}}</span>
+              <sc-if value="{{c.terminal}}" hint-placeholder-val="{{ false }}">
+                <svg role="img" aria-label="Opens in Terminal" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" style="flex: none; color: var(--fg-subtle)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+        <div style="height: 24px; display: flex; align-items: center; margin-top: 4px; padding: 0 8px; box-shadow: inset 0 1px 0 var(--line-hair); font-size: 11px; color: var(--fg-subtle)">{{menu.hint}}</div>
+      </div>
+    </sc-if>
+
+    <!-- Usage card: hovering or focusing the ring shows each window of the agent's limits (decision 0119, ADR-0053) -->
+    <sc-if value="{{isUsage}}" hint-placeholder-val="{{ false }}">
+      <div role="tooltip" id="chat-usage" style="align-self: flex-end; width: 260px; box-sizing: border-box; padding: 10px 12px 12px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); display: flex; flex-direction: column; gap: 10px; font-size: 12px; line-height: 16px">
+        <div style="display: flex; align-items: baseline; gap: 8px"><span style="flex: 1; font-weight: 500">Usage</span><span style="font-size: 11px; color: var(--fg-subtle)">Updated 2 min ago</span></div>
+        <sc-for list="{{windows}}" as="w" hint-placeholder-count="2">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <div style="display: flex; align-items: baseline; gap: 8px"><span style="flex: 1">{{w.name}}</span><span style="font-variant-numeric: tabular-nums">{{w.used}}</span></div>
+            <div style="height: 4px; border-radius: var(--radius-capsule); background: var(--fill-regular); overflow: hidden"><div style="{{w.bar}}"></div></div>
+            <span style="font-size: 11px; color: var(--fg-subtle)">{{w.resets}}</span>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+
     <div style="{{s.box}}">
-      <!-- Pasted images: thumbnails inside the box; one still uploading, one ready with a remove button -->
+      <!-- Pasted images: thumbnails inside the box, above the row; one still uploading, one ready with a remove button -->
       <sc-if value="{{isImage}}" hint-placeholder-val="{{ false }}">
-        <div role="group" aria-label="2 images attached" style="display: flex; gap: 8px; padding: 0 8px">
+        <div role="group" aria-label="2 images attached" style="display: flex; gap: 8px; padding: 4px 4px 0">
           <div style="position: relative; width: 56px; height: 56px">
             <svg role="img" aria-label="Pasted image 1, uploading" width="56" height="56" viewBox="0 0 56 56" fill="none" style="display: block; border-radius: var(--radius-row); background: var(--surface-ground); box-shadow: inset 0 0 0 .5px var(--line-hair); opacity: .5"><rect x="6" y="8" width="44" height="6" rx="2" fill="var(--fill-strong)"></rect><rect x="6" y="20" width="30" height="4" rx="2" fill="var(--fill-regular)"></rect><rect x="6" y="30" width="44" height="18" rx="4" fill="var(--fill-faint)"></rect></svg>
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" style="position: absolute; left: 18px; top: 18px"><circle cx="10" cy="10" r="8" stroke="var(--line)" stroke-width="2"></circle><path d="M10 2a8 8 0 0 1 7.6 5.5" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"></path></svg>
@@ -50,51 +82,98 @@ body{margin:0}
         </div>
       </sc-if>
 
-      <!-- Text on top: one line when empty, grows to eight lines, then scrolls -->
-      <sc-if value="{{isIdle}}" hint-placeholder-val="{{ true }}">
-          <label style="display: flex; padding: 0 8px">
-            <span style="{{s.srOnly}}">Message Claude Code</span>
-            <textarea rows="1" placeholder="Message Claude Code" style="flex: 1; height: 22px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 22px"></textarea>
-          </label>
-      </sc-if>
-      <sc-if value="{{isTyping}}" hint-placeholder-val="{{ false }}">
-          <div role="textbox" aria-multiline="true" aria-label="Message Claude Code" style="{{s.text}}">Keep the failed dot in danger.<br>Interrupted rows use the hollow idle ring, and both say why at the end of the summary.<br>Then run pnpm check and tell me what still fails.<span style="{{s.caret}}"></span></div>
-      </sc-if>
-      <sc-if value="{{isMention}}" hint-placeholder-val="{{ false }}">
-          <div role="combobox" aria-expanded="true" aria-controls="chat-files" aria-label="Message Claude Code" style="{{s.text}}">Compare <span style="color: var(--accent)">@chat-</span><span style="{{s.caret}}"></span></div>
-      </sc-if>
-      <sc-if value="{{isImage}}" hint-placeholder-val="{{ false }}">
-          <div role="textbox" aria-multiline="true" aria-label="Message Claude Code" style="{{s.text}}">Fix the clipping in <span style="{{s.chip}}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>chat-thread.tsx</span>, see screenshots<span style="{{s.caret}}"></span></div>
-      </sc-if>
-      <!-- Toolbar: + adds an image or a file reference on the left; upload status and Send on the right -->
-      <div style="{{s.toolbar}}">
+      <!-- One row: + on the left, the text, Send on the right. The text is one line when short, grows to eight lines, then scrolls; + and Send stay on its last line -->
+      <div style="display: flex; align-items: flex-end; gap: 4px">
         <button type="button" aria-label="Add image or file" aria-haspopup="menu" style="{{s.plus}}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
         </button>
-        <span role="status" style="{{s.status}}">{{status}}</span>
+        <sc-if value="{{isIdle}}" hint-placeholder-val="{{ true }}">
+          <label style="flex: 1; min-width: 0; display: flex; padding: 5px 4px">
+            <span style="{{s.srOnly}}">Message {{agentName}}</span>
+            <textarea rows="1" placeholder="Message {{agentName}}" style="flex: 1; height: 22px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 22px"></textarea>
+          </label>
+        </sc-if>
+        <sc-if value="{{isTyping}}" hint-placeholder-val="{{ false }}">
+          <div role="textbox" aria-multiline="true" aria-label="Message {{agentName}}" style="{{s.text}}">Keep the failed dot in danger.<br>Interrupted rows use the hollow idle ring, and both say why at the end of the summary.<br>Then run pnpm check and tell me what still fails.<span style="{{s.caret}}"></span></div>
+        </sc-if>
+        <sc-if value="{{isMention}}" hint-placeholder-val="{{ false }}">
+          <div role="combobox" aria-expanded="true" aria-controls="chat-files" aria-label="Message {{agentName}}" style="{{s.text}}">Compare <span style="color: var(--accent)">@chat-</span><span style="{{s.caret}}"></span></div>
+        </sc-if>
+        <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
+          <div role="combobox" aria-expanded="true" aria-controls="chat-menu" aria-label="Message {{agentName}}" style="{{s.text}}"><span style="color: var(--accent)">{{menu.typed}}</span><span style="{{s.caret}}"></span></div>
+        </sc-if>
+        <sc-if value="{{isImage}}" hint-placeholder-val="{{ false }}">
+          <div role="textbox" aria-multiline="true" aria-label="Message {{agentName}}" style="{{s.text}}">Fix the clipping in <span style="{{s.chip}}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>chat-thread.tsx</span>, see screenshots<span style="{{s.caret}}"></span></div>
+        </sc-if>
         <button type="button" aria-label="Send" title="Send (⏎) · New line (⇧⏎)" style="{{s.send}}">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
         </button>
       </div>
     </div>
+
+    <!-- Settings row under the box (decision 0119): the agent's own settings on the left (decision 0114; ChatAgentSettings draws their menus), a usage ring on the right (ADR-0053); status text such as an upload stands left of the ring while it lasts -->
+    <div style="height: 28px; display: flex; align-items: center; gap: 2px">
+      <div role="group" aria-label="{{agentName}} settings" style="display: flex; align-items: center; gap: 2px; min-width: 0">
+        <sc-for list="{{controls}}" as="c" hint-placeholder-count="2">
+          <button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="{{c.aria}}" title="{{c.title}}" style="{{s.selector}}">
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{c.label}}</span>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg>
+          </button>
+        </sc-for>
+      </div>
+      <span role="status" style="{{s.status}}">{{status}}</span>
+      <!-- Usage ring: fills to the window that is furthest used; line track, fg-muted arc, danger at 100% -->
+      <button type="button" aria-label="Usage: 5-hour 34%, weekly 12%" aria-describedby="chat-usage" style="{{s.ring}}">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="5.5" stroke="var(--line)" stroke-width="2"></circle><circle cx="7" cy="7" r="5.5" stroke="var(--fg-muted)" stroke-width="2" stroke-dasharray="11.75 34.56" transform="rotate(-90 7 7)"></circle></svg>
+      </button>
+    </div>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["idle","typing","mention","image"],"default":"idle"},"$preview":{"width":640,"height":300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["idle","typing","mention","image","command","skill","usage"],"default":"idle"},"$preview":{"width":640,"height":380}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const state = this.props.state ?? 'idle';
     // An empty draft cannot be sent, so Send waits in a quiet fill until there is text (decision 0097)
-    const empty = state === 'idle';
+    const empty = state === 'idle' || state === 'usage';
     const uploading = state === 'image';
-    const file = (rest, dir, selected) => ({
-      rest, dir, selected: selected ? 'true' : 'false',
-      row: 'height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-row);' + (selected ? ' background: var(--fill-selected);' : '')
-    });
+    // The / and $ states show Codex: its own built-ins and its skills (decision 0119); the others show Claude Code
+    const codex = state === 'command' || state === 'skill';
+    const row = (selected) => 'height: 32px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border-radius: var(--radius-row);' + (selected ? ' background: var(--fill-selected);' : '');
+    const file = (rest, dir, selected) => ({ rest, dir, selected: selected ? 'true' : 'false', row: row(selected).replace('gap: 12px', 'gap: 8px') });
+    const item = (name, description, selected, terminal) => ({ name, description, selected: selected ? 'true' : 'false', row: row(selected), terminal: !!terminal });
+    const menus = {
+      // Codex's built-ins in its own words, as its terminal lists them (Codex 0.177)
+      command: {
+        label: 'Codex commands', typed: '/', hint: '↑↓ Select · ⏎ Run · ⇥ Complete · esc Close',
+        items: [
+          item('/model', 'choose what model and reasoning effort to use', true, true),
+          item('/permissions', 'choose what Codex is allowed to do', false, true),
+          item('/review', 'review my current changes and find issues', false),
+          item('/new', 'start a new chat during a conversation', false),
+          item('/init', 'create an AGENTS.md file with instructions for Codex', false),
+          item('/compact', 'summarize conversation to prevent hitting the context limit', false),
+          item('/diff', 'show git diff (including untracked files)', false)
+        ]
+      },
+      // Skills from the agent's folder and Codex's home, each with its own description
+      skill: {
+        label: 'Codex skills matching pl', typed: '$pl', hint: '↑↓ Select · ⏎ Insert · esc Close',
+        items: [
+          item('$playwright', 'Drive a real browser to test and screenshot web pages', true),
+          item('$plan-review', 'Check an implementation plan against the codebase before work starts', false),
+          item('$deploy-pipeline', 'Ship the current branch through staging to production', false)
+        ]
+      }
+    };
+    const control = (setting, label) => ({ label, title: setting, aria: setting + ': ' + label });
     return {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      isIdle: state === 'idle', isTyping: state === 'typing', isMention: state === 'mention', isImage: state === 'image',
+      agentName: codex ? 'Codex' : 'Claude Code',
+      isUsage: state === 'usage',
+      isIdle: state === 'idle' || state === 'usage', isTyping: state === 'typing', isMention: state === 'mention', isImage: state === 'image',
+      hasMenu: codex, menu: menus[state] ?? menus.command,
       files: [
         file('thread.tsx', 'apps/web/src/ui', true),
         file('thread.test.tsx', 'apps/web/src/ui'),
@@ -102,13 +181,23 @@ class Component extends DCLogic {
         file('entries.ts', 'apps/web/src/features/conversations'),
         file('entries.test.ts', 'apps/web/src/features/conversations')
       ],
+      // Settings each agent supplies (decision 0114): Claude Code takes Model and Effort by command; Codex also Permissions
+      controls: codex
+        ? [control('Model', 'GPT-6.1 Terra'), control('Effort', 'xhigh'), control('Permissions', 'Default')]
+        : [control('Model', 'Opus 5.5'), control('Effort', 'High')],
       status: uploading ? 'Uploading 1 image · sends when it finishes' : '',
+      windows: [
+        { name: '5-hour limit', used: '34%', resets: 'Resets 3:40 PM', bar: 'width: 34%; height: 100%; border-radius: var(--radius-capsule); background: var(--fg-muted);' },
+        { name: 'Weekly limit', used: '12%', resets: 'Resets Mon 9:00 AM', bar: 'width: 12%; height: 100%; border-radius: var(--radius-capsule); background: var(--fg-muted);' }
+      ],
       s: {
-        box: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
-        text: 'min-height: 22px; padding: 0 8px; font-size: 14px; line-height: 22px; color: var(--fg); white-space: normal;',
-        toolbar: 'height: 32px; display: flex; align-items: center; gap: 8px;',
-        plus: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
-        status: 'flex: 1; min-width: 0; text-align: right; font-size: 11px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+        box: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 6px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
+        text: 'flex: 1; min-width: 0; min-height: 22px; padding: 5px 4px; font-size: 14px; line-height: 22px; color: var(--fg); white-space: normal;',
+        plus: 'width: 28px; height: 28px; margin: 2px 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
+        // Selector look from decision 0109: caption text, fg-muted, at most 160px
+        selector: 'height: 28px; max-width: 160px; min-width: 0; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px;',
+        ring: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (state === 'usage' ? 'var(--fill-hover)' : 'transparent') + ';',
+        status: 'flex: 1; min-width: 0; padding-right: 4px; text-align: right; font-size: 11px; line-height: 16px; color: var(--fg-subtle); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
         caret: 'display: inline-block; width: 1.5px; height: 16px; margin-left: 1px; vertical-align: -3px; background: var(--fg);',
         chip: 'display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; vertical-align: top; border-radius: var(--radius-inner); background: var(--fill-strong); font-family: var(--font-mono); font-size: 11.5px; color: var(--fg);',
         send: 'width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: ' + (empty ? 'var(--fill-regular); color: var(--fg-muted);' : 'var(--fill-primary); color: var(--fg-on-primary);'),

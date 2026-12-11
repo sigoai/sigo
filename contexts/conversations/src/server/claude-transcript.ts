@@ -20,7 +20,15 @@ export interface ParsedTranscript {
 const NESTED_LINE_MAX_CHARS = 500;
 
 export type ClaudeLineResult =
-  | { readonly kind: "entries"; readonly entries: readonly ConversationEntry[] }
+  | {
+      readonly kind: "entries";
+      readonly entries: readonly ConversationEntry[];
+      /**
+       * On a message the user typed: the record it follows (`parentUuid`). A later message that follows the same
+       * record means Claude Code went back to it (a stop before the answer, or its rewind) and dropped this one.
+       */
+      readonly branch?: string | undefined;
+    }
   | { readonly kind: "ignored" }
   | { readonly kind: "unknown" }
   | { readonly kind: "malformed" };
@@ -64,6 +72,7 @@ type Block = z.infer<typeof blockSchema>;
 const recordSchema = z.looseObject({
   type: z.string(),
   uuid: z.string().min(1).optional(),
+  parentUuid: z.string().min(1).nullish(),
   isSidechain: z.boolean().optional(),
   isMeta: z.boolean().optional(),
   isCompactSummary: z.boolean().optional(),
@@ -114,6 +123,7 @@ export function parseClaudeLine(
   const {
     type,
     uuid,
+    parentUuid,
     isSidechain,
     isMeta,
     isCompactSummary,
@@ -174,7 +184,9 @@ export function parseClaudeLine(
     }
   }
   const shown = parent ? entries.flatMap((entry) => nestedEntry(entry, parent)) : entries;
-  return shown.length > 0 ? { kind: "entries", entries: shown } : { kind: "ignored" };
+  if (shown.length === 0) return { kind: "ignored" };
+  const typed = !parent && parentUuid && shown[0]?.kind === "user";
+  return { kind: "entries", entries: shown, ...(typed && { branch: parentUuid }) };
 }
 
 /**

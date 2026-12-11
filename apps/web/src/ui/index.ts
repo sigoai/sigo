@@ -263,7 +263,7 @@ export type {
   ListChatCommands,
   SearchChatFiles,
 } from "./chat-composer-pickers.tsx";
-export { ChatComposer, type ChatComposerOptions } from "./chat-composer.tsx";
+export { ChatComposer, type ChatComposerOptions, type ChatHandBack } from "./chat-composer.tsx";
 export type {
   ChatActivity,
   ChatEntry,

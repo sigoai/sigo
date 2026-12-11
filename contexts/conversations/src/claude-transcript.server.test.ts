@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { parseClaudeLine, parseClaudeTranscript } from "./server/claude-transcript.ts";
+import { startTranscriptTail } from "./server/transcript-tail.ts";
 
 const fixture = readFileSync(
   new URL("../test/fixtures/claude-basic.jsonl", import.meta.url),
@@ -666,5 +670,66 @@ describe("parseClaudeLine plan", () => {
       }),
     );
     expect(renamed.kind === "entries" && renamed.entries[0]?.kind).toBe("tool_result");
+  });
+});
+
+describe("Claude transcript branches (decision 0119)", () => {
+  const user = (uuid: string, parentUuid: string | null, text: string) =>
+    JSON.stringify({ type: "user", uuid, parentUuid, message: { role: "user", content: text } });
+  const answer = (uuid: string, parentUuid: string, text: string) =>
+    JSON.stringify({
+      type: "assistant",
+      uuid,
+      parentUuid,
+      message: { role: "assistant", content: [{ type: "text", text }] },
+    });
+
+  async function opening(lines: readonly string[]): Promise<string[]> {
+    const dir = await mkdtemp(join(tmpdir(), "claude-branch-"));
+    try {
+      const path = join(dir, "t.jsonl");
+      await writeFile(path, `${lines.join("\n")}\n`);
+      const tail = await startTranscriptTail(path, () => undefined);
+      tail.stop();
+      return tail.initial.map((entry) => `${entry.kind}:${entry.text}`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("drops a message Claude Code took back, as its next message follows the same record", async () => {
+    // As Claude Code 2.1.345 writes it: stopped before the answer, the message stays in the file and the next one
+    // follows the record before it.
+    await expect(
+      opening([
+        user("u1", "h0", "first"),
+        answer("a1", "u1", "done"),
+        user("u2", "a1", "stopped early"),
+        user("u3", "a1", "sent instead"),
+      ]),
+    ).resolves.toEqual(["user:first", "assistant:done", "user:sent instead"]);
+  });
+
+  it("drops everything after the point a rewind went back to", async () => {
+    await expect(
+      opening([
+        user("u1", "h0", "first"),
+        answer("a1", "u1", "one"),
+        user("u2", "a1", "second"),
+        answer("a2", "u2", "two"),
+        user("u3", "h0", "first, again"),
+      ]),
+    ).resolves.toEqual(["user:first, again"]);
+  });
+
+  it("keeps messages that follow different records, and those without one", async () => {
+    await expect(
+      opening([
+        user("u1", null, "first"),
+        answer("a1", "u1", "one"),
+        user("u2", null, "after a compaction"),
+        user("u3", "u2", "next"),
+      ]),
+    ).resolves.toEqual(["user:first", "assistant:one", "user:after a compaction", "user:next"]);
   });
 });

@@ -125,12 +125,130 @@ describe("ChatThread", () => {
     await vi.waitFor(() => expect(within(list()).queryByText("never sent")).toBeNull());
   });
 
-  test("a message sent while the agent is idle is not queued", () => {
-    renderThread();
+  test("a message sent while the agent is idle shows at once as a plain bubble, with the working line under it", () => {
+    const props = {
+      onKey: vi.fn(),
+      onTerminal: vi.fn(),
+      onSend: vi.fn(() => Promise.resolve(true)),
+    };
+    const { rerender } = render(<ChatThread {...props} entries={ENTRIES} />);
     const input = screen.getByRole("textbox", { name: "Message claude" });
     fireEvent.change(input, { target: { value: "hello" } });
     fireEvent.keyDown(input, { key: "Enter" });
+    const list = () => screen.getByRole("region", { name: "Conversation" });
+    expect(within(list()).getByText("hello")).toBeInTheDocument();
     expect(screen.queryByText("Queued")).toBeNull();
+    expect(screen.getByRole("region", { name: "Running" })).toHaveTextContent("Working");
+
+    // The transcript's message takes its place: shown once, and the line waits for the agent's own report.
+    rerender(
+      <ChatThread {...props} entries={[...ENTRIES, { kind: "user", id: "u2", text: "hello" }]} />,
+    );
+    expect(within(list()).getAllByText("hello")).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
+  });
+
+  test("a message's images sit above it as thumbnails and its @ files are chips, each opening in the file peek (decision 0089)", () => {
+    const image = "/Users/me/.local/state/herdr-core/default/files/t70/sigo-chat.png";
+    const onOpenFile = vi.fn();
+    renderThread({
+      entries: [
+        {
+          kind: "user",
+          id: "u",
+          text: `'${image}' Compare @apps/web/src/ui/chat-thread.tsx, then fix`,
+        },
+      ],
+      onOpenFile,
+      renderImage: (path) => <span data-testid="drawn">{path}</span>,
+    });
+    const list = within(screen.getByRole("region", { name: "Conversation" }));
+    expect(list.getByRole("group", { name: "1 image" })).toBeInTheDocument();
+    expect(list.getByTestId("drawn")).toHaveTextContent(image);
+    // The path is not repeated as words in the bubble.
+    expect(list.getByText(/Compare/)).not.toHaveTextContent("sigo-chat");
+
+    fireEvent.click(list.getByRole("button", { name: "Open image sigo-chat.png" }));
+    expect(onOpenFile).toHaveBeenLastCalledWith({ file: image });
+    const chip = list.getByRole("button", { name: "chat-thread.tsx" });
+    expect(chip).toHaveAttribute("title", "apps/web/src/ui/chat-thread.tsx");
+    fireEvent.click(chip);
+    expect(onOpenFile).toHaveBeenLastCalledWith({ file: "apps/web/src/ui/chat-thread.tsx" });
+  });
+
+  test("a queued message shows its images and files but opens nothing", () => {
+    renderThread({
+      entries: [{ kind: "user", id: "u", text: "'/tmp/a.png' read @README.md", queued: true }],
+      onOpenFile: vi.fn(),
+    });
+    const list = within(screen.getByRole("region", { name: "Conversation" }));
+    expect(list.getByRole("img", { name: "Image a.png" })).toBeInTheDocument();
+    expect(list.getByText("README.md")).toBeInTheDocument();
+    expect(list.queryByRole("button", { name: /a\.png|README/ })).toBeNull();
+  });
+
+  test("the first message of a new conversation opens the stream before the transcript exists", () => {
+    render(
+      <ChatThread
+        entries={[]}
+        status="notStarted"
+        onSend={() => Promise.resolve(true)}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("region", { name: "Conversation" })).toBeNull();
+    const input = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.change(input, { target: { value: "start here" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(
+      within(screen.getByRole("region", { name: "Conversation" })).getByText("start here"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No conversation yet")).toBeNull();
+  });
+
+  test("Stop before the answer takes the message out of the stream and back into the field", async () => {
+    const onStop = vi.fn(async () => ({ id: "u", text: "Wrap up SIGO-13" }));
+    renderThread({ activity: { detail: "2 s" }, composer: { onStop } });
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Message claude" })).toHaveValue(
+        "Wrap up SIGO-13",
+      ),
+    );
+    expect(
+      within(screen.getByRole("region", { name: "Conversation" })).queryByText("Wrap up SIGO-13"),
+    ).toBeNull();
+  });
+
+  test("a message sent from here and handed back leaves no copy of it in the stream", async () => {
+    // Seen on Claude Code 2.1.345: the transcript recorded the message, then Stop handed it back.
+    const props = {
+      onKey: vi.fn(),
+      onTerminal: vi.fn(),
+      onSend: vi.fn(() => Promise.resolve(true)),
+    };
+    const { rerender } = render(<ChatThread {...props} entries={ENTRIES} />);
+    const input = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.change(input, { target: { value: "Count to 40" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const recorded = [...ENTRIES, { kind: "user", id: "u2", text: "Count to 40" } as const];
+    const onStop = vi.fn(async () => ({ id: "u2", text: "Count to 40" }));
+    rerender(
+      <ChatThread
+        {...props}
+        entries={recorded}
+        activity={{ detail: "2 s" }}
+        composer={{ onStop }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await vi.waitFor(() => expect(input).toHaveValue("Count to 40"));
+    rerender(<ChatThread {...props} entries={recorded} composer={{ onStop }} />);
+    expect(
+      within(screen.getByRole("region", { name: "Conversation" })).queryByText("Count to 40"),
+    ).toBeNull();
+    expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
   });
 
   test("has no running strip while the agent is not working", () => {

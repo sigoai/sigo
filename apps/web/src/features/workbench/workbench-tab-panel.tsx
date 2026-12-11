@@ -1,6 +1,6 @@
 import { chatAgentName, chatPermission } from "@sigo/conversations/headless";
 import type { RepositoryProjection } from "@sigo/environment/contract";
-import { chatFileSearch } from "@sigo/files/client";
+import { chatFileSearch, chatImageRead } from "@sigo/files/client";
 import {
   isFilePane,
   isTerminalPane,
@@ -763,6 +763,14 @@ const WorkbenchPane = memo(function WorkbenchPane({
                     reference,
                     reported?.cwd ?? undefined,
                   )(query, signal),
+                images: {
+                  computer: `${reference.environmentId}\0${reference.coreId}`,
+                  read: (path, signal) =>
+                    chatImageRead(getFilesChannelClient(client, desktopBridge), reference)(
+                      path,
+                      signal,
+                    ),
+                },
               }}
               agent={chat}
               agentName={chatAgentName(reported?.agent)}

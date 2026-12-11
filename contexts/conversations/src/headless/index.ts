@@ -53,6 +53,7 @@ export function useConversation(
   return useStore(client ? storeFor(client, reference) : idleStore, (state) => state);
 }
 
+export { mentionParts, sentImages } from "./chat-attachments.ts";
 export { startsTurn, toChatEntries, workedFor } from "./chat-entries.ts";
 export { chatStep } from "./chat-step.ts";
 export { chatPermission, type ChatPermission } from "./chat-permission.ts";

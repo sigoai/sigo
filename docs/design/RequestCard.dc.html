@@ -37,10 +37,11 @@ body{margin:0}
     </sc-if>
   </div>
   <p style="{{s.question}}">{{question}}</p>
+  <!-- Claude Code's question tool (decision 0119): header, question and each option's label and description come from the tool call in its transcript -->
   <sc-if value="{{isOptions}}" hint-placeholder-val="{{ true }}">
     <div role="group" aria-label="Options" style="display: flex; flex-direction: column; gap: 6px">
       <sc-for list="{{options}}" as="o" hint-placeholder-count="3">
-        <button type="button" aria-label="{{o.label}}" style="{{o.style}}"><span aria-hidden="true" style="{{s.pointer}}">{{o.pointer}}</span><span style="{{s.keycap}}">{{o.key}}</span><span style="{{s.optionText}}">{{o.text}}</span></button>
+        <button type="button" aria-label="{{o.label}}" style="{{o.style}}"><span aria-hidden="true" style="{{s.pointer}}">{{o.pointer}}</span><span style="{{s.keycap}}">{{o.key}}</span><span style="{{s.optionBody}}"><span style="{{s.optionText}}">{{o.text}}</span><sc-if value="{{o.hasDescription}}" hint-placeholder-val="{{ false }}"><span style="{{s.optionDescription}}">{{o.description}}</span></sc-if></span></button>
       </sc-for>
     </div>
   </sc-if>
@@ -62,7 +63,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"more":{"editor":null},"options":{"editor":null},"onTerminal":{"editor":null},"$preview":{"width":560,"height":300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"more":{"editor":null},"options":{"editor":null},"onTerminal":{"editor":null},"$preview":{"width":560,"height":300}}'>
 class Component extends DCLogic {
   renderVals() {
     const ios = (this.props.platform ?? 'desk') === 'ios';
@@ -79,7 +80,9 @@ class Component extends DCLogic {
       question: 'margin: 0; font-size: 17px; line-height: 22px; font-weight: 600;',
       hint: 'margin: 0; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
       toTerminal: 'height: 44px; display: flex; align-items: center; padding: 0 2px; font-size: 15px; font-weight: 500; color: var(--accent); text-decoration: none;',
-      optionText: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+      optionText: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+      optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;',
+      optionDescription: 'font-size: 13px; line-height: 18px; color: var(--fg-subtle); white-space: normal;',
       option: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--surface-card); color: var(--fg); font: inherit; font-size: 17px; text-align: left;',
       optionKey: 'font-family: ' + mono + '; font-size: 13px; color: var(--fg-subtle);',
       keycap: 'font-family: ' + mono + '; font-size: 13px; color: var(--fg-subtle);',
@@ -92,7 +95,9 @@ class Component extends DCLogic {
       question: 'margin: 0; padding: 0 4px; font-size: 14px; line-height: 22px; font-weight: 500;',
       hint: 'margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
       toTerminal: 'height: 26px; margin-left: -4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 500;',
-      optionText: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+      optionText: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+      optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;',
+      optionDescription: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: normal;',
       // Decision 0116: options are plain rows (fill-hover on hover and focus), the key in a keycap. Decision 0117: the first option holds keyboard focus, marked by fill-hover and a › (focus, not a recommendation)
       pointer: 'width: 8px; flex: none; color: var(--fg-muted); font-weight: 600;',
       option: 'width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 4px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; font-size: 14px; text-align: left;',
@@ -100,11 +105,21 @@ class Component extends DCLogic {
       keycap: 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: ' + mono + '; font-size: 11px; color: var(--fg-muted);'
     };
     // Option buttons carry the option text (decision 0057) and send the matching key when pressed
-    const options = (this.props.options ?? [
+    // Question mode (decision 0119): Claude Code's question tool gives each option a description; Other reply… opens the terminal
+    const asked = mode === 'question';
+    const options = (this.props.options ?? (asked ? [
+      { key: '1', text: 'Mark as unverified, advance to done', description: 'Android checks stay open as unverified items; the ticket moves to done now.' },
+      { key: '2', text: 'Wait for Android testing', description: 'Keep the ticket in review until observing, take control and input are tested on a device.' },
+      { key: '3', text: 'Other reply…' }
+    ] : [
       { key: '1', text: 'Mark as unverified, advance to done' },
       { key: '2', text: 'Wait for me to finish testing on Android' },
       { key: '3', text: 'Other reply…' }
-    ]).map((o, i) => ({ ...o, label: 'Pick ' + o.key + ': ' + o.text, pointer: i === 0 ? '›' : '', style: s.option + (!ios && i === 0 ? ' background: var(--fill-hover);' : '') }));
+    ])).map((o, i) => ({
+      ...o, hasDescription: !!o.description, label: 'Pick ' + o.key + ': ' + o.text, pointer: i === 0 ? '›' : '',
+      // A described option grows to two lines; its key and pointer stay on the label's line
+      style: (o.description ? s.option.replace(/(min-)?height: \d+px;/, 'min-height: 32px;').replace('align-items: center;', 'align-items: flex-start;').replace('padding: 0 ', 'padding: 6px ') : s.option) + (!ios && i === 0 ? ' background: var(--fill-hover);' : '')
+    }));
     // Open and settled cards share the neutral surface (decision 0116); header and answer tell them apart
     s.settledQuestion = s.question.replace('margin: 0;', 'margin: 0; color: var(--fg-subtle);');
     s.settledAnswer = 'margin: 0; display: flex; align-items: center; gap: ' + (ios ? '12px' : '10px') + '; ' + (ios ? 'font-size: 17px; line-height: 22px;' : 'padding: 0 4px; font-size: 14px; line-height: 22px;');
@@ -112,9 +127,10 @@ class Component extends DCLogic {
       s, options, settled, open: !settled,
       label: settled ? 'Answered' : 'Waiting for reply',
       answer: options[0],
-      isDesk: !ios, isIos: ios, isOptions: mode === 'options', isTerminal: mode === 'terminal', deskTerminal: !ios && mode === 'terminal',
+      isDesk: !ios, isIos: ios, isOptions: mode === 'options' || asked, isTerminal: mode === 'terminal', deskTerminal: !ios && mode === 'terminal',
       themeClass: (ios ? 'si-' : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
-      waited: this.props.waited ?? 'Waiting for reply · 4 min',
+      // Question mode puts the tool's header before the wait
+      waited: this.props.waited ?? (asked ? 'Acceptance · Waiting for reply · 4 min' : 'Waiting for reply · 4 min'),
       question: this.props.question ?? 'Mark them as "unverified items" and advance to done?',
       more: this.props.more ?? (ios ? '1 more' : '1 more needs you'),
       toTerminal: this.props.onTerminal ?? (() => {})

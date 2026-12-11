@@ -67,6 +67,8 @@ export async function startTranscriptTail(
     if (end < 0) return [];
     offset += end + 1;
     const fresh: ConversationEntry[] = [];
+    // Where each typed message starts in `fresh`, by the record it follows (see `branch`).
+    const branches = new Map<string, number>();
     for (const line of chunk.subarray(0, end).toString("utf8").split("\n")) {
       const result = line.trim() === "" ? undefined : parse(line);
       if (result?.kind === "malformed") {
@@ -74,6 +76,17 @@ export async function startTranscriptTail(
         if (badRun >= UNREADABLE_LINE_RUN) unreadable = true;
       } else if (result) badRun = 0;
       if (result?.kind !== "entries") continue;
+      if (result.branch !== undefined) {
+        // Claude Code went back to this point and dropped what followed: show only the branch it went on with.
+        // shortcut: only within one read (the opening read holds the whole file); a branch already streamed stays until
+        // Chat opens again, unless Chat took it back itself (decision 0119 §8).
+        const from = branches.get(result.branch);
+        if (from !== undefined) {
+          fresh.length = from;
+          for (const [branch, start] of branches) if (start > from) branches.delete(branch);
+        }
+        branches.set(result.branch, fresh.length);
+      }
       for (const entry of result.entries) {
         if (seen.has(entry.id)) continue;
         seen.add(entry.id);

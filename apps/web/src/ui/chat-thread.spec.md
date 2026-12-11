@@ -12,7 +12,7 @@ Body of a pane card switched to the `Chat` view: conversation messages, collapsi
 - Root: vertical flex filling its parent; adds `surface-card` fill when not `bare`.
 - Message list: scrollable, padding 16 / 20, messages aligned to the bottom while remaining scrollable to the top, gap 14, body 13 / 20. Its scrollbar matches the terminal's: an 8px `var(--fill-scrollbar)` thumb on a `var(--fill-faint)` track, 4px from the right edge and the ends, shown while the pointer is over the list and in `var(--fill-scrollbar-hover)` while scrolled back from the latest; the gutter is kept on both sides so the column stays centred. `entries` render by `kind`:
   - `separator`: session divider (`role="separator"`, `line-hair` lines on both sides, e.g. `New conversation · 10:12`).
-  - `user`: right-aligned bubble on `fill-regular`, radius 24 (`radius-bubble`, capsule on a single line), max width 78%.
+  - `user`: right-aligned bubble on `fill-regular`, radius 24 (`radius-bubble`, capsule on a single line), max width 78%. Its attachments follow ChatBlocks `attachments` (decision [0089](../../../../docs/design/decisions/0089-chat-message-blocks.md)): the images Chat sent (the quoted paths a message starts with) sit above the bubble as 152 x 96 thumbnails on `surface-ground` with a 0.5px `line-hair` ring, drawn by `renderImage` over an image icon; `@path` file references become chips in the bubble: 20px, `radius-inner`, `fill-strong`, a file icon and the file's name in 12px mono, the whole path on hover. With `onOpenFile` both open in the file peek; a queued message opens nothing.
   - `agent`: plain unboxed prose; `{ code }` spans use `fill-regular`, `radius-inner`, `accent`, monospace.
   - `markdown`: agent prose as Markdown source, drawn by `renderMarkdown` (plain text when it is omitted). The Chat view passes the shared Markdown renderer's `chat` variant, styled per [ChatBlocks](../../../../docs/design-system/components/ChatBlocks.spec.md) `markdown`.
   - `work`: a finished turn's steps before its answer (decision [0102](../../../../docs/design/decisions/0102-chat-finished-turns-fold-their-work.md)), folded into one left-aligned 24px `button` with `aria-expanded`: the label (`Worked for 4m 12s`, 12px `fg-subtle`), a 9px chevron, and a `line-hair` rule to the right. Open, the steps follow in a `group` labelled with the same text, behind a `line-hair` rule on the left. The Chat view folds a turn once the agent is neither working nor waiting on a request, and marks the messages after its last step as its `answer`.
@@ -33,7 +33,7 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 ## States
 
 - `requestMode`: options / terminal
-- `status`: open / loading / notStarted / unavailable / error
+- `status`: open / sent / loading / notStarted / unavailable / error
 - `loadingOlder`: true / false
 - `jumpToLatest`: true / false
 - `activity`: none / agents / collapsed
@@ -45,6 +45,7 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 
 - Loading (`loading`) shows a bottom-aligned `fill-faint` skeleton (bubbles, text bars, tool bars), `aria-busy`. The composer stays.
 - Not started (`notStarted`) shows a centred message, `No conversation yet`. The composer stays, because sending starts the conversation.
+- Sent (`sent`): the first message of a new conversation shows the moment it is sent, as a plain bubble with the live row under it (`Working`, `0s`), before the transcript records it; the notice leaves without animating (decision [0119](../../../../docs/design/decisions/0119-chat-composer-row-menus-live-row-and-edit-diffs.md) §7).
 - Unavailable (`unavailable`) and failed (`error`) show a centred message with the reason and `Open in terminal`; `error` adds `Try again`. No request card or composer.
 
 `activity` shows one unframed working line above the composer (decisions [0093](../../../../docs/design/decisions/0093-chat-running-strip.md), [0116](../../../../docs/design/decisions/0116-chat-quiet-by-default.md), [0117](../../../../docs/design/decisions/0117-chat-task-board-and-status-line.md)), 28px at 12px:

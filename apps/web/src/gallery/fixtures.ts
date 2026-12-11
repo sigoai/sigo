@@ -133,6 +133,27 @@ export const GALLERY_CHAT_BLOCKS_NOTICES = [
   { kind: "command", id: "m", command: "/model", output: "Set model to Opus 5.5", time: "12:46" },
 ] as const;
 
+/** ChatBlocks `block=attachments` (decision 0089): `@` files as chips, images Chat sent as thumbnails above the bubble. */
+export const GALLERY_CHAT_BLOCKS_ATTACHMENTS = [
+  {
+    kind: "user",
+    id: "u1",
+    text: "Compare @apps/web/src/ui/chat-thread.tsx with @docs/design/ChatThread.dc.html and list what the board has that the code doesn't.",
+  },
+  {
+    kind: "agent",
+    id: "a",
+    spans: [
+      "The board has failed and interrupted tool rows and a designed expanded body; the code renders only finished rows and raw text when expanded.",
+    ],
+  },
+  {
+    kind: "user",
+    id: "u2",
+    text: "'/Users/me/.local/state/herdr-core/default/files/t70/sigo-chat.png' '/Users/me/.local/state/herdr-core/default/files/t70/sigo-chat-2.png' The tool row clips here, in both themes.",
+  },
+] as const;
+
 /** ChatBlocks `block=turn` (decision 0102): a finished turn, its work folded above the answer. */
 export const GALLERY_CHAT_BLOCKS_TURN = [
   {

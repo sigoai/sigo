@@ -327,13 +327,13 @@
       "x": 4560,
       "y": -2460,
       "w": 640,
-      "h": 300,
+      "h": 380,
       "title": "Component · ChatComposer chat composer",
       "is_interactive": true
     },
     "ChatAgentSettings.dc.html": {
       "x": 4560,
-      "y": -2120,
+      "y": -2040,
       "w": 640,
       "h": 600,
       "title": "Component · ChatAgentSettings chat agent settings",
@@ -341,7 +341,7 @@
     },
     "ChatTextSize.dc.html": {
       "x": 4560,
-      "y": -1480,
+      "y": -1400,
       "w": 640,
       "h": 460,
       "title": "Component · ChatTextSize chat text size",

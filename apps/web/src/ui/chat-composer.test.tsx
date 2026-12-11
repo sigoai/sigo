@@ -310,7 +310,9 @@ describe("ChatComposer / commands", () => {
 describe("ChatComposer Stop (decision 0108)", () => {
   test("while the agent works, an empty draft offers Stop in the Send slot; typing brings Send back", async () => {
     let finish: () => void = () => undefined;
-    const onStop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const onStop = vi.fn(
+      () => new Promise<undefined>((resolve) => (finish = () => resolve(undefined))),
+    );
     const onSend = vi.fn();
     render(<ChatComposer onSend={onSend} onStop={onStop} />);
     const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
