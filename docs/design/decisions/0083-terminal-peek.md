@@ -28,6 +28,8 @@ Agents spawn helpers (`hc run --bg`, sub-agents, test runners). Helpers have no 
 
 Looking at a helper is far more frequent than working in it, so looking must move nothing: not the layout, not the PTY size. Typing is a deliberate act, so it is the moment to take control, as on every other device. Keeping `Esc` for the terminal after takeover avoids interrupting an agent by accident while still letting a glance end with `Esc`.
 
+- **Exception**: a Scratch terminal takes control when summoned and is not observed first ([0113](./0113-scratch-terminal.md)).
+
 ## Superseded old decisions
 
 The standalone terminal page as the destination of Inbox rows, Cmd+K, Cmd+J, and legacy terminal links. Direct terminal links follow pane-first deduplication. A bookmark or history entry for a pinned terminal selects its existing Workspace, tab, and pane in the same preference order as Inbox. An unpinned terminal opens an observing Peek. Both outcomes canonicalize the URL to the workbench.

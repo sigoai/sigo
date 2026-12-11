@@ -1,0 +1,111 @@
+.scratch-sheet {
+  position: fixed;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  /* Prevent reduced-motion.css's global 0.01ms transition-duration from lagging fixed geometry updates by a frame. */
+  transition-property: none;
+}
+
+.scratch-sheet-surface {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--fg);
+  background: var(--surface-modal);
+  border: 1px solid var(--line-overlay);
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-overlay);
+}
+
+.scratch-sheet[data-exiting="true"] {
+  pointer-events: none;
+}
+
+.scratch-sheet[data-dragging-resize="true"] {
+  user-select: none;
+}
+
+.scratch-sheet-content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* Core lost (ScratchTerminal board): outer sheet stays opaque over the grid while only its interior dims and ignores input. */
+.scratch-sheet[data-core="lost"] .scratch-sheet-content,
+.workbench-shell[data-core="lost"] .scratch-sheet-content {
+  opacity: 0.45;
+  filter: saturate(0);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Cut-out active running dot at top-right of the 16x16 Scratch entry icon (ScratchTerminal board). */
+.scratch-entry-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  box-shadow: 0 0 0 2px var(--surface-ground);
+}
+
+.scratch-resize-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 8px;
+  display: grid;
+  place-items: center;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.scratch-resize-pill {
+  width: 36px;
+  height: 4px;
+  border-radius: var(--radius-capsule);
+  background: var(--fill-strong);
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.scratch-resize-handle:hover .scratch-resize-pill,
+.scratch-resize-handle:focus-visible .scratch-resize-pill,
+.scratch-resize-handle[data-dragging="true"] .scratch-resize-pill {
+  background: var(--line-focus);
+}
+
+.scratch-sheet-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface-card);
+}
+
+.scratch-sheet .terminal-peek-stage,
+.scratch-sheet .terminal-peek-stage .terminal-view {
+  min-width: 0;
+}
+
+.scratch-sheet .terminal-peek-stage .terminal-presentation,
+.scratch-sheet .terminal-peek-stage .terminal-viewport {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+}
+
+.scratch-sheet .terminal-peek-stage .terminal-viewport {
+  border: 0;
+  border-radius: 0;
+}

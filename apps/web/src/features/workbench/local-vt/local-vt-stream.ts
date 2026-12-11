@@ -267,7 +267,8 @@ export class LocalVtStream {
         return this.#stream(event);
       case "control":
         this.#attention.control(event);
-        if (this.#parts.ports.peek) this.#detachViewport?.commitGrid(false);
+        if (this.#parts.ports.peek && !this.#parts.ports.peek.takeControlOnOpen)
+          this.#detachViewport?.commitGrid(false);
         return;
       case "retake":
         return this.#attention.retake();
@@ -564,7 +565,10 @@ export class LocalVtStream {
         viewport: container ?? undefined,
         position: ports.position,
         cell: () => view.cellSize,
-        ...(ports.peek && { screenScale: () => this.#detachViewport?.screenScale() ?? 1 }),
+        ...(ports.peek &&
+          !ports.peek.takeControlOnOpen && {
+            screenScale: () => this.#detachViewport?.screenScale() ?? 1,
+          }),
         onGrid: (grid) => attention.followLayout(grid),
         onPresented: (shown) => {
           if (attention.presentedChanged(shown)) this.reveal();
@@ -580,7 +584,8 @@ export class LocalVtStream {
     // Clicked before mounting (waiting for first screen): followLayout takes control once layout engine provides the grid.
     this.reportReady();
     // Mounting is passive (fills only a vacant terminal at this size); focus that landed on the pane earlier is held as user attention.
-    attention.claim("passive");
+    // Scratch (`takeControlOnOpen`) counts summoning itself as user attention so it immediately claims the grid even if another device held it.
+    attention.claim(ports.peek?.takeControlOnOpen ? "user" : "passive");
   }
 
   /** Terminal default background follows the mounted card surface. */

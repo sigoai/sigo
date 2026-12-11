@@ -38,3 +38,9 @@ export {
 } from "./programs.ts";
 export { HERDR_PROGRAMS } from "./herdr-programs.ts";
 export { loadProgramResolver } from "./infrastructure/program-table.ts";
+export {
+  ScratchTerminals,
+  type ResolvedScratchRoot,
+  type ScratchRootResolver,
+  type ScratchTerminalsOptions,
+} from "./infrastructure/scratch.ts";

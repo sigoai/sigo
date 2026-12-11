@@ -15,6 +15,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import {
   Alert,
@@ -73,7 +74,7 @@ import { computerSpaces } from "./computer-spaces.ts";
 import { RemoteCoreLostBanner, TransportLostBanner } from "./connection-banners.tsx";
 import { resolveConnectionScopes } from "./connection-scopes.ts";
 import { CoreLinkContext, useComputerLoss, useCoreReconnect } from "./core-link.ts";
-import { DeskShell } from "./desk-shell.tsx";
+import { DeskShell, useDeskShellElement } from "./desk-shell.tsx";
 import { EmptyWorkArea } from "./empty-work-area.tsx";
 import { useFocusedTerminal } from "./focused-terminal.ts";
 import { layoutQuery } from "./layout-api.ts";
@@ -81,6 +82,10 @@ import { layoutReadable } from "./layout-status.ts";
 import { TerminalPeekContext } from "./peek/terminal-peek-context.ts";
 import { TerminalPeek } from "./peek/terminal-peek.tsx";
 import { usePeekFocusRestore } from "./peek/use-peek-focus-restore.ts";
+import { ScratchEntryContext, ScratchEntrySlot } from "./scratch/scratch-entry.tsx";
+import { ScratchSheet, ScratchSheetPresence } from "./scratch/scratch-sheet.tsx";
+import { resolveScratchConnectionState } from "./scratch/scratch-state.ts";
+import { useScratchController } from "./scratch/use-scratch-controller.ts";
 import { useShortcut } from "./shortcuts.ts";
 import {
   defaultSpaceSelection,
@@ -322,6 +327,36 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     terminalPeekVisible,
     peekState.target === null && peekState.restoreFocus,
   );
+  const scratch = useScratchController({
+    shownEnvironmentId,
+    directoryOffline,
+    disabled: currentBot.page || Boolean(legacyEntry),
+  });
+  const scratchVisible =
+    scratch.state.open &&
+    scratch.state.environmentId === shownEnvironmentId &&
+    !currentBot.page &&
+    !legacyEntry &&
+    scratch.state.environmentId === directory?.environmentId;
+  const { coreLost: scratchCoreLost, offline: scratchOffline } = resolveScratchConnectionState(
+    frameScopes,
+    Boolean(directory),
+  );
+  const scratchEntryContextValue =
+    !currentBot.page && !legacyEntry
+      ? {
+          environmentId: shownEnvironmentId,
+          availability: {
+            open: scratchVisible,
+            canSummon: scratch.canSummon,
+            offline: scratchOffline,
+            coreLost: scratchCoreLost,
+          },
+          directory,
+          session: scratch.state.session,
+          onToggle: scratch.toggle,
+        }
+      : null;
 
   function openTerminalPeek(reference: TerminalReference): boolean {
     const location = router.parseLocation(router.history.location);
@@ -470,130 +505,153 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
         close: () => closeTerminalPeek(false),
       }}
     >
-      <DeskShell
-        sidebar={sidebar}
-        sidebarCollapsed={sidebarCollapsed}
-        dimMain={frameScopes.dimMain && Boolean(directory)}
-        banner={requiredUpdate ? <DesktopRequiredUpdateBanner /> : undefined}
-        filesRail={filesRail}
-        filesOpen={filesOpen}
-        onFilesOpenChange={setFilesOpen}
-        leftAnchor={leftAnchor}
-        rightAnchor={rightAnchor}
-      >
-        {mounted.map((id) => {
-          const client = computerClient(workbench, id);
-          const front = id === shownEnvironmentId;
-          return (
-            <WorkbenchContext
-              key={environmentKey(client.target)}
-              value={computerWorkbench(workbench, id)}
-            >
-              <ComputerSlot
-                request={
-                  request?.target && request.target.environmentId === id ? request : undefined
-                }
-                // Derive from subscribed state (do not call blocksInput()): React Compiler caches method calls on a stable
-                // object reference, which would leave the source scene stuck in "source" after failure (blocking input and focus).
-                role={front ? (state.phase === "opening" ? "source" : "active") : "hidden"}
-                sidebar={Boolean(sidebar)}
-                sidebarCollapsed={sidebarCollapsed}
-                routed={id === environmentId}
-                bot={id === environmentId ? currentBot : NO_BOT}
-                selectedSpace={id === environmentId ? selectedSpace : undefined}
-                leading={null}
-                filesToggle={null}
-                terminalPeek={
-                  front && terminalPeekVisible && terminalPeek ? (
-                    <TerminalPeek
-                      key={terminalTargetKey(terminalPeek)}
-                      reference={terminalPeek}
-                      directory={directory}
-                      pinned={pinnedPeek}
-                      sidebarCollapsed={sidebarCollapsed}
-                      railOpen={Boolean(sidebar) && filesOpen}
-                      onClose={(restoreFocus) => closeTerminalPeek(restoreFocus, terminalPeek)}
-                      onConnectionEnd={environment.probe}
-                    />
-                  ) : null
-                }
-              />
-            </WorkbenchContext>
-          );
-        })}
-        {search.workspaces && (
-          <WorkspacesView
-            requested={search.workspaces}
-            settings={search.workspaceSettings}
-            resource={
-              search.task
-                ? { kind: "task", id: search.task }
-                : search.page
-                  ? { kind: "page", id: search.page }
-                  : search.design
-                    ? { kind: "design", id: search.design }
-                    : undefined
-            }
-          />
-        )}
-        {legacyEntry && <Outlet />}
-        {state.phase === "opening" && (
-          <div
-            className="fixed right-3 bottom-1 z-10 bg-surface-ground px-2 text-label text-fg"
-            role="status"
-          >
-            Opening…
-          </div>
-        )}
-        {state.phase === "failed" && request && (
-          <div
-            className="fixed right-3 bottom-1 z-10 bg-surface-ground px-2 text-label text-fg"
-            role="alert"
-            data-slot={legacyEntry ? "terminal-unavailable" : undefined}
-          >
-            {state.error}{" "}
-            {legacyEntry && (
-              <Link {...workbenchLink(environmentId)} replace>
-                Back to workbench
-              </Link>
-            )}{" "}
-            <Button
-              type="button"
-              size="small"
-              onClick={() => void windowScene.open(request.intent)}
-            >
-              Retry
-            </Button>
-          </div>
-        )}
-        <FilePeekOverlay
-          target={filePeekTarget}
-          restoreFocusOnClose={peekState.target === null && peekState.restoreFocus}
-          model={filesModel}
-          railOpen={Boolean(sidebar) && filesOpen}
+      <ScratchEntryContext value={scratchEntryContextValue}>
+        <DeskShell
+          sidebar={sidebar}
           sidebarCollapsed={sidebarCollapsed}
-          onSelectPath={(nextPath) =>
-            setPeekState((current) =>
-              current.target?.kind === "file"
-                ? {
-                    target: {
-                      kind: "file",
-                      target: selectPeekPathFromRail(
-                        current.target.target,
-                        filesModel.getSnapshot(),
-                        nextPath,
-                        directory?.name,
-                      ),
-                    },
-                    restoreFocus: true,
+          dimMain={frameScopes.dimMain && Boolean(directory)}
+          banner={requiredUpdate ? <DesktopRequiredUpdateBanner /> : undefined}
+          filesRail={filesRail}
+          filesOpen={filesOpen}
+          onFilesOpenChange={setFilesOpen}
+          leftAnchor={leftAnchor}
+          rightAnchor={rightAnchor}
+        >
+          {mounted.map((id) => {
+            const client = computerClient(workbench, id);
+            const front = id === shownEnvironmentId;
+            return (
+              <WorkbenchContext
+                key={environmentKey(client.target)}
+                value={computerWorkbench(workbench, id)}
+              >
+                <ComputerSlot
+                  request={
+                    request?.target && request.target.environmentId === id ? request : undefined
                   }
-                : current,
-            )
-          }
-          onOpenAsPane={filePanePinningEnabled ? openTargetAsFilePane : undefined}
-          onClose={() => closeFilePeek()}
-        />
-      </DeskShell>
+                  // Derive from subscribed state (do not call blocksInput()): React Compiler caches method calls on a stable
+                  // object reference, which would leave the source scene stuck in "source" after failure (blocking input and focus).
+                  role={front ? (state.phase === "opening" ? "source" : "active") : "hidden"}
+                  sidebar={Boolean(sidebar)}
+                  sidebarCollapsed={sidebarCollapsed}
+                  routed={id === environmentId}
+                  bot={id === environmentId ? currentBot : NO_BOT}
+                  selectedSpace={id === environmentId ? selectedSpace : undefined}
+                  leading={null}
+                  filesToggle={null}
+                  terminalPeek={
+                    front && terminalPeekVisible && terminalPeek ? (
+                      <TerminalPeek
+                        key={terminalTargetKey(terminalPeek)}
+                        reference={terminalPeek}
+                        directory={directory}
+                        pinned={pinnedPeek}
+                        sidebarCollapsed={sidebarCollapsed}
+                        railOpen={Boolean(sidebar) && filesOpen}
+                        onClose={(restoreFocus) => closeTerminalPeek(restoreFocus, terminalPeek)}
+                        onConnectionEnd={environment.probe}
+                      />
+                    ) : null
+                  }
+                  scratchSheet={
+                    <ScratchSheetPresence visible={front && scratchVisible}>
+                      <ScratchSheet
+                        key="scratch-sheet"
+                        state={scratch.state}
+                        directory={directory}
+                        layout={{
+                          sidebarCollapsed,
+                          railOpen: Boolean(sidebar) && filesOpen,
+                        }}
+                        coreLost={scratchCoreLost}
+                        actions={{
+                          onClose: scratch.close,
+                          onExited: scratch.handleExited,
+                          onToggleZoom: scratch.toggleZoom,
+                          onRetry: scratch.retry,
+                          onConnectionEnd: environment.probe,
+                        }}
+                      />
+                    </ScratchSheetPresence>
+                  }
+                />
+              </WorkbenchContext>
+            );
+          })}
+          {search.workspaces && (
+            <WorkspacesView
+              requested={search.workspaces}
+              settings={search.workspaceSettings}
+              resource={
+                search.task
+                  ? { kind: "task", id: search.task }
+                  : search.page
+                    ? { kind: "page", id: search.page }
+                    : search.design
+                      ? { kind: "design", id: search.design }
+                      : undefined
+              }
+            />
+          )}
+          {legacyEntry && <Outlet />}
+          {state.phase === "opening" && (
+            <div
+              className="fixed right-3 bottom-1 z-10 bg-surface-ground px-2 text-label text-fg"
+              role="status"
+            >
+              Opening…
+            </div>
+          )}
+          {state.phase === "failed" && request && (
+            <div
+              className="fixed right-3 bottom-1 z-10 bg-surface-ground px-2 text-label text-fg"
+              role="alert"
+              data-slot={legacyEntry ? "terminal-unavailable" : undefined}
+            >
+              {state.error}{" "}
+              {legacyEntry && (
+                <Link {...workbenchLink(environmentId)} replace>
+                  Back to workbench
+                </Link>
+              )}{" "}
+              <Button
+                type="button"
+                size="small"
+                onClick={() => void windowScene.open(request.intent)}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
+          <FilePeekOverlay
+            target={filePeekTarget}
+            restoreFocusOnClose={peekState.target === null && peekState.restoreFocus}
+            model={filesModel}
+            railOpen={Boolean(sidebar) && filesOpen}
+            sidebarCollapsed={sidebarCollapsed}
+            onSelectPath={(nextPath) =>
+              setPeekState((current) =>
+                current.target?.kind === "file"
+                  ? {
+                      target: {
+                        kind: "file",
+                        target: selectPeekPathFromRail(
+                          current.target.target,
+                          filesModel.getSnapshot(),
+                          nextPath,
+                          directory?.name,
+                        ),
+                      },
+                      restoreFocus: true,
+                    }
+                  : current,
+              )
+            }
+            onOpenAsPane={filePanePinningEnabled ? openTargetAsFilePane : undefined}
+            onClose={() => closeFilePeek()}
+          />
+        </DeskShell>
+      </ScratchEntryContext>
     </TerminalPeekContext>
   );
 }
@@ -629,6 +687,7 @@ function ComputerSlot({
   leading,
   filesToggle,
   terminalPeek,
+  scratchSheet,
 }: {
   /** Open intent targeting this computer: fail here if this computer refuses or is unreachable. */
   request: WindowSceneRequest | undefined;
@@ -642,6 +701,7 @@ function ComputerSlot({
   leading: ReactNode;
   filesToggle: ReactNode;
   terminalPeek: ReactNode;
+  scratchSheet: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const scene = useWindowScene();
@@ -709,6 +769,7 @@ function ComputerSlot({
           leading={leading}
           filesToggle={filesToggle}
           terminalPeek={terminalPeek}
+          scratchSheet={scratchSheet}
         />
       </div>
     </WindowSceneRole>
@@ -728,6 +789,7 @@ function ComputerMain({
   leading,
   filesToggle,
   terminalPeek,
+  scratchSheet,
 }: {
   environment: ReturnType<typeof useEnvironmentQuery>;
   /** Whether a window-scene handoff is currently opening a Space on this computer (mounts Workbench ahead of URL commit). */
@@ -746,6 +808,7 @@ function ComputerMain({
   /** Rightmost toggle button for opening the Files rail when closed (DeskShell board). */
   filesToggle: ReactNode;
   terminalPeek: ReactNode;
+  scratchSheet: ReactNode;
 }) {
   const { host, environmentId, local, client } = useWorkbench();
   const desktop = host;
@@ -832,6 +895,7 @@ function ComputerMain({
   const refusal = authorize.isError ? remoteRefusal(authorize.error) : undefined;
 
   const role = use(WindowSceneRole);
+  const deskShellElement = useDeskShellElement();
   let errorText = "";
   if (authorize.isError)
     errorText = refusal
@@ -999,7 +1063,7 @@ function ComputerMain({
             onRetry={() => void environment.refetch()}
           />
         )}
-      {coreLost && !localCoreMissing && (
+      {!hasSidebar && coreLost && !localCoreMissing && (
         <DesktopCoreLost
           reconnect={reconnect.snapshot}
           retrying={environment.isFetching}
@@ -1008,7 +1072,7 @@ function ComputerMain({
           onRetry={reconnect.retryNow}
         />
       )}
-      {remoteCoreLost && result && (
+      {!hasSidebar && remoteCoreLost && result && (
         <RemoteCoreLostBanner
           computerName={computerDisplayName}
           coreStatus={activeCoreStatus}
@@ -1082,6 +1146,7 @@ function ComputerMain({
               directory={result?.kind === "directory" ? result.directory : undefined}
             />
             {filesToggle}
+            <ScratchEntrySlot />
           </section>
           <div className="workbench-panes">
             {notices}
@@ -1100,6 +1165,37 @@ function ComputerMain({
         </>
       )}
       {terminalPeek}
+      {scratchSheet}
+      {((coreLost && !localCoreMissing) || (remoteCoreLost && Boolean(result))) &&
+        !botPage &&
+        (() => {
+          const overlay = (
+            <div className="workbench-core-lost-layer">
+              {coreLost && !localCoreMissing ? (
+                <DesktopCoreLost
+                  reconnect={reconnect.snapshot}
+                  retrying={environment.isFetching}
+                  hasFrame={Boolean(result)}
+                  lastFrameAt={lostFrameAt}
+                  onRetry={reconnect.retryNow}
+                />
+              ) : (
+                <div className="pointer-events-auto bg-surface-ground">
+                  <RemoteCoreLostBanner
+                    computerName={computerDisplayName}
+                    coreStatus={activeCoreStatus}
+                    reconnect={reconnect.snapshot}
+                    lastFrameAt={lostFrameAt}
+                    retrying={environment.isFetching}
+                    onRetry={reconnect.retryNow}
+                  />
+                </div>
+              )}
+            </div>
+          );
+          if (role !== "active") return null;
+          return deskShellElement ? createPortal(overlay, deskShellElement) : overlay;
+        })()}
     </CoreLinkContext>
   );
 }

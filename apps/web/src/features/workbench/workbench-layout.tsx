@@ -62,6 +62,7 @@ import { useCoreLink } from "./core-link.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
 import { EmptyWorkArea } from "./empty-work-area.tsx";
 import { captureFocus, returnFocus } from "./focus-return.ts";
+import { clearFocusedRoot, publishFocusedRoot, type FocusedRootTarget } from "./focused-root.ts";
 import { focusedTerminalCwd, publishFocusedTerminal } from "./focused-terminal.ts";
 import {
   directCreateErrorMessage,
@@ -93,6 +94,8 @@ import {
 } from "./pane-requests.ts";
 import { paneEntry } from "./pane-status.ts";
 import { sceneTiming } from "./scene-timing.ts";
+import { ScratchEntrySlot } from "./scratch/scratch-entry.tsx";
+import { useScratchFocused } from "./scratch/scratch-focus.ts";
 import { useShortcut } from "./shortcuts.ts";
 import { paneTerminals, tabAgent, tabStatus } from "./tab-status.ts";
 import { RuntimeScopeContext, useRuntimeScope } from "./terminal-runtime/use-terminal-runtime.ts";
@@ -179,6 +182,7 @@ export function WorkbenchArea({
           <>
             <WorkbenchTabStatus directory={directory} />
             {filesToggle}
+            <ScratchEntrySlot />
           </>
         }
         notices={notices}
@@ -1177,8 +1181,10 @@ function CoreWorkbenchArea({
     focusPane(paneId);
     setZoom({ spaceId: space.id, tabId: tab.id, paneId });
   }
+  const scratchFocused = useScratchFocused();
   useShortcut("toggle-pane-zoom", () => (focused ? toggleZoom(focused) : false), {
     available: canZoom && !!focusedNode,
+    registered: !scratchFocused,
     ...(paneTarget && { target: paneTarget }),
   });
   useShortcut("split-right", () => split("right"), splitTarget);
@@ -1424,8 +1430,13 @@ function CoreWorkbenchArea({
       })
     : undefined;
 
-  // Register focus on the displayed Pane before paint so Inbox and Space update on the same frame.
+  // Register focus on the displayed Pane before paint so Inbox, Space, Files rail, and Scratch update on the same frame.
   const focusAddress = focusedNode?.type === "block" ? focusedNode.content?.terminal : undefined;
+  const focusFilePath =
+    !focusAddress && focusedNode?.type === "block" ? focusedNode.content?.file?.path : undefined;
+  const focusSpaceId = !focusAddress && !focusFilePath ? space?.id : undefined;
+  const focusSpaceFolder =
+    !focusAddress && !focusFilePath && typeof space?.folder === "string" ? space.folder : null;
   const focusCwd = focusedReported?.cwd ?? focusedCwd ?? null;
   const focusTitle =
     focusedNode?.title ||
@@ -1458,6 +1469,49 @@ function CoreWorkbenchArea({
     focusPaneId,
     windowRole,
     windowScene,
+  ]);
+  useLayoutEffect(() => {
+    if (windowRole === "hidden") return;
+    let target: FocusedRootTarget | undefined;
+    if (focusAddress) {
+      target = {
+        kind: "terminal",
+        environmentId,
+        coreId: core.coreId,
+        address: focusAddress,
+        cwd: focusCwd,
+        paneId: focusPaneId,
+      };
+    } else if (focusFilePath) {
+      target = {
+        kind: "file",
+        environmentId,
+        coreId: core.coreId,
+        path: focusFilePath,
+        paneId: focusPaneId,
+      };
+    } else if (focusSpaceId) {
+      target = {
+        kind: "space",
+        environmentId,
+        coreId: core.coreId,
+        spaceId: focusSpaceId,
+        folder: focusSpaceFolder,
+      };
+    }
+    if (!target) return;
+    publishFocusedRoot(target);
+    return () => clearFocusedRoot(target);
+  }, [
+    environmentId,
+    core.coreId,
+    focusAddress,
+    focusCwd,
+    focusFilePath,
+    focusPaneId,
+    focusSpaceId,
+    focusSpaceFolder,
+    windowRole,
   ]);
 
   // Pane operations are passed to memoized Tab panels via a stable reference (SIGO-298), swapping in this render's implementation after each commit.
@@ -1506,6 +1560,7 @@ function CoreWorkbenchArea({
         <>
           <WorkbenchTabStatus directory={directory} viewers={viewers} />
           {filesToggle}
+          <ScratchEntrySlot />
         </>
       }
       notices={notices}

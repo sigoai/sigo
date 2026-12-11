@@ -60,6 +60,7 @@ export const SHORTCUT_ACTIONS: Readonly<
   "keyboard-settings": ["Keyboard shortcuts", "Current client", "Requires an open workbench"],
   "toggle-sidebar": ["Collapse sidebar", "Current workbench", "Requires a sidebar"],
   "toggle-files": ["Files", "Current workbench", "Requires an open workbench"],
+  "toggle-scratch": ["Toggle Scratch", "Current workbench", "Requires an open workbench"],
   "next-attention": ["Next needing you", "Current Inbox", "Requires another terminal in Needs you"],
   copy: ["Copy terminal selection", "Current terminal", "Requires a selection"],
   paste: ["Paste", "Current terminal", "Requires terminal input and clipboard access"],

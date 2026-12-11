@@ -22,16 +22,34 @@ export {
   useShallow,
 } from "./files-selectors.ts";
 
+export type FilesFocusedRootTarget =
+  | { readonly kind: "terminal"; readonly reference: TerminalReference }
+  | {
+      readonly kind: "file";
+      readonly environmentId: string;
+      readonly coreId: string;
+      readonly path: string;
+    }
+  | {
+      readonly kind: "space";
+      readonly environmentId: string;
+      readonly coreId: string;
+      readonly spaceId: string;
+    };
+
 export interface UseFilesDirectoryLoaderOptions extends FilesQueryOptions {
   /** Whether the Files rail / tree is currently active (open). */
   readonly enabled: boolean;
   readonly accessSignal?: AbortSignal | undefined;
   readonly client: FilesChannelClient | undefined;
   readonly model: FilesTreeModel;
-  /** Focused terminal reference to follow when unpinned. */
+  /** Namespace prefix for root keys in the tree model (defaults to target environmentId). */
   readonly rootNamespace?: string | undefined;
-  readonly focusedTerminal: TerminalReference | undefined;
-  /** Display metadata for the focused terminal's computer (computerName shown only for remote computers). */
+  /** Focused terminal reference to follow when unpinned (superseded by `focusedRoot` when provided). */
+  readonly focusedTerminal?: TerminalReference | undefined;
+  /** Shared focused-root target (terminal pane, File pane, or empty-tab Space) aligned with Scratch (SIGO-606). */
+  readonly focusedRoot?: FilesFocusedRootTarget | undefined;
+  /** Display metadata for the focused target's computer (computerName shown only for remote computers). */
   readonly displayMeta?: FilesRootDisplayMeta | undefined;
   /** When true, pause live root/directory fetches so the last known offline tree stays intact. */
   readonly offline?: boolean | undefined;
@@ -40,7 +58,7 @@ export interface UseFilesDirectoryLoaderOptions extends FilesQueryOptions {
 }
 
 /**
- * Coordinates opening the focused terminal's Files root and lazily listing expanded directories.
+ * Coordinates opening the focused pane/Space's Files root and lazily listing expanded directories.
  * Cancels superseded in-flight requests cleanly when focus changes, folders collapse, or the rail closes.
  */
 export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions): void {
@@ -50,12 +68,13 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     client,
     model,
     focusedTerminal,
+    focusedRoot,
     displayMeta,
     offline = false,
     refreshToken = 0,
     queryClient,
     environmentKey,
-    rootNamespace = focusedTerminal?.environmentId,
+    rootNamespace: explicitRootNamespace,
   } = options;
   const { activeRootKey, activeHandle, changedOnly, expandedPaths } = useFilesTreeState(
     model,
@@ -68,38 +87,52 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
   );
   const inFlightDirs = useRef<Map<string, AbortController>>(new Map());
   const lastRefreshToken = useRef(refreshToken);
-  const lastTerminalKey = useRef<string | null>(null);
+  const lastTargetKey = useRef<string | null>(null);
 
-  const envId = focusedTerminal?.environmentId;
-  const coreId = focusedTerminal?.coreId;
-  const address = focusedTerminal?.address;
+  const effectiveTarget: FilesFocusedRootTarget | undefined =
+    focusedRoot ?? (focusedTerminal ? { kind: "terminal", reference: focusedTerminal } : undefined);
+  const targetKind = effectiveTarget?.kind;
+  const envId =
+    effectiveTarget?.kind === "terminal"
+      ? effectiveTarget.reference.environmentId
+      : effectiveTarget?.environmentId;
+  const rootNamespace = explicitRootNamespace ?? envId;
+  const coreId =
+    effectiveTarget?.kind === "terminal"
+      ? effectiveTarget.reference.coreId
+      : effectiveTarget?.coreId;
+  const targetId =
+    effectiveTarget?.kind === "terminal"
+      ? effectiveTarget.reference.address
+      : effectiveTarget?.kind === "file"
+        ? effectiveTarget.path
+        : effectiveTarget?.spaceId;
   const computerName = displayMeta?.computerName;
   const isRemoteComputer = displayMeta?.isRemoteComputer;
 
-  // Effect 1: Open the focused terminal's root when enabled, online, and unpinned (or no root yet).
+  // Effect 1: Open the focused target's root when enabled, online, and unpinned (or no root yet).
   useEffect(() => {
     if (
       !enabled ||
       accessSignal?.aborted ||
       !client ||
+      !targetKind ||
       !envId ||
       !rootNamespace ||
       !coreId ||
-      !address ||
+      !targetId ||
       offline
     )
       return;
-    const reference: TerminalReference = { environmentId: envId, coreId, address };
-    const terminalKey = `${rootNamespace}:${coreId}:${address}`;
+    const targetKey = `${targetKind}:${rootNamespace}:${coreId}:${targetId}`;
     const controller = new AbortController();
     const signal = accessSignal
       ? AbortSignal.any([accessSignal, controller.signal])
       : controller.signal;
     const isReconnectRefresh = lastRefreshToken.current !== refreshToken;
-    const sameTerminal =
-      lastTerminalKey.current === terminalKey || lastTerminalKey.current === null;
+    const sameTarget = lastTargetKey.current === targetKey || lastTargetKey.current === null;
     lastRefreshToken.current = refreshToken;
-    lastTerminalKey.current = terminalKey;
+    lastTargetKey.current = targetKey;
 
     const currentSnapshot = model.getSnapshot();
     const envPrefix = `${rootNamespace}:`;
@@ -111,15 +144,38 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     const hasLoadedPrevious =
       previousRootKey !== null && model.getLoadedDirs(previousRootKey).length > 0;
     const preserveSameRootOnReconnect =
-      (isReconnectRefresh || hasLoadedPrevious) && sameTerminal && previousRoot !== null;
+      (isReconnectRefresh || hasLoadedPrevious) && sameTarget && previousRoot !== null;
 
     if (!preserveSameRootOnReconnect) {
-      const pendingKey = `pending:${rootNamespace}:${coreId}:${address}`;
+      const pendingKey = `pending:${targetKey}`;
       model.setRootPending(pendingKey, { computerName, isRemoteComputer });
     }
 
-    void client
-      .openRoot(reference, { priority: "pane", signal })
+    const requestOptions = { priority: "pane", signal } as const;
+    const openPromise =
+      targetKind === "terminal"
+        ? client.openRoot({ environmentId: envId, coreId, address: targetId }, requestOptions)
+        : targetKind === "file"
+          ? client.openRootForFile
+            ? client
+                .openRootForFile({ environmentId: envId, coreId, path: targetId }, requestOptions)
+                .then((reply) => reply.root)
+            : Promise.reject(
+                new FilesClientError("unavailable", "Opening Files root by path is not available."),
+              )
+          : client.openRootForSpace
+            ? client.openRootForSpace(
+                { environmentId: envId, coreId, spaceId: targetId },
+                requestOptions,
+              )
+            : Promise.reject(
+                new FilesClientError(
+                  "unavailable",
+                  "Opening Files root by Space is not available.",
+                ),
+              );
+
+    void openPromise
       .then((root) => {
         if (signal.aborted) return;
         const rootKey = `${rootNamespace}:${root.handle}`;
@@ -193,10 +249,11 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     accessSignal,
     client,
     model,
+    targetKind,
     envId,
     rootNamespace,
     coreId,
-    address,
+    targetId,
     computerName,
     isRemoteComputer,
     offline,

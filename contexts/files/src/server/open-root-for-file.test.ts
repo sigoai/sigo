@@ -221,3 +221,75 @@ describe("FilesReader.openRootForFile and FilesChannelClient.openRootForFile (SI
     ).rejects.toMatchObject({ code: "outside_root" });
   });
 });
+
+describe("FilesReader.openRootForSpace and FilesChannelClient.openRootForSpace (SIGO-606)", () => {
+  test("round-trips root.open_space over FilesChannelSession and returns the same handle as terminal root.open", async () => {
+    const { rawDir, realDir } = createTempRepo();
+    const reader = createFilesReader({
+      source: createLocalWorktreeSource(),
+      resolveTerminal: async () => ({ cwd: join(rawDir, "apps", "web"), isRemoteMachine: false }),
+      resolveSpace: async (target) =>
+        target.spaceId === "space-1"
+          ? { cwd: join(rawDir, "apps", "web"), isRemoteMachine: false }
+          : undefined,
+    });
+
+    let clientEvents: { open(): void; message(bytes: Uint8Array): void; close(): void } | undefined;
+    const session = createFilesChannelSession({
+      reader,
+      transport: {
+        send(bytes) {
+          queueMicrotask(() => clientEvents?.message(bytes));
+          return 0;
+        },
+        drained: async () => undefined,
+        close() {
+          queueMicrotask(() => clientEvents?.close());
+        },
+      },
+    });
+    const client = createFilesChannelClient({
+      connect(events): FilesClientTransport {
+        clientEvents = events;
+        queueMicrotask(() => {
+          events.open();
+          session.start();
+        });
+        return {
+          send(bytes) {
+            queueMicrotask(() => session.receive(bytes));
+          },
+          close() {
+            session.close();
+          },
+        };
+      },
+    });
+
+    try {
+      const termRoot = await client.openRoot({
+        environmentId: "env-1",
+        coreId: "core-1",
+        address: "t1",
+      });
+      const spaceRoot = await client.openRootForSpace?.({
+        environmentId: "env-1",
+        coreId: "core-1",
+        spaceId: "space-1",
+      });
+      expect(spaceRoot).toBeDefined();
+      expect(spaceRoot?.handle).toBe(termRoot.handle);
+      expect(spaceRoot?.rootPath).toBe(realDir);
+
+      await expect(
+        client.openRootForSpace?.({
+          environmentId: "env-1",
+          coreId: "core-1",
+          spaceId: "missing-space",
+        }),
+      ).rejects.toMatchObject({ code: "root_not_found" });
+    } finally {
+      client.dispose();
+    }
+  });
+});

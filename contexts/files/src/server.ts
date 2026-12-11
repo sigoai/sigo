@@ -46,10 +46,12 @@ export {
   type FilesReadFileOptions,
   type FilesRootForFileResult,
   type FilesRootOpenFileTarget,
+  type FilesRootOpenSpaceTarget,
   type FilesTerminalResolveResult,
   type FileTargetLocation,
   type ManagedFilesRoot,
   type ResolveFileTarget,
+  type ResolveSpaceLocation,
   type ResolveTerminalLocation,
   type TerminalLocation,
 } from "./server/files-reader.ts";

@@ -926,4 +926,101 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     expect(commits.t1).toBe(afterT2.t1);
     expect(commits.t2).toBe(afterT2.t2);
   });
+
+  test("propagates scratch metadata transitions through structural sharing when sigo.scratch is added or cleared", async () => {
+    stubRelativeRequest();
+    const streams: { push: (event: EnvironmentStreamEvent) => void; close: () => void }[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const pathname = new URL(url, "http://localhost").pathname;
+      if (pathname !== ENVIRONMENT_STREAM_PATH) {
+        return new Response(JSON.stringify({ error: "unexpected" }), { status: 500 });
+      }
+      return makeStreamResponse((push, close) => {
+        streams.push({ push, close });
+      });
+    };
+
+    const client: EnvironmentClient = {
+      target: { via: "local", environmentId: "env-scratch-share" },
+      api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
+      connection: undefined,
+      session: undefined,
+      keyScope: "local",
+    };
+
+    function ScratchProbe() {
+      useEnvironmentTopology(client, true, true);
+      const terminal = useEnvironmentTerminal(client, "core-1", "t1");
+      const label = terminal?.scratch
+        ? terminal.scratch.foregroundBusy
+          ? `${terminal.scratch.root}:busy`
+          : terminal.scratch.root
+        : "none";
+      return <div data-testid="scratch-root">{label}</div>;
+    }
+
+    const queryClient = createTestQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ScratchProbe />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(streams).toHaveLength(1));
+    streams[0]!.push(
+      makeSnapshotEvent(1, 1, [{ address: "t1", name: null, title: "zsh", state: "live" }]),
+    );
+    await waitFor(() => expect(screen.getByTestId("scratch-root")).toHaveTextContent("none"));
+
+    streams[0]!.push({
+      kind: "delta",
+      revision: 2,
+      generation: 1,
+      coreId: "core-1",
+      freshness: "fresh",
+      upserts: [
+        {
+          address: "t1",
+          name: null,
+          title: "zsh",
+          state: "live",
+          scratch: { root: "/repo/worktree" },
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("scratch-root")).toHaveTextContent("/repo/worktree"),
+    );
+
+    streams[0]!.push({
+      kind: "delta",
+      revision: 3,
+      generation: 1,
+      coreId: "core-1",
+      freshness: "fresh",
+      upserts: [
+        {
+          address: "t1",
+          name: null,
+          title: "zsh",
+          state: "live",
+          scratch: { root: "/repo/worktree", foregroundBusy: true },
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("scratch-root")).toHaveTextContent("/repo/worktree:busy"),
+    );
+
+    streams[0]!.push({
+      kind: "delta",
+      revision: 4,
+      generation: 1,
+      coreId: "core-1",
+      freshness: "fresh",
+      upserts: [{ address: "t1", name: null, title: "zsh", state: "live" }],
+    });
+    await waitFor(() => expect(screen.getByTestId("scratch-root")).toHaveTextContent("none"));
+  });
 });

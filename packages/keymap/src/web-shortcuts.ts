@@ -45,6 +45,7 @@ const webChords = {
   "split-down": ["Meta+Shift+KeyD", "Ctrl+Shift+KeyE"],
   "toggle-pane-zoom": ["Meta+Shift+Enter", "Ctrl+Shift+Enter"],
   "toggle-files": ["Meta+Shift+KeyE", ""],
+  "toggle-scratch": ["Ctrl+`", "Ctrl+`"],
   "next-attention": ["Meta+KeyJ", ""],
   "terminal-search": ["Meta+KeyF", "Ctrl+Shift+KeyF"],
 } as const satisfies Partial<Record<ShortcutId, readonly [string, string]>>;
@@ -55,6 +56,7 @@ export function webShortcutChord(id: ShortcutId, apple: boolean): string | undef
     id === "split-down" ||
     id === "toggle-pane-zoom" ||
     id === "toggle-files" ||
+    id === "toggle-scratch" ||
     id === "next-attention" ||
     id === "terminal-search"
   )
@@ -66,6 +68,15 @@ export function matchWebShortcut(
   apple: boolean,
   mapped?: string,
 ): ShortcutId | undefined {
+  if (
+    event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    (event.key === "`" || event.code === "Backquote") &&
+    (mapped === undefined || mapped === "`")
+  )
+    return "toggle-scratch";
   if (event.altKey || event.metaKey !== apple || event.ctrlKey === apple) return undefined;
   if (event.key === "Enter") return event.shiftKey ? "toggle-pane-zoom" : undefined;
   const character = desktopLayoutCharacter(event.key);

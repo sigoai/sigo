@@ -37,6 +37,7 @@ export {
   type FilesFileReadReply,
   type FilesOpenFileRootReply,
   type FilesOpenFileRootTarget,
+  type FilesOpenSpaceRootTarget,
   type FilesRequestOptions,
   type FilesSearchChunk,
   type FilesSearchOptions,

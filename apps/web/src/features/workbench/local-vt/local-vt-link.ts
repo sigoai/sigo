@@ -89,7 +89,7 @@ export async function observeLocalVt(
   const stream = new LocalVtStream({ element, renderer, channel, ports });
   const attention = new LocalVtAttention({
     ...ports,
-    inputOnly: Boolean(ports.peek),
+    inputOnly: Boolean(ports.peek && !ports.peek.takeControlOnOpen),
     onOwnership: ports.peek?.onOwnership,
     mount: () => stream.mount,
     pty: () => stream.pty,
@@ -129,7 +129,8 @@ export async function observeLocalVt(
       stream.mount?.setVisible(stream.drawing());
       stream.drawingChanged();
       // Becoming visible is passive: the focused pane claims through its keyboard focus.
-      if (visible) attention.claim("passive");
+      // Scratch (`takeControlOnOpen`) claims immediately on summon.
+      if (visible) attention.claim(ports.peek?.takeControlOnOpen ? "user" : "passive");
     },
     viewportChanged() {
       attentionListener.rebind();
@@ -163,6 +164,18 @@ export async function observeLocalVt(
 /** Window restoring focus to the element it last had is passive (herdr-app: "Restoring the window's focus handle is passive"). */
 const RESTORE_FOCUS_MS = 100;
 
+let passiveFocusDepth = 0;
+
+/** Run programmatic focus restoration (e.g. closing Scratch or Peek) passively so `focusin` does not steal control from another device. */
+export function withPassiveFocus<T>(run: () => T): T {
+  passiveFocusDepth += 1;
+  try {
+    return run();
+  } finally {
+    passiveFocusDepth -= 1;
+  }
+}
+
 /**
  * Match size to pane and monitor attention: keyboard focus moving into this pane and pointer presses on its screen claim the grid (user attention);
  * window foregrounding and the page becoming visible only fill a vacant terminal (passive).
@@ -192,7 +205,13 @@ function listenForAttention(
     if (from instanceof Node && observed?.contains(from)) return;
     if (windowInactive || performance.now() - activatedAt < RESTORE_FOCUS_MS) return;
     // Terminal Peek opens Observing: focusing it does not claim; its first key, paste, or screen click does.
-    if (ports.peek) return;
+    // Scratch (`takeControlOnOpen`) counts focus as attention.
+    if (ports.peek && !ports.peek.takeControlOnOpen) return;
+    // Programmatic focus return after closing an overlay (Scratch, Peek) is passive: never steal from another device.
+    if (passiveFocusDepth > 0) {
+      attention.claim("passive");
+      return;
+    }
     attention.claim("user");
   };
   const onPointerDown = (event: PointerEvent) => {

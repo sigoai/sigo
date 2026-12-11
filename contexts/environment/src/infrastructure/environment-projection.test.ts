@@ -953,4 +953,220 @@ describe("EnvironmentProjection 共享实时投影与寻址", () => {
       sessions.close();
     }
   });
+
+  test("derives readonly scratch metadata from sigo.scratch without exposing raw labels and emits upsert deltas when scratch label changes", async () => {
+    const socketPath = join(root, "core-scratch-labels.sock");
+    const core = await startFakeProjectionCore(socketPath);
+    const sessions = new CoreSessions([socketPath], {
+      persistent: true,
+      environmentId: "env-scratch-labels",
+      environmentName: () => "Mac",
+    });
+    const projection = sessions.projection!;
+    const streamEvents: EnvironmentStreamEvent[] = [];
+    const stopStream = projection.subscribeStream((event) => streamEvents.push(event));
+
+    try {
+      await projection.ensureReady();
+      streamEvents.length = 0;
+
+      // 1. Created terminal with sigo.scratch derives `scratch: { root }` and strips raw `labels`.
+      core.pushEvent("created", "t9", {
+        address: "t9",
+        name: null,
+        title: "zsh",
+        state: "live",
+        labels: { "sigo.scratch": "/repo/main", "other.internal": "do-not-leak" },
+      });
+
+      await vi.waitFor(() => {
+        expect(
+          streamEvents.some(
+            (e) => e.kind === "delta" && e.upserts?.some((u) => u.address === "t9"),
+          ),
+        ).toBe(true);
+      });
+
+      const createdUpsert = streamEvents
+        .flatMap((e) => (e.kind === "delta" ? (e.upserts ?? []) : []))
+        .find((u) => u.address === "t9");
+      expect(createdUpsert).toMatchObject({
+        address: "t9",
+        scratch: { root: "/repo/main" },
+      });
+      expect("labels" in (createdUpsert ?? {})).toBe(false);
+
+      streamEvents.length = 0;
+
+      // 2. Unrelated label changes do not emit stream upserts.
+      core.pushEvent("labels", "t9", {
+        labels: { "sigo.scratch": "/repo/main", "herdr.seen": "2" },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(streamEvents).toEqual([]);
+
+      // 3. Clearing sigo.scratch emits a terminal upsert delta removing `scratch`.
+      core.pushEvent("labels", "t9", {
+        labels: { "herdr.seen": "2" },
+      });
+      await vi.waitFor(() => {
+        expect(
+          streamEvents.some(
+            (e) => e.kind === "delta" && e.upserts?.some((u) => u.address === "t9"),
+          ),
+        ).toBe(true);
+      });
+
+      const clearedUpsert = streamEvents
+        .flatMap((e) => (e.kind === "delta" ? (e.upserts ?? []) : []))
+        .find((u) => u.address === "t9");
+      expect(clearedUpsert).toBeDefined();
+      expect(clearedUpsert?.scratch).toBeUndefined();
+      expect("labels" in (clearedUpsert ?? {})).toBe(false);
+
+      // Snapshot also reflects the cleared scratch metadata.
+      const snapshotTerminal = projection
+        .getSnapshot()
+        ?.directory.cores[0]?.terminals.find((t) => t.address === "t9");
+      expect(snapshotTerminal).toBeDefined();
+      expect(snapshotTerminal?.scratch).toBeUndefined();
+
+      stopStream();
+    } finally {
+      sessions.close();
+    }
+  });
+
+  test("derives scratch foregroundBusy for child shells and shell scripts (PID and argv fallback) and emits foreground deltas", async () => {
+    const socketPath = join(root, "core-scratch-fg.sock");
+    const core = await startFakeProjectionCore(socketPath);
+    const sessions = new CoreSessions([socketPath], {
+      persistent: true,
+      environmentId: "env-scratch-fg",
+      environmentName: () => "Mac",
+      projection: {
+        resolveProgram: (_app, argv) => {
+          const bin = argv[0]?.split("/").at(-1) ?? "";
+          if (bin === "zsh" || bin === "sh" || bin === "bash") {
+            return { key: "shell", name: bin, agent: false };
+          }
+          return { key: "program", name: bin || "cmd", agent: false };
+        },
+      },
+    });
+    const projection = sessions.projection!;
+    const streamEvents: EnvironmentStreamEvent[] = [];
+    const stopStream = projection.subscribeStream((event) => streamEvents.push(event));
+
+    try {
+      await projection.ensureReady();
+      streamEvents.length = 0;
+
+      // 1. Scratch terminal starts with root shell pid=100; idle foreground has same pid=100.
+      core.pushEvent("created", "s1", {
+        address: "s1",
+        name: null,
+        title: "zsh",
+        state: "live",
+        pid: 100,
+        argv: ["/bin/zsh", "-l"],
+        foreground: { pid: 100, argv: ["/bin/zsh", "-l"], cwd: "/repo/main" },
+        labels: { "sigo.scratch": "/repo/main" },
+      });
+
+      await vi.waitFor(() => {
+        expect(
+          streamEvents.some(
+            (e) => e.kind === "delta" && e.upserts?.some((u) => u.address === "s1"),
+          ),
+        ).toBe(true);
+      });
+      const initialUpsert = streamEvents
+        .flatMap((e) => (e.kind === "delta" ? (e.upserts ?? []) : []))
+        .find((u) => u.address === "s1");
+      expect(initialUpsert?.program).toEqual({ key: "shell", name: "zsh", agent: false });
+      expect(initialUpsert?.scratch).toEqual({ root: "/repo/main", foregroundBusy: false });
+
+      streamEvents.length = 0;
+
+      // 2. Child shell script (`sh -c "sleep 100"`) resolves to program.key="shell" but distinct pid=205 -> foregroundBusy: true.
+      core.pushEvent("foreground", "s1", {
+        pid: 205,
+        argv: ["sh", "-c", "sleep 100"],
+        cwd: "/repo/main",
+      });
+      await vi.waitFor(() => {
+        expect(
+          streamEvents.some(
+            (e) =>
+              e.kind === "delta" &&
+              e.upserts?.some((u) => u.address === "s1" && u.scratch?.foregroundBusy === true),
+          ),
+        ).toBe(true);
+      });
+      const childShellUpsert = streamEvents
+        .flatMap((e) => (e.kind === "delta" ? (e.upserts ?? []) : []))
+        .find((u) => u.address === "s1");
+      expect(childShellUpsert?.program).toEqual({ key: "shell", name: "sh", agent: false });
+      expect(childShellUpsert?.scratch).toEqual({ root: "/repo/main", foregroundBusy: true });
+
+      streamEvents.length = 0;
+
+      // 3. Returning to root shell pid=100 clears foregroundBusy back to false.
+      core.pushEvent("foreground", "s1", {
+        pid: 100,
+        argv: ["/bin/zsh", "-l"],
+        cwd: "/repo/main",
+      });
+      await vi.waitFor(() => {
+        expect(
+          streamEvents.some(
+            (e) =>
+              e.kind === "delta" &&
+              e.upserts?.some((u) => u.address === "s1" && u.scratch?.foregroundBusy === false),
+          ),
+        ).toBe(true);
+      });
+
+      streamEvents.length = 0;
+
+      // 4. Synthetic terminal without PIDs compares foreground argv vs root argv (`bash ./dev.sh` -> busy, root argv -> idle).
+      core.pushEvent("created", "s2", {
+        address: "s2",
+        name: null,
+        title: "zsh",
+        state: "live",
+        argv: ["/bin/zsh", "-l"],
+        foreground: { argv: ["bash", "./dev.sh"], cwd: "/repo/main" },
+        labels: { "sigo.scratch": "/repo/main" },
+      });
+      await vi.waitFor(() => {
+        expect(
+          streamEvents.some(
+            (e) =>
+              e.kind === "delta" &&
+              e.upserts?.some((u) => u.address === "s2" && u.scratch?.foregroundBusy === true),
+          ),
+        ).toBe(true);
+      });
+
+      core.pushEvent("foreground", "s2", {
+        argv: ["/bin/zsh", "-l"],
+        cwd: "/repo/main",
+      });
+      await vi.waitFor(() => {
+        expect(
+          streamEvents.some(
+            (e) =>
+              e.kind === "delta" &&
+              e.upserts?.some((u) => u.address === "s2" && u.scratch?.foregroundBusy === false),
+          ),
+        ).toBe(true);
+      });
+
+      stopStream();
+    } finally {
+      sessions.close();
+    }
+  });
 });

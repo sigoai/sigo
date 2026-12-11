@@ -18,6 +18,7 @@ import {
   coreDisplayName,
   coreMachineSchema,
   normalizeMachineTargetState,
+  scratchMetadataFromLabels,
   shownTitle,
   type CoreMachine,
   type DirectoryFreshness,
@@ -49,12 +50,14 @@ const coreRawTerminalSchema: z.ZodObject<
     name: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     title: z.ZodOptional<z.ZodString>;
     state: z.ZodEnum<{ live: "live"; finished: "finished" }>;
+    pid: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
     cwd: z.ZodOptional<z.ZodString>;
     argv: z.ZodOptional<z.ZodArray<z.ZodString>>;
     foreground: z.ZodOptional<
       z.ZodNullable<
         z.ZodObject<
           {
+            pid: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
             cwd: z.ZodOptional<z.ZodString>;
             argv: z.ZodOptional<z.ZodArray<z.ZodString>>;
           },
@@ -82,10 +85,12 @@ const coreRawTerminalSchema: z.ZodObject<
   name: z.string().nullable().optional(),
   title: z.string().optional(),
   state: z.enum(["live", "finished"]),
+  pid: z.number().int().positive().nullish(),
   cwd: z.string().max(4096).optional(),
   argv: z.array(z.string()).optional(),
   foreground: z
     .looseObject({
+      pid: z.number().int().positive().nullish(),
       cwd: z.string().max(4096).optional(),
       argv: z.array(z.string()).optional(),
     })
@@ -141,6 +146,7 @@ const titleEventDataSchema = z.union([z.string(), z.object({ title: z.string() }
 
 const foregroundEventDataSchema = z
   .looseObject({
+    pid: z.number().int().positive().nullish(),
     cwd: z.string().max(4096).optional(),
     argv: z.array(z.string()).optional(),
   })
@@ -322,6 +328,13 @@ function projectTerminal(
   const cwd = raw.foreground?.cwd ?? raw.cwd;
   const running = raw.foreground?.argv?.length ? raw.foreground.argv : (raw.argv ?? []);
   const program = resolveProgram?.(raw.status?.app, running);
+  const scratch = scratchMetadataFromLabels(raw.labels, {
+    state: raw.state,
+    pid: raw.pid,
+    argv: raw.argv,
+    foreground: raw.foreground,
+    program,
+  });
   return {
     address,
     name: raw.name ?? null,
@@ -330,6 +343,7 @@ function projectTerminal(
     ...(cwd !== undefined && { cwd }),
     ...(program !== undefined && { program }),
     ...(launchedWithChat(raw.labels) && { chatHook: true as const }),
+    ...(scratch !== undefined && { scratch }),
     ...(raw.state === "finished" && { exitCode: raw.exit_code ?? null }),
     ...(raw.state === "finished" &&
       raw.finished_ms !== null &&
@@ -345,6 +359,7 @@ function mergeRawTerminal(
   return {
     ...existing,
     ...incoming,
+    ...(incoming.pid === undefined && existing.pid !== undefined ? { pid: existing.pid } : {}),
     ...(incoming.argv === undefined && existing.argv !== undefined ? { argv: existing.argv } : {}),
     ...(incoming.foreground === undefined && existing.foreground !== undefined
       ? { foreground: existing.foreground }
@@ -377,7 +392,9 @@ function sameProjectedTerminal(a: ProjectedTerminal | undefined, b: ProjectedTer
     a.program?.key === b.program?.key &&
     a.program?.name === b.program?.name &&
     a.program?.agent === b.program?.agent &&
-    a.chatHook === b.chatHook
+    a.chatHook === b.chatHook &&
+    a.scratch?.root === b.scratch?.root &&
+    a.scratch?.foregroundBusy === b.scratch?.foregroundBusy
   );
 }
 
@@ -1442,8 +1459,13 @@ export class EnvironmentProjection {
       const parsed = labelsEventDataSchema.safeParse(notification.data);
       const existing = core.terminals.get(address);
       if (parsed.success && existing) {
+        const before = projectTerminal(existing.raw, existing.raw.address, this.#resolveProgram);
         const updated: CoreRawTerminal = { ...existing.raw, labels: parsed.data.labels };
         core.terminals.set(address, { raw: updated, seq: notification.seq });
+        const after = projectTerminal(updated, updated.address, this.#resolveProgram);
+        if (!sameProjectedTerminal(before, after)) {
+          this.#emitTerminalUpsert(core, updated);
+        }
         this.#emitDelta(core, "event", address, "labels");
       }
       return;

@@ -3,6 +3,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { createContext, use } from "react";
 
 import { afterPaint } from "./after-paint.ts";
+import { withPassiveFocus } from "./local-vt/local-vt-link.ts";
 import { spaceLink, workbenchLink } from "./workbench-links.ts";
 import { WorkbenchSelection, type PresentResult } from "./workbench-selection.ts";
 import type { WorkbenchNavigationState } from "./workbench-stores.tsx";
@@ -387,7 +388,11 @@ export class WindowSceneHandoff {
  * newly foregrounded computer), retry frame-by-frame up to `TERMINAL_FOCUS_FRAMES` frames; stop if the user
  * moves focus elsewhere (neither body nor the opener element).
  */
-export function focusWhenReady(find: () => Element | null, focus: WindowSceneIntent["focus"]) {
+export function focusWhenReady(
+  find: () => Element | null,
+  focus: WindowSceneIntent["focus"],
+  options?: { readonly passive?: boolean },
+) {
   const opener = document.activeElement;
   let frames = 0;
   const attempt = () => {
@@ -397,7 +402,7 @@ export function focusWhenReady(find: () => Element | null, focus: WindowSceneInt
     if (active && active !== opener && active !== document.body && !panel?.contains(active)) return;
     const viewport = panel?.querySelector<HTMLElement>(".terminal-viewport");
     if (panel && viewport && viewport.clientWidth > 0) {
-      focusScene(panel, focus);
+      focusScene(panel, focus, options);
       // Input box stays disabled until the terminal connects: land on output first, then move into input once ready.
       const landed = document.activeElement;
       if (landed && panel.contains(landed) && (focus === "output" || landed.matches("textarea")))
@@ -410,7 +415,11 @@ export function focusWhenReady(find: () => Element | null, focus: WindowSceneInt
 }
 
 /** Move focus to the scene's focused pane (input box by default, or output region when `focus: "output"`). Do not steal focus from overlays or form fields. */
-export function focusScene(panel: Element, focus?: WindowSceneIntent["focus"]) {
+export function focusScene(
+  panel: Element,
+  focus?: WindowSceneIntent["focus"],
+  options?: { readonly passive?: boolean },
+) {
   const active = document.activeElement;
   if (
     active?.closest('[role="menu"], [role="listbox"]') ||
@@ -429,7 +438,10 @@ export function focusScene(panel: Element, focus?: WindowSceneIntent["focus"]) {
     panel.querySelector<HTMLElement>(".terminal-viewport");
   const input =
     focus !== "output" && viewport?.querySelector<HTMLElement>("textarea:not(:disabled, [inert])");
-  (input || viewport)?.focus({ preventScroll: true });
+  const target = input || viewport;
+  if (!target) return;
+  if (options?.passive) withPassiveFocus(() => target.focus({ preventScroll: true }));
+  else target.focus({ preventScroll: true });
 }
 
 export const WindowSceneContext = createContext<WindowSceneHandoff | undefined>(undefined);

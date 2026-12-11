@@ -108,7 +108,7 @@ export function RemoteCoreLostBanner({
       data-slot="remote-core-lost-banner"
       data-scope="local_core"
       data-state={state}
-      className="flex flex-wrap items-center gap-3.5 border-b border-line-hair bg-status-attention-dim px-4.5 py-3 text-body"
+      className="pointer-events-auto relative z-40 flex flex-wrap items-center gap-3.5 border-b border-line-hair bg-status-attention-dim px-4.5 py-3 text-body"
     >
       <AlertTriangle aria-hidden="true" className="size-4.5 flex-none text-status-attention" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">

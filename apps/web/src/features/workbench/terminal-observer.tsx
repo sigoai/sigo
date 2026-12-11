@@ -94,10 +94,11 @@ export function TerminalObserver({
   );
   const actionTarget = JSON.stringify([environmentId, reference.coreId, address, viewportKey]);
   const activeTerminal = viewing && visible && !exited && !targetLoss && (cardFocused ?? true);
+  const passivePeek = Boolean(peek && !peek.takeControlOnOpen);
   const { host, viewport, attach, controls, atHistoryTop, historyTrimmed } = useTerminalViewport(
     activeTerminal,
     actionTarget,
-    Boolean(peek),
+    passivePeek,
   );
   const keyboard = useTerminalKeyboardAccess(
     connection,

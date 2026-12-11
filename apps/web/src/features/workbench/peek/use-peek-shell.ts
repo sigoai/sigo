@@ -141,6 +141,12 @@ interface PeekResize {
   readonly onWidthCommit: (width: number) => void;
 }
 
+interface PeekVerticalResize {
+  readonly clampHeight: (height: number, gridHeight: number) => number;
+  readonly onHeightChange: (height: number) => void;
+  readonly onHeightCommit: (height: number) => void;
+}
+
 interface PeekShellOptions {
   readonly sidebarCollapsed: boolean;
   readonly railOpen: boolean;
@@ -151,6 +157,7 @@ interface PeekShellOptions {
   readonly onDropAsPane?: ((target: PaneDropTarget) => void) | undefined;
   readonly pinAnchor?: string | undefined;
   readonly resize?: PeekResize;
+  readonly verticalResize?: PeekVerticalResize | undefined;
 }
 
 export function usePeekShell({
@@ -163,9 +170,14 @@ export function usePeekShell({
   onDropAsPane,
   pinAnchor,
   resize,
+  verticalResize,
 }: PeekShellOptions) {
   const shellMotion = useShellMotionController();
-  const anchoredMotion = placement.kind === "anchored" ? shellMotion : null;
+  const tracksShellMotion =
+    placement.kind === "anchored" ||
+    placement.kind === "bottom" ||
+    (placement.kind === "fill" && placement.outset !== undefined);
+  const anchoredMotion = tracksShellMotion ? shellMotion : null;
   const sheetRef = useRef<HTMLElement | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const [bounds, setBounds] = useState(() =>
@@ -290,6 +302,27 @@ export function usePeekShell({
     setDraggingResize(true);
   }
 
+  function handleVerticalResizeStart(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (placement.kind !== "bottom" || !verticalResize || event.button !== 0) return;
+    event.preventDefault();
+    const startY = event.clientY;
+    const gridHeight = Math.max(0, bounds.bottom - bounds.top);
+    const startHeight = Math.max(0, geometry.height - placement.outset);
+    let latestHeight = startHeight;
+
+    trackPointerDrag(
+      (move) => {
+        latestHeight = verticalResize.clampHeight(startHeight + startY - move.clientY, gridHeight);
+        verticalResize.onHeightChange(latestHeight);
+      },
+      (end) => {
+        setDraggingResize(false);
+        if (end.type !== "pointercancel") verticalResize.onHeightCommit(latestHeight);
+      },
+    );
+    setDraggingResize(true);
+  }
+
   function handleHeaderDragStart(event: ReactPointerEvent<HTMLElement>): void {
     if (event.button !== 0 || !onDropAsPane) return;
     const origin = event.target instanceof Element ? event.target : null;
@@ -320,10 +353,13 @@ export function usePeekShell({
 
   return {
     sheetRef,
+    bounds,
     geometry,
     paneDropTarget,
     draggingResize,
     onResizeStart: resize && placement.kind === "anchored" ? handleResizeStart : undefined,
+    onVerticalResizeStart:
+      verticalResize && placement.kind === "bottom" ? handleVerticalResizeStart : undefined,
     onHeaderDragStart: onDropAsPane ? handleHeaderDragStart : undefined,
   };
 }

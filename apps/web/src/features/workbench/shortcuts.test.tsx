@@ -1177,3 +1177,130 @@ test("动作集合变了但这条提示没变时，读提示的组件不重渲�
     stop();
   }
 });
+
+test.each([
+  { ua: "Macintosh", label: "⌃`", reboundLabel: "⌃⇧Y" },
+  { ua: "Windows", label: "Ctrl+`", reboundLabel: "Ctrl+Shift+Y" },
+  { ua: "Linux", label: "Ctrl+`", reboundLabel: "Ctrl+Shift+Y" },
+])(
+  "Desktop $ua toggles Scratch on Ctrl+`, allows toggle inside .scratch-sheet, blocks modal dialogs, and applies rebinding",
+  async ({ ua, label, reboundLabel }) => {
+    const platformName = ua === "Macintosh" ? "macos" : ua === "Windows" ? "windows" : "linux";
+    const storageKey = `sigo:keyboard:desktop:${platformName}`;
+    const previous = localStorage.getItem(storageKey);
+    const userAgent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
+    const source = new EventTarget();
+    Object.defineProperty(source, "getLayoutMap", {
+      value: async () =>
+        new Map([
+          ["Backquote", "`"],
+          ["KeyY", "y"],
+        ]),
+    });
+    Object.defineProperty(navigator, "keyboard", { value: source, configurable: true });
+    const sync = vi.fn(async (_snapshot: DesktopShortcutSnapshot) => {});
+    const stop = startShortcuts({
+      shortcuts: { sync, result: async () => {}, onCommand: () => () => {} },
+    });
+    const toggle = vi.fn();
+    function Workbench() {
+      useShortcut("toggle-scratch", toggle);
+      return (
+        <>
+          <textarea data-terminal-input-active aria-label="Main terminal input" />
+          <section role="dialog" className="scratch-sheet" aria-label="Scratch">
+            <textarea data-terminal-input-active aria-label="Scratch terminal input" />
+          </section>
+          <section role="dialog" aria-label="Settings dialog">
+            <input aria-label="Settings field" />
+          </section>
+        </>
+      );
+    }
+    try {
+      const { getByLabelText } = render(<Workbench />);
+      const mainInput = getByLabelText("Main terminal input");
+      const scratchInput = getByLabelText("Scratch terminal input");
+      const settingsField = getByLabelText("Settings field");
+      const snapshot = () => sync.mock.calls.at(-1)?.[0];
+
+      mainInput.focus();
+      await waitFor(() =>
+        expect(snapshot()).toMatchObject({
+          scope: "terminal",
+          available: expect.arrayContaining(["toggle-scratch"]),
+          confirmed: expect.arrayContaining(["toggle-scratch"]),
+          bindings: expect.arrayContaining([{ action: "toggle-scratch", labels: [label] }]),
+        }),
+      );
+
+      const ctrlBackquote = { key: "`", code: "Backquote", ctrlKey: true };
+      expect(fireEvent.keyDown(mainInput, ctrlBackquote)).toBe(false);
+      expect(fireEvent.keyUp(mainInput, ctrlBackquote)).toBe(false);
+      expect(toggle).toHaveBeenCalledTimes(1);
+
+      scratchInput.focus();
+      await waitFor(() =>
+        expect(snapshot()).toMatchObject({
+          scope: "terminal",
+          available: expect.arrayContaining(["toggle-scratch"]),
+        }),
+      );
+      expect(fireEvent.keyDown(scratchInput, ctrlBackquote)).toBe(false);
+      expect(fireEvent.keyUp(scratchInput, ctrlBackquote)).toBe(false);
+      expect(toggle).toHaveBeenCalledTimes(2);
+
+      settingsField.focus();
+      await waitFor(() => expect(snapshot()?.available).not.toContain("toggle-scratch"));
+      expect(fireEvent.keyDown(settingsField, ctrlBackquote)).toBe(true);
+      expect(toggle).toHaveBeenCalledTimes(2);
+
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          version: 3,
+          host: "desktop",
+          platform: platformName,
+          autoCopy: false,
+          bindings: [
+            {
+              action: "toggle-scratch",
+              scope: "terminal",
+              kind: "bind",
+              trigger: { kind: "character", key: "y", modifiers: ["Control", "Shift"] },
+            },
+          ],
+        }),
+      );
+      window.dispatchEvent(new StorageEvent("storage", { key: storageKey }));
+
+      mainInput.focus();
+      await waitFor(() =>
+        expect(snapshot()?.bindings).toContainEqual({
+          action: "toggle-scratch",
+          labels: [reboundLabel],
+        }),
+      );
+
+      const oldEvent = new KeyboardEvent("keydown", {
+        ...ctrlBackquote,
+        bubbles: true,
+        cancelable: true,
+      });
+      expect(fireEvent(mainInput, oldEvent)).toBe(true);
+      expect(isForwardedHostKey(oldEvent)).toBe(true);
+      expect(toggle).toHaveBeenCalledTimes(2);
+
+      const rebound = { key: "Y", code: "KeyY", ctrlKey: true, shiftKey: true };
+      expect(fireEvent.keyDown(mainInput, rebound)).toBe(false);
+      expect(fireEvent.keyUp(mainInput, rebound)).toBe(false);
+      expect(toggle).toHaveBeenCalledTimes(3);
+    } finally {
+      stop();
+      Reflect.deleteProperty(navigator, "keyboard");
+      userAgent.mockRestore();
+      if (previous === null) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, previous);
+    }
+  },
+);

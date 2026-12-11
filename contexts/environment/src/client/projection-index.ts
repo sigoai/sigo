@@ -35,7 +35,10 @@ export function sameProjectedTerminal(a: ProjectedTerminal, b: ProjectedTerminal
       (a.cwd ?? null) === (b.cwd ?? null) &&
       (a.exitCode ?? null) === (b.exitCode ?? null) &&
       (a.finishedAt ?? null) === (b.finishedAt ?? null) &&
-      sameProgram(a.program, b.program))
+      sameProgram(a.program, b.program) &&
+      a.chatHook === b.chatHook &&
+      a.scratch?.root === b.scratch?.root &&
+      a.scratch?.foregroundBusy === b.scratch?.foregroundBusy)
   );
 }
 

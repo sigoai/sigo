@@ -595,6 +595,7 @@ export {
   applyEnvironmentStreamEvent,
   clientTransportScopeSchema,
   coreSessionStageSchema,
+  deriveScratchForegroundBusy,
   directoryFreshnessSchema,
   ENVIRONMENT_STREAM_PATH,
   environmentDirectorySchema,
@@ -613,7 +614,10 @@ export {
   CHAT_BRIDGE_LABEL,
   CODEX_CHAT_LABEL,
   launchedWithChat,
+  projectedTerminalScratchSchema,
   readEnvironmentStreamEvents,
+  SCRATCH_TERMINAL_LABEL,
+  scratchMetadataFromLabels,
   type ApplyEnvironmentStreamResult,
   type ClientTransportScope,
   type CoreSessionStage,
@@ -631,6 +635,8 @@ export {
   type ProjectedMachine,
   type ProjectedTerminal,
   type ProjectedTerminalProgram,
+  type ProjectedTerminalScratch,
+  type ScratchForegroundFacts,
 } from "./environment-stream-contract.ts";
 export { shownTitle } from "./shown-title.ts";
 
