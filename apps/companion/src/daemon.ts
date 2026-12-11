@@ -785,6 +785,14 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     },
   });
   botsRef = bots;
+  try {
+    await bots.ready();
+  } catch (error) {
+    modelAccess.close();
+    await botBrainEngine.close();
+    botsSqlite.close();
+    throw error;
+  }
   const botSnapshots = createBotSnapshotPublisher({
     stateDirectory,
     environmentId,
