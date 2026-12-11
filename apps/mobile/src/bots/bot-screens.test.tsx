@@ -10,6 +10,7 @@ import { act, type ReactElement } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { PageStack } from "../page-header/page-stack.tsx";
 import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
 import type { AccountBotEntry } from "./bot-preferences.ts";
@@ -451,18 +452,21 @@ describe("BotChatScreen (IOSBotChat)", () => {
     const root = createRoot();
     act(() =>
       root.render(
-        <BotChatScreen
-          service={new URL("https://relay.example")}
-          environmentId="env-cloud"
-          environmentName="Cloud"
-          online
-          botId="iris"
-          active
-          tablet
-          now={3000}
-          onOpenTerminal={vi.fn()}
-          voiceBackend={voiceBackend}
-        />,
+        // iPad detail column (SIGO-663): the column bar hosts the Bot name capsule, without a back button.
+        <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+          <BotChatScreen
+            service={new URL("https://relay.example")}
+            environmentId="env-cloud"
+            environmentName="Cloud"
+            online
+            botId="iris"
+            active
+            tablet
+            now={3000}
+            onOpenTerminal={vi.fn()}
+            voiceBackend={voiceBackend}
+          />
+        </PageStack>,
       ),
     );
 
@@ -498,11 +502,20 @@ describe("BotChatScreen (IOSBotChat)", () => {
     });
     expect(sendMessage).toHaveBeenCalledWith("Also open a task for Chrome");
 
-    // On iPad, tapping top Bot name capsule toggles collapsible right-hand Bot home column.
+    // On iPad, tapping the Bot name capsule in the column bar toggles the collapsible right-hand Bot home column.
     expect(root.container.queryAll((n) => n.props.testID === "ipad-bot-home-column")).toHaveLength(
       0,
     );
-    act(() => byTestId(root, "bot-chat-name-capsule").props.onPress());
+    const columnBar = stackItemHeader(root.container, "bot-iris");
+    expect(columnBar).toMatchObject({ hidden: false, title: "Iris", hideBackButton: true });
+    expect(root.container.queryAll((n) => n.props.testID === "bot-chat-name-capsule")).toHaveLength(
+      0,
+    );
+    const [capsuleView] = headerSubviews(columnBar, "ScreenStackHeaderCenterView");
+    const capsule = createRoot();
+    act(() => capsule.render((capsuleView?.props as { children: ReactElement }).children));
+    act(() => byTestId(capsule, "bot-chat-name-capsule").props.onPress());
+    act(() => capsule.unmount());
     expect(byTestId(root, "ipad-bot-home-column")).toBeDefined();
     act(() => root.unmount());
   });

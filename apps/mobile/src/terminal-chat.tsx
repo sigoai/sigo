@@ -22,7 +22,7 @@ import {
   type TerminalInbox,
   type TerminalReference,
 } from "@sigo/terminals/contract";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 import { toByteArray } from "react-native-quick-base64";
 
@@ -107,7 +107,6 @@ export function TerminalChat({
   draftTarget,
   cwd,
   active,
-  header,
   pageHeader,
   onTerminal,
   onInbox,
@@ -121,9 +120,7 @@ export function TerminalChat({
   readonly cwd?: string | null | undefined;
   /** In the foreground: the conversation and Inbox are followed only then. */
   readonly active: boolean;
-  /** In-content header (iPad right pane); null on phone, where the native bar shows `pageHeader`. */
-  readonly header: ReactNode;
-  /** Phone native bar description (title, place subtitle, view switch), declared to the stack host while mounted. */
+  /** Native bar description (title, place subtitle, view switch), declared to the stack host while mounted. */
   readonly pageHeader?: PageHeader | undefined;
   readonly onTerminal: () => void;
   readonly onInbox: () => void;
@@ -256,7 +253,6 @@ export function TerminalChat({
 
   return (
     <View style={{ flex: 1 }}>
-      {header}
       {notice.text !== "" && (
         <View className="px-[16px] pb-[8px]">
           <Callout

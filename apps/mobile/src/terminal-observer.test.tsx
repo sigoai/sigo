@@ -132,7 +132,6 @@ vi.mock("./terminal-channel.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./terminal-channel.ts")>();
   return { ...actual, openTerminalChannel: vi.fn() };
 });
-vi.mock("./split/terminal-detail-header.tsx", () => ({ TerminalDetailHeader: "Header" }));
 // The More menu's state (sheet + copy feedback) is a hook; the in-content glass trigger is only used on iPad and in
 // the compact landscape row. `ToolsMenu` carries the props the observer hands the menu.
 vi.mock("./terminal-tools-menu.tsx", async () => {
@@ -313,7 +312,6 @@ function Harness({
       environment={environment}
       environmentState={environmentState}
       active={active}
-      title="demo"
       draft={draft}
       setDraft={setDraft}
       replyUnconfirmed={replyUnconfirmed}
@@ -362,12 +360,6 @@ function layoutTerminal(renderer: Root, width = 160, height = 128) {
       nativeEvent: { layout: { x: 0, y: 0, width, height } },
     }),
   );
-}
-
-function header(renderer: Root): TestInstance {
-  const matches = renderer.container.queryAll((element) => element.type === "Header");
-  expect(matches).toHaveLength(1);
-  return matches[0] as TestInstance;
 }
 
 function toolsMenu(renderer: Root): TestInstance {
@@ -1374,7 +1366,7 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
   });
 
-  it("declares the phone native bar with More, keeps Back to Spaces out of More, and keeps the in-content header on iPad", async () => {
+  it("declares the phone native bar with More, keeps Back to Spaces out of More, and declares the same bar in the iPad detail column", async () => {
     vi.mocked(openTerminalChannel).mockImplementation(
       openWith(async function* () {
         yield* [];
@@ -1415,20 +1407,27 @@ describe("TerminalObserver 断线保帧", () => {
     act(() => phone.unmount());
     expect(published.at(-1)).toBeUndefined();
 
+    // iPad detail column (SIGO-663): the same native bar with More, no in-content header.
     const tablet = createRoot({ textComponentTypes: ["Text"] });
     act(() =>
       tablet.render(
-        <Harness
-          environment={environment()}
-          onAccessRequired={vi.fn()}
-          tablet
-          onSpaces={vi.fn()}
-        />,
+        <PageHeaderSlotProvider publish={publishInto(published)}>
+          <Harness
+            environment={environment()}
+            onAccessRequired={vi.fn()}
+            pageHeader={{ title: "demo", contentBehindBar: false, hideBackButton: true }}
+            tablet
+            onSpaces={vi.fn()}
+          />
+        </PageHeaderSlotProvider>,
       ),
     );
-    expect(header(tablet).props.layout).toBe("tablet");
-    expect(header(tablet).props.onBack).toBeUndefined();
-    expect((header(tablet).props.trailing as TestInstance).type).toBe("ToolsTrigger");
+    expect(published.at(-1)).toMatchObject({ title: "demo", hideBackButton: true });
+    expect(
+      published.at(-1)?.right?.find((item) => item.accessibilityLabel === "More"),
+    ).toBeDefined();
+    expect(tablet.container.queryAll((element) => element.type === "Header")).toHaveLength(0);
+    expect(tablet.container.queryAll((element) => element.type === "ToolsTrigger")).toHaveLength(0);
     act(() => tablet.unmount());
   });
 });
@@ -2141,7 +2140,6 @@ describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
           link={link}
           environment={env}
           active
-          title="demo"
           replyUnconfirmed={replyUnconfirmed}
           setReplyUnconfirmed={setReplyUnconfirmed}
           clipboardFeedback={{

@@ -289,3 +289,46 @@ describe("MobileScreenStack page-declared headers", () => {
     act(() => renderer.unmount());
   });
 });
+
+describe("PageStack as a page header slot host (SIGO-663, iPad split columns)", () => {
+  it("merges every page's published fields onto the column header and withdraws them on unmount", () => {
+    const settings = vi.fn();
+    const search = vi.fn();
+    const renderer = render(
+      <PageStack screenId="sidebar" header={{ title: "Inbox", titleMode: "large" }}>
+        <PageHeaderDeclaration header={{ search: { placeholder: "Jump", onChangeText: search } }} />
+        <PageHeaderDeclaration
+          header={{
+            right: [
+              {
+                kind: "button",
+                icon: "settings-outline",
+                accessibilityLabel: "Settings",
+                onPress: settings,
+              },
+            ],
+          }}
+        />
+        {createElement("Sidebar")}
+      </PageStack>,
+    );
+    const header = stackItemHeader(renderer.container, "sidebar");
+    expect(header).toMatchObject({ hidden: false, title: "Inbox", largeTitle: true });
+    expect(barItem(header, "Settings")).toBeDefined();
+    expect(headerSubviews(header, "ScreenStackHeaderSearchBarView")).toHaveLength(1);
+
+    act(() =>
+      renderer.render(
+        <PlatformContext value="ios">
+          <PageStack screenId="sidebar" header={{ title: "Inbox", titleMode: "large" }}>
+            {createElement("Sidebar")}
+          </PageStack>
+        </PlatformContext>,
+      ),
+    );
+    const withdrawn = stackItemHeader(renderer.container, "sidebar");
+    expect(barItem(withdrawn, "Settings")).toBeUndefined();
+    expect(headerSubviews(withdrawn, "ScreenStackHeaderSearchBarView")).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+});

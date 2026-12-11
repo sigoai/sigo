@@ -49,10 +49,6 @@ import type { PageHeader } from "./page-header/page-header.ts";
 import { useElevations } from "./platform/theme/elevation.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import {
-  TerminalDetailHeader,
-  type TerminalDetailHeaderProps,
-} from "./split/terminal-detail-header.tsx";
-import {
   MAX_TERMINAL_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
   terminalFontSizeStore,
@@ -73,7 +69,7 @@ import { TerminalConnectionBanner } from "./terminal-connection-banner.tsx";
 import { insertClipboardText, type DraftSelection } from "./terminal-draft-selection.ts";
 import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
 import { legacyControlKeys } from "./terminal-keys.ts";
-import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
+import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
 import { meterClock, meterTerminal, type TerminalMeter } from "./terminal-metrics.ts";
 import {
   decodeObserverFrame,
@@ -243,7 +239,6 @@ export function TerminalObserver({
   environment,
   environmentState,
   active = true,
-  title,
   place,
   hint,
   draft: controlledDraft,
@@ -261,7 +256,6 @@ export function TerminalObserver({
   headerHidden = false,
   keyboardInput = false,
   visible = true,
-  view,
 }: {
   link: TerminalLink;
   environment: EnvironmentConnection;
@@ -269,8 +263,6 @@ export function TerminalObserver({
   environmentState?: MobileEnvironmentProjectionState | undefined;
   /** Whether this view is visible in the foreground; when false, aborts the observing stream to save power while keeping the native view mounted with the last frame. */
   active?: boolean | undefined;
-  /** Known terminal title; falls back to the terminal address when absent. */
-  title: string;
   /** Actual working directory and computer name; subtitle falls back to address and core when absent. */
   place?: TerminalPlace | undefined;
   /** Verification hint shown when opened from Inbox. */
@@ -294,13 +286,13 @@ export function TerminalObserver({
   /** Incremented on each user reconnect to trigger stream reattachment without changing key, keeping the previous frame in the native view. */
   reconnectToken?: number | undefined;
   /**
-   * Phone native bar (title, place subtitle, view switch) from the shell; the observer adds `More` and declares it to
-   * the stack host. The system back button pops; omitted on iPad, which keeps the in-content header.
+   * Native bar (title, place subtitle, view switch) from the shell; the observer adds `More` and declares it to the
+   * stack host (phone stack, or the iPad detail column).
    */
   pageHeader?: PageHeader | undefined;
   /** Phone recovery action "Back to Spaces" on the unavailable / identity-mismatch banner; omitted on iPad where the sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
-  /** iPad right pane: left-aligned header with no back button. */
+  /** iPad right pane: no phone key bar or Spaces recovery jump (the sidebar stays visible). */
   tablet?: boolean;
   /** Phone landscape with the keyboard open: the bar is hidden (see `pageHeader.hidden`) and More moves to a compact row. */
   headerHidden?: boolean;
@@ -311,8 +303,6 @@ export function TerminalObserver({
    */
   keyboardInput?: boolean;
   visible?: boolean;
-  /** Terminal / Chat switch in the title, for an agent terminal with Chat (decision 0095). */
-  view?: TerminalDetailHeaderProps["view"];
 }) {
   const [storedDraft, setStoredDraft] = useTerminalDraft(
     terminalDraftTargetFromLink(link),
@@ -445,7 +435,6 @@ export function TerminalObserver({
   const displayedFlow = controlling || scrollHistory ? undefined : flow;
   const colors = useThemeColors();
   const terminalElevation = useElevations();
-  const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
 
   // Match the measured native pitch to JetBrains Mono's 0.6em advance.
   const baseFontPoints = observedGrid ? Math.round(observedGrid.cellWidth / 0.6) : undefined;
@@ -1232,7 +1221,7 @@ export function TerminalObserver({
     !failed && otherInput ? (
       <Tag tone="neutral">{`${holderLabel(otherInput.holder)} just typed`}</Tag>
     ) : undefined;
-  // Phone: the native bar shows title, view switch, and `More`; the system back button pops (design decision 0125).
+  // Native bar (phone stack and iPad detail column): title, view switch, and `More` (design decision 0125).
   const nativeBar =
     pageHeader === undefined
       ? undefined
@@ -1257,16 +1246,7 @@ export function TerminalObserver({
         accessibilityElementsHidden={readingText}
         importantForAccessibility={readingText ? "no-hide-descendants" : "auto"}
       >
-        {tablet ? (
-          <TerminalDetailHeader
-            layout="tablet"
-            title={title}
-            subtitle={subtitle}
-            trailing={<TerminalToolsMenu tools={tools} />}
-            view={view}
-            notice={notice}
-          />
-        ) : headerHidden ? (
+        {headerHidden ? (
           // Landscape + keyboard hides the native bar while keeping "More" so screen text, history, and copy stay reachable.
           <View style={[styles.compactHeader, { backgroundColor: colors.surfaceTerminal }]}>
             <TerminalToolsMenu tools={tools} />

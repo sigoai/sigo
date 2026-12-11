@@ -77,6 +77,7 @@ import {
 import { MobileScreenStack, type MobileStackEntry } from "./mobile-stack.tsx";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
+import { PageStack } from "./page-header/page-stack.tsx";
 import { useAppFonts } from "./platform/theme/fonts.ts";
 import { ThemeProvider } from "./platform/theme/ThemeProvider.tsx";
 import {
@@ -88,7 +89,6 @@ import {
 import { SplitShell } from "./split/split-shell.tsx";
 import {
   NoTerminalSelected,
-  TerminalDetailHeader,
   terminalPageHeader,
   type TerminalView,
 } from "./split/terminal-detail-header.tsx";
@@ -140,7 +140,7 @@ function TerminalScreen({
   resume: number;
   networkEpoch: number;
   fromInbox: boolean;
-  /** iPad split layout: in-content left-aligned header with no back button. Phone uses the native bar. */
+  /** iPad split layout (no phone key bar or Spaces jump; the detail column bar has no back button). */
   tablet: boolean;
   /** Hide the phone bar in landscape when the keyboard is shown. */
   headerHidden: boolean;
@@ -199,11 +199,7 @@ function TerminalScreen({
     const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
     return (
       <View style={styles.screen}>
-        {tablet ? (
-          <TerminalDetailHeader layout="tablet" title={title} subtitle={subtitle} />
-        ) : (
-          <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
-        )}
+        <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
         <FormScrollView contentContainerClassName="p-4 gap-3">
           <Callout tone="destructive" alert testID="terminal-refused">
             {refusalMessages[accessRefusal]}
@@ -237,15 +233,14 @@ function TerminalScreen({
     projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
   const shownPlace = folder ? { ...place, folder } : place;
   const subtitle = terminalPlaceSubtitle(shownPlace, link.reference.address, link.reference.coreId);
-  // Phone: native bar described here and published by the view (the observer adds `More`). iPad: in-content header.
-  const pageHeader = tablet
-    ? undefined
-    : terminalPageHeader({
-        title: viewTitle,
-        subtitle,
-        view: viewSwitch,
-        hidden: headerHidden,
-      });
+  // Native bar described here and published by the view (the observer adds `More`), on the phone stack and in the
+  // iPad split detail column alike.
+  const pageHeader = terminalPageHeader({
+    title: viewTitle,
+    subtitle,
+    view: viewSwitch,
+    hidden: headerHidden,
+  });
   if (view === "chat")
     return (
       <TerminalChat
@@ -258,16 +253,6 @@ function TerminalScreen({
         onInbox={onInbox}
         onViewing={onViewing}
         pageHeader={pageHeader}
-        header={
-          tablet ? (
-            <TerminalDetailHeader
-              layout="tablet"
-              title={viewTitle}
-              subtitle={subtitle}
-              view={viewSwitch}
-            />
-          ) : null
-        }
       />
     );
 
@@ -278,9 +263,7 @@ function TerminalScreen({
       link={link}
       environment={environment}
       environmentState={projection.state}
-      title={viewTitle}
       place={shownPlace}
-      view={viewSwitch}
       hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
       replyUnconfirmed={replyUnconfirmed}
       setReplyUnconfirmed={setReplyUnconfirmed}
@@ -748,23 +731,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         const isTop = index === nav.stack.length - 1;
         const content = renderDetailContent(entry, index, isTop, isTop);
         if (!content) return [];
-        // Pinned native bars are declared from the first frame (decision 0125) so measured content (the PTY viewport)
-        // never jumps: Terminal (SIGO-661) refines it with the live title, view switch, and More; Bot chat (SIGO-659)
-        // adds the Bot name capsule.
-        const header: PageHeader | undefined =
-          entry.kind === "terminal"
-            ? terminalPageHeader({
-                title: entry.title ?? entry.link.reference.address,
-                subtitle: terminalPlaceSubtitle(
-                  entry.place,
-                  entry.link.reference.address,
-                  entry.link.reference.coreId,
-                ),
-              })
-            : entry.kind === "bot"
-              ? { title: "Bot" }
-              : undefined;
-        return [{ key: entry.key, content, header }];
+        return [{ key: entry.key, content, header: detailPageHeader(entry) }];
       });
 
   const workspaceJoinOverlay = joinService ? (
@@ -827,7 +794,14 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         <SplitShell
           layout={layout}
           showSidebar
-          sidebar={home}
+          // Each column has its own pinned native bar (decision 0125 §6), declared here from the first frame and refined
+          // by the pages inside through the page header slot, exactly like the phone stack. The sidebar pages add the
+          // jump search, the Computer filter, and Settings.
+          sidebar={
+            <PageStack screenId="sidebar" header={SIDEBAR_HEADER}>
+              {home}
+            </PageStack>
+          }
           detail={
             <>
               {nav.stack.map((entry, index) => {
@@ -837,7 +811,13 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
                 if (!content) return null;
                 return (
                   <View key={entry.key} style={entryVisible ? styles.screen : styles.hidden}>
-                    {content}
+                    {/* Same description as the phone page; the detail column is a root, so no back button. */}
+                    <PageStack
+                      screenId={entry.key}
+                      header={{ ...detailPageHeader(entry), hideBackButton: true }}
+                    >
+                      {content}
+                    </PageStack>
                   </View>
                 );
               })}
@@ -860,7 +840,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
                   }
                 />
               )}
-              {!hasDetail && !inlineReply && <NoTerminalSelected />}
+              {!hasDetail && !inlineReply && (
+                <PageStack screenId="detail-empty" header={EMPTY_DETAIL_HEADER}>
+                  <NoTerminalSelected />
+                </PageStack>
+              )}
             </>
           }
         />
@@ -868,6 +852,28 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
+}
+
+/** iPad sidebar column bar: Inbox is the column's main list (the Bots and Spaces sections sit around it). */
+const SIDEBAR_HEADER: PageHeader = { title: "Inbox", titleMode: "large" };
+/** iPad detail column with nothing selected: an empty pinned bar keeps both column tops aligned. */
+const EMPTY_DETAIL_HEADER: PageHeader = { title: "", hideBackButton: true };
+
+/**
+ * First-frame native bar of a detail page (decision 0125), shared by the phone stack and the iPad detail column, so
+ * measured content (the PTY viewport) never jumps: Terminal (SIGO-661) refines it with the live title, view switch,
+ * and More; Bot chat (SIGO-659) adds the Bot name capsule.
+ */
+function detailPageHeader(entry: MobileDetailEntry): PageHeader {
+  if (entry.kind === "bot") return { title: "Bot" };
+  return terminalPageHeader({
+    title: entry.title ?? entry.link.reference.address,
+    subtitle: terminalPlaceSubtitle(
+      entry.place,
+      entry.link.reference.address,
+      entry.link.reference.coreId,
+    ),
+  });
 }
 
 /** Server state cache (My computers, open computer, approve request), using React Query like Web. */

@@ -40,7 +40,6 @@ import {
   BotDecisionCard,
   Button,
   Callout,
-  GlassIconButton,
   Icon,
   LoadingPanel,
   useSheet,
@@ -443,9 +442,10 @@ export function BotChatScreen({
       <Icon accessible={false} name="chevron-down" size={12} color={colors.fgSubtle} />
     </Pressable>
   );
-  // Pinned native bar (IOSBotChat, decision 0125): the narrow stack declares a visible standard bar with the system
-  // back button from the first frame; this page adds the Bot name (also the next page's back title) and the capsule.
-  const { hosted, barInset } = usePageHeader({
+  // Pinned native bar (IOSBotChat, decision 0125): the narrow stack (with the system back button) or the iPad detail
+  // column declares a visible standard bar from the first frame; this page adds the Bot name (also the next page's
+  // back title) and the capsule.
+  const { barInset } = usePageHeader({
     ...(bot && { title: bot.name }),
     ...(nameCapsule && { titleView: nameCapsule }),
     scrolled,
@@ -539,24 +539,6 @@ export function BotChatScreen({
   return (
     <View className="flex-1 flex-row bg-surface-grouped" testID="bot-chat-screen">
       <View className="flex-1">
-        {/* No native bar (iPad split detail until SIGO-663): in-content top bar with the Bot name capsule */}
-        {!hosted && (
-          <View className="flex-row items-center gap-2 px-4 py-2.5">
-            {!tablet && onBack ? (
-              <GlassIconButton
-                name="chevron-back"
-                accessibilityLabel={backLabel}
-                testID="bot-chat-back"
-                onPress={onBack}
-              />
-            ) : (
-              <View className="w-[44px]" />
-            )}
-            <View className="flex-1 items-center">{nameCapsule}</View>
-            <View className="w-[44px]" />
-          </View>
-        )}
-
         {/* Conversation timeline */}
         <ScrollView
           ref={scrollRef}

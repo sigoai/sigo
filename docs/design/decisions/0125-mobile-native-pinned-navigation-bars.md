@@ -51,6 +51,7 @@ Since 0118 every Mobile screen hid the native header and drew its own header row
 ### 6. iPad split
 
 - In the iPad split layout the sidebar and the detail column each get their own pinned native bar, reusing the same header descriptions as phone.
+- Each column is a single-item native stack: the sidebar bar has the large `Inbox` title, the Computer filter menu and the Settings gear, and its system search field is `Jump to terminal or Space`; the Bots section scrolls inside the Inbox list so the large title collapses with it, and the docked Spaces section header carries the `My computers` back. The detail bar repeats the phone Terminal or Bot chat bar without a back button; with nothing selected it stays empty above `Select a terminal`.
 
 ### Board states
 
@@ -64,7 +65,7 @@ Each affected board (`IOSInbox`, `IOSBotsList`, `IOSSpaces`, `IOSBotChat`, `IOSQ
 
 ## Superseded old decisions
 
-- [0118](./0118-mobile-root-tabs-push-navigation-stack.md) §2, the clause that stack items use `headerConfig={{ hidden: true }}` so Sigo's custom headers render inside the screen. The rest of 0118 (navigation stack, swipe-back, back priority, iPad split continuity, cold start, drafts) stands.
+- [0118](./0118-mobile-root-tabs-push-navigation-stack.md) §2, the clause that stack items use `headerConfig={{ hidden: true }}` so Sigo's custom headers render inside the screen. Also the §2 clause that the iPad split keeps its columns in `SplitShell` without `ScreenStack`: each column now hosts a single-item stack for its bar, still with no push animation and no detail back button. The rest of 0118 (navigation stack, swipe-back, back priority, iPad split continuity, cold start, drafts) stands.
 - Complements [0018](./0018-platform-visual-style.md) (tab bar unchanged) and [0019](./0019-icons-inline-svg-no-emoji.md) (Settings uses the standard gear).
 
 ## Corresponding check rules

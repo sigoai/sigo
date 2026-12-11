@@ -7,7 +7,7 @@ import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { HomeTabs, type HomeTab } from "../home-tabs.tsx";
 import type { InboxVerification, InlineQuickReply } from "../inbox/inbox-screen.tsx";
 import type { TerminalPlace } from "../terminal-link.ts";
-import { Button, Callout, FormScrollView, LoadingPanel } from "../ui/index.ts";
+import { Callout, FormScrollView, LoadingPanel } from "../ui/index.ts";
 import type {
   MobileJoinViewerSummary,
   MobileWorkspaceJoinTarget,
@@ -140,14 +140,6 @@ export function AccountHome({
           setComputer(undefined);
         }
       : undefined;
-  /** iPad sidebar has no native bar yet (SIGO-663), so it keeps the in-content back button. */
-  const inContentBack = split && closeSpacesChild !== undefined && (
-    <View style={styles.back}>
-      <Button size="small" variant="secondary" onPress={closeSpacesChild}>
-        My computers
-      </Button>
-    </View>
-  );
   if (state.kind === "loading") return <LoadingPanel label="Loading account" />;
   if (state.kind === "unavailable")
     return (
@@ -214,16 +206,15 @@ export function AccountHome({
       onWorkspaceJoined={onWorkspaceJoined}
       onOpenWorkspaceJoin={onOpenWorkspaceJoin}
       onActiveWorkspaceRemoved={onActiveWorkspaceRemoved}
-      // Phone: the in-tab back lives in the Spaces native bar (SIGO-660).
+      // Phone: the in-tab back lives in the Spaces native bar (SIGO-660); iPad: in the docked Spaces section header.
       spacesBack={
-        !split && closeSpacesChild !== undefined
+        closeSpacesChild !== undefined
           ? { title: "My computers", onPress: closeSpacesChild }
           : undefined
       }
       spaces={
         confirmingDevice ? (
           <View style={split ? styles.sidebarScreen : styles.screen}>
-            {inContentBack}
             <DeviceConfirmScreen
               service={service}
               accountName={state.name}
@@ -232,7 +223,6 @@ export function AccountHome({
           </View>
         ) : computer ? (
           <View style={split ? styles.sidebarScreen : styles.screen}>
-            {inContentBack}
             <ComputerScreen
               service={service}
               environmentId={computer.id}
@@ -265,5 +255,4 @@ export function AccountHome({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   sidebarScreen: { flexGrow: 1, flexShrink: 1 },
-  back: { flexDirection: "row", paddingHorizontal: 16, paddingBottom: 8 },
 });

@@ -3214,12 +3214,12 @@
           "ticket": "SIGO-201"
         },
         {
-          "what": "The right column header left-aligns the real terminal title and 'Working directory · computer', with no 'Space · worktree · computer' or pane label; the subtitle falls back to 'terminal address · core' when cwd is missing; other-device typing notice and reply box follow the phone terminal page",
+          "what": "The right column is a pinned native bar reusing the phone Terminal description (SIGO-663): centered real terminal title over 'Working directory · computer', with no 'Space · worktree · computer' or pane label; the subtitle falls back to 'terminal address · core' when cwd is missing; other-device typing notice and reply box follow the phone terminal page",
           "reason": "The phone terminal page only gets the cwd directory name and computer name; Space and pane projection is chosen in the left-column Spaces detail (SIGO-201 merged)",
           "ticket": "SIGO-95"
         },
         {
-          "what": "A 'More' menu is added on the right side of the right-column header, collecting address, core, copy link, read screen text and scroll history; the board's iPad header has no such menu",
+          "what": "A 'More' item is added on the trailing side of the right-column native bar, collecting address, core, copy link, read screen text and scroll history; the board's iPad header has no such menu",
           "reason": "SIGO-205 moves terminal tools from the body into a discoverable entry; the iPad path uses the same menu so tools are not lost in a cross-platform regression; to be aligned when the board catches up",
           "ticket": "SIGO-205"
         },
@@ -3244,14 +3244,24 @@
           "ticket": "SIGO-302"
         },
         {
-          "what": "The left-column top is still a full-row 'Jump to terminal or Space' search box; the board has changed to a 44pt magnifier button at the right of the Spaces section header, with ⌘K going directly when a keyboard is attached",
-          "reason": "Design decision 0010 'jump entry': touch screens have no shortcuts, so the icon entry is kept but does not take a full row; implementation happens with the SIGO-302 iPad sidebar reorder",
+          "what": "The left column has a pinned native bar (large 'Inbox' title collapsing on scroll, Computer filter menu, Settings gear) whose system search field is 'Jump to terminal or Space' (SIGO-663); the board has no sidebar bar and puts a 44pt magnifier button at the right of the Spaces section header, with ⌘K going directly when a keyboard is attached",
+          "reason": "Design decision 0125 §6 gives each split column its own pinned native bar reusing the phone header descriptions, so the jump search moved from a content row into the bar's system search field; the magnifier entry of decision 0010 lands with the SIGO-302 iPad sidebar reorder",
           "ticket": "SIGO-302"
         },
         {
           "what": "The sidebar Inbox card reuses the mobile summary card and still carries 1–3 / ⏎ / esc reply keys; the board removed them per decision 0057",
           "reason": "Decision 0057 (2026-12-03) moves replies into the detail view, consistent with desktop, with cards matching desktop; code pending follow-up",
           "ticket": "SIGO-319"
+        },
+        {
+          "what": "The Bots section scrolls inside the sidebar Inbox list, and the docked Spaces section header carries the 'My computers' back while a computer or device confirmation is open, instead of an in-content back row",
+          "reason": "The column bar tracks the column's first scroll view to collapse its large title, so Bots moved into the Inbox scroll; the docked Spaces section shares the column bar and keeps its in-section back in its own header (SIGO-663)",
+          "ticket": "SIGO-663"
+        },
+        {
+          "what": "Pinned sidebar and detail bars (top / scrolled), rotation and narrow <-> split size changes are implemented and covered by shell, sidebar, Inbox, Bot chat and terminal tests; iPad simulator screenshots and the design-review side-by-side are not captured yet",
+          "reason": "Device verification on iPad simulators is batched into the SIGO-657 cleanup and full design review",
+          "ticket": "SIGO-664"
         }
       ]
     },

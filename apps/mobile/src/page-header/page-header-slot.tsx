@@ -24,18 +24,33 @@ export type PublishPageHeader = (patch: PageHeaderPatch) => () => void;
 const PublishContext = createContext<PublishPageHeader | undefined>(undefined);
 const BarInsetContext = createContext(0);
 
-/** Host side: merges the page's published patch into the host-declared header. */
+/**
+ * Host side: merges the published patches into the host-declared header, in publish order. Several pages may share
+ * one host (the iPad sidebar column: the home shell publishes the search field, Inbox its filter and Settings).
+ */
 export function usePageHeaderSlotHost(base: PageHeader | undefined): {
   readonly header: PageHeader | undefined;
   readonly publish: PublishPageHeader;
 } {
-  const [patch, setPatch] = useState<PageHeaderPatch | undefined>(undefined);
-  const [publish] = useState<PublishPageHeader>(() => (next: PageHeaderPatch) => {
-    setPatch(next);
-    return () => setPatch(undefined);
+  const [patches, setPatches] = useState<readonly PublishedPatch[]>([]);
+  const [publish] = useState<PublishPageHeader>(() => {
+    let next = 0;
+    return (patch: PageHeaderPatch) => {
+      const id = next++;
+      setPatches((current) => [...current, { id, patch }]);
+      return () => setPatches((current) => current.filter((entry) => entry.id !== id));
+    };
   });
-  const header = base === undefined || patch === undefined ? base : { ...base, ...patch };
+  const header =
+    base === undefined || patches.length === 0
+      ? base
+      : (Object.assign({}, base, ...patches.map((entry) => entry.patch)) as PageHeader);
   return { header, publish };
+}
+
+interface PublishedPatch {
+  readonly id: number;
+  readonly patch: PageHeaderPatch;
 }
 
 /**

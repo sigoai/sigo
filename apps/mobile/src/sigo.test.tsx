@@ -483,7 +483,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
         "Old",
       ),
     );
-    expect(terminalObserver(renderer)?.props.title).toBe("Old");
+    expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe("Old");
 
     // Foreground deep link replaces stack and sets root tab to Inbox.
     const incoming = terminalLink(SERVICE, "env-2", {
@@ -494,7 +494,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => {
       for (const listener of mocks.urlListeners) listener({ url: incoming.href });
     });
-    expect(terminalObserver(renderer)?.props.title).toBe("t-new");
+    expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe("t-new");
     expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Inbox" });
 
     // Incoming Bot push replaces stack and sets root tab to Bots.
@@ -528,10 +528,11 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(terminalObserver(renderer)?.props.tablet).toBe(false);
 
-    // Resize to iPad split: switches to side-by-side SplitShell without ScreenStack, keeps terminal + draft + selection.
+    // Resize to iPad split: switches to side-by-side SplitShell with one single-item stack per column (sidebar and
+    // detail, SIGO-663), keeps terminal + draft + selection.
     mocks.splitLayout = { split: true, sidebarWidth: 340 };
     rerender();
-    expect(screenStacks(renderer)).toHaveLength(0);
+    expect(screenStacks(renderer)).toHaveLength(2);
     expect(terminalObserver(renderer)?.props.tablet).toBe(true);
     expect(accountHome(renderer).props.selected).toEqual(ref);
     expect(terminalDrafts.get(target, "terminal")).toBe("keep across resize");
@@ -543,7 +544,9 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(screenStackItems(renderer)).toHaveLength(2);
     expect(terminalObserver(renderer)?.props.tablet).toBe(false);
-    expect(terminalObserver(renderer)?.props.title).toBe("Split Term");
+    expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe(
+      "Split Term",
+    );
     expect(terminalDrafts.get(target, "terminal")).toBe("keep across resize");
     expect(findAllText(renderer).join(" ")).not.toContain("Back to terminal");
     act(() => renderer.unmount());
@@ -696,7 +699,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     act(() => renderer.unmount());
   });
 
-  it("preserves active Bot conversation across narrow <-> iPad split breakpoint transitions without ScreenStack on iPad", () => {
+  it("preserves active Bot conversation across narrow <-> iPad split breakpoint transitions", () => {
     const { renderer, rerender } = renderShell();
     const botRef = { environmentId: "env-1", botId: "bot-42" };
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
@@ -719,7 +722,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
 
     mocks.splitLayout = { split: true, sidebarWidth: 340 };
     rerender();
-    expect(screenStacks(renderer)).toHaveLength(0);
+    expect(screenStacks(renderer)).toHaveLength(2);
     expect(botChat(renderer)?.props.tablet).toBe(true);
     expect(botChat(renderer)?.props.botId).toBe("bot-42");
     expect(accountHome(renderer).props.selectedBot).toEqual(botRef);
@@ -843,7 +846,7 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     const { renderer } = renderShell();
     openFromInbox(renderer, "t-chat-bar");
     const chat = terminalChat(renderer);
-    expect(chat?.props.header).toBeNull();
+    expect(chat?.props.header).toBeUndefined();
     const pageHeader = chat?.props.pageHeader as { title: string; titleView: unknown };
     expect(pageHeader.title).toBe("claude");
     const title = createRoot({ textComponentTypes: ["Text"] });
@@ -852,6 +855,103 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
       title.container.queryAll((node) => node.props.testID === "terminal-view-menu"),
     ).toHaveLength(1);
     act(() => title.unmount());
+    act(() => renderer.unmount());
+  });
+});
+
+describe("iPad split native pinned bars (SIGO-663)", () => {
+  function splitShell() {
+    mocks.splitLayout = { split: true, sidebarWidth: 340 };
+    return renderShell();
+  }
+
+  function openTerminal(renderer: ReturnType<typeof createRoot>, address: string) {
+    act(() =>
+      (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
+        { environmentId: "env-1", coreId: "core-1", address },
+        true,
+        "claude",
+        { folder: "sigo", computer: "MacBook" },
+      ),
+    );
+  }
+
+  function detailItem(renderer: ReturnType<typeof createRoot>, prefix: string) {
+    const item = screenStackItems(renderer).find((node) =>
+      String(node.props.screenId).startsWith(prefix),
+    );
+    if (!item) throw new Error(`${prefix} detail item missing`);
+    return item;
+  }
+
+  it("pins a large-title Inbox bar over the sidebar and an empty bar over Select a terminal", () => {
+    const { renderer } = splitShell();
+    expect(stackItemHeader(renderer.container, "sidebar")).toMatchObject({
+      hidden: false,
+      title: "Inbox",
+      largeTitle: true,
+    });
+    // The sidebar pages refine the column bar (search, filter, Settings) through the slot.
+    const sidebarItem = screenStackItems(renderer).find(
+      (item) => item.props.screenId === "sidebar",
+    );
+    expect(sidebarItem?.queryAll((node) => node.type === "MockAccountHome")).toHaveLength(1);
+
+    const empty = stackItemHeader(renderer.container, "detail-empty");
+    expect(empty).toMatchObject({ hidden: false, largeTitle: false, hideBackButton: true });
+    expect(
+      renderer.container.queryAll((node) => node.props.testID === "split-detail-empty").length,
+    ).toBeGreaterThan(0);
+    act(() => renderer.unmount());
+  });
+
+  it("pins the phone Terminal description over the detail column without a back button", () => {
+    const { renderer } = splitShell();
+    openTerminal(renderer, "t-split-bar");
+    const header = detailItem(renderer, "terminal").props.headerConfig as Record<string, unknown>;
+    expect(header).toMatchObject({
+      hidden: false,
+      title: "claude",
+      largeTitle: false,
+      hideBackButton: true,
+      translucent: false,
+    });
+    expect(header.headerLeftBarButtonItems).toBeUndefined();
+    // The observer extends the same description with More instead of drawing an in-content header.
+    expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
+      title: "claude",
+      contentBehindBar: false,
+    });
+    expect(
+      renderer.container.queryAll((node) => node.props.testID === "split-detail-empty"),
+    ).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it("hands Chat view its native bar description in the detail column instead of an in-content header", () => {
+    mocks.projectionChatAvailable = true;
+    const { renderer } = splitShell();
+    openTerminal(renderer, "t-split-chat");
+    const chat = terminalChat(renderer);
+    expect(chat?.props.header).toBeUndefined();
+    expect(chat?.props.pageHeader).toMatchObject({ title: "claude" });
+    act(() => renderer.unmount());
+  });
+
+  it("pins the Bot chat bar over the detail column without a back button", () => {
+    const { renderer } = splitShell();
+    act(() =>
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
+        { environmentId: "env-1", botId: "bot-7" },
+        "MacBook",
+        true,
+      ),
+    );
+    expect(detailItem(renderer, "bot").props.headerConfig).toMatchObject({
+      hidden: false,
+      title: "Bot",
+      hideBackButton: true,
+    });
     act(() => renderer.unmount());
   });
 });

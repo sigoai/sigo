@@ -14,7 +14,7 @@ import {
   useWorkspaces,
 } from "@sigo/workspaces/headless";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { SpacesPage } from "./account/spaces-page.tsx";
 import { useComputers } from "./account/use-computers.ts";
@@ -41,19 +41,17 @@ import type { WorkspaceInboxHandlers } from "./inbox/inbox-workspace-rows.tsx";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 import { useAccountInbox } from "./inbox/use-account-inbox.ts";
 import { useLiveActivitySync } from "./live-activity.ts";
-import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import { useAccountPushSync } from "./push-notifications.ts";
 import { SettingsScreen } from "./settings/settings-screen.tsx";
 import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
-import { SidebarSearchResults } from "./split/sidebar-search-results.tsx";
-import { searchSidebar } from "./split/sidebar-search.ts";
+import { SplitSidebar } from "./split/split-sidebar.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
-import { HomeTabBar, Icon, SearchField, type TabBarItem } from "./ui/index.ts";
+import { HomeTabBar, type TabBarItem } from "./ui/index.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspaces/workspace-join-state.ts";
 import { mobileWorkspacesApi } from "./workspaces/workspaces-api.ts";
 
 // Signed-in home screen: phone screens use native bottom tabs `Inbox / Bots / Spaces` (launching on Inbox, Decision 0053).
-// Wide windows (iPad split view, IPadSplit) mirror desktop: search at top, collapsible Bots section, Inbox, and docked Spaces at bottom.
+// Wide windows (iPad split view, IPadSplit) mirror desktop in `SplitSidebar`: jump search in the column bar, Bots section, Inbox, and docked Spaces at bottom.
 
 export type HomeTab = "inbox" | "bots" | "spaces";
 
@@ -213,7 +211,6 @@ export function HomeTabs({
   const [newBotOpen, setNewBotOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [inspectingCard, setInspectingCard] = useState<BotTaskInboxEntry | undefined>(undefined);
-  const [query, setQuery] = useState("");
   const seen = useRef<string>(undefined);
   const entry = viewed && inboxEntryForReference(inboxes, viewed);
   const completion = entry?.group === "done" ? viewedTurnKey(entry) : undefined;
@@ -242,8 +239,6 @@ export function HomeTabs({
   useEffect(() => {
     confirmSeen();
   }, [active, completion, settings, split, terminal, token]);
-  const colors = useThemeColors();
-  const searching = split && query.trim() !== "";
   const terminalAttentionEntries = inboxes.flatMap((item) =>
     item.connected && item.inbox ? item.inbox.entries : [],
   );
@@ -348,6 +343,19 @@ export function HomeTabs({
       initialVerification={verification}
       selected={selected}
       sidebar={split}
+      // The Bots section scrolls inside the sidebar Inbox so the Inbox list stays the column bar's tracked scroll view.
+      sidebarLeading={
+        split && (
+          <BotsSidebarSection
+            entries={accountBots.entries}
+            prefs={botPrefs}
+            now={now}
+            selected={selectedBot}
+            onSelectBot={openBotWithContext}
+            onNewBot={() => setNewBotOpen(true)}
+          />
+        )
+      }
       onInlineReply={onInlineReply}
       openTerminal={openTerminal}
       showInSpaces={showInSpaces}
@@ -420,69 +428,16 @@ export function HomeTabs({
             }
           />
         ) : (
-          <View style={styles.search}>
-            <SearchField
-              placeholder="Jump to terminal or Space"
-              value={query}
-              onChangeText={setQuery}
-              testID="sidebar-search"
-              clearTestID="sidebar-search-clear"
-            />
-          </View>
-        )}
-        {split && (
-          <>
-            {searching && (
-              <SidebarSearchResults
-                result={searchSidebar(inboxes, query)}
-                onOpenTerminal={(reference, title, place) => {
-                  setQuery("");
-                  openTerminal(reference, title, place);
-                }}
-                onOpenComputer={(computer) => {
-                  setQuery("");
-                  onSpacesOpen(true);
-                  showInSpaces(computer);
-                }}
-              />
-            )}
-            <View style={searching ? styles.hidden : styles.root}>
-              <BotsSidebarSection
-                entries={accountBots.entries}
-                prefs={botPrefs}
-                now={now}
-                selected={selectedBot}
-                onSelectBot={openBotWithContext}
-                onNewBot={() => setNewBotOpen(true)}
-              />
-              <View style={styles.root}>{inbox}</View>
-              <View testID="sidebar-spaces" style={styles.docked}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Spaces"
-                  accessibilityState={{ expanded: spacesOpen }}
-                  testID="sidebar-spaces-toggle"
-                  onPress={() => onSpacesOpen(!spacesOpen)}
-                  style={[styles.spacesHeader, { borderTopColor: colors.line }]}
-                >
-                  <Text className="flex-1 text-title-lg font-semibold text-fg">Spaces</Text>
-                  <Icon
-                    accessible={false}
-                    name={spacesOpen ? "chevron-down" : "chevron-up"}
-                    size={14}
-                    color={colors.fgMuted}
-                  />
-                </Pressable>
-                {/* Spaces in the iPad sidebar scrolls independently; safe area on phones is handled by native tabs. */}
-                <View
-                  className="bg-surface-grouped"
-                  style={spacesOpen ? styles.spacesContent : styles.hidden}
-                >
-                  {spaces}
-                </View>
-              </View>
-            </View>
-          </>
+          <SplitSidebar
+            inboxes={inboxes}
+            inbox={inbox}
+            spaces={spaces}
+            spacesOpen={spacesOpen}
+            onSpacesOpen={onSpacesOpen}
+            spacesBack={spacesBack}
+            onOpenTerminal={openTerminal}
+            onOpenComputer={showInSpaces}
+          />
         )}
       </View>
       <NewBotModal
@@ -606,18 +561,4 @@ export function HomeTabs({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  hidden: { display: "none" },
-  search: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
-  spacesHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  /** Spaces is docked at the bottom up to 45% of sidebar height (design decision); content scrolls inside. */
-  docked: { maxHeight: "45%", flexShrink: 1 },
-  spacesContent: { flexShrink: 1 },
 });

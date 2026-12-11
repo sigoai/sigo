@@ -1,12 +1,12 @@
 import type { PageHeader, PageHeaderItem } from "../page-header/page-header.ts";
-import { FilterChips, FilterHeader, type FilterHeaderOption } from "../ui/index.ts";
+import { FilterChips, type FilterHeaderOption } from "../ui/index.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
 import { isOffline, type ComputerFilter } from "./inbox-view.ts";
 
 // Inbox header: filter by computer plus the Settings gear. On phones it is a native pinned bar (decision 0125):
 // iOS (IOSInbox) puts a leading native filter menu and a trailing gear in the large-title bar; Android (AndroidInbox)
-// keeps the gear in the M3 top app bar and shows the filter as chips in the scrolling content. The iPad sidebar still
-// renders the in-content `InboxHeader` until it gets its own native bar (SIGO-663).
+// keeps the gear in the M3 top app bar and shows the filter as chips in the scrolling content. The iPad sidebar column
+// bar carries the same items (SIGO-663).
 
 const ALL = "all";
 const FILTER_LABEL = "Filter by computer";
@@ -48,7 +48,7 @@ function showsFilter(inboxes: readonly ComputerInbox[]) {
   return inboxes.length > 1;
 }
 
-/** Native bar description for the phone Inbox tab. Android omits the filter (chips live in content). */
+/** Native bar description for the phone Inbox tab and the iPad sidebar column. Android omits the filter (chips live in content). */
 export function inboxPageHeader({
   inboxes,
   filter,
@@ -104,32 +104,6 @@ export function InboxFilterChips({
         value: filterValue(filter),
         onSelect: (value: string) => onFilter(filterOf(value)),
       }}
-    />
-  );
-}
-
-/** In-content Inbox header for the iPad sidebar (no native bar there yet, SIGO-663). */
-export function InboxHeader({ inboxes, filter, onFilter, onSettings }: InboxHeaderProps) {
-  return (
-    <FilterHeader
-      title="Inbox"
-      actions={[
-        {
-          icon: "settings-outline",
-          accessibilityLabel: "Settings",
-          onPress: onSettings,
-          testID: "inbox-settings",
-        },
-      ]}
-      {...(showsFilter(inboxes) && {
-        filter: {
-          label: FILTER_LABEL,
-          options: filterOptions(inboxes),
-          value: filterValue(filter),
-          onSelect: (value: string) => onFilter(filterOf(value)),
-          testID: "inbox-filter",
-        },
-      })}
     />
   );
 }
